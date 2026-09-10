@@ -1,0 +1,4723 @@
+# ============================================================================
+# PHANTOM CHASE: Neural Hunter — INFINITE RUNNER EDITION
+# ============================================================================
+
+import pygame
+import numpy as np
+import random
+import math
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import List
+import json
+import os
+
+try:
+    pygame.mixer.pre_init(44100, -16, 2, 512)
+except Exception:
+    pass
+pygame.init()
+
+# ============================================================================
+# CONSTANTS
+# ============================================================================
+
+WIDTH, HEIGHT = 1280, 720
+FPS = 60
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("∞ PHANTOM CHASE: Infinite Runner")
+clock = pygame.time.Clock()
+
+VOID = (8, 8, 18)
+NEON_CYAN = (0, 255, 255)
+NEON_PINK = (255, 0, 128)
+NEON_PURPLE = (180, 0, 255)
+NEON_GREEN = (0, 255, 100)
+NEON_YELLOW = (255, 255, 0)
+NEON_RED = (255, 50, 50)
+NEON_ORANGE = (255, 100, 0)
+NEON_BLUE = (0, 120, 255)
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+DARK_GRID = (18, 18, 35)
+PLATFORM_TOP = (90, 90, 110)
+PLATFORM_SIDE = (55, 55, 75)
+MENU_BG = (12, 12, 25)
+
+CHUNK_WIDTH = 800
+GRAVITY = 0.8
+BASE_SCROLL_SPEED = 3.5
+PLAYER_JUMP_POWER = -15
+SPAWN_X = 300
+SPAWN_Y = HEIGHT - 150
+GROUND_Y = HEIGHT - 100
+
+STATE_MENU = 0
+STATE_PLAYING = 1
+STATE_PAUSED = 2
+STATE_SHOP = 3
+STATE_GAME_OVER = 4
+STATE_CONTINUE = 5
+STATE_COUNTDOWN = 6
+STATE_BOOT_SCREEN = 7
+STATE_GUIDE = 8
+
+CONTINUE_COST = 100
+CONTINUE_TIMER_SECONDS = 10
+MAX_CONTINUES = 2
+
+COYOTE_FRAMES = 6
+JUMP_BUFFER_FRAMES = 6
+DASH_DURATION = 12
+DASH_COOLDOWN = 120
+FIREBALL_COOLDOWN_MAX = 150
+SAVE_FILE = "phantom_chase_save.json"
+
+# ============================================================================
+# SOUND MANAGER
+# ============================================================================
+
+class SoundManager:
+    def __init__(self):
+        self.enabled = True
+        self.sounds = {}
+        self.menu_music = None
+        self.game_music = None
+        self.music_channel = None
+        self._current_track = None
+        try:
+            self._gen()
+            self._generate_music()
+        except Exception:
+            self.enabled = False
+
+    def _mk(self, w, v=0.25):
+        w = np.clip(w * v, -1, 1)
+        s = (w * 32767).astype(np.int16)
+        return pygame.sndarray.make_sound(np.column_stack((s, s)))
+
+    def _ev(self, n, a=0.01, r=0.05):
+        sr = 44100; e = np.ones(n)
+        aa = min(int(a*sr), n-1); rr = min(int(r*sr), n-1)
+        if aa > 0: e[:aa] = np.linspace(0, 1, aa)
+        if rr > 0: e[-rr:] = np.linspace(1, 0, rr)
+        return e
+
+    def _gen(self):
+        sr = 44100
+        n = int(sr*0.12); f = np.linspace(400,900,n)
+        self.sounds['jump'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*self._ev(n))
+        n = int(sr*0.08); t = np.linspace(0,0.08,n,False)
+        self.sounds['land'] = self._mk(np.sin(2*np.pi*80*t)*self._ev(n,r=0.06), 0.15)
+        n = int(sr*0.18); h = n//2; t = np.linspace(0,0.18,n,False); w = np.zeros(n)
+        w[:h] = np.sin(2*np.pi*880*t[:h]); w[h:] = np.sin(2*np.pi*1320*t[h:])
+        self.sounds['coin'] = self._mk(w*self._ev(n), 0.2)
+        n = int(sr*0.2); f = np.linspace(1200,200,n)
+        self.sounds['shoot'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*self._ev(n), 0.2)
+        n = int(sr*0.25); t = np.linspace(0,0.25,n,False)
+        self.sounds['damage'] = self._mk((np.sin(2*np.pi*120*t)+np.random.uniform(-0.3,0.3,n))*self._ev(n), 0.25)
+        n = int(sr*0.15); t = np.linspace(0,0.15,n,False)
+        self.sounds['enemy_hit'] = self._mk((np.sin(2*np.pi*300*t)*0.6+np.random.uniform(-0.4,0.4,n))*self._ev(n), 0.2)
+        n = int(sr*0.2)
+        self.sounds['dash'] = self._mk(np.convolve(np.random.uniform(-1,1,n),np.ones(20)/20,'same')*self._ev(n,0.02,0.15), 0.25)
+        parts = []
+        for freq in [523,659,784,1047]:
+            nn = int(sr*0.1); t = np.linspace(0,0.1,nn,False)
+            parts.append(np.sin(2*np.pi*freq*t)*self._ev(nn))
+        self.sounds['level_up'] = self._mk(np.concatenate(parts), 0.25)
+        n = int(sr*0.5); f = np.linspace(500,80,n)
+        self.sounds['death'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*self._ev(n,r=0.3), 0.3)
+        n = int(sr*0.05); t = np.linspace(0,0.05,n,False)
+        self.sounds['click'] = self._mk(np.sin(2*np.pi*1000*t)*self._ev(n), 0.15)
+        n = int(sr*0.3); f = np.linspace(600,1800,n)
+        self.sounds['powerup'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*self._ev(n,r=0.2), 0.2)
+        n = int(sr*0.1); t = np.linspace(0,0.1,n,False)
+        self.sounds['double_jump'] = self._mk(np.sin(2*np.pi*600*t)*self._ev(n), 0.2)
+        # Countdown beep sounds
+        n = int(sr*0.15); t = np.linspace(0,0.15,n,False)
+        self.sounds['beep_high'] = self._mk(np.sin(2*np.pi*880*t)*self._ev(n, a=0.005, r=0.08), 0.35)
+        n = int(sr*0.25); t = np.linspace(0,0.25,n,False)
+        w = np.sin(2*np.pi*1200*t) + 0.5*np.sin(2*np.pi*1800*t)
+        self.sounds['beep_go'] = self._mk(w*self._ev(n, a=0.005, r=0.12), 0.4)
+        # Static/noise click for menu buttons — soft, subtle crackle
+        n = int(sr*0.05)
+        t_sc = np.linspace(0, 0.05, n, False)
+        # Gentle blend: soft tone + very quiet noise
+        tone = np.sin(2*np.pi*600*t_sc) * 0.3
+        noise = np.random.uniform(-1, 1, n) * 0.15
+        static = (tone + noise) * self._ev(n, a=0.002, r=0.03)
+        self.sounds['static_click'] = self._mk(static, 0.08)
+
+    def _generate_music(self):
+        """Generate procedural music tracks for menu and gameplay."""
+        self._generate_menu_music()
+        self._generate_game_music()
+
+    def _generate_menu_music(self):
+        """Ambient synthwave loop for menu screens (~16 seconds)."""
+        sr = 44100
+        bpm = 120
+        beat = 60.0 / bpm
+        bar = beat * 4
+        total_bars = 8
+        total_len = int(sr * bar * total_bars)
+        bar_samples = int(sr * bar)
+
+        chords = [
+            (110.00, 130.81, 164.81),   # Am
+            (87.31,  110.00, 130.81),   # F
+            (130.81, 164.81, 196.00),   # C
+            (98.00,  123.47, 146.83),   # G
+        ]
+        bass_roots = [55.0, 43.65, 65.41, 49.0]
+        mix = np.zeros(total_len)
+
+        for ci in range(4):
+            s0 = ci * 2 * bar_samples
+            s1 = min(s0 + 2 * bar_samples, total_len)
+            slen = s1 - s0
+            seg_t = np.linspace(0, 2 * bar, slen, False)
+            root, third, fifth = chords[ci]
+            bass_f = bass_roots[ci]
+
+            bass = np.sin(2 * np.pi * bass_f * seg_t) * 0.50
+            bass += np.sin(2 * np.pi * bass_f * 2 * seg_t) * 0.16
+            pad = np.zeros(slen)
+            for note in (root, third, fifth):
+                for detune in (-0.4, 0.0, 0.4):
+                    f = note + detune
+                    pad += np.sin(2 * np.pi * f * seg_t) * 0.06
+                    pad += np.sin(2 * np.pi * f * 2 * seg_t) * 0.03
+            arp_notes = [root * 2, third * 2, fifth * 2, root * 4]
+            sixteenth = beat / 4
+            arp = np.zeros(slen)
+            for i in range(int(2 * bar / sixteenth)):
+                a_s = int(i * sixteenth * sr)
+                a_e = min(a_s + int(sixteenth * sr * 0.7), slen)
+                if a_s >= slen: break
+                note = arp_notes[i % len(arp_notes)]
+                a_len = a_e - a_s
+                a_t = np.linspace(0, sixteenth * 0.7, a_len, False)
+                arp[a_s:a_e] += np.sin(2 * np.pi * note * a_t) * np.exp(-a_t * 14) * 0.20
+            mix[s0:s1] += bass + pad + arp
+
+        kick_interval = int(beat * sr)
+        for i in range(total_bars * 4):
+            pos = i * kick_interval
+            k_len = min(int(sr * 0.12), total_len - pos)
+            if k_len <= 0: break
+            kt = np.linspace(0, 0.12, k_len, False)
+            kick = np.sin(2 * np.pi * np.cumsum(np.linspace(160, 38, k_len) / sr)) * np.exp(-kt * 28) * 0.44
+            mix[pos:pos + k_len] += kick
+
+        eighth = int(beat * sr // 2)
+        for i in range(total_bars * 8):
+            pos = i * eighth
+            hh_len = min(int(sr * 0.035), total_len - pos)
+            if hh_len <= 0: break
+            hh = np.random.uniform(-1, 1, hh_len) * np.exp(-np.linspace(0, 1, hh_len) * 22) * 0.10
+            mix[pos:pos + hh_len] += hh
+
+        for i in range(total_bars):
+            for bo in (1, 3):
+                pos = int((i * 4 + bo) * beat * sr)
+                sn_len = min(int(sr * 0.1), total_len - pos)
+                if sn_len <= 0: break
+                sn_t = np.linspace(0, 0.1, sn_len, False)
+                snare = (np.sin(2 * np.pi * 200 * sn_t) * 0.5 + np.random.uniform(-1, 1, sn_len) * 0.5)
+                mix[pos:pos + sn_len] += snare * np.exp(-sn_t * 30) * 0.20
+
+        fade = int(sr * 0.15)
+        mix[:fade] *= np.linspace(0, 1, fade)
+        mix[-fade:] *= np.linspace(1, 0, fade)
+        mix = np.clip(mix, -1, 1)
+        s = (mix * 32767 * 1.0).astype(np.int16)
+        self.menu_music = pygame.sndarray.make_sound(np.column_stack((s, s)))
+
+    def _generate_game_music(self):
+        """High-energy chase track — Pump-It / Misirlou inspired.
+
+        150 BPM, Phrygian dominant scale riffs, heavy four-on-the-floor
+        kicks, driving 16th hi-hats, aggressive bass, and synth stabs.
+        ~12 seconds seamless loop.
+        """
+        sr = 44100
+        bpm = 150
+        beat = 60.0 / bpm           # 0.4s per beat
+        bar = beat * 4              # 1.6s per bar
+        total_bars = 8              # ~12.8 seconds
+        total_len = int(sr * bar * total_bars)
+        bar_samples = int(sr * bar)
+
+        # Phrygian dominant scale from E  (the Misirlou scale)
+        # E4, F4, G#4, A4, B4, C5, D5, E5
+        SCALE = [329.63, 349.23, 415.30, 440.00, 493.88, 523.25, 587.33, 659.25]
+        # Bass roots for 4 chord sections (2 bars each): Em, F, Am, Bdim
+        BASS = [82.41, 87.31, 110.00, 123.47]
+        # Chord tones for stabs
+        STAB_CHORDS = [
+            (164.81, 207.65, 246.94),   # Em: E3, G#3, B3
+            (87.31, 110.00, 130.81),    # F:  F2, A2, C3
+            (110.00, 138.59, 164.81),   # Am: A2, C#3, E3
+            (123.47, 146.83, 185.00),   # B:  B2, D3, F#3
+        ]
+
+        mix = np.zeros(total_len)
+
+        # ═══ RAPID MISIRLOU-STYLE RIFF ═══
+        # Pattern: fast 16th-note runs up and down the scale
+        sixteenth = beat / 4
+        # Riff patterns (scale indices) — 16 notes per bar repeating
+        riff_pattern = [
+            0, 1, 2, 3, 4, 5, 6, 7,    # ascending run
+            7, 6, 5, 4, 3, 2, 1, 0,    # descending run
+        ]
+        riff_pattern2 = [
+            0, 7, 0, 7, 0, 5, 3, 1,    # octave jumps
+            2, 3, 4, 5, 7, 5, 3, 0,    # mixed
+        ]
+        for bar_i in range(total_bars):
+            pattern = riff_pattern if bar_i % 2 == 0 else riff_pattern2
+            for ni in range(16):
+                pos = int((bar_i * 16 + ni) * sixteenth * sr)
+                n_len = min(int(sixteenth * sr * 0.75), total_len - pos)
+                if n_len <= 0: break
+                freq = SCALE[pattern[ni]]
+                n_t = np.linspace(0, sixteenth * 0.75, n_len, False)
+                # Sharp attack, quick decay for that staccato energy
+                env = np.exp(-n_t * 16) * 0.85 + 0.15
+                env *= np.clip(np.linspace(1, 0, n_len) * 3, 0, 1)  # fade tail
+                # Main tone + slight overdrive harmonics
+                tone = np.sin(2 * np.pi * freq * n_t) * 0.6
+                tone += np.sin(2 * np.pi * freq * 2 * n_t) * 0.2
+                tone += np.sin(2 * np.pi * freq * 3 * n_t) * 0.08
+                mix[pos:pos + n_len] += tone * env * 0.26
+
+        # ═══ HEAVY BASS ═══
+        for ci in range(4):
+            s0 = ci * 2 * bar_samples
+            s1 = min(s0 + 2 * bar_samples, total_len)
+            slen = s1 - s0
+            seg_t = np.linspace(0, 2 * bar, slen, False)
+            bf = BASS[ci]
+            # Pulsing bass on 8th notes
+            eighth_s = int(beat * sr / 2)
+            bass_seg = np.zeros(slen)
+            for i in range(int(2 * bar / (beat / 2))):
+                bp = int(i * eighth_s)
+                b_len = min(int(eighth_s * 0.8), slen - bp)
+                if b_len <= 0: break
+                b_t = np.linspace(0, beat / 2 * 0.8, b_len, False)
+                b_env = np.exp(-b_t * 8)
+                bass_seg[bp:bp + b_len] += np.sin(2 * np.pi * bf * b_t) * b_env * 0.60
+                bass_seg[bp:bp + b_len] += np.sin(2 * np.pi * bf * 2 * b_t) * b_env * 0.24
+            mix[s0:s1] += bass_seg
+
+        # ═══ CHORD STABS (on beats 1 and 3 of every other bar) ═══
+        for ci in range(4):
+            for bar_off in range(2):
+                bar_idx = ci * 2 + bar_off
+                if bar_off % 2 == 1: continue  # stabs on even bars only
+                for beat_i in (0, 2):
+                    pos = int((bar_idx * 4 + beat_i) * beat * sr)
+                    st_len = min(int(sr * 0.15), total_len - pos)
+                    if st_len <= 0: break
+                    st_t = np.linspace(0, 0.15, st_len, False)
+                    stab = np.zeros(st_len)
+                    for cf in STAB_CHORDS[ci]:
+                        stab += np.sin(2 * np.pi * cf * st_t)
+                        stab += np.sin(2 * np.pi * cf * 2 * st_t) * 0.3
+                    stab *= np.exp(-st_t * 18) * 0.12
+                    mix[pos:pos + st_len] += stab
+
+        # ═══ FOUR-ON-THE-FLOOR KICK (heavy) ═══
+        kick_interval = int(beat * sr)
+        for i in range(total_bars * 4):
+            pos = i * kick_interval
+            k_len = min(int(sr * 0.1), total_len - pos)
+            if k_len <= 0: break
+            kt = np.linspace(0, 0.1, k_len, False)
+            k_freq = np.linspace(180, 35, k_len)
+            kick = np.sin(2 * np.pi * np.cumsum(k_freq / sr)) * np.exp(-kt * 25) * 0.60
+            mix[pos:pos + k_len] += kick
+
+        # ═══ SNARE (beats 2 and 4, punchy) ═══
+        for i in range(total_bars):
+            for bo in (1, 3):
+                pos = int((i * 4 + bo) * beat * sr)
+                sn_len = min(int(sr * 0.08), total_len - pos)
+                if sn_len <= 0: break
+                sn_t = np.linspace(0, 0.08, sn_len, False)
+                snare = (np.sin(2 * np.pi * 250 * sn_t) * 0.4
+                         + np.random.uniform(-1, 1, sn_len) * 0.6)
+                snare *= np.exp(-sn_t * 35) * 0.32
+                mix[pos:pos + sn_len] += snare
+
+        # ═══ 16TH-NOTE HI-HATS (driving) ═══
+        sixteenth_s = int(sixteenth * sr)
+        for i in range(total_bars * 16):
+            pos = i * sixteenth_s
+            hh_len = min(int(sr * 0.025), total_len - pos)
+            if hh_len <= 0: break
+            # Accent pattern: louder on beats, softer on off-beats
+            accent = 0.16 if i % 4 == 0 else 0.08
+            hh = np.random.uniform(-1, 1, hh_len) * np.exp(-np.linspace(0, 1, hh_len) * 30) * accent
+            mix[pos:pos + hh_len] += hh
+
+        # ═══ Crossfade for seamless looping ═══
+        fade = int(sr * 0.1)
+        mix[:fade] *= np.linspace(0, 1, fade)
+        mix[-fade:] *= np.linspace(1, 0, fade)
+
+        mix = np.clip(mix, -1, 1)
+        s = (mix * 32767 * 1.0).astype(np.int16)
+        self.game_music = pygame.sndarray.make_sound(np.column_stack((s, s)))
+
+    def play_music(self, track='menu'):
+        """Start looping background music. track = 'menu' or 'game'."""
+        if not self.enabled: return
+        self.stop_music()
+        snd = self.menu_music if track == 'menu' else self.game_music
+        if snd:
+            self.music_channel = snd.play(loops=-1)
+            self._current_track = track
+
+    def stop_music(self):
+        """Stop background music."""
+        if self.music_channel:
+            self.music_channel.stop()
+            self.music_channel = None
+        self._current_track = None
+
+    def play(self, name):
+        if self.enabled and name in self.sounds: self.sounds[name].play()
+
+    def toggle(self):
+        self.enabled = not self.enabled
+        if not self.enabled:
+            self.stop_music()
+        elif self._current_track:
+            self.play_music(self._current_track)
+
+# ============================================================================
+# CAMERA — Forward-scrolling with shake
+# ============================================================================
+
+class Camera:
+    def __init__(self):
+        self.x = 0.0
+        self.shake = 0.0
+
+    def update(self, player_x, scroll_speed):
+        target = player_x - SPAWN_X
+        self.x += (target - self.x) * 0.12
+        self.shake *= 0.85
+        if self.shake < 0.5: self.shake = 0
+
+    def add_shake(self, amt):
+        self.shake = max(self.shake, amt)
+
+    def get_x(self):
+        return self.x + random.uniform(-self.shake, self.shake)
+
+    def get_y_off(self):
+        return random.uniform(-self.shake, self.shake) if self.shake > 0 else 0
+
+# ============================================================================
+# PARTICLES
+# ============================================================================
+
+@dataclass
+class Particle:
+    x: float; y: float; vx: float; vy: float
+    life: float; max_life: float; color: tuple; size: float
+    gravity: float = 0.3; shrink: bool = True
+
+class ParticleSystem:
+    def __init__(self):
+        self.particles: List[Particle] = []
+
+    def emit(self, x, y, count, color, speed=(1,5), life=(15,30),
+             size=(2,6), gravity=0.3, angles=(0,360)):
+        for _ in range(count):
+            a = math.radians(random.uniform(*angles))
+            s = random.uniform(*speed)
+            lf = random.uniform(*life)
+            self.particles.append(Particle(
+                x, y, math.cos(a)*s, math.sin(a)*s,
+                lf, lf, color, random.uniform(*size), gravity))
+
+    def emit_trail(self, x, y, color, count=1, sz=3):
+        for _ in range(count):
+            self.particles.append(Particle(
+                x+random.uniform(-3,3), y+random.uniform(-3,3),
+                random.uniform(-0.5,0.5), random.uniform(-1,0),
+                15, 15, color, sz, 0))
+
+    def update(self):
+        alive = []
+        for p in self.particles:
+            p.x += p.vx; p.y += p.vy; p.vy += p.gravity; p.life -= 1
+            if p.life > 0: alive.append(p)
+        self.particles = alive
+
+    def draw(self, surface, cam_x):
+        for p in self.particles:
+            a = max(0, p.life / p.max_life)
+            sz = max(1, int(p.size * a)) if p.shrink else max(1, int(p.size))
+            col = tuple(max(0, min(255, int(c * a))) for c in p.color)
+            sx = p.x - cam_x
+            if -10 < sx < WIDTH + 10:
+                pygame.draw.circle(surface, col, (int(sx), int(p.y)), sz)
+
+    def clear(self):
+        self.particles.clear()
+
+# ============================================================================
+# PARALLAX BACKGROUND
+# ============================================================================
+
+class ParallaxBackground:
+    def __init__(self):
+        self.stars = [(random.randint(0, WIDTH), random.randint(0, int(HEIGHT*0.6)),
+                       random.uniform(0.5, 2.0), random.uniform(0, 6.28))
+                      for _ in range(100)]
+        self.layers = []
+        self._build()
+
+    def _build(self):
+        cfgs = [
+            (0.05, (18,14,35), (60,40,100), 220, 80, 200, 50, 120, 3, 10),
+            (0.15, (24,18,45), (50,70,130), 160, 50, 150, 35, 90, 5, 18),
+            (0.30, (32,24,52), (40,90,160), 110, 30, 110, 25, 70, 8, 25),
+        ]
+        for par, col, glow, base_y, minh, maxh, minw, maxw, ming, maxg in cfgs:
+            lw = WIDTH * 3
+            surf = pygame.Surface((lw, HEIGHT), pygame.SRCALPHA)
+            x = 0
+            while x < lw:
+                w = random.randint(minw, maxw)
+                h = random.randint(minh, maxh)
+                by = HEIGHT - base_y
+                pygame.draw.rect(surf, col, (x, by-h, w, h+base_y))
+                pygame.draw.line(surf, (col[0]+15, col[1]+10, col[2]+20),
+                                (x, by-h), (x+w, by-h), 2)
+                for wy in range(by-h+10, by, 16):
+                    for wx in range(x+4, x+w-4, 12):
+                        if random.random() > 0.4:
+                            pygame.draw.rect(surf, (*glow, 50), (wx, wy, 5, 7))
+                x += w + random.randint(ming, maxg)
+            self.layers.append((surf, par, lw))
+
+    def draw(self, surface, cam_x, t, game_time=0):
+        # Day/night cycle: alternate every 45 seconds
+        cycle_period = 45.0
+        cycle_pos = (game_time % (cycle_period * 2)) / cycle_period  # 0..2
+        if cycle_pos < 1.0:
+            blend = min(1.0, cycle_pos * 2) if cycle_pos < 0.5 else 1.0
+        else:
+            cp = cycle_pos - 1.0
+            blend = 1.0 - min(1.0, cp * 2) if cp < 0.5 else 0.0
+        # blend: 0 = full night, 1 = full day
+        blend = (math.sin((blend - 0.5) * math.pi) + 1) / 2
+
+        # Sky gradient: blend between night and day
+        for y in range(0, HEIGHT, 4):
+            frac = y / HEIGHT
+            nr, ng, nb = int(8 + frac * 8), int(5 + frac * 12), int(25 + frac * 30)
+            dr, dg, db = int(60 + frac * 40), int(120 + frac * 60), int(200 - frac * 60)
+            r = int(nr + (dr - nr) * blend)
+            g = int(ng + (dg - ng) * blend)
+            b = int(nb + (db - nb) * blend)
+            surface.fill((r, g, b), (0, y, WIDTH, 4))
+
+        # Stars: fade out during day
+        star_alpha = 1.0 - blend
+        if star_alpha > 0.05:
+            for sx, sy, br, phase in self.stars:
+                tw = 0.5 + 0.5 * abs(math.sin(t * 1.5 + phase))
+                c = int(min(255, 150 * tw * br * star_alpha))
+                if c > 5:
+                    pygame.draw.circle(surface, (c, c, min(255, c + 50)), (sx, sy), max(1, int(br)))
+
+        # Parallax building layers with day tint
+        for surf, par, lw in self.layers:
+            off = int(cam_x * par) % lw
+            surface.blit(surf, (-off, 0))
+            if lw - off < WIDTH:
+                surface.blit(surf, (lw - off, 0))
+        if blend > 0.1:
+            tint = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            tint.fill((80, 100, 140, int(blend * 40)))
+            surface.blit(tint, (0, 0))
+
+        # Sun during day
+        if blend > 0.3:
+            sun_y = int(80 + (1 - blend) * 100)
+            sun_r = int(20 + blend * 15)
+            gs = pygame.Surface((sun_r * 4, sun_r * 4), pygame.SRCALPHA)
+            pygame.draw.circle(gs, (255, 220, 100, int(40 * blend)), (sun_r * 2, sun_r * 2), sun_r * 2)
+            pygame.draw.circle(gs, (255, 240, 150, int(80 * blend)), (sun_r * 2, sun_r * 2), sun_r)
+            surface.blit(gs, (WIDTH - 150 - sun_r * 2, sun_y - sun_r * 2))
+            pygame.draw.circle(surface, (255, 230, 120), (WIDTH - 150, sun_y), int(sun_r * 0.7))
+
+
+# ============================================================================
+# FIREBALL
+# ============================================================================
+
+class Fireball:
+    BASE_SPEED = 14
+
+    def __init__(self, x, y, direction, is_player=True, speed_mult=1.0):
+        self.x = x; self.y = y
+        self.vx = direction * (self.BASE_SPEED * speed_mult); self.vy = 0
+        self.radius = 8; self.is_player = is_player
+        self.life = 90; self.active = True
+        self.trail = deque(maxlen=8)
+
+    def update(self):
+        self.trail.append((self.x, self.y))
+        self.x += self.vx; self.life -= 1
+        if self.life <= 0: self.active = False
+
+    def draw(self, surface, cam_x):
+        sx = self.x - cam_x
+        if -50 < sx < WIDTH + 50:
+            for i, (tx, ty) in enumerate(self.trail):
+                a = (i+1)/len(self.trail) if self.trail else 0
+                sz = max(1, int(self.radius * a * 0.5))
+                col = NEON_ORANGE if self.is_player else NEON_RED
+                pygame.draw.circle(surface, tuple(int(c*a) for c in col),
+                                  (int(tx - cam_x), int(ty)), sz)
+            col = NEON_ORANGE if self.is_player else NEON_RED
+            pygame.draw.circle(surface, col, (int(sx), int(self.y)), self.radius)
+            pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), self.radius, 2)
+            pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), 3)
+
+
+# ============================================================================
+# PLATFORM — No wrapping, absolute world coordinates
+# ============================================================================
+
+class Platform:
+    def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0):
+        self.x = x; self.y = y
+        self.width = width; self.height = height
+        self.chunk_id = chunk_id
+        self.moving = moving; self.move_range = move_range
+        self.start_y = y
+        self.time_offset = random.random() * 6.28
+
+    def update(self, t):
+        if self.moving:
+            self.y = self.start_y + math.sin(t * 0.5 + self.time_offset) * self.move_range
+
+    def get_rect(self):
+        return pygame.Rect(self.x, int(self.y), self.width, self.height)
+
+    def draw(self, surface, cam_x, t):
+        sx = self.x - cam_x
+        if -self.width < sx < WIDTH + 50:
+            if self.moving:
+                glow = int(abs(math.sin(t*2+self.time_offset))*30)
+                col = (PLATFORM_SIDE[0]+glow, PLATFORM_SIDE[1], PLATFORM_SIDE[2]+glow)
+            else:
+                col = PLATFORM_SIDE
+            pygame.draw.rect(surface, col, (sx, self.y, self.width, self.height))
+            pygame.draw.rect(surface, PLATFORM_TOP, (sx, self.y, self.width, 8))
+            pygame.draw.line(surface, NEON_CYAN, (sx, self.y), (sx+self.width, self.y), 2)
+            for i in range(0, self.width, 80):
+                pygame.draw.circle(surface, NEON_PURPLE, (int(sx+i+40), int(self.y+18)), 3)
+
+
+# ============================================================================
+# COIN
+# ============================================================================
+
+class Coin:
+    def __init__(self, x, y, chunk_id=0):
+        self.x = x; self.y = y
+        self.chunk_id = chunk_id; self.collected = False
+        self.phase = random.random() * 6.28
+
+    def draw(self, surface, cam_x, t):
+        if self.collected: return
+        sx = self.x - cam_x
+        if -30 < sx < WIDTH + 30:
+            fy = self.y + math.sin(t*3+self.phase)*5
+            gs = pygame.Surface((30, 30), pygame.SRCALPHA)
+            gr = 12 + abs(math.sin(t*4+self.phase))*5
+            pygame.draw.circle(gs, (*NEON_YELLOW, 80), (15, 15), int(gr))
+            surface.blit(gs, (int(sx-15), int(fy-15)))
+            pygame.draw.circle(surface, NEON_YELLOW, (int(sx), int(fy)), 8)
+            pygame.draw.circle(surface, WHITE, (int(sx), int(fy)), 8, 2)
+            pygame.draw.circle(surface, NEON_RED, (int(sx), int(fy)), 4)
+
+
+# ============================================================================
+# POWER-UP
+# ============================================================================
+
+class PowerUp:
+    TYPES = {
+        'shield': {'color': NEON_BLUE, 'duration': 600},
+        'speed': {'color': NEON_YELLOW, 'duration': 480},
+        'magnet': {'color': NEON_PINK, 'duration': 720},
+        'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': 50},
+    }
+
+    def __init__(self, x, y, ptype, chunk_id=0):
+        self.x = x; self.y = y
+        self.ptype = ptype; self.chunk_id = chunk_id
+        self.collected = False
+        self.phase = random.random() * 6.28
+        self.info = self.TYPES[ptype]
+
+    def draw(self, surface, cam_x, t):
+        if self.collected: return
+        sx = self.x - cam_x
+        if -30 < sx < WIDTH + 30:
+            fy = self.y + math.sin(t*2+self.phase)*8
+            col = self.info['color']
+            gs = pygame.Surface((40, 40), pygame.SRCALPHA)
+            pulse = abs(math.sin(t*3+self.phase))*6
+            pygame.draw.circle(gs, (*col, 60), (20, 20), int(16+pulse))
+            surface.blit(gs, (int(sx-20), int(fy-20)))
+            if self.ptype == 'heal':
+                # Green cross/plus symbol for heal
+                cw, ch = 6, 14
+                pygame.draw.rect(surface, col, (int(sx - cw//2), int(fy - ch//2), cw, ch))
+                pygame.draw.rect(surface, col, (int(sx - ch//2), int(fy - cw//2), ch, cw))
+                pygame.draw.rect(surface, WHITE, (int(sx - cw//2), int(fy - ch//2), cw, ch), 1)
+                pygame.draw.rect(surface, WHITE, (int(sx - ch//2), int(fy - cw//2), ch, cw), 1)
+            else:
+                pts = [(sx, fy-12), (sx+10, fy), (sx, fy+12), (sx-10, fy)]
+                pygame.draw.polygon(surface, col, [(int(p[0]),int(p[1])) for p in pts])
+                pygame.draw.polygon(surface, WHITE, [(int(p[0]),int(p[1])) for p in pts], 2)
+
+
+# ============================================================================
+# OBSTACLE — Two types: Barrier (blocks, no damage) and Hazard (damage)
+# ============================================================================
+
+class Obstacle:
+    # Type 1: 'barrier' — blocks path for player & enemy, no damage, cyan box
+    # Type 2: 'hazard'  — damages player on contact, enemy ignores it, red spikes
+    TYPES = {
+        'barrier': {'width': 50, 'height': 50, 'color': NEON_CYAN, 'damage': 0},
+        'hazard':  {'width': 35, 'height': 45, 'color': NEON_RED,  'damage': 20},
+    }
+
+    def __init__(self, x, y, otype='barrier', chunk_id=0):
+        self.x = x
+        self.y = y
+        self.otype = otype
+        self.chunk_id = chunk_id
+        self.info = self.TYPES[otype]
+        self.width = self.info['width']
+        self.height = self.info['height']
+        self.active = True
+        self.phase = random.random() * 6.28
+
+    def get_rect(self):
+        return pygame.Rect(self.x - self.width // 2, self.y - self.height,
+                           self.width, self.height)
+
+    def draw(self, surface, cam_x, t):
+        if not self.active:
+            return
+        sx = self.x - cam_x
+        if -self.width < sx < WIDTH + self.width:
+            if self.otype == 'barrier':
+                # Solid cyan/blue box — very distinct from red hazard
+                r = pygame.Rect(sx - self.width // 2, self.y - self.height,
+                                self.width, self.height)
+                # Body
+                pygame.draw.rect(surface, (20, 60, 80), r, border_radius=4)
+                pygame.draw.rect(surface, NEON_CYAN, r, 3, border_radius=4)
+                # Cross-hatch pattern to show "solid wall"
+                for i in range(0, self.width, 10):
+                    pygame.draw.line(surface, (40, 120, 150),
+                                    (int(r.x + i), int(r.y)),
+                                    (int(r.x + i), int(r.y + self.height)), 1)
+                for j in range(0, self.height, 10):
+                    pygame.draw.line(surface, (40, 120, 150),
+                                    (int(r.x), int(r.y + j)),
+                                    (int(r.x + self.width), int(r.y + j)), 1)
+                # Top highlight
+                pygame.draw.line(surface, WHITE,
+                                (int(r.x + 2), int(r.y + 2)),
+                                (int(r.x + self.width - 2), int(r.y + 2)), 2)
+                # Label
+                font = pygame.font.Font(None, 18)
+                txt = font.render("WALL", True, NEON_CYAN)
+                surface.blit(txt, (int(sx - txt.get_width() // 2), int(self.y - self.height // 2 - 6)))
+
+            elif self.otype == 'hazard':
+                # Red spikes — very distinct from blue barrier
+                base_y = self.y
+                tip_y = self.y - self.height
+                col = NEON_RED
+                # Draw triple spike pattern
+                sw = self.width // 3
+                for i in range(3):
+                    lx = int(sx - self.width // 2 + i * sw)
+                    rx = int(lx + sw)
+                    mx = int(lx + sw // 2)
+                    pygame.draw.polygon(surface, col, [
+                        (lx, int(base_y)), (mx, int(tip_y + i * 5)), (rx, int(base_y))
+                    ])
+                    pygame.draw.polygon(surface, (255, 120, 120), [
+                        (lx, int(base_y)), (mx, int(tip_y + i * 5)), (rx, int(base_y))
+                    ], 2)
+                # Pulsing danger glow
+                pulse = abs(math.sin(t * 5 + self.phase)) * 6
+                glow_s = pygame.Surface((self.width + 20, self.height + 20), pygame.SRCALPHA)
+                pygame.draw.rect(glow_s, (*NEON_RED, int(30 + pulse * 5)),
+                                 (0, 0, self.width + 20, self.height + 20), border_radius=5)
+                surface.blit(glow_s, (int(sx - self.width // 2 - 10), int(tip_y - 10)))
+                # Skull warning icon
+                pygame.draw.circle(surface, NEON_YELLOW,
+                                   (int(sx), int(tip_y - 8)), int(4 + pulse // 2))
+
+
+# ============================================================================
+# PLAYER — Forward-only endless runner
+# ============================================================================
+
+class Player:
+    def __init__(self, x=SPAWN_X, y=SPAWN_Y):
+        self.world_x = float(x); self.y = float(y)
+        self.vx = 0.0; self.vy = 0.0
+        self.width = 30; self.height = 50
+        self.scroll_speed = BASE_SCROLL_SPEED
+        self.on_ground = False
+        self.health = 200; self.max_health = 200
+        self.coins = 0; self.facing_right = True
+        self.invincible = 0
+        self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
+        self.fireball_cooldown = 0; self.fireballs = []
+        self.dash_cooldown = 0; self.dash_timer = 0
+        self.jumps_left = 1
+        self.coyote_timer = 0; self.jump_buffer = 0; self.prev_on_ground = False
+        self._jump_consumed = False
+        self.anim_time = 0.0; self.land_squash = 0; self.state = "run"
+        self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
+        self.combo = 0; self.combo_timer = 0
+        self.distance = 0.0
+        self.skin_color = 'cyan'  # Default skin
+
+    def get_rect(self):
+        return pygame.Rect(int(self.world_x) - self.width//2,
+                           int(self.y) - self.height, self.width, self.height)
+
+    def update(self, keys, platforms, difficulty, dt, particles, sound):
+        self.anim_time += dt
+        speed_mult = 1.0 + difficulty * 0.08
+        if self.speed_boost_timer > 0:
+            speed_mult *= 1.5; self.speed_boost_timer -= 1
+        self.scroll_speed = BASE_SCROLL_SPEED * speed_mult
+
+        if self.combo_timer > 0: self.combo_timer -= 1
+        else: self.combo = 0
+
+        # Auto-forward + optional sprint
+        self.vx = self.scroll_speed
+        if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+            self.vx = self.scroll_speed * 1.5
+        # No backward movement at all
+
+        # Dash
+        if self.can_dash and (keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]):
+            if self.dash_cooldown <= 0 and self.dash_timer <= 0:
+                self.dash_timer = DASH_DURATION
+                self.dash_cooldown = DASH_COOLDOWN
+                self.vx = self.scroll_speed * 3.5
+                self.invincible = max(self.invincible, DASH_DURATION)
+                sound.play('dash')
+        if self.dash_timer > 0:
+            self.dash_timer -= 1; self.state = "dash"
+            particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
+        if self.dash_cooldown > 0: self.dash_cooldown -= 1
+
+        # Coyote time
+        if self.on_ground:
+            self.coyote_timer = COYOTE_FRAMES
+            self.jumps_left = 2 if self.can_double_jump else 1
+            self._jump_consumed = False  # Allow new jumps from ground
+        elif self.coyote_timer > 0:
+            self.coyote_timer -= 1
+
+        # Jump buffer
+        jump_pressed = keys[pygame.K_SPACE] or keys[pygame.K_w] or keys[pygame.K_UP]
+        if jump_pressed and not self._jump_consumed:
+            self.jump_buffer = JUMP_BUFFER_FRAMES
+        elif not jump_pressed:
+            if self.jump_buffer > 0: self.jump_buffer -= 1
+            self._jump_consumed = False  # Allow next press after key release
+
+        # Jump logic
+        if self.jump_buffer > 0:
+            if self.coyote_timer > 0 and self.jumps_left > 0:
+                self.vy = PLAYER_JUMP_POWER; self.on_ground = False
+                self.coyote_timer = 0; self.jump_buffer = 0; self.jumps_left -= 1
+                self._jump_consumed = True  # Must release key before next jump
+                sound.play('jump')
+                particles.emit(self.world_x, self.y, 6, NEON_CYAN,
+                              speed=(1,3), life=(10,20), size=(2,4), angles=(200,340))
+            elif self.can_double_jump and self.jumps_left > 0 and not self.on_ground:
+                self.vy = PLAYER_JUMP_POWER * 0.85
+                self.jumps_left -= 1; self.jump_buffer = 0
+                self._jump_consumed = True
+                sound.play('double_jump')
+                particles.emit(self.world_x, self.y, 8, NEON_GREEN,
+                              speed=(2,4), life=(10,18), size=(2,5), angles=(0,360))
+
+        if not jump_pressed and self.vy < -5: self.vy *= 0.7
+
+        # Fireball — shoots BACKWARD to hit chasing enemy
+        if self.can_shoot and keys[pygame.K_f] and self.fireball_cooldown == 0:
+            self.fireballs.append(Fireball(self.world_x - 20, self.y - self.height//2, -1, True, speed_mult))
+            self.fireball_cooldown = FIREBALL_COOLDOWN_MAX
+            sound.play('shoot')
+        if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
+        for fb in self.fireballs[:]:
+            fb.update()
+            if not fb.active: self.fireballs.remove(fb)
+
+        # Physics — sub-step collision to prevent tunneling at high speed
+        self.vy += GRAVITY
+        # Break movement into sub-steps so we never move more than MAX_STEP pixels
+        # per step. This prevents the player from phasing through platform edges.
+        MAX_STEP = 4.0
+        total_dx = self.vx
+        total_dy = self.vy
+        steps = max(1, int(max(abs(total_dx), abs(total_dy)) / MAX_STEP) + 1)
+        step_dx = total_dx / steps
+        step_dy = total_dy / steps
+
+        # Collision
+        was_on_ground = self.on_ground
+        self.on_ground = False
+
+        for _step in range(steps):
+            self.world_x += step_dx
+            self.y += step_dy
+
+            pr = self.get_rect()
+            for plat in platforms:
+                plr = plat.get_rect()
+                if pr.colliderect(plr):
+                    # Calculate overlap on each axis
+                    overlap_left = pr.right - plr.left
+                    overlap_right = plr.right - pr.left
+                    overlap_top = pr.bottom - plr.top
+                    overlap_bottom = plr.bottom - pr.top
+
+                    # Find the smallest overlap to determine push direction
+                    min_overlap = min(overlap_left, overlap_right, overlap_top, overlap_bottom)
+
+                    if min_overlap == overlap_top and self.vy >= 0:
+                        # Landing on top
+                        self.y = plr.top; self.vy = 0; self.on_ground = True
+                        step_dy = 0  # Stop vertical movement for remaining steps
+                    elif min_overlap == overlap_bottom and self.vy < 0:
+                        # Hitting head on bottom
+                        self.y = plr.bottom + self.height; self.vy = 0
+                        step_dy = 0
+                    elif min_overlap == overlap_left and self.vx > 0:
+                        # Running into left side of platform
+                        self.world_x = plr.left - self.width // 2; self.vx = 0
+                        step_dx = 0  # Stop horizontal movement for remaining steps
+                    elif min_overlap == overlap_right and self.vx < 0:
+                        # Running into right side of platform
+                        self.world_x = plr.right + self.width // 2; self.vx = 0
+                        step_dx = 0
+
+                    # Refresh rect after correction
+                    pr = self.get_rect()
+
+        self.distance = self.world_x - SPAWN_X
+
+        if self.on_ground and not was_on_ground and not self.prev_on_ground:
+            self.land_squash = 8; sound.play('land')
+            particles.emit(self.world_x, self.y, 4, (150,150,180),
+                          speed=(1,3), life=(8,15), size=(1,3), angles=(200,340))
+        self.prev_on_ground = was_on_ground
+        if self.land_squash > 0: self.land_squash -= 1
+
+        if self.y > HEIGHT + 300: self.health = 0
+        if self.invincible > 0: self.invincible -= 1
+        if self.shield_timer > 0: self.shield_timer -= 1
+        if self.magnet_timer > 0: self.magnet_timer -= 1
+
+        if self.dash_timer > 0: self.state = "dash"
+        elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
+        else: self.state = "run"
+
+    def draw(self, surface, cam_x, game_time):
+        sx = self.world_x - cam_x
+        if -100 < sx < WIDTH + 100:
+            if self.invincible > 0 and self.invincible % 4 < 2: return
+            dw, dh = self.width, self.height
+            if self.state == "jump" and self.vy < -5:
+                dw = int(self.width * 0.85); dh = int(self.height * 1.12)
+            elif self.land_squash > 0:
+                s = self.land_squash / 8
+                dw = int(self.width * (1 + 0.2 * s)); dh = int(self.height * (1 - 0.15 * s))
+
+            bx = sx - dw // 2; by = self.y - dh
+            color = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
+                     'gold': (255, 200, 50), 'crimson': (200, 30, 30),
+                     'ice': (130, 200, 255), 'shadow': (140, 50, 200)}.get(self.skin_color, NEON_CYAN)
+            accent = NEON_PINK
+            body_fill = (18, 18, 30)
+            if self.shield_timer > 0: color = (100, 200, 255); accent = (180, 230, 255)
+            if self.speed_boost_timer > 0: color = NEON_YELLOW; accent = (255, 180, 0)
+            if self.invincible > 0: color = WHITE; accent = NEON_CYAN
+            color_dim = (max(0, color[0]//3), max(0, color[1]//3), max(0, color[2]//3))
+
+            cx = int(sx)
+            btm = int(self.y)
+            gt = game_time
+            pulse = abs(math.sin(gt * 3))
+
+            # ─── GROUND SHADOW ───
+            if self.on_ground:
+                shadow_s = pygame.Surface((dw + 12, 6), pygame.SRCALPHA)
+                pygame.draw.ellipse(shadow_s, (0, 0, 0, 50), (0, 0, dw + 12, 6))
+                surface.blit(shadow_s, (cx - (dw + 12) // 2, btm - 2))
+
+            # ─── DASH AFTERIMAGES ───
+            if self.state == "dash":
+                for i in range(1, 5):
+                    ax = cx - i * 14
+                    aa = max(0, 80 - i * 20)
+                    af = pygame.Surface((dw + 4, dh + 4), pygame.SRCALPHA)
+                    pygame.draw.rect(af, (*color[:3], aa), (2, 2, dw, dh), border_radius=8)
+                    surface.blit(af, (ax - dw // 2 - 2, int(by - 2)))
+
+            # ─── JET EXHAUST (when falling) ───
+            if not self.on_ground and self.vy > 0:
+                for side in [-1, 1]:
+                    jx = cx + side * (dw // 4)
+                    jy = btm + 1
+                    flicker = random.uniform(0.5, 1.0)
+                    jet_h = int(4 + flicker * 6 + abs(self.vy) * 0.3)
+                    jet_s = pygame.Surface((8, jet_h + 4), pygame.SRCALPHA)
+                    for jj in range(jet_h):
+                        ja = max(0, int(180 * (1 - jj / jet_h) * flicker))
+                        jr = int(3 * (1 - jj / jet_h))
+                        if jr > 0:
+                            pygame.draw.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
+                    surface.blit(jet_s, (jx - 4, jy))
+
+            # ─── MAIN BODY (rounded rectangle — matches enemy style) ───
+            body_rect = pygame.Rect(int(bx), int(by), dw, dh)
+            pygame.draw.rect(surface, body_fill, body_rect, border_radius=8)
+            pygame.draw.rect(surface, color, body_rect, 2, border_radius=8)
+
+            # Inner horizontal accent lines (circuit pattern)
+            for ln_i in range(3):
+                ln_y = int(by + dh * 0.3 + ln_i * (dh * 0.18))
+                ln_alpha = int(40 + math.sin(gt * 2 + ln_i * 0.5) * 20)
+                pygame.draw.line(surface, (*color_dim, ),
+                                (int(bx + 5), int(ln_y)), (int(bx + dw - 5), int(ln_y)), 1)
+
+            # ─── EYES (dual glowing, with trailing afterglow) ───
+            eye_y = int(by + dh * 0.22)
+            eye_spacing = 7
+            eye_r = int(4 + pulse * 1.5)
+
+            for eye_side in [-1, 1]:
+                ex = cx + eye_side * eye_spacing
+                ey = eye_y
+
+                # Eye trail (afterglow streaks — speed-based length)
+                trail_len = 3 + int(abs(self.vx) * 0.3)
+                for ti in range(trail_len, 0, -1):
+                    ta = max(0, int(50 * (1 - ti / trail_len)))
+                    tr_s = pygame.Surface((2, eye_r * 2), pygame.SRCALPHA)
+                    tr_s.fill((*color[:3], ta))
+                    surface.blit(tr_s, (ex - eye_r - ti, ey - eye_r))
+
+                # Eye glow aura
+                eg_s = pygame.Surface((eye_r * 3, eye_r * 3), pygame.SRCALPHA)
+                eg_a = int(40 + pulse * 40)
+                pygame.draw.circle(eg_s, (*color[:3], eg_a), (eye_r * 3 // 2, eye_r * 3 // 2), eye_r + 2)
+                surface.blit(eg_s, (ex - eye_r * 3 // 2, ey - eye_r * 3 // 2))
+
+                # Eye body
+                pygame.draw.circle(surface, color, (ex, ey), eye_r)
+                # Bright pupil
+                pygame.draw.circle(surface, WHITE, (ex, ey), max(1, eye_r // 2))
+
+
+
+
+
+
+            # ─── SHIELD BUBBLE ───
+            if self.shield_timer > 0:
+                rad = int(max(dw, dh) * 0.8)
+                ss = pygame.Surface((rad * 2 + 10, rad * 2 + 10), pygame.SRCALPHA)
+                sc = rad + 5
+                p = abs(math.sin(gt * 3))
+                pygame.draw.circle(ss, (100, 200, 255, int(20 + p * 15)), (sc, sc), rad)
+                pygame.draw.circle(ss, (180, 240, 255, int(40 + p * 25)), (sc, sc), rad, 2)
+                for a_i in range(6):
+                    a1 = math.radians(a_i * 60 + gt * 40)
+                    a2 = math.radians((a_i + 1) * 60 + gt * 40)
+                    x1 = int(sc + math.cos(a1) * rad * 0.85)
+                    y1 = int(sc + math.sin(a1) * rad * 0.85)
+                    x2 = int(sc + math.cos(a2) * rad * 0.85)
+                    y2 = int(sc + math.sin(a2) * rad * 0.85)
+                    pygame.draw.line(ss, (150, 220, 255, int(40 + p * 30)), (x1, y1), (x2, y2), 1)
+                surface.blit(ss, (int(sx - rad - 5), int(by + dh // 2 - rad - 5)))
+
+            # ─── SPEED BOOST LINES ───
+            if self.speed_boost_timer > 0:
+                for _ in range(4):
+                    lx = cx - random.randint(15, 40)
+                    ly = int(by + random.randint(5, dh - 5))
+                    ll = random.randint(8, 22)
+                    la = random.randint(100, 200)
+                    line_s = pygame.Surface((ll, 2), pygame.SRCALPHA)
+                    line_s.fill((*NEON_YELLOW[:3], la))
+                    surface.blit(line_s, (lx - ll, ly))
+
+        for fb in self.fireballs:
+            fb.draw(surface, cam_x)
+
+
+# ============================================================================
+# Q-LEARNING AGENT — Adaptive AI for enemy chase behaviour
+# ============================================================================
+
+class QLearningAgent:
+    """Lightweight tabular Q-learning agent for enemy chase AI.
+
+    Learns online during gameplay — the enemy adapts to player patterns
+    instead of following fixed hardcoded rules.
+
+    State space (~200 discrete states):
+        (distance_bucket, y_delta_bucket, has_ground_ahead, player_speed_bucket)
+
+    Actions (5):
+        chase, jump, sprint, slow_down, use_ability
+
+    Rewards:
+        +1  per-frame for getting closer to the player
+        +5  for making contact with the player
+        -1  for falling far below the player
+        -2  for colliding with a barrier obstacle
+    """
+
+    ACTIONS = ['chase', 'jump', 'sprint', 'slow_down', 'use_ability']
+
+    # Distance buckets (world pixels)
+    DIST_BINS = [100, 200, 400, 600]        # -> 5 buckets
+    # Y-delta buckets (positive = player is above enemy)
+    Y_BINS = [-80, -30, 30, 80]             # -> 5 buckets
+    # Player speed buckets
+    SPEED_BINS = [3.0, 5.0, 7.0]            # -> 4 buckets
+    # Total states: 5 * 5 * 2 * 4 = 200
+
+    def __init__(self, alpha=0.1, gamma=0.9, epsilon=0.15):
+        self.alpha = alpha       # Learning rate
+        self.gamma = gamma       # Discount factor
+        self.epsilon = epsilon   # Exploration rate (epsilon-greedy)
+        self.q_table = {}        # state-tuple -> np.array[5]
+        self.prev_state = None
+        self.prev_action = None
+        self.prev_dist = 0.0
+
+    # ---- helpers --------------------------------------------------------
+
+    @staticmethod
+    def _bucket(value, bins):
+        """Map a continuous value to a discrete bucket index."""
+        for i, edge in enumerate(bins):
+            if value < edge:
+                return i
+        return len(bins)
+
+    def _state(self, dx, dy, has_ground, player_speed):
+        """Convert continuous observations to a hashable state tuple."""
+        return (
+            self._bucket(abs(dx), self.DIST_BINS),
+            self._bucket(dy, self.Y_BINS),
+            int(has_ground),
+            self._bucket(player_speed, self.SPEED_BINS),
+        )
+
+    def _q(self, state):
+        """Return Q-values for *state*, lazily initialised to zeros."""
+        if state not in self.q_table:
+            self.q_table[state] = np.zeros(len(self.ACTIONS))
+        return self.q_table[state]
+
+    # ---- public API ------------------------------------------------------
+
+    def choose(self, state):
+        """Epsilon-greedy action selection."""
+        if random.random() < self.epsilon:
+            return random.randint(0, len(self.ACTIONS) - 1)
+        return int(np.argmax(self._q(state)))
+
+    def learn(self, state, reward):
+        """TD(0) update: Q(s,a) <- Q(s,a) + alpha * [r + gamma * max Q(s') - Q(s,a)]"""
+        if self.prev_state is not None and self.prev_action is not None:
+            q_old = self._q(self.prev_state)
+            q_new = self._q(state)
+            q_old[self.prev_action] += self.alpha * (
+                reward + self.gamma * np.max(q_new) - q_old[self.prev_action]
+            )
+
+    def step(self, dx, dy, has_ground, player_speed,
+             on_ground, hit_obstacle, made_contact):
+        """Full per-frame cycle: compute reward -> learn -> act.
+
+        Returns an action index into ACTIONS.
+        """
+        state = self._state(dx, dy, has_ground, player_speed)
+
+        # ---- reward from what happened since last call ----
+        reward = 0.0
+        dist_now = abs(dx)
+        if self.prev_dist > 0:
+            reward += (self.prev_dist - dist_now) * 0.01   # closer -> positive
+        if made_contact:
+            reward += 5.0
+        if hit_obstacle:
+            reward -= 2.0
+        if not on_ground and dy > 200:
+            reward -= 1.0
+
+        self.learn(state, reward)
+        action_idx = self.choose(state)
+
+        self.prev_state = state
+        self.prev_action = action_idx
+        self.prev_dist = dist_now
+        return action_idx
+
+
+# ============================================================================
+# ENEMY — Single persistent chaser with special abilities
+# ============================================================================
+
+class ChaserEnemy:
+    # Abilities cycle in a fixed, predictable order
+    ABILITY_CYCLE = ['stealth', 'rage', 'shield_break', 'phase_shift']
+
+    def __init__(self, x, y, difficulty=0, eid=0):
+        self.world_x = float(x); self.y = float(y)
+        self.vx = 0.0; self.vy = 0.0
+        self.width = 40; self.height = 45
+        self.difficulty = difficulty; self.eid = eid
+        self.base_speed = 2.8
+        self.speed = self.base_speed
+        self.jump_power = -14; self.on_ground = False
+        self.stunned = 0; self.active = True
+        self.recovering = False  # Speed-up recovery after stun
+        self.can_shoot = False
+        self.fireball_cooldown = 0; self.fireballs = []
+        self.attack_cooldown = 0
+        # Ability system — deterministic cycle
+        self.current_ability = None
+        self.ability_timer = 0
+        self.ability_cooldown = 0
+        self.stealth_alpha = 255  # For stealth fade
+        self.rage_active = False
+        self.phase_shift_active = False
+        self.ability_announce = ""; self.announce_timer = 0
+        # Cycle-based activation: fixed interval, cycles through abilities in order
+        self.ability_cycle_index = 0  # Index into the cycle
+        self.ability_cycle_timer = 0  # Counts up each frame
+        self.ability_cycle_interval = 480  # 8 seconds at 60fps (decreases with difficulty)
+        # Q-Learning agent for adaptive enemy behaviour
+        self.q_agent = QLearningAgent()
+        self._q_action = 'chase'   # Current Q-learning action name
+        self._hit_obstacle = False # Reward signal: collided with barrier
+        self._made_contact = False # Reward signal: touched the player
+
+    def get_dist(self, player):
+        dx = player.world_x - self.world_x
+        dy = player.y - self.y
+        return math.hypot(dx, dy), dx, dy
+
+    def _activate_ability(self, difficulty, allow_activation=True):
+        """Cycle-based ability activation with uniform timing.
+
+        The cycle timer ALWAYS ticks every frame.  This guarantees uniform
+        intervals between abilities regardless of stun, cooldown, or grace
+        period.  The master ABILITY_CYCLE list is walked in order; abilities
+        not yet unlocked at the current difficulty are skipped.
+        """
+        # --- always tick the cycle timer for uniform pacing ---
+        self.ability_cycle_interval = max(240, 480 - int(difficulty * 30))
+        self.ability_cycle_timer += 1
+
+        # Can't fire during grace period
+        if not allow_activation:
+            return
+        # Can't fire during cooldown, stun, or while an ability is active
+        if self.ability_cooldown > 0 or self.stunned > 0 or self.current_ability is not None:
+            return
+        if self.ability_cycle_timer < self.ability_cycle_interval:
+            return
+
+        # --- time to activate ------------------------------------------------
+        self.ability_cycle_timer = 0
+
+        # Build the set of abilities available at the current difficulty
+        available = {'stealth', 'rage'}
+        if difficulty > 3: available.add('shield_break')
+        if difficulty > 5: available.add('phase_shift')
+
+        # Walk the master cycle to find the next available ability
+        chosen = None
+        for _ in range(len(self.ABILITY_CYCLE)):
+            idx = self.ability_cycle_index % len(self.ABILITY_CYCLE)
+            self.ability_cycle_index += 1
+            candidate = self.ABILITY_CYCLE[idx]
+            if candidate in available:
+                chosen = candidate
+                break
+
+        if chosen is None:
+            return  # No unlocked ability found (should not happen)
+
+        self.current_ability = chosen
+        if chosen == 'stealth':
+            self.ability_timer = 300  # 5 seconds invisible
+            self.ability_announce = "STEALTH MODE!"
+        elif chosen == 'rage':
+            self.ability_timer = 240  # 4 seconds of rage speed
+            self.rage_active = True
+            self.ability_announce = "RAGE BURST!"
+        elif chosen == 'shield_break':
+            self.ability_timer = 60
+            self.ability_announce = "SHIELD BREAK!"
+        elif chosen == 'phase_shift':
+            self.ability_timer = 180  # 3 seconds ghostly
+            self.phase_shift_active = True
+            self.ability_announce = "PHASE SHIFT!"
+        self.ability_cooldown = 300  # 5s cooldown after each ability ends
+        self.announce_timer = 90
+
+    def _update_ability(self, player, particles):
+        if self.ability_timer > 0:
+            self.ability_timer -= 1
+            if self.current_ability == 'stealth':
+                self.stealth_alpha = max(25, int(255 * (1 - 0.85)))  # Nearly invisible
+                particles.emit_trail(self.world_x, self.y - self.height//2,
+                                    (100, 0, 150), 1, 2)
+                # Shoot while in stealth mode
+                d, dx, dy = self.get_dist(player)
+                if d < 500 and self.fireball_cooldown <= 0 and random.random() < 0.008:
+                    direction = 1 if dx > 0 else -1
+                    enemy_speed_mult = 1.0 + self.difficulty * 0.08
+                    self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False, enemy_speed_mult))
+                    self.fireball_cooldown = 180
+            elif self.current_ability == 'rage':
+                self.speed = self.base_speed * 2.5
+                particles.emit_trail(self.world_x, self.y - self.height//2,
+                                    NEON_RED, 2, 4)
+            elif self.current_ability == 'shield_break':
+                # Nullify player's shield
+                player.shield_timer = 0
+            elif self.current_ability == 'phase_shift':
+                # Move through platforms (handled in physics)
+                particles.emit_trail(self.world_x, self.y - self.height//2,
+                                    (0, 150, 255), 1, 3)
+
+            if self.ability_timer <= 0:
+                self.current_ability = None
+                self.stealth_alpha = 255
+                self.rage_active = False
+                self.phase_shift_active = False
+                self.speed = self.base_speed
+        if self.ability_cooldown > 0: self.ability_cooldown -= 1
+        if self.announce_timer > 0: self.announce_timer -= 1
+
+    def update(self, player, platforms, particles, difficulty, game_time=0, obstacles=None):
+        self.difficulty = difficulty
+
+        # --- Grace period: less hostile for first 15 seconds ---
+        grace = max(0.0, 1.0 - game_time / 15.0)  # 1.0 at t=0, 0 at t=15
+        speed_mult = 1.0 - grace * 0.45  # Start at 55% speed, ramp to 100%
+
+        self.base_speed = (2.8 + difficulty * 0.2) * speed_mult
+        if not self.rage_active:
+            self.speed = self.base_speed
+        self.can_shoot = difficulty >= 4
+
+        # Ability cycling: timer always ticks; activation gated by grace
+        self._activate_ability(difficulty, allow_activation=grace < 0.3)
+        self._update_ability(player, particles)
+
+        if self.stunned > 0:
+            self.stunned -= 1; self.vx *= 0.3
+            # When stun ends, check if we need to recover (speed-up to catch player)
+            if self.stunned == 0:
+                d, dx, dy = self.get_dist(player)
+                if dx > 300:
+                    self.recovering = True
+        else:
+            d, dx, dy = self.get_dist(player)
+
+            # --- Q-Learning step (adaptive chase AI) ---
+            look_dir = 60 if dx > 0 else -60
+            ql_check_x = self.world_x + look_dir
+            ql_has_ground = False
+            for p in platforms:
+                pr = p.get_rect()
+                if pr.left < ql_check_x < pr.right and abs(pr.top - self.y) < 30:
+                    ql_has_ground = True; break
+            q_idx = self.q_agent.step(
+                dx, dy, ql_has_ground, player.scroll_speed,
+                self.on_ground, self._hit_obstacle, self._made_contact
+            )
+            self._q_action = self.q_agent.ACTIONS[q_idx]
+            self._hit_obstacle = False   # reset for this frame
+            self._made_contact = False
+
+            # Recovery mode: sprint back to player after stun knockback
+            if self.recovering:
+                if dx > 250:
+                    self.vx = self.base_speed * 4.0  # Sprint at 4x speed
+                    # Jump to keep up if needed
+                    if self.on_ground and dy < -40:
+                        self.vy = self.jump_power; self.on_ground = False
+                else:
+                    self.recovering = False  # Close enough, resume normal chase
+            else:
+                # --- Base chase direction (rule-based foundation) ---
+                if dx > 20: self.vx = self.speed
+                elif dx < -20: self.vx = -self.speed
+                else: self.vx = 0
+
+                # --- Q-Learning action overlay ---
+                if self._q_action == 'sprint':
+                    self.vx *= 1.8
+                elif self._q_action == 'slow_down':
+                    self.vx *= 0.5
+                elif self._q_action == 'jump' and self.on_ground:
+                    self.vy = self.jump_power; self.on_ground = False
+                # 'chase' -> no modification;  'use_ability' -> handled by cycle
+
+                # Jump if player is above and enemy is on ground
+                if self.on_ground and dy < -40:
+                    self.vy = self.jump_power; self.on_ground = False
+
+                # Jump over gaps
+                if self.on_ground:
+                    gap_check_x = self.world_x + (50 if self.vx > 0 else -50)
+                    has_ground = False
+                    for p in platforms:
+                        pr = p.get_rect()
+                        if pr.left < gap_check_x < pr.right and abs(pr.top - self.y) < 20:
+                            has_ground = True; break
+                    if not has_ground and abs(self.vx) > 1:
+                        self.vy = self.jump_power * 0.85; self.on_ground = False
+
+                # Keep enemy visible — proportional speed scaling (no teleport)
+                catchup_threshold = int(200 + grace * 200)  # 400 early, 200 later
+                if dx > catchup_threshold:
+                    self.vx = self.speed * (1.5 + (1.0 - grace) * 0.5)
+                if dx > catchup_threshold + 150:
+                    self.vx = self.speed * (2.0 + (1.0 - grace) * 1.0)
+                if dx > catchup_threshold + 400:
+                    self.vx = self.speed * (3.5 + (1.0 - grace) * 1.5)
+
+            # Shooting — scale fireball speed with difficulty
+            enemy_speed_mult = 1.0 + self.difficulty * 0.08
+            if self.can_shoot and self.fireball_cooldown <= 0 and d < 400:
+                if random.random() < 0.006:
+                    direction = 1 if dx > 0 else -1
+                    self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False, enemy_speed_mult))
+                    self.fireball_cooldown = 200
+            if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
+
+        # Physics — sub-step collision to prevent tunneling at high speed
+        self.vy += GRAVITY
+        total_dx = self.vx
+        total_dy = self.vy
+        MAX_STEP = 5.0
+        steps = max(1, int(max(abs(total_dx), abs(total_dy)) / MAX_STEP) + 1)
+        step_dx = total_dx / steps
+        step_dy = total_dy / steps
+
+        self.on_ground = False
+
+        for _step in range(steps):
+            self.world_x += step_dx
+            self.y += step_dy
+
+            er = pygame.Rect(int(self.world_x) - self.width // 2,
+                             int(self.y) - self.height, self.width, self.height)
+
+            # --- Platform collision ---
+            for p in platforms:
+                pr = p.get_rect()
+                # During phase_shift, only collide with ground-level platforms (height >= 100)
+                if self.phase_shift_active and p.height < 100:
+                    continue
+                if er.colliderect(pr):
+                    # 4-axis overlap resolution (same as player)
+                    overlap_left = er.right - pr.left
+                    overlap_right = pr.right - er.left
+                    overlap_top = er.bottom - pr.top
+                    overlap_bottom = pr.bottom - er.top
+                    min_overlap = min(overlap_left, overlap_right, overlap_top, overlap_bottom)
+
+                    if min_overlap == overlap_top and self.vy >= 0:
+                        self.y = pr.top; self.vy = 0; self.on_ground = True
+                        step_dy = 0
+                    elif min_overlap == overlap_bottom and self.vy < 0:
+                        self.y = pr.bottom + self.height; self.vy = 0
+                        step_dy = 0
+                    elif min_overlap == overlap_left and self.vx > 0:
+                        self.world_x = pr.left - self.width // 2; self.vx = 0
+                        step_dx = 0
+                    elif min_overlap == overlap_right and self.vx < 0:
+                        self.world_x = pr.right + self.width // 2; self.vx = 0
+                        step_dx = 0
+
+                    er = pygame.Rect(int(self.world_x) - self.width // 2,
+                                     int(self.y) - self.height, self.width, self.height)
+
+            # --- Obstacle (barrier) collision — sub-step safe ---
+            if obstacles and not self.phase_shift_active:
+                for obs in obstacles:
+                    if not obs.active or obs.otype != 'barrier':
+                        continue
+                    obs_r = obs.get_rect()
+                    if er.colliderect(obs_r):
+                        self._hit_obstacle = True  # Q-learning reward signal
+                        overlap_left = er.right - obs_r.left
+                        overlap_right = obs_r.right - er.left
+                        overlap_top = er.bottom - obs_r.top
+                        overlap_bottom = obs_r.bottom - er.top
+                        min_overlap = min(overlap_left, overlap_right,
+                                          overlap_top, overlap_bottom)
+
+                        if min_overlap == overlap_top and self.vy >= 0:
+                            self.y = obs_r.top; self.vy = 0; self.on_ground = True
+                            step_dy = 0
+                        elif min_overlap == overlap_bottom and self.vy < 0:
+                            self.y = obs_r.bottom + self.height; self.vy = 0
+                            step_dy = 0
+                        elif min_overlap == overlap_left and self.vx > 0:
+                            # Side collision: push out AND auto-jump over
+                            self.world_x = obs_r.left - self.width // 2
+                            step_dx = 0
+                            if self.on_ground:
+                                self.vy = self.jump_power * 0.8
+                                self.on_ground = False
+                        elif min_overlap == overlap_right and self.vx < 0:
+                            self.world_x = obs_r.right + self.width // 2
+                            step_dx = 0
+
+                        er = pygame.Rect(int(self.world_x) - self.width // 2,
+                                         int(self.y) - self.height,
+                                         self.width, self.height)
+
+        # Hard floor — never fall below ground regardless of state
+        if self.y > GROUND_Y:
+            self.y = GROUND_Y; self.vy = 0; self.on_ground = True
+        if self.y > HEIGHT + 200:
+            self.y = GROUND_Y - 50; self.vy = 0
+
+        # Update fireballs
+        for fb in self.fireballs[:]:
+            fb.update()
+            pdx = fb.x - player.world_x
+            pdy = fb.y - (player.y - player.height//2)
+            if fb.active and math.hypot(pdx, pdy) < 25 and player.invincible == 0:
+                if player.shield_timer <= 0:
+                    player.health -= 12; player.invincible = 30
+                fb.active = False
+            if not fb.active: self.fireballs.remove(fb)
+        if self.attack_cooldown > 0: self.attack_cooldown -= 1
+
+    def check_contact(self, player, sound, particles, camera):
+        if self.stunned > 0 or self.attack_cooldown > 0: return
+        d, _, _ = self.get_dist(player)
+        if d < 40 and player.invincible == 0:
+            self._made_contact = True  # Q-learning reward signal
+            if player.shield_timer <= 0:
+                player.health -= 20
+                sound.play('damage')
+                camera.add_shake(8)
+                particles.emit(player.world_x, player.y - player.height//2, 8, NEON_RED,
+                              speed=(2,5), life=(10,20), size=(2,5))
+            player.invincible = 45
+            self.attack_cooldown = 60
+
+    def check_hit(self, player_fbs, particles, sound):
+        if self.stunned > 0: return False
+        for fb in player_fbs[:]:
+            if not fb.active: continue
+            dx = fb.x - self.world_x
+            dy = fb.y - (self.y - self.height//2)
+            if math.hypot(dx, dy) < 35:
+                self.stunned = 90  # ~1.5 seconds stun
+                fb.active = False
+                # Moderate knockback (stays on-screen)
+                self.vx = -8 if self.vx > 0 else 8
+                sound.play('enemy_hit')
+                particles.emit(self.world_x, self.y - self.height//2, 15,
+                              NEON_CYAN, speed=(3,8), life=(15,35), size=(3,8))
+                # Cancel any active ability on hit
+                self.current_ability = None
+                self.stealth_alpha = 255
+                self.rage_active = False
+                self.phase_shift_active = False
+                self.speed = self.base_speed
+                return True
+        return False
+
+    def draw(self, surface, cam_x, t):
+        if not self.active: return
+        sx = self.world_x - cam_x
+        if -100 < sx < WIDTH + 100:
+            # Stunned blink
+            if self.stunned > 0 and self.stunned % 6 < 3: return
+
+            # Stealth rendering
+            alpha = self.stealth_alpha
+            if self.current_ability == 'stealth' and alpha < 50:
+                # Nearly invisible — only faint outline
+                br = pygame.Rect(sx - self.width//2, self.y - self.height, self.width, self.height)
+                gs = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+                pygame.draw.rect(gs, (180, 0, 255, 20), (0, 0, self.width, self.height), border_radius=8)
+                pygame.draw.rect(gs, (180, 0, 255, 40), (0, 0, self.width, self.height), 2, border_radius=8)
+                surface.blit(gs, (br.x, br.y))
+                return
+
+            # Color based on state — distinct colors per mode
+            if self.rage_active:
+                # Rage mode: pulsing electric blue/black to contrast base red
+                pulse = abs(math.sin(t * 12))
+                b_intensity = min(255, 80 + int(pulse * 175))
+                col = (10, 10, b_intensity)
+            elif self.phase_shift_active:
+                # Phase shift: ghostly purple
+                pulse = abs(math.sin(t * 6))
+                p_intensity = min(255, 120 + int(pulse * 135))
+                col = (p_intensity, 20, min(255, 180 + int(pulse * 75)))
+            elif self.current_ability == 'stealth':
+                # Stealth mode: dark shadow grey-purple
+                col = (50, 20, 70)
+            elif self.current_ability == 'shield_break':
+                # Shield break: orange-black pulsing
+                pulse = abs(math.sin(t * 8))
+                col = (min(255, int(200 * pulse)), min(255, int(80 * pulse)), 0)
+            elif self.stunned > 0:
+                col = (80, 80, 80)  # Grey when stunned
+            else:
+                intensity = min(255, 100 + int(self.difficulty) * 20)
+                col = (intensity, 40, 40)
+
+            br = pygame.Rect(sx - self.width//2, self.y - self.height, self.width, self.height)
+            pygame.draw.rect(surface, col, br, border_radius=8)
+            # Edge color matches mode
+            if self.rage_active:
+                edge_col = (50, 50, 255)  # Blue edge for rage
+            elif self.phase_shift_active:
+                edge_col = NEON_PURPLE
+            elif self.current_ability == 'stealth':
+                edge_col = (100, 50, 150)
+            elif self.current_ability == 'shield_break':
+                edge_col = NEON_ORANGE
+            else:
+                edge_col = NEON_RED
+            pygame.draw.rect(surface, edge_col, br, 2, border_radius=8)
+
+            # Eyes — color varies by mode
+            pulse = abs(math.sin(t * 3)) * 5
+            if self.rage_active:
+                eye_col = (100, 200, 255)  # Bright ice-blue eyes in rage
+            elif self.phase_shift_active:
+                eye_col = (220, 100, 255)  # Violet eyes in phase shift
+            elif self.current_ability == 'stealth':
+                eye_col = (180, 0, 255)  # Purple eyes in stealth
+            else:
+                eye_col = NEON_PINK
+            pygame.draw.circle(surface, eye_col, (int(sx-8), int(self.y-self.height//2-5)), int(5+pulse//2))
+            pygame.draw.circle(surface, eye_col, (int(sx+8), int(self.y-self.height//2-5)), int(5+pulse//2))
+
+            # Stunned stars
+            if self.stunned > 0:
+                for i in range(3):
+                    star_x = sx + math.sin(t * 8 + i * 2.1) * 20
+                    star_y = self.y - self.height - 15 + math.cos(t * 8 + i * 2.1) * 5
+                    pygame.draw.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 3)
+
+            # Ability indicator above head
+            if self.current_ability and self.ability_timer > 0:
+                indicator_col = {'stealth': NEON_PURPLE, 'rage': NEON_RED,
+                                'teleport': NEON_PURPLE, 'shield_break': NEON_ORANGE,
+                                'phase_shift': NEON_BLUE}.get(self.current_ability, WHITE)
+                pygame.draw.circle(surface, indicator_col, (int(sx), int(self.y - self.height - 12)), 6)
+                pygame.draw.circle(surface, WHITE, (int(sx), int(self.y - self.height - 12)), 6, 2)
+
+            if self.can_shoot:
+                pygame.draw.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
+
+        # Ability announcement — large dramatic banner
+        if self.announce_timer > 0:
+            frac = self.announce_timer / 90.0  # 1.0 at start, 0 at end
+            alpha = min(255, int(frac * 400))  # quick fade-in, slow fade-out
+
+            # Ability-specific color and description
+            ab_info = {
+                'STEALTH MODE!':  (NEON_PURPLE, 'PHANTOM IS INVISIBLE!'),
+                'RAGE BURST!':    (NEON_RED, 'PHANTOM SPEED x2.5!'),
+                'SHIELD BREAK!':  (NEON_ORANGE, 'YOUR SHIELD IS NULLIFIED!'),
+                'PHASE SHIFT!':   (NEON_BLUE, 'PHANTOM PASSES THROUGH WALLS!'),
+            }
+            ab_col, ab_desc = ab_info.get(self.ability_announce, (NEON_RED, ''))
+
+            # Full-width banner background
+            banner_h = 70
+            banner_y = 75
+            banner_s = pygame.Surface((WIDTH, banner_h), pygame.SRCALPHA)
+            # Dark tinted background strip
+            pygame.draw.rect(banner_s, (0, 0, 0, min(255, int(180 * frac))),
+                             (0, 0, WIDTH, banner_h))
+            # Colored accent lines top and bottom
+            line_alpha = min(255, int(255 * frac))
+            pygame.draw.line(banner_s, (*ab_col, line_alpha), (0, 0), (WIDTH, 0), 3)
+            pygame.draw.line(banner_s, (*ab_col, line_alpha), (0, banner_h - 1), (WIDTH, banner_h - 1), 3)
+            # Pulsing glow strip
+            t_now = pygame.time.get_ticks() / 1000
+            pulse = abs(math.sin(t_now * 6)) * 0.5 + 0.5
+            glow_strip = pygame.Surface((WIDTH, banner_h), pygame.SRCALPHA)
+            glow_strip.fill((*ab_col, int(15 * pulse * frac)))
+            banner_s.blit(glow_strip, (0, 0))
+            surface.blit(banner_s, (0, banner_y))
+
+            # Main announcement text — large and bold
+            title_font = pygame.font.Font(None, 52)
+            title_txt = title_font.render(f"⚠  {self.ability_announce}  ⚠", True, ab_col)
+            title_txt.set_alpha(alpha)
+            surface.blit(title_txt, (WIDTH // 2 - title_txt.get_width() // 2, banner_y + 8))
+
+            # Description text below
+            if ab_desc:
+                desc_font = pygame.font.Font(None, 28)
+                desc_txt = desc_font.render(ab_desc, True, WHITE)
+                desc_txt.set_alpha(min(255, int(alpha * 0.85)))
+                surface.blit(desc_txt, (WIDTH // 2 - desc_txt.get_width() // 2, banner_y + 44))
+
+        for fb in self.fireballs:
+            fb.draw(surface, cam_x)
+
+
+# ============================================================================
+# CYBER GUN — Enemy turret that appears at 30s, tracks player, shoots after
+#              a decreasing no-damage window (20s -> 15s -> 10s with difficulty)
+# ============================================================================
+
+class CyberGun:
+    """A high-tech turret on the right edge of the screen.
+    - Appears after 30 seconds of game time.
+    - Moves along Y axis, constantly matching the player's height.
+    - Fire threshold scales: 20s at diff 0, down to 10s at diff 8+.
+    """
+    GUN_SCREEN_X = WIDTH - 40  # Body center X on screen when fully visible
+
+    def __init__(self):
+        self.active = False
+        self.y = HEIGHT // 2
+        self.target_y = HEIGHT // 2
+        self.width = 50
+        self.height = 60
+        self.projectiles = []  # Pure screen-space projectiles
+        self.appear_time = 30.0
+        self.base_threshold = 20.0
+        self.no_damage_threshold = 20.0
+        self.last_damage_time = 0.0
+        self.last_player_health = 100
+        self.charge_timer = 0
+        self.charge_max = 45
+        self.appear_anim = 0.0
+        self.body_pulse = 0.0
+
+    def update(self, game_time, player, cam_x, particles, sound, difficulty=0):
+        self._difficulty = difficulty  # Store for _fire speed scaling
+        # Scale threshold: 20s at diff 0 -> 10s at diff 8
+        self.no_damage_threshold = max(10.0, self.base_threshold - difficulty * 1.25)
+
+        if not self.active:
+            if game_time >= self.appear_time:
+                self.active = True
+                self.last_damage_time = game_time
+                self.last_player_health = player.health
+                self.appear_anim = 0.0
+            else:
+                return
+
+        # Slide-in animation
+        if self.appear_anim < 1.0:
+            self.appear_anim = min(1.0, self.appear_anim + 0.02)
+
+        # Track player Y smoothly
+        self.target_y = player.y - player.height // 2
+        self.y += (self.target_y - self.y) * 0.08
+        self.y = max(60, min(HEIGHT - 80, self.y))
+
+        # Detect damage — if player health decreased, reset timer
+        if player.health < self.last_player_health:
+            self.last_damage_time = game_time
+            self.charge_timer = 0
+        self.last_player_health = player.health
+
+        self.body_pulse += 0.05
+
+        # Fire logic
+        time_since_damage = game_time - self.last_damage_time
+        if time_since_damage >= self.no_damage_threshold:
+            if self.charge_timer < self.charge_max:
+                self.charge_timer += 1
+            else:
+                self._fire(player, cam_x, sound, particles)
+                self.last_damage_time = game_time
+                self.charge_timer = 0
+        else:
+            self.charge_timer = 0
+
+        # Player screen position for collision
+        player_sx = player.world_x - cam_x
+
+        # Update projectiles (ALL screen-space)
+        for proj in self.projectiles[:]:
+            proj['x'] -= proj['speed']
+            proj['life'] -= 1
+            proj['trail'].append((proj['x'], proj['y']))
+            if len(proj['trail']) > 12:
+                proj['trail'].pop(0)
+            # Collision — screen-space
+            dx = proj['x'] - player_sx
+            dy = proj['y'] - (player.y - player.height // 2)
+            if abs(dx) < 25 and abs(dy) < 30 and player.invincible == 0:
+                if player.shield_timer <= 0:
+                    player.health -= 12
+                    player.invincible = 30
+                    sound.play('damage')
+                    particles.emit(player.world_x, player.y - player.height // 2,
+                                   10, (255, 0, 80), speed=(2, 6), life=(10, 25), size=(2, 6))
+                self.projectiles.remove(proj)
+                continue
+            if proj['life'] <= 0 or proj['x'] < -100:
+                self.projectiles.remove(proj)
+
+    def _fire(self, player, cam_x, sound, particles):
+        """Fire a projectile from the barrel tip."""
+        # Barrel tip screen X
+        gun_x = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim)
+        barrel_tip_x = gun_x - 35
+        # Scale projectile speed with difficulty (matches game speed scaling)
+        speed_mult = 1.0 + self._difficulty * 0.08
+        proj = {
+            'x': barrel_tip_x,
+            'y': self.y,
+            'speed': 9 * speed_mult,
+            'life': 200,
+            'trail': []
+        }
+        self.projectiles.append(proj)
+        sound.play('shoot')
+        particles.emit(barrel_tip_x + cam_x, self.y, 10, (255, 0, 100),
+                       speed=(3, 7), life=(8, 18), size=(2, 6), angles=(150, 210))
+
+    def draw(self, surface, cam_x, t):
+        if not self.active:
+            return
+
+        # Gun body screen X with slide-in
+        gun_screen_x = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim)
+        gy = int(self.y)
+
+        # Body glow
+        glow_r = 45 + int(math.sin(self.body_pulse) * 8)
+        glow_s = pygame.Surface((glow_r * 2, glow_r * 2), pygame.SRCALPHA)
+        pygame.draw.circle(glow_s, (180, 0, 80, 25), (glow_r, glow_r), glow_r)
+        surface.blit(glow_s, (gun_screen_x - glow_r + 15, gy - glow_r))
+
+        # Main body
+        body_w, body_h = 50, 55
+        body_rect = pygame.Rect(gun_screen_x - 5, gy - body_h // 2, body_w, body_h)
+        pygame.draw.rect(surface, (25, 15, 35), body_rect, border_radius=6)
+        pygame.draw.rect(surface, (200, 0, 100), body_rect, 2, border_radius=6)
+        for offset in range(8, body_h - 8, 8):
+            line_alpha = int(80 + math.sin(t * 3 + offset * 0.2) * 40)
+            pygame.draw.line(surface, (200, 0, min(255, 100 + line_alpha)),
+                             (body_rect.x + 6, body_rect.y + offset),
+                             (body_rect.x + body_w - 6, body_rect.y + offset), 1)
+
+        # Barrel
+        barrel_len = 30
+        barrel_h = 10
+        barrel_rect = pygame.Rect(gun_screen_x - barrel_len, gy - barrel_h // 2,
+                                   barrel_len, barrel_h)
+        pygame.draw.rect(surface, (40, 20, 50), barrel_rect, border_radius=3)
+        pygame.draw.rect(surface, (220, 0, 120), barrel_rect, 2, border_radius=3)
+
+        # Barrel tip glow (charge indicator)
+        if self.charge_timer > 0:
+            charge_frac = self.charge_timer / self.charge_max
+            glow_size = int(6 + charge_frac * 12)
+            glow_alpha = int(60 + charge_frac * 180)
+            tip_s = pygame.Surface((glow_size * 2, glow_size * 2), pygame.SRCALPHA)
+            pygame.draw.circle(tip_s, (255, 50, 150, min(255, glow_alpha)),
+                               (glow_size, glow_size), glow_size)
+            pygame.draw.circle(tip_s, (255, 200, 220, min(255, int(glow_alpha * 0.6))),
+                               (glow_size, glow_size), max(1, glow_size // 2))
+            surface.blit(tip_s, (gun_screen_x - barrel_len - glow_size, gy - glow_size))
+        else:
+            idle_pulse = int(abs(math.sin(t * 2)) * 40)
+            pygame.draw.circle(surface, (180 + idle_pulse, 0, 80 + idle_pulse),
+                               (gun_screen_x - barrel_len, gy), 4)
+
+        # Eye / sensor
+        eye_r = 6 + int(math.sin(t * 4) * 2)
+        eye_x = gun_screen_x + 18
+        pygame.draw.circle(surface, (255, 0, 80), (eye_x, gy), eye_r)
+        pygame.draw.circle(surface, (255, 180, 200), (eye_x, gy), max(1, eye_r // 2))
+        pygame.draw.circle(surface, WHITE, (eye_x, gy), eye_r, 1)
+
+        # Accent fins
+        fin_col = (150, 0, 80)
+        pygame.draw.polygon(surface, fin_col, [
+            (gun_screen_x + 5, gy - body_h // 2),
+            (gun_screen_x + 25, gy - body_h // 2 - 12),
+            (gun_screen_x + 40, gy - body_h // 2)])
+        pygame.draw.polygon(surface, fin_col, [
+            (gun_screen_x + 5, gy + body_h // 2),
+            (gun_screen_x + 25, gy + body_h // 2 + 12),
+            (gun_screen_x + 40, gy + body_h // 2)])
+
+        # Label
+        font = pygame.font.Font(None, 16)
+        label = font.render("CYBER", True, (200, 0, 100))
+        surface.blit(label, (gun_screen_x + 8, gy + body_h // 2 + 15))
+
+        # Projectiles (screen-space)
+        for proj in self.projectiles:
+            px, py_proj = int(proj['x']), int(proj['y'])
+            if -30 < px < WIDTH + 30:
+                for i, (tx, ty) in enumerate(proj['trail']):
+                    a = (i + 1) / max(1, len(proj['trail']))
+                    sz = max(1, int(6 * a))
+                    col = (int(255 * a), 0, int(120 * a))
+                    pygame.draw.circle(surface, col, (int(tx), int(ty)), sz)
+                pygame.draw.circle(surface, (255, 30, 120), (px, py_proj), 8)
+                pygame.draw.circle(surface, (255, 200, 220), (px, py_proj), 4)
+                pygame.draw.circle(surface, WHITE, (px, py_proj), 8, 2)
+                gs = pygame.Surface((36, 36), pygame.SRCALPHA)
+                pygame.draw.circle(gs, (255, 0, 100, 70), (18, 18), 16)
+                surface.blit(gs, (px - 18, py_proj - 18))
+
+
+# ============================================================================
+# HELI-BOMBER — Helicopter that tracks player and drops bombs
+# ============================================================================
+
+class HeliBomb:
+    """A bomb dropped by the HeliBomber. Falls, lands, ticks, then explodes."""
+    def __init__(self, world_x, start_y, target_y):
+        self.world_x = world_x
+        self.y = float(start_y)
+        self.target_y = target_y
+        self.fall_speed = 5.0
+        self.falling = True
+        self.fuse_timer = 0  # Starts counting after landing
+        self.fuse_max = 55   # ~0.9 seconds at 60fps — shorter fuse
+        self.exploded = False
+        self.active = True
+        self.blast_radius = 55
+        self.damage = 15
+        # Explosion animation
+        self.explosion_timer = 0
+        self.explosion_max = 30  # 0.5 second explosion visual
+        self.phase = random.random() * 6.28
+
+    def update(self, player, particles, sound, cam_x):
+        if not self.active:
+            return
+        if self.falling:
+            self.y += self.fall_speed
+            self.fall_speed += 0.3  # Accelerate
+            if self.y >= self.target_y:
+                self.y = self.target_y
+                self.falling = False
+                self.fuse_timer = 0
+                # Landing thud
+                particles.emit(self.world_x, self.y, 6, (200, 100, 0),
+                              speed=(1, 3), life=(8, 15), size=(2, 4), angles=(200, 340))
+        elif not self.exploded:
+            self.fuse_timer += 1
+            if self.fuse_timer >= self.fuse_max:
+                self._explode(player, particles, sound, cam_x)
+        else:
+            self.explosion_timer += 1
+            if self.explosion_timer >= self.explosion_max:
+                self.active = False
+
+    def _explode(self, player, particles, sound, cam_x):
+        self.exploded = True
+        self.explosion_timer = 0
+        sound.play('damage')
+        # Big explosion particles
+        particles.emit(self.world_x, self.y, 25, NEON_ORANGE,
+                      speed=(3, 9), life=(15, 35), size=(3, 10), angles=(0, 360))
+        particles.emit(self.world_x, self.y, 15, NEON_RED,
+                      speed=(2, 6), life=(10, 25), size=(2, 7), angles=(0, 360))
+        particles.emit(self.world_x, self.y, 10, NEON_YELLOW,
+                      speed=(1, 4), life=(8, 18), size=(1, 4), angles=(0, 360))
+        # Check damage
+        dx = player.world_x - self.world_x
+        dy = (player.y - player.height // 2) - self.y
+        dist = math.hypot(dx, dy)
+        if dist < self.blast_radius and player.invincible == 0:
+            if player.shield_timer <= 0:
+                player.health -= self.damage
+                player.invincible = 30
+
+    def draw(self, surface, cam_x, t):
+        if not self.active:
+            return
+        sx = self.world_x - cam_x
+        if -50 < sx < WIDTH + 50:
+            if not self.exploded:
+                # Bomb body
+                blink = abs(math.sin(t * 8 + self.phase)) if not self.falling else 0
+                body_col = (80, 80, 80)
+                # Blink faster as fuse runs out
+                if not self.falling:
+                    fuse_frac = self.fuse_timer / self.fuse_max
+                    blink_speed = 4 + fuse_frac * 20
+                    blink = abs(math.sin(t * blink_speed + self.phase))
+                    if blink > 0.5:
+                        body_col = (200, 50, 0)
+
+                # Main bomb shape (oval)
+                bomb_w, bomb_h = 16, 20
+                pygame.draw.ellipse(surface, body_col,
+                                   (int(sx - bomb_w // 2), int(self.y - bomb_h), bomb_w, bomb_h))
+                pygame.draw.ellipse(surface, NEON_ORANGE,
+                                   (int(sx - bomb_w // 2), int(self.y - bomb_h), bomb_w, bomb_h), 2)
+                # Fuse on top
+                pygame.draw.line(surface, NEON_YELLOW,
+                                (int(sx), int(self.y - bomb_h)),
+                                (int(sx + 4), int(self.y - bomb_h - 6)), 2)
+                # Spark at fuse tip when grounded
+                if not self.falling:
+                    spark_sz = int(2 + blink * 3)
+                    pygame.draw.circle(surface, NEON_YELLOW,
+                                     (int(sx + 4), int(self.y - bomb_h - 6)), spark_sz)
+
+                # Danger radius indicator (faint, pulsing) when grounded
+                if not self.falling:
+                    fuse_frac = self.fuse_timer / self.fuse_max
+                    indicator_alpha = int(20 + fuse_frac * 40)
+                    r_surf = pygame.Surface((self.blast_radius * 2, self.blast_radius * 2), pygame.SRCALPHA)
+                    pygame.draw.circle(r_surf, (*NEON_RED, indicator_alpha),
+                                     (self.blast_radius, self.blast_radius), self.blast_radius)
+                    pygame.draw.circle(r_surf, (*NEON_RED, indicator_alpha + 20),
+                                     (self.blast_radius, self.blast_radius), self.blast_radius, 2)
+                    surface.blit(r_surf, (int(sx - self.blast_radius),
+                                         int(self.y - bomb_h // 2 - self.blast_radius)))
+            else:
+                # Explosion visual
+                exp_frac = self.explosion_timer / self.explosion_max
+                # Expanding ring
+                ring_r = int(self.blast_radius * exp_frac)
+                ring_alpha = int(200 * (1 - exp_frac))
+                if ring_r > 0 and ring_alpha > 0:
+                    exp_s = pygame.Surface((ring_r * 2, ring_r * 2), pygame.SRCALPHA)
+                    pygame.draw.circle(exp_s, (*NEON_ORANGE, ring_alpha),
+                                     (ring_r, ring_r), ring_r)
+                    pygame.draw.circle(exp_s, (*NEON_YELLOW, min(255, ring_alpha + 30)),
+                                     (ring_r, ring_r), max(1, ring_r // 2))
+                    surface.blit(exp_s, (int(sx - ring_r), int(self.y - ring_r)))
+                # Core flash
+                core_r = int(20 * (1 - exp_frac))
+                if core_r > 0:
+                    pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), core_r)
+
+
+class HeliBomber:
+    """Helicopter that appears above the player and drops bombs periodically.
+    - Appears 30 seconds after CyberGun activates.
+    - Tracks player X position at the top of the screen.
+    - Drops bombs every 20s, decreasing to 10s with difficulty.
+    """
+    def __init__(self):
+        self.active = False
+        self.world_x = 0.0
+        self.y = 55.0  # Near top of screen
+        self.appear_time = 60.0  # 30s after CyberGun (which appears at 30s)
+        self.bombs = []
+        self.drop_timer = 0.0
+        self.base_drop_interval = 20.0  # seconds
+        self.appear_anim = 0.0
+        self.rotor_angle = 0.0
+        self.body_bob = 0.0
+        self._difficulty = 0
+
+    def update(self, game_time, player, cam_x, particles, sound, difficulty=0):
+        self._difficulty = difficulty
+
+        if not self.active:
+            if game_time >= self.appear_time:
+                self.active = True
+                self.world_x = player.world_x
+                self.drop_timer = game_time
+                self.appear_anim = 0.0
+            else:
+                # Still update any existing bombs
+                for bomb in self.bombs[:]:
+                    bomb.update(player, particles, sound, cam_x)
+                    if not bomb.active:
+                        self.bombs.remove(bomb)
+                return
+
+        # Slide-in animation
+        if self.appear_anim < 1.0:
+            self.appear_anim = min(1.0, self.appear_anim + 0.015)
+
+        # Track player X position — stay well AHEAD so bombs drop on the path
+        target_x = player.world_x + player.vx * 45 + 250  # Far ahead of player
+        self.world_x += (target_x - self.world_x) * 0.08
+        self.rotor_angle += 15  # Fast rotor spin
+        self.body_bob += 0.08
+
+        # Drop interval scales with difficulty: 20s -> 10s
+        drop_interval = max(10.0, self.base_drop_interval - difficulty * 1.25)
+
+        # Drop bomb
+        time_since_drop = game_time - self.drop_timer
+        if time_since_drop >= drop_interval:
+            self._drop_bomb(player, cam_x, sound, particles)
+            self.drop_timer = game_time
+
+        # Update bombs
+        for bomb in self.bombs[:]:
+            bomb.update(player, particles, sound, cam_x)
+            if not bomb.active:
+                self.bombs.remove(bomb)
+
+    def _drop_bomb(self, player, cam_x, sound, particles):
+        """Drop a bomb aimed ahead of the player's path."""
+        # Predict where the player will be when the bomb lands
+        fall_distance = player.y - self.y
+        fall_time = max(1, math.sqrt(2 * max(1, fall_distance) / 5.3))  # Estimate fall time from gravity
+        predict_x = player.world_x + player.vx * fall_time * 8  # Drop ahead of player
+        target_y = player.y  # Drop to player's Y level
+        bomb = HeliBomb(predict_x, self.y, target_y)
+        self.bombs.append(bomb)
+        sound.play('shoot')
+        # Drop particles
+        particles.emit(self.world_x, self.y + 15, 6, NEON_ORANGE,
+                       speed=(1, 3), life=(8, 15), size=(2, 4), angles=(60, 120))
+
+    def draw(self, surface, cam_x, t):
+        # Always draw bombs even if heli isn't active yet
+        for bomb in self.bombs:
+            bomb.draw(surface, cam_x, t)
+
+        if not self.active:
+            return
+
+        sx = self.world_x - cam_x
+        # Slide in from top
+        draw_y = -80 + int((80 + self.y) * self.appear_anim)
+        bob = math.sin(self.body_bob) * 4  # gentle hover bob
+        gy = int(draw_y + bob)
+
+        if -150 < sx < WIDTH + 150:
+            ix = int(sx)
+
+            # === HELICOPTER BODY (larger) ===
+            # Tail boom
+            tail_len = 65
+            pygame.draw.line(surface, (50, 50, 60),
+                            (ix + 22, gy), (ix + 22 + tail_len, gy - 7), 5)
+            # Tail rotor (small)
+            tail_x = ix + 22 + tail_len
+            tail_y = gy - 7
+            tr_len = 14
+            tr_angle = self.rotor_angle * 2.5
+            tx1 = tail_x + int(math.cos(math.radians(tr_angle)) * tr_len)
+            ty1 = tail_y + int(math.sin(math.radians(tr_angle)) * tr_len)
+            tx2 = tail_x - int(math.cos(math.radians(tr_angle)) * tr_len)
+            ty2 = tail_y - int(math.sin(math.radians(tr_angle)) * tr_len)
+            pygame.draw.line(surface, NEON_CYAN, (tx1, ty1), (tx2, ty2), 3)
+            # Tail fin
+            pygame.draw.polygon(surface, (60, 60, 70), [
+                (tail_x, tail_y - 16), (tail_x + 12, tail_y), (tail_x, tail_y)])
+
+            # Main body (rounded fuselage — bigger)
+            body_w, body_h = 60, 32
+            body_rect = pygame.Rect(ix - body_w // 2, gy - body_h // 2, body_w, body_h)
+            pygame.draw.rect(surface, (40, 40, 55), body_rect, border_radius=12)
+            pygame.draw.rect(surface, NEON_CYAN, body_rect, 2, border_radius=12)
+
+            # Cockpit window (bigger)
+            window_w = 20
+            pygame.draw.rect(surface, (0, 180, 220),
+                            (ix - body_w // 2 + 4, gy - 8, window_w, 14), border_radius=4)
+            pygame.draw.rect(surface, (0, 255, 255, 120),
+                            (ix - body_w // 2 + 4, gy - 8, window_w, 6), border_radius=3)
+
+            # Accent stripes on body
+            for i in range(4):
+                stripe_x = ix - 4 + i * 10
+                stripe_alpha = int(100 + math.sin(t * 3 + i) * 40)
+                pygame.draw.line(surface, (0, min(255, stripe_alpha + 80), min(255, stripe_alpha + 120)),
+                                (stripe_x, gy - body_h // 2 + 5),
+                                (stripe_x, gy + body_h // 2 - 5), 1)
+
+            # Landing skids (wider)
+            skid_y = gy + body_h // 2 + 3
+            pygame.draw.line(surface, (80, 80, 90), (ix - 24, gy + body_h // 2),
+                            (ix - 24, skid_y + 5), 2)
+            pygame.draw.line(surface, (80, 80, 90), (ix + 18, gy + body_h // 2),
+                            (ix + 18, skid_y + 5), 2)
+            pygame.draw.line(surface, (100, 100, 110),
+                            (ix - 30, skid_y + 5), (ix - 12, skid_y + 5), 3)
+            pygame.draw.line(surface, (100, 100, 110),
+                            (ix + 12, skid_y + 5), (ix + 26, skid_y + 5), 3)
+
+            # === MAIN ROTOR (spinning blades — longer) ===
+            rotor_y = gy - body_h // 2 - 5
+            # Rotor mast
+            pygame.draw.line(surface, (70, 70, 80), (ix, gy - body_h // 2), (ix, rotor_y), 4)
+            # Blades (2 blades rotating)
+            blade_len = 55
+            for offset in [0, 180]:
+                angle = math.radians(self.rotor_angle + offset)
+                bx1 = ix + int(math.cos(angle) * blade_len)
+                by1 = rotor_y + int(math.sin(angle) * 4)  # Slight 3D tilt
+                bx2 = ix - int(math.cos(angle) * blade_len)
+                by2 = rotor_y - int(math.sin(angle) * 4)
+                pygame.draw.line(surface, (150, 150, 160), (bx1, by1), (bx2, by2), 4)
+                # Blade tip glow
+                pygame.draw.circle(surface, NEON_CYAN, (bx1, by1), 3)
+                pygame.draw.circle(surface, NEON_CYAN, (bx2, by2), 3)
+            # Rotor hub
+            pygame.draw.circle(surface, (100, 100, 110), (ix, rotor_y), 5)
+            pygame.draw.circle(surface, NEON_CYAN, (ix, rotor_y), 5, 2)
+
+            # Rotor blur circle (when spinning fast)
+            blur_s = pygame.Surface((blade_len * 2 + 10, blade_len * 2 + 10), pygame.SRCALPHA)
+            pygame.draw.circle(blur_s, (100, 200, 255, 18),
+                              (blade_len + 5, blade_len + 5), blade_len)
+            surface.blit(blur_s, (ix - blade_len - 5, rotor_y - blade_len - 5))
+
+            # Warning light (red blink)
+            if int(t * 6) % 2 == 0:
+                pygame.draw.circle(surface, NEON_RED, (ix, gy + body_h // 2 - 3), 4)
+            else:
+                pygame.draw.circle(surface, (80, 0, 0), (ix, gy + body_h // 2 - 3), 4)
+
+            # Label
+            font = pygame.font.Font(None, 18)
+            label = font.render("BOMBER", True, NEON_ORANGE)
+            surface.blit(label, (ix - label.get_width() // 2, gy + body_h // 2 + 12))
+
+
+# ============================================================================
+# INFINITE WORLD GENERATOR — Reachable platforms, uniform coins
+# ============================================================================
+
+# Physics-based jump height calculation
+_MAX_JUMP_HEIGHT = int((PLAYER_JUMP_POWER ** 2) / (2 * GRAVITY))  # ~140 pixels
+_SAFE_JUMP_HEIGHT = int(_MAX_JUMP_HEIGHT * 0.70)  # ~98 pixels — comfortable margin
+_PLATFORM_CEILING = GROUND_Y - _SAFE_JUMP_HEIGHT * 2  # Absolute highest any platform can be
+
+# Uniform coin spacing constants
+_COIN_SPACING_X = 180  # Horizontal gap between coins (uniform)
+_COIN_Y_ABOVE_SURFACE = 45  # Coins float this many pixels above their surface
+
+class InfiniteWorldGenerator:
+    def __init__(self):
+        self.platforms = []; self.coins = []; self.powerups = []
+        self.obstacles = []
+        self.generated_chunks = set()
+        self.prev_plat_y = GROUND_Y  # Track last platform Y for reachability
+        self.prev_plat_end_x = 0  # Track last platform end X
+        self.allowed_obstacle_types = []  # Set by Game each frame before update
+        self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
+
+    def get_difficulty(self, chunk_id):
+        return min(chunk_id / 8.0, 8.0)
+
+    def _jumpable_y(self, from_y):
+        """Return a Y position reachable from from_y based on actual jump physics.
+        Never goes more than _SAFE_JUMP_HEIGHT above from_y, and hard-clamps
+        to _PLATFORM_CEILING so platforms can't drift out of reach."""
+        direction = random.choice(['up', 'down', 'same'])
+        if direction == 'up':
+            lift = random.randint(30, _SAFE_JUMP_HEIGHT)
+            target = from_y - lift
+        elif direction == 'down':
+            drop = random.randint(30, _SAFE_JUMP_HEIGHT)
+            target = min(GROUND_Y - 60, from_y + drop)
+        else:
+            target = from_y + random.randint(-10, 10)
+        return max(_PLATFORM_CEILING, min(GROUND_Y - 60, target))
+
+    def _jumpable_gap(self, diff):
+        """Return a gap width the player can actually cross."""
+        max_gap = int(abs(PLAYER_JUMP_POWER / GRAVITY) * BASE_SCROLL_SPEED * 2 * 0.7)
+        return random.randint(30, min(max_gap, 60 + int(diff * 10)))
+
+    def generate_chunk(self, chunk_id):
+        if chunk_id in self.generated_chunks: return
+        self.generated_chunks.add(chunk_id)
+        cs = chunk_id * CHUNK_WIDTH
+        diff = self.get_difficulty(chunk_id)
+
+        # === GROUND — always present for first 3 chunks, then occasional gaps ===
+        has_full_ground = chunk_id < 3 or random.random() > min(0.35, diff * 0.04)
+        if has_full_ground:
+            self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id))
+            # Uniform coins on ground — fixed spacing
+            num_ground_coins = max(1, CHUNK_WIDTH // (_COIN_SPACING_X * 2))
+            start_x = cs + _COIN_SPACING_X // 2
+            spacing = CHUNK_WIDTH // max(1, num_ground_coins)
+            # For chunk 0, skip coins behind the player spawn
+            min_coin_x = SPAWN_X + 50 if chunk_id == 0 else 0
+            for j in range(num_ground_coins):
+                cx = start_x + j * spacing
+                if cx < cs + CHUNK_WIDTH - 50 and cx >= min_coin_x:
+                    self.coins.append(Coin(cx, GROUND_Y - _COIN_Y_ABOVE_SURFACE, chunk_id))
+        else:
+            # Ground with a jumpable gap
+            gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
+            gap_w = self._jumpable_gap(diff)
+            self.platforms.append(Platform(cs, GROUND_Y, gap_x - cs, 150, chunk_id))
+            self.platforms.append(Platform(gap_x + gap_w, GROUND_Y,
+                                          cs + CHUNK_WIDTH - gap_x - gap_w + 50, 150, chunk_id))
+            gap_coins = 3
+            gap_spacing = gap_w // (gap_coins + 1)
+            for j in range(gap_coins):
+                self.coins.append(Coin(gap_x + gap_spacing * (j + 1),
+                                      GROUND_Y - 80 - j * 25, chunk_id))
+
+        # === ELEVATED PLATFORMS — skip for spawn chunks (0-1) for clean runway ===
+        if chunk_id < 2:
+            num_plats = 0
+        else:
+            num_plats = random.randint(0, max(1, min(int(diff), 2)))
+            # Sometimes skip elevated platforms entirely
+            if random.random() < 0.35:
+                num_plats = 0
+        px = cs + random.randint(150, 300)
+        py = GROUND_Y
+
+        for i in range(num_plats):
+            if px > cs + CHUNK_WIDTH - 200: break
+            w = random.randint(120, max(140, 280 - int(diff * 10)))
+            gap = self._jumpable_gap(diff)
+
+            new_y = self._jumpable_y(py)
+            new_y = max(_PLATFORM_CEILING, min(GROUND_Y - 60, new_y))
+            new_y = max(new_y, py - _SAFE_JUMP_HEIGHT)
+
+            moving = diff > 3 and random.random() < 0.12
+            mr = random.randint(20, 40) if moving else 0
+            self.platforms.append(Platform(px + gap, new_y, w, 25, chunk_id, moving, mr))
+
+            coin_count = max(1, w // _COIN_SPACING_X)
+            coin_spacing = w // (coin_count + 1)
+            for j in range(coin_count):
+                self.coins.append(Coin(px + gap + coin_spacing * (j + 1),
+                                      new_y - _COIN_Y_ABOVE_SURFACE, chunk_id))
+
+            py = new_y
+            px += gap + w
+
+        self.prev_plat_y = py
+
+        # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
+        #     avoid placing walls directly below them ===
+        if self.allowed_obstacle_types and chunk_id >= 2:
+            self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff)
+
+        # === POWER-UPS — skip for spawn chunks ===
+        if chunk_id >= 2 and random.random() < 0.09 + diff * 0.01:
+            ptype = random.choice(['shield', 'speed', 'magnet'])
+            chunk_plats = [p for p in self.platforms
+                           if p.chunk_id == chunk_id and p.height < 30
+                           and p.y >= _PLATFORM_CEILING]
+            if chunk_plats:
+                target = random.choice(chunk_plats)
+                self.powerups.append(PowerUp(target.x + target.width//2,
+                                           target.y - 50, ptype, chunk_id))
+            else:
+                self.powerups.append(PowerUp(cs + CHUNK_WIDTH//2, GROUND_Y - 80, ptype, chunk_id))
+
+        # === HEAL POWER-UP — only when player HP < 50%, lower spawn rate ===
+        if chunk_id >= 2 and self.player_health_ratio < 0.5 and random.random() < 0.04:
+            chunk_plats = [p for p in self.platforms
+                           if p.chunk_id == chunk_id and p.height < 30
+                           and p.y >= _PLATFORM_CEILING]
+            if chunk_plats:
+                target = random.choice(chunk_plats)
+                self.powerups.append(PowerUp(target.x + target.width//2,
+                                           target.y - 50, 'heal', chunk_id))
+            else:
+                self.powerups.append(PowerUp(cs + CHUNK_WIDTH//2, GROUND_Y - 80, 'heal', chunk_id))
+
+    def update(self, cam_x, player_x):
+        rightmost = int((player_x + WIDTH * 2) / CHUNK_WIDTH) + 1
+        leftmost = int((cam_x - WIDTH) / CHUNK_WIDTH)
+        for cid in range(max(0, leftmost), rightmost + 1):
+            self.generate_chunk(cid)
+        cull_x = cam_x - WIDTH
+        self.platforms = [p for p in self.platforms if p.x + p.width > cull_x]
+        self.coins = [c for c in self.coins if c.x > cull_x or c.collected]
+        self.powerups = [p for p in self.powerups if p.x > cull_x or p.collected]
+        self.obstacles = [o for o in self.obstacles if o.x + o.width > cull_x and o.active]
+        self.generated_chunks = {c for c in self.generated_chunks if c * CHUNK_WIDTH + CHUNK_WIDTH > cull_x}
+
+    def update_platforms(self, t):
+        for p in self.platforms: p.update(t)
+
+    def generate_obstacles(self, chunk_id, allowed_types, diff):
+        """Generate obstacles for a chunk, only the allowed types.
+        Obstacles can spawn on ground AND on elevated platforms.
+        After placing obstacles, removes any coins that overlap."""
+        if not allowed_types:
+            return
+        cs = chunk_id * CHUNK_WIDTH
+        new_obstacles = []
+
+        # Collect ground platforms for this chunk
+        ground_plats = [p for p in self.platforms
+                        if p.chunk_id == chunk_id and p.height >= 100]
+
+        # Collect elevated platforms for this chunk (used to avoid placing walls below them)
+        elevated_plats_for_check = [p for p in self.platforms
+                                     if p.chunk_id == chunk_id and p.height < 100]
+
+        def _is_below_platform(x):
+            """Return True if x is directly below an elevated platform (with buffer)."""
+            buffer = 40  # Extra horizontal buffer on each side
+            for ep in elevated_plats_for_check:
+                if (ep.x - buffer) <= x <= (ep.x + ep.width + buffer):
+                    return True
+            return False
+
+        # --- Ground obstacles (increased frequency, with retries) ---
+        num_ground_obs = random.randint(1, min(3, 1 + int(diff * 0.3)))
+        placed = 0
+        max_attempts = num_ground_obs * 4  # Retry up to 4x to find valid positions
+        attempts = 0
+        while placed < num_ground_obs and attempts < max_attempts:
+            attempts += 1
+            ox = cs + random.randint(80, CHUNK_WIDTH - 80)
+            # Check not too close to other obstacles
+            too_close = any(abs(ob.x - ox) < 100 for ob in self.obstacles
+                            if ob.chunk_id == chunk_id)
+            if too_close:
+                continue
+            # Check that there's ground at this position
+            has_ground = any(p.x <= ox <= p.x + p.width for p in ground_plats)
+            if not has_ground:
+                continue
+            # Skip if directly below an elevated platform
+            if _is_below_platform(ox):
+                continue
+            otype = random.choice(allowed_types)
+            obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
+            self.obstacles.append(obs)
+            new_obstacles.append(obs)
+            placed += 1
+
+        # --- Fallback: if no ground obstacles placed, force one on valid ground ---
+        if placed == 0 and ground_plats:
+            plat = ground_plats[0]
+            safe_left = int(plat.x + 80)
+            safe_right = int(plat.x + plat.width - 80)
+            if safe_right > safe_left:
+                ox = random.randint(safe_left, safe_right)
+                # Even in fallback, avoid placing below elevated platforms
+                if not _is_below_platform(ox):
+                    otype = random.choice(allowed_types)
+                    obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
+                    self.obstacles.append(obs)
+                    new_obstacles.append(obs)
+
+        # --- Elevated platform obstacles (random chance per platform) ---
+        elevated_plats = [p for p in self.platforms
+                          if p.chunk_id == chunk_id and p.height < 30
+                          and p.width >= 100]  # Only on platforms wide enough
+        for plat in elevated_plats:
+            if random.random() < 0.25:  # 25% chance to place obstacle on a platform
+                ox = plat.x + random.randint(30, max(31, plat.width - 30))
+                # Don't stack on existing obstacles
+                too_close = any(abs(ob.x - ox) < 80 for ob in self.obstacles
+                                if ob.chunk_id == chunk_id)
+                if too_close:
+                    continue
+                otype = random.choice(allowed_types)
+                obs = Obstacle(ox, int(plat.y), otype, chunk_id)
+                self.obstacles.append(obs)
+                new_obstacles.append(obs)
+
+        # --- Remove coins that overlap with newly placed obstacles ---
+        if new_obstacles:
+            min_coin_obs_dist = 60  # Minimum distance between coin and obstacle
+            self.coins = [c for c in self.coins
+                          if c.collected or not any(
+                              abs(c.x - ob.x) < min_coin_obs_dist and
+                              abs(c.y - (ob.y - ob.height // 2)) < 80
+                              for ob in new_obstacles)]
+
+    def draw(self, surface, cam_x, t):
+        for p in self.platforms: p.draw(surface, cam_x, t)
+        for o in self.obstacles: o.draw(surface, cam_x, t)
+        for c in self.coins: c.draw(surface, cam_x, t)
+        for p in self.powerups: p.draw(surface, cam_x, t)
+
+
+# ============================================================================
+# MENU SYSTEM
+# ============================================================================
+
+class MenuSystem:
+    def __init__(self):
+        self.buttons = {}
+        self.font_lg = pygame.font.Font(None, 74)
+        self.font_md = pygame.font.Font(None, 48)
+        self.font_sm = pygame.font.Font(None, 36)
+
+    def add_button(self, name, text, rect, callback):
+        self.buttons[name] = {'text': text, 'rect': rect, 'callback': callback, 'hover': False}
+
+    def reset_hover(self):
+        """Reset all button hover states."""
+        for btn in self.buttons.values():
+            btn['hover'] = False
+
+    def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0):
+        t = pygame.time.get_ticks() / 1000
+
+        if is_main_menu:
+            self._draw_main_menu(surface, title, t, high_score, total_coins, menu_elapsed)
+        else:
+            # Fallback for pause menu etc.
+            surface.fill(MENU_BG)
+            for x in range(0, WIDTH, 40):
+                off = int(math.sin(t + x * 0.01) * 10)
+                pygame.draw.line(surface, DARK_GRID, (x, 0), (x + off, HEIGHT))
+            for y in range(0, HEIGHT, 40):
+                off = int(math.cos(t + y * 0.01) * 10)
+                pygame.draw.line(surface, DARK_GRID, (0, y), (WIDTH, y + off))
+            if title:
+                ts = self.font_lg.render(title, True, NEON_CYAN)
+                tsh = self.font_lg.render(title, True, NEON_PURPLE)
+                surface.blit(tsh, (WIDTH // 2 - ts.get_width() // 2 + 3, 83))
+                surface.blit(ts, (WIDTH // 2 - ts.get_width() // 2, 80))
+            self._draw_buttons(surface, t)
+
+    def _draw_buttons(self, surface, t, glitch_amount=0.0):
+        for btn in self.buttons.values():
+            col = NEON_CYAN if btn['hover'] else WHITE
+            bg = (30, 30, 60) if btn['hover'] else (20, 20, 40)
+
+            # Glitch offset — horizontal jitter when spawning in
+            glitch_x = 0
+            glitch_alpha = 255
+            if glitch_amount > 0:
+                glitch_x = int(random.uniform(-glitch_amount * 20, glitch_amount * 20))
+                glitch_alpha = max(80, int(255 * (1.0 - glitch_amount * 0.6)))
+                # Random scan line gaps
+                if random.random() < glitch_amount * 0.3:
+                    return  # Skip drawing this frame for a flicker effect
+
+            draw_rect = btn['rect'].copy()
+            draw_rect.x += glitch_x
+
+            # Button surface for alpha control
+            btn_surf = pygame.Surface((draw_rect.width + 20, draw_rect.height + 20), pygame.SRCALPHA)
+            btn_inner = pygame.Rect(10, 10, draw_rect.width, draw_rect.height)
+
+            pygame.draw.rect(btn_surf, (*bg, glitch_alpha), btn_inner, border_radius=10)
+            pygame.draw.rect(btn_surf, (*col, glitch_alpha), btn_inner, 3, border_radius=10)
+
+            # Hover glow
+            if btn['hover']:
+                pygame.draw.rect(btn_surf, (*NEON_CYAN, min(255, int(20 * glitch_alpha / 255))),
+                                (5, 5, draw_rect.width + 10, draw_rect.height + 10), border_radius=12)
+
+            # Glitch scanlines on button
+            if glitch_amount > 0.1:
+                num_lines = int(glitch_amount * 8)
+                for _ in range(num_lines):
+                    ly = random.randint(10, draw_rect.height + 8)
+                    lw = random.randint(20, draw_rect.width)
+                    lx = random.randint(10, max(11, draw_rect.width - lw + 10))
+                    pygame.draw.line(btn_surf, (*NEON_CYAN, int(60 * glitch_amount)),
+                                    (lx, ly), (lx + lw, ly), 1)
+
+            # RGB split text for glitch
+            txt_col = (*col[:3], glitch_alpha) if glitch_amount > 0 else col
+            txt = self.font_md.render(btn['text'], True, col)
+            txt.set_alpha(glitch_alpha)
+            txt_rect = txt.get_rect(center=(btn_inner.centerx, btn_inner.centery))
+
+            if glitch_amount > 0.2:
+                # RGB split effect
+                split = int(glitch_amount * 4)
+                txt_r = self.font_md.render(btn['text'], True, (255, 50, 50))
+                txt_r.set_alpha(int(glitch_alpha * 0.4))
+                txt_b = self.font_md.render(btn['text'], True, (50, 50, 255))
+                txt_b.set_alpha(int(glitch_alpha * 0.4))
+                btn_surf.blit(txt_r, (txt_rect.x - split, txt_rect.y))
+                btn_surf.blit(txt_b, (txt_rect.x + split, txt_rect.y))
+
+            btn_surf.blit(txt, txt_rect)
+            surface.blit(btn_surf, (draw_rect.x - 10, draw_rect.y - 10))
+
+    def _draw_main_menu(self, surface, title, t, high_score, total_coins, menu_elapsed=0.0):
+        # === IMMERSIVE CYBERPUNK BACKGROUND ===
+        surface.fill((2, 2, 8))  # Near-black base
+
+        # ── DEEP SPACE GRADIENT with color banding ──
+        for y in range(0, HEIGHT, 2):
+            frac = y / HEIGHT
+            # Dark blue-violet gradient with subtle teal near horizon
+            r = int(3 + frac * 12 + math.sin(t * 0.3 + frac * 3) * 3)
+            g = int(2 + frac * 8 + math.sin(t * 0.5 + frac * 5) * 4)
+            b = int(12 + frac * 40 + math.sin(t * 0.2 + frac * 2) * 8)
+            pygame.draw.line(surface, (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))),
+                             (0, y), (WIDTH, y))
+
+        # ── DIGITAL RAIN (Matrix-style falling characters) ──
+        rain_chars = "01アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミム"
+        rain_font = pygame.font.Font(None, 16)
+        for col_i in range(0, WIDTH, 22):
+            rng_col = random.Random(col_i * 7 + 13)
+            speed = rng_col.uniform(30, 80)
+            length = rng_col.randint(6, 18)
+            offset = rng_col.uniform(0, 500)
+            for char_j in range(length):
+                cy = int((t * speed + offset + char_j * 22) % (HEIGHT + 200)) - 100
+                if 0 <= cy < HEIGHT:
+                    age = char_j / length
+                    alpha = int(max(0, min(255, (1 - age) * 120)))
+                    if char_j == 0:
+                        # Head character is bright
+                        char_col = (180, 255, 220)
+                        alpha = min(255, alpha + 80)
+                    else:
+                        green_val = max(0, int(180 * (1 - age * 0.7)))
+                        char_col = (0, green_val, int(green_val * 0.4))
+                    if alpha > 10:
+                        ch_idx = (col_i * 3 + char_j + int(t * 5)) % len(rain_chars)
+                        ch_s = rain_font.render(rain_chars[ch_idx], True, char_col)
+                        ch_s.set_alpha(alpha)
+                        surface.blit(ch_s, (col_i, cy))
+
+        # ── NEON HOLOGRAPHIC GRID (perspective with pulse waves) ──
+        grid_top = int(HEIGHT * 0.58)
+        grid_surf = pygame.Surface((WIDTH, HEIGHT - grid_top), pygame.SRCALPHA)
+
+        # Horizontal lines with depth
+        for i in range(25):
+            depth = (i / 25) ** 1.6
+            gy = int(depth * (HEIGHT - grid_top))
+            # Pulse wave: a bright line that sweeps from far to near
+            pulse_pos = (t * 0.4) % 1.0
+            pulse_dist = abs(depth - pulse_pos)
+            pulse_brightness = max(0, 1 - pulse_dist * 5)
+            base_alpha = int(25 + i * 6 + pulse_brightness * 120)
+            cyan_val = min(255, 80 + int(math.sin(t * 1.5 + i * 0.4) * 30) + int(pulse_brightness * 150))
+            col = (0, cyan_val, min(255, cyan_val + 40))
+            pygame.draw.line(grid_surf, (*col, min(255, base_alpha)), (0, gy), (WIDTH, gy), 1)
+            # Second pulse wave offset
+            pulse2_dist = abs(depth - ((t * 0.25 + 0.5) % 1.0))
+            if pulse2_dist < 0.1:
+                p2_alpha = int(80 * (1 - pulse2_dist * 10))
+                pygame.draw.line(grid_surf, (255, 0, 120, p2_alpha), (0, gy), (WIDTH, gy), 2)
+
+        # Vertical converging lines with glow
+        vanish_x = WIDTH // 2
+        vanish_y = -40
+        for i in range(18):
+            bx = int(i * WIDTH / 17)
+            # Animate: lines sway slightly
+            sway = math.sin(t * 0.8 + i * 0.5) * 8
+            end_x = vanish_x + (bx - vanish_x) // 4 + int(sway)
+            cyan_v = min(255, 50 + int(math.sin(t * 1.2 + i * 0.7) * 25))
+            pygame.draw.line(grid_surf, (0, cyan_v, min(255, cyan_v + 30), 45),
+                             (bx, HEIGHT - grid_top), (end_x, vanish_y), 1)
+        surface.blit(grid_surf, (0, grid_top))
+
+        # ── CYBERPUNK CITYSCAPE (detailed multi-layer) ──
+        buildings = [
+            (20, 210, 55), (80, 160, 48), (140, 240, 60), (210, 175, 52), (275, 255, 58),
+            (345, 140, 45), (400, 200, 55), (465, 180, 50), (530, 230, 62), (600, 155, 48),
+            (655, 195, 53), (720, 170, 47), (780, 225, 60), (850, 150, 44), (905, 205, 56),
+            (970, 185, 50), (1030, 245, 65), (1100, 160, 48), (1160, 200, 55), (1225, 175, 50)
+        ]
+        for bx, bh, bw in buildings:
+            by = grid_top - bh
+            # Building body — dark with subtle gradient
+            for py_b in range(bh + 5):
+                shade = max(0, int(12 + (py_b / bh) * 6))
+                pygame.draw.line(surface, (shade, shade - 2, shade + 10),
+                                 (bx, by + py_b), (bx + bw, by + py_b))
+            # Building outline — neon trim
+            outline_col = (25, 22, 50)
+            pygame.draw.rect(surface, outline_col, (bx, by, bw, bh + 5), 1)
+            # Rooftop neon edge
+            roof_pulse = abs(math.sin(t * 1.5 + bx * 0.01)) * 0.5 + 0.5
+            roof_col = (0, int(80 * roof_pulse), int(120 * roof_pulse))
+            pygame.draw.line(surface, roof_col, (bx, by), (bx + bw, by), 2)
+
+            # Animated windows — glowing, some flickering
+            rng = random.Random(bx * 31 + bh * 17)
+            for wy in range(by + 8, by + bh - 8, 12):
+                for wx in range(bx + 5, bx + bw - 5, 9):
+                    if rng.random() > 0.30:
+                        # Window color variety: cyan, pink, orange, yellow
+                        w_type = rng.randint(0, 4)
+                        flicker = abs(math.sin(t * (1.5 + rng.random() * 2) + wx * 0.03 + wy * 0.02))
+                        if w_type == 0:
+                            wc = (0, int(120 + flicker * 100), int(180 + flicker * 75))
+                        elif w_type == 1:
+                            wc = (int(180 + flicker * 75), 0, int(80 + flicker * 60))
+                        elif w_type == 2:
+                            wc = (int(200 + flicker * 55), int(120 + flicker * 80), 0)
+                        elif w_type == 3:
+                            wc = (int(200 + flicker * 55), int(180 + flicker * 60), 0)
+                        else:
+                            wc = (int(60 + flicker * 40), int(180 + flicker * 60), int(220 + flicker * 35))
+                        wc = tuple(min(255, c) for c in wc)
+                        # Random blackout flickering
+                        if rng.random() < 0.08 and math.sin(t * 12 + wx + wy) > 0.7:
+                            wc = (5, 5, 10)  # Window goes dark
+                        pygame.draw.rect(surface, wc, (wx, wy, 4, 6))
+                        # Tiny glow around bright windows
+                        if flicker > 0.7 and w_type < 2:
+                            gs = pygame.Surface((10, 12), pygame.SRCALPHA)
+                            pygame.draw.rect(gs, (*wc, 20), (0, 0, 10, 12))
+                            surface.blit(gs, (wx - 3, wy - 3))
+
+            # Neon signs on some buildings (vertical strips)
+            if rng.random() < 0.4:
+                sign_x = bx + rng.randint(5, max(6, bw - 10))
+                sign_h = rng.randint(15, 35)
+                sign_y = by + rng.randint(10, max(11, bh - sign_h - 10))
+                sign_type = rng.randint(0, 2)
+                sign_pulse = abs(math.sin(t * 3 + bx * 0.1)) * 0.6 + 0.4
+                if sign_type == 0:
+                    sc = (int(255 * sign_pulse), 0, int(120 * sign_pulse))
+                elif sign_type == 1:
+                    sc = (0, int(255 * sign_pulse), int(200 * sign_pulse))
+                else:
+                    sc = (int(255 * sign_pulse), int(180 * sign_pulse), 0)
+                pygame.draw.rect(surface, sc, (sign_x, sign_y, 3, sign_h))
+                # Sign glow
+                sg = pygame.Surface((12, sign_h + 8), pygame.SRCALPHA)
+                pygame.draw.rect(sg, (*sc, 25), (0, 0, 12, sign_h + 8))
+                surface.blit(sg, (sign_x - 5, sign_y - 4))
+
+        # ── VOLUMETRIC LIGHT BEAMS (scanning searchlights) ──
+        for beam_i in range(3):
+            beam_rng = random.Random(beam_i * 97)
+            beam_base_x = beam_rng.randint(200, WIDTH - 200)
+            beam_angle = math.sin(t * 0.5 + beam_i * 2.1) * 0.4
+            beam_y_base = grid_top - beam_rng.randint(20, 80)
+            beam_len = 300
+            beam_w = 40
+            beam_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            for seg in range(beam_len):
+                seg_frac = seg / beam_len
+                bx1 = beam_base_x + int(math.sin(beam_angle) * seg) - int(beam_w * seg_frac / 2)
+                bx2 = bx1 + int(beam_w * seg_frac)
+                by_seg = beam_y_base - seg
+                if 0 <= by_seg < HEIGHT:
+                    seg_alpha = int(12 * (1 - seg_frac) * (0.5 + 0.5 * abs(math.sin(t * 2 + beam_i))))
+                    if seg_alpha > 1:
+                        pygame.draw.line(beam_surf, (100, 180, 255, seg_alpha),
+                                         (max(0, bx1), by_seg), (min(WIDTH, bx2), by_seg))
+            surface.blit(beam_surf, (0, 0))
+
+        # ── ENERGY ARCS (electrical discharges between buildings) ──
+        if int(t * 4) % 7 < 2:  # Intermittent arcs
+            arc_rng = random.Random(int(t * 2))
+            for _ in range(2):
+                ax1 = arc_rng.randint(100, WIDTH - 200)
+                ay1 = grid_top - arc_rng.randint(30, 150)
+                ax2 = ax1 + arc_rng.randint(60, 200)
+                ay2 = ay1 + arc_rng.randint(-40, 40)
+                # Draw jagged arc
+                prev_x, prev_y = ax1, ay1
+                segments = arc_rng.randint(4, 8)
+                for seg in range(segments):
+                    frac = (seg + 1) / segments
+                    nx = int(ax1 + (ax2 - ax1) * frac + random.randint(-15, 15))
+                    ny = int(ay1 + (ay2 - ay1) * frac + random.randint(-15, 15))
+                    arc_alpha = max(0, int(180 * (1 - frac * 0.5)))
+                    pygame.draw.line(surface, (min(255, 100 + arc_alpha), min(255, 200 + int(arc_alpha * 0.3)), 255),
+                                     (prev_x, prev_y), (nx, ny), 2)
+                    # Glow around arc
+                    as_s = pygame.Surface((abs(nx - prev_x) + 20, abs(ny - prev_y) + 20), pygame.SRCALPHA)
+                    pygame.draw.line(as_s, (80, 160, 255, 30), (10, 10),
+                                     (abs(nx - prev_x) + 10, abs(ny - prev_y) + 10), 6)
+                    surface.blit(as_s, (min(prev_x, nx) - 10, min(prev_y, ny) - 10))
+                    prev_x, prev_y = nx, ny
+
+        # ── ANIMATED RUNNER SILHOUETTE with holographic glow ──
+        runner_x = 160 + int(math.sin(t * 0.8) * 40)
+        runner_y = grid_top - 8
+        leg_anim = math.sin(t * 12)
+
+        # Runner glow aura
+        aura_s = pygame.Surface((60, 70), pygame.SRCALPHA)
+        aura_pulse = abs(math.sin(t * 3)) * 0.4 + 0.6
+        pygame.draw.ellipse(aura_s, (0, int(200 * aura_pulse), int(255 * aura_pulse), 20), (0, 0, 60, 70))
+        surface.blit(aura_s, (runner_x - 30, runner_y - 55))
+
+        # Body
+        pygame.draw.rect(surface, NEON_CYAN, (runner_x - 8, runner_y - 42, 16, 26), border_radius=5)
+        # Body circuit lines
+        pygame.draw.line(surface, (0, 180, 200), (runner_x - 4, runner_y - 38), (runner_x - 4, runner_y - 20), 1)
+        pygame.draw.line(surface, (0, 180, 200), (runner_x + 4, runner_y - 35), (runner_x + 4, runner_y - 22), 1)
+        # Head
+        pygame.draw.circle(surface, NEON_CYAN, (runner_x, runner_y - 50), 9)
+        # Visor (glowing)
+        visor_glow = abs(math.sin(t * 4)) * 80 + 175
+        pygame.draw.rect(surface, (int(visor_glow), 0, int(visor_glow * 0.5)),
+                         (runner_x - 7, runner_y - 53, 14, 5), border_radius=2)
+        # Visor glow
+        vg = pygame.Surface((24, 12), pygame.SRCALPHA)
+        pygame.draw.rect(vg, (255, 0, 128, 40), (0, 0, 24, 12), border_radius=4)
+        surface.blit(vg, (runner_x - 12, runner_y - 56))
+        # Legs with neon joints
+        l1 = int(leg_anim * 10)
+        l2 = int(-leg_anim * 10)
+        pygame.draw.line(surface, NEON_CYAN, (runner_x - 4, runner_y - 16), (runner_x - 4 + l1, runner_y), 3)
+        pygame.draw.line(surface, NEON_CYAN, (runner_x + 4, runner_y - 16), (runner_x + 4 + l2, runner_y), 3)
+        # Knee glow
+        pygame.draw.circle(surface, (0, 255, 200), (runner_x - 4 + l1 // 2, runner_y - 8), 2)
+        pygame.draw.circle(surface, (0, 255, 200), (runner_x + 4 + l2 // 2, runner_y - 8), 2)
+        # Speed trail with glow
+        for i in range(6):
+            trail_x = runner_x - 22 - i * 16
+            ta = max(0, 100 - i * 18)
+            trail_h = 26 - i * 2
+            ts_s = pygame.Surface((10, max(1, trail_h)), pygame.SRCALPHA)
+            ts_s.fill((*NEON_CYAN, ta))
+            surface.blit(ts_s, (trail_x, runner_y - 42 + i))
+
+        # ── PHANTOM SILHOUETTE (menacing, chasing) ──
+        phantom_x = runner_x - 120 + int(math.sin(t * 0.8 + 0.5) * 25)
+        phantom_y = grid_top - 8
+        # Distortion/phase effect
+        phase_off = int(math.sin(t * 8) * 2)
+        # Ghostly body with gradient
+        ph_s = pygame.Surface((35, 50), pygame.SRCALPHA)
+        for py_p in range(40):
+            p_alpha = max(0, int(160 * (1 - py_p / 40)))
+            pygame.draw.line(ph_s, (255, 20, 60, p_alpha), (5, py_p), (28, py_p))
+        # Ragged bottom edge
+        for rx in range(5, 28, 4):
+            rh = random.Random(rx + int(t * 3)).randint(2, 8)
+            pygame.draw.line(ph_s, (255, 20, 60, 60), (rx, 35), (rx, 35 + rh))
+        pygame.draw.rect(ph_s, (255, 30, 80, 100), (5, 0, 23, 38), border_radius=8)
+        # Eyes — menacing dual glow
+        eye_pulse_v = int(abs(math.sin(t * 4)) * 100)
+        pygame.draw.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (12, 12), 5)
+        pygame.draw.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (23, 12), 5)
+        pygame.draw.circle(ph_s, (255, 255, 200), (12, 12), 2)
+        pygame.draw.circle(ph_s, (255, 255, 200), (23, 12), 2)
+        surface.blit(ph_s, (phantom_x - 17 + phase_off, phantom_y - 50))
+        # Red energy trail
+        for i in range(5):
+            tr_x = phantom_x - 28 - i * 14
+            tr_a = max(0, 80 - i * 16)
+            tr_h = 35 - i * 3
+            tr_s = pygame.Surface((8, max(1, tr_h)), pygame.SRCALPHA)
+            tr_s.fill((*NEON_RED, tr_a))
+            surface.blit(tr_s, (tr_x, phantom_y - 45 + i * 2))
+
+        # ── HOLOGRAPHIC TITLE with chromatic aberration & scanlines ──
+        title_font = pygame.font.Font(None, 96)
+        sub_font = pygame.font.Font(None, 36)
+
+        # Glitch timing — more dynamic
+        glitch_active = (int(t * 3) % 11 == 0) or (int(t * 7) % 13 == 0)
+        glitch = int(math.sin(t * 20) * 3) if glitch_active else 0
+        glitch_y = int(math.cos(t * 15) * 1) if glitch_active else 0
+
+        ts_main = title_font.render(title, True, NEON_CYAN)
+        tw = ts_main.get_width()
+        tx = WIDTH // 2 - tw // 2
+        ty = 55
+
+        # Outer glow layers
+        for glow_i in range(3, 0, -1):
+            glow_alpha = 20 + glow_i * 8
+            gs = pygame.Surface((tw + glow_i * 12, 80), pygame.SRCALPHA)
+            gt = title_font.render(title, True, (0, 100, 120))
+            gt.set_alpha(glow_alpha)
+            gs.blit(gt, (glow_i * 6, 0))
+            surface.blit(gs, (tx - glow_i * 6, ty - 2))
+
+        # RGB chromatic split — layered for depth
+        split = 3 + abs(glitch)
+        ts_r = title_font.render(title, True, (255, 0, 60))
+        ts_r.set_alpha(90)
+        ts_g = title_font.render(title, True, (0, 255, 120))
+        ts_g.set_alpha(70)
+        ts_b = title_font.render(title, True, (0, 80, 255))
+        ts_b.set_alpha(90)
+        surface.blit(ts_r, (tx - split + glitch, ty + 1 + glitch_y))
+        surface.blit(ts_b, (tx + split - glitch, ty - 1 - glitch_y))
+        surface.blit(ts_g, (tx + glitch // 2, ty + glitch_y // 2))
+        surface.blit(ts_main, (tx, ty))
+
+        # Glitch scanline slice through title
+        if glitch_active:
+            slice_y = ty + random.randint(5, 60)
+            slice_h = random.randint(2, 8)
+            slice_shift = random.randint(-20, 20)
+            if 0 < slice_y < HEIGHT - slice_h:
+                try:
+                    strip = surface.subsurface((0, slice_y, WIDTH, slice_h)).copy()
+                    surface.blit(strip, (slice_shift, slice_y))
+                except ValueError:
+                    pass
+
+        # Subtitle with neon glow
+        sub_text = "INFINITE CYBERPUNK RUNNER"
+        sub_pulse = abs(math.sin(t * 2.5))
+        sub_col = (int(80 + sub_pulse * 100), int(80 + sub_pulse * 100), int(140 + sub_pulse * 80))
+        sub_surf = sub_font.render(sub_text, True, sub_col)
+        # Subtitle glow
+        sub_glow = sub_font.render(sub_text, True, (0, int(60 + sub_pulse * 40), int(80 + sub_pulse * 40)))
+        sub_glow.set_alpha(60)
+        surface.blit(sub_glow, (WIDTH // 2 - sub_surf.get_width() // 2 + 1, ty + 73))
+        surface.blit(sub_surf, (WIDTH // 2 - sub_surf.get_width() // 2, ty + 72))
+
+        # Decorative neon line under title with animated sweep
+        line_w = int(tw * 0.85)
+        line_x = WIDTH // 2 - line_w // 2
+        line_y = ty + 102
+        sweep_pos = (t * 0.8) % 1.0  # Animated bright spot sweeping left to right
+        for i in range(line_w):
+            frac = i / line_w
+            base_intensity = abs(math.sin(frac * math.pi)) * 0.6
+            # Sweeping glow
+            sweep_dist = abs(frac - sweep_pos)
+            sweep_add = max(0, 1 - sweep_dist * 4) * 0.8
+            intensity = min(1.0, base_intensity + sweep_add)
+            lc = (int(intensity * 80), int(intensity * 255), int(intensity * 255))
+            pygame.draw.line(surface, lc, (line_x + i, line_y), (line_x + i, line_y + 2))
+        # Mirror glow line slightly below
+        for i in range(line_w):
+            frac = i / line_w
+            base_intensity = abs(math.sin(frac * math.pi)) * 0.2
+            sweep_dist = abs(frac - sweep_pos)
+            sweep_add = max(0, 1 - sweep_dist * 6) * 0.3
+            intensity = min(1.0, base_intensity + sweep_add)
+            lc = (int(intensity * 60), int(intensity * 180), int(intensity * 180))
+            pygame.draw.line(surface, lc, (line_x + i, line_y + 4), (line_x + i, line_y + 5))
+
+        # ── FLOATING DATA PARTICLES (holographic orbs) ──
+        for i in range(25):
+            prng = random.Random(i * 47 + 3)
+            speed_x = prng.uniform(15, 55)
+            speed_y_amp = prng.uniform(40, 100)
+            base_y_p = prng.uniform(0.15, 0.75) * HEIGHT
+            px = (int(t * speed_x + i * 53) % (WIDTH + 40)) - 20
+            py = int(base_y_p + math.sin(t * prng.uniform(0.8, 2.0) + i * 1.3) * speed_y_amp * 0.3)
+            if 0 <= py < HEIGHT:
+                pa = int(60 + math.sin(t * 2.5 + i * 0.7) * 35)
+                ps = max(1, int(2 + math.sin(t * 1.5 + i * 0.4) * 1.5))
+                if i % 5 == 0:
+                    pc = (0, min(255, 200 + int(math.sin(t + i) * 55)), 255)  # Cyan
+                elif i % 5 == 1:
+                    pc = (min(255, 220 + int(math.sin(t + i) * 35)), 0, min(255, 150 + int(math.sin(t + i) * 50)))  # Pink
+                elif i % 5 == 2:
+                    pc = (min(255, 200 + int(math.sin(t + i) * 55)), min(255, 150 + int(math.sin(t + i) * 50)), 0)  # Orange
+                elif i % 5 == 3:
+                    pc = (0, min(255, 255), min(255, 150 + int(math.sin(t + i) * 50)))  # Teal
+                else:
+                    pc = (min(255, 150 + int(math.sin(t + i) * 60)), min(255, 100 + int(math.sin(t + i) * 40)), 255)  # Violet
+                # Outer glow
+                glow_sz = ps + 3
+                p_glow = pygame.Surface((glow_sz * 2 + 4, glow_sz * 2 + 4), pygame.SRCALPHA)
+                pygame.draw.circle(p_glow, (*pc, int(pa * 0.3)), (glow_sz + 2, glow_sz + 2), glow_sz)
+                surface.blit(p_glow, (px - glow_sz - 2, py - glow_sz - 2))
+                # Core particle
+                p_surf = pygame.Surface((ps * 2 + 2, ps * 2 + 2), pygame.SRCALPHA)
+                pygame.draw.circle(p_surf, (*pc, pa), (ps + 1, ps + 1), ps)
+                surface.blit(p_surf, (px - ps - 1, py - ps - 1))
+
+        # ── HORIZONTAL SCANLINE OVERLAY (CRT effect) ──
+        scanline_s = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        for sl_y in range(0, HEIGHT, 3):
+            pygame.draw.line(scanline_s, (0, 0, 0, 12), (0, sl_y), (WIDTH, sl_y))
+        surface.blit(scanline_s, (0, 0))
+
+        # ── VIGNETTE (dark corners) ──
+        vig = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        for vig_r in range(3):
+            vig_alpha = 30 - vig_r * 8
+            if vig_alpha > 0:
+                # Top
+                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (0, 0, WIDTH, 40 - vig_r * 12))
+                # Bottom
+                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (0, HEIGHT - 40 + vig_r * 12, WIDTH, 40 - vig_r * 12))
+                # Left
+                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (0, 0, 50 - vig_r * 15, HEIGHT))
+                # Right
+                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (WIDTH - 50 + vig_r * 15, 0, 50 - vig_r * 15, HEIGHT))
+        surface.blit(vig, (0, 0))
+
+        # === STATS BAR ===
+        stats_y = HEIGHT - 42
+        stat_font = pygame.font.Font(None, 26)
+        stats_text = f"High Score: {high_score}  |  Total Coins: {total_coins}  |  M: Toggle Sound"
+        stat_surf = stat_font.render(stats_text, True, (80, 90, 120))
+        # Subtle stat glow
+        sg = stat_font.render(stats_text, True, (0, 40, 60))
+        sg.set_alpha(80)
+        surface.blit(sg, (WIDTH // 2 - stat_surf.get_width() // 2 + 1, stats_y + 1))
+        surface.blit(stat_surf, (WIDTH // 2 - stat_surf.get_width() // 2, stats_y))
+
+        # === BUTTONS (custom styled) — appear after intro delay ===
+        if menu_elapsed > 2.5:
+            # Glitch effect: strong at first, fades to 0 over 1.5 seconds
+            glitch_frac = max(0.0, 1.0 - (menu_elapsed - 2.5) / 1.5)
+            self._draw_buttons(surface, t, glitch_amount=glitch_frac)
+        elif menu_elapsed > 2.0:
+            # Teaser: brief flashes before buttons materialize
+            if random.random() < (menu_elapsed - 2.0) * 1.5:
+                self._draw_buttons(surface, t, glitch_amount=0.9)
+
+    def handle_event(self, event, sound=None, menu_elapsed=999.0):
+        # Don't process clicks until buttons are visible
+        if menu_elapsed < 2.5:
+            return None
+        if event.type == pygame.MOUSEMOTION:
+            for btn in self.buttons.values():
+                btn['hover'] = btn['rect'].collidepoint(event.pos)
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            for name, btn in self.buttons.items():
+                if btn['rect'].collidepoint(event.pos):
+                    if sound: sound.play('static_click')
+                    if btn['callback']: btn['callback']()
+                    return name
+        return None
+
+
+# ============================================================================
+# BOOT SCREEN — Cinematic intro: Boot → Corruption → RUN.
+# ============================================================================
+
+class BootScreen:
+    """Cinematic boot sequence that plays before the menu."""
+
+    # ---- Timing constants (with gaps between phases) ----
+    # Phase 0 (boot):       0.0  – 3.2s
+    # Gap 1 (cursor blink): 3.2  – 4.8s
+    # Phase 1 (corruption): 4.8  – 8.0s
+    # Gap 2 (fade to dark):  8.0  – 9.2s
+    # Phase 2 (RUN):        9.2  – 11.8s
+    PHASE1_START = 4.8
+    PHASE2_START = 9.2
+    BLACKOUT_TIME = 9.2
+    RUN_APPEAR = 9.8
+    TRANSITION = 11.8
+
+    def __init__(self):
+        self.start_time = None
+        self.finished = False
+        self.phase = 0  # 0=boot/gap1, 1=corrupt/gap2, 2=RUN
+
+        # Fonts
+        self.mono_font = pygame.font.SysFont('consolas', 22)
+        self.mono_sm = pygame.font.SysFont('consolas', 16)
+        self.run_font = pygame.font.SysFont('consolas', 120, bold=True)
+
+        # Phase 0: Boot text
+        self.boot_lines = [
+            (0.0,  "INITIALIZING SYSTEM..."),
+            (0.8,  "LOADING CORE MODULES..."),
+            (1.6,  "MEMORY CHECK: OK"),
+            (2.0,  "SIGNAL LINK: UNSTABLE"),
+            (2.5,  ""),  # loading bar
+        ]
+        # Phase 1: Corruption text (starts at PHASE1_START)
+        self.corrupt_lines = [
+            (self.PHASE1_START + 0.0, "SIGNAL LOST..."),
+            (self.PHASE1_START + 0.6, "RECONNECTING..."),
+            (self.PHASE1_START + 1.2, "ERR0R_#91"),
+            (self.PHASE1_START + 1.9, "...they are watching..."),
+            (self.PHASE1_START + 2.6, "...don't stop..."),
+        ]
+
+        # Typewriter
+        self.char_speed = 0.03
+
+        # Effects
+        self.loading_bar_progress = 0.0
+        self.corruption_intensity = 0.0
+        self.shake_x = 0
+        self.shake_y = 0
+        self.glitch_slices = []
+        self.flicker_dur = 0
+        self.next_flicker = 0.5
+
+        # Render target
+        self.surf = pygame.Surface((WIDTH, HEIGHT))
+
+        # Glitch map
+        self.gmap = {'O': '0', 'E': '3', 'A': '4', 'S': '5', 'I': '1', 'T': '7'}
+
+        # Pre-bake static noise
+        self.noise_surf = pygame.Surface((WIDTH, HEIGHT))
+        for _ in range(3000):
+            nx = random.randint(0, WIDTH - 1)
+            ny = random.randint(0, HEIGHT - 1)
+            g = random.randint(20, 100)
+            self.noise_surf.set_at((nx, ny), (g, g, g))
+
+        # Pre-bake scanline overlay
+        self.scanline_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        for y in range(0, HEIGHT, 3):
+            pygame.draw.line(self.scanline_surf, (0, 0, 0, 25), (0, y), (WIDTH, y))
+
+        # ---- Sound effects ----
+        self.sounds = {}
+        self._sound_triggers_fired = set()  # Track which one-shot sounds have played
+        try:
+            self._generate_sounds()
+        except Exception:
+            pass
+
+    # ---- Sound generation (numpy, same pattern as SoundManager) ----
+    def _mk_sound(self, wave, vol=0.25):
+        wave = np.clip(wave * vol, -1, 1)
+        s = (wave * 32767).astype(np.int16)
+        return pygame.sndarray.make_sound(np.column_stack((s, s)))
+
+    def _envelope(self, n, attack=0.01, release=0.05):
+        sr = 44100; e = np.ones(n)
+        aa = min(int(attack * sr), n - 1)
+        rr = min(int(release * sr), n - 1)
+        if aa > 0: e[:aa] = np.linspace(0, 1, aa)
+        if rr > 0: e[-rr:] = np.linspace(1, 0, rr)
+        return e
+
+    def _generate_sounds(self):
+        sr = 44100
+
+        # 1. Boot line beep — short ascending tone per line
+        n = int(sr * 0.06); t = np.linspace(0, 0.06, n, False)
+        self.sounds['boot_beep'] = self._mk_sound(
+            np.sin(2 * np.pi * 600 * t) * self._envelope(n, 0.005, 0.03), 0.12)
+
+        # 2. OK beep — double chirp
+        n = int(sr * 0.1); t = np.linspace(0, 0.1, n, False)
+        h = n // 2
+        w = np.zeros(n)
+        w[:h] = np.sin(2 * np.pi * 800 * t[:h])
+        w[h:] = np.sin(2 * np.pi * 1100 * t[h:])
+        self.sounds['ok_beep'] = self._mk_sound(w * self._envelope(n, 0.005, 0.04), 0.15)
+
+        # 3. Warning beep — low pulsing tone for UNSTABLE
+        n = int(sr * 0.25); t = np.linspace(0, 0.25, n, False)
+        w = np.sin(2 * np.pi * 200 * t) * (0.5 + 0.5 * np.sin(2 * np.pi * 8 * t))
+        self.sounds['warning'] = self._mk_sound(w * self._envelope(n, 0.01, 0.1), 0.2)
+
+        # 4. Low hum — continuous background drone for boot phase
+        n = int(sr * 3); t = np.linspace(0, 3, n, False)
+        w = np.sin(2 * np.pi * 55 * t) * 0.4 + np.sin(2 * np.pi * 110 * t) * 0.2
+        w += np.random.uniform(-0.05, 0.05, n)
+        self.sounds['hum'] = self._mk_sound(w * self._envelope(n, 0.3, 0.5), 0.08)
+
+        # 5. Glitch burst — harsh static noise for corruption transition
+        n = int(sr * 0.3)
+        w = np.random.uniform(-1, 1, n)
+        # Add some tonal crunch
+        t = np.linspace(0, 0.3, n, False)
+        w += np.sin(2 * np.pi * 150 * t) * 0.3
+        self.sounds['glitch'] = self._mk_sound(w * self._envelope(n, 0.005, 0.15), 0.2)
+
+        # 6. Signal lost alarm — descending sweep
+        n = int(sr * 0.4)
+        f = np.linspace(900, 200, n)
+        w = np.sin(2 * np.pi * np.cumsum(f / sr))
+        self.sounds['alarm'] = self._mk_sound(w * self._envelope(n, 0.01, 0.15), 0.18)
+
+        # 7. Corruption crackle — repeating static pops during phase 2
+        n = int(sr * 0.08)
+        w = np.random.uniform(-1, 1, n) * self._envelope(n, 0.002, 0.04)
+        self.sounds['crackle'] = self._mk_sound(w, 0.1)
+
+        # 8. Screen flash hit — sharp impact before RUN
+        n = int(sr * 0.15); t = np.linspace(0, 0.15, n, False)
+        w = np.sin(2 * np.pi * 80 * t) + np.random.uniform(-0.6, 0.6, n)
+        self.sounds['flash_hit'] = self._mk_sound(w * self._envelope(n, 0.002, 0.1), 0.3)
+
+        # 9. RUN bass impact — deep sub-bass slam
+        n = int(sr * 0.6); t = np.linspace(0, 0.6, n, False)
+        f = np.linspace(120, 35, n)
+        w = np.sin(2 * np.pi * np.cumsum(f / sr)) * 0.8
+        w += np.sin(2 * np.pi * 60 * t) * 0.4
+        w += np.random.uniform(-0.1, 0.1, n)
+        self.sounds['run_impact'] = self._mk_sound(w * self._envelope(n, 0.005, 0.3), 0.35)
+
+        # 10. Error beep — harsh dissonant tone for ERR0R line
+        n = int(sr * 0.15); t = np.linspace(0, 0.15, n, False)
+        w = np.sin(2 * np.pi * 440 * t) + np.sin(2 * np.pi * 466 * t)  # dissonant semitone
+        self.sounds['error_beep'] = self._mk_sound(w * self._envelope(n, 0.005, 0.06), 0.15)
+
+    def _play(self, name):
+        """Play a sound if it exists."""
+        if name in self.sounds:
+            try:
+                self.sounds[name].play()
+            except Exception:
+                pass
+
+    def _play_once(self, key, name):
+        """Play a sound only once (keyed by a unique identifier)."""
+        if key not in self._sound_triggers_fired:
+            self._sound_triggers_fired.add(key)
+            self._play(name)
+
+    def start(self):
+        self.start_time = time.time()
+
+    def _glitch_text(self, text, intensity):
+        out = list(text)
+        for i in range(len(out)):
+            if random.random() < intensity:
+                up = out[i].upper()
+                if up in self.gmap:
+                    out[i] = self.gmap[up]
+                elif out[i].isalpha():
+                    out[i] = random.choice('!@#$%^&*<>?/|\\{}')
+        return ''.join(out)
+
+    def _typewriter(self, full, trigger, elapsed):
+        dt = elapsed - trigger
+        if dt < 0: return ""
+        n = int(dt / self.char_speed)
+        return full[:min(n, len(full))]
+
+    def update(self, dt):
+        if self.start_time is None:
+            self.start()
+        el = time.time() - self.start_time
+
+        # Phase transitions
+        if el < self.PHASE1_START:
+            self.phase = 0
+        elif el < self.PHASE2_START:
+            self.phase = 1
+        else:
+            self.phase = 2
+
+        # ---- Sound triggers ----
+        # Phase 0: hum starts at boot
+        self._play_once('hum', 'hum')
+
+        # Boot line beeps
+        for i, (trigger, full) in enumerate(self.boot_lines):
+            if full == "": continue
+            if el >= trigger:
+                if "OK" in full:
+                    self._play_once(f'boot_{i}', 'ok_beep')
+                elif "UNSTABLE" in full:
+                    self._play_once(f'boot_{i}', 'warning')
+                else:
+                    self._play_once(f'boot_{i}', 'boot_beep')
+
+        # Phase 1 transition: glitch burst
+        if el >= self.PHASE1_START:
+            self._play_once('phase1_start', 'glitch')
+
+        # Corruption line sounds
+        for i, (trigger, full) in enumerate(self.corrupt_lines):
+            if el >= trigger:
+                if "SIGNAL LOST" in full:
+                    self._play_once(f'corrupt_{i}', 'alarm')
+                elif "ERR0R" in full:
+                    self._play_once(f'corrupt_{i}', 'error_beep')
+                else:
+                    self._play_once(f'corrupt_{i}', 'crackle')
+
+        # Random crackle during corruption phase
+        if self.phase == 1 and random.random() < 0.02:
+            self._play('crackle')
+
+        # Phase 2 transition: flash hit + RUN impact
+        if el >= self.BLACKOUT_TIME:
+            self._play_once('flash', 'flash_hit')
+        if el >= self.RUN_APPEAR:
+            self._play_once('run_slam', 'run_impact')
+
+        # Loading bar
+        if 2.5 < el < 3.2:
+            self.loading_bar_progress = min(1.0, (el - 2.5) / 0.7)
+
+        # Corruption ramp (within phase 1 window)
+        if self.phase == 1:
+            phase1_dur = self.PHASE2_START - self.PHASE1_START
+            self.corruption_intensity = min(1.0, (el - self.PHASE1_START) / phase1_dur)
+        elif self.phase == 0:
+            self.corruption_intensity = 0.0
+
+        # Flicker
+        if el > self.next_flicker:
+            self.flicker_dur = random.uniform(0.02, 0.08)
+            self.next_flicker = el + (random.uniform(0.1, 0.4) if self.phase == 1
+                                      else random.uniform(0.5, 1.5))
+
+        # Shake
+        if self.phase == 1:
+            m = int(self.corruption_intensity * 8)
+            self.shake_x = random.randint(-m, m)
+            self.shake_y = random.randint(-m, m)
+        else:
+            self.shake_x = self.shake_y = 0
+
+        # Glitch slices
+        if self.phase == 1 and random.random() < self.corruption_intensity * 0.6:
+            self.glitch_slices = [(random.randint(0, HEIGHT), random.randint(2, 15),
+                                   random.randint(-30, 30))
+                                  for _ in range(random.randint(1, 5))]
+        elif random.random() < 0.3:
+            self.glitch_slices = []
+
+        if el >= self.TRANSITION:
+            self.finished = True
+
+    def draw(self, surface):
+        if self.start_time is None:
+            return
+        el = time.time() - self.start_time
+        self.surf.fill((0, 0, 0))
+
+        if self.phase == 0:   self._draw_boot(el)
+        elif self.phase == 1: self._draw_corrupt(el)
+        elif self.phase == 2: self._draw_run(el)
+
+        # Scanlines
+        self.surf.blit(self.scanline_surf, (0, 0))
+
+        # Flicker
+        if self.flicker_dur > 0:
+            fl = pygame.Surface((WIDTH, HEIGHT))
+            fl.fill((0, 0, 0))
+            fl.set_alpha(random.randint(40, 120))
+            self.surf.blit(fl, (0, 0))
+            self.flicker_dur -= 1 / 60
+
+        # Glitch displacement
+        for gy, gh, gx in self.glitch_slices:
+            if 0 < gy < HEIGHT - gh:
+                strip = self.surf.subsurface((0, gy, WIDTH, gh)).copy()
+                self.surf.blit(strip, (gx, gy))
+
+        surface.fill((0, 0, 0))
+        surface.blit(self.surf, (self.shake_x, self.shake_y))
+
+    def _draw_boot(self, el):
+        """Phase 0: Terminal boot text + gap with blinking cursor."""
+        y = 150
+        pygame.draw.rect(self.surf, (0, 40, 0), (40, 100, WIDTH - 80, HEIGHT - 200), 1)
+
+        last_col = (0, 255, 200)
+        for _, (trigger, full) in enumerate(self.boot_lines):
+            if el < trigger: break
+            if full == "":
+                self._draw_bar(y + 5)
+                y += 35; continue
+            shown = self._typewriter(full, trigger, el)
+            if shown:
+                if "UNSTABLE" in full:   col = (255, 200, 0)
+                elif "OK" in full:       col = (0, 255, 100)
+                else:                    col = (0, 255, 200)
+                last_col = col
+                ts = self.mono_font.render("> " + shown, True, col)
+                self.surf.blit(ts, (60, y))
+                if len(shown) < len(full) or int(el * 4) % 2 == 0:
+                    cx = 60 + ts.get_width() + 2
+                    pygame.draw.rect(self.surf, col, (cx, y, 12, 22))
+            y += 35
+
+        # Gap after boot text: show blinking cursor on empty line
+        if el > 3.2:
+            if int(el * 3) % 2 == 0:
+                pygame.draw.rect(self.surf, last_col, (72, y, 12, 22))
+
+        # Ambient glow
+        gs = pygame.Surface((WIDTH, 60), pygame.SRCALPHA)
+        gs.fill((0, 80, 40, 30))
+        self.surf.blit(gs, (0, HEIGHT - 60))
+
+    def _draw_bar(self, y):
+        bw, bh, bx = 400, 16, 80
+        pygame.draw.rect(self.surf, (0, 150, 100), (bx, y, bw, bh), 1)
+        fw = int(bw * self.loading_bar_progress)
+        if fw > 0:
+            for px in range(fw):
+                r = px / bw
+                pygame.draw.line(self.surf, (int(r * 50), int(200 + r * 55), int(100 - r * 50)),
+                                 (bx + 1 + px, y + 1), (bx + 1 + px, y + bh - 2))
+        pct = int(self.loading_bar_progress * 100)
+        self.surf.blit(self.mono_sm.render(f"  [{pct}%]", True, (0, 255, 150)), (bx + bw + 10, y - 2))
+
+    def _draw_corrupt(self, el):
+        """Phase 1: Corruption with glitchy text."""
+        ci = self.corruption_intensity
+
+        # Fading boot text
+        y = 150
+        for _, (_, full) in enumerate(self.boot_lines):
+            if full == "": y += 35; continue
+            corrupted = self._glitch_text(full, ci * 0.5)
+            c_val = max(0, int(255 * (1 - ci)))
+            col = (0, c_val, max(0, int(200 * (1 - ci))))
+            if c_val > 20:
+                ts = self.mono_font.render("> " + corrupted, True, col)
+                jx = random.randint(-int(ci * 5), int(ci * 5))
+                self.surf.blit(ts, (60 + jx, y))
+            y += 35
+
+        # Corruption text
+        y = 340
+        for _, (trigger, full) in enumerate(self.corrupt_lines):
+            if el < trigger: break
+            shown = self._typewriter(full, trigger, el)
+            if shown:
+                corrupted = self._glitch_text(shown, ci * 0.3)
+                if "ERR0R" in full:       col = (255, 50, 50)
+                elif "watching" in full or "don't stop" in full: col = (255, 0, 80)
+                else:                     col = (255, max(0, int(200 - ci * 200)), 0)
+                jx = random.randint(-int(ci * 10), int(ci * 10))
+                jy = random.randint(-int(ci * 4), int(ci * 4))
+                ts = self.mono_font.render("> " + corrupted, True, col)
+                self.surf.blit(ts, (60 + jx, y + jy))
+                if ci > 0.4 and random.random() < 0.5:
+                    gc = (col[0] // 3, col[1] // 3, col[2] // 3)
+                    gs = self.mono_font.render("> " + corrupted, True, gc)
+                    self.surf.blit(gs, (60 + jx + random.randint(-20, 20),
+                                        y + jy + random.randint(-5, 5)))
+            y += 35
+
+        # Gap after corruption text: screen darkens, text fades
+        if el > self.PHASE2_START - 1.2:
+            fade_frac = min(1.0, (el - (self.PHASE2_START - 1.2)) / 1.2)
+            dark = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            dark.fill((0, 0, 0, int(200 * fade_frac)))
+            self.surf.blit(dark, (0, 0))
+
+        # Static noise
+        if ci > 0.3:
+            nc = self.noise_surf.copy()
+            nc.set_alpha(int(ci * 60))
+            self.surf.blit(nc, (0, 0))
+
+        # Red flash
+        if ci > 0.8 and random.random() < 0.3:
+            fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            fl.fill((255, 0, 0, int(30 * ci)))
+            self.surf.blit(fl, (0, 0))
+
+    def _draw_run(self, el):
+        """Phase 2: Blackout then RUN. with glow."""
+        dt_black = el - self.BLACKOUT_TIME
+
+        # White flash
+        if dt_black < 0.15:
+            alpha = int(255 * (1 - dt_black / 0.15))
+            fl = pygame.Surface((WIDTH, HEIGHT)); fl.fill((255, 255, 255)); fl.set_alpha(alpha)
+            self.surf.blit(fl, (0, 0))
+            return
+
+        dt_run = el - self.RUN_APPEAR
+        if dt_run < 0:
+            return  # Tension beat — pure black
+
+        pulse = abs(math.sin(dt_run * 4)) * 0.3 + 0.7
+        glitch = random.random() < 0.08
+
+        text = "RUN."
+        if glitch:
+            text = random.choice(["RUN.", "RUN_", "R#N.", "RUN!", "R0N."])
+
+        # Glow layers
+        for glow_col, off in [((0, 60, 60), 8), ((0, 120, 120), 4), ((0, 200, 200), 2)]:
+            sc = tuple(int(c * pulse) for c in glow_col)
+            gs = self.run_font.render(text, True, sc)
+            gr = gs.get_rect(center=(WIDTH // 2 + random.randint(-1, 1),
+                                     HEIGHT // 2 + random.randint(-1, 1)))
+            for dx in range(-off, off + 1, max(1, off // 2)):
+                for dy in range(-off, off + 1, max(1, off // 2)):
+                    self.surf.blit(gs, (gr.x + dx, gr.y + dy))
+
+        # Main text
+        mc = (0, int(255 * pulse), int(255 * pulse))
+        ms = self.run_font.render(text, True, mc)
+        jx = random.randint(-1, 1) if glitch else 0
+        jy = random.randint(-2, 2) if glitch else 0
+        mr = ms.get_rect(center=(WIDTH // 2 + jx, HEIGHT // 2 + jy))
+        self.surf.blit(ms, mr)
+
+        # White highlight
+        if pulse > 0.9:
+            ws = self.run_font.render(text, True, (255, 255, 255))
+            ws.set_alpha(int((pulse - 0.9) * 10 * 80))
+            self.surf.blit(ws, ws.get_rect(center=(WIDTH // 2, HEIGHT // 2)))
+
+        # Glitch slice
+        if glitch:
+            sy = HEIGHT // 2 + random.randint(-30, 30)
+            sh = random.randint(3, 12)
+            if 0 < sy < HEIGHT - sh:
+                strip = self.surf.subsurface((0, sy, WIDTH, sh)).copy()
+                self.surf.blit(strip, (random.randint(-15, 15), sy))
+
+
+# ============================================================================
+# GAME — Main controller
+# ============================================================================
+
+class Game:
+    def __init__(self):
+        self.boot_screen = BootScreen()
+        self.state = STATE_BOOT_SCREEN
+        self.sound = SoundManager()
+        self.camera = Camera()
+        self.particles = ParticleSystem()
+        self.background = ParallaxBackground()
+        self.font = pygame.font.Font(None, 36)
+        self.font_big = pygame.font.Font(None, 74)
+        self.font_sm = pygame.font.Font(None, 24)
+        self.menu = MenuSystem(); self.pause_menu = MenuSystem()
+        self._setup_menus()
+        # Load persistent save data
+        self.save_data = self._load_save()
+        self.high_score = self.save_data.get('high_score', 0)
+        self.total_coins = self.save_data.get('total_coins', 0)
+        self.owned_abilities = self.save_data.get('abilities', {})
+        self._shop_scroll = 0
+        self._menu_enter_time = time.time()  # Track when menu was entered
+        self._first_menu_visit = True  # Glitch intro only on first launch
+        self.reset_game()
+        self.damage_flash = 0; self.level_up_flash = 0
+
+    def _setup_menus(self):
+        bw, bh = 300, 60; sy = 210; sp = 70
+        self.menu.add_button('play', 'PLAY', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.start_game)
+        self.menu.add_button('shop', 'SHOP', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.open_shop)
+        self.menu.add_button('guide', 'GAME GUIDE', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.open_guide)
+        self.menu.add_button('exit', 'EXIT', pygame.Rect(WIDTH//2-bw//2, sy+sp*3, bw, bh), self.exit_game)
+        self.pause_menu.add_button('resume', 'RESUME', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.resume_game)
+        self.pause_menu.add_button('restart', 'RESTART', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.restart_game)
+        self.pause_menu.add_button('menu', 'MAIN MENU', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.to_menu)
+
+    def reset_game(self):
+        self.world = InfiniteWorldGenerator()
+        self.player = None; self.enemy = None
+        self.cyber_gun = CyberGun()
+        self.heli_bomber = HeliBomber()
+        self.game_time = 0; self.difficulty = 0
+        self.score = 0; self.world_ready = False
+        self.continues_used = 0
+        self.continue_timer = 0
+        self.continue_start_time = 0
+        self._countdown_start = 0.0  # time.time() when countdown began
+        self._countdown_duration = 3.0  # seconds
+        self._countdown_last_beep = -1  # Track which beep we last played
+        self._barrier_start_time = random.uniform(10, 20)  # 10-20 seconds
+
+    def _init_world(self):
+        self.world = InfiniteWorldGenerator()
+        for i in range(5):
+            self.world.generate_chunk(i)
+        self.player = Player(SPAWN_X, SPAWN_Y)
+        if self.owned_abilities.get('shoot'): self.player.can_shoot = True
+        if self.owned_abilities.get('dash'): self.player.can_dash = True
+        if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
+        extra_hp = self.owned_abilities.get('armor_level', 0) * 25
+        self.player.max_health += extra_hp
+        self.player.health = self.player.max_health
+        # Apply skin color
+        self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
+        self.camera.x = 0
+        # Single persistent enemy — starts right behind the player (immediately visible)
+        self.enemy = ChaserEnemy(SPAWN_X - 120, GROUND_Y, 0, 0)
+        self.particles.clear()
+        self.world_ready = True
+
+    def start_game(self):
+        self.reset_game(); self._init_world()
+        self._countdown_start = time.time()
+        self.state = STATE_COUNTDOWN
+        self.sound.play_music('game')
+
+    def open_shop(self): self._shop_scroll = 0; self.state = STATE_SHOP
+    def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
+    def exit_game(self): self._save(); pygame.quit(); exit()
+    def resume_game(self): self.state = STATE_PLAYING
+    def restart_game(self):
+        self.reset_game(); self._init_world()
+        self._countdown_start = time.time()
+        self.state = STATE_COUNTDOWN
+        self.sound.play_music('game')
+    def to_menu(self):
+        self._save()
+        self.state = STATE_MENU
+        # Skip the glitch intro when returning to menu (not first launch)
+        self._menu_enter_time = time.time() - 10  # Pretend we entered 10s ago so buttons show instantly
+        self._first_menu_visit = False
+        # Reset button hover states to prevent visual artifacts
+        self.menu.reset_hover()
+        # Ensure no clip rect is leftover from shop
+        screen.set_clip(None)
+        self.sound.play_music('menu')
+
+    def _delete_save(self):
+        """Delete the save file (only used for corruption recovery)."""
+        try:
+            if os.path.exists(SAVE_FILE):
+                os.remove(SAVE_FILE)
+        except Exception: pass
+
+    def _load_save(self):
+        """Load persistent save data from file."""
+        try:
+            if os.path.exists(SAVE_FILE):
+                with open(SAVE_FILE, 'r') as f:
+                    return json.load(f)
+        except Exception:
+            pass
+        return {}
+
+    def _save(self):
+        """Persist stats to file."""
+        try:
+            self.high_score = max(self.score, self.high_score)
+            if self.player:
+                self.total_coins += self.player.coins
+                self.player.coins = 0  # Avoid double-counting
+            data = {
+                'high_score': self.high_score,
+                'total_coins': self.total_coins,
+                'abilities': self.owned_abilities
+            }
+            with open(SAVE_FILE, 'w') as f:
+                json.dump(data, f)
+        except Exception: pass
+
+    def update(self, dt):
+        # Handle boot screen
+        if self.state == STATE_BOOT_SCREEN:
+            self.boot_screen.update(dt)
+            if self.boot_screen.finished:
+                self.state = STATE_MENU
+                self._menu_enter_time = time.time()
+                self.sound.play_music('menu')
+            return
+        # Handle countdown -> playing transition
+        if self.state == STATE_COUNTDOWN:
+            if time.time() - self._countdown_start >= self._countdown_duration + 0.6:
+                self.state = STATE_PLAYING
+            return
+        if self.state != STATE_PLAYING or not self.world_ready: return
+        self.game_time += dt
+        t = pygame.time.get_ticks() / 1000
+
+        # Difficulty scales with distance (slower)
+        self.difficulty = self.player.distance / 3000.0
+
+        # Free unlock: fireball at 3000m
+        if self.player.distance > 3000 and not self.player.can_shoot:
+            self.player.can_shoot = True; self.sound.play('level_up'); self.level_up_flash = 60
+
+        keys = pygame.key.get_pressed()
+
+        # --- Obstacle type unlocking (time-based) ---
+        # Must be set BEFORE world.update() because generate_chunk() uses it.
+        allowed_obs_types = []
+        if self.game_time >= self._barrier_start_time:
+            allowed_obs_types.append('barrier')
+        self.world.allowed_obstacle_types = allowed_obs_types
+
+        self.world.player_health_ratio = self.player.health / self.player.max_health
+        self.world.update(self.camera.x, self.player.world_x)
+        self.world.update_platforms(t)
+        self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
+
+        # Single persistent enemy
+        if self.enemy and self.enemy.active:
+            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.difficulty), self.game_time, self.world.obstacles)
+            self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
+            self.enemy.check_contact(self.player, self.sound, self.particles, self.camera)
+
+        # Fireball vs obstacle/platform collision (both player and enemy fireballs)
+        all_fireballs = list(self.player.fireballs) if self.player else []
+        if self.enemy and self.enemy.active:
+            all_fireballs += list(self.enemy.fireballs)
+        for fb in all_fireballs:
+            if not fb.active:
+                continue
+            fb_r = pygame.Rect(fb.x - fb.radius, fb.y - fb.radius, fb.radius * 2, fb.radius * 2)
+            # Check barrier obstacles
+            for obs in self.world.obstacles:
+                if obs.active and obs.otype == 'barrier':
+                    if fb_r.colliderect(obs.get_rect()):
+                        fb.active = False
+                        col = NEON_ORANGE if fb.is_player else NEON_RED
+                        self.particles.emit(fb.x, fb.y, 6, col,
+                                           speed=(2, 5), life=(8, 15), size=(2, 4))
+                        break
+            if not fb.active:
+                continue
+            # Check solid platforms
+            for plat in self.world.platforms:
+                plat_r = pygame.Rect(plat.x, plat.y, plat.width, plat.height)
+                if fb_r.colliderect(plat_r):
+                    fb.active = False
+                    col = NEON_ORANGE if fb.is_player else NEON_RED
+                    self.particles.emit(fb.x, fb.y, 4, col,
+                                       speed=(1, 3), life=(6, 12), size=(1, 3))
+                    break
+
+        # Cyber Gun update
+        if self.cyber_gun:
+            self.cyber_gun.update(self.game_time, self.player, self.camera.get_x(),
+                                 self.particles, self.sound, self.difficulty)
+
+        # Heli Bomber update
+        if self.heli_bomber:
+            self.heli_bomber.update(self.game_time, self.player, self.camera.get_x(),
+                                   self.particles, self.sound, self.difficulty)
+
+
+
+        # Coin collection
+        base_collect = 50 if self.owned_abilities.get('magnet_upgrade') else 40
+        for coin in self.world.coins:
+            if not coin.collected:
+                dx = coin.x - self.player.world_x
+                dy = coin.y - (self.player.y - self.player.height//2)
+                collect_range = base_collect * 2 if self.player.magnet_timer > 0 else base_collect
+                magnet_pull = 200 if self.owned_abilities.get('magnet_upgrade') else 150
+                if self.player.magnet_timer > 0 and math.hypot(dx, dy) < magnet_pull:
+                    coin.x += (-dx * 0.1); coin.y += (-dy * 0.1)
+                if math.hypot(dx, dy) < collect_range:
+                    coin.collected = True; self.player.coins += 1
+                    self.player.combo += 1; self.player.combo_timer = 120
+                    self.sound.play('coin')
+                    self.particles.emit(coin.x, coin.y, 6, NEON_YELLOW,
+                                       speed=(2,5), life=(10,20), size=(2,5))
+
+        # Power-up collection
+        for pu in self.world.powerups:
+            if not pu.collected:
+                dx = pu.x - self.player.world_x
+                dy = pu.y - (self.player.y - self.player.height//2)
+                if math.hypot(dx, dy) < 40:
+                    pu.collected = True; self.sound.play('powerup')
+                    self.particles.emit(pu.x, pu.y, 12, pu.info['color'],
+                                       speed=(3,7), life=(15,30), size=(3,8))
+                    if pu.ptype == 'shield': self.player.shield_timer = pu.info['duration']
+                    elif pu.ptype == 'speed': self.player.speed_boost_timer = pu.info['duration']
+                    elif pu.ptype == 'magnet': self.player.magnet_timer = pu.info['duration']
+                    elif pu.ptype == 'heal':
+                        heal_amt = max(pu.info['heal_amount'], int(self.player.max_health * 0.25))
+                        self.player.health = min(self.player.max_health, self.player.health + heal_amt)
+
+        # Obstacle collision
+        pr = self.player.get_rect()
+        for obs in self.world.obstacles:
+            if not obs.active:
+                continue
+            obs_r = obs.get_rect()
+            if obs.otype == 'barrier':
+                # Barrier: solid like a platform — stand on top, block from sides
+                if pr.colliderect(obs_r):
+                    overlap_left = pr.right - obs_r.left
+                    overlap_right = obs_r.right - pr.left
+                    overlap_top = pr.bottom - obs_r.top
+                    overlap_bottom = obs_r.bottom - pr.top
+                    min_overlap = min(overlap_left, overlap_right, overlap_top, overlap_bottom)
+
+                    if min_overlap == overlap_top and self.player.vy >= 0:
+                        # Landing on top
+                        self.player.y = obs_r.top; self.player.vy = 0
+                        self.player.on_ground = True
+                    elif min_overlap == overlap_bottom and self.player.vy < 0:
+                        # Hitting head on bottom
+                        self.player.y = obs_r.bottom + self.player.height; self.player.vy = 0
+                    elif min_overlap == overlap_left and self.player.vx > 0:
+                        # Running into left side
+                        self.player.world_x = obs_r.left - self.player.width // 2
+                        self.player.vx = 0
+                    elif min_overlap == overlap_right and self.player.vx < 0:
+                        # Running into right side
+                        self.player.world_x = obs_r.right + self.player.width // 2
+                        self.player.vx = 0
+
+
+        # Enemy obstacle collision is now handled inside ChaserEnemy.update()
+        # with proper sub-step physics to prevent tunneling at high speed
+
+        self.camera.update(self.player.world_x, self.player.scroll_speed)
+        self.particles.update()
+
+        # Score multiplier from shop
+        score_mult = 2 if self.owned_abilities.get('score_mult') else 1
+        self.score = (int(self.player.distance / 10) + self.player.coins * 100) * score_mult
+
+        if self.player.health <= 0:
+            self.sound.play('death')
+            avail = self.total_coins + self.player.coins
+            max_continues = MAX_CONTINUES + self.owned_abilities.get('revival_potion', 0)
+            if self.continues_used < max_continues and avail >= CONTINUE_COST:
+                # Show continue prompt
+                self.state = STATE_CONTINUE
+                self.continue_start_time = time.time()
+                self.continue_timer = CONTINUE_TIMER_SECONDS
+            else:
+                # No continues left or can't afford — game over
+                self.state = STATE_GAME_OVER
+                # Snapshot coins before _save() zeroes them
+                self._run_coins = self.player.coins
+                self.score += self.player.coins * 500
+                self._save()
+
+        if self.damage_flash > 0: self.damage_flash -= 1
+        if self.level_up_flash > 0: self.level_up_flash -= 1
+
+    def draw(self):
+        # Safety: always clear clip rect before drawing
+        screen.set_clip(None)
+        if self.state == STATE_BOOT_SCREEN:
+            self.boot_screen.draw(screen)
+        elif self.state == STATE_MENU:
+            menu_elapsed = time.time() - self._menu_enter_time
+            self.menu.draw(screen, "PHANTOM CHASE", self.high_score, self.total_coins,
+                          is_main_menu=True, menu_elapsed=menu_elapsed)
+
+        elif self.state == STATE_PAUSED:
+            self._draw_game()
+            ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            ov.fill((0,0,0,150)); screen.blit(ov, (0,0))
+            self.pause_menu.draw(screen, "PAUSED")
+        elif self.state == STATE_GUIDE:
+            self._draw_guide()
+        elif self.state == STATE_SHOP:
+            self._draw_shop()
+        elif self.state == STATE_CONTINUE:
+            self._draw_continue_screen()
+        elif self.state == STATE_GAME_OVER:
+            self._draw_game_over()
+        elif self.state == STATE_COUNTDOWN:
+            self._draw_countdown()
+        else:
+            self._draw_game()
+        pygame.display.flip()
+
+    def _draw_game(self):
+        if not self.world_ready: return
+        t = pygame.time.get_ticks() / 1000
+        cam_x = self.camera.get_x()
+        self.background.draw(screen, cam_x, t, self.game_time)
+        goff = (cam_x * 0.3) % 50
+        for x in range(-50, WIDTH+50, 50):
+            pygame.draw.line(screen, DARK_GRID, (int(x-goff), 0), (int(x-goff), HEIGHT))
+        for y in range(0, HEIGHT, 50):
+            pygame.draw.line(screen, DARK_GRID, (0, y), (WIDTH, y))
+        self.world.draw(screen, cam_x, t)
+        if self.enemy: self.enemy.draw(screen, cam_x, t)
+        if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
+        if self.heli_bomber: self.heli_bomber.draw(screen, cam_x, t)
+        self.player.draw(screen, cam_x, t)
+        self.particles.draw(screen, cam_x)
+        self._draw_hud(t)
+        if self.damage_flash > 0:
+            fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            fl.fill((255,0,0,int(self.damage_flash*8))); screen.blit(fl, (0,0))
+        if self.level_up_flash > 0:
+            fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            fl.fill((0,255,255,int(self.level_up_flash*3))); screen.blit(fl, (0,0))
+
+    def _draw_coin_icon(self, x, y, size=10):
+        """Draw a small animated coin icon."""
+        t = pygame.time.get_ticks() / 1000
+        glow = abs(math.sin(t * 3)) * 3
+        # Outer glow
+        gs = pygame.Surface((size * 3, size * 3), pygame.SRCALPHA)
+        pygame.draw.circle(gs, (*NEON_YELLOW, 60), (size * 3 // 2, size * 3 // 2), int(size + glow))
+        screen.blit(gs, (x - size * 3 // 2 + size, y - size * 3 // 2 + size))
+        # Coin body
+        pygame.draw.circle(screen, NEON_YELLOW, (x + size, y + size), size)
+        pygame.draw.circle(screen, WHITE, (x + size, y + size), size, 2)
+        # Inner detail
+        pygame.draw.circle(screen, NEON_RED, (x + size, y + size), size // 2)
+
+    def _draw_hud(self, t):
+        # Health bar
+        pygame.draw.rect(screen, (40,10,10), (20, 20, 200, 22), border_radius=4)
+        hp = max(0, self.player.health / self.player.max_health)
+        hcol = NEON_GREEN if hp > 0.5 else NEON_YELLOW if hp > 0.25 else NEON_RED
+        pygame.draw.rect(screen, hcol, (20, 20, int(200*hp), 22), border_radius=4)
+        pygame.draw.rect(screen, WHITE, (20, 20, 200, 22), 2, border_radius=4)
+        screen.blit(self.font_sm.render(f"HP {int(self.player.health)}/{self.player.max_health}", True, WHITE), (75, 23))
+        # Coin indicator with icon
+        self._draw_coin_icon(20, 50, 10)
+        screen.blit(self.font.render(f"Coins: {self.player.coins}", True, NEON_YELLOW), (46, 52))
+        screen.blit(self.font.render(f"Score: {self.score}", True, WHITE), (20, 82))
+
+        # Distance & speed
+        dist_m = int(self.player.distance / 50)
+        screen.blit(self.font.render(f"Distance: {dist_m}m", True, NEON_CYAN), (20, 114))
+        spd = self.player.scroll_speed
+        screen.blit(self.font_sm.render(f"Speed: {spd:.1f}", True, (150,150,150)), (20, 146))
+
+        # Combo
+        if self.player.combo > 1:
+            screen.blit(self.font.render(f"x{self.player.combo} COMBO!", True, NEON_ORANGE), (20, 170))
+
+        # Power-up timers
+        pu_x = WIDTH - 200
+        if self.player.shield_timer > 0:
+            screen.blit(self.font_sm.render(f"Shield {self.player.shield_timer//60}s", True, NEON_BLUE), (pu_x, 20))
+        if self.player.speed_boost_timer > 0:
+            screen.blit(self.font_sm.render(f"Speed {self.player.speed_boost_timer//60}s", True, NEON_YELLOW), (pu_x, 40))
+        if self.player.magnet_timer > 0:
+            screen.blit(self.font_sm.render(f"Magnet {self.player.magnet_timer//60}s", True, NEON_PINK), (pu_x, 60))
+
+        # Cyber Gun warning
+        if self.cyber_gun and self.cyber_gun.active:
+            time_since_dmg = self.game_time - self.cyber_gun.last_damage_time
+            threshold = self.cyber_gun.no_damage_threshold
+            warn_start = max(5, threshold - 5)
+            if time_since_dmg > warn_start:
+                warn_text = f"CYBER GUN: {max(0, threshold - time_since_dmg):.0f}s"
+                warn_col = NEON_RED if time_since_dmg > threshold - 2 else NEON_ORANGE
+                screen.blit(self.font_sm.render(warn_text, True, warn_col), (pu_x - 30, 100))
+            if self.cyber_gun.charge_timer > 0:
+                charge_pct = int(self.cyber_gun.charge_timer / self.cyber_gun.charge_max * 100)
+                screen.blit(self.font_sm.render(f"CHARGING: {charge_pct}%", True, (255, 50, 150)), (pu_x - 30, 120))
+
+        # Heli Bomber warning
+        if self.heli_bomber and self.heli_bomber.active:
+            drop_interval = max(10.0, self.heli_bomber.base_drop_interval - self.difficulty * 1.25)
+            time_since_drop = self.game_time - self.heli_bomber.drop_timer
+            time_to_drop = max(0, drop_interval - time_since_drop)
+            if time_to_drop < 5:
+                bomb_col = NEON_RED if time_to_drop < 2 else NEON_ORANGE
+                screen.blit(self.font_sm.render(f"BOMB: {time_to_drop:.0f}s", True, bomb_col), (pu_x - 30, 160))
+
+        # Difficulty indicator
+        diff_txt = f"Difficulty: {self.difficulty:.1f}"
+        screen.blit(self.font_sm.render(diff_txt, True, NEON_RED if self.difficulty > 5 else (150,150,150)), (pu_x, 180))
+
+        # Controls
+        hint = self.font_sm.render("→:Sprint  SPACE:Jump  F:Shoot  SHIFT:Dash  ESC:Pause  M:Sound", True, (80,80,80))
+        screen.blit(hint, (WIDTH//2 - hint.get_width()//2, HEIGHT - 20))
+
+    def _get_shop_items(self):
+        """Return the full list of shop items."""
+        return [
+            # Abilities
+            ('shoot', 'Neural Blaster', 'Shoot fireballs backward (F key)', 50, 'ability'),
+            ('dash', 'Phase Dash', 'Shift to dash with invincibility', 100, 'ability'),
+            ('double_jump', 'Anti-Grav Boots', 'Jump again in mid-air', 150, 'ability'),
+            # Upgrades
+            ('armor', 'Reinforced Armor', '+25 max HP per level (stacks)', 75, 'upgrade'),
+            ('revival_potion', 'Revival Potion', '+1 extra continue per run (stacks)', 120, 'upgrade'),
+            ('magnet_upgrade', 'Coin Magnet+', 'Permanently wider coin collection range', 100, 'ability'),
+            ('score_mult', 'Score Multiplier', '2x score for the entire run!', 200, 'ability'),
+            # Skins (expensive — multi-game grind)
+            ('skin_pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300, 'skin'),
+            ('skin_green', 'Toxic Green', 'Radioactive green glow', 300, 'skin'),
+            ('skin_gold', 'Golden Elite', 'Prestigious golden finish', 800, 'skin'),
+            ('skin_crimson', 'Crimson Red', 'Blood-red phantom hunter', 400, 'skin'),
+            ('skin_ice', 'Ice Blue', 'Frozen crystal aesthetic', 400, 'skin'),
+            ('skin_shadow', 'Shadow Purple', 'Dark void energy', 500, 'skin'),
+        ]
+
+    # ---- Game Guide ----
+
+    def _get_guide_sections(self):
+        """Return guide content as a list of (section_title, color, lines) tuples."""
+        return [
+            ("CONTROLS", NEON_CYAN, [
+                "SPACE / W / UP  —  Jump  (hold for higher jump)",
+                "RIGHT / D       —  Sprint  (1.5x speed)",
+                "F               —  Shoot fireball backward  (needs Neural Blaster)",
+                "SHIFT           —  Dash  (invincible burst, needs Phase Dash)",
+                "SPACE (in air)  —  Double Jump  (needs Anti-Grav Boots)",
+                "ESC             —  Pause game",
+                "M               —  Toggle sound on/off",
+            ]),
+            ("GAMEPLAY", NEON_GREEN, [
+                "You are a droid running through an infinite cyberpunk city.",
+                "The Phantom (red enemy) chases you from behind — don't let it catch you!",
+                "Collect coins to buy abilities and skins from the Shop.",
+                "Your health bar is at the top-left. Reach 0 HP and you die.",
+                "If you fall off the map, you also die instantly.",
+                "The game gets harder the further you run — speed increases,",
+                "  the enemy gets smarter, and new threats appear.",
+                "You can continue up to 2 times per run for 100 coins each.",
+            ]),
+            ("ENEMY AI  (THE PHANTOM)", NEON_RED, [
+                "The Phantom uses machine learning (Q-Learning) to chase you.",
+                "It learns your patterns and adapts in real time!",
+                "",
+                "STEALTH MODE   — Phantom turns nearly invisible",
+                "RAGE BURST     — Phantom gets 2.5x speed for 4 seconds",
+                "SHIELD BREAK   — Removes your shield power-up",
+                "PHASE SHIFT    — Phantom passes through platforms",
+                "",
+                "Shoot it with fireballs (F key) to stun it for 1.5 seconds.",
+                "After being stunned, it sprints to catch up!",
+            ]),
+            ("THREATS", NEON_ORANGE, [
+                "CYBER GUN  (appears at 30s)",
+                "  A turret on the right edge of the screen.",
+                "  It fires if you take no damage for too long — stay aggressive!",
+                "",
+                "HELI BOMBER  (appears at 60s)",
+                "  A helicopter that drops bombs ahead of you.",
+                "  Watch for the red blast radius and move away!",
+            ]),
+            ("POWER-UPS", NEON_PINK, [
+                "Diamond-shaped pickups that float on platforms:",
+                "",
+                "SHIELD  (blue)    — Absorbs all damage for 10 seconds",
+                "SPEED   (yellow)  — 1.5x speed boost for 8 seconds",
+                "MAGNET  (pink)    — Pulls coins toward you for 12 seconds",
+                "",
+                "HEAL   (green +)  — Restores 50 HP (or 25% of max HP)",
+                "  Only spawns when your HP drops below 50%.",
+                "  Rarer than other power-ups — grab them when you can!",
+            ]),
+            ("OBSTACLES", NEON_CYAN, [
+                "WALL  (cyan box with cross-hatch) — Blocks your path.",
+                "  Jump over it or land on top. The enemy also gets blocked!",
+                "  Walls never spawn directly below elevated platforms.",
+            ]),
+            ("SCORING", NEON_YELLOW, [
+                "Score = (Distance / 10) + (Coins x 100)",
+                "Combo: collect coins in quick succession for combo counter.",
+                "Score Multiplier from shop doubles your entire score!",
+                "Bonus: +500 per coin on death.",
+            ]),
+            ("SHOP ITEMS", NEON_GREEN, [
+                "Neural Blaster (50)   — Shoot fireballs backward",
+                "Phase Dash (100)      — Invincible dash with SHIFT",
+                "Anti-Grav Boots (150) — Double jump in mid-air",
+                "Reinforced Armor (75) — +25 max HP (stackable)",
+                "Coin Magnet+ (100)    — Wider coin collection range",
+                "Score Multiplier (200)— 2x score permanently",
+                "Skins (300-800)       — Cosmetic color changes",
+            ]),
+            ("TIPS & TRICKS", (255, 200, 50), [
+                "1. Sprint (hold RIGHT) to stay ahead of the Phantom.",
+                "2. Jump early — coyote time gives you 6 extra frames!",
+                "3. Shoot the Phantom right before it catches you.",
+                "4. Take calculated damage to reset the Cyber Gun timer.",
+                "5. Use barriers strategically — the enemy gets blocked too!",
+                "6. Buy the Neural Blaster first — it's the best value.",
+                "7. The day/night cycle is cosmetic — it doesn't affect gameplay.",
+                "8. Fireball is auto-unlocked free at 3000m distance.",
+            ]),
+        ]
+
+    def _draw_guide(self):
+        screen.fill(MENU_BG)
+        t = pygame.time.get_ticks() / 1000
+
+        # Animated grid background
+        for x in range(0, WIDTH, 40):
+            off = int(math.sin(t + x * 0.01) * 10)
+            pygame.draw.line(screen, DARK_GRID, (x, 0), (x + off, HEIGHT))
+        for y_line in range(0, HEIGHT, 40):
+            off = int(math.cos(t + y_line * 0.01) * 10)
+            pygame.draw.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line + off))
+
+        # Title
+        title = self.font_big.render("GAME GUIDE", True, NEON_CYAN)
+        title_shadow = self.font_big.render("GAME GUIDE", True, NEON_PURPLE)
+        screen.blit(title_shadow, (WIDTH // 2 - title.get_width() // 2 + 3, 18))
+        screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 15))
+
+        # Decorative line under title
+        line_w = title.get_width() + 40
+        pygame.draw.line(screen, NEON_CYAN,
+                         (WIDTH // 2 - line_w // 2, 70), (WIDTH // 2 + line_w // 2, 70), 2)
+
+        # Scrollable content area
+        scroll_y = getattr(self, '_guide_scroll', 0)
+        content_top = 85
+        content_bottom = HEIGHT - 75
+        clip_rect = pygame.Rect(0, content_top, WIDTH, content_bottom - content_top)
+        screen.set_clip(clip_rect)
+
+        sections = self._get_guide_sections()
+        section_font = pygame.font.Font(None, 34)
+        line_font = pygame.font.Font(None, 24)
+        y = content_top + 10 - scroll_y
+
+        for sec_title, sec_color, lines in sections:
+            # Section header with accent bar
+            if y + 30 > content_top - 40 and y < content_bottom + 40:
+                # Accent bar
+                bar_rect = pygame.Rect(80, y, WIDTH - 160, 32)
+                bar_s = pygame.Surface((bar_rect.width, bar_rect.height), pygame.SRCALPHA)
+                pygame.draw.rect(bar_s, (*sec_color, 25), (0, 0, bar_rect.width, bar_rect.height),
+                                 border_radius=4)
+                pygame.draw.line(bar_s, (*sec_color, 180), (0, 0), (0, bar_rect.height), 4)
+                screen.blit(bar_s, (bar_rect.x, y))
+
+                sec_txt = section_font.render(sec_title, True, sec_color)
+                screen.blit(sec_txt, (95, y + 5))
+            y += 40
+
+            # Content lines
+            for line in lines:
+                if y + 20 > content_top - 20 and y < content_bottom + 20:
+                    if line == "":
+                        y += 8
+                        continue
+                    # Indent and color special lines
+                    if line.startswith("  "):
+                        txt_col = (160, 160, 180)
+                        indent = 110
+                    elif "—" in line or "—" in line:
+                        # Key-value line — highlight the key portion
+                        parts = line.split("—", 1) if "—" in line else line.split("—", 1)
+                        if len(parts) == 2:
+                            key_txt = line_font.render(parts[0], True, WHITE)
+                            val_txt = line_font.render("—" + parts[1], True, (160, 160, 180))
+                            screen.blit(key_txt, (100, y))
+                            screen.blit(val_txt, (100 + key_txt.get_width(), y))
+                            y += 22
+                            continue
+                        txt_col = WHITE
+                        indent = 100
+                    else:
+                        txt_col = (200, 200, 210)
+                        indent = 100
+
+                    lt = line_font.render(line, True, txt_col)
+                    screen.blit(lt, (indent, y))
+                y += 22
+
+            y += 15  # Gap between sections
+
+        # Track total content height for scrolling
+        self._guide_total_h = y + scroll_y - content_top
+
+        screen.set_clip(None)
+
+        # Scroll indicators
+        visible_h = content_bottom - content_top
+        if self._guide_total_h > visible_h:
+            if scroll_y > 0:
+                pygame.draw.polygon(screen, NEON_CYAN, [
+                    (WIDTH // 2, content_top + 2),
+                    (WIDTH // 2 - 10, content_top + 14),
+                    (WIDTH // 2 + 10, content_top + 14)])
+            max_scroll = max(0, self._guide_total_h - visible_h)
+            if scroll_y < max_scroll:
+                pygame.draw.polygon(screen, NEON_CYAN, [
+                    (WIDTH // 2, content_bottom - 2),
+                    (WIDTH // 2 - 10, content_bottom - 14),
+                    (WIDTH // 2 + 10, content_bottom - 14)])
+
+        # Back button
+        mx, my = pygame.mouse.get_pos()
+        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 65, 300, 50)
+        back_hover = back_r.collidepoint(mx, my)
+        pygame.draw.rect(screen, (30, 30, 60) if back_hover else (20, 20, 40),
+                         back_r, border_radius=10)
+        pygame.draw.rect(screen, NEON_CYAN if back_hover else WHITE,
+                         back_r, 3, border_radius=10)
+        back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
+        screen.blit(back_txt, back_txt.get_rect(center=back_r.center))
+
+        # Hint at bottom
+        hint = self.font_sm.render("Scroll to see more  |  ESC to go back", True, (80, 80, 100))
+        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 18))
+
+    def _handle_guide_click(self, pos):
+        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 65, 300, 50)
+        if back_r.collidepoint(pos):
+            self.sound.play('click')
+            self.to_menu()
+
+    def _handle_guide_scroll(self, event):
+        total_h = getattr(self, '_guide_total_h', 600)
+        visible_h = HEIGHT - 75 - 85
+        max_scroll = max(0, total_h - visible_h)
+        scroll = getattr(self, '_guide_scroll', 0)
+        if event.button == 4:  # Scroll up
+            scroll = max(0, scroll - 40)
+        elif event.button == 5:  # Scroll down
+            scroll = min(max_scroll, scroll + 40)
+        self._guide_scroll = scroll
+
+    def _draw_shop(self):
+        screen.fill(MENU_BG)
+        t = pygame.time.get_ticks() / 1000
+        # Animated grid background
+        for x in range(0, WIDTH, 40):
+            off = int(math.sin(t + x*0.01)*10)
+            pygame.draw.line(screen, DARK_GRID, (x, 0), (x+off, HEIGHT))
+        for y_line in range(0, HEIGHT, 40):
+            off = int(math.cos(t + y_line*0.01)*10)
+            pygame.draw.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line+off))
+
+        title = self.font_big.render("UPGRADE SHOP", True, NEON_YELLOW)
+        screen.blit(title, (WIDTH//2 - title.get_width()//2, 20))
+        avail = self.total_coins + (self.player.coins if self.player else 0)
+        # Draw coin icon next to available coins
+        self._draw_coin_icon(WIDTH//2 - 120, 82, 8)
+        ct = self.font.render(f"Available: {avail}", True, NEON_YELLOW)
+        screen.blit(ct, (WIDTH//2 - 95, 84))
+
+        items = self._get_shop_items()
+
+        # Scrollable item area
+        scroll_y = getattr(self, '_shop_scroll', 0)
+        item_start_y = 120
+        item_h = 58
+        visible_area_top = item_start_y
+        visible_area_bottom = HEIGHT - 90
+
+        # Clip region for items
+        clip_rect = pygame.Rect(0, visible_area_top, WIDTH, visible_area_bottom - visible_area_top)
+        screen.set_clip(clip_rect)
+
+        mx, my = pygame.mouse.get_pos()
+        y = item_start_y - scroll_y
+        for iid, name, desc, price, category in items:
+            r = pygame.Rect(WIDTH//2 - 310, y, 620, item_h - 4)
+            # Only process if visible
+            if y + item_h > visible_area_top and y < visible_area_bottom:
+                hover = r.collidepoint(mx, my) and clip_rect.collidepoint(mx, my)
+
+                if category == 'upgrade':
+                    if iid == 'armor':
+                        al = self.owned_abilities.get('armor_level', 0)
+                        name_d = f"{name} (Lvl {al})"
+                        owned = False
+                    elif iid == 'revival_potion':
+                        rp = self.owned_abilities.get('revival_potion', 0)
+                        name_d = f"{name} (x{rp})"
+                        owned = False
+                    else:
+                        owned = False; name_d = name
+                elif category == 'skin':
+                    skin_name = iid.replace('skin_', '')
+                    owned_skins = self.owned_abilities.get('owned_skins', [])
+                    is_equipped = self.owned_abilities.get('skin', '') == skin_name
+                    is_owned = skin_name in owned_skins or is_equipped
+                    owned = is_owned
+                    name_d = name
+                else:
+                    owned = self.owned_abilities.get(iid, False)
+                    name_d = name
+
+                if owned:
+                    bg_col = (30, 100, 30)
+                    if category == 'skin':
+                        status = "EQUIPPED" if is_equipped else "EQUIP"
+                    else:
+                        status = "OWNED"
+                elif avail >= price:
+                    bg_col = (40, 40, 90) if not hover else (60, 60, 130)
+                    status = f"{price} ◆"
+                else:
+                    bg_col = (60, 25, 25); status = f"{price} ◆"
+
+                cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK}[category]
+                pygame.draw.rect(screen, bg_col, r, border_radius=8)
+                pygame.draw.rect(screen, cat_col if hover else (100,100,120), r, 2, border_radius=8)
+                pygame.draw.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)
+
+                screen.blit(self.font_sm.render(name_d, True, WHITE), (r.x + 15, r.y + 6))
+                screen.blit(self.font_sm.render(desc, True, (180,180,200)), (r.x + 15, r.y + 30))
+                if owned and category == 'skin' and not is_equipped:
+                    status_col = NEON_CYAN  # Owned but not equipped — click to equip
+                else:
+                    status_col = NEON_GREEN if owned else (NEON_YELLOW if avail >= price else NEON_RED)
+                screen.blit(self.font.render(status, True, status_col), (r.x + 440, r.y + 12))
+            y += item_h
+
+        screen.set_clip(None)
+
+        # Scroll indicators
+        total_content_h = len(items) * item_h
+        visible_h = visible_area_bottom - visible_area_top
+        if total_content_h > visible_h:
+            if scroll_y > 0:
+                pygame.draw.polygon(screen, NEON_CYAN, [
+                    (WIDTH//2, visible_area_top + 2),
+                    (WIDTH//2 - 10, visible_area_top + 14),
+                    (WIDTH//2 + 10, visible_area_top + 14)
+                ])
+            if scroll_y < total_content_h - visible_h:
+                pygame.draw.polygon(screen, NEON_CYAN, [
+                    (WIDTH//2, visible_area_bottom - 2),
+                    (WIDTH//2 - 10, visible_area_bottom - 14),
+                    (WIDTH//2 + 10, visible_area_bottom - 14)
+                ])
+
+        # Back button
+        back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
+        back_hover = back_r.collidepoint(mx, my)
+        pygame.draw.rect(screen, (30,30,60) if back_hover else (20,20,40), back_r, border_radius=10)
+        pygame.draw.rect(screen, NEON_CYAN if back_hover else WHITE, back_r, 3, border_radius=10)
+        back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
+        screen.blit(back_txt, back_txt.get_rect(center=back_r.center))
+
+    def _handle_shop_click(self, pos):
+        avail = self.total_coins + (self.player.coins if self.player else 0)
+        # Back button
+        back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
+        if back_r.collidepoint(pos):
+            self.sound.play('click'); self.to_menu(); return
+
+        items = self._get_shop_items()
+        scroll_y = getattr(self, '_shop_scroll', 0)
+        item_start_y = 120
+        item_h = 58
+        visible_area_top = item_start_y
+        visible_area_bottom = HEIGHT - 90
+
+        y = item_start_y - scroll_y
+        for iid, name, desc, price, category in items:
+            r = pygame.Rect(WIDTH//2 - 310, y, 620, item_h - 4)
+            if r.collidepoint(pos) and y + item_h > visible_area_top and y < visible_area_bottom:
+                if category == 'skin':
+                    skin_name = iid.replace('skin_', '')
+                    owned_skins = self.owned_abilities.get('owned_skins', [])
+                    is_owned = skin_name in owned_skins
+                    is_equipped = self.owned_abilities.get('skin', '') == skin_name
+                    if is_equipped:
+                        pass  # Already equipped
+                    elif is_owned:
+                        # Equip owned skin (free)
+                        self.owned_abilities['skin'] = skin_name
+                        self.sound.play('click')
+                    elif avail >= price:
+                        # Buy + equip new skin
+                        self.total_coins -= price
+                        if 'owned_skins' not in self.owned_abilities:
+                            self.owned_abilities['owned_skins'] = []
+                        self.owned_abilities['owned_skins'].append(skin_name)
+                        self.owned_abilities['skin'] = skin_name
+                        self.sound.play('powerup')
+                elif avail >= price:
+                    if category == 'upgrade':
+                        if iid == 'armor':
+                            self.total_coins -= price
+                            self.owned_abilities['armor_level'] = self.owned_abilities.get('armor_level', 0) + 1
+                            self.sound.play('powerup')
+                        elif iid == 'revival_potion':
+                            self.total_coins -= price
+                            self.owned_abilities['revival_potion'] = self.owned_abilities.get('revival_potion', 0) + 1
+                            self.sound.play('powerup')
+                    elif not self.owned_abilities.get(iid, False):
+                        self.total_coins -= price
+                        self.owned_abilities[iid] = True
+                        self.sound.play('powerup')
+                self._save()
+            y += item_h
+
+    def _handle_shop_scroll(self, event):
+        """Handle scroll wheel events in the shop."""
+        items = self._get_shop_items()
+        item_h = 58
+        total_content_h = len(items) * item_h
+        visible_h = (HEIGHT - 90) - 120
+        max_scroll = max(0, total_content_h - visible_h)
+        scroll = getattr(self, '_shop_scroll', 0)
+        if event.button == 4:  # Scroll up
+            scroll = max(0, scroll - 40)
+        elif event.button == 5:  # Scroll down
+            scroll = min(max_scroll, scroll + 40)
+        self._shop_scroll = scroll
+
+    # ---- Continue screen ----
+
+    def _continue_revive(self):
+        """Revive the player, deduct coins, and resume."""
+        avail_total = self.total_coins + self.player.coins
+        if avail_total >= CONTINUE_COST:
+            # Deduct from session coins first, then from banked total
+            if self.player.coins >= CONTINUE_COST:
+                self.player.coins -= CONTINUE_COST
+            else:
+                remainder = CONTINUE_COST - self.player.coins
+                self.player.coins = 0
+                self.total_coins -= remainder
+            self.continues_used += 1
+            # Revive player
+            self.player.health = self.player.max_health
+            self.player.invincible = 120  # 2 seconds of invincibility after revive
+            # If player fell off screen, reposition on ground
+            if self.player.y > HEIGHT:
+                self.player.y = GROUND_Y - 50
+            self.player.vy = PLAYER_JUMP_POWER * 0.5  # Small upward boost
+            # Push enemy back so it doesn't instant-kill again
+            if self.enemy:
+                self.enemy.world_x = self.player.world_x - 350
+                self.enemy.stunned = 120
+            self.sound.play('powerup')
+            self.state = STATE_PLAYING
+
+    def _continue_decline(self):
+        """Player declined or timer ran out — go to game over."""
+        self.state = STATE_GAME_OVER
+        self._run_coins = self.player.coins  # Snapshot before _save zeroes them
+        self.score += self.player.coins * 500
+        self._save()
+
+    def _draw_continue_screen(self):
+        """Draw the continue prompt with countdown timer."""
+        # Draw the frozen game underneath
+        self._draw_game()
+
+        # Dark overlay
+        ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        ov.fill((0, 0, 0, 180))
+        screen.blit(ov, (0, 0))
+
+        t = pygame.time.get_ticks() / 1000
+        elapsed = time.time() - self.continue_start_time
+        remaining = max(0, CONTINUE_TIMER_SECONDS - elapsed)
+
+        # Auto-expire
+        if remaining <= 0:
+            self._continue_decline()
+            return
+
+        # === Title ===
+        title_text = "CONTINUE?"
+        pulse = 1.0 + math.sin(t * 4) * 0.08
+        title_font = pygame.font.Font(None, int(74 * pulse))
+        title_surf = title_font.render(title_text, True, NEON_CYAN)
+        title_shadow = title_font.render(title_text, True, NEON_PURPLE)
+        cx = WIDTH // 2
+        screen.blit(title_shadow, (cx - title_surf.get_width() // 2 + 3, 143))
+        screen.blit(title_surf, (cx - title_surf.get_width() // 2, 140))
+
+        # === Countdown Timer (big, dramatic) ===
+        timer_int = int(math.ceil(remaining))
+        # Color shifts from green to yellow to red
+        if remaining > 6:
+            timer_col = NEON_GREEN
+        elif remaining > 3:
+            timer_col = NEON_YELLOW
+        else:
+            timer_col = NEON_RED
+        timer_font = pygame.font.Font(None, 120)
+        timer_surf = timer_font.render(str(timer_int), True, timer_col)
+        # Pulsing glow ring behind the number
+        glow_radius = 65 + int(math.sin(t * 6) * 8)
+        glow_surf = pygame.Surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
+        pygame.draw.circle(glow_surf, (*timer_col, 40), (glow_radius, glow_radius), glow_radius)
+        pygame.draw.circle(glow_surf, (*timer_col, 80), (glow_radius, glow_radius), glow_radius, 3)
+        screen.blit(glow_surf, (cx - glow_radius, HEIGHT // 2 - 60 - glow_radius + glow_radius))
+        screen.blit(timer_surf, (cx - timer_surf.get_width() // 2, HEIGHT // 2 - 55))
+
+        # === Timer bar ===
+        bar_w = 400
+        bar_h = 10
+        bar_x = cx - bar_w // 2
+        bar_y = HEIGHT // 2 + 70
+        frac = remaining / CONTINUE_TIMER_SECONDS
+        pygame.draw.rect(screen, (40, 40, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
+        pygame.draw.rect(screen, timer_col, (bar_x, bar_y, int(bar_w * frac), bar_h), border_radius=5)
+        pygame.draw.rect(screen, WHITE, (bar_x, bar_y, bar_w, bar_h), 1, border_radius=5)
+
+        # === Cost info ===
+        avail = self.total_coins + self.player.coins
+        cost_text = f"Cost: {CONTINUE_COST} ◆   |   You have: {avail} ◆"
+        cost_surf = self.font.render(cost_text, True, NEON_YELLOW)
+        screen.blit(cost_surf, (cx - cost_surf.get_width() // 2, bar_y + 25))
+
+        # === Continues remaining ===
+        rem_text = f"Continues left: {max(0, MAX_CONTINUES - self.continues_used - 1)} after this"
+        rem_surf = self.font_sm.render(rem_text, True, (150, 150, 170))
+        screen.blit(rem_surf, (cx - rem_surf.get_width() // 2, bar_y + 58))
+
+        # === YES / NO Buttons ===
+        btn_w, btn_h = 200, 60
+        btn_y = HEIGHT // 2 + 165
+        gap = 40
+
+        # YES button
+        yes_rect = pygame.Rect(cx - btn_w - gap // 2, btn_y, btn_w, btn_h)
+        mx, my = pygame.mouse.get_pos()
+        yes_hover = yes_rect.collidepoint(mx, my)
+        yes_bg = (20, 80, 20) if yes_hover else (15, 50, 15)
+        yes_border = NEON_GREEN if yes_hover else (80, 180, 80)
+        pygame.draw.rect(screen, yes_bg, yes_rect, border_radius=12)
+        pygame.draw.rect(screen, yes_border, yes_rect, 3, border_radius=12)
+        # Glow effect on hover
+        if yes_hover:
+            gs = pygame.Surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
+            pygame.draw.rect(gs, (*NEON_GREEN, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
+            screen.blit(gs, (yes_rect.x - 5, yes_rect.y - 5))
+        yes_txt = self.font.render(f"YES ({CONTINUE_COST}◆)", True, NEON_GREEN if yes_hover else WHITE)
+        screen.blit(yes_txt, yes_txt.get_rect(center=yes_rect.center))
+
+        # NO button
+        no_rect = pygame.Rect(cx + gap // 2, btn_y, btn_w, btn_h)
+        no_hover = no_rect.collidepoint(mx, my)
+        no_bg = (80, 20, 20) if no_hover else (50, 15, 15)
+        no_border = NEON_RED if no_hover else (180, 80, 80)
+        pygame.draw.rect(screen, no_bg, no_rect, border_radius=12)
+        pygame.draw.rect(screen, no_border, no_rect, 3, border_radius=12)
+        if no_hover:
+            gs = pygame.Surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
+            pygame.draw.rect(gs, (*NEON_RED, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
+            screen.blit(gs, (no_rect.x - 5, no_rect.y - 5))
+        no_txt = self.font.render("NO", True, NEON_RED if no_hover else WHITE)
+        screen.blit(no_txt, no_txt.get_rect(center=no_rect.center))
+
+        # Store rects for click handling
+        self._continue_yes_rect = yes_rect
+        self._continue_no_rect = no_rect
+
+    def _handle_continue_click(self, pos):
+        """Handle mouse clicks on the continue screen."""
+        if hasattr(self, '_continue_yes_rect') and self._continue_yes_rect.collidepoint(pos):
+            self.sound.play('click')
+            self._continue_revive()
+        elif hasattr(self, '_continue_no_rect') and self._continue_no_rect.collidepoint(pos):
+            self.sound.play('click')
+            self._continue_decline()
+
+    def _draw_countdown(self):
+        """Draw the pre-game countdown: 3, 2, 1, CHASE!"""
+        if not self.world_ready:
+            return
+        # Draw the game world as a static backdrop
+        self._draw_game()
+
+        # Semi-transparent overlay
+        ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        ov.fill((0, 0, 0, 120))
+        screen.blit(ov, (0, 0))
+
+        elapsed = time.time() - self._countdown_start
+        t_tick = pygame.time.get_ticks() / 1000
+
+        cx = WIDTH // 2
+        cy = HEIGHT // 2
+
+        if elapsed < 1.0:
+            # "3"
+            num = "3"
+            frac = elapsed  # 0..1
+            col = NEON_CYAN
+            beep_index = 0
+        elif elapsed < 2.0:
+            # "2"
+            num = "2"
+            frac = elapsed - 1.0
+            col = NEON_YELLOW
+            beep_index = 1
+        elif elapsed < 3.0:
+            # "1"
+            num = "1"
+            frac = elapsed - 2.0
+            col = NEON_ORANGE
+            beep_index = 2
+        else:
+            # "CHASE!"
+            num = "CHASE!"
+            frac = min(1.0, elapsed - 3.0)
+            col = NEON_RED
+            beep_index = 3
+
+        # Play countdown beep sounds — one per beat transition
+        if beep_index != self._countdown_last_beep:
+            self._countdown_last_beep = beep_index
+            if beep_index < 3:
+                self.sound.play('beep_high')
+            else:
+                self.sound.play('beep_go')
+
+        # Scale: start big, shrink to normal, then pulse
+        if num != "CHASE!":
+            # Number: starts at 2x scale, settles to 1x over 0.3s, then pulses
+            if frac < 0.3:
+                scale = 2.0 - (frac / 0.3) * 1.0  # 2x -> 1x
+            else:
+                scale = 1.0 + math.sin((frac - 0.3) * 8) * 0.08  # subtle pulse
+            font_size = int(160 * scale)
+            alpha = 255 if frac < 0.8 else int(255 * (1.0 - (frac - 0.8) / 0.2))
+        else:
+            # CHASE!: slam in from 3x -> 1x fast, then glow
+            if frac < 0.15:
+                scale = 3.0 - (frac / 0.15) * 2.0
+            else:
+                scale = 1.0 + math.sin(frac * 12) * 0.05
+            font_size = int(120 * scale)
+            alpha = 255
+
+        font_size = max(20, min(400, font_size))
+        countdown_font = pygame.font.Font(None, font_size)
+
+        # Glow ring behind the number
+        glow_r = int(font_size * 0.6)
+        if glow_r > 10:
+            glow_s = pygame.Surface((glow_r * 2, glow_r * 2), pygame.SRCALPHA)
+            glow_alpha = int(min(255, alpha * 0.3))
+            pygame.draw.circle(glow_s, (*col, glow_alpha), (glow_r, glow_r), glow_r)
+            pygame.draw.circle(glow_s, (*col, min(255, glow_alpha + 40)), (glow_r, glow_r), glow_r, 3)
+            screen.blit(glow_s, (cx - glow_r, cy - glow_r))
+
+        # Shadow text
+        shadow = countdown_font.render(num, True, (30, 30, 50))
+        shadow.set_alpha(min(255, alpha))
+        sr = shadow.get_rect(center=(cx + 4, cy + 4))
+        screen.blit(shadow, sr)
+
+        # Main text
+        main_txt = countdown_font.render(num, True, col)
+        main_txt.set_alpha(alpha)
+        mr = main_txt.get_rect(center=(cx, cy))
+        screen.blit(main_txt, mr)
+
+        # Top/bottom decorative lines that grow with each beat
+        line_w = int(min(400, 100 + elapsed * 100))
+        line_col = (*col, min(255, int(200 * (1 - abs(math.sin(t_tick * 4)) * 0.3))))
+        ls = pygame.Surface((line_w, 4), pygame.SRCALPHA)
+        ls.fill(line_col)
+        screen.blit(ls, (cx - line_w // 2, cy - 80))
+        screen.blit(ls, (cx - line_w // 2, cy + 75))
+
+        # Subtitle text
+        if elapsed < 3.0:
+            sub = "GET READY..."
+            sub_col = (150, 150, 180)
+        else:
+            sub = "THE PHANTOM IS COMING!"
+            sub_col = NEON_RED
+        sub_font = pygame.font.Font(None, 32)
+        sub_txt = sub_font.render(sub, True, sub_col)
+        sub_txt.set_alpha(min(255, alpha))
+        screen.blit(sub_txt, sub_txt.get_rect(center=(cx, cy + 110)))
+
+        # Particle-like sparks radiating from center on each beat transition
+        if frac < 0.15:
+            spark_count = 6
+            for i in range(spark_count):
+                angle = (i / spark_count) * math.pi * 2 + t_tick * 2
+                dist = 50 + frac * 400
+                spark_x = cx + int(math.cos(angle) * dist)
+                spark_y = cy + int(math.sin(angle) * dist)
+                spark_a = max(0, int(255 * (1 - frac / 0.15)))
+                spark_s = pygame.Surface((8, 8), pygame.SRCALPHA)
+                pygame.draw.circle(spark_s, (*col, spark_a), (4, 4), 4)
+                screen.blit(spark_s, (spark_x - 4, spark_y - 4))
+
+    def _draw_game_over(self):
+        self._draw_game()
+        ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        ov.fill((0,0,0,200)); screen.blit(ov, (0,0))
+        screen.blit(self.font_big.render("GAME OVER", True, NEON_RED),
+                   (WIDTH//2 - self.font_big.size("GAME OVER")[0]//2, HEIGHT//2 - 160))
+        dist_m = int(self.player.distance / 50) if self.player else 0
+        run_coins = getattr(self, '_run_coins', self.player.coins if self.player else 0)
+        stats = [f"Score: {self.score}", f"Coins earned: {run_coins}",
+                 f"Distance: {dist_m}m", f"Time: {int(self.game_time)}s"]
+        y = HEIGHT//2 - 60
+        for s in stats:
+            st = self.font.render(s, True, WHITE)
+            screen.blit(st, (WIDTH//2 - st.get_width()//2, y)); y += 40
+        if self.score > self.high_score:
+            screen.blit(self.font.render("★ NEW HIGH SCORE! ★", True, NEON_YELLOW),
+                       (WIDTH//2 - 130, y + 10))
+        screen.blit(self.font.render("Press SPACE for Menu", True, NEON_CYAN),
+                   (WIDTH//2 - 130, HEIGHT//2 + 160))
+
+    def run(self):
+        running = True; last_time = time.time()
+        print("PHANTOM CHASE: Infinite Runner Edition")
+        while running:
+            now = time.time(); dt = min(now - last_time, 0.05); last_time = now
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT: running = False
+                if event.type == pygame.KEYDOWN:
+                    # Skip boot screen
+                    if self.state == STATE_BOOT_SCREEN:
+                        if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
+                            self.state = STATE_MENU
+                            self._menu_enter_time = time.time()
+                            self.sound.play_music('menu')
+                    elif event.key == pygame.K_ESCAPE:
+                        if self.state == STATE_PLAYING: self.state = STATE_PAUSED
+                        elif self.state == STATE_PAUSED: self.state = STATE_PLAYING
+                        elif self.state == STATE_SHOP: self.to_menu()
+                        elif self.state == STATE_GUIDE: self.to_menu()
+                    if event.key == pygame.K_m: self.sound.toggle()
+                    if self.state == STATE_GAME_OVER and event.key == pygame.K_SPACE: self.to_menu()
+                if self.state == STATE_MENU:
+                    menu_el = time.time() - self._menu_enter_time
+                    self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
+                elif self.state == STATE_PAUSED: self.pause_menu.handle_event(event, self.sound)
+                elif self.state == STATE_CONTINUE:
+                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        self._handle_continue_click(event.pos)
+                elif self.state == STATE_GUIDE:
+                    if event.type == pygame.MOUSEBUTTONDOWN:
+                        if event.button == 1:
+                            self._handle_guide_click(event.pos)
+                        elif event.button in (4, 5):
+                            self._handle_guide_scroll(event)
+                elif self.state == STATE_SHOP:
+                    # Handle left-clicks and scroll wheel
+                    if event.type == pygame.MOUSEBUTTONDOWN:
+                        if event.button == 1:
+                            self._handle_shop_click(event.pos)
+                        elif event.button in (4, 5):
+                            self._handle_shop_scroll(event)
+            self.update(dt); self.draw(); clock.tick(FPS)
+        self._save(); pygame.quit()
+
+# ============================================================================
+# ENTRY POINT
+# ============================================================================
+
+def main():
+    game = Game()
+    game.run()
+
+if __name__ == "__main__":
+    main()

@@ -1569,6 +1569,17 @@ class ChaserEnemy:
 
         self.on_ground = False
 
+        # A barrier counts against the chaser only when it actually blocks
+        # horizontal movement.  Landing on one, or standing on top of one, is
+        # ordinary locomotion — but the penalty used to fire on any overlap, so
+        # a chaser resting on a barrier was charged every frame for as long as
+        # it stood there.  That punishes something that is not a mistake, and
+        # teaches nothing: every action is penalised equally, so there is no
+        # gradient to act on.  Counted once per frame rather than once per
+        # collision sub-step, so the magnitude does not depend on how finely
+        # the physics happens to be stepped at that speed.
+        blocked = False
+
         for _step in range(steps):
             self.world_x += step_dx
             self.y += step_dy
@@ -1613,7 +1624,6 @@ class ChaserEnemy:
                         continue
                     obs_r = obs.get_rect()
                     if er.colliderect(obs_r):
-                        self.obstacle_hit_count += 1   # reward signal (env diffs this)
                         overlap_left = er.right - obs_r.left
                         overlap_right = obs_r.right - er.left
                         overlap_top = er.bottom - obs_r.top
@@ -1631,16 +1641,21 @@ class ChaserEnemy:
                             # Side collision: push out AND auto-jump over
                             self.world_x = obs_r.left - self.width // 2
                             step_dx = 0
+                            blocked = True
                             if self.on_ground:
                                 self.vy = self.jump_power * 0.8
                                 self.on_ground = False
                         elif min_overlap == overlap_right and self.vx < 0:
                             self.world_x = obs_r.right + self.width // 2
                             step_dx = 0
+                            blocked = True
 
                         er = pygame.Rect(int(self.world_x) - self.width // 2,
                                          int(self.y) - self.height,
                                          self.width, self.height)
+
+        if blocked:
+            self.obstacle_hit_count += 1   # reward signal (the env diffs this)
 
         # Hard floor — never fall below ground regardless of state
         if self.y > GROUND_Y:

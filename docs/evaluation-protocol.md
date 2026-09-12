@@ -82,7 +82,15 @@ flatter them. The report states the censoring rate wherever that metric appears.
 
 Secondary: `return` (the agent's own objective — worth separating from the game
 outcome, since a policy can win on reward and lose on the thing anyone cares
-about), `mean_pursuit_distance`, `contacts`, `decisions_to_first_contact`.
+about), `mean_pursuit_distance`, `contacts_per_minute`,
+`decisions_to_first_contact`.
+
+**`contacts` is logged but not reported.** The raw count saturates: the player
+has 200 HP and loses 20 per contact, so 10 contacts *is* the death condition and
+438 of 500 episodes in the first run landed on exactly 10 whatever the chaser
+did. Worse, counts above 10 mean the player was shielded — so a higher count can
+mean repeatedly hitting someone invulnerable. Expressed per minute of survival it
+becomes a measure of how hard the chaser pressed, and stops saturating.
 
 ## Statistics
 

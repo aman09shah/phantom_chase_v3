@@ -106,7 +106,9 @@ def build(results_dir):
     add("")
     add("Difference is `learned - baseline`. CI is a 95% percentile bootstrap; "
         "*p* is a two-sided permutation test on the difference of means; effect "
-        "size is Cliff's delta. Significance: `*` p<0.05, `**` p<0.01, `***` p<0.001.")
+        "size is Cliff's delta. Significance: `*` p<0.05, `**` p<0.01, `***` p<0.001. "
+        "**better?** is `—` where the test cannot distinguish the two — a sign "
+        "on a difference is not a finding.")
     add("")
     add("| metric | baseline | difference | 95% CI | p | effect size | better? | seeds beating |")
     add("|---|---|---:|---|---|---|:--:|:--:|")
@@ -120,11 +122,15 @@ def build(results_dir):
                 continue
             p = comparison["permutation"]["p_value"]
             effect = comparison["effect_size"]
+            # A direction is not a finding.  When the test cannot distinguish
+            # the two, say so here rather than printing "yes" next to p=0.15.
+            verdict = ("—" if p >= 0.05
+                       else "yes" if comparison["target_better"] else "no")
             add(f"| `{metric}` | {baseline} | {_fmt(comparison['difference'])} "
                 f"| {_ci(comparison['difference_ci'])} "
                 f"| {p:.4f} {_stars(p)} "
                 f"| {effect['delta']:+.2f} ({effect['magnitude']}) "
-                f"| {'yes' if comparison['target_better'] else 'no'} "
+                f"| {verdict} "
                 f"| {comparison['seeds_beating_baseline']}/{comparison['n_seeds']} |")
     add("")
 

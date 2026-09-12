@@ -71,8 +71,16 @@ def episode_row(env, seed, total_reward, contacts, first_contact, pursuit,
     towards whatever the cap happens to be.
     """
     summary = env.episode_summary()
+    # Contacts as a *rate*, not a count.  The raw count saturates: the player
+    # has 200 HP and loses 20 per contact, so almost every episode ends at
+    # exactly 10 whatever the chaser did, and counts above 10 mean the player
+    # was shielded — i.e. a higher count can mean hitting someone invulnerable.
+    # Per minute of survival, the number says how hard the chaser pressed.
+    minutes = summary["sim_seconds"] / 60.0
     row = {
         "seed": seed,
+        "contacts_per_minute": (round(summary["contacts"] / minutes, 3)
+                                if minutes > 0 else None),
         "return": round(total_reward, 4),
         "contacts": contacts,
         "decisions_to_first_contact": first_contact,

@@ -75,15 +75,15 @@ def fake_episodes():
     for i in range(20):
         rows.append({"condition": "learned", "agent_seed": i % 2,
                      "sim_seconds": 10.0 + i * 0.1, "return": 50.0,
-                     "mean_pursuit_distance": 80.0, "contacts": 10,
+                     "mean_pursuit_distance": 80.0, "contacts_per_minute": 30.0,
                      "decisions_to_first_contact": 100 if i % 4 else None})
         rows.append({"condition": "scripted", "agent_seed": None,
                      "sim_seconds": 20.0 + i * 0.1, "return": 30.0,
-                     "mean_pursuit_distance": 160.0, "contacts": 10,
+                     "mean_pursuit_distance": 160.0, "contacts_per_minute": 20.0,
                      "decisions_to_first_contact": 150})
         rows.append({"condition": "random", "agent_seed": i % 2,
                      "sim_seconds": 30.0 + i * 0.1, "return": -200.0,
-                     "mean_pursuit_distance": 800.0, "contacts": 9,
+                     "mean_pursuit_distance": 800.0, "contacts_per_minute": 10.0,
                      "decisions_to_first_contact": 300})
     return rows
 

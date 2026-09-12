@@ -72,18 +72,19 @@ python -m phantom.report --results results/phase02   # results tables
 frozen and greedy.** Every condition sees the same evaluation seeds, so
 differences are policy differences rather than differences in level difficulty.
 
-| condition | player survival (s) | episode return | mean pursuit (px) |
-|---|---|---|---|
-| **learned** (n=500) | **19.49** ± 5.14 | **+49.9** | **88.4** |
-| scripted baseline (n=100) | 21.43 ± 5.13 | +34.8 | 169.3 |
-| random (n=500) | 34.40 ± 8.71 | -256.1 | 920.6 |
+| condition | survival (s) ↓ | return ↑ | pursuit (px) ↓ | contacts/min ↑ |
+|---|---|---|---|---|
+| **learned** (n=500) | **19.90** | **+52.5** | **96.2** | **32.8** |
+| scripted baseline (n=100) | 21.43 | +36.5 | 169.3 | 29.8 |
+| random (n=500) | 34.40 | -254.5 | 920.6 | 18.1 |
 
 On the primary metric — how long the player survives, lower being a better
-chaser — the learned policy beats the scripted rules by 1.94s
-(95% bootstrap CI [−3.03, −0.86], permutation p=0.0006, Cliff's δ=−0.23,
-*small*), and **5 of 5 independently trained policies beat it**. The effect is
-real but modest; the win on pursuit distance (−81px, δ=−0.95) is much larger.
-Contact count is not significantly different (p=0.15).
+chaser — the learned policy beats the scripted rules by 1.53s
+(95% bootstrap CI [-2.62, -0.46], permutation p=0.0050, Cliff's δ=-0.19,
+*small*), and **5 of 5 independently trained policies beat it**. The effect on
+survival is real but modest; the win on pursuit distance (-73px, δ=-0.92) is much
+larger. Every reported metric favours the learned policy, all with 5/5 seed
+consistency.
 
 ![learning curves](results/phase02/learning_curves.png)
 

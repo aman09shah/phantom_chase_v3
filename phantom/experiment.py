@@ -38,8 +38,11 @@ LOWER_IS_BETTER = {"sim_seconds", "decisions_to_first_contact",
 # episodes would flatter the worst policies most.
 PRIMARY_METRIC = "sim_seconds"
 
+# `contacts` stays in the episode log as raw data but is not reported: it
+# saturates at the player's death threshold and says almost nothing about chase
+# quality.  `contacts_per_minute` is the same event expressed as a rate.
 REPORTED_METRICS = ("sim_seconds", "return", "mean_pursuit_distance",
-                    "contacts", "decisions_to_first_contact")
+                    "contacts_per_minute", "decisions_to_first_contact")
 
 
 @dataclass

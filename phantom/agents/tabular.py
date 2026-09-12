@@ -30,14 +30,20 @@ FORMAT_VERSION = 1
 class TabularQLearner:
     """Epsilon-greedy TD(0) over a discretised observation.
 
-    The state is a tuple of bucket indices.  Sizing, for the record: 5 distance
+    The state is a tuple of bucket indices.  Sizing, for the record: 6 distance
     x 5 vertical x 3 closure x 2 ground x 2 barrier x 2 grounded x 2 ability =
-    1200 states, 7200 state-action pairs.  Headless training reaches that many
+    1440 states, 8640 state-action pairs.  Headless training reaches that many
     updates in well under a second, which is only affordable because the
     simulation no longer runs at 60 steps per second.
     """
 
-    DIST_BINS = (100.0, 200.0, 400.0, 600.0)      # -> 5 buckets
+    # The top edge matters more than it looks.  With the highest bin at 600 the
+    # agent saw "601px away" and "1,226px away" as the same state, while the
+    # reward's `lost` term punished both — so once it fell badly behind there
+    # was no gradient telling it that closing to 700px was progress, and one
+    # evaluation episode had a policy stand still for 60 seconds. The extra edge
+    # gives "far" and "hopelessly far" separate rows.
+    DIST_BINS = (100.0, 200.0, 400.0, 600.0, 1000.0)   # -> 6 buckets
     DY_BINS = (-80.0, -30.0, 30.0, 80.0)          # -> 5 buckets
     CLOSURE_BINS = (-0.05, 0.05)                  # -> 3: losing / holding / gaining
 

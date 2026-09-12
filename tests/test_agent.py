@@ -31,7 +31,8 @@ def obs(**kw):
     (100.0, 1), (199.9, 1),      # an exact edge belongs to the upper bucket
     (200.0, 2), (399.9, 2),
     (400.0, 3), (599.9, 3),
-    (600.0, 4), (10_000.0, 4),   # everything above the last edge shares a bucket
+    (600.0, 4), (999.9, 4),
+    (1000.0, 5), (10_000.0, 5),  # everything above the last edge shares a bucket
 ])
 def test_distance_buckets_are_left_exclusive(value, expected):
     assert TabularQLearner.bucket(value, TabularQLearner.DIST_BINS) == expected
@@ -59,12 +60,23 @@ def test_discretize_packs_features_in_the_documented_order():
     assert len(state) == len(TabularQLearner.STATE_FEATURES)
 
 
+def test_being_hopelessly_far_is_its_own_state():
+    """Roadmap-adjacent: a state the agent cannot distinguish is one it cannot escape.
+
+    600px and 1,226px used to share a bucket while the reward punished both,
+    leaving no gradient back towards the player.
+    """
+    far = TabularQLearner.discretize(obs(dist=700.0))
+    hopeless = TabularQLearner.discretize(obs(dist=1300.0))
+    assert far != hopeless
+
+
 def test_state_space_is_the_size_the_docstring_claims():
     sizes = (len(TabularQLearner.DIST_BINS) + 1,
              len(TabularQLearner.DY_BINS) + 1,
              len(TabularQLearner.CLOSURE_BINS) + 1,
              2, 2, 2, 2)
-    assert np.prod(sizes) == 1200
+    assert np.prod(sizes) == 1440
 
 
 def test_barrier_ahead_is_part_of_the_state():

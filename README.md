@@ -5,7 +5,7 @@ Welcome to **Phantom Chase: Neural Hunter**, a fast-paced, high-energy endless r
 ## Features
 
 - **Infinite Procedural World:** Dash through an endlessly generated cityscape with platforms, hazards, and dynamic backgrounds.
-- **Learning Chase AI:** The `ChaserEnemy` runs an online tabular Q-learning agent that picks among five movement actions, layered over a rule-based chase. The other hazards — `HeliBomber`, `CyberGun` — are scripted, not learned. See [ROADMAP.md](ROADMAP.md) for an honest account of what this agent does and does not currently do: notably, its Q-table is not yet persisted between runs, so it does not carry learning across sessions.
+- **Learning Chase AI:** The `ChaserEnemy` is driven by a controller that picks one of six distinct actions — advance, sprint, hold, retreat, jump, ability. The game ships with a scripted controller; a policy trained with `phantom.train` can be loaded in its place. The other hazards — `HeliBomber`, `CyberGun` — are scripted, not learned. See [ROADMAP.md](ROADMAP.md) for the capstone plan and what has landed so far.
 - **Dynamic Moveset:** Master the double jump, air dashes, and various combat mechanics (like shooting fireballs) to survive the infinite run.
 - **Powerups & Loot:** Collect coins and powerful upgrades like shields, speed boosts, magnets, and healing items to push your high score further.
 - **Procedural Soundtrack:** A fully procedural, zero-asset soundtrack generating both ambient menu synthwave and intense chase music dynamically using NumPy arrays. No pre-recorded `.mp3` or `.wav` files needed!
@@ -44,6 +44,34 @@ pip install -r requirements.txt
 - **Shoot:** `X` or `Mouse Click`
 - **Pause:** `Escape` or `P`
 
+## Training and playing against a learned policy
+
+Training and play are separate. Training runs headless with exploration
+decaying; play freezes the policy and runs it greedily.
+
+```bash
+python -m phantom.train --episodes 1000 --run-id q_v1     # ~45 s
+python -m phantom.train --eval --policy runs/q_v1/policy.json --episodes 60 --seed 10000
+python -m phantom.train --eval --baseline scripted --episodes 60 --seed 10000
+python -m phantom.train --eval --baseline random   --episodes 60 --seed 10000
+
+python phantoms_assasin.py --policy runs/q_v1/policy.json  # play against it
+```
+
+Evaluation uses held-out seeds. Current standing, 60 episodes each — lower is a
+better chaser:
+
+| policy | decisions to first contact | player survival (s) | mean pursuit distance |
+|---|---|---|---|
+| scripted baseline | **180.0** | **20.98** | **306.7** |
+| learned (1k episodes) | 192.7 | 21.88 | 393.1 |
+| random | 348.9 | 34.61 | 817.1 |
+
+The learner clears the random floor comfortably and has **not** beaten the
+scripted rules it replaces. That is the comparison that matters, and it is not
+settled by a single training run at default hyperparameters — multi-seed
+experiments, confidence intervals and a significance test are Phase 02.
+
 ## Research harness
 
 The simulation can be run without a display or a 60fps clock, which is what
@@ -54,7 +82,7 @@ the game play itself.
 python -m phantom.runner                      # run one episode, print a summary
 python -m phantom.runner --policy sprinter    # use a scripted player
 python -m phantom.runner --bench 30           # measure throughput
-pytest                                        # run the test suite
+pytest                                        # run the test suite (81 tests)
 ```
 
 Runs are reproducible from their seed alone. Visual effects draw from a separate

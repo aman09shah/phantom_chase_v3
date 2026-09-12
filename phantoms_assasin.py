@@ -1100,116 +1100,100 @@ class Player:
 
 
 # ============================================================================
-# Q-LEARNING AGENT — Adaptive AI for enemy chase behaviour
+# CHASE CONTROL — observation, action space and the scripted baseline policy
 # ============================================================================
 
-class QLearningAgent:
-    """Lightweight tabular Q-learning agent for enemy chase AI.
+@dataclass
+class ChaseObs:
+    """What the chaser can see when it decides what to do.
 
-    Learns online during gameplay — the enemy adapts to player patterns
-    instead of following fixed hardcoded rules.
+    Every policy — scripted or learned — receives exactly this and nothing
+    more.  Keeping the observation shared is what makes the comparison in the
+    evaluation honest: a baseline that could peek at extra state, or a learner
+    that could, would not be measuring the same thing.
 
-    State space (~200 discrete states):
-        (distance_bucket, y_delta_bucket, has_ground_ahead, player_speed_bucket)
-
-    Actions (5):
-        chase, jump, sprint, slow_down, use_ability
-
-    Rewards:
-        +1  per-frame for getting closer to the player
-        +5  for making contact with the player
-        -1  for falling far below the player
-        -2  for colliding with a barrier obstacle
+    ``closure`` is expressed in the player's reference frame: the gap change
+    per unit of player movement, rather than raw pixels per frame.  Raw pixel
+    closure is dominated by the world's auto-scroll, which the chaser does not
+    control, so it says very little about how well the chaser is doing.
     """
 
-    ACTIONS = ['chase', 'jump', 'sprint', 'slow_down', 'use_ability']
+    dx: float             # player.world_x - enemy.world_x (signed; >0 = player ahead)
+    dy: float             # player.y - enemy.y (negative = player is above)
+    dist: float           # abs(dx)
+    closure: float        # gap closed per unit of player movement (+ = gaining)
+    player_speed: float   # the player's current scroll speed
+    ground_ahead: bool    # solid ground in the direction of the player
+    barrier_ahead: bool   # a barrier obstacle within stopping distance
+    on_ground: bool
+    ability_ready: bool   # an ability could be triggered this frame
+    grace: float          # 1.0 at spawn, 0.0 once the opening grace expires
 
-    # Distance buckets (world pixels)
-    DIST_BINS = [100, 200, 400, 600]        # -> 5 buckets
-    # Y-delta buckets (positive = player is above enemy)
-    Y_BINS = [-80, -30, 30, 80]             # -> 5 buckets
-    # Player speed buckets
-    SPEED_BINS = [3.0, 5.0, 7.0]            # -> 4 buckets
-    # Total states: 5 * 5 * 2 * 4 = 200
 
-    def __init__(self, alpha=0.1, gamma=0.9, epsilon=0.15):
-        self.alpha = alpha       # Learning rate
-        self.gamma = gamma       # Discount factor
-        self.epsilon = epsilon   # Exploration rate (epsilon-greedy)
-        self.q_table = {}        # state-tuple -> np.array[5]
-        self.prev_state = None
-        self.prev_action = None
-        self.prev_dist = 0.0
+class ChaseController:
+    """Decides what the chaser does.
 
-    # ---- helpers --------------------------------------------------------
+    The chaser applies the returned action directly and nothing downstream
+    overwrites it.  That rule is the whole point: previously the learned action
+    was a multiplier on a rule-based chase whose result was then reassigned by
+    catch-up logic, so the policy had no effect whenever it mattered most.
+    """
 
-    @staticmethod
-    def _bucket(value, bins):
-        """Map a continuous value to a discrete bucket index."""
-        for i, edge in enumerate(bins):
-            if value < edge:
-                return i
-        return len(bins)
+    def act(self, obs):
+        """Return an index into ``ChaserEnemy.ACTIONS``."""
+        raise NotImplementedError
 
-    def _state(self, dx, dy, has_ground, player_speed):
-        """Convert continuous observations to a hashable state tuple."""
-        return (
-            self._bucket(abs(dx), self.DIST_BINS),
-            self._bucket(dy, self.Y_BINS),
-            int(has_ground),
-            self._bucket(player_speed, self.SPEED_BINS),
-        )
+    def reset(self):
+        """Called when a new run starts."""
 
-    def _q(self, state):
-        """Return Q-values for *state*, lazily initialised to zeros."""
-        if state not in self.q_table:
-            self.q_table[state] = np.zeros(len(self.ACTIONS))
-        return self.q_table[state]
 
-    # ---- public API ------------------------------------------------------
+class ScriptedChaser(ChaseController):
+    """Hand-written pursuit rules expressed in the shared action space.
 
-    def choose(self, state):
-        """Epsilon-greedy action selection."""
-        if random.random() < self.epsilon:
-            return random.randint(0, len(self.ACTIONS) - 1)
-        return int(np.argmax(self._q(state)))
+    This is what the game ships with, and the baseline a learned policy has to
+    beat.  It gets no privileged controls and no extra observations — the same
+    six actions, the same ``ChaseObs``.  If learning cannot beat this, that is
+    a real result and worth reporting rather than hiding.
+    """
 
-    def learn(self, state, reward):
-        """TD(0) update: Q(s,a) <- Q(s,a) + alpha * [r + gamma * max Q(s') - Q(s,a)]"""
-        if self.prev_state is not None and self.prev_action is not None:
-            q_old = self._q(self.prev_state)
-            q_new = self._q(state)
-            q_old[self.prev_action] += self.alpha * (
-                reward + self.gamma * np.max(q_new) - q_old[self.prev_action]
-            )
+    def __init__(self, catchup_distance=200.0, ability_range=420.0, climb_threshold=-40.0):
+        self.catchup_distance = catchup_distance
+        self.ability_range = ability_range
+        self.climb_threshold = climb_threshold
 
-    def step(self, dx, dy, has_ground, player_speed,
-             on_ground, hit_obstacle, made_contact):
-        """Full per-frame cycle: compute reward -> learn -> act.
+    def act(self, obs):
+        A = ChaserEnemy.ACTIONS
+        # Trailing badly: close the gap.
+        if obs.dist > self.catchup_distance + 200 * obs.grace:
+            return A.index('sprint')
+        # Player is above and we are grounded: climb.
+        if obs.on_ground and obs.dy < self.climb_threshold:
+            return A.index('jump')
+        # In range with an ability off cooldown: use it.
+        if obs.ability_ready and obs.dist < self.ability_range:
+            return A.index('ability')
+        # A barrier is about to be run into: jump it rather than grind on it.
+        if obs.barrier_ahead and obs.on_ground:
+            return A.index('jump')
+        return A.index('advance')
 
-        Returns an action index into ACTIONS.
-        """
-        state = self._state(dx, dy, has_ground, player_speed)
 
-        # ---- reward from what happened since last call ----
-        reward = 0.0
-        dist_now = abs(dx)
-        if self.prev_dist > 0:
-            reward += (self.prev_dist - dist_now) * 0.01   # closer -> positive
-        if made_contact:
-            reward += 5.0
-        if hit_obstacle:
-            reward -= 2.0
-        if not on_ground and dy > 200:
-            reward -= 1.0
+class ExternalController(ChaseController):
+    """Replays whatever action was last handed to it.
 
-        self.learn(state, reward)
-        action_idx = self.choose(state)
+    Used by the training environment, which decides the action itself and then
+    advances the simulation for the duration of the action repeat.
+    """
 
-        self.prev_state = state
-        self.prev_action = action_idx
-        self.prev_dist = dist_now
-        return action_idx
+    def __init__(self, action=0):
+        self.action = action
+
+    def act(self, obs):
+        self.last_obs = obs
+        return self.action
+
+    def reset(self):
+        self.last_obs = None
 
 
 # ============================================================================
@@ -1220,7 +1204,22 @@ class ChaserEnemy:
     # Abilities cycle in a fixed, predictable order
     ABILITY_CYCLE = ['stealth', 'rage', 'shield_break', 'phase_shift']
 
-    def __init__(self, x, y, difficulty=0, eid=0):
+    # The chaser's controls.  Every one of these does something distinct and
+    # observable — the previous set had two actions ('chase', 'use_ability')
+    # that changed nothing at all, so two fifths of the policy was inert.
+    ACTIONS = ('advance', 'sprint', 'hold', 'retreat', 'jump', 'ability')
+
+    SPRINT_MULT = 2.2     # faster, but runs into barriers harder
+    RETREAT_MULT = 0.8
+
+    # Frames a chosen action is held for.  At 60fps a fresh decision every
+    # frame gives a discount horizon of 1/(1-gamma) decisions — with gamma=0.9
+    # that was 10 frames, about 0.17s, shorter than anything in this game.
+    # Holding an action for several frames buys real horizon without pushing
+    # gamma to 0.999, and stops 'jump' being resampled 60 times a second.
+    ACTION_REPEAT = 4
+
+    def __init__(self, x, y, difficulty=0, eid=0, controller=None, auto_traverse=True):
         self.world_x = float(x); self.y = float(y)
         self.vx = 0.0; self.vy = 0.0
         self.width = 40; self.height = 45
@@ -1229,7 +1228,6 @@ class ChaserEnemy:
         self.speed = self.base_speed
         self.jump_power = -14; self.on_ground = False
         self.stunned = 0; self.active = True
-        self.recovering = False  # Speed-up recovery after stun
         self.can_shoot = False
         self.fireball_cooldown = 0; self.fireballs = []
         self.attack_cooldown = 0
@@ -1245,28 +1243,170 @@ class ChaserEnemy:
         self.ability_cycle_index = 0  # Index into the cycle
         self.ability_cycle_timer = 0  # Counts up each frame
         self.ability_cycle_interval = 480  # 8 seconds at 60fps (decreases with difficulty)
-        # Q-Learning agent for adaptive enemy behaviour
-        self.q_agent = QLearningAgent()
-        self._q_action = 'chase'   # Current Q-learning action name
-        self._hit_obstacle = False # Reward signal: collided with barrier
-        self._made_contact = False # Reward signal: touched the player
+        self.ability_requested = False  # raised by the 'ability' action
+        self.grace = 1.0
+
+        # --- control ------------------------------------------------------
+        # Whoever is driving.  Defaults to the scripted rules so the game plays
+        # the same with no policy file present; training injects its own.
+        self.controller = controller if controller is not None else ScriptedChaser()
+        self.action_repeat = self.ACTION_REPEAT
+        self.auto_traverse = auto_traverse
+        self.current_action = 'advance'
+        self._pending_action = self.ACTIONS.index('advance')
+        self._decision_timer = 0
+        self._last_dx = 0.0
+        self._prev_dist = None
+        self._prev_player_x = None
+
+        # --- cumulative event counters -------------------------------------
+        # Monotonic, never cleared by the enemy.  The training environment
+        # diffs them across a step to build its reward, which keeps reward
+        # shaping out of the game code entirely.
+        self.contact_count = 0
+        self.obstacle_hit_count = 0
+        self.stun_count = 0
 
     def get_dist(self, player):
         dx = player.world_x - self.world_x
         dy = player.y - self.y
         return math.hypot(dx, dy), dx, dy
 
-    def _activate_ability(self, difficulty, allow_activation=True):
-        """Cycle-based ability activation with uniform timing.
+    # ---- sensing ---------------------------------------------------------
 
-        The cycle timer ALWAYS ticks every frame.  This guarantees uniform
-        intervals between abilities regardless of stun, cooldown, or grace
-        period.  The master ABILITY_CYCLE list is walked in order; abilities
-        not yet unlocked at the current difficulty are skipped.
+    def _ground_at(self, x, platforms, tol=30):
+        """Is there a platform top to stand on near *x*, at roughly our height?"""
+        for p in platforms:
+            pr = p.get_rect()
+            if pr.left < x < pr.right and abs(pr.top - self.y) < tol:
+                return True
+        return False
+
+    def _barrier_ahead(self, obstacles, toward, reach=90.0):
+        """Is a barrier within stopping distance in the direction of travel?
+
+        The old reward charged -2 for hitting a barrier while the state vector
+        carried no terrain feature at all, so the penalty was unattributable:
+        the agent could not tell which situations caused it and could only
+        absorb it as noise.  Anything the reward responds to has to be visible
+        here, or it is variance rather than signal.
         """
-        # --- always tick the cycle timer for uniform pacing ---
+        if not obstacles:
+            return False
+        if toward >= 0:
+            lo, hi = self.world_x, self.world_x + reach
+        else:
+            lo, hi = self.world_x - reach, self.world_x
+        for obs in obstacles:
+            if not obs.active or obs.otype != 'barrier':
+                continue
+            r = obs.get_rect()
+            if r.right > lo and r.left < hi and abs(r.bottom - self.y) < 120:
+                return True
+        return False
+
+    def ability_ready(self):
+        """Could an ability be triggered right now?"""
+        return (self.ability_cooldown <= 0 and self.stunned <= 0
+                and self.current_ability is None
+                and self.ability_cycle_timer >= self.ability_cycle_interval)
+
+    def observe(self, player, platforms, obstacles=None, grace=0.0):
+        """Build the observation handed to the controller."""
+        _, dx, dy = self.get_dist(player)
+        dist = abs(dx)
+        toward = 1.0 if dx >= 0 else -1.0
+        # Closure in the player's reference frame: how much of the gap we closed
+        # per unit of ground the player actually covered.  0 means keeping pace,
+        # +1 would mean closing the gap as fast as the player is running away.
+        # Normalising by the player's own displacement is what removes the world
+        # auto-scroll from the signal; raw pixels-per-frame is mostly scroll.
+        if self._prev_dist is None or self._prev_player_x is None:
+            closure = 0.0
+        else:
+            moved = abs(float(player.world_x) - self._prev_player_x)
+            closure = (self._prev_dist - dist) / max(moved, 1e-6)
+        return ChaseObs(
+            dx=dx, dy=dy, dist=dist, closure=closure,
+            player_speed=float(player.scroll_speed),
+            ground_ahead=self._ground_at(self.world_x + 60.0 * toward, platforms),
+            barrier_ahead=self._barrier_ahead(obstacles, toward),
+            on_ground=self.on_ground,
+            ability_ready=self.ability_ready(),
+            grace=grace,
+        )
+
+    # ---- acting ----------------------------------------------------------
+
+    def apply_action(self, action_idx):
+        """Turn an action index into movement and ability intent.
+
+        This is the only place the chaser's horizontal intent is set, and
+        nothing after it may reassign ``vx``.  The catch-up ladder that used to
+        follow it overwrote the chosen action outright whenever the player got
+        more than ~200px ahead — which, since the chaser is slower than the
+        world scroll, was most of the time.  Staying on screen is now the
+        policy's problem, shaped through reward, not a post-hoc correction.
+        """
+        name = self.ACTIONS[action_idx]
+        self.current_action = name
+        toward = 1.0 if self._last_dx >= 0 else -1.0
+
+        if name == 'advance':
+            self.vx = toward * self.speed
+        elif name == 'sprint':
+            self.vx = toward * self.speed * self.SPRINT_MULT
+        elif name == 'hold':
+            self.vx = 0.0
+        elif name == 'retreat':
+            self.vx = -toward * self.speed * self.RETREAT_MULT
+        elif name == 'jump':
+            self.vx = toward * self.speed
+            if self.on_ground:
+                self.vy = self.jump_power
+                self.on_ground = False
+        elif name == 'ability':
+            self.vx = toward * self.speed
+            self.ability_requested = True
+
+    def _traverse_terrain(self, platforms):
+        """Body-level gap clearing: jump a pit we are about to walk into.
+
+        This is locomotion, not a second opinion about where to go — it never
+        changes the direction or speed the policy chose, only whether we are
+        airborne while doing it.  Pass ``auto_traverse=False`` to hand pit
+        avoidance to the policy as well; that is a worthwhile ablation, but it
+        makes early exploration much harder.
+        """
+        if not self.on_ground or abs(self.vx) <= 1:
+            return
+        probe = self.world_x + (50 if self.vx > 0 else -50)
+        if not self._ground_at(probe, platforms, tol=20):
+            self.vy = self.jump_power * 0.85
+            self.on_ground = False
+
+    def begin_decision(self):
+        """Force a fresh controller decision on the next update."""
+        self._decision_timer = 0
+
+    def _activate_ability(self, difficulty, allow_activation=True):
+        """Fire an ability when the policy asks for one and the cooldown allows.
+
+        The cycle timer still ticks every frame and still gates how often an
+        ability may be used, but which frame it actually fires on is now the
+        policy's decision rather than the timer's.  The master ABILITY_CYCLE
+        list is walked in order; abilities not yet unlocked at the current
+        difficulty are skipped.
+        """
+        # The interval is now a floor on how often an ability *can* fire, not a
+        # schedule that fires them on the policy's behalf.  Triggering is an
+        # action: previously 'use_ability' was in the action list but did
+        # nothing, because abilities came out on a timer regardless.
         self.ability_cycle_interval = max(240, 480 - int(difficulty * 30))
         self.ability_cycle_timer += 1
+
+        requested = self.ability_requested
+        self.ability_requested = False
 
         # Can't fire during grace period
         if not allow_activation:
@@ -1276,8 +1416,10 @@ class ChaserEnemy:
             return
         if self.ability_cycle_timer < self.ability_cycle_interval:
             return
+        if not requested:
+            return
 
-        # --- time to activate ------------------------------------------------
+        # --- the policy asked and the cooldown allows it ----------------------
         self.ability_cycle_timer = 0
 
         # Build the set of abilities available at the current difficulty
@@ -1356,6 +1498,7 @@ class ChaserEnemy:
 
         # --- Grace period: less hostile for first 15 seconds ---
         grace = max(0.0, 1.0 - game_time / 15.0)  # 1.0 at t=0, 0 at t=15
+        self.grace = grace   # exposed so the training env can build the same observation
         speed_mult = 1.0 - grace * 0.45  # Start at 55% speed, ramp to 100%
 
         self.base_speed = (2.8 + difficulty * 0.2) * speed_mult
@@ -1369,77 +1512,28 @@ class ChaserEnemy:
 
         if self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
-            # When stun ends, check if we need to recover (speed-up to catch player)
-            if self.stunned == 0:
-                d, dx, dy = self.get_dist(player)
-                if dx > 300:
-                    self.recovering = True
+            # Knockback still applies, but there is no longer a recovery mode
+            # that sprints back at 4x speed with the policy switched off.  Being
+            # knocked back is a situation the policy has to handle, which is
+            # only true if the policy is still the one driving.
         else:
             d, dx, dy = self.get_dist(player)
+            self._last_dx = dx
 
-            # --- Q-Learning step (adaptive chase AI) ---
-            look_dir = 60 if dx > 0 else -60
-            ql_check_x = self.world_x + look_dir
-            ql_has_ground = False
-            for p in platforms:
-                pr = p.get_rect()
-                if pr.left < ql_check_x < pr.right and abs(pr.top - self.y) < 30:
-                    ql_has_ground = True; break
-            q_idx = self.q_agent.step(
-                dx, dy, ql_has_ground, player.scroll_speed,
-                self.on_ground, self._hit_obstacle, self._made_contact
-            )
-            self._q_action = self.q_agent.ACTIONS[q_idx]
-            self._hit_obstacle = False   # reset for this frame
-            self._made_contact = False
+            # --- decide -------------------------------------------------------
+            # One action, chosen by the controller and applied directly.  Every
+            # line below this point may read vx but none may reassign it.
+            if self._decision_timer <= 0:
+                obs = self.observe(player, platforms, obstacles, grace)
+                self._pending_action = self.controller.act(obs)
+                self._decision_timer = self.action_repeat
+                self._prev_dist = obs.dist
+                self._prev_player_x = float(player.world_x)
+            self._decision_timer -= 1
 
-            # Recovery mode: sprint back to player after stun knockback
-            if self.recovering:
-                if dx > 250:
-                    self.vx = self.base_speed * 4.0  # Sprint at 4x speed
-                    # Jump to keep up if needed
-                    if self.on_ground and dy < -40:
-                        self.vy = self.jump_power; self.on_ground = False
-                else:
-                    self.recovering = False  # Close enough, resume normal chase
-            else:
-                # --- Base chase direction (rule-based foundation) ---
-                if dx > 20: self.vx = self.speed
-                elif dx < -20: self.vx = -self.speed
-                else: self.vx = 0
-
-                # --- Q-Learning action overlay ---
-                if self._q_action == 'sprint':
-                    self.vx *= 1.8
-                elif self._q_action == 'slow_down':
-                    self.vx *= 0.5
-                elif self._q_action == 'jump' and self.on_ground:
-                    self.vy = self.jump_power; self.on_ground = False
-                # 'chase' -> no modification;  'use_ability' -> handled by cycle
-
-                # Jump if player is above and enemy is on ground
-                if self.on_ground and dy < -40:
-                    self.vy = self.jump_power; self.on_ground = False
-
-                # Jump over gaps
-                if self.on_ground:
-                    gap_check_x = self.world_x + (50 if self.vx > 0 else -50)
-                    has_ground = False
-                    for p in platforms:
-                        pr = p.get_rect()
-                        if pr.left < gap_check_x < pr.right and abs(pr.top - self.y) < 20:
-                            has_ground = True; break
-                    if not has_ground and abs(self.vx) > 1:
-                        self.vy = self.jump_power * 0.85; self.on_ground = False
-
-                # Keep enemy visible — proportional speed scaling (no teleport)
-                catchup_threshold = int(200 + grace * 200)  # 400 early, 200 later
-                if dx > catchup_threshold:
-                    self.vx = self.speed * (1.5 + (1.0 - grace) * 0.5)
-                if dx > catchup_threshold + 150:
-                    self.vx = self.speed * (2.0 + (1.0 - grace) * 1.0)
-                if dx > catchup_threshold + 400:
-                    self.vx = self.speed * (3.5 + (1.0 - grace) * 1.5)
+            self.apply_action(self._pending_action)
+            if self.auto_traverse:
+                self._traverse_terrain(platforms)
 
             # Shooting — scale fireball speed with difficulty
             enemy_speed_mult = 1.0 + self.difficulty * 0.08
@@ -1505,7 +1599,7 @@ class ChaserEnemy:
                         continue
                     obs_r = obs.get_rect()
                     if er.colliderect(obs_r):
-                        self._hit_obstacle = True  # Q-learning reward signal
+                        self.obstacle_hit_count += 1   # reward signal (env diffs this)
                         overlap_left = er.right - obs_r.left
                         overlap_right = obs_r.right - er.left
                         overlap_top = er.bottom - obs_r.top
@@ -1556,7 +1650,7 @@ class ChaserEnemy:
         if self.stunned > 0 or self.attack_cooldown > 0: return
         d, _, _ = self.get_dist(player)
         if d < 40 and player.invincible == 0:
-            self._made_contact = True  # Q-learning reward signal
+            self.contact_count += 1   # reward signal (env diffs this)
             if player.shield_timer <= 0:
                 player.health -= 20
                 sound.play('damage')
@@ -1574,6 +1668,7 @@ class ChaserEnemy:
             dy = fb.y - (self.y - self.height//2)
             if math.hypot(dx, dy) < 35:
                 self.stunned = 90  # ~1.5 seconds stun
+                self.stun_count += 1   # reward signal (env diffs this)
                 fb.active = False
                 # Moderate knockback (stays on-screen)
                 self.vx = -8 if self.vx > 0 else 8
@@ -3537,11 +3632,17 @@ class SimCore:
     ``pygame.time.get_ticks()``.
     """
 
-    def __init__(self, particles, sound, camera, owned_abilities=None):
+    def __init__(self, particles, sound, camera, owned_abilities=None,
+                 controller_factory=None):
         self.particles = particles
         self.sound = sound
         self.camera = camera
         self.owned_abilities = {} if owned_abilities is None else owned_abilities
+        # Builds the chaser's controller for each new run.  None means the
+        # scripted rules, which is what the game ships with; training and
+        # --policy runs inject their own.  A factory rather than an instance so
+        # every run starts the controller fresh.
+        self.controller_factory = controller_factory
         self.reset_world_state()
 
     # ---- lifecycle -------------------------------------------------------
@@ -3574,6 +3675,8 @@ class SimCore:
         self.camera.x = 0
         # Single persistent enemy — starts right behind the player (immediately visible)
         self.enemy = ChaserEnemy(SPAWN_X - 120, GROUND_Y, 0, 0)
+        if self.controller_factory is not None:
+            self.enemy.controller = self.controller_factory()
         self.particles.clear()
         self.world_ready = True
 
@@ -3797,6 +3900,23 @@ class Game:
     difficulty = _sim_proxy('difficulty')
     score = _sim_proxy('score')
     world_ready = _sim_proxy('world_ready')
+
+    def set_chaser_policy(self, path):
+        """Drive the chaser with a trained policy instead of the scripted rules.
+
+        Play uses a frozen, greedy policy — an agent that is still exploring is
+        not the agent anyone would be playing against, and reporting one as the
+        other is how an evaluation number ends up describing nothing that ran.
+        Training lives in ``phantom.train``; this is the play side of that split.
+        """
+        from phantom.agents.baselines import LearnedController
+
+        actions = ChaserEnemy.ACTIONS
+        probe = LearnedController.from_file(path, actions)   # fail now, not mid-run
+        self.sim.controller_factory = lambda: LearnedController.from_file(path, actions)
+        if self.sim.enemy is not None:
+            self.sim.enemy.controller = self.sim.controller_factory()
+        return probe.learner
 
     def reset_game(self):
         self.sim.reset_world_state()
@@ -4812,8 +4932,23 @@ class Game:
 # ENTRY POINT
 # ============================================================================
 
-def main():
+def main(argv=None):
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Phantom Chase: Neural Hunter")
+    ap.add_argument("--policy", metavar="PATH",
+                    help="drive the chaser with a trained policy "
+                         "(default: the scripted rules)")
+    args = ap.parse_args(argv)
+
     game = Game()
+    if args.policy:
+        learner = game.set_chaser_policy(args.policy)
+        print(f"chaser policy: {args.policy} "
+              f"({learner.episodes} episodes, {learner.steps} updates, "
+              f"{len(learner.q_table)} states)")
+    else:
+        print("chaser policy: scripted baseline")
     game.run()
 
 if __name__ == "__main__":

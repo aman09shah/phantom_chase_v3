@@ -1129,6 +1129,28 @@ class ChaseObs:
     ability_ready: bool   # an ability could be triggered this frame
     grace: float          # 1.0 at spawn, 0.0 once the opening grace expires
 
+    # --- continuous detail, for policies that can use it ------------------
+    # A table has to bucket everything, so the fields above are all a tabular
+    # agent can act on.  These carry the same situation at full resolution:
+    # velocities instead of a closure bucket, distances instead of a flag,
+    # cooldowns instead of "ready or not".  Defaults keep every existing
+    # caller and test working, and keep the tabular agent's input identical
+    # so that comparing the two measures the method rather than the features.
+    enemy_vx: float = 0.0
+    enemy_vy: float = 0.0
+    player_vx: float = 0.0
+    player_vy: float = 0.0
+    ground_ahead_near: bool = False   # raycast at ~1 body width
+    ground_ahead_far: bool = False    # raycast at ~3 body widths
+    barrier_distance: float = 1e4     # px to the next barrier ahead; large if none
+    ability_cooldown: float = 0.0     # frames until an ability may fire again
+    ability_active: bool = False
+    stunned: float = 0.0              # frames of stun remaining
+    player_health_frac: float = 1.0
+    player_shielded: bool = False
+    player_invincible: bool = False
+    player_dashing: bool = False
+
 
 class ChaseController:
     """Decides what the chaser does.
@@ -1319,6 +1341,28 @@ class ChaserEnemy:
                 return True
         return False
 
+    def _barrier_distance(self, obstacles, toward, horizon=600.0):
+        """Distance to the next barrier in the direction of travel.
+
+        The boolean ``barrier_ahead`` is all a bucketed state can carry, but a
+        policy with real-valued inputs can act on *how far* — braking early
+        versus jumping late are different decisions.  Returns ``horizon`` when
+        nothing is in range, so the value stays bounded and comparable.
+        """
+        if not obstacles:
+            return horizon
+        best = horizon
+        for obs in obstacles:
+            if not obs.active or obs.otype != 'barrier':
+                continue
+            r = obs.get_rect()
+            if abs(r.bottom - self.y) >= 120:
+                continue
+            gap = (r.left - self.world_x) if toward >= 0 else (self.world_x - r.right)
+            if 0.0 <= gap < best:
+                best = gap
+        return best
+
     def ability_ready(self):
         """Could an ability be triggered right now?"""
         return (self.ability_cooldown <= 0 and self.stunned <= 0
@@ -1348,6 +1392,20 @@ class ChaserEnemy:
             on_ground=self.on_ground,
             ability_ready=self.ability_ready(),
             grace=grace,
+
+            enemy_vx=float(self.vx), enemy_vy=float(self.vy),
+            player_vx=float(player.vx), player_vy=float(player.vy),
+            ground_ahead_near=self._ground_at(self.world_x + 40.0 * toward, platforms),
+            ground_ahead_far=self._ground_at(self.world_x + 120.0 * toward, platforms),
+            barrier_distance=self._barrier_distance(obstacles, toward),
+            ability_cooldown=float(self.ability_cooldown),
+            ability_active=self.current_ability is not None,
+            stunned=float(self.stunned),
+            player_health_frac=(float(player.health) / player.max_health
+                                if player.max_health else 0.0),
+            player_shielded=player.shield_timer > 0,
+            player_invincible=player.invincible > 0,
+            player_dashing=player.dash_timer > 0,
         )
 
     # ---- acting ----------------------------------------------------------

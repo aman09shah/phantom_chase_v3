@@ -19,9 +19,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from phantom import stats
-from phantom.agents.baselines import LearnedController, RandomChaser
+from phantom.agents.baselines import FrozenPolicy, RandomChaser
+from phantom.agents.dqn import DQNAgent
 from phantom.agents.tabular import TabularQLearner
-from phantom.config import RunConfig, SimConfig
+from phantom.config import DQNConfig, RunConfig, SimConfig
 from phantom.envs.chase_env import ChaseEnv
 from phantom.headless import game
 from phantom.rollout import run_eval_episode, run_training_episode
@@ -43,6 +44,26 @@ PRIMARY_METRIC = "sim_seconds"
 # quality.  `contacts_per_minute` is the same event expressed as a rate.
 REPORTED_METRICS = ("sim_seconds", "return", "mean_pursuit_distance",
                     "contacts_per_minute", "decisions_to_first_contact")
+
+# Conditions that do not train; everything else in a run is a learner.
+BASELINES = ("scripted", "random")
+
+
+def _tabular(config, seed, actions):
+    return TabularQLearner(len(actions), config.agent, action_names=actions, seed=seed)
+
+
+def _dqn(config, seed, actions):
+    return DQNAgent(len(actions), config.dqn, action_names=actions, seed=seed)
+
+
+def _dqn_vanilla(config, seed, actions):
+    """Roadmap 3.7: the same network with Double Q-learning switched off."""
+    cfg = DQNConfig(**{**vars(config.dqn), "double": False})
+    return DQNAgent(len(actions), cfg, action_names=actions, seed=seed)
+
+
+AGENTS = {"tabular": _tabular, "dqn": _dqn, "dqn_vanilla": _dqn_vanilla}
 
 
 @dataclass
@@ -72,6 +93,7 @@ class Protocol:
     curve_every: int = 50
     curve_episodes: int = 20
 
+    conditions: tuple = ("tabular",)     # which learners to train; see AGENTS
     player: str = "sprinter"
     max_steps: int = 3600
 
@@ -100,26 +122,26 @@ def evaluate(controller, env, seeds):
     return [run_eval_episode(env, controller, seed=seed) for seed in seeds]
 
 
-def train_one(agent_seed, protocol, config, on_progress=None):
-    """Train one policy, sampling the learning curve as it goes.
+def train_one(condition, agent_seed, protocol, config, on_progress=None):
+    """Train one policy of one condition, sampling the learning curve as it goes.
 
     Curve points come from a *frozen copy* evaluated on the monitoring pool, so
     measuring never perturbs the run being measured.
     """
     env = make_env(config, protocol)
     actions = game.ChaserEnemy.ACTIONS
-    learner = TabularQLearner(len(actions), config.agent,
-                              action_names=actions, seed=agent_seed)
+    learner = AGENTS[condition](config, agent_seed, actions)
 
     curve = []
     monitor_seeds = protocol.monitor_seeds()
 
     def sample_curve(episode):
         snapshot = learner.frozen_copy(seed=agent_seed)
-        rows = evaluate(LearnedController(snapshot), env, monitor_seeds)
+        rows = evaluate(FrozenPolicy(snapshot), env, monitor_seeds)
         point = {"agent_seed": agent_seed, "episode": episode,
                  "epsilon": round(learner.epsilon, 5),
-                 "states_visited": len(learner.q_table)}
+                 "states_visited": (len(learner.q_table)
+                                    if hasattr(learner, "q_table") else None)}
         for metric in REPORTED_METRICS:
             values = [r[metric] for r in rows if r.get(metric) is not None]
             point[metric] = round(sum(values) / len(values), 4) if values else None
@@ -141,7 +163,7 @@ def train_one(agent_seed, protocol, config, on_progress=None):
 # ---------------------------------------------------------------------------
 
 def run_experiment(protocol=None, config=None, out_dir="results/phase02",
-                   resamples=10_000, stats_seed=0, verbose=True):
+                   resamples=10_000, stats_seed=0, pairs=None, verbose=True):
     protocol = protocol or Protocol()
     config = config or RunConfig(run_id="phase02")
     config.sim = SimConfig(seed=protocol.train_seed_base, max_steps=protocol.max_steps)
@@ -158,19 +180,27 @@ def run_experiment(protocol=None, config=None, out_dir="results/phase02",
         if verbose:
             print(msg, flush=True)
 
-    # --- learned: one independently trained policy per agent seed ----------
-    for agent_seed in protocol.agent_seeds:
-        t0 = time.perf_counter()
-        learner, curve = train_one(agent_seed, protocol, config)
-        learner.save(out / "policies" / f"seed_{agent_seed}.json", run_config=config)
+    # --- learners: one independent policy per condition per agent seed ----
+    for condition in protocol.conditions:
+        for agent_seed in protocol.agent_seeds:
+            t0 = time.perf_counter()
+            learner, curve = train_one(condition, agent_seed, protocol, config)
 
-        for point in curve:
-            curves.append({"condition": "learned", **point})
-        for row in evaluate(LearnedController(learner.frozen_copy(seed=agent_seed)),
-                            env, eval_seeds):
-            episodes.append({"condition": "learned", "agent_seed": agent_seed, **row})
-        log(f"  learned seed {agent_seed}: trained {protocol.train_episodes} episodes "
-            f"in {time.perf_counter() - t0:.1f}s, {len(learner.q_table)} states")
+            suffix = ".json" if hasattr(learner, "q_table") else ".pt"
+            learner.save(out / "policies" / f"{condition}_seed_{agent_seed}{suffix}",
+                         run_config=config)
+
+            for point in curve:
+                curves.append({"condition": condition, **point})
+            for row in evaluate(FrozenPolicy(learner.frozen_copy(seed=agent_seed)),
+                                env, eval_seeds):
+                episodes.append({"condition": condition,
+                                 "agent_seed": agent_seed, **row})
+
+            size = (f"{len(learner.q_table)} states" if hasattr(learner, "q_table")
+                    else f"{learner.updates:,} updates")
+            log(f"  {condition} seed {agent_seed}: {protocol.train_episodes} episodes "
+                f"in {time.perf_counter() - t0:.1f}s, {size}")
 
     # --- random: the floor, also multi-seed since it has an RNG -----------
     for agent_seed in protocol.agent_seeds:
@@ -193,7 +223,8 @@ def run_experiment(protocol=None, config=None, out_dir="results/phase02",
                                        encoding="utf-8")
     config.save(out / "config.json")
 
-    comparisons = compare_conditions(episodes, resamples=resamples, seed=stats_seed)
+    comparisons = compare_conditions(episodes, pairs=pairs,
+                                     resamples=resamples, seed=stats_seed)
     (out / "comparisons.json").write_text(json.dumps(comparisons, indent=2),
                                           encoding="utf-8")
 
@@ -221,9 +252,23 @@ def values_for(episodes, condition, metric, agent_seed=None):
             and e.get(metric) is not None]
 
 
-def compare_conditions(episodes, baselines=("scripted", "random"),
-                       target="learned", resamples=10_000, seed=0):
-    """Compare the learned policy against each baseline, on every metric.
+def default_pairs(conditions):
+    """Which comparisons a run implies.
+
+    Every learner against every baseline — the question the project exists to
+    answer — plus each later learner against the first, which is where the
+    tabular-versus-DQN comparison in roadmap 3.6 comes from.
+    """
+    present = list(dict.fromkeys(conditions))
+    learners = [c for c in present if c not in BASELINES]
+    pairs = [(learner, baseline) for learner in learners
+             for baseline in BASELINES if baseline in present]
+    pairs += [(learner, learners[0]) for learner in learners[1:]]
+    return pairs
+
+
+def compare_conditions(episodes, pairs=None, resamples=10_000, seed=0, target=None):
+    """Compare conditions pairwise, on every reported metric.
 
     The unit of analysis is the evaluation episode — one draw from the
     distribution of levels — which is the right unit for "is this policy better
@@ -232,11 +277,18 @@ def compare_conditions(episodes, baselines=("scripted", "random"),
     five independently trained policies each beating the baseline is a stronger
     statement than one pooled p-value.
     """
-    results = {"target": target, "metrics": {}}
+    conditions = sorted({e["condition"] for e in episodes})
+    if pairs is None:
+        ordered = ([target] if target in conditions else []) +                   [c for c in conditions if c != target]
+        pairs = default_pairs(ordered)
+    pairs = [tuple(p) for p in pairs if p[0] in conditions and p[1] in conditions]
+
+    results = {"conditions": conditions,
+               "pairs": [list(p) for p in pairs],
+               "metrics": {}}
 
     for metric in REPORTED_METRICS:
-        target_values = values_for(episodes, target, metric)
-        if not target_values:
+        if not any(e.get(metric) is not None for e in episodes):
             continue
 
         entry = {
@@ -247,29 +299,29 @@ def compare_conditions(episodes, baselines=("scripted", "random"),
             "comparisons": {},
         }
 
-        for condition in sorted({e["condition"] for e in episodes}):
+        for condition in conditions:
             entry["conditions"][condition] = stats.describe(
                 values_for(episodes, condition, metric))
+            seeds = sorted({e["agent_seed"] for e in episodes
+                            if e["condition"] == condition and e["agent_seed"] is not None})
+            if seeds:
+                entry["per_agent_seed"][condition] = {
+                    str(s): stats.describe(values_for(episodes, condition, metric, s))
+                    for s in seeds}
 
-        seeds = sorted({e["agent_seed"] for e in episodes
-                        if e["condition"] == target and e["agent_seed"] is not None})
-        for agent_seed in seeds:
-            entry["per_agent_seed"][str(agent_seed)] = stats.describe(
-                values_for(episodes, target, metric, agent_seed))
-
-        for baseline in baselines:
-            baseline_values = values_for(episodes, baseline, metric)
-            if not baseline_values:
+        for a, b in pairs:
+            values_a = values_for(episodes, a, metric)
+            values_b = values_for(episodes, b, metric)
+            if not values_a or not values_b:
                 continue
-            comparison = stats.compare(target_values, baseline_values,
-                                       label_a=target, label_b=baseline,
+            comparison = stats.compare(values_a, values_b, label_a=a, label_b=b,
                                        resamples=resamples, seed=seed)
-            comparison["target_better"] = _is_better(
-                comparison["difference"], metric)
+            comparison["target_better"] = _is_better(comparison["difference"], metric)
+            per_seed = entry["per_agent_seed"].get(a, {})
             comparison["seeds_beating_baseline"] = _seeds_beating(
-                entry["per_agent_seed"], baseline_values, metric)
-            comparison["n_seeds"] = len(seeds)
-            entry["comparisons"][baseline] = comparison
+                per_seed, values_b, metric)
+            comparison["n_seeds"] = len(per_seed)
+            entry["comparisons"][f"{a}_vs_{b}"] = comparison
 
         results["metrics"][metric] = entry
 

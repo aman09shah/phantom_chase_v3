@@ -30,6 +30,26 @@ class RandomChaser:
         self._rng = np.random.default_rng(self.seed)
 
 
+class FrozenPolicy:
+    """Drives the chaser from any trained agent, with learning off.
+
+    Works for the tabular learner and the DQN alike: both expose ``act_on``,
+    which is what lets one evaluation path serve every condition. Defaults to
+    ``training=False`` — a policy being measured should be frozen and greedy,
+    not still exploring.
+    """
+
+    def __init__(self, agent, training=False):
+        self.agent = agent
+        self.training = training
+
+    def act(self, obs):
+        return self.agent.act_on(obs, training=self.training)
+
+    def reset(self):
+        pass
+
+
 class LearnedController:
     """Drives the chaser from a :class:`TabularQLearner`.
 

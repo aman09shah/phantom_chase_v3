@@ -138,6 +138,18 @@ class TabularQLearner:
         row[action] += self.config.alpha * (target - row[action])
         self.steps += 1
 
+    # ---- the interface the training loop uses ----------------------------
+    # Both agents expose these, so one episode loop drives either and the
+    # comparison in roadmap 3.6 comes down to the method rather than to two
+    # subtly different training procedures.
+
+    def act_on(self, obs, training=True):
+        return self.act(self.discretize(obs), training=training)
+
+    def observe_transition(self, obs, action, reward, next_obs, done):
+        self.observe(self.discretize(obs), action, reward,
+                     self.discretize(next_obs), done)
+
     def end_episode(self):
         self.episodes += 1
 

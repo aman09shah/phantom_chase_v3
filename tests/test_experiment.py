@@ -73,7 +73,7 @@ def fake_episodes():
     """Learned survives ~10s, scripted ~20s, random ~30s. Lower is better."""
     rows = []
     for i in range(20):
-        rows.append({"condition": "learned", "agent_seed": i % 2,
+        rows.append({"condition": "tabular", "agent_seed": i % 2,
                      "sim_seconds": 10.0 + i * 0.1, "return": 50.0,
                      "mean_pursuit_distance": 80.0, "contacts_per_minute": 30.0,
                      "decisions_to_first_contact": 100 if i % 4 else None})
@@ -90,13 +90,13 @@ def fake_episodes():
 
 def test_values_for_filters_by_condition_and_seed():
     rows = fake_episodes()
-    assert len(experiment.values_for(rows, "learned", "sim_seconds")) == 20
-    assert len(experiment.values_for(rows, "learned", "sim_seconds", agent_seed=0)) == 10
+    assert len(experiment.values_for(rows, "tabular", "sim_seconds")) == 20
+    assert len(experiment.values_for(rows, "tabular", "sim_seconds", agent_seed=0)) == 10
 
 
 def test_values_for_drops_missing_observations():
     rows = fake_episodes()
-    values = experiment.values_for(rows, "learned", "decisions_to_first_contact")
+    values = experiment.values_for(rows, "tabular", "decisions_to_first_contact")
     assert len(values) == 15
     assert all(v is not None for v in values)
 
@@ -104,12 +104,21 @@ def test_values_for_drops_missing_observations():
 def test_comparison_finds_the_learned_policy_better():
     result = compare_conditions(fake_episodes(), resamples=200, seed=0)
     entry = result["metrics"]["sim_seconds"]
+    comparison = entry["comparisons"]["tabular_vs_scripted"]
 
     assert entry["lower_is_better"] is True
-    assert entry["comparisons"]["scripted"]["target_better"] is True
-    assert entry["comparisons"]["scripted"]["difference"] == pytest.approx(-10.0)
-    assert entry["comparisons"]["scripted"]["seeds_beating_baseline"] == 2
-    assert entry["comparisons"]["scripted"]["n_seeds"] == 2
+    assert comparison["target_better"] is True
+    assert comparison["difference"] == pytest.approx(-10.0)
+    assert comparison["seeds_beating_baseline"] == 2
+    assert comparison["n_seeds"] == 2
+
+
+def test_default_pairs_include_learner_versus_learner():
+    """Roadmap 3.6 is a comparison between two learners, not against a baseline."""
+    pairs = experiment.default_pairs(["tabular", "dqn", "scripted", "random"])
+    assert ("dqn", "tabular") in pairs
+    assert ("tabular", "scripted") in pairs
+    assert ("dqn", "scripted") in pairs
 
 
 def test_comparison_reports_the_censoring_rate():
@@ -123,13 +132,13 @@ def test_comparison_reports_the_censoring_rate():
 def test_every_condition_appears_in_the_results():
     result = compare_conditions(fake_episodes(), resamples=100, seed=0)
     conditions = result["metrics"]["sim_seconds"]["conditions"]
-    assert set(conditions) == {"learned", "scripted", "random"}
-    assert conditions["learned"]["n"] == 20
+    assert set(conditions) == {"tabular", "scripted", "random"}
+    assert conditions["tabular"]["n"] == 20
 
 
 def test_per_seed_breakdown_has_one_row_per_trained_policy():
     result = compare_conditions(fake_episodes(), resamples=100, seed=0)
-    per_seed = result["metrics"]["sim_seconds"]["per_agent_seed"]
+    per_seed = result["metrics"]["sim_seconds"]["per_agent_seed"]["tabular"]
     assert sorted(per_seed) == ["0", "1"]
 
 
@@ -140,7 +149,8 @@ def tiny_run(tmp_path_factory):
     """A real but minimal experiment: two policies, a handful of episodes."""
     out = tmp_path_factory.mktemp("experiment") / "run"
     protocol = Protocol(train_episodes=20, agent_seeds=(0, 1), eval_episodes=4,
-                        curve_every=10, curve_episodes=2, max_steps=600)
+                        curve_every=10, curve_episodes=2, max_steps=600,
+                        conditions=("tabular",))
     experiment.run_experiment(protocol, out_dir=out, resamples=100, verbose=False)
     return out
 
@@ -149,8 +159,8 @@ def test_experiment_writes_every_artifact(tiny_run):
     for name in ("episodes.jsonl", "curves.jsonl", "protocol.json",
                  "config.json", "comparisons.json", "summary.json"):
         assert (tiny_run / name).exists(), name
-    assert (tiny_run / "policies" / "seed_0.json").exists()
-    assert (tiny_run / "policies" / "seed_1.json").exists()
+    assert (tiny_run / "policies" / "tabular_seed_0.json").exists()
+    assert (tiny_run / "policies" / "tabular_seed_1.json").exists()
 
 
 def test_every_condition_saw_the_same_evaluation_seeds(tiny_run):
@@ -198,7 +208,8 @@ def test_plot_is_written(tiny_run):
 def test_the_whole_experiment_is_reproducible(tmp_path):
     """Same protocol, same seeds, same episodes — or none of this means anything."""
     protocol = Protocol(train_episodes=10, agent_seeds=(0,), eval_episodes=3,
-                        curve_every=10, curve_episodes=2, max_steps=400)
+                        curve_every=10, curve_episodes=2, max_steps=400,
+                        conditions=("tabular",))
 
     def run(where):
         experiment.run_experiment(protocol, out_dir=where, resamples=50,

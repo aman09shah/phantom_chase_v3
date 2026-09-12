@@ -11,9 +11,14 @@ from phantom.agents.tabular import TabularQLearner
 
 
 def run_training_episode(env, learner, seed):
-    """One episode with learning on.  Returns a metrics row."""
+    """One episode with learning on.  Returns a metrics row.
+
+    Agent-agnostic: anything exposing ``act_on`` / ``observe_transition`` /
+    ``end_episode`` trains here, which is what keeps the tabular-versus-DQN
+    comparison about the method rather than about two training loops that
+    drifted apart.
+    """
     obs = env.reset(seed=seed)
-    state = TabularQLearner.discretize(obs)
 
     total_reward = 0.0
     contacts = 0
@@ -22,11 +27,10 @@ def run_training_episode(env, learner, seed):
     done = False
 
     while not done:
-        action = learner.act(state, training=True)
-        obs, reward, done, info = env.step(action)
-        next_state = TabularQLearner.discretize(obs)
-        learner.observe(state, action, reward, next_state, done)
-        state = next_state
+        action = learner.act_on(obs, training=True)
+        next_obs, reward, done, info = env.step(action)
+        learner.observe_transition(obs, action, reward, next_obs, done)
+        obs = next_obs
 
         total_reward += reward
         pursuit.append(info["distance"])
@@ -37,7 +41,8 @@ def run_training_episode(env, learner, seed):
 
     learner.end_episode()
     return episode_row(env, seed, total_reward, contacts, first_contact, pursuit,
-                       epsilon=learner.epsilon, states=len(learner.q_table))
+                       epsilon=getattr(learner, "epsilon", None),
+                       states=len(learner.q_table) if hasattr(learner, "q_table") else None)
 
 
 def run_eval_episode(env, controller, seed):

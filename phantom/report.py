@@ -15,7 +15,14 @@ from pathlib import Path
 from phantom.experiment import (LOWER_IS_BETTER, PRIMARY_METRIC,
                                 REPORTED_METRICS, load_jsonl)
 
-CONDITION_ORDER = ("learned", "scripted", "random")
+# Learners first, baselines last — the reader wants the thing being tested at
+# the top of every table, and the reference underneath it.
+BASELINE_ORDER = ("scripted", "random")
+
+
+def order_conditions(conditions):
+    learners = [c for c in conditions if c not in BASELINE_ORDER]
+    return learners + [c for c in BASELINE_ORDER if c in conditions]
 
 
 def _fmt(value, places=2):
@@ -87,7 +94,7 @@ def build(results_dir):
         add("")
         add("| condition | n | mean | stdev | median | IQR |")
         add("|---|---:|---:|---:|---:|---|")
-        for condition in CONDITION_ORDER:
+        for condition in order_conditions(comparisons["conditions"]):
             d = entry["conditions"].get(condition)
             if not d:
                 continue
@@ -110,16 +117,14 @@ def build(results_dir):
         "**better?** is `—` where the test cannot distinguish the two — a sign "
         "on a difference is not a finding.")
     add("")
-    add("| metric | baseline | difference | 95% CI | p | effect size | better? | seeds beating |")
+    add("| metric | comparison | difference | 95% CI | p | effect size | better? | seeds beating |")
     add("|---|---|---:|---|---|---|:--:|:--:|")
     for metric in REPORTED_METRICS:
         entry = comparisons["metrics"].get(metric)
         if not entry:
             continue
-        for baseline in ("scripted", "random"):
-            comparison = entry["comparisons"].get(baseline)
-            if not comparison:
-                continue
+        for key, comparison in entry["comparisons"].items():
+            baseline = f"{comparison['label_a']} vs {comparison['label_b']}"
             p = comparison["permutation"]["p_value"]
             effect = comparison["effect_size"]
             # A direction is not a finding.  When the test cannot distinguish
@@ -141,14 +146,18 @@ def build(results_dir):
     add("Each row is one independently trained policy. Pooled p-values can be "
         "driven by a single lucky seed; this table cannot.")
     add("")
-    add("| agent seed | n | mean | stdev | median |")
-    add("|---|---:|---:|---:|---:|")
-    for seed, d in sorted(entry["per_agent_seed"].items(), key=lambda kv: int(kv[0])):
-        add(f"| {seed} | {d['n']} | {_fmt(d['mean'])} | {_fmt(d['stdev'])} "
-            f"| {_fmt(d['median'])} |")
+    add("| condition | agent seed | n | mean | stdev | median |")
+    add("|---|---|---:|---:|---:|---:|")
+    for condition in order_conditions(comparisons["conditions"]):
+        per_seed = entry["per_agent_seed"].get(condition)
+        if not per_seed:
+            continue
+        for seed, d in sorted(per_seed.items(), key=lambda kv: int(kv[0])):
+            add(f"| {condition} | {seed} | {d['n']} | {_fmt(d['mean'])} "
+                f"| {_fmt(d['stdev'])} | {_fmt(d['median'])} |")
     scripted = entry["conditions"].get("scripted")
     if scripted:
-        add(f"| **scripted baseline** | {scripted['n']} | **{_fmt(scripted['mean'])}** "
+        add(f"| **scripted** | — | {scripted['n']} | **{_fmt(scripted['mean'])}** "
             f"| {_fmt(scripted['stdev'])} | {_fmt(scripted['median'])} |")
     add("")
 

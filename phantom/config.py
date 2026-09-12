@@ -69,6 +69,41 @@ class AgentConfig:
 
 
 @dataclass
+class DQNConfig:
+    """Deep Q-learning hyperparameters (roadmap 3.2-3.4, 3.7).
+
+    ``gamma`` matches the tabular agent's, and ``action_repeat`` matches too, so
+    the two methods decide at the same rate over the same horizon. Everything
+    that differs between them should be the method, not the schedule.
+
+    ``learn_every`` exists for wall clock, not for learning: a gradient step per
+    decision costs more than the simulation does, and the point of the headless
+    sim was to make experiments affordable. It is a hyperparameter like any
+    other and belongs in the sweep.
+    """
+
+    hidden: tuple = (128, 128)
+    lr: float = 1e-3
+    gamma: float = 0.99
+    batch_size: int = 64
+    buffer_size: int = 100_000
+    warmup: int = 1_000          # transitions before the first gradient step
+    learn_every: int = 4         # decisions per gradient step
+    target_sync: int = 250       # gradient steps between target copies
+    grad_clip: float = 10.0
+    double: bool = True          # Double DQN; False gives the 3.7 ablation
+    epsilon_start: float = 1.0
+    epsilon_end: float = 0.05
+    epsilon_decay_steps: int = 200_000
+    action_repeat: int = 4
+
+    def __post_init__(self):
+        # JSON has no tuples, so a saved-and-reloaded config would come back
+        # with a list here and compare unequal to the one that produced it.
+        self.hidden = tuple(self.hidden)
+
+
+@dataclass
 class RunConfig:
     """Everything needed to reproduce one experiment."""
 
@@ -77,6 +112,7 @@ class RunConfig:
     sim: SimConfig = field(default_factory=SimConfig)
     reward: RewardConfig = field(default_factory=RewardConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
+    dqn: DQNConfig = field(default_factory=DQNConfig)
 
     # ---- serialisation ---------------------------------------------------
 

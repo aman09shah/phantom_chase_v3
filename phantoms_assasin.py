@@ -1209,7 +1209,21 @@ class ChaserEnemy:
     # that changed nothing at all, so two fifths of the policy was inert.
     ACTIONS = ('advance', 'sprint', 'hold', 'retreat', 'jump', 'ability')
 
-    SPRINT_MULT = 2.2     # faster, but runs into barriers harder
+    # Sprint has to be able to *recover* a gap, not merely shrink it slowly.
+    # During the 15s opening grace the chaser runs at 55% speed while the player
+    # moves at ~5.5px/frame, so the gap reaches ~900px before grace ends.  At
+    # 2.2x the chaser regained only ~1px/frame and stayed off screen until t=30s
+    # — the old catch-up ladder (which reached 5x) had been hiding that.  A
+    # sweep over seeds 0-4 with a player holding forward:
+    #
+    #     2.2x -> on screen 63% of frames, mean gap 303px, worst seed 36%
+    #     3.0x -> on screen  100%,         mean gap 169px
+    #     5.0x -> on screen  100%,         mean gap 154px
+    #
+    # Above ~3.0x the binding constraint stops being speed, so 3.0 is the knee:
+    # the lowest value that keeps the chase visible, which leaves sprinting a
+    # real cost (barriers) rather than a free win.
+    SPRINT_MULT = 3.0
     RETREAT_MULT = 0.8
 
     # Frames a chosen action is held for.  At 60fps a fresh decision every

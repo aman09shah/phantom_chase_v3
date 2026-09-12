@@ -40,7 +40,12 @@ class RewardConfig:
     obstacle: float = 2.0           # subtracted per barrier collision
     stun: float = 2.0               # subtracted per stun taken
     lost: float = 1.0               # subtracted per decision beyond lost_distance
-    lost_distance: float = 900.0    # px; replaces the old catch-up override
+    # 400px is where the chaser leaves the visible area, not a round number: the
+    # camera holds the player at x=300, so the chaser's screen position is
+    # (300 - gap) and the renderer culls it at -100.  Beyond this the player
+    # simply cannot see the thing chasing them.  This term is how "stay on
+    # screen" is expressed now that the catch-up override is gone.
+    lost_distance: float = 400.0
     step_cost: float = 0.0          # subtracted per decision, if you want urgency
 
 

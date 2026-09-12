@@ -58,19 +58,32 @@ python -m phantom.train --eval --baseline random   --episodes 60 --seed 10000
 python phantoms_assasin.py --policy runs/q_v1/policy.json  # play against it
 ```
 
-Evaluation uses held-out seeds. Current standing, 60 episodes each — lower is a
-better chaser:
+Evaluation uses held-out seeds (10000+, never trained on). 60 episodes each —
+lower is a better chaser:
 
 | policy | decisions to first contact | player survival (s) | mean pursuit distance |
 |---|---|---|---|
-| scripted baseline | **180.0** | **20.98** | **306.7** |
-| learned (1k episodes) | 192.7 | 21.88 | 393.1 |
-| random | 348.9 | 34.61 | 817.1 |
+| learned (1k episodes) | **138.0** | **18.20** | **83.4** |
+| scripted baseline | 157.8 | 19.51 | 163.6 |
+| random | 310.6 | 31.79 | 740.3 |
 
-The learner clears the random floor comfortably and has **not** beaten the
-scripted rules it replaces. That is the comparison that matters, and it is not
-settled by a single training run at default hyperparameters — multi-seed
-experiments, confidence intervals and a significance test are Phase 02.
+The learner beats the scripted rules it replaces on every metric, and it does
+not do so by collapsing onto one action: sprint 47%, advance 36%, hold 9%,
+retreat 4%, ability 2%, jump 1%. It holds a median gap of 9px against the
+scripted chaser's 28px.
+
+**This is one training run at default hyperparameters against one scripted
+player archetype.** It is not yet evidence. Multi-seed experiments, confidence
+intervals and a significance test are Phase 02, and that is what would make the
+comparison above a claim rather than an anecdote.
+
+An earlier version of this table had the scripted baseline winning. The cause
+was not the learner: the chaser's sprint could not out-pace a player holding
+forward, so once the opening grace period opened a gap no action could recover
+it and the episode was effectively decided before the policy had a say. Fixing
+the action space (see `SPRINT_MULT`) flipped the result. A near-absorbing state
+looks exactly like a failure to learn, which is worth remembering before
+concluding that a method does not work.
 
 ## Research harness
 
@@ -82,7 +95,7 @@ the game play itself.
 python -m phantom.runner                      # run one episode, print a summary
 python -m phantom.runner --policy sprinter    # use a scripted player
 python -m phantom.runner --bench 30           # measure throughput
-pytest                                        # run the test suite (81 tests)
+pytest                                        # run the test suite (101 tests)
 ```
 
 Runs are reproducible from their seed alone. Visual effects draw from a separate

@@ -375,18 +375,27 @@ def _main(argv=None):
     ap.add_argument("--curve-every", type=int, default=Protocol.curve_every)
     ap.add_argument("--curve-episodes", type=int, default=Protocol.curve_episodes)
     ap.add_argument("--player", choices=sorted(POLICIES), default=Protocol.player)
+    ap.add_argument("--conditions", default=",".join(Protocol.conditions),
+                    help=f"comma-separated learners to train from {sorted(AGENTS)}")
     ap.add_argument("--resamples", type=int, default=10_000)
     args = ap.parse_args(argv)
+
+    conditions = tuple(c.strip() for c in args.conditions.split(",") if c.strip())
+    unknown = [c for c in conditions if c not in AGENTS]
+    if unknown:
+        raise SystemExit(f"unknown conditions {unknown}; choose from {sorted(AGENTS)}")
 
     protocol = Protocol(train_episodes=args.episodes,
                         agent_seeds=tuple(range(args.seeds)),
                         eval_episodes=args.eval_episodes,
                         curve_every=args.curve_every,
                         curve_episodes=args.curve_episodes,
+                        conditions=conditions,
                         player=args.player)
 
-    print(f"protocol: {args.seeds} agent seeds x {args.episodes} episodes, "
-          f"{args.eval_episodes} held-out eval episodes each")
+    print(f"protocol: {len(conditions)} conditions {list(conditions)} x "
+          f"{args.seeds} agent seeds x {args.episodes} episodes, "
+          f"{args.eval_episodes} held-out eval episodes each", flush=True)
     summary = run_experiment(protocol, out_dir=args.out, resamples=args.resamples)
     print(json.dumps(summary, indent=2))
     return summary

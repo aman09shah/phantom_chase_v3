@@ -32,9 +32,15 @@ from phantom import stats  # noqa: E402
 from phantom.experiment import (LOWER_IS_BETTER, load_jsonl,  # noqa: E402
                                 values_for)
 
-# Categorical slots 1-3 of the validated palette.  Fixed order, never cycled.
-COLORS = {"learned": "#2a78d6", "scripted": "#eb6834", "random": "#1baf7a"}
-STYLES = {"learned": "-", "scripted": "--", "random": ":"}
+# Categorical slots 1-3 of the validated palette, reserved for the *learners* —
+# they are the subject of the chart.  The baselines are context, so they get a
+# neutral treatment instead of a fourth and fifth hue: that keeps the colour
+# budget inside the three slots that pass colourblind separation on all pairs,
+# and it encodes something true, that one group is being tested and the other
+# is the reference.  Fixed order, never cycled.
+LEARNER_COLORS = ("#2a78d6", "#eb6834", "#1baf7a")
+LEARNER_STYLES = ("-", "-", "-")
+BASELINE_STYLE = {"scripted": "--", "random": ":"}
 
 SURFACE = "#fcfcfb"
 INK = "#0b0b0b"
@@ -55,8 +61,9 @@ def _direction(metric):
     return "lower is better" if metric in LOWER_IS_BETTER else "higher is better"
 
 
-def _curve_series(curves, metric):
+def _curve_series(curves, metric, condition):
     """Mean and bootstrap CI across agent seeds, per checkpoint."""
+    curves = [p for p in curves if p["condition"] == condition]
     episodes = sorted({point["episode"] for point in curves})
     means, los, his = [], [], []
     for episode in episodes:
@@ -112,69 +119,69 @@ def _style_axes(ax):
 
 
 def learning_curves(results_dir, out_path=None, dpi=200):
-    """Draw one panel per metric: the learned curve against both baselines."""
+    """Draw one panel per metric: every learner against both baselines."""
     results_dir = Path(results_dir)
     curves = load_jsonl(results_dir / "curves.jsonl")
     episodes_log = load_jsonl(results_dir / "episodes.jsonl")
     out_path = Path(out_path) if out_path else results_dir / "learning_curves.png"
 
+    learners = sorted({p["condition"] for p in curves})
+    palette = {c: LEARNER_COLORS[i % len(LEARNER_COLORS)] for i, c in enumerate(learners)}
     n_seeds = len({p["agent_seed"] for p in curves})
+
     fig, axes = plt.subplots(1, len(PANELS), figsize=(13, 4.2), facecolor=SURFACE)
 
     for ax, (metric, label) in zip(axes, PANELS):
         _style_axes(ax)
+        right = 1
+        endpoints = []
 
-        # baselines: flat reference lines with their own uncertainty
-        for condition in ("scripted", "random"):
+        # baselines first, underneath: context, not subject
+        for condition, style in BASELINE_STYLE.items():
             values = values_for(episodes_log, condition, metric)
             if not values:
                 continue
             mean = sum(values) / len(values)
             low, high = stats.bootstrap_ci(values, resamples=2000, seed=1)
-            ax.axhspan(low, high, color=COLORS[condition], alpha=0.10, zorder=1)
-            ax.axhline(mean, color=COLORS[condition], linestyle=STYLES[condition],
-                       linewidth=2, zorder=2)
+            ax.axhspan(low, high, color=INK_MUTED, alpha=0.07, zorder=1)
+            ax.axhline(mean, color=INK_MUTED, linestyle=style, linewidth=1.6, zorder=2)
+            endpoints.append((mean, condition, INK_MUTED, "normal"))
 
-        # the learned curve
-        xs, means, los, his = _curve_series(curves, metric)
-        ax.fill_between(xs, los, his, color=COLORS["learned"], alpha=0.18, zorder=3)
-        ax.plot(xs, means, color=COLORS["learned"], linestyle=STYLES["learned"],
-                linewidth=2, marker="o", markersize=4,
-                markerfacecolor=COLORS["learned"], markeredgecolor=SURFACE,
-                markeredgewidth=1.2, zorder=4)
+        for condition in learners:
+            xs, means, los, his = _curve_series(curves, metric, condition)
+            if not xs:
+                continue
+            right = max(right, max(xs))
+            color = palette[condition]
+            ax.fill_between(xs, los, his, color=color, alpha=0.16, zorder=3)
+            ax.plot(xs, means, color=color, linewidth=2, marker="o", markersize=3.5,
+                    markerfacecolor=color, markeredgecolor=SURFACE,
+                    markeredgewidth=1.1, zorder=4)
+            if means and means[-1] is not None:
+                endpoints.append((means[-1], condition, color, "bold"))
 
         ax.set_title(f"{label}\n{_direction(metric)}", fontsize=10,
                      color=INK, loc="left", pad=10)
         ax.set_xlabel("training episodes", fontsize=9, color=INK_MUTED)
-
-        # A gutter on the right so direct labels sit beside the lines rather
-        # than on top of the plot or off the edge of it.
-        right = max(xs) if xs else 1
         ax.set_xlim(0, right * LABEL_GUTTER)
         ax.margins(y=0.12)
-
-        endpoints = []
-        for condition in ("scripted", "random"):
-            values = values_for(episodes_log, condition, metric)
-            if values:
-                endpoints.append((sum(values) / len(values), condition,
-                                  INK_MUTED, "normal"))
-        if means and means[-1] is not None:
-            endpoints.append((means[-1], "learned", COLORS["learned"], "bold"))
 
         # Direct labels: the relief the palette validator asks for, and what
         # keeps identity off colour alone.  Nudged apart where two conditions
         # finish close together — which is exactly when the labels matter most.
         _label_endpoints(ax, endpoints, 1.0 / LABEL_GUTTER)
 
-    handles = [plt.Line2D([], [], color=COLORS[c], linestyle=STYLES[c],
-                          linewidth=2, label=c) for c in ("learned", "scripted", "random")]
-    fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False,
+    handles = [plt.Line2D([], [], color=palette[c], linewidth=2, label=c)
+               for c in learners]
+    handles += [plt.Line2D([], [], color=INK_MUTED, linestyle=s, linewidth=1.6, label=c)
+                for c, s in BASELINE_STYLE.items()
+                if values_for(episodes_log, c, PANELS[0][0])]
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles), frameon=False,
                fontsize=9, labelcolor=INK_MUTED, bbox_to_anchor=(0.5, -0.02))
 
     fig.suptitle(
         f"Chaser performance during training  ·  mean of {n_seeds} independently "
-        f"trained policies, 95% bootstrap CI across seeds",
+        f"trained policies per method, 95% bootstrap CI across seeds",
         fontsize=11, color=INK, x=0.012, ha="left", y=1.0)
     fig.tight_layout(rect=(0, 0.06, 1, 0.94))
 

@@ -404,6 +404,13 @@ class SoundManager:
 # CAMERA — Forward-scrolling with shake
 # ============================================================================
 
+# Visual effects draw from their own RNG stream so that particle counts and
+# camera shake — which exist only for the renderer — can never perturb the
+# simulated world.  Seeding `random` therefore reproduces a run regardless of
+# whether anything was drawn.  See phantom/seeding.py.
+VFX_RNG = random.Random()
+
+
 class Camera:
     def __init__(self):
         self.x = 0.0
@@ -419,10 +426,10 @@ class Camera:
         self.shake = max(self.shake, amt)
 
     def get_x(self):
-        return self.x + random.uniform(-self.shake, self.shake)
+        return self.x + VFX_RNG.uniform(-self.shake, self.shake)
 
     def get_y_off(self):
-        return random.uniform(-self.shake, self.shake) if self.shake > 0 else 0
+        return VFX_RNG.uniform(-self.shake, self.shake) if self.shake > 0 else 0
 
 # ============================================================================
 # PARTICLES
@@ -441,18 +448,18 @@ class ParticleSystem:
     def emit(self, x, y, count, color, speed=(1,5), life=(15,30),
              size=(2,6), gravity=0.3, angles=(0,360)):
         for _ in range(count):
-            a = math.radians(random.uniform(*angles))
-            s = random.uniform(*speed)
-            lf = random.uniform(*life)
+            a = math.radians(VFX_RNG.uniform(*angles))
+            s = VFX_RNG.uniform(*speed)
+            lf = VFX_RNG.uniform(*life)
             self.particles.append(Particle(
                 x, y, math.cos(a)*s, math.sin(a)*s,
-                lf, lf, color, random.uniform(*size), gravity))
+                lf, lf, color, VFX_RNG.uniform(*size), gravity))
 
     def emit_trail(self, x, y, color, count=1, sz=3):
         for _ in range(count):
             self.particles.append(Particle(
-                x+random.uniform(-3,3), y+random.uniform(-3,3),
-                random.uniform(-0.5,0.5), random.uniform(-1,0),
+                x+VFX_RNG.uniform(-3,3), y+VFX_RNG.uniform(-3,3),
+                VFX_RNG.uniform(-0.5,0.5), VFX_RNG.uniform(-1,0),
                 15, 15, color, sz, 0))
 
     def update(self):
@@ -3505,56 +3512,53 @@ class BootScreen:
 # GAME — Main controller
 # ============================================================================
 
-class Game:
-    def __init__(self):
-        self.boot_screen = BootScreen()
-        self.state = STATE_BOOT_SCREEN
-        self.sound = SoundManager()
-        self.camera = Camera()
-        self.particles = ParticleSystem()
-        self.background = ParallaxBackground()
-        self.font = pygame.font.Font(None, 36)
-        self.font_big = pygame.font.Font(None, 74)
-        self.font_sm = pygame.font.Font(None, 24)
-        self.menu = MenuSystem(); self.pause_menu = MenuSystem()
-        self._setup_menus()
-        # Load persistent save data
-        self.save_data = self._load_save()
-        self.high_score = self.save_data.get('high_score', 0)
-        self.total_coins = self.save_data.get('total_coins', 0)
-        self.owned_abilities = self.save_data.get('abilities', {})
-        self._shop_scroll = 0
-        self._menu_enter_time = time.time()  # Track when menu was entered
-        self._first_menu_visit = True  # Glitch intro only on first launch
-        self.reset_game()
-        self.damage_flash = 0; self.level_up_flash = 0
+# ============================================================================
+# SIMULATION CORE — renderer-free, wall-clock-free world step
+# ============================================================================
 
-    def _setup_menus(self):
-        bw, bh = 300, 60; sy = 210; sp = 70
-        self.menu.add_button('play', 'PLAY', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.start_game)
-        self.menu.add_button('shop', 'SHOP', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.open_shop)
-        self.menu.add_button('guide', 'GAME GUIDE', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.open_guide)
-        self.menu.add_button('exit', 'EXIT', pygame.Rect(WIDTH//2-bw//2, sy+sp*3, bw, bh), self.exit_game)
-        self.pause_menu.add_button('resume', 'RESUME', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.resume_game)
-        self.pause_menu.add_button('restart', 'RESTART', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.restart_game)
-        self.pause_menu.add_button('menu', 'MAIN MENU', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.to_menu)
+def _sim_proxy(name):
+    """Property forwarding Game.<name> to Game.sim.<name>."""
+    return property(lambda self: getattr(self.sim, name),
+                    lambda self, value: setattr(self.sim, name, value))
 
-    def reset_game(self):
+
+class SimCore:
+    """The simulated world, with no rendering and no wall-clock reads.
+
+    Owns the world generator, the player, the chaser and the airborne hazards,
+    and advances all of them one fixed timestep at a time.  ``Game`` drives it
+    at 60fps alongside a real renderer; ``phantom.runner`` drives it headlessly
+    as fast as the CPU allows.  Given the same seed and the same input sequence
+    the two produce identical trajectories, which is what makes experiments
+    reproducible.
+
+    Anything that reads the wall clock, the keyboard or the screen stays in
+    ``Game``.  Time here is derived from :attr:`frame`, never from
+    ``pygame.time.get_ticks()``.
+    """
+
+    def __init__(self, particles, sound, camera, owned_abilities=None):
+        self.particles = particles
+        self.sound = sound
+        self.camera = camera
+        self.owned_abilities = {} if owned_abilities is None else owned_abilities
+        self.reset_world_state()
+
+    # ---- lifecycle -------------------------------------------------------
+
+    def reset_world_state(self):
+        """Clear the run.  The simulation half of the old Game.reset_game()."""
+        self.frame = 0
         self.world = InfiniteWorldGenerator()
         self.player = None; self.enemy = None
         self.cyber_gun = CyberGun()
         self.heli_bomber = HeliBomber()
         self.game_time = 0; self.difficulty = 0
         self.score = 0; self.world_ready = False
-        self.continues_used = 0
-        self.continue_timer = 0
-        self.continue_start_time = 0
-        self._countdown_start = 0.0  # time.time() when countdown began
-        self._countdown_duration = 3.0  # seconds
-        self._countdown_last_beep = -1  # Track which beep we last played
         self._barrier_start_time = random.uniform(10, 20)  # 10-20 seconds
 
-    def _init_world(self):
+    def init_world(self):
+        """Build the opening chunks, the player and the chaser."""
         self.world = InfiniteWorldGenerator()
         for i in range(5):
             self.world.generate_chunk(i)
@@ -3573,92 +3577,40 @@ class Game:
         self.particles.clear()
         self.world_ready = True
 
-    def start_game(self):
-        self.reset_game(); self._init_world()
-        self._countdown_start = time.time()
-        self.state = STATE_COUNTDOWN
-        self.sound.play_music('game')
+    def reset(self):
+        """Full reset — the headless entry point."""
+        self.reset_world_state()
+        self.init_world()
+        return self
 
-    def open_shop(self): self._shop_scroll = 0; self.state = STATE_SHOP
-    def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
-    def exit_game(self): self._save(); pygame.quit(); exit()
-    def resume_game(self): self.state = STATE_PLAYING
-    def restart_game(self):
-        self.reset_game(); self._init_world()
-        self._countdown_start = time.time()
-        self.state = STATE_COUNTDOWN
-        self.sound.play_music('game')
-    def to_menu(self):
-        self._save()
-        self.state = STATE_MENU
-        # Skip the glitch intro when returning to menu (not first launch)
-        self._menu_enter_time = time.time() - 10  # Pretend we entered 10s ago so buttons show instantly
-        self._first_menu_visit = False
-        # Reset button hover states to prevent visual artifacts
-        self.menu.reset_hover()
-        # Ensure no clip rect is leftover from shop
-        screen.set_clip(None)
-        self.sound.play_music('menu')
+    # ---- simulation ------------------------------------------------------
 
-    def _delete_save(self):
-        """Delete the save file (only used for corruption recovery)."""
-        try:
-            if os.path.exists(SAVE_FILE):
-                os.remove(SAVE_FILE)
-        except Exception: pass
+    @property
+    def sim_time(self):
+        """Seconds elapsed, derived from the frame counter rather than wall time."""
+        return self.frame / FPS
 
-    def _load_save(self):
-        """Load persistent save data from file."""
-        try:
-            if os.path.exists(SAVE_FILE):
-                with open(SAVE_FILE, 'r') as f:
-                    return json.load(f)
-        except Exception:
-            pass
-        return {}
+    def step(self, dt, keys):
+        """Advance the world by one tick.
 
-    def _save(self):
-        """Persist stats to file."""
-        try:
-            self.high_score = max(self.score, self.high_score)
-            if self.player:
-                self.total_coins += self.player.coins
-                self.player.coins = 0  # Avoid double-counting
-            data = {
-                'high_score': self.high_score,
-                'total_coins': self.total_coins,
-                'abilities': self.owned_abilities
-            }
-            with open(SAVE_FILE, 'w') as f:
-                json.dump(data, f)
-        except Exception: pass
+        *keys* is anything indexable by a pygame key constant — the real
+        ``pygame.key.get_pressed()`` sequence, or a scripted stand-in.
 
-    def update(self, dt):
-        # Handle boot screen
-        if self.state == STATE_BOOT_SCREEN:
-            self.boot_screen.update(dt)
-            if self.boot_screen.finished:
-                self.state = STATE_MENU
-                self._menu_enter_time = time.time()
-                self.sound.play_music('menu')
-            return
-        # Handle countdown -> playing transition
-        if self.state == STATE_COUNTDOWN:
-            if time.time() - self._countdown_start >= self._countdown_duration + 0.6:
-                self.state = STATE_PLAYING
-            return
-        if self.state != STATE_PLAYING or not self.world_ready: return
+        Returns an event dict for the shell to react to.  The simulation never
+        changes game state and never touches the save file.
+        """
+        events = {'unlocked_shoot': False, 'died': False}
+        self.frame += 1
         self.game_time += dt
-        t = pygame.time.get_ticks() / 1000
+        t = self.sim_time
 
         # Difficulty scales with distance (slower)
         self.difficulty = self.player.distance / 3000.0
 
         # Free unlock: fireball at 3000m
         if self.player.distance > 3000 and not self.player.can_shoot:
-            self.player.can_shoot = True; self.sound.play('level_up'); self.level_up_flash = 60
+            self.player.can_shoot = True; self.sound.play('level_up'); events['unlocked_shoot'] = True
 
-        keys = pygame.key.get_pressed()
 
         # --- Obstacle type unlocking (time-based) ---
         # Must be set BEFORE world.update() because generate_chunk() uses it.
@@ -3794,7 +3746,152 @@ class Game:
         score_mult = 2 if self.owned_abilities.get('score_mult') else 1
         self.score = (int(self.player.distance / 10) + self.player.coins * 100) * score_mult
 
-        if self.player.health <= 0:
+        events['died'] = self.player.health <= 0
+        return events
+
+
+class Game:
+    def __init__(self):
+        self.boot_screen = BootScreen()
+        self.state = STATE_BOOT_SCREEN
+        self.sound = SoundManager()
+        self.camera = Camera()
+        self.particles = ParticleSystem()
+        self.background = ParallaxBackground()
+        self.font = pygame.font.Font(None, 36)
+        self.font_big = pygame.font.Font(None, 74)
+        self.font_sm = pygame.font.Font(None, 24)
+        self.menu = MenuSystem(); self.pause_menu = MenuSystem()
+        self._setup_menus()
+        # Load persistent save data
+        self.save_data = self._load_save()
+        self.high_score = self.save_data.get('high_score', 0)
+        self.total_coins = self.save_data.get('total_coins', 0)
+        self.owned_abilities = self.save_data.get('abilities', {})
+        self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
+        self._shop_scroll = 0
+        self._menu_enter_time = time.time()  # Track when menu was entered
+        self._first_menu_visit = True  # Glitch intro only on first launch
+        self.reset_game()
+        self.damage_flash = 0; self.level_up_flash = 0
+
+    def _setup_menus(self):
+        bw, bh = 300, 60; sy = 210; sp = 70
+        self.menu.add_button('play', 'PLAY', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.start_game)
+        self.menu.add_button('shop', 'SHOP', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.open_shop)
+        self.menu.add_button('guide', 'GAME GUIDE', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.open_guide)
+        self.menu.add_button('exit', 'EXIT', pygame.Rect(WIDTH//2-bw//2, sy+sp*3, bw, bh), self.exit_game)
+        self.pause_menu.add_button('resume', 'RESUME', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.resume_game)
+        self.pause_menu.add_button('restart', 'RESTART', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.restart_game)
+        self.pause_menu.add_button('menu', 'MAIN MENU', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.to_menu)
+
+    # ---- simulation proxies ----------------------------------------------
+    # SimCore owns the world now.  These keep the ~180 existing self.player /
+    # self.world / self.enemy references in the UI and rendering code working.
+    player = _sim_proxy('player')
+    world = _sim_proxy('world')
+    enemy = _sim_proxy('enemy')
+    cyber_gun = _sim_proxy('cyber_gun')
+    heli_bomber = _sim_proxy('heli_bomber')
+    game_time = _sim_proxy('game_time')
+    difficulty = _sim_proxy('difficulty')
+    score = _sim_proxy('score')
+    world_ready = _sim_proxy('world_ready')
+
+    def reset_game(self):
+        self.sim.reset_world_state()
+        self.continues_used = 0
+        self.continue_timer = 0
+        self.continue_start_time = 0
+        self._countdown_start = 0.0  # time.time() when countdown began
+        self._countdown_duration = 3.0  # seconds
+        self._countdown_last_beep = -1  # Track which beep we last played
+
+    def _init_world(self):
+        self.sim.init_world()
+
+    def start_game(self):
+        self.reset_game(); self._init_world()
+        self._countdown_start = time.time()
+        self.state = STATE_COUNTDOWN
+        self.sound.play_music('game')
+
+    def open_shop(self): self._shop_scroll = 0; self.state = STATE_SHOP
+    def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
+    def exit_game(self): self._save(); pygame.quit(); exit()
+    def resume_game(self): self.state = STATE_PLAYING
+    def restart_game(self):
+        self.reset_game(); self._init_world()
+        self._countdown_start = time.time()
+        self.state = STATE_COUNTDOWN
+        self.sound.play_music('game')
+    def to_menu(self):
+        self._save()
+        self.state = STATE_MENU
+        # Skip the glitch intro when returning to menu (not first launch)
+        self._menu_enter_time = time.time() - 10  # Pretend we entered 10s ago so buttons show instantly
+        self._first_menu_visit = False
+        # Reset button hover states to prevent visual artifacts
+        self.menu.reset_hover()
+        # Ensure no clip rect is leftover from shop
+        screen.set_clip(None)
+        self.sound.play_music('menu')
+
+    def _delete_save(self):
+        """Delete the save file (only used for corruption recovery)."""
+        try:
+            if os.path.exists(SAVE_FILE):
+                os.remove(SAVE_FILE)
+        except Exception: pass
+
+    def _load_save(self):
+        """Load persistent save data from file."""
+        try:
+            if os.path.exists(SAVE_FILE):
+                with open(SAVE_FILE, 'r') as f:
+                    return json.load(f)
+        except Exception:
+            pass
+        return {}
+
+    def _save(self):
+        """Persist stats to file."""
+        try:
+            self.high_score = max(self.score, self.high_score)
+            if self.player:
+                self.total_coins += self.player.coins
+                self.player.coins = 0  # Avoid double-counting
+            data = {
+                'high_score': self.high_score,
+                'total_coins': self.total_coins,
+                'abilities': self.owned_abilities
+            }
+            with open(SAVE_FILE, 'w') as f:
+                json.dump(data, f)
+        except Exception: pass
+
+    def update(self, dt):
+        # Handle boot screen
+        if self.state == STATE_BOOT_SCREEN:
+            self.boot_screen.update(dt)
+            if self.boot_screen.finished:
+                self.state = STATE_MENU
+                self._menu_enter_time = time.time()
+                self.sound.play_music('menu')
+            return
+        # Handle countdown -> playing transition
+        if self.state == STATE_COUNTDOWN:
+            if time.time() - self._countdown_start >= self._countdown_duration + 0.6:
+                self.state = STATE_PLAYING
+            return
+        if self.state != STATE_PLAYING or not self.world_ready: return
+
+        events = self.sim.step(dt, pygame.key.get_pressed())
+
+        if events['unlocked_shoot']:
+            self.level_up_flash = 60
+
+        if events['died']:
             self.sound.play('death')
             avail = self.total_coins + self.player.coins
             max_continues = MAX_CONTINUES + self.owned_abilities.get('revival_potion', 0)

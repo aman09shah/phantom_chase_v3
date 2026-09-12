@@ -1,0 +1,17 @@
+# Pinned so an experiment can be rerun against the same code that produced it.
+# Verified on Python 3.13.1 / Windows 11.
+#
+# On Python 3.14 there is no `pygame` wheel and the source build fails; use the
+# maintained fork instead — it is API-compatible with everything here:
+#     pygame-ce==2.5.8
+pygame==2.6.1
+numpy==2.4.2
+
+# Test + experiment tooling
+pytest==9.1.1
+
+# Added as the later roadmap phases land:
+#   torch          — Phase 03, DQN
+#   pandas         — Phase 02, per-episode metric logs
+#   matplotlib     — Phase 02, learning curves
+#   scikit-learn   — Phase 04, baselines and metrics

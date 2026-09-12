@@ -5,7 +5,7 @@ Welcome to **Phantom Chase: Neural Hunter**, a fast-paced, high-energy endless r
 ## Features
 
 - **Infinite Procedural World:** Dash through an endlessly generated cityscape with platforms, hazards, and dynamic backgrounds.
-- **Adaptive AI Enemies:** Face off against enemies like the `ChaserEnemy` and `HeliBomber` that utilize Q-Learning to adapt to your play style.
+- **Learning Chase AI:** The `ChaserEnemy` runs an online tabular Q-learning agent that picks among five movement actions, layered over a rule-based chase. The other hazards — `HeliBomber`, `CyberGun` — are scripted, not learned. See [ROADMAP.md](ROADMAP.md) for an honest account of what this agent does and does not currently do: notably, its Q-table is not yet persisted between runs, so it does not carry learning across sessions.
 - **Dynamic Moveset:** Master the double jump, air dashes, and various combat mechanics (like shooting fireballs) to survive the infinite run.
 - **Powerups & Loot:** Collect coins and powerful upgrades like shields, speed boosts, magnets, and healing items to push your high score further.
 - **Procedural Soundtrack:** A fully procedural, zero-asset soundtrack generating both ambient menu synthwave and intense chase music dynamically using NumPy arrays. No pre-recorded `.mp3` or `.wav` files needed!
@@ -14,15 +14,18 @@ Welcome to **Phantom Chase: Neural Hunter**, a fast-paced, high-energy endless r
 
 ## Project Structure
 
-- `phantoms_assasin.py`: The core game script. Contains all game logic, engine systems, AI agents, particle effects, world generation, and audio synthesis.
+- `phantoms_assasin.py`: The game. All engine systems, AI agents, particle effects, world generation and audio synthesis, plus `SimCore` — the renderer-free simulation step that both the game and the research harness drive.
+- `phantom/`: Headless experiment harness — seeding, configuration, null output devices, and the episode runner.
+- `tests/`: pytest suite covering the smoke path, run reproducibility and the game shell.
+- `ROADMAP.md`: The AI/ML capstone plan this repository is being built out against.
 - `phantom_chase_save.json`: Auto-generated save file containing the player's progress and high scores (ignored in version control).
 
 ## Requirements
 
-Ensure you have Python 3.8+ installed along with the required libraries:
+Python 3.13 with pinned dependencies:
 
 ```bash
-pip install pygame numpy
+pip install -r requirements.txt
 ```
 
 ## How to Play
@@ -40,6 +43,31 @@ pip install pygame numpy
 - **Dash:** `Left Shift` or `Z`
 - **Shoot:** `X` or `Mouse Click`
 - **Pause:** `Escape` or `P`
+
+## Research harness
+
+The simulation can be run without a display or a 60fps clock, which is what
+makes training and evaluation practical — roughly **590x faster** than watching
+the game play itself.
+
+```bash
+python -m phantom.runner                      # run one episode, print a summary
+python -m phantom.runner --policy sprinter    # use a scripted player
+python -m phantom.runner --bench 30           # measure throughput
+pytest                                        # run the test suite
+```
+
+Runs are reproducible from their seed alone. Visual effects draw from a separate
+RNG stream, so whether anything was rendered cannot change the simulated world:
+
+```python
+from phantom.config import SimConfig
+from phantom.runner import run_episode, sprinter_policy
+
+a = run_episode(sprinter_policy, SimConfig(seed=42))
+b = run_episode(sprinter_policy, SimConfig(seed=42))
+assert a["digest"] == b["digest"]
+```
 
 ## License
 

@@ -1,0 +1,12 @@
+{
+  "out_dir": "results\\phase02",
+  "wall_seconds": 290.6,
+  "eval_episodes_total": 1100,
+  "curve_points": 105,
+  "primary_metric": "sim_seconds",
+  "conditions": [
+    "learned",
+    "random",
+    "scripted"
+  ]
+}

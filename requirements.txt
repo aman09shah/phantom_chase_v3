@@ -6,12 +6,15 @@
 #     pygame-ce==2.5.8
 pygame==2.6.1
 numpy==2.4.2
+matplotlib==3.11.2
 
 # Test + experiment tooling
 pytest==9.1.1
 
+# Statistics (bootstrap, permutation test, Mann-Whitney U, Cliff's delta) are
+# implemented in phantom/stats.py rather than pulled from SciPy, so every number
+# in the report comes from code a reader can inspect and a seed they can rerun.
+#
 # Added as the later roadmap phases land:
 #   torch          — Phase 03, DQN
-#   pandas         — Phase 02, per-episode metric logs
-#   matplotlib     — Phase 02, learning curves
 #   scikit-learn   — Phase 04, baselines and metrics

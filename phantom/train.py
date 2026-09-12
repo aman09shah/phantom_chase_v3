@@ -22,83 +22,10 @@ from phantom.agents.tabular import TabularQLearner
 from phantom.config import AgentConfig, RewardConfig, RunConfig, SimConfig
 from phantom.envs.chase_env import ChaseEnv
 from phantom.headless import game
+from phantom.rollout import run_eval_episode, run_training_episode
 from phantom.runner import POLICIES, random_policy
 
 RUNS_DIR = Path("runs")
-
-
-# ---------------------------------------------------------------------------
-# episode drivers
-# ---------------------------------------------------------------------------
-
-def run_training_episode(env, learner, seed):
-    """One episode with learning on.  Returns a metrics row."""
-    obs = env.reset(seed=seed)
-    state = TabularQLearner.discretize(obs)
-
-    total_reward = 0.0
-    contacts = 0
-    first_contact = None
-    pursuit = []
-    done = False
-
-    while not done:
-        action = learner.act(state, training=True)
-        obs, reward, done, info = env.step(action)
-        next_state = TabularQLearner.discretize(obs)
-        learner.observe(state, action, reward, next_state, done)
-        state = next_state
-
-        total_reward += reward
-        pursuit.append(info["distance"])
-        if info["contacts"]:
-            contacts += info["contacts"]
-            if first_contact is None:
-                first_contact = info["decisions"]
-
-    learner.end_episode()
-    return _row(env, seed, total_reward, contacts, first_contact, pursuit,
-                epsilon=learner.epsilon, states=len(learner.q_table))
-
-
-def run_eval_episode(env, controller, seed):
-    """One episode with the policy frozen.  Returns a metrics row."""
-    obs = env.reset(seed=seed)
-    total_reward = 0.0
-    contacts = 0
-    first_contact = None
-    pursuit = []
-    done = False
-
-    while not done:
-        obs, reward, done, info = env.step(controller.act(obs))
-        total_reward += reward
-        pursuit.append(info["distance"])
-        if info["contacts"]:
-            contacts += info["contacts"]
-            if first_contact is None:
-                first_contact = info["decisions"]
-
-    return _row(env, seed, total_reward, contacts, first_contact, pursuit)
-
-
-def _row(env, seed, total_reward, contacts, first_contact, pursuit,
-         epsilon=None, states=None):
-    summary = env.episode_summary()
-    row = {
-        "seed": seed,
-        "return": round(total_reward, 4),
-        "contacts": contacts,
-        "decisions_to_first_contact": first_contact,
-        "mean_pursuit_distance": round(statistics.fmean(pursuit), 2) if pursuit else None,
-        "min_pursuit_distance": round(min(pursuit), 2) if pursuit else None,
-        **summary,
-    }
-    if epsilon is not None:
-        row["epsilon"] = round(epsilon, 5)
-    if states is not None:
-        row["states_visited"] = states
-    return row
 
 
 # ---------------------------------------------------------------------------

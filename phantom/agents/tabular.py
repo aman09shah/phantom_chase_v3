@@ -44,14 +44,21 @@ class TabularQLearner:
     STATE_FEATURES = ("dist", "dy", "closure", "ground_ahead",
                       "barrier_ahead", "on_ground", "ability_ready")
 
-    def __init__(self, n_actions, config=None, action_names=None):
+    def __init__(self, n_actions, config=None, action_names=None, seed=None):
         self.n_actions = int(n_actions)
         self.config = config or AgentConfig()
         self.action_names = tuple(action_names) if action_names else None
         self.q_table = {}
         self.steps = 0
         self.episodes = 0
-        self._rng = np.random.default_rng()
+        # The agent's own stream, seeded and separate from the world's.  An
+        # unseeded agent makes multi-seed experiments meaningless: two runs
+        # labelled "seed 3" would explore differently, so the spread being
+        # reported would not be the spread anyone could reproduce.  Separate
+        # from the world stream so that changing exploration cannot change the
+        # levels the agent is exploring.
+        self.seed = seed
+        self._rng = np.random.default_rng(seed)
 
     # ---- observation -> state -------------------------------------------
 
@@ -128,6 +135,22 @@ class TabularQLearner:
     def end_episode(self):
         self.episodes += 1
 
+    def frozen_copy(self, seed=0):
+        """A snapshot of the current policy, for evaluating mid-training.
+
+        A real copy rather than a flag, for two reasons.  Evaluating greedily
+        still draws from the agent's RNG to break ties, so measuring in place
+        would shift the exploration of the run being measured — the observation
+        would change the thing observed.  And a snapshot keeps its values while
+        training moves on, which is what a learning-curve point has to mean.
+        """
+        clone = TabularQLearner(self.n_actions, self.config,
+                                action_names=self.action_names, seed=seed)
+        clone.q_table = {state: row.copy() for state, row in self.q_table.items()}
+        clone.steps = self.steps
+        clone.episodes = self.episodes
+        return clone
+
     # ---- persistence -----------------------------------------------------
 
     def save(self, path, run_config=None, extra=None):
@@ -147,6 +170,7 @@ class TabularQLearner:
             "n_actions": self.n_actions,
             "action_names": list(self.action_names) if self.action_names else None,
             "state_features": list(self.STATE_FEATURES),
+            "seed": self.seed,
             "steps_trained": self.steps,
             "episodes_trained": self.episodes,
             "epsilon": self.epsilon,
@@ -179,7 +203,8 @@ class TabularQLearner:
 
         agent = cls(data["n_actions"],
                     AgentConfig(**data.get("agent_config", {})),
-                    action_names=names)
+                    action_names=names,
+                    seed=data.get("seed"))
         agent.steps = data.get("steps_trained", 0)
         agent.episodes = data.get("episodes_trained", 0)
         agent.q_table = {tuple(state): np.asarray(row, dtype=float)

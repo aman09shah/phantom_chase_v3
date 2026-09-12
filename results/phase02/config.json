@@ -1,0 +1,27 @@
+{
+  "run_id": "phase02",
+  "notes": "",
+  "sim": {
+    "seed": 0,
+    "fps": 60,
+    "max_steps": 3600,
+    "owned_abilities": {}
+  },
+  "reward": {
+    "closure": 1.0,
+    "contact": 5.0,
+    "obstacle": 2.0,
+    "stun": 2.0,
+    "lost": 1.0,
+    "lost_distance": 400.0,
+    "step_cost": 0.0
+  },
+  "agent": {
+    "alpha": 0.1,
+    "gamma": 0.99,
+    "epsilon_start": 1.0,
+    "epsilon_end": 0.05,
+    "epsilon_decay_steps": 200000,
+    "action_repeat": 4
+  }
+}

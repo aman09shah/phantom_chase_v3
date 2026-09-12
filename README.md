@@ -58,24 +58,38 @@ python -m phantom.train --eval --baseline random   --episodes 60 --seed 10000
 python phantoms_assasin.py --policy runs/q_v1/policy.json  # play against it
 ```
 
-Evaluation uses held-out seeds (10000+, never trained on). 60 episodes each —
-lower is a better chaser:
+Results are produced by a fixed protocol (see
+[docs/evaluation-protocol.md](docs/evaluation-protocol.md)) and regenerated from
+logs, never typed by hand:
 
-| policy | decisions to first contact | player survival (s) | mean pursuit distance |
+```bash
+python -m phantom.experiment --out results/phase02   # 5 policies x 1000 episodes, ~5 min
+python -m phantom.plots  --results results/phase02   # learning curves
+python -m phantom.report --results results/phase02   # results tables
+```
+
+**5 independently trained policies, 100 held-out evaluation episodes each,
+frozen and greedy.** Every condition sees the same evaluation seeds, so
+differences are policy differences rather than differences in level difficulty.
+
+| condition | player survival (s) | episode return | mean pursuit (px) |
 |---|---|---|---|
-| learned (1k episodes) | **138.0** | **18.20** | **83.4** |
-| scripted baseline | 157.8 | 19.51 | 163.6 |
-| random | 310.6 | 31.79 | 740.3 |
+| **learned** (n=500) | **19.49** ± 5.14 | **+49.9** | **88.4** |
+| scripted baseline (n=100) | 21.43 ± 5.13 | +34.8 | 169.3 |
+| random (n=500) | 34.40 ± 8.71 | -256.1 | 920.6 |
 
-The learner beats the scripted rules it replaces on every metric, and it does
-not do so by collapsing onto one action: sprint 47%, advance 36%, hold 9%,
-retreat 4%, ability 2%, jump 1%. It holds a median gap of 9px against the
-scripted chaser's 28px.
+On the primary metric — how long the player survives, lower being a better
+chaser — the learned policy beats the scripted rules by 1.94s
+(95% bootstrap CI [−3.03, −0.86], permutation p=0.0006, Cliff's δ=−0.23,
+*small*), and **5 of 5 independently trained policies beat it**. The effect is
+real but modest; the win on pursuit distance (−81px, δ=−0.95) is much larger.
+Contact count is not significantly different (p=0.15).
 
-**This is one training run at default hyperparameters against one scripted
-player archetype.** It is not yet evidence. Multi-seed experiments, confidence
-intervals and a significance test are Phase 02, and that is what would make the
-comparison above a claim rather than an anecdote.
+![learning curves](results/phase02/learning_curves.png)
+
+What this does *not* yet establish: every number is measured against a single
+scripted player archetype, so the chaser may have specialised to it. Held-out
+*archetypes* are the honest generalisation test, and that is Phase 04.
 
 An earlier version of this table had the scripted baseline winning. The cause
 was not the learner: the chaser's sprint could not out-pace a player holding
@@ -95,7 +109,7 @@ the game play itself.
 python -m phantom.runner                      # run one episode, print a summary
 python -m phantom.runner --policy sprinter    # use a scripted player
 python -m phantom.runner --bench 30           # measure throughput
-pytest                                        # run the test suite (101 tests)
+pytest                                        # run the test suite (152 tests)
 ```
 
 Runs are reproducible from their seed alone. Visual effects draw from a separate

@@ -191,7 +191,10 @@ def test_report_builds_from_the_logs(tiny_run):
     from phantom import report
 
     text = report.build(tiny_run)
-    assert "# Phase 02" in text
+    # The heading names the run and its conditions rather than a phase number
+    # baked into the source, which would mislabel every later experiment.
+    assert f"# Results — `{tiny_run.name}`" in text
+    assert "`tabular`" in text
     assert "Evaluation protocol" in text
     assert "Learned vs baselines" in text
     assert "scripted" in text and "random" in text

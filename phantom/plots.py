@@ -50,6 +50,14 @@ GRID = "#e3e2df"
 # How far past the last data point the x-axis runs, leaving a label gutter.
 LABEL_GUTTER = 1.22
 
+# The checkpoint at episode 0 is the *untrained* policy, which is by
+# definition the random baseline -- already on every panel as a reference
+# line.  Plotting it again costs about three quarters of the vertical range
+# to say something the chart already says, and flattens the converged region
+# where the conditions actually differ.  Dropped, and declared in the
+# subtitle so it is a stated choice rather than a missing point.
+FIRST_TRAINED_EPISODE = 1
+
 PANELS = [
     ("sim_seconds", "Player survival (s)"),
     ("return", "Episode return"),
@@ -63,7 +71,8 @@ def _direction(metric):
 
 def _curve_series(curves, metric, condition):
     """Mean and bootstrap CI across agent seeds, per checkpoint."""
-    curves = [p for p in curves if p["condition"] == condition]
+    curves = [p for p in curves if p["condition"] == condition
+              and p["episode"] >= FIRST_TRAINED_EPISODE]
     episodes = sorted({point["episode"] for point in curves})
     means, los, his = [], [], []
     for episode in episodes:
@@ -181,7 +190,8 @@ def learning_curves(results_dir, out_path=None, dpi=200):
 
     fig.suptitle(
         f"Chaser performance during training  ·  mean of {n_seeds} independently "
-        f"trained policies per method, 95% bootstrap CI across seeds",
+        f"trained policies per method, 95% bootstrap CI across seeds  ·  "
+        f"the untrained checkpoint is omitted; it is the random line",
         fontsize=11, color=INK, x=0.012, ha="left", y=1.0)
     fig.tight_layout(rect=(0, 0.06, 1, 0.94))
 

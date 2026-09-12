@@ -1,0 +1,14 @@
+{
+  "out_dir": "results\\phase03",
+  "wall_seconds": 3124.9,
+  "eval_episodes_total": 2100,
+  "curve_points": 315,
+  "primary_metric": "sim_seconds",
+  "conditions": [
+    "dqn",
+    "dqn_vanilla",
+    "random",
+    "scripted",
+    "tabular"
+  ]
+}

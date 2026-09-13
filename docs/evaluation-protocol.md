@@ -110,13 +110,106 @@ becomes a measure of how hard the chaser pressed, and stops saturating.
 - Every resampling test takes an explicit seed, so a p-value in the report is
   reproducible rather than merely recomputable.
 
+## Phase 04: player modelling
+
+Regenerate:
+
+```bash
+python -m phantom.players.dataset  --out data/telemetry
+python -m phantom.players.evaluate --data data/telemetry --out results/phase04
+python -m phantom.experiment --out results/phase04_chase --player archetypes --conditions dqn,dqn_history,dqn_pm --player-model results/phase04/gbm.pkl --holdout-episodes 100 --jobs 15
+```
+
+### Dataset
+
+- Five archetype families (hopper, dasher, gunner, cautious, panicker), 40
+  players each, 3 sessions per player: 600 sessions, 2.05M frames.
+- Every player's traits are drawn once and never appear in a single frame, so
+  the only way to use them is to infer them from that player's history.
+- Recorded against the scripted chaser on world seeds from `3,000,000`, a pool
+  disjoint from every chaser pool.
+- Each frame stores 20 perception fields (the player's body, terrain ahead, the
+  chaser relative to the player, difficulty), the keys held, and the actions
+  the frame produced. Actions are read from state changes — `vy` dropping below
+  -5, `dash_timer` or `fireball_cooldown` starting — and checked in the tests
+  against independent evidence. **Keys are recorded but never a model input:**
+  the chaser cannot observe them, and a key held at frame *t* nearly reveals
+  the action at *t+1*.
+
+### Task
+
+- Input: the last 30 frames (0.5 s) of perception plus the actions already taken.
+- Label: the first action started in frames *t+1 … t+15* (0.25 s) — none, jump,
+  dash or shoot. If two start on the same frame: dash, then shoot, then jump.
+- Frames without a complete 15-frame future are dropped, not labelled "none".
+- One window every 8 frames. Test-set class balance: none 73%, jump 21%, dash
+  3%, shoot 2%.
+
+### Split
+
+- **By player**, never by frame: windows from one session overlap, so a frame
+  split would put near-copies of test windows into training.
+- Stratified by family: 20% test, 15% validation, the rest training —
+  104 / 24 / 32 players.
+- **The panicker family is held out entirely** (40 players). Chosen before any
+  model was trained, as the family least like the others.
+
+### Metrics and statistics
+
+- **Macro-F1** is the headline. With "none" at 73%, a model that never predicts
+  an action scores well on accuracy and is useless to a chaser. Accuracy,
+  balanced accuracy, per-class precision / recall / F1 and the confusion matrix
+  are reported alongside.
+- 95% confidence intervals resample **players** (500 resamples). Windows from
+  one player are strongly correlated; resampling windows would give intervals
+  far narrower than the evidence.
+- Learned models weight classes inversely to frequency. scikit-learn's own
+  early stopping is off: it carves validation out of training rows at random,
+  which is a frame split.
+
+### Model selection
+
+The validation players are used only to stop GRU training and to choose the
+model fed to the chaser: gradient boosting (validation macro-F1 0.556, against
+0.483 for the GRU). That choice was fixed before any chaser trained with it.
+Test and held-out players are scored once.
+
+### The chaser ablation (roadmap 4.10)
+
+| Condition | Chaser input |
+|---|---|
+| `dqn` | the 24 Phase 03 features |
+| `dqn_history` | + frames since the player last jumped, dashed and shot |
+| `dqn_pm` | + the player model's four next-action probabilities |
+
+- Identical DQN configuration; only the input differs.
+- Opponents come from **the player model's own split**: training episodes cycle
+  through its training players, learning curves use its validation players,
+  and the reported numbers use its test players (100 episodes per policy, on
+  the evaluation seeds). Neither the model nor any chaser has seen a scored
+  player.
+- The held-out family is scored separately on the same evaluation seeds —
+  100 episodes per policy — and written to its own files and tables.
+- **`dqn_pm` vs `dqn_history` is the key comparison.** If the model only
+  matches plain history, the honest conclusion is that history mattered and
+  the model did not.
+- Cold start (4.11): until 30 frames exist, the earliest frame is repeated
+  backwards with its actions cleared; before any frame, the model context is
+  uniform.
+- Gradient-boosting inference is limited to one OpenMP thread per call
+  (12.8 ms → 4.7 ms, identical probabilities), so the per-decision cost does not
+  depend on how many cores the machine has.
+
 ## Limitations
 
 These bound what the current numbers can support.
 
-1. **One player archetype.** Everything is measured against `sprinter`. The
-   chaser may simply have specialised to it. Held-out *archetypes* are what
-   Phase 04 needs, and are the honest generalisation test.
+1. **Scripted players.** Phases 01–03 are measured against the single
+   `sprinter` player. Phase 04 uses five families with held-out players and
+   a held-out family, but the archetypes were written for this project: how
+   much structure a history model can find in them is a design choice.
+   Human recordings (`--record`) are the external check, and none have been
+   collected yet.
 2. **Five seeds is the roadmap's minimum, not a comfortable number.** Bootstrap
    CIs across five points are wide, which is why the per-seed table is reported
    rather than only the pooled interval.
@@ -131,3 +224,9 @@ These bound what the current numbers can support.
    behaviour in the shared action space, but a better-written rule-based chaser
    might beat the learner. The baseline's weaknesses are visible in the logs: it
    never jumps.
+6. **Player data was recorded against the scripted chaser.** A learned chaser
+   changes how players move, so in the 4.10 ablation the player model runs on
+   a distribution it was not trained on.
+7. **The player model transfers poorly to the held-out family** (macro-F1 0.36
+   against 0.56 on seen families). A 4.10 effect on the held-out family should
+   be expected to be weaker than on test players, for that reason alone.

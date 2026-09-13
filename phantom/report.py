@@ -41,6 +41,42 @@ def _stars(p):
     return "***" if p < 0.001 else "**" if p < 0.01 else "*" if p < 0.05 else "n.s."
 
 
+def _condition_table(add, entry, conditions):
+    add("| condition | n | mean | stdev | median | IQR |")
+    add("|---|---:|---:|---:|---:|---|")
+    for condition in order_conditions(conditions):
+        d = entry["conditions"].get(condition)
+        if not d:
+            continue
+        add(f"| {condition} | {d['n']} | {_fmt(d['mean'])} | {_fmt(d['stdev'])} "
+            f"| {_fmt(d['median'])} | {_fmt(d['q1'])}–{_fmt(d['q3'])} |")
+    add("")
+
+
+def _comparison_table(add, comparisons):
+    add("| metric | comparison | difference | 95% CI | p | effect size | better? | seeds beating |")
+    add("|---|---|---:|---|---|---|:--:|:--:|")
+    for metric in REPORTED_METRICS:
+        entry = comparisons["metrics"].get(metric)
+        if not entry:
+            continue
+        for comparison in entry["comparisons"].values():
+            pair = f"{comparison['label_a']} vs {comparison['label_b']}"
+            p = comparison["permutation"]["p_value"]
+            effect = comparison["effect_size"]
+            # A direction is not a finding.  When the test cannot distinguish
+            # the two, say so here rather than printing "yes" next to p=0.15.
+            verdict = ("—" if p >= 0.05
+                       else "yes" if comparison["target_better"] else "no")
+            add(f"| `{metric}` | {pair} | {_fmt(comparison['difference'])} "
+                f"| {_ci(comparison['difference_ci'])} "
+                f"| {p:.4f} {_stars(p)} "
+                f"| {effect['delta']:+.2f} ({effect['magnitude']}) "
+                f"| {verdict} "
+                f"| {comparison['seeds_beating_baseline']}/{comparison['n_seeds']} |")
+    add("")
+
+
 def build(results_dir):
     results_dir = Path(results_dir)
     comparisons = json.loads((results_dir / "comparisons.json").read_text(encoding="utf-8"))
@@ -77,8 +113,20 @@ def build(results_dir):
         f"{protocol['monitor_seed_base']:,}")
     add(f"- Every condition saw the **same** evaluation seeds, so differences are "
         f"not differences in level difficulty")
-    add(f"- Opponent: the `{protocol['player']}` scripted player; "
-        f"episode cap {protocol['max_steps']:,} steps")
+    if protocol.get("player") == "archetypes":
+        add("- Opponents: scripted archetype players, split exactly as the player model "
+            "was — chasers trained against its training players, learning curves on "
+            "its validation players, and the numbers below on its **test players**; "
+            f"episode cap {protocol['max_steps']:,} steps")
+        if protocol.get("player_model"):
+            add(f"- Player-model checkpoint: `{protocol['player_model']}`")
+        if summary.get("holdout_episodes_total"):
+            add(f"- Also scored on {protocol['holdout_episodes']} episodes per policy against "
+                f"the held-out `{protocol['holdout_family']}` family, reported in its own "
+                "section and never pooled into the headline tables")
+    else:
+        add(f"- Opponent: the `{protocol['player']}` scripted player; "
+            f"episode cap {protocol['max_steps']:,} steps")
     add(f"- Total evaluation episodes: {summary['eval_episodes_total']:,}; "
         f"wall time {summary['wall_seconds']}s")
     add("")
@@ -97,15 +145,7 @@ def build(results_dir):
         arrow = "lower is better" if metric in LOWER_IS_BETTER else "higher is better"
         add(f"### `{metric}` ({arrow})")
         add("")
-        add("| condition | n | mean | stdev | median | IQR |")
-        add("|---|---:|---:|---:|---:|---|")
-        for condition in order_conditions(comparisons["conditions"]):
-            d = entry["conditions"].get(condition)
-            if not d:
-                continue
-            add(f"| {condition} | {d['n']} | {_fmt(d['mean'])} | {_fmt(d['stdev'])} "
-                f"| {_fmt(d['median'])} | {_fmt(d['q1'])}–{_fmt(d['q3'])} |")
-        add("")
+        _condition_table(add, entry, comparisons["conditions"])
         if entry["censored"]["missing"]:
             c = entry["censored"]
             add(f"> {c['missing']} of {c['total']} episodes ({c['rate']:.1%}) have no "
@@ -122,27 +162,7 @@ def build(results_dir):
         "**better?** is `—` where the test cannot distinguish the two — a sign "
         "on a difference is not a finding.")
     add("")
-    add("| metric | comparison | difference | 95% CI | p | effect size | better? | seeds beating |")
-    add("|---|---|---:|---|---|---|:--:|:--:|")
-    for metric in REPORTED_METRICS:
-        entry = comparisons["metrics"].get(metric)
-        if not entry:
-            continue
-        for key, comparison in entry["comparisons"].items():
-            baseline = f"{comparison['label_a']} vs {comparison['label_b']}"
-            p = comparison["permutation"]["p_value"]
-            effect = comparison["effect_size"]
-            # A direction is not a finding.  When the test cannot distinguish
-            # the two, say so here rather than printing "yes" next to p=0.15.
-            verdict = ("—" if p >= 0.05
-                       else "yes" if comparison["target_better"] else "no")
-            add(f"| `{metric}` | {baseline} | {_fmt(comparison['difference'])} "
-                f"| {_ci(comparison['difference_ci'])} "
-                f"| {p:.4f} {_stars(p)} "
-                f"| {effect['delta']:+.2f} ({effect['magnitude']}) "
-                f"| {verdict} "
-                f"| {comparison['seeds_beating_baseline']}/{comparison['n_seeds']} |")
-    add("")
+    _comparison_table(add, comparisons)
 
     # ---- per-seed consistency ------------------------------------------
     entry = comparisons["metrics"][PRIMARY_METRIC]
@@ -166,13 +186,37 @@ def build(results_dir):
             f"| {_fmt(scripted['stdev'])} | {_fmt(scripted['median'])} |")
     add("")
 
+    # ---- held-out family -----------------------------------------------
+    holdout_path = results_dir / "comparisons_holdout.json"
+    if holdout_path.exists():
+        holdout = json.loads(holdout_path.read_text(encoding="utf-8"))
+        family = protocol.get("holdout_family", "held-out")
+        add(f"## Held-out family (`{family}`)")
+        add("")
+        add(f"The same policies, scored against players from the `{family}` family, which "
+            "neither the player model nor any chaser saw in training. Kept apart from "
+            "the tables above because it asks a different question: not whether a "
+            "chaser is better against the kind of player it was built for, but whether "
+            "what it learned about players transfers to a new kind of player.")
+        add("")
+        primary = holdout["metrics"].get(PRIMARY_METRIC)
+        if primary:
+            arrow = "lower is better" if PRIMARY_METRIC in LOWER_IS_BETTER else "higher is better"
+            add(f"### `{PRIMARY_METRIC}` ({arrow})")
+            add("")
+            _condition_table(add, primary, holdout["conditions"])
+        _comparison_table(add, holdout)
+
     # ---- action mix -----------------------------------------------------
     add("## Notes")
     add("")
     add(f"- Evaluation episodes logged: {len(episodes):,} "
         f"({', '.join(sorted({e['condition'] for e in episodes}))})")
     add("- Figure: `learning_curves.png` / `.pdf`, generated by `python -m phantom.plots`")
-    add("- Raw data: `episodes.jsonl`, `curves.jsonl`; settings: `protocol.json`, `config.json`")
+    raw = "`episodes.jsonl`, `curves.jsonl`"
+    if (results_dir / "episodes_holdout.jsonl").exists():
+        raw += ", `episodes_holdout.jsonl`"
+    add(f"- Raw data: {raw}; settings: `protocol.json`, `config.json`")
     add("")
 
     return "\n".join(lines) + "\n"

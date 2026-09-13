@@ -165,3 +165,17 @@ def test_parallel_runs_write_exactly_what_a_sequential_run_does(tmp_path):
                 for name in ("episodes.jsonl", "episodes_holdout.jsonl", "curves.jsonl")]
 
     assert run(1) == run(2)
+
+
+def test_report_gives_the_held_out_family_its_own_section(tmp_path):
+    from phantom import report
+
+    protocol = experiment.Protocol(
+        train_episodes=1, agent_seeds=(0,), eval_episodes=2, curve_every=1000,
+        curve_episodes=1, conditions=("dqn",), player="archetypes",
+        max_steps=120, holdout_episodes=2)
+    experiment.run_experiment(protocol, out_dir=tmp_path, resamples=50, verbose=False)
+    text = report.build(tmp_path)
+    assert "## Held-out family (`panicker`)" in text
+    assert "**test players**" in text
+    assert "`episodes_holdout.jsonl`" in text

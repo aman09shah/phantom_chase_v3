@@ -15,7 +15,8 @@ Welcome to **Phantom Chase: Neural Hunter**, a fast-paced, high-energy endless r
 ## Project Structure
 
 - `phantoms_assasin.py`: The game. All engine systems, AI agents, particle effects, world generation and audio synthesis, plus `SimCore` — the renderer-free simulation step that both the game and the research harness drive.
-- `phantom/`: Headless experiment harness — seeding, configuration, null output devices, and the episode runner.
+- `phantom/`: Headless experiment harness — seeding, configuration, null output devices, the episode runner, agents and experiments.
+- `phantom/players/`: Phase 04 player modelling — telemetry, scripted player archetypes, player models, and the player context fed to the chaser.
 - `tests/`: pytest suite covering the smoke path, run reproducibility and the game shell.
 - `ROADMAP.md`: The AI/ML capstone plan this repository is being built out against.
 - `phantom_chase_save.json`: Auto-generated save file containing the player's progress and high scores (ignored in version control).
@@ -88,9 +89,9 @@ consistency.
 
 ![learning curves](results/phase02/learning_curves.png)
 
-What this does *not* yet establish: every number is measured against a single
-scripted player archetype, so the chaser may have specialised to it. Held-out
-*archetypes* are the honest generalisation test, and that is Phase 04.
+What this table does *not* establish: every number in it is measured against a
+single scripted player, so the chaser may have specialised to it. Phase 04
+below measures chasers against held-out players and a held-out play style.
 
 An earlier version of this table had the scripted baseline winning. The cause
 was not the learner: the chaser's sprint could not out-pace a player holding
@@ -99,6 +100,67 @@ it and the episode was effectively decided before the policy had a say. Fixing
 the action space (see `SPRINT_MULT`) flipped the result. A near-absorbing state
 looks exactly like a failure to learn, which is worth remembering before
 concluding that a method does not work.
+
+## Player modelling (Phase 04)
+
+The chaser's observation is instantaneous: it sees where the player is, not
+what they tend to do. Phase 04 builds a model that predicts the player's next
+action from their recent history, then tests whether handing that prediction to
+the chaser makes it a better chaser.
+
+**Data.** Five scripted play styles — hopper, dasher, gunner, cautious and
+panicker — with 40 players each, every player drawn with their own hidden
+traits: reaction delay, lookahead, how close the chaser has to get before they
+dash or fire. 600 recorded sessions, 2.05M frames. Actions are labelled from
+what happened in the game rather than from key presses, and keys are never a
+model input, because the chaser cannot see the keyboard. People can record
+their own play in the same format:
+
+```bash
+python phantoms_assasin.py --record data/human --player yourname
+```
+
+**Task.** From the last 0.5 s (30 frames), predict which action the player
+starts in the next 0.25 s: none, jump, dash or shoot. The split is by *player*,
+never by frame, and one whole family — the panicker — is held out.
+
+```bash
+python -m phantom.players.dataset  --out data/telemetry        # ~4 min
+python -m phantom.players.evaluate --data data/telemetry --out results/phase04
+```
+
+Macro-F1 on players no model saw (95% CI from resampling players):
+
+| model | test players (seen families) | held-out family |
+|---|---|---|
+| majority class | 0.212 | 0.219 |
+| one-step Markov | 0.212 | 0.219 |
+| lift-based Markov | 0.145 | 0.100 |
+| **gradient boosting**, 112 window features | **0.557** [0.510, 0.601] | **0.361** [0.352, 0.370] |
+| GRU, raw frame sequence | 0.481 [0.438, 0.524] | 0.317 [0.299, 0.335] |
+
+- Gradient boosting beats the GRU. "Frames since the last jump" is most of
+  what a rhythm player gives away, and the trees are handed it directly.
+- The plain Markov model never predicts an action at all: "none" is the likeliest
+  label after every previous action. Choosing by lift instead over-predicts
+  rare actions and does worse. Both learned models clear every baseline by a
+  wide margin.
+- Transfer to an unseen play style is poor. Against panickers, dash F1 falls
+  from 0.38 to 0.12 and shoot from 0.29 to 0.06.
+
+**Does the chaser benefit?** Three DQN chasers train identically against the
+player model's training players. `dqn` sees no history; `dqn_history` adds how
+many frames ago the player last jumped, dashed and shot; `dqn_pm` adds the
+player model's next-action probabilities. `dqn_pm` against `dqn_history` is the
+comparison that says whether the model contributes more than a clock. The
+model fed to the chaser is the validation winner, fixed before any chaser
+trained with it.
+
+```bash
+python -m phantom.experiment --out results/phase04_chase --player archetypes --conditions dqn,dqn_history,dqn_pm --player-model results/phase04/gbm.pkl --holdout-episodes 100 --jobs 15
+python -m phantom.plots  --results results/phase04_chase
+python -m phantom.report --results results/phase04_chase
+```
 
 ## Research harness
 
@@ -110,7 +172,7 @@ the game play itself.
 python -m phantom.runner                      # run one episode, print a summary
 python -m phantom.runner --policy sprinter    # use a scripted player
 python -m phantom.runner --bench 30           # measure throughput
-pytest                                        # run the test suite (152 tests)
+pytest                                        # run the test suite
 ```
 
 Runs are reproducible from their seed alone. Visual effects draw from a separate

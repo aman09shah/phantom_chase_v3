@@ -219,3 +219,17 @@ def test_every_character_the_game_draws_exists_in_its_font():
             if ord(ch) > 127 and pg.image.tostring(font.render(ch, True, (255, 255, 255)), "RGBA") == box:
                 missing.add(ch)
     assert not missing, ", ".join(f"{c} {unicodedata.name(c, '?')}" for c in sorted(missing))
+
+
+def test_every_menu_label_fits_its_button(g):
+    """A label wider than its button is clipped at both edges, as Settings first was."""
+    menus = {"main": g.menu, "pause": g.pause_menu, "settings": g.settings_menu, "stats": g.stats_menu}
+    for name, menu in menus.items():
+        for key, btn in menu.buttons.items():
+            texts = [btn["text"]]
+            if menu is g.settings_menu and key in game.SETTING_LABELS:
+                texts = [f"{game.SETTING_LABELS[key]}: {state}" for state in ("ON", "OFF")]
+            for text in texts:
+                width = menu.font_md.size(text)[0]
+                assert width <= btn["rect"].width - 24, (
+                    f"{name}/{key}: {text!r} is {width}px in a {btn['rect'].width}px button")

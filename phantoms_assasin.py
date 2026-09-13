@@ -4132,9 +4132,13 @@ class Game:
         self.pause_menu.add_button('menu', 'MAIN MENU', row(3), self.to_menu)
         # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
         # the save has been loaded.
+        def wide_row(i):
+            # "CONTROLS HINT: OFF" is wider than the standard 300px button.
+            return pygame.Rect(WIDTH // 2 - 240, sy + sp * i, 480, bh)
+
         self.settings_menu = MenuSystem()
         for i, key in enumerate(SETTING_LABELS):
-            self.settings_menu.add_button(key, SETTING_LABELS[key], row(i),
+            self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                           lambda k=key: self.toggle_setting(k))
         self.settings_menu.add_button('back', 'BACK', row(len(SETTING_LABELS)), self.close_settings)
         self.stats_menu = MenuSystem()

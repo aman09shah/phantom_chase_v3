@@ -8,6 +8,7 @@ reward without touching the simulation.
 
 from phantom.config import RunConfig
 from phantom.headless import game
+from phantom.players.context import ContextObs
 from phantom.runner import make_sim, sprinter_policy
 from phantom.seeding import set_seed
 
@@ -27,9 +28,12 @@ class ChaseEnv:
     would be measuring its action space, not its learning.
     """
 
-    def __init__(self, config=None, player_policy=None):
+    def __init__(self, config=None, player_policy=None, context=None):
         self.config = config or RunConfig()
         self.player_policy = player_policy or sprinter_policy
+        # Optional history about the player (roadmap 4.9).  Fed every frame,
+        # read at each decision, attached to the observation as ``.context``.
+        self.context = context
         self.action_names = game.ChaserEnemy.ACTIONS
         self.n_actions = len(self.action_names)
         self.sim = None
@@ -45,6 +49,8 @@ class ChaseEnv:
         set_seed(cfg.seed if seed is None else seed)
         self.sim = make_sim(cfg.owned_abilities)
         self.sim.reset()
+        if self.context is not None:
+            self.context.reset(self.sim)
 
         self._controller = game.ExternalController()
         enemy = self.sim.enemy
@@ -57,8 +63,11 @@ class ChaseEnv:
 
     def _observe(self):
         enemy = self.sim.enemy
-        return enemy.observe(self.sim.player, self.sim.world.platforms,
-                             self.sim.world.obstacles, enemy.grace)
+        obs = enemy.observe(self.sim.player, self.sim.world.platforms,
+                            self.sim.world.obstacles, enemy.grace)
+        if self.context is None:
+            return obs
+        return ContextObs(obs, self.context.values())
 
     # ---- stepping --------------------------------------------------------
 
@@ -96,7 +105,12 @@ class ChaseEnv:
         player_x0 = float(self.sim.player.world_x)
         died = False
         for _ in range(self.config.agent.action_repeat):
-            events = self.sim.step(dt, self.player_policy(self.sim, self.steps))
+            keys = self.player_policy(self.sim, self.steps)
+            if self.context is not None:
+                self.context.before_step(self.sim)
+            events = self.sim.step(dt, keys)
+            if self.context is not None:
+                self.context.after_step(self.sim)
             self.steps += 1
             if events["died"]:
                 died = True

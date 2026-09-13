@@ -14,6 +14,7 @@ drift from what the report claims was done.
 
 import argparse
 import json
+from concurrent.futures import ProcessPoolExecutor, as_completed
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -26,6 +27,8 @@ from phantom.config import DQNConfig, RunConfig, SimConfig
 from phantom.envs.chase_env import ChaseEnv
 from phantom.headless import game
 from phantom.rollout import run_eval_episode, run_training_episode
+from phantom.players.context import HistoryContext, ModelContext, make_context
+from phantom.players.dataset import HOLDOUT_FAMILY, split_players
 from phantom.runner import POLICIES, random_policy
 
 # Metrics where a *smaller* number means a better chaser.
@@ -63,7 +66,23 @@ def _dqn_vanilla(config, seed, actions):
     return DQNAgent(len(actions), cfg, action_names=actions, seed=seed)
 
 
-AGENTS = {"tabular": _tabular, "dqn": _dqn, "dqn_vanilla": _dqn_vanilla}
+def _dqn_history(config, seed, actions):
+    """Roadmap 4.10 control: DQN plus frames since the player's last actions."""
+    return DQNAgent(len(actions), config.dqn, action_names=actions, seed=seed,
+                    context_names=HistoryContext.names)
+
+
+def _dqn_pm(config, seed, actions):
+    """Roadmap 4.9: DQN plus a player model's next-action probabilities."""
+    return DQNAgent(len(actions), config.dqn, action_names=actions, seed=seed,
+                    context_names=ModelContext.names)
+
+
+AGENTS = {"tabular": _tabular, "dqn": _dqn, "dqn_vanilla": _dqn_vanilla,
+          "dqn_history": _dqn_history, "dqn_pm": _dqn_pm}
+
+# The player history each learner observes (roadmap 4.9); absent means none.
+CONTEXTS = {"dqn_history": "history", "dqn_pm": "model"}
 
 
 @dataclass
@@ -94,8 +113,18 @@ class Protocol:
     curve_episodes: int = 20
 
     conditions: tuple = ("tabular",)     # which learners to train; see AGENTS
-    player: str = "sprinter"
+    player: str = "sprinter"             # a runner policy, or "archetypes"
     max_steps: int = 3600
+
+    # Phase 04.  With player="archetypes" the chaser trains against the players
+    # the player model trained on, is monitored on its validation players, and
+    # is scored on its test players (eval_episodes) and on the held-out family
+    # (holdout_episodes).  The player model's own split, so neither the model
+    # nor the chaser has seen anyone it is scored against.
+    player_model: str = None             # checkpoint for the "model" context
+    archetype_per_family: int = 40
+    holdout_family: str = HOLDOUT_FAMILY
+    holdout_episodes: int = 0
 
     def train_seeds(self):
         return [self.train_seed_base + i for i in range(self.train_episodes)]
@@ -106,20 +135,76 @@ class Protocol:
     def monitor_seeds(self):
         return [self.monitor_seed_base + i for i in range(self.curve_episodes)]
 
+    def holdout_seeds(self):
+        # The same levels the test players get, so the two scored groups differ
+        # in who is playing and nothing else.
+        return [self.eval_seed_base + i for i in range(self.holdout_episodes)]
+
 
 # ---------------------------------------------------------------------------
 # running one condition
 # ---------------------------------------------------------------------------
 
-def make_env(config, protocol):
-    player = (random_policy(seed=0) if protocol.player == "random"
-              else POLICIES[protocol.player])
-    return ChaseEnv(config, player_policy=player)
+def player_pools(protocol):
+    """``{split: [PlayerProfile]}`` under the archetype protocol, else None.
+
+    Built with the player model's own split function over the same profiles, so
+    the chaser's train / val / test / holdout players are exactly the model's.
+    """
+    if protocol.player != "archetypes":
+        return None
+    from phantom.players.archetypes import sample_profiles
+    profiles = sample_profiles(per_family=protocol.archetype_per_family)
+    split = split_players([{"player_id": p.player_id, "family": p.family} for p in profiles],
+                          protocol.holdout_family)
+    pools = {}
+    for profile in profiles:
+        pools.setdefault(split[profile.player_id], []).append(profile)
+    return pools
 
 
-def evaluate(controller, env, seeds):
-    """Run a frozen policy over a fixed list of world seeds."""
-    return [run_eval_episode(env, controller, seed=seed) for seed in seeds]
+def players_for(pools, which):
+    """Fresh player objects for one split, or None outside the archetype protocol.
+
+    Fresh per use: a player's randomness is seeded by how many episodes that
+    object has played, so sharing one between training and evaluation would
+    make the evaluation depend on how long training ran.
+    """
+    if pools is None:
+        return None
+    from phantom.players.archetypes import ArchetypePlayer
+    return [ArchetypePlayer(profile) for profile in pools[which]]
+
+
+def make_env(config, protocol, condition=None):
+    if protocol.player == "archetypes":
+        player = None                        # set per episode from a pool
+    elif protocol.player == "random":
+        player = random_policy(seed=0)
+    else:
+        player = POLICIES[protocol.player]
+    kind = CONTEXTS.get(condition)
+    context = make_context(kind, protocol.player_model) if kind else None
+    return ChaseEnv(config, player_policy=player, context=context)
+
+
+def evaluate(controller, env, seeds, players=None):
+    """Run a frozen policy over a fixed list of world seeds.
+
+    With ``players``, episode *i* is played by ``players[i % len(players)]`` and
+    its row records who that was.
+    """
+    rows = []
+    for i, seed in enumerate(seeds):
+        player = players[i % len(players)] if players else None
+        if player is not None:
+            env.player_policy = player
+        row = run_eval_episode(env, controller, seed=seed)
+        if player is not None:
+            row["player_id"] = player.profile.player_id
+            row["family"] = player.profile.family
+        rows.append(row)
+    return rows
 
 
 def train_one(condition, agent_seed, protocol, config, on_progress=None):
@@ -128,16 +213,19 @@ def train_one(condition, agent_seed, protocol, config, on_progress=None):
     Curve points come from a *frozen copy* evaluated on the monitoring pool, so
     measuring never perturbs the run being measured.
     """
-    env = make_env(config, protocol)
+    env = make_env(config, protocol, condition)
     actions = game.ChaserEnemy.ACTIONS
     learner = AGENTS[condition](config, agent_seed, actions)
+    pools = player_pools(protocol)
+    train_players = players_for(pools, "train")
 
     curve = []
     monitor_seeds = protocol.monitor_seeds()
 
     def sample_curve(episode):
         snapshot = learner.frozen_copy(seed=agent_seed)
-        rows = evaluate(FrozenPolicy(snapshot), env, monitor_seeds)
+        rows = evaluate(FrozenPolicy(snapshot), env, monitor_seeds,
+                        players_for(pools, "val"))
         point = {"agent_seed": agent_seed, "episode": episode,
                  "epsilon": round(learner.epsilon, 5),
                  "states_visited": (len(learner.q_table)
@@ -149,6 +237,8 @@ def train_one(condition, agent_seed, protocol, config, on_progress=None):
 
     sample_curve(0)                                   # untrained, the honest zero
     for i, seed in enumerate(protocol.train_seeds(), start=1):
+        if train_players:
+            env.player_policy = train_players[(i - 1) % len(train_players)]
         run_training_episode(env, learner, seed=seed)
         if i % protocol.curve_every == 0:
             sample_curve(i)
@@ -162,57 +252,92 @@ def train_one(condition, agent_seed, protocol, config, on_progress=None):
 # the experiment
 # ---------------------------------------------------------------------------
 
+def _run_learner(condition, agent_seed, protocol, config, out_dir):
+    """Train, save and evaluate one policy.  Top-level so worker processes can run it."""
+    t0 = time.perf_counter()
+    learner, curve = train_one(condition, agent_seed, protocol, config)
+
+    suffix = ".json" if hasattr(learner, "q_table") else ".pt"
+    learner.save(Path(out_dir) / "policies" / f"{condition}_seed_{agent_seed}{suffix}",
+                 run_config=config)
+
+    frozen = FrozenPolicy(learner.frozen_copy(seed=agent_seed))
+    env = make_env(config, protocol, condition)
+    pools = player_pools(protocol)
+    tag = {"condition": condition, "agent_seed": agent_seed}
+    episodes = [{**tag, **row} for row in
+                evaluate(frozen, env, protocol.eval_seeds(), players_for(pools, "test"))]
+    holdout = []
+    if pools and protocol.holdout_episodes:
+        holdout = [{**tag, **row} for row in
+                   evaluate(frozen, env, protocol.holdout_seeds(), players_for(pools, "holdout"))]
+
+    size = (f"{len(learner.q_table)} states" if hasattr(learner, "q_table")
+            else f"{learner.updates:,} updates")
+    message = (f"  {condition} seed {agent_seed}: {protocol.train_episodes} episodes "
+               f"in {time.perf_counter() - t0:.1f}s, {size}")
+    return [{"condition": condition, **point} for point in curve], episodes, holdout, message
+
+
 def run_experiment(protocol=None, config=None, out_dir="results/phase02",
-                   resamples=10_000, stats_seed=0, pairs=None, verbose=True):
+                   resamples=10_000, stats_seed=0, pairs=None, verbose=True, jobs=1):
     protocol = protocol or Protocol()
     config = config or RunConfig(run_id="phase02")
-    config.sim = SimConfig(seed=protocol.train_seed_base, max_steps=protocol.max_steps)
+    owned = {}
+    if protocol.player == "archetypes":
+        from phantom.players.archetypes import ALL_ABILITIES
+        owned = dict(ALL_ABILITIES)
+    config.sim = SimConfig(seed=protocol.train_seed_base, max_steps=protocol.max_steps,
+                           owned_abilities=owned)
 
     out = Path(out_dir)
     (out / "policies").mkdir(parents=True, exist_ok=True)
 
     started = time.perf_counter()
-    episodes, curves = [], []
-    env = make_env(config, protocol)
-    eval_seeds = protocol.eval_seeds()
+    episodes, holdout, curves = [], [], []
+    pools = player_pools(protocol)
 
     def log(msg):
         if verbose:
             print(msg, flush=True)
 
     # --- learners: one independent policy per condition per agent seed ----
-    for condition in protocol.conditions:
-        for agent_seed in protocol.agent_seeds:
-            t0 = time.perf_counter()
-            learner, curve = train_one(condition, agent_seed, protocol, config)
+    # Every run is independent and fully seeded, so running them in parallel
+    # changes the wall clock and nothing else; results are gathered back into
+    # sequential order before anything is written.
+    tasks = [(c, s) for c in protocol.conditions for s in protocol.agent_seeds]
+    results = {}
+    if jobs > 1 and len(tasks) > 1:
+        with ProcessPoolExecutor(max_workers=min(jobs, len(tasks))) as pool:
+            futures = {pool.submit(_run_learner, c, s, protocol, config, str(out)): (c, s)
+                       for c, s in tasks}
+            for future in as_completed(futures):
+                results[futures[future]] = future.result()
+                log(results[futures[future]][3])
+    else:
+        for task in tasks:
+            results[task] = _run_learner(task[0], task[1], protocol, config, str(out))
+            log(results[task][3])
+    for task in tasks:
+        task_curves, task_episodes, task_holdout, _ = results[task]
+        curves += task_curves
+        episodes += task_episodes
+        holdout += task_holdout
 
-            suffix = ".json" if hasattr(learner, "q_table") else ".pt"
-            learner.save(out / "policies" / f"{condition}_seed_{agent_seed}{suffix}",
-                         run_config=config)
-
-            for point in curve:
-                curves.append({"condition": condition, **point})
-            for row in evaluate(FrozenPolicy(learner.frozen_copy(seed=agent_seed)),
-                                env, eval_seeds):
-                episodes.append({"condition": condition,
-                                 "agent_seed": agent_seed, **row})
-
-            size = (f"{len(learner.q_table)} states" if hasattr(learner, "q_table")
-                    else f"{learner.updates:,} updates")
-            log(f"  {condition} seed {agent_seed}: {protocol.train_episodes} episodes "
-                f"in {time.perf_counter() - t0:.1f}s, {size}")
-
-    # --- random: the floor, also multi-seed since it has an RNG -----------
-    for agent_seed in protocol.agent_seeds:
-        controller = RandomChaser(len(game.ChaserEnemy.ACTIONS), seed=agent_seed)
-        for row in evaluate(controller, env, eval_seeds):
-            episodes.append({"condition": "random", "agent_seed": agent_seed, **row})
-    log(f"  random: {len(protocol.agent_seeds)} seeds evaluated")
-
-    # --- scripted: deterministic, so one pass over the same seeds ---------
-    for row in evaluate(game.ScriptedChaser(), env, eval_seeds):
-        episodes.append({"condition": "scripted", "agent_seed": None, **row})
-    log("  scripted: evaluated")
+    # --- baselines, scored on exactly the same seeds and players ----------
+    env = make_env(config, protocol)
+    baselines = [("random", s, RandomChaser(len(game.ChaserEnemy.ACTIONS), seed=s))
+                 for s in protocol.agent_seeds]
+    baselines.append(("scripted", None, game.ScriptedChaser()))
+    for name, seed, controller in baselines:
+        tag = {"condition": name, "agent_seed": seed}
+        episodes += [{**tag, **row} for row in
+                     evaluate(controller, env, protocol.eval_seeds(), players_for(pools, "test"))]
+        if pools and protocol.holdout_episodes:
+            holdout += [{**tag, **row} for row in
+                        evaluate(controller, env, protocol.holdout_seeds(),
+                                 players_for(pools, "holdout"))]
+    log(f"  baselines: random x {len(protocol.agent_seeds)} seeds, scripted")
 
     elapsed = time.perf_counter() - started
 
@@ -227,11 +352,20 @@ def run_experiment(protocol=None, config=None, out_dir="results/phase02",
                                      resamples=resamples, seed=stats_seed)
     (out / "comparisons.json").write_text(json.dumps(comparisons, indent=2),
                                           encoding="utf-8")
+    if holdout:
+        # The held-out family answers a different question, so it gets its own
+        # files rather than being pooled into the headline comparison.
+        _write_jsonl(out / "episodes_holdout.jsonl", holdout)
+        holdout_comparisons = compare_conditions(holdout, pairs=pairs,
+                                                 resamples=resamples, seed=stats_seed)
+        (out / "comparisons_holdout.json").write_text(
+            json.dumps(holdout_comparisons, indent=2), encoding="utf-8")
 
     summary = {
         "out_dir": str(out),
         "wall_seconds": round(elapsed, 1),
         "eval_episodes_total": len(episodes),
+        "holdout_episodes_total": len(holdout),
         "curve_points": len(curves),
         "primary_metric": PRIMARY_METRIC,
         "conditions": sorted({e["condition"] for e in episodes}),
@@ -264,6 +398,10 @@ def default_pairs(conditions):
     pairs = [(learner, baseline) for learner in learners
              for baseline in BASELINES if baseline in present]
     pairs += [(learner, learners[0]) for learner in learners[1:]]
+    # Roadmap 4.10: the model against plain history says whether the model
+    # contributes more than a clock.
+    if {"dqn_pm", "dqn_history"} <= set(learners) and learners[0] != "dqn_history":
+        pairs.append(("dqn_pm", "dqn_history"))
     return pairs
 
 
@@ -374,7 +512,13 @@ def _main(argv=None):
     ap.add_argument("--eval-episodes", type=int, default=Protocol.eval_episodes)
     ap.add_argument("--curve-every", type=int, default=Protocol.curve_every)
     ap.add_argument("--curve-episodes", type=int, default=Protocol.curve_episodes)
-    ap.add_argument("--player", choices=sorted(POLICIES), default=Protocol.player)
+    ap.add_argument("--player", choices=sorted(POLICIES) + ["archetypes"],
+                    default=Protocol.player)
+    ap.add_argument("--player-model", help="player-model checkpoint, needed by dqn_pm")
+    ap.add_argument("--holdout-episodes", type=int, default=Protocol.holdout_episodes)
+    ap.add_argument("--max-steps", type=int, default=Protocol.max_steps)
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="train independent policies in parallel processes")
     ap.add_argument("--conditions", default=",".join(Protocol.conditions),
                     help=f"comma-separated learners to train from {sorted(AGENTS)}")
     ap.add_argument("--resamples", type=int, default=10_000)
@@ -384,6 +528,8 @@ def _main(argv=None):
     unknown = [c for c in conditions if c not in AGENTS]
     if unknown:
         raise SystemExit(f"unknown conditions {unknown}; choose from {sorted(AGENTS)}")
+    if "dqn_pm" in conditions and not args.player_model:
+        raise SystemExit("dqn_pm needs --player-model")
 
     protocol = Protocol(train_episodes=args.episodes,
                         agent_seeds=tuple(range(args.seeds)),
@@ -391,12 +537,16 @@ def _main(argv=None):
                         curve_every=args.curve_every,
                         curve_episodes=args.curve_episodes,
                         conditions=conditions,
-                        player=args.player)
+                        player=args.player,
+                        player_model=args.player_model,
+                        holdout_episodes=args.holdout_episodes,
+                        max_steps=args.max_steps)
 
     print(f"protocol: {len(conditions)} conditions {list(conditions)} x "
           f"{args.seeds} agent seeds x {args.episodes} episodes, "
           f"{args.eval_episodes} held-out eval episodes each", flush=True)
-    summary = run_experiment(protocol, out_dir=args.out, resamples=args.resamples)
+    summary = run_experiment(protocol, out_dir=args.out, resamples=args.resamples,
+                             jobs=args.jobs)
     print(json.dumps(summary, indent=2))
     return summary
 

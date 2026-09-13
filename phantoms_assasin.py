@@ -4040,13 +4040,60 @@ class Game:
         from phantom.agents.baselines import LearnedController
 
         actions = ChaserEnemy.ACTIONS
+        self._chaser_policy_path = str(path)
         probe = LearnedController.from_file(path, actions)   # fail now, not mid-run
         self.sim.controller_factory = lambda: LearnedController.from_file(path, actions)
         if self.sim.enemy is not None:
             self.sim.enemy.controller = self.sim.controller_factory()
         return probe.learner
 
+    # ---- telemetry (roadmap 4.1) ---------------------------------------------
+
+    def enable_recording(self, out_dir, player_name):
+        """Record every life played into ``out_dir`` for the player-model dataset.
+
+        One session per life.  A death, a restart or quitting ends a session; a
+        continue starts a new one, because the revive teleports the chaser and
+        the frames either side of it are not one continuous chase.  Paused and
+        countdown frames are never recorded.
+        """
+        from pathlib import Path
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in player_name)
+        self._recording = {"dir": Path(out_dir), "player": safe or "player",
+                           "count": 0, "stamp": time.strftime("%Y%m%d-%H%M%S")}
+        self._recorder = None
+
+    def _live_recorder(self):
+        recording = getattr(self, "_recording", None)
+        if recording is None:
+            return None
+        if self._recorder is None:
+            from phantom.players.telemetry import Recorder
+            recording["count"] += 1
+            session_id = f"{recording['player']}-{recording['stamp']}-{recording['count']:02d}"
+            self._recorder = Recorder(
+                session_id, recording["player"], "human", fps=FPS,
+                opponent=getattr(self, "_chaser_policy_path", None) or "scripted",
+                owned_abilities=dict(self.owned_abilities))
+        return self._recorder
+
+    def stop_recording(self, reason="quit"):
+        """Save the session in progress, if it has any frames.  Returns its path."""
+        recorder = getattr(self, "_recorder", None)
+        recording = getattr(self, "_recording", None)
+        self._recorder = None
+        if recorder is None or recording is None or not len(recorder):
+            return None
+        from phantom.players.telemetry import index_row
+        recorder.meta.update(died=(reason == "died"), end_reason=reason)
+        rel = f"{recording['player']}/{recorder.meta['session_id']}.npz"
+        recorder.save(recording["dir"] / rel)
+        with open(recording["dir"] / "index.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(index_row(recorder, rel)) + "\n")
+        return rel
+
     def reset_game(self):
+        self.stop_recording("reset")
         self.sim.reset_world_state()
         self.continues_used = 0
         self.continue_timer = 0
@@ -4134,13 +4181,20 @@ class Game:
             return
         if self.state != STATE_PLAYING or not self.world_ready: return
 
-        events = self.sim.step(dt, pygame.key.get_pressed())
+        keys = pygame.key.get_pressed()
+        recorder = self._live_recorder()
+        if recorder is not None:
+            recorder.before_step(self.sim, keys)
+        events = self.sim.step(dt, keys)
+        if recorder is not None:
+            recorder.after_step(self.sim)
 
         if events['unlocked_shoot']:
             self.level_up_flash = 60
 
         if events['died']:
             self.sound.play('death')
+            self.stop_recording("died")
             avail = self.total_coins + self.player.coins
             max_continues = MAX_CONTINUES + self.owned_abilities.get('revival_potion', 0)
             if self.continues_used < max_continues and avail >= CONTINUE_COST:
@@ -5067,6 +5121,10 @@ def main(argv=None):
     ap.add_argument("--policy", metavar="PATH",
                     help="drive the chaser with a trained policy "
                          "(default: the scripted rules)")
+    ap.add_argument("--record", metavar="DIR",
+                    help="record telemetry of every life played, for player modelling")
+    ap.add_argument("--player", default="player",
+                    help="who is playing; recordings are split by this name")
     args = ap.parse_args(argv)
 
     game = Game()
@@ -5077,7 +5135,13 @@ def main(argv=None):
               f"{len(learner.q_table)} states)")
     else:
         print("chaser policy: scripted baseline")
-    game.run()
+    if args.record:
+        game.enable_recording(args.record, args.player)
+        print(f"recording telemetry to {args.record} as player {args.player!r}")
+    try:
+        game.run()
+    finally:
+        game.stop_recording("quit")
 
 if __name__ == "__main__":
     main()

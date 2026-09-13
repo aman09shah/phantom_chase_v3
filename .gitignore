@@ -40,3 +40,6 @@ venv.bak/
 
 # Experiment output
 runs/
+
+# Telemetry (per-frame player recordings) -- regenerated, and large
+data/

@@ -97,31 +97,48 @@ class DQNAgent:
     training loop and one evaluation protocol.
     """
 
-    def __init__(self, n_actions, config=None, action_names=None, seed=0):
+    def __init__(self, n_actions, config=None, action_names=None, seed=0, context_names=()):
         self.n_actions = int(n_actions)
         self.config = config or DQNConfig()
         self.action_names = tuple(action_names) if action_names else None
         self.seed = seed
+        # Extra inputs about the player's history (roadmap 4.9), appended after
+        # the base features.  Empty for every Phase 03 agent, which keeps their
+        # networks and checkpoints exactly as they were.
+        self.context_names = tuple(context_names)
+        self.input_dim = FEATURE_DIM + len(self.context_names)
 
         # Weight initialisation draws from torch's global RNG, so it is seeded
         # here rather than left to whatever ran before. Everything else — action
         # selection, replay sampling — uses its own generator.
         torch.manual_seed(seed)
         hidden = tuple(self.config.hidden)
-        self.online = QNetwork(FEATURE_DIM, self.n_actions, hidden)
-        self.target = QNetwork(FEATURE_DIM, self.n_actions, hidden)
+        self.online = QNetwork(self.input_dim, self.n_actions, hidden)
+        self.target = QNetwork(self.input_dim, self.n_actions, hidden)
         self.target.load_state_dict(self.online.state_dict())
         self.target.eval()
 
         self.optimizer = torch.optim.Adam(self.online.parameters(), lr=self.config.lr)
-        self.replay = ReplayBuffer(self.config.buffer_size, FEATURE_DIM, seed=seed)
+        self.replay = ReplayBuffer(self.config.buffer_size, self.input_dim, seed=seed)
         self._rng = np.random.default_rng(seed + 9973)   # offset: not the replay stream
 
         self.steps = 0          # decisions taken
         self.updates = 0        # gradient steps
         self.episodes = 0
         self.losses = []
-        self._scratch = np.empty(FEATURE_DIM, dtype=np.float32)
+        self._scratch = np.empty(self.input_dim, dtype=np.float32)
+
+    def _encode(self, obs, out=None):
+        """Base features, then context values if this agent was built with any.
+
+        An agent with context handed an observation without it fails here,
+        loudly, rather than training on a vector with stale trailing inputs.
+        """
+        vector = np.empty(self.input_dim, dtype=np.float32) if out is None else out
+        encode(obs, vector[:FEATURE_DIM])
+        if self.context_names:
+            vector[FEATURE_DIM:] = obs.context
+        return vector
 
     # ---- policy ----------------------------------------------------------
 
@@ -141,14 +158,14 @@ class DQNAgent:
         """Choose an action for one observation."""
         if training and self._rng.random() < self.epsilon:
             return int(self._rng.integers(self.n_actions))
-        values = self.q_values(encode(obs, self._scratch))
+        values = self.q_values(self._encode(obs, self._scratch))
         best = np.flatnonzero(values == values.max())
         return int(best[0]) if len(best) == 1 else int(self._rng.choice(best))
 
     # ---- learning --------------------------------------------------------
 
     def observe_transition(self, obs, action, reward, next_obs, done):
-        self.replay.add(encode(obs), action, reward, encode(next_obs), done)
+        self.replay.add(self._encode(obs), action, reward, self._encode(next_obs), done)
         self.steps += 1
         cfg = self.config
         if len(self.replay) >= cfg.warmup and self.steps % cfg.learn_every == 0:
@@ -193,8 +210,8 @@ class DQNAgent:
 
     def frozen_copy(self, seed=0):
         """A snapshot with learning off, for evaluating mid-training."""
-        clone = DQNAgent(self.n_actions, self.config,
-                         action_names=self.action_names, seed=seed)
+        clone = DQNAgent(self.n_actions, self.config, action_names=self.action_names,
+                         seed=seed, context_names=self.context_names)
         clone.online.load_state_dict(self.online.state_dict())
         clone.target.load_state_dict(self.target.state_dict())
         clone.online.eval()
@@ -221,6 +238,7 @@ class DQNAgent:
             "n_actions": self.n_actions,
             "action_names": list(self.action_names) if self.action_names else None,
             "feature_names": list(FEATURE_NAMES),
+            "context_names": list(self.context_names),
             "seed": self.seed,
             "steps_trained": self.steps,
             "updates": self.updates,
@@ -252,7 +270,8 @@ class DQNAgent:
                              f"{FEATURE_DIM}). Retrain rather than load it.")
 
         agent = cls(data["n_actions"], DQNConfig(**data.get("agent_config", {})),
-                    action_names=names, seed=data.get("seed", 0))
+                    action_names=names, seed=data.get("seed", 0),
+                    context_names=data.get("context_names", ()))
         agent.online.load_state_dict(data["state_dict"])
         agent.target.load_state_dict(data["state_dict"])
         agent.online.eval()

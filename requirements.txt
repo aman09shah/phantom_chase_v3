@@ -15,6 +15,8 @@ pytest==9.1.1
 # implemented in phantom/stats.py rather than pulled from SciPy, so every number
 # in the report comes from code a reader can inspect and a seed they can rerun.
 #
-# Added as the later roadmap phases land:
-#   torch          — Phase 03, DQN
-#   scikit-learn   — Phase 04, baselines and metrics
+# Phase 03 — DQN.  The CPU build is enough: the network is two 128-unit layers.
+torch==2.14.0
+
+# Phase 04 — player-model baselines (gradient boosting) and classification metrics
+scikit-learn==1.9.1

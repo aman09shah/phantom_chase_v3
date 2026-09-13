@@ -108,3 +108,58 @@ def test_sprint_can_out_pace_a_forward_running_player():
     sprint_speed = enemy.speed * enemy.SPRINT_MULT
     assert sprint_speed > player.vx, (
         f"sprint {sprint_speed:.2f}px/frame cannot catch a player at {player.vx:.2f}")
+
+
+# ---------------------------------------------------------------------------
+# long runs
+# ---------------------------------------------------------------------------
+# Everything above ends when the player dies, around t=20s -- before the chaser
+# has met much terrain.  A person who dodges well plays for minutes, and that is
+# where it used to get trapped: walking into a barrier or a low ledge on flat
+# ground, it zeroed its velocity every frame, and the hop meant to clear the
+# obstacle checked on_ground inside the collision loop, where it is never true
+# on the flat.  The chaser stood there for the rest of the run.  Keeping the
+# player alive is what exposes that.
+
+LONG_SEEDS = tuple(range(8))
+
+
+def immortal_chase(seed, steps=7200, keys=HOLDING_FORWARD):
+    set_seed(seed)
+    sim = make_sim()
+    sim.reset()
+    longest_freeze = freeze = onscreen = 0
+    for _ in range(steps):
+        sim.player.health = sim.player.max_health
+        x0 = sim.enemy.world_x
+        sim.step(1 / 60, keys)
+        enemy = sim.enemy
+        trying = enemy.current_action in ("advance", "sprint", "jump", "ability")
+        # Standing still beside the player is arriving, not being trapped: an
+        # immortal player can be pinned against a ledge too, and the chaser
+        # correctly stops next to them.
+        away = abs(sim.player.world_x - enemy.world_x) > 60
+        if trying and away and enemy.stunned == 0 and abs(enemy.world_x - x0) < 0.01:
+            freeze += 1
+            longest_freeze = max(longest_freeze, freeze)
+        else:
+            freeze = 0
+        screen_x = enemy.world_x - sim.camera.x
+        onscreen += -100 < screen_x < game.WIDTH + 100
+    return {"longest_freeze": longest_freeze, "onscreen_fraction": onscreen / steps}
+
+
+@pytest.mark.parametrize("seed", LONG_SEEDS)
+def test_the_chaser_is_never_trapped_by_terrain(seed):
+    """Over two minutes the chaser never stands still for a second while moving."""
+    stats = immortal_chase(seed)
+    assert stats["longest_freeze"] < 60, (
+        f"seed {seed}: chaser frozen {stats['longest_freeze']} frames "
+        f"while trying to move")
+
+
+@pytest.mark.parametrize("seed", LONG_SEEDS)
+def test_the_chaser_stays_on_screen_over_a_long_run(seed):
+    stats = immortal_chase(seed)
+    assert stats["onscreen_fraction"] >= 0.90, (
+        f"seed {seed}: chaser visible only {stats['onscreen_fraction']:.0%} of a 2-minute run")

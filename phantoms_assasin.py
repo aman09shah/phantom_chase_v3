@@ -1248,6 +1248,12 @@ class ChaserEnemy:
     SPRINT_MULT = 3.0
     RETREAT_MULT = 0.8
 
+    # A standing jump reaches jump_power**2 / (2 * GRAVITY) = 14**2/1.6 =
+    # ~122px.  Hop a step up to this height on contact; above it the jump
+    # would not clear anyway, so the chaser is genuinely walled in and the
+    # policy has to route around.
+    CLIMB_REACH = 100.0
+
     # Frames a chosen action is held for.  At 60fps a fresh decision every
     # frame gives a discount horizon of 1/(1-gamma) decisions — with gamma=0.9
     # that was 10 frames, about 0.17s, shorter than anything in this game.
@@ -1637,6 +1643,8 @@ class ChaserEnemy:
         # collision sub-step, so the magnitude does not depend on how finely
         # the physics happens to be stepped at that speed.
         blocked = False
+        ledge_top = None     # top of a climbable platform edge we walked into
+        ledge_edge = None    # and the x of the face that stopped us
 
         for _step in range(steps):
             self.world_x += step_dx
@@ -1666,11 +1674,27 @@ class ChaserEnemy:
                         self.y = pr.bottom + self.height; self.vy = 0
                         step_dy = 0
                     elif min_overlap == overlap_left and self.vx > 0:
+                        # Walking into the side of a platform.  Barriers below
+                        # get an auto-hop here and platforms did not, so a
+                        # raised ledge was an unclimbable wall: vx was zeroed
+                        # every frame, apply_action set it again, and the chaser
+                        # ground against the edge forever while the player ran
+                        # off.  Nothing in the policy could recover it either —
+                        # _traverse_terrain only jumps *pits*, and the climb rule
+                        # needs the player overhead, which a player running away
+                        # on the flat never is.  Recorded here, hopped after the
+                        # loop: on_ground is cleared before it and only set
+                        # again when the ground platform is processed, so an
+                        # in-loop check fails whenever the ledge comes first.
                         self.world_x = pr.left - self.width // 2; self.vx = 0
                         step_dx = 0
+                        if 0 < self.y - pr.top <= self.CLIMB_REACH:
+                            ledge_top, ledge_edge = pr.top, pr.left
                     elif min_overlap == overlap_right and self.vx < 0:
                         self.world_x = pr.right + self.width // 2; self.vx = 0
                         step_dx = 0
+                        if 0 < self.y - pr.top <= self.CLIMB_REACH:
+                            ledge_top, ledge_edge = pr.top, pr.right
 
                     er = pygame.Rect(int(self.world_x) - self.width // 2,
                                      int(self.y) - self.height, self.width, self.height)
@@ -1697,16 +1721,22 @@ class ChaserEnemy:
                             step_dy = 0
                         elif min_overlap == overlap_left and self.vx > 0:
                             # Side collision: push out AND auto-jump over
+                            # Hop it after the loop, like a platform edge.  This
+                            # used to jump right here "if self.on_ground", which
+                            # on flat ground is never true inside the loop: int(y)
+                            # truncation keeps the ground rect from registering a
+                            # collision, so on_ground is only restored by the hard
+                            # floor below.  The hop never fired, and a barrier on
+                            # the flat trapped the chaser for good.
                             self.world_x = obs_r.left - self.width // 2
                             step_dx = 0
                             blocked = True
-                            if self.on_ground:
-                                self.vy = self.jump_power * 0.8
-                                self.on_ground = False
+                            ledge_top, ledge_edge = obs_r.top, obs_r.left
                         elif min_overlap == overlap_right and self.vx < 0:
                             self.world_x = obs_r.right + self.width // 2
                             step_dx = 0
                             blocked = True
+                            ledge_top, ledge_edge = obs_r.top, obs_r.right
 
                         er = pygame.Rect(int(self.world_x) - self.width // 2,
                                          int(self.y) - self.height,
@@ -1720,6 +1750,17 @@ class ChaserEnemy:
             self.y = GROUND_Y; self.vy = 0; self.on_ground = True
         if self.y > HEIGHT + 200:
             self.y = GROUND_Y - 50; self.vy = 0
+
+        # Hop only when the player is on the far side of what stopped us.  A
+        # player pinned against the near face of a low ledge is right here; a
+        # hop puts the chaser on the ledge directly overhead, 60px up and out
+        # of contact range, where it stays for the rest of the run.
+        if ledge_top is not None and self.on_ground:
+            player_beyond = (player.world_x > ledge_edge if ledge_edge >= self.world_x
+                             else player.world_x < ledge_edge)
+            if player_beyond:
+                self.vy = self.jump_power
+                self.on_ground = False
 
         # Update fireballs
         for fb in self.fireballs[:]:

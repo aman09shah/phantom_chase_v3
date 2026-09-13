@@ -647,7 +647,10 @@ class Coin:
     def __init__(self, x, y, chunk_id=0):
         self.x = x; self.y = y
         self.chunk_id = chunk_id; self.collected = False
-        self.phase = random.random() * 6.28
+        # From position rather than the world RNG, so placing coins can never
+        # shift how the rest of the level is generated; neighbours bob as a
+        # gentle wave along the grid.
+        self.phase = (x * 0.0157) % 6.283
 
     def draw(self, surface, cam_x, t):
         if self.collected: return
@@ -2474,9 +2477,21 @@ _MAX_JUMP_HEIGHT = int((PLAYER_JUMP_POWER ** 2) / (2 * GRAVITY))  # ~140 pixels
 _SAFE_JUMP_HEIGHT = int(_MAX_JUMP_HEIGHT * 0.70)  # ~98 pixels — comfortable margin
 _PLATFORM_CEILING = GROUND_Y - _SAFE_JUMP_HEIGHT * 2  # Absolute highest any platform can be
 
-# Uniform coin spacing constants
-_COIN_SPACING_X = 180  # Horizontal gap between coins (uniform)
+# The player's body, for the level-safety rules below.  Must match Player
+# (tests/test_level_generation.py checks it).
+_PLAYER_W, _PLAYER_H = 30, 50
+# Clear floor the player needs beside anything that forces a jump: their own
+# width plus a margin.  With less, a player can end up standing under the end
+# of a ledge with a wall in front -- every jump hits the ledge, the wall cannot
+# be passed, and there is no way back.
+_JUMP_CLEARANCE = _PLAYER_W + 20
+
+# Coins sit on one grid anchored to the world: exactly this far apart
+# everywhere, across chunk boundaries and whatever the layout below them.
+# 400px keeps the coin rate close to the old layout's ~2.2 per 800px chunk.
+_COIN_SPACING_X = 400
 _COIN_Y_ABOVE_SURFACE = 45  # Coins float this many pixels above their surface
+_COIN_AIR_LIFT = 60         # ...and this much higher again over a gap, on a jump's path
 
 class InfiniteWorldGenerator:
     def __init__(self):
@@ -2519,30 +2534,17 @@ class InfiniteWorldGenerator:
 
         # === GROUND — always present for first 3 chunks, then occasional gaps ===
         has_full_ground = chunk_id < 3 or random.random() > min(0.35, diff * 0.04)
+        gap_span = None
         if has_full_ground:
             self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id))
-            # Uniform coins on ground — fixed spacing
-            num_ground_coins = max(1, CHUNK_WIDTH // (_COIN_SPACING_X * 2))
-            start_x = cs + _COIN_SPACING_X // 2
-            spacing = CHUNK_WIDTH // max(1, num_ground_coins)
-            # For chunk 0, skip coins behind the player spawn
-            min_coin_x = SPAWN_X + 50 if chunk_id == 0 else 0
-            for j in range(num_ground_coins):
-                cx = start_x + j * spacing
-                if cx < cs + CHUNK_WIDTH - 50 and cx >= min_coin_x:
-                    self.coins.append(Coin(cx, GROUND_Y - _COIN_Y_ABOVE_SURFACE, chunk_id))
         else:
             # Ground with a jumpable gap
             gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
             gap_w = self._jumpable_gap(diff)
+            gap_span = (gap_x, gap_x + gap_w)
             self.platforms.append(Platform(cs, GROUND_Y, gap_x - cs, 150, chunk_id))
             self.platforms.append(Platform(gap_x + gap_w, GROUND_Y,
                                           cs + CHUNK_WIDTH - gap_x - gap_w + 50, 150, chunk_id))
-            gap_coins = 3
-            gap_spacing = gap_w // (gap_coins + 1)
-            for j in range(gap_coins):
-                self.coins.append(Coin(gap_x + gap_spacing * (j + 1),
-                                      GROUND_Y - 80 - j * 25, chunk_id))
 
         # === ELEVATED PLATFORMS — skip for spawn chunks (0-1) for clean runway ===
         if chunk_id < 2:
@@ -2566,13 +2568,17 @@ class InfiniteWorldGenerator:
 
             moving = diff > 3 and random.random() < 0.12
             mr = random.randint(20, 40) if moving else 0
+            # A ledge the player can walk under must not reach a gap in the
+            # ground: standing under it, every jump hits its underside, so the
+            # player falls in.  Make it a step instead -- jumped onto, not walked
+            # under -- and hold it still.  Judged at the lowest point it moves to.
+            plat_left, plat_right = px + gap, px + gap + w
+            walk_under = new_y + mr + 25 <= GROUND_Y - _PLAYER_H
+            if (walk_under and gap_span is not None
+                    and plat_left - _JUMP_CLEARANCE < gap_span[1]
+                    and plat_right + _JUMP_CLEARANCE > gap_span[0]):
+                new_y, moving, mr = GROUND_Y - 60, False, 0
             self.platforms.append(Platform(px + gap, new_y, w, 25, chunk_id, moving, mr))
-
-            coin_count = max(1, w // _COIN_SPACING_X)
-            coin_spacing = w // (coin_count + 1)
-            for j in range(coin_count):
-                self.coins.append(Coin(px + gap + coin_spacing * (j + 1),
-                                      new_y - _COIN_Y_ABOVE_SURFACE, chunk_id))
 
             py = new_y
             px += gap + w
@@ -2609,6 +2615,39 @@ class InfiniteWorldGenerator:
             else:
                 self.powerups.append(PowerUp(cs + CHUNK_WIDTH//2, GROUND_Y - 80, 'heal', chunk_id))
 
+        # === COINS — last, once everything they sit above exists ===
+        self._place_coins(chunk_id)
+
+    def _place_coins(self, chunk_id):
+        """One coin every ``_COIN_SPACING_X`` pixels, on a grid anchored to the world.
+
+        Anchored to world x rather than to each chunk, platform or gap, so the
+        spacing is identical everywhere -- across chunk boundaries too --
+        whatever the layout.  Each coin floats a fixed height above the highest
+        solid thing at its x: a wall top, a platform, or the ground.  Over a gap
+        it floats at a fixed height on a jump's path.  Placed after obstacles
+        and power-ups exist, so nothing is deleted afterwards; a slot a power-up
+        already occupies is left to the power-up.
+        """
+        cs = chunk_id * CHUNK_WIDTH
+        offset = _COIN_SPACING_X // 2
+        k = max(0, -(-(cs - offset) // _COIN_SPACING_X))
+        x = offset + k * _COIN_SPACING_X
+        while x < cs + CHUNK_WIDTH:
+            behind_spawn = chunk_id == 0 and x < SPAWN_X + 50
+            taken = any(abs(pu.x - x) < 40 for pu in self.powerups if pu.chunk_id == chunk_id)
+            if not behind_spawn and not taken:
+                self.coins.append(Coin(x, self._coin_height(x), chunk_id))
+            x += _COIN_SPACING_X
+
+    def _coin_height(self, x):
+        tops = [p.y for p in self.platforms if p.x <= x <= p.x + p.width]
+        tops += [o.get_rect().top for o in self.obstacles
+                 if o.active and abs(o.x - x) <= o.width // 2]
+        if not tops:
+            return GROUND_Y - _COIN_AIR_LIFT - _COIN_Y_ABOVE_SURFACE
+        return min(tops) - _COIN_Y_ABOVE_SURFACE
+
     def update(self, cam_x, player_x):
         rightmost = int((player_x + WIDTH * 2) / CHUNK_WIDTH) + 1
         leftmost = int((cam_x - WIDTH) / CHUNK_WIDTH)
@@ -2626,28 +2665,33 @@ class InfiniteWorldGenerator:
 
     def generate_obstacles(self, chunk_id, allowed_types, diff):
         """Generate obstacles for a chunk, only the allowed types.
-        Obstacles can spawn on ground AND on elevated platforms.
-        After placing obstacles, removes any coins that overlap."""
+        Obstacles can spawn on ground AND on elevated platforms."""
         if not allowed_types:
             return
         cs = chunk_id * CHUNK_WIDTH
-        new_obstacles = []
 
         # Collect ground platforms for this chunk
         ground_plats = [p for p in self.platforms
                         if p.chunk_id == chunk_id and p.height >= 100]
 
-        # Collect elevated platforms for this chunk (used to avoid placing walls below them)
+        # Every elevated platform near this chunk, whichever chunk made it: a
+        # platform can overhang a chunk boundary.
         elevated_plats_for_check = [p for p in self.platforms
-                                     if p.chunk_id == chunk_id and p.height < 100]
+                                     if p.height < 100 and p.x < cs + CHUNK_WIDTH + 200
+                                     and p.x + p.width > cs - 200]
 
         def _is_below_platform(x):
-            """Return True if x is directly below an elevated platform (with buffer)."""
-            buffer = 40  # Extra horizontal buffer on each side
-            for ep in elevated_plats_for_check:
-                if (ep.x - buffer) <= x <= (ep.x + ep.width + buffer):
-                    return True
-            return False
+            """True if a wall at x would sit under, or crowd, an elevated platform.
+
+            Measured from the wall's edges, not its centre.  The old rule kept
+            the centre 40px from a ledge, which let a 50px wall end 15px from
+            it -- narrower than the player, who could then be left standing
+            under the ledge's end with the wall in front and no jump possible.
+            """
+            half = Obstacle.TYPES['barrier']['width'] // 2
+            left, right = x - half - _JUMP_CLEARANCE, x + half + _JUMP_CLEARANCE
+            return any(ep.x < right and ep.x + ep.width > left
+                       for ep in elevated_plats_for_check)
 
         # --- Ground obstacles (increased frequency, with retries) ---
         num_ground_obs = random.randint(1, min(3, 1 + int(diff * 0.3)))
@@ -2672,7 +2716,6 @@ class InfiniteWorldGenerator:
             otype = random.choice(allowed_types)
             obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
             self.obstacles.append(obs)
-            new_obstacles.append(obs)
             placed += 1
 
         # --- Fallback: if no ground obstacles placed, force one on valid ground ---
@@ -2687,7 +2730,6 @@ class InfiniteWorldGenerator:
                     otype = random.choice(allowed_types)
                     obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
                     self.obstacles.append(obs)
-                    new_obstacles.append(obs)
 
         # --- Elevated platform obstacles (random chance per platform) ---
         elevated_plats = [p for p in self.platforms
@@ -2704,16 +2746,6 @@ class InfiniteWorldGenerator:
                 otype = random.choice(allowed_types)
                 obs = Obstacle(ox, int(plat.y), otype, chunk_id)
                 self.obstacles.append(obs)
-                new_obstacles.append(obs)
-
-        # --- Remove coins that overlap with newly placed obstacles ---
-        if new_obstacles:
-            min_coin_obs_dist = 60  # Minimum distance between coin and obstacle
-            self.coins = [c for c in self.coins
-                          if c.collected or not any(
-                              abs(c.x - ob.x) < min_coin_obs_dist and
-                              abs(c.y - (ob.y - ob.height // 2)) < 80
-                              for ob in new_obstacles)]
 
     def draw(self, surface, cam_x, t):
         for p in self.platforms: p.draw(surface, cam_x, t)

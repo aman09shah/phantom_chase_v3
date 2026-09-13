@@ -5144,6 +5144,9 @@ def main(argv=None):
                     help="record telemetry of every life played, for player modelling")
     ap.add_argument("--player", default="player",
                     help="who is playing; recordings are split by this name")
+    ap.add_argument("--dda", metavar="DIR",
+                    help="adjust threat difficulty with the flow controller fitted in "
+                         "DIR (e.g. results/phase05); off by default")
     args = ap.parse_args(argv)
 
     game = Game()
@@ -5157,6 +5160,13 @@ def main(argv=None):
     if args.record:
         game.enable_recording(args.record, args.player)
         print(f"recording telemetry to {args.record} as player {args.player!r}")
+    if args.dda:
+        from phantom.dda.controller import FlowController
+        game.sim.dda = FlowController.from_results(args.dda)
+        print(f"dynamic difficulty: on, flow band {game.sim.dda.low:.1f}-"
+              f"{game.sim.dda.high:.1f} hits/min")
+    else:
+        print("dynamic difficulty: off")
     try:
         game.run()
     finally:

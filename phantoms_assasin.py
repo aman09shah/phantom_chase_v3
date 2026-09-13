@@ -2492,6 +2492,7 @@ _JUMP_CLEARANCE = _PLAYER_W + 20
 _COIN_SPACING_X = 400
 _COIN_Y_ABOVE_SURFACE = 45  # Coins float this many pixels above their surface
 _COIN_AIR_LIFT = 60         # ...and this much higher again over a gap, on a jump's path
+_COIN_CLEARANCE = 20        # a coin this near a wall or ledge edge sits on top of it, not beside it
 
 class InfiniteWorldGenerator:
     def __init__(self):
@@ -2641,9 +2642,12 @@ class InfiniteWorldGenerator:
             x += _COIN_SPACING_X
 
     def _coin_height(self, x):
-        tops = [p.y for p in self.platforms if p.x <= x <= p.x + p.width]
+        # Within _COIN_CLEARANCE of a wall or ledge edge counts as above it, so
+        # a coin sits on top rather than hugging the side of it.
+        c = _COIN_CLEARANCE
+        tops = [p.y for p in self.platforms if p.x - c <= x <= p.x + p.width + c]
         tops += [o.get_rect().top for o in self.obstacles
-                 if o.active and abs(o.x - x) <= o.width // 2]
+                 if o.active and abs(o.x - x) <= o.width // 2 + c]
         if not tops:
             return GROUND_Y - _COIN_AIR_LIFT - _COIN_Y_ABOVE_SURFACE
         return min(tops) - _COIN_Y_ABOVE_SURFACE

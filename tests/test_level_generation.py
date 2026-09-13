@@ -52,13 +52,17 @@ def test_coins_sit_on_one_uniform_grid(seed):
 def test_coins_float_a_fixed_height_and_never_inside_anything(seed):
     world = _world(seed)
     for coin in world.coins:
-        tops = [p.y for p in world.platforms if p.x <= coin.x <= p.x + p.width]
+        c = game._COIN_CLEARANCE
+        tops = [p.y for p in world.platforms if p.x - c <= coin.x <= p.x + p.width + c]
         tops += [o.get_rect().top for o in world.obstacles
-                 if abs(o.x - coin.x) <= o.width // 2]
+                 if abs(o.x - coin.x) <= o.width // 2 + c]
         surface = min(tops) if tops else game.GROUND_Y - game._COIN_AIR_LIFT
         assert coin.y == surface - game._COIN_Y_ABOVE_SURFACE
+        # the coin's 8px disc and most of its glow touch nothing solid -- not
+        # merely a centre outside the rect, which still let one weld itself
+        # to a wall's corner
         solids = [p.get_rect() for p in world.platforms] + [o.get_rect() for o in world.obstacles]
-        assert not any(r.collidepoint(coin.x, coin.y) for r in solids)
+        assert not any(r.inflate(24, 24).collidepoint(coin.x, coin.y) for r in solids), coin.x
 
 
 def test_placing_a_coin_does_not_touch_the_world_rng():

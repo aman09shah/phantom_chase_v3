@@ -41,10 +41,13 @@ pip install -r requirements.txt
 4. Collect coins to purchase upgrades in the shop and push for new high scores!
 
 ## Controls
-- **Jump:** `Space` or `Up Arrow` (Press again in mid-air for a Double Jump)
-- **Dash:** `Left Shift` or `Z`
-- **Shoot:** `X` or `Mouse Click`
+- **Sprint:** `Right Arrow` or `D`
+- **Jump:** `Space`, `W` or `Up Arrow` (hold for a higher jump; press again in mid-air to double jump with Anti-Grav Boots)
+- **Dash:** `Shift` (needs Phase Dash)
+- **Shoot backwards:** `F` (needs the Neural Blaster, or unlocks free at 60 m)
 - **Pause:** `Escape` or `P`
+- **Sound:** `M`
+- **Menus:** arrow keys and `Enter`, or the mouse. Game over: `R` to play again, `Space` for the menu. Continue prompt: `Y` / `N`.
 
 ## Training and playing against a learned policy
 

@@ -62,6 +62,8 @@ STATE_CONTINUE = 5
 STATE_COUNTDOWN = 6
 STATE_BOOT_SCREEN = 7
 STATE_GUIDE = 8
+STATE_SETTINGS = 9
+STATE_STATS = 10
 
 CONTINUE_COST = 100
 CONTINUE_TIMER_SECONDS = 10
@@ -73,6 +75,14 @@ DASH_DURATION = 12
 DASH_COOLDOWN = 120
 FIREBALL_COOLDOWN_MAX = 150
 SAVE_FILE = "phantom_chase_save.json"
+
+# Player settings, persisted in the save file (Settings menu).
+DEFAULT_SETTINGS = {'sound': True, 'screen_shake': True, 'flash_effects': True, 'controls_hint': True}
+SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',
+                  'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT'}
+# Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
+DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_collected': 0,
+                 'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0}
 
 # ============================================================================
 # SOUND MANAGER
@@ -86,11 +96,13 @@ class SoundManager:
         self.game_music = None
         self.music_channel = None
         self._current_track = None
+        self.available = True
         try:
             self._gen()
             self._generate_music()
         except Exception:
             self.enabled = False
+            self.available = False
 
     def _mk(self, w, v=0.25):
         w = np.clip(w * v, -1, 1)
@@ -415,6 +427,7 @@ class Camera:
     def __init__(self):
         self.x = 0.0
         self.shake = 0.0
+        self.shake_scale = 1.0   # player setting: 0 turns screen shake off
 
     def update(self, player_x, scroll_speed):
         target = player_x - SPAWN_X
@@ -423,7 +436,7 @@ class Camera:
         if self.shake < 0.5: self.shake = 0
 
     def add_shake(self, amt):
-        self.shake = max(self.shake, amt)
+        self.shake = max(self.shake, amt * self.shake_scale)
 
     def get_x(self):
         return self.x + VFX_RNG.uniform(-self.shake, self.shake)
@@ -806,6 +819,7 @@ class Player:
         self.on_ground = False
         self.health = 200; self.max_health = 200
         self.coins = 0; self.facing_right = True
+        self.coins_collected = 0   # every coin picked up this run; spending never lowers it
         self.invincible = 0
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
         self.fireball_cooldown = 0; self.fireballs = []
@@ -1938,7 +1952,7 @@ class ChaserEnemy:
 
             # Main announcement text — large and bold
             title_font = pygame.font.Font(None, 52)
-            title_txt = title_font.render(f"⚠  {self.ability_announce}  ⚠", True, ab_col)
+            title_txt = title_font.render(f"!!  {self.ability_announce}  !!", True, ab_col)
             title_txt.set_alpha(alpha)
             surface.blit(title_txt, (WIDTH // 2 - title_txt.get_width() // 2, banner_y + 8))
 
@@ -2765,6 +2779,7 @@ class InfiniteWorldGenerator:
 class MenuSystem:
     def __init__(self):
         self.buttons = {}
+        self.selected = None   # keyboard focus: a button name
         self.font_lg = pygame.font.Font(None, 74)
         self.font_md = pygame.font.Font(None, 48)
         self.font_sm = pygame.font.Font(None, 36)
@@ -2774,23 +2789,28 @@ class MenuSystem:
 
     def reset_hover(self):
         """Reset all button hover states."""
+        self.selected = None
         for btn in self.buttons.values():
             btn['hover'] = False
 
-    def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0):
+    def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0,
+             backdrop=True):
         t = pygame.time.get_ticks() / 1000
 
         if is_main_menu:
             self._draw_main_menu(surface, title, t, high_score, total_coins, menu_elapsed)
         else:
-            # Fallback for pause menu etc.
-            surface.fill(MENU_BG)
-            for x in range(0, WIDTH, 40):
-                off = int(math.sin(t + x * 0.01) * 10)
-                pygame.draw.line(surface, DARK_GRID, (x, 0), (x + off, HEIGHT))
-            for y in range(0, HEIGHT, 40):
-                off = int(math.cos(t + y * 0.01) * 10)
-                pygame.draw.line(surface, DARK_GRID, (0, y), (WIDTH, y + off))
+            # Pause, settings and stats.  backdrop=False draws over whatever is
+            # already on screen: the pause menu used to wipe the game it was
+            # pausing with this full-screen fill.
+            if backdrop:
+                surface.fill(MENU_BG)
+                for x in range(0, WIDTH, 40):
+                    off = int(math.sin(t + x * 0.01) * 10)
+                    pygame.draw.line(surface, DARK_GRID, (x, 0), (x + off, HEIGHT))
+                for y in range(0, HEIGHT, 40):
+                    off = int(math.cos(t + y * 0.01) * 10)
+                    pygame.draw.line(surface, DARK_GRID, (0, y), (WIDTH, y + off))
             if title:
                 ts = self.font_lg.render(title, True, NEON_CYAN)
                 tsh = self.font_lg.render(title, True, NEON_PURPLE)
@@ -2872,7 +2892,9 @@ class MenuSystem:
                              (0, y), (WIDTH, y))
 
         # ── DIGITAL RAIN (Matrix-style falling characters) ──
-        rain_chars = "01アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミム"
+        # ASCII only: the default font has no katakana, so the original
+        # characters rendered as columns of empty boxes.
+        rain_chars = "0123456789ABCDEF<>/=+*#"
         rain_font = pygame.font.Font(None, 16)
         for col_i in range(0, WIDTH, 22):
             rng_col = random.Random(col_i * 7 + 13)
@@ -3260,7 +3282,7 @@ class MenuSystem:
         # === STATS BAR ===
         stats_y = HEIGHT - 42
         stat_font = pygame.font.Font(None, 26)
-        stats_text = f"High Score: {high_score}  |  Total Coins: {total_coins}  |  M: Toggle Sound"
+        stats_text = f"High Score: {high_score}  |  Total Coins: {total_coins}  |  Arrows + ENTER or mouse"
         stat_surf = stat_font.render(stats_text, True, (80, 90, 120))
         # Subtle stat glow
         sg = stat_font.render(stats_text, True, (0, 40, 60))
@@ -3283,15 +3305,39 @@ class MenuSystem:
         if menu_elapsed < 2.5:
             return None
         if event.type == pygame.MOUSEMOTION:
-            for btn in self.buttons.values():
+            for name, btn in self.buttons.items():
                 btn['hover'] = btn['rect'].collidepoint(event.pos)
-        if event.type == pygame.MOUSEBUTTONDOWN:
+                if btn['hover']:
+                    self.selected = name
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for name, btn in self.buttons.items():
                 if btn['rect'].collidepoint(event.pos):
-                    if sound: sound.play('static_click')
-                    if btn['callback']: btn['callback']()
-                    return name
+                    return self.activate(name, sound)
+        if event.type == pygame.KEYDOWN:
+            # The game is played on the keyboard; its menus should be too.
+            names = list(self.buttons)
+            if names and event.key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
+                step = -1 if event.key in (pygame.K_UP, pygame.K_w) else 1
+                if self.selected in names:
+                    index = (names.index(self.selected) + step) % len(names)
+                else:
+                    index = 0 if step > 0 else len(names) - 1
+                self.select(names[index])
+                if sound: sound.play('click')
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.selected in self.buttons:
+                return self.activate(self.selected, sound)
         return None
+
+    def select(self, name):
+        self.selected = name
+        for other, btn in self.buttons.items():
+            btn['hover'] = other == name
+
+    def activate(self, name, sound=None):
+        if sound: sound.play('static_click')
+        callback = self.buttons[name]['callback']
+        if callback: callback()
+        return name
 
 
 # ============================================================================
@@ -3969,6 +4015,7 @@ class SimCore:
                     coin.x += (-dx * 0.1); coin.y += (-dy * 0.1)
                 if math.hypot(dx, dy) < collect_range:
                     coin.collected = True; self.player.coins += 1
+                    self.player.coins_collected += 1
                     self.player.combo += 1; self.player.combo_timer = 120
                     self.sound.play('coin')
                     self.particles.emit(coin.x, coin.y, 6, NEON_YELLOW,
@@ -4030,7 +4077,9 @@ class SimCore:
 
         # Score multiplier from shop
         score_mult = 2 if self.owned_abilities.get('score_mult') else 1
-        self.score = (int(self.player.distance / 10) + self.player.coins * 100) * score_mult
+        # Coins *collected*, not coins held: scoring from the wallet meant that
+        # paying for a continue took 100 points off the score per coin spent.
+        self.score = (int(self.player.distance / 10) + self.player.coins_collected * 100) * score_mult
 
         events['died'] = self.player.health <= 0
         return events
@@ -4054,7 +4103,10 @@ class Game:
         self.high_score = self.save_data.get('high_score', 0)
         self.total_coins = self.save_data.get('total_coins', 0)
         self.owned_abilities = self.save_data.get('abilities', {})
+        self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
+        self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
+        self._apply_settings()
         self._shop_scroll = 0
         self._menu_enter_time = time.time()  # Track when menu was entered
         self._first_menu_visit = True  # Glitch intro only on first launch
@@ -4062,14 +4114,31 @@ class Game:
         self.damage_flash = 0; self.level_up_flash = 0
 
     def _setup_menus(self):
-        bw, bh = 300, 60; sy = 210; sp = 70
-        self.menu.add_button('play', 'PLAY', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.start_game)
-        self.menu.add_button('shop', 'SHOP', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.open_shop)
-        self.menu.add_button('guide', 'GAME GUIDE', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.open_guide)
-        self.menu.add_button('exit', 'EXIT', pygame.Rect(WIDTH//2-bw//2, sy+sp*3, bw, bh), self.exit_game)
-        self.pause_menu.add_button('resume', 'RESUME', pygame.Rect(WIDTH//2-bw//2, sy, bw, bh), self.resume_game)
-        self.pause_menu.add_button('restart', 'RESTART', pygame.Rect(WIDTH//2-bw//2, sy+sp, bw, bh), self.restart_game)
-        self.pause_menu.add_button('menu', 'MAIN MENU', pygame.Rect(WIDTH//2-bw//2, sy+sp*2, bw, bh), self.to_menu)
+        bw, bh = 300, 56; sy = 196; sp = 66
+        x = WIDTH // 2 - bw // 2
+
+        def row(i):
+            return pygame.Rect(x, sy + sp * i, bw, bh)
+
+        self.menu.add_button('play', 'PLAY', row(0), self.start_game)
+        self.menu.add_button('shop', 'SHOP', row(1), self.open_shop)
+        self.menu.add_button('stats', 'STATS', row(2), self.open_stats)
+        self.menu.add_button('guide', 'GAME GUIDE', row(3), self.open_guide)
+        self.menu.add_button('settings', 'SETTINGS', row(4), lambda: self.open_settings(STATE_MENU))
+        self.menu.add_button('exit', 'EXIT', row(5), self.exit_game)
+        self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
+        self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)
+        self.pause_menu.add_button('settings', 'SETTINGS', row(2), lambda: self.open_settings(STATE_PAUSED))
+        self.pause_menu.add_button('menu', 'MAIN MENU', row(3), self.to_menu)
+        # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
+        # the save has been loaded.
+        self.settings_menu = MenuSystem()
+        for i, key in enumerate(SETTING_LABELS):
+            self.settings_menu.add_button(key, SETTING_LABELS[key], row(i),
+                                          lambda k=key: self.toggle_setting(k))
+        self.settings_menu.add_button('back', 'BACK', row(len(SETTING_LABELS)), self.close_settings)
+        self.stats_menu = MenuSystem()
+        self.stats_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 110, bw, bh), self.to_menu)
 
     # ---- simulation proxies ----------------------------------------------
     # SimCore owns the world now.  These keep the ~180 existing self.player /
@@ -4170,6 +4239,65 @@ class Game:
     def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
     def exit_game(self): self._save(); pygame.quit(); exit()
     def resume_game(self): self.state = STATE_PLAYING
+
+    # ---- settings & stats ---------------------------------------------------
+
+    def open_settings(self, return_state):
+        self._settings_return = return_state
+        self.settings_menu.reset_hover()
+        self.state = STATE_SETTINGS
+
+    def close_settings(self):
+        self._save(bank_coins=False)
+        if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
+            self.state = STATE_PAUSED
+        else:
+            self.to_menu()
+
+    def toggle_setting(self, key):
+        self.settings[key] = not self.settings[key]
+        self._apply_settings()
+        self._save(bank_coins=False)
+
+    def _apply_settings(self):
+        """Push settings into the systems they control, and relabel the menu."""
+        if getattr(self.sound, 'available', True) and self.sound.enabled != self.settings['sound']:
+            self.sound.toggle()
+        self.camera.shake_scale = 1.0 if self.settings['screen_shake'] else 0.0
+        for key, label in SETTING_LABELS.items():
+            self.settings_menu.buttons[key]['text'] = f"{label}: {'ON' if self.settings[key] else 'OFF'}"
+
+    def open_stats(self):
+        self.stats_menu.reset_hover()
+        self.state = STATE_STATS
+
+    def _continues_allowed(self):
+        return MAX_CONTINUES + self.owned_abilities.get('revival_potion', 0)
+
+    def _record_run(self):
+        """Fold a finished run into the lifetime stats."""
+        p, s = self.player, self.stats
+        metres = int(p.distance / 50)
+        s['runs'] += 1
+        s['best_distance_m'] = max(s['best_distance_m'], metres)
+        s['total_distance_m'] += metres
+        s['coins_collected'] += p.coins_collected
+        s['time_played_s'] += int(self.game_time)
+        s['longest_run_s'] = max(s['longest_run_s'], int(self.game_time))
+        s['continues_used'] += self.continues_used
+
+    def _game_over(self):
+        """End the run: add the coin bonus, then high score, stats and save."""
+        self.state = STATE_GAME_OVER
+        self._run_coins = self.player.coins          # before _save() banks them
+        self._run_score = self.score                 # before the coin bonus
+        self._coin_bonus = self.player.coins * 500
+        self.score += self._coin_bonus
+        # Compared *before* saving: _save() raises the high score to this score,
+        # which is why "NEW HIGH SCORE" could never appear.
+        self._new_high_score = self.score > self.high_score
+        self._record_run()
+        self._save()
     def restart_game(self):
         self.reset_game(); self._init_world()
         self._countdown_start = time.time()
@@ -4204,20 +4332,32 @@ class Game:
             pass
         return {}
 
-    def _save(self):
-        """Persist stats to file."""
+    def _save(self, bank_coins=True):
+        """Persist progress to file.
+
+        ``bank_coins=False`` saves settings mid-run without moving the run's
+        coins into the bank, which would zero that run's end-of-run coin bonus.
+        """
         try:
-            self.high_score = max(self.score, self.high_score)
-            if self.player:
-                self.total_coins += self.player.coins
-                self.player.coins = 0  # Avoid double-counting
+            if bank_coins:
+                self.high_score = max(self.score, self.high_score)
+                if self.player:
+                    self.total_coins += self.player.coins
+                    self.player.coins = 0  # Avoid double-counting
             data = {
                 'high_score': self.high_score,
                 'total_coins': self.total_coins,
-                'abilities': self.owned_abilities
+                'abilities': self.owned_abilities,
+                'settings': getattr(self, 'settings', dict(DEFAULT_SETTINGS)),
+                'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
             }
-            with open(SAVE_FILE, 'w') as f:
+            # Write a temporary file and swap it in.  Writing in place meant a
+            # crash mid-write left a truncated file, which loads as {} and
+            # silently wipes every coin and purchase.
+            tmp = SAVE_FILE + '.tmp'
+            with open(tmp, 'w') as f:
                 json.dump(data, f)
+            os.replace(tmp, SAVE_FILE)
         except Exception: pass
 
     def update(self, dt):
@@ -4240,9 +4380,12 @@ class Game:
         recorder = self._live_recorder()
         if recorder is not None:
             recorder.before_step(self.sim, keys)
+        health_before = self.player.health
         events = self.sim.step(dt, keys)
         if recorder is not None:
             recorder.after_step(self.sim)
+        if self.player.health < health_before:
+            self.damage_flash = 12   # declared from the start, never set: hits had no feedback
 
         if events['unlocked_shoot']:
             self.level_up_flash = 60
@@ -4251,7 +4394,7 @@ class Game:
             self.sound.play('death')
             self.stop_recording("died")
             avail = self.total_coins + self.player.coins
-            max_continues = MAX_CONTINUES + self.owned_abilities.get('revival_potion', 0)
+            max_continues = self._continues_allowed()
             if self.continues_used < max_continues and avail >= CONTINUE_COST:
                 # Show continue prompt
                 self.state = STATE_CONTINUE
@@ -4259,11 +4402,7 @@ class Game:
                 self.continue_timer = CONTINUE_TIMER_SECONDS
             else:
                 # No continues left or can't afford — game over
-                self.state = STATE_GAME_OVER
-                # Snapshot coins before _save() zeroes them
-                self._run_coins = self.player.coins
-                self.score += self.player.coins * 500
-                self._save()
+                self._game_over()
 
         if self.damage_flash > 0: self.damage_flash -= 1
         if self.level_up_flash > 0: self.level_up_flash -= 1
@@ -4282,7 +4421,17 @@ class Game:
             self._draw_game()
             ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             ov.fill((0,0,0,150)); screen.blit(ov, (0,0))
-            self.pause_menu.draw(screen, "PAUSED")
+            self.pause_menu.draw(screen, "PAUSED", backdrop=False)
+        elif self.state == STATE_SETTINGS:
+            if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
+                self._draw_game()
+                ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+                ov.fill((0,0,0,170)); screen.blit(ov, (0,0))
+                self.settings_menu.draw(screen, "SETTINGS", backdrop=False)
+            else:
+                self.settings_menu.draw(screen, "SETTINGS")
+        elif self.state == STATE_STATS:
+            self._draw_stats()
         elif self.state == STATE_GUIDE:
             self._draw_guide()
         elif self.state == STATE_SHOP:
@@ -4314,10 +4463,10 @@ class Game:
         self.player.draw(screen, cam_x, t)
         self.particles.draw(screen, cam_x)
         self._draw_hud(t)
-        if self.damage_flash > 0:
+        if self.damage_flash > 0 and self.settings['flash_effects']:
             fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             fl.fill((255,0,0,int(self.damage_flash*8))); screen.blit(fl, (0,0))
-        if self.level_up_flash > 0:
+        if self.level_up_flash > 0 and self.settings['flash_effects']:
             fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             fl.fill((0,255,255,int(self.level_up_flash*3))); screen.blit(fl, (0,0))
 
@@ -4394,7 +4543,9 @@ class Game:
         screen.blit(self.font_sm.render(diff_txt, True, NEON_RED if self.difficulty > 5 else (150,150,150)), (pu_x, 180))
 
         # Controls
-        hint = self.font_sm.render("→:Sprint  SPACE:Jump  F:Shoot  SHIFT:Dash  ESC:Pause  M:Sound", True, (80,80,80))
+        if not self.settings['controls_hint']:
+            return
+        hint = self.font_sm.render("RIGHT:Sprint  SPACE:Jump  F:Shoot  SHIFT:Dash  ESC/P:Pause  M:Sound", True, (80,80,80))
         screen.blit(hint, (WIDTH//2 - hint.get_width()//2, HEIGHT - 20))
 
     def _get_shop_items(self):
@@ -4408,7 +4559,7 @@ class Game:
             ('armor', 'Reinforced Armor', '+25 max HP per level (stacks)', 75, 'upgrade'),
             ('revival_potion', 'Revival Potion', '+1 extra continue per run (stacks)', 120, 'upgrade'),
             ('magnet_upgrade', 'Coin Magnet+', 'Permanently wider coin collection range', 100, 'ability'),
-            ('score_mult', 'Score Multiplier', '2x score for the entire run!', 200, 'ability'),
+            ('score_mult', 'Score Multiplier', 'Permanently doubles your score', 200, 'ability'),
             # Skins (expensive — multi-game grind)
             ('skin_pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300, 'skin'),
             ('skin_green', 'Toxic Green', 'Radioactive green glow', 300, 'skin'),
@@ -4426,11 +4577,12 @@ class Game:
             ("CONTROLS", NEON_CYAN, [
                 "SPACE / W / UP  —  Jump  (hold for higher jump)",
                 "RIGHT / D       —  Sprint  (1.5x speed)",
-                "F               —  Shoot fireball backward  (needs Neural Blaster)",
+                "F               —  Shoot fireball backward  (Neural Blaster, or free at 60 m)",
                 "SHIFT           —  Dash  (invincible burst, needs Phase Dash)",
                 "SPACE (in air)  —  Double Jump  (needs Anti-Grav Boots)",
-                "ESC             —  Pause game",
+                "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
+                "MENUS           —  Arrow keys + ENTER, or the mouse",
             ]),
             ("GAMEPLAY", NEON_GREEN, [
                 "You are a droid running through an infinite cyberpunk city.",
@@ -4440,11 +4592,11 @@ class Game:
                 "If you fall off the map, you also die instantly.",
                 "The game gets harder the further you run — speed increases,",
                 "  the enemy gets smarter, and new threats appear.",
-                "You can continue up to 2 times per run for 100 coins each.",
+                "You can continue twice per run for 100 coins each (+1 per Revival Potion).",
             ]),
             ("ENEMY AI  (THE PHANTOM)", NEON_RED, [
-                "The Phantom uses machine learning (Q-Learning) to chase you.",
-                "It learns your patterns and adapts in real time!",
+                "The Phantom watches where you are and how you move, and picks",
+                "  one of six moves: advance, sprint, hold, retreat, jump, ability.",
                 "",
                 "STEALTH MODE   — Phantom turns nearly invisible",
                 "RAGE BURST     — Phantom gets 2.5x speed for 4 seconds",
@@ -4452,7 +4604,7 @@ class Game:
                 "PHASE SHIFT    — Phantom passes through platforms",
                 "",
                 "Shoot it with fireballs (F key) to stun it for 1.5 seconds.",
-                "After being stunned, it sprints to catch up!",
+                "After using an ability it has to cool down before the next one.",
             ]),
             ("THREATS", NEON_ORANGE, [
                 "CYBER GUN  (appears at 30s)",
@@ -4480,16 +4632,18 @@ class Game:
                 "  Walls never spawn directly below elevated platforms.",
             ]),
             ("SCORING", NEON_YELLOW, [
-                "Score = (Distance / 10) + (Coins x 100)",
-                "Combo: collect coins in quick succession for combo counter.",
-                "Score Multiplier from shop doubles your entire score!",
-                "Bonus: +500 per coin on death.",
+                "5 points per metre, plus 100 points per coin collected.",
+                "When the run ends, every coin you still hold adds 500 more.",
+                "Spending coins on a continue never lowers your score.",
+                "Score Multiplier (shop) doubles the distance and coin points.",
+                "Combo counts coins collected in quick succession.",
             ]),
             ("SHOP ITEMS", NEON_GREEN, [
                 "Neural Blaster (50)   — Shoot fireballs backward",
                 "Phase Dash (100)      — Invincible dash with SHIFT",
                 "Anti-Grav Boots (150) — Double jump in mid-air",
                 "Reinforced Armor (75) — +25 max HP (stackable)",
+                "Revival Potion (120)  — +1 continue per run (stackable)",
                 "Coin Magnet+ (100)    — Wider coin collection range",
                 "Score Multiplier (200)— 2x score permanently",
                 "Skins (300-800)       — Cosmetic color changes",
@@ -4500,9 +4654,9 @@ class Game:
                 "3. Shoot the Phantom right before it catches you.",
                 "4. Take calculated damage to reset the Cyber Gun timer.",
                 "5. Use barriers strategically — the enemy gets blocked too!",
-                "6. Buy the Neural Blaster first — it's the best value.",
+                "6. Reinforced Armor stacks: every level adds 25 max HP.",
                 "7. The day/night cycle is cosmetic — it doesn't affect gameplay.",
-                "8. Fireball is auto-unlocked free at 3000m distance.",
+                "8. Shooting unlocks for free at 60 m, even without the Neural Blaster.",
             ]),
         ]
 
@@ -4710,9 +4864,9 @@ class Game:
                         status = "OWNED"
                 elif avail >= price:
                     bg_col = (40, 40, 90) if not hover else (60, 60, 130)
-                    status = f"{price} ◆"
+                    status = f"{price} coins"
                 else:
-                    bg_col = (60, 25, 25); status = f"{price} ◆"
+                    bg_col = (60, 25, 25); status = f"{price} coins"
 
                 cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK}[category]
                 pygame.draw.rect(screen, bg_col, r, border_radius=8)
@@ -4735,16 +4889,17 @@ class Game:
         visible_h = visible_area_bottom - visible_area_top
         if total_content_h > visible_h:
             if scroll_y > 0:
+                # Beside the list, not on top of its first row.
                 pygame.draw.polygon(screen, NEON_CYAN, [
-                    (WIDTH//2, visible_area_top + 2),
-                    (WIDTH//2 - 10, visible_area_top + 14),
-                    (WIDTH//2 + 10, visible_area_top + 14)
+                    (WIDTH//2 + 335, visible_area_top + 2),
+                    (WIDTH//2 + 325, visible_area_top + 14),
+                    (WIDTH//2 + 345, visible_area_top + 14)
                 ])
             if scroll_y < total_content_h - visible_h:
                 pygame.draw.polygon(screen, NEON_CYAN, [
-                    (WIDTH//2, visible_area_bottom - 2),
-                    (WIDTH//2 - 10, visible_area_bottom - 14),
-                    (WIDTH//2 + 10, visible_area_bottom - 14)
+                    (WIDTH//2 + 335, visible_area_bottom - 2),
+                    (WIDTH//2 + 325, visible_area_bottom - 14),
+                    (WIDTH//2 + 345, visible_area_bottom - 14)
                 ])
 
         # Back button
@@ -4853,10 +5008,7 @@ class Game:
 
     def _continue_decline(self):
         """Player declined or timer ran out — go to game over."""
-        self.state = STATE_GAME_OVER
-        self._run_coins = self.player.coins  # Snapshot before _save zeroes them
-        self.score += self.player.coins * 500
-        self._save()
+        self._game_over()
 
     def _draw_continue_screen(self):
         """Draw the continue prompt with countdown timer."""
@@ -4918,12 +5070,12 @@ class Game:
 
         # === Cost info ===
         avail = self.total_coins + self.player.coins
-        cost_text = f"Cost: {CONTINUE_COST} ◆   |   You have: {avail} ◆"
+        cost_text = f"Cost: {CONTINUE_COST} coins   |   You have: {avail} coins"
         cost_surf = self.font.render(cost_text, True, NEON_YELLOW)
         screen.blit(cost_surf, (cx - cost_surf.get_width() // 2, bar_y + 25))
 
         # === Continues remaining ===
-        rem_text = f"Continues left: {max(0, MAX_CONTINUES - self.continues_used - 1)} after this"
+        rem_text = f"Continues left: {max(0, self._continues_allowed() - self.continues_used - 1)} after this"
         rem_surf = self.font_sm.render(rem_text, True, (150, 150, 170))
         screen.blit(rem_surf, (cx - rem_surf.get_width() // 2, bar_y + 58))
 
@@ -4945,7 +5097,7 @@ class Game:
             gs = pygame.Surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
             pygame.draw.rect(gs, (*NEON_GREEN, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
             screen.blit(gs, (yes_rect.x - 5, yes_rect.y - 5))
-        yes_txt = self.font.render(f"YES ({CONTINUE_COST}◆)", True, NEON_GREEN if yes_hover else WHITE)
+        yes_txt = self.font.render("YES  [Y]", True, NEON_GREEN if yes_hover else WHITE)
         screen.blit(yes_txt, yes_txt.get_rect(center=yes_rect.center))
 
         # NO button
@@ -4959,7 +5111,7 @@ class Game:
             gs = pygame.Surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
             pygame.draw.rect(gs, (*NEON_RED, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
             screen.blit(gs, (no_rect.x - 5, no_rect.y - 5))
-        no_txt = self.font.render("NO", True, NEON_RED if no_hover else WHITE)
+        no_txt = self.font.render("NO  [N]", True, NEON_RED if no_hover else WHITE)
         screen.blit(no_txt, no_txt.get_rect(center=no_rect.center))
 
         # Store rects for click handling
@@ -5101,25 +5253,76 @@ class Game:
                 pygame.draw.circle(spark_s, (*col, spark_a), (4, 4), 4)
                 screen.blit(spark_s, (spark_x - 4, spark_y - 4))
 
+    def _draw_stats(self):
+        self.stats_menu.draw(screen, "STATS")
+        s, cx = self.stats, WIDTH // 2
+        minutes, seconds = divmod(s['time_played_s'], 60)
+        rows = [("High score", f"{self.high_score:,}"),
+                ("Runs finished", f"{s['runs']:,}"),
+                ("Best distance", f"{s['best_distance_m']:,} m"),
+                ("Longest run", f"{s['longest_run_s']:,} s"),
+                ("Total distance", f"{s['total_distance_m']:,} m"),
+                ("Coins collected", f"{s['coins_collected']:,}"),
+                ("Coins in the bank", f"{self.total_coins:,}"),
+                ("Time played", f"{minutes} min {seconds} s"),
+                ("Continues used", f"{s['continues_used']:,}")]
+        y = 170
+        for label, value in rows:
+            ls = self.font.render(label, True, (170, 170, 190))
+            vs = self.font.render(value, True, WHITE)
+            screen.blit(ls, (cx - 240, y))
+            screen.blit(vs, (cx + 240 - vs.get_width(), y))
+            y += 44
+
     def _draw_game_over(self):
         self._draw_game()
         ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         ov.fill((0,0,0,200)); screen.blit(ov, (0,0))
-        screen.blit(self.font_big.render("GAME OVER", True, NEON_RED),
-                   (WIDTH//2 - self.font_big.size("GAME OVER")[0]//2, HEIGHT//2 - 160))
+        cx = WIDTH // 2
+        title = self.font_big.render("GAME OVER", True, NEON_RED)
+        screen.blit(title, (cx - title.get_width() // 2, 100))
+        if getattr(self, '_new_high_score', False):
+            banner = self.font.render("NEW HIGH SCORE!", True, NEON_YELLOW)
+            screen.blit(banner, (cx - banner.get_width() // 2, 162))
         dist_m = int(self.player.distance / 50) if self.player else 0
-        run_coins = getattr(self, '_run_coins', self.player.coins if self.player else 0)
-        stats = [f"Score: {self.score}", f"Coins earned: {run_coins}",
-                 f"Distance: {dist_m}m", f"Time: {int(self.game_time)}s"]
-        y = HEIGHT//2 - 60
-        for s in stats:
-            st = self.font.render(s, True, WHITE)
-            screen.blit(st, (WIDTH//2 - st.get_width()//2, y)); y += 40
-        if self.score > self.high_score:
-            screen.blit(self.font.render("★ NEW HIGH SCORE! ★", True, NEON_YELLOW),
-                       (WIDTH//2 - 130, y + 10))
-        screen.blit(self.font.render("Press SPACE for Menu", True, NEON_CYAN),
-                   (WIDTH//2 - 130, HEIGHT//2 + 160))
+        run_coins = getattr(self, '_run_coins', 0)
+        # The coin bonus used to be added silently, so the final score jumped
+        # with no explanation.  Show the sum.
+        rows = [("Run score", f"{getattr(self, '_run_score', self.score):,}"),
+                (f"Coin bonus  ({run_coins} x 500)", f"+{getattr(self, '_coin_bonus', 0):,}"),
+                ("Final score", f"{self.score:,}"),
+                ("Best score", f"{self.high_score:,}"),
+                ("Distance", f"{dist_m:,} m   (best {self.stats['best_distance_m']:,} m)"),
+                ("Time", f"{int(self.game_time)} s")]
+        y = 210
+        for label, value in rows:
+            final = label == "Final score"
+            if final:
+                pygame.draw.line(screen, (90, 90, 120), (cx - 260, y - 6), (cx + 260, y - 6), 1)
+            colour = NEON_YELLOW if final else WHITE
+            ls = self.font.render(label, True, colour if final else (170, 170, 190))
+            vs = self.font.render(value, True, colour)
+            screen.blit(ls, (cx - 260, y))
+            screen.blit(vs, (cx + 260 - vs.get_width(), y))
+            y += 42
+        mx, my = pygame.mouse.get_pos()
+        self._gameover_buttons = {}
+        for i, (key, text) in enumerate((('again', 'PLAY AGAIN  [R]'), ('menu', 'MAIN MENU  [SPACE]'))):
+            r = pygame.Rect(cx - 310 + i * 320, 490, 300, 56)
+            hover = r.collidepoint(mx, my)
+            pygame.draw.rect(screen, (30, 30, 60) if hover else (20, 20, 40), r, border_radius=10)
+            pygame.draw.rect(screen, NEON_CYAN if hover else WHITE, r, 3, border_radius=10)
+            txt = self.font.render(text, True, NEON_CYAN if hover else WHITE)
+            screen.blit(txt, txt.get_rect(center=r.center))
+            self._gameover_buttons[key] = r
+
+    def _handle_game_over_click(self, pos):
+        for key, r in getattr(self, '_gameover_buttons', {}).items():
+            if r.collidepoint(pos):
+                self.sound.play('click')
+                self.to_menu()
+                if key == 'again':
+                    self.start_game()
 
     def run(self):
         running = True; last_time = time.time()
@@ -5135,17 +5338,30 @@ class Game:
                             self.state = STATE_MENU
                             self._menu_enter_time = time.time()
                             self.sound.play_music('menu')
-                    elif event.key == pygame.K_ESCAPE:
+                    elif event.key in (pygame.K_ESCAPE, pygame.K_p):
                         if self.state == STATE_PLAYING: self.state = STATE_PAUSED
                         elif self.state == STATE_PAUSED: self.state = STATE_PLAYING
-                        elif self.state == STATE_SHOP: self.to_menu()
-                        elif self.state == STATE_GUIDE: self.to_menu()
-                    if event.key == pygame.K_m: self.sound.toggle()
-                    if self.state == STATE_GAME_OVER and event.key == pygame.K_SPACE: self.to_menu()
+                        elif event.key == pygame.K_ESCAPE:
+                            if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS): self.to_menu()
+                            elif self.state == STATE_SETTINGS: self.close_settings()
+                            elif self.state == STATE_CONTINUE: self._continue_decline()
+                            elif self.state == STATE_GAME_OVER: self.to_menu()
+                    if event.key == pygame.K_m: self.toggle_setting('sound')
+                    if self.state == STATE_GAME_OVER:
+                        if event.key == pygame.K_SPACE: self.to_menu()
+                        elif event.key in (pygame.K_r, pygame.K_RETURN): self.to_menu(); self.start_game()
+                    elif self.state == STATE_CONTINUE:
+                        if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
+                        elif event.key == pygame.K_n: self._continue_decline()
                 if self.state == STATE_MENU:
                     menu_el = time.time() - self._menu_enter_time
                     self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
                 elif self.state == STATE_PAUSED: self.pause_menu.handle_event(event, self.sound)
+                elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
+                elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
+                elif self.state == STATE_GAME_OVER:
+                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                        self._handle_game_over_click(event.pos)
                 elif self.state == STATE_CONTINUE:
                     if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                         self._handle_continue_click(event.pos)

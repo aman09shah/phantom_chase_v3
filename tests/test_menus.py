@@ -1,0 +1,221 @@
+"""Menus, settings, stats, continue and game over, driven through the real Game.
+
+Every check here came out of a review of the game as a player sees it: things
+that were declared but never wired up ("NEW HIGH SCORE", the damage flash),
+numbers the screens got wrong, and symbols the font cannot draw.
+"""
+
+import json
+import unicodedata
+from pathlib import Path
+
+import pytest
+
+from phantom.headless import game
+
+pg = game.pygame
+
+
+@pytest.fixture(scope="module")
+def shell(tmp_path_factory):
+    original = game.SAVE_FILE
+    game.SAVE_FILE = str(tmp_path_factory.mktemp("save") / "menus_save.json")
+    try:
+        yield game.Game()
+    finally:
+        game.SAVE_FILE = original
+
+
+@pytest.fixture
+def g(shell):
+    """The shared Game, returned to a clean main menu for each test."""
+    shell.total_coins = 0
+    shell.high_score = 0
+    shell.owned_abilities.clear()
+    shell.settings = dict(game.DEFAULT_SETTINGS)
+    shell.stats = dict(game.DEFAULT_STATS)
+    shell._apply_settings()
+    shell.state = game.STATE_MENU
+    shell._menu_enter_time -= 99
+    for menu in (shell.menu, shell.pause_menu, shell.settings_menu, shell.stats_menu):
+        menu.reset_hover()
+    return shell
+
+
+def _key(g, menu, key):
+    return menu.handle_event(pg.event.Event(pg.KEYDOWN, key=key), g.sound)
+
+
+def _play(g, frames=0):
+    g.start_game()
+    g._countdown_start -= 10
+    g.update(1 / 60)
+    assert g.state == game.STATE_PLAYING
+    for _ in range(frames):
+        g.sim.player.health = g.sim.player.max_health
+        g.update(1 / 60)
+
+
+def _die(g):
+    g.sim.player.health = 0
+    g.update(1 / 60)
+
+
+# ---- menus -------------------------------------------------------------------
+
+def test_main_menu_offers_stats_and_settings(g):
+    assert list(g.menu.buttons) == ["play", "shop", "stats", "guide", "settings", "exit"]
+    bottom = max(b["rect"].bottom for b in g.menu.buttons.values())
+    assert bottom < game.HEIGHT - 50, "buttons must clear the stats bar"
+
+
+def test_menus_work_from_the_keyboard(g):
+    _key(g, g.menu, pg.K_DOWN)                     # play
+    _key(g, g.menu, pg.K_DOWN)                     # shop
+    assert g.menu.selected == "shop" and g.menu.buttons["shop"]["hover"]
+    _key(g, g.menu, pg.K_RETURN)
+    assert g.state == game.STATE_SHOP
+    g.to_menu()
+    _key(g, g.menu, pg.K_UP)                       # wraps to the last button
+    assert g.menu.selected == "exit"
+
+
+def test_settings_toggle_apply_and_persist(g):
+    g.open_settings(game.STATE_MENU)
+    g.settings_menu.activate("screen_shake")
+    assert g.settings["screen_shake"] is False
+    assert g.camera.shake_scale == 0.0
+    assert g.settings_menu.buttons["screen_shake"]["text"] == "SCREEN SHAKE: OFF"
+    saved = json.loads(Path(game.SAVE_FILE).read_text())
+    assert saved["settings"]["screen_shake"] is False
+    g.settings_menu.activate("back")
+    assert g.state == game.STATE_MENU
+
+
+def test_sound_setting_drives_the_mixer(g):
+    if not g.sound.available:
+        pytest.skip("no audio device")
+    g.toggle_setting("sound")
+    assert g.sound.enabled is False
+    g.toggle_setting("sound")
+    assert g.sound.enabled is True
+
+
+def test_settings_from_pause_return_to_pause_without_banking_coins(g):
+    _play(g, 60)
+    g.sim.player.coins = 9
+    g.state = game.STATE_PAUSED
+    g.pause_menu.activate("settings")
+    assert g.state == game.STATE_SETTINGS
+    g.settings_menu.activate("flash_effects")
+    g.settings_menu.activate("back")
+    assert g.state == game.STATE_PAUSED
+    assert g.sim.player.coins == 9, "saving a setting must not zero the run's coin bonus"
+
+
+def test_pause_draws_over_the_game(g):
+    _play(g, 30)
+    g.state = game.STATE_PAUSED
+    g.draw()
+    r, gr, b, _ = game.screen.get_at((100, 31))    # inside the green health bar
+    assert gr > 40 and (r, gr, b) != game.MENU_BG
+
+
+def test_the_save_is_written_atomically(g):
+    g._save()
+    assert json.loads(Path(game.SAVE_FILE).read_text())["high_score"] == g.high_score
+    assert not Path(game.SAVE_FILE + ".tmp").exists()
+
+
+# ---- continue ----------------------------------------------------------------
+
+def test_continues_left_counts_revival_potions(g):
+    g.owned_abilities["revival_potion"] = 1
+    assert g._continues_allowed() == game.MAX_CONTINUES + 1
+
+
+def test_continuing_never_lowers_the_score(g):
+    g.total_coins = 1000
+    _play(g, 120)
+    g.sim.player.coins = g.sim.player.coins_collected = 150
+    g.update(1 / 60)
+    before = g.sim.score
+    _die(g)
+    assert g.state == game.STATE_CONTINUE
+    g._continue_revive()
+    g.update(1 / 60)
+    assert g.sim.player.coins == 50
+    assert g.sim.score >= before
+
+
+# ---- game over -------------------------------------------------------------------
+
+def test_new_high_score_is_announced_and_stats_recorded(g):
+    g.high_score = 10
+    _play(g, 300)
+    g.sim.player.coins = 0
+    _die(g)
+    assert g.state == game.STATE_GAME_OVER
+    assert g._new_high_score is True
+    assert g.high_score == g.score
+    assert g.stats["runs"] == 1 and g.stats["best_distance_m"] > 0
+    g.draw()
+    assert set(g._gameover_buttons) == {"again", "menu"}
+
+    _play(g, 10)                                   # a worse run
+    _die(g)
+    assert g._new_high_score is False
+    assert g.stats["runs"] == 2
+
+
+def test_game_over_shows_the_coin_bonus_in_the_sum(g):
+    _play(g, 60)
+    g.sim.player.coins = 4
+    _die(g)
+    assert g._coin_bonus == 2000
+    assert g.score == g._run_score + g._coin_bonus
+
+
+def test_play_again_starts_a_new_run(g):
+    _play(g, 10)
+    _die(g)
+    g.draw()
+    g._handle_game_over_click(g._gameover_buttons["again"].center)
+    assert g.state == game.STATE_COUNTDOWN
+
+
+def test_stats_screen_renders(g):
+    g.open_stats()
+    g.draw()
+    g.stats_menu.activate("back")
+    assert g.state == game.STATE_MENU
+
+
+# ---- feedback -----------------------------------------------------------------------
+
+def test_taking_damage_flashes_the_screen(g):
+    _play(g, 30)
+    enemy, player = g.sim.enemy, g.sim.player
+    hp = player.health
+    for _ in range(120):
+        enemy.world_x, enemy.y, enemy.stunned, enemy.attack_cooldown = player.world_x, player.y, 0, 0
+        player.invincible = 0
+        g.update(1 / 60)
+        if player.health < hp:
+            break
+    assert player.health < hp
+    assert g.damage_flash > 0
+
+
+def test_every_character_the_game_draws_exists_in_its_font():
+    font = pg.font.Font(None, 52)
+    box = pg.image.tostring(font.render("", True, (255, 255, 255)), "RGBA")
+    missing = set()
+    for line in Path(game.__file__).read_text(encoding="utf-8").splitlines():
+        code = line.strip()
+        if code.startswith("#") or "set_caption" in code:
+            continue                               # the window title is drawn by the OS
+        for ch in code:
+            if ord(ch) > 127 and pg.image.tostring(font.render(ch, True, (255, 255, 255)), "RGBA") == box:
+                missing.add(ch)
+    assert not missing, ", ".join(f"{c} {unicodedata.name(c, '?')}" for c in sorted(missing))

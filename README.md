@@ -16,6 +16,7 @@ Welcome to **Phantom Chase: Neural Hunter**, a fast-paced, high-energy endless r
 
 - `phantoms_assasin.py`: The game. All engine systems, AI agents, particle effects, world generation and audio synthesis, plus `SimCore` — the renderer-free simulation step that both the game and the research harness drive.
 - `phantom/`: Headless experiment harness — seeding, configuration, null output devices, the episode runner, agents and experiments.
+- `phantom/dda/`: Phase 05 dynamic difficulty — the skill signal, skill regressor, flow band, controller and A/B harness.
 - `phantom/players/`: Phase 04 player modelling — telemetry, scripted player archetypes, player models, and the player context fed to the chaser.
 - `tests/`: pytest suite covering the smoke path, run reproducibility and the game shell.
 - `ROADMAP.md`: The AI/ML capstone plan this repository is being built out against.
@@ -160,6 +161,69 @@ trained with it.
 python -m phantom.experiment --out results/phase04_chase --player archetypes --conditions dqn,dqn_history,dqn_pm --player-model results/phase04/gbm.pkl --holdout-episodes 100 --jobs 15
 python -m phantom.plots  --results results/phase04_chase
 python -m phantom.report --results results/phase04_chase
+```
+
+## Dynamic difficulty (Phase 05)
+
+A chaser that only ever gets better eventually stops being fun to play against.
+Phase 05 adds a controller that watches how hard the game is pressing the player
+and turns the threats up or down to match.
+
+**What it measures (5.1).** Hits taken per minute. Three-minute runs of 40
+scripted players scored each candidate signal by how much of its variation
+belongs to the player rather than to the session (ICC): coins per minute 0.61,
+**hits per minute 0.47**, distance per minute 0.38, survival time 0.26. Coins
+are the most repeatable but measure how a player routes, not how hard the game
+is; hits per minute is the most repeatable signal that *is* about difficulty,
+and it is available during a run rather than only at the end.
+
+**What it turns (5.4).** A threat offset added to the distance-based
+difficulty. It drives only the chaser, the Cyber Gun and the Heli Bomber; the
+player's own speed and the level layout never change.
+
+**The target (5.3).** A flow band of **6.73–9.47 hits per minute**: the middle
+half of hit rates among the middle third of players on the shipped game.
+
+**Predicting pressure (5.2).** From the first 30 s of a run, gradient boosting
+predicts the rest of the run's hit rate with mean absolute error 3.30, against
+3.61 for "the rest will look like the start" — a gain of 0.30, 95% CI
+[0.09, 0.51], cross-validated by player. Useful, but R² is 0.27: most of a
+run's later pressure is not predictable from its opening.
+
+**Does it work (5.5)?** 100 new players from all five families, three
+sessions each, on identical levels with the controller off, on, and on with
+the regressor's early correction:
+
+| condition | spread of hit rate across players | spread of survival | runs in band | runs capped |
+|---|---|---|---|---|
+| off | 2.58 | 23.2 s | 33% | 4% |
+| feedback | 2.25, ratio **0.87** [0.79, 0.95] | 23.4 s, ratio 1.01 [0.84, 1.21] | 40% | 3% |
+| predictive | 1.92, ratio **0.74** [0.67, 0.82] | 23.1 s, ratio 0.99 [0.84, 1.16] | 42% | 3% |
+
+- The controller moves the right players the right way. It eases off the
+  dashers, the most overmatched family (offset −1.31 in predictive mode), and
+  pushes the gunners and panickers, the least pressured (+0.93, +1.04).
+- The spread of hit rates shrinks significantly, and the regressor's early
+  correction nearly doubles the effect. The share of runs reaching the
+  three-minute cap stays at 3–4%, so this is not an artefact of easing weak
+  players into the cap.
+- **The spread of survival time does not shrink**, and that is the roadmap's
+  stated criterion. How long a player lasts depends on more than how often
+  they are hit — heals, shields, the 200 HP budget — and offsets of about ±1 do
+  not move it. The corrections are small: dashers are still above the band and
+  panickers still below it.
+- The controller's settings were fixed before this evaluation and not tuned
+  on it. A stronger gain may reach survival too, but it has to be tuned on
+  different players.
+- Nothing here measures fun. The band is "what a typical scripted player
+  experiences on the shipped game", a proxy for flow that only human players
+  can check.
+
+```bash
+python -m phantom.dda.dataset  --out data/dda
+python -m phantom.dda.skill    --data data/dda --out results/phase05
+python -m phantom.dda.evaluate --skill results/phase05 --out results/phase05
+python phantoms_assasin.py --dda results/phase05                 # play with it on
 ```
 
 ## Research harness

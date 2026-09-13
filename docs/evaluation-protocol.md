@@ -200,6 +200,74 @@ Test and held-out players are scored once.
   (12.8 ms → 4.7 ms, identical probabilities), so the per-decision cost does not
   depend on how many cores the machine has.
 
+## Phase 05: dynamic difficulty
+
+Regenerate:
+
+```bash
+python -m phantom.dda.dataset  --out data/dda
+python -m phantom.dda.skill    --data data/dda --out results/phase05
+python -m phantom.dda.evaluate --skill results/phase05 --out results/phase05
+```
+
+Every stage uses players and world seeds that no earlier stage saw:
+
+| Stage | Player profile seeds | World seeds | Sessions |
+|---|---|---|---|
+| 5.1 signal study | 500+, 8 per family | 5,000,000+ | 3 per player |
+| 5.2–5.3 skill dataset | 1000+, 30 per family | 6,000,000+ | 3 per player |
+| 5.5 evaluation | 2000+, 20 per family | 7,000,000+ | 3 per player, per condition |
+
+All runs are capped at three minutes; the Phase 04 cap of 60 s censored 72% of
+sessions.
+
+### Skill signal (5.1)
+
+Candidates were scored by ICC(1), the share of variance between players rather
+than between one player's sessions. Hits per minute (0.47) was chosen over coins
+per minute (0.61, but a measure of routing rather than difficulty), distance
+per minute (0.38) and survival (0.26, and only known at the end of a run).
+
+### Skill regressor (5.2)
+
+- Features from the first 30 s: hits, jumps, dashes and shots per minute,
+  coins and distance per minute, mean chaser gap, health.
+- Target: hits per minute over the rest of the run, for runs with at least
+  15 s left.
+- 5-fold cross-validation grouped by player; CIs resample players.
+- **The bar is persistence** (a line fitted on the early hit rate alone), not
+  the mean, because persistence is what a controller gets by reading the hit
+  rate directly. The rule, stated before fitting: the regressor's early
+  correction is credited only if it beats persistence with a CI excluding
+  zero. It did: MAE 3.30 against 3.61, gain 0.30 [0.09, 0.51].
+
+### Flow band (5.3)
+
+The interquartile range of session hit rates among the middle third of skill
+dataset players, ranked by survival on the shipped difficulty: 6.73–9.47 hits
+per minute. Fixed before any controller ran.
+
+### Controller (5.4)
+
+- Updates once a second, and only once a full 30 s window of play exists: a
+  rate read off two or three hits is noise.
+- Outside the band, the threat offset moves by 0.02 per hit-per-minute of
+  distance to the nearest band edge; inside it, nothing changes. Clamped to ±4.
+- `predictive` applies one extra correction at 30 s from the regressor's
+  forecast, with gain 0.3.
+- These settings were chosen before the evaluation and were not changed after
+  it.
+
+### Evaluation (5.5, 5.6)
+
+- Conditions `off` (the shipped game), `feedback`, `predictive`, on identical
+  world seeds per player.
+- Headline: the across-player standard deviation of survival and of hit rate,
+  with a paired player-bootstrap CI (2,000 resamples) on its ratio to `off`.
+- Reported alongside: the share of runs inside the band, the share reaching the
+  cap (a controller that eases weak players could shrink the survival spread
+  just by capping more runs), and per-family medians and mean offsets.
+
 ## Limitations
 
 These bound what the current numbers can support.
@@ -230,3 +298,13 @@ These bound what the current numbers can support.
 7. **The player model transfers poorly to the held-out family** (macro-F1 0.36
    against 0.56 on seen families). A 4.10 effect on the held-out family should
    be expected to be weaker than on test players, for that reason alone.
+8. **The DDA controller is untuned.** Its gain and limits were set once, before
+   the A/B test. Offsets stayed near ±1 and the most and least pressured
+   families remained outside the band, so a stronger gain is likely to do more;
+   it must be tuned on players other than the evaluation players.
+9. **DDA met a weaker criterion than the roadmap's.** The spread of hit rates
+   across players shrank significantly (ratio 0.74 with the regressor); the
+   spread of survival time — the roadmap's criterion — did not.
+10. **The flow band is a proxy.** It is what a typical scripted player
+    experiences on the shipped game. Whether it corresponds to flow, or to fun,
+    needs human players.

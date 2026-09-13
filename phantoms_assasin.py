@@ -3771,6 +3771,9 @@ class SimCore:
         # --policy runs inject their own.  A factory rather than an instance so
         # every run starts the controller fresh.
         self.controller_factory = controller_factory
+        # Dynamic difficulty adjustment (roadmap 5.4).  Anything with
+        # ``reset()`` and ``offset(sim)``.  None leaves the game as shipped.
+        self.dda = None
         self.reset_world_state()
 
     # ---- lifecycle -------------------------------------------------------
@@ -3783,8 +3786,22 @@ class SimCore:
         self.cyber_gun = CyberGun()
         self.heli_bomber = HeliBomber()
         self.game_time = 0; self.difficulty = 0
+        self.dda_offset = 0.0
+        if getattr(self, "dda", None) is not None:
+            self.dda.reset()
         self.score = 0; self.world_ready = False
         self._barrier_start_time = random.uniform(10, 20)  # 10-20 seconds
+
+    @property
+    def threat_difficulty(self):
+        """How hard the threats are: distance difficulty plus the DDA offset.
+
+        Drives the chaser (speed, ability cadence and unlocks, shooting), the
+        Cyber Gun and the Heli Bomber.  The player's own speed and the level
+        layout stay on :attr:`difficulty`, so a controller changes how hard the
+        game pushes without changing how the player moves or what the level is.
+        """
+        return max(0.0, self.difficulty + self.dda_offset)
 
     def init_world(self):
         """Build the opening chunks, the player and the chaser."""
@@ -3837,6 +3854,8 @@ class SimCore:
 
         # Difficulty scales with distance (slower)
         self.difficulty = self.player.distance / 3000.0
+        if self.dda is not None:
+            self.dda_offset = float(self.dda.offset(self))
 
         # Free unlock: fireball at 3000m
         if self.player.distance > 3000 and not self.player.can_shoot:
@@ -3857,7 +3876,7 @@ class SimCore:
 
         # Single persistent enemy
         if self.enemy and self.enemy.active:
-            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.difficulty), self.game_time, self.world.obstacles)
+            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty), self.game_time, self.world.obstacles)
             self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
             self.enemy.check_contact(self.player, self.sound, self.particles, self.camera)
 
@@ -3893,12 +3912,12 @@ class SimCore:
         # Cyber Gun update
         if self.cyber_gun:
             self.cyber_gun.update(self.game_time, self.player, self.camera.get_x(),
-                                 self.particles, self.sound, self.difficulty)
+                                 self.particles, self.sound, self.threat_difficulty)
 
         # Heli Bomber update
         if self.heli_bomber:
             self.heli_bomber.update(self.game_time, self.player, self.camera.get_x(),
-                                   self.particles, self.sound, self.difficulty)
+                                   self.particles, self.sound, self.threat_difficulty)
 
 
 
@@ -4327,7 +4346,7 @@ class Game:
 
         # Heli Bomber warning
         if self.heli_bomber and self.heli_bomber.active:
-            drop_interval = max(10.0, self.heli_bomber.base_drop_interval - self.difficulty * 1.25)
+            drop_interval = max(10.0, self.heli_bomber.base_drop_interval - self.sim.threat_difficulty * 1.25)
             time_since_drop = self.game_time - self.heli_bomber.drop_timer
             time_to_drop = max(0, drop_interval - time_since_drop)
             if time_to_drop < 5:

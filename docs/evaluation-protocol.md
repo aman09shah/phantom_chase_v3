@@ -444,3 +444,9 @@ These bound what the current numbers can support.
     that family (−2.01 s, negligible effect, 3 of 5 policies) needs a longer cap
     before it can be called a result. On the test players, where the model adds
     nothing over history, only 3–6% of episodes reach the cap.
+13. **The DDA survival-spread result depends on the player sample.** The
+    predictive threat controller's survival SD ratio was 0.85 [0.66, 1.07] on
+    the 5.5 evaluation players and 0.76 [0.57, 0.98] on the 6.3 players, two
+    draws of 100 new players from the same families. The intervals overlap
+    heavily; the honest reading is that the controller probably narrows
+    survival a little and 100 players cannot settle it.

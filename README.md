@@ -281,6 +281,40 @@ predictive controller (feedback alone no longer narrows hit rates on this game).
 Selecting the row explains what it does; the HUD shows whether it is reading your
 play, easing off or pushing harder.
 
+## Stretch contributions (Phase 06)
+
+Every Phase 06 experiment was designed, with its pass criterion, in
+[docs/evaluation-protocol.md](docs/evaluation-protocol.md) before it ran.
+
+### 6.3 Skill-conditioned level generation
+
+The Phase 05 predictive controller pointed at the level generator instead of
+the threats: a player taking too many hits gets fewer and narrower gaps and
+fewer walls, spikes and moving platforms; a player taking too few gets more.
+100 new players, three sessions per condition on identical seeds, 3-minute cap.
+
+| condition | spread of survival | spread of hit rate | runs in band | runs capped |
+|---|---|---|---|---|
+| off | 21.6 s | 2.40 | 36% | 1% |
+| level | 21.0 s, ratio 0.97 [0.88, 1.06] | 2.45, ratio 1.02 [0.94, 1.11] | 36% | 0% |
+| predictive (threats) | 16.5 s, ratio **0.76** [0.57, 0.98] | 1.55, ratio **0.65** [0.55, 0.75] | 54% | 1% |
+| both | 14.5 s, ratio **0.67** [0.55, 0.80] | 1.57, ratio **0.65** [0.59, 0.73] | 50% | 0% |
+
+- **Level conditioning alone does not meet its criterion.** The controller moves
+  the levels the right way — easier for dashers (offset −1.18), harder for
+  panickers (+1.38) — but neither the spread of survival nor the spread of hit
+  rates changes. Terrain does not move the hit rate the controller steers on.
+- Adding levels to threat control is not reliably better than threats alone
+  (exploratory, not pre-registered: survival spread ratio 0.88 [0.73, 1.12]).
+- On these new players the threat controller *does* narrow the survival spread
+  (0.76), where on the Phase 05 evaluation players it did not (0.85, CI
+  including 1). Which 100 players are drawn decides that criterion.
+
+```bash
+python -m phantom.dda.evaluate --skill results/phase05 --out results/phase06/levels \
+    --conditions off,predictive,level,both --profile-seed-base 3000 --seed-base 8000000
+```
+
 ## Research harness
 
 The simulation can be run without a display or a 60fps clock, which is what

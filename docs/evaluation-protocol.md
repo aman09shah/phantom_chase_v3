@@ -316,6 +316,12 @@ what players did; it holds nothing about a chaser worth copying.
   the real test players' interquartile range. With 16 or more of the 20 pairs
   (4 families x 5 metrics) the clones count as usable opponents; with fewer,
   6.4 still runs and reports them as a weak population.
+- *Change logged before results.* Actions are 12, not 8: sprint held or not,
+  jump held or not, and a tap of none, dash or shoot. The 8-class version could
+  not hold jump while dashing or shooting, and jump height depends on how long
+  jump is held, so its clones would have fallen short of gaps for a reason
+  unrelated to cloning. Within a block, sprint counts as held if held for most
+  of it; jump and taps count if held at all, and dash wins over shoot.
 
 ### 6.2 Fine-tuning a clone with RL
 

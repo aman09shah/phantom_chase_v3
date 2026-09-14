@@ -126,7 +126,7 @@ def score_breakdown(player, owned_abilities):
 # coins in all -- about five runs -- and did not help anyone survive longer.
 SHOP_ITEMS = (
     ('shoot', 'Neural Blaster', 'ability', (
-        (50, 'Shoot fireballs backward (F)'),
+        (30, 'Shoot fireballs backward (F)'),   # a first run earns about 46 coins
         (150, 'Faster recharge: 2.5 s -> 1.7 s'),
         (300, 'Longer stun: 1.5 s -> 2.5 s'))),
     ('dash', 'Phase Dash', 'ability', (

@@ -72,12 +72,19 @@ def test_skins_buy_then_equip(g):
     assert not g._buy(_row(g, "pink"))                 # already worn
 
 
+def test_a_first_run_buys_the_first_defence():
+    # A careful scripted player earns about 46 coins in a first run, with nothing
+    # to fight the Phantom off with; the Neural Blaster has to be within reach.
+    (first_price, _), *_ = game.SHOP_ITEMS[0][3]
+    assert game.SHOP_ITEMS[0][0] == "shoot" and first_price <= 40
+
+
 def test_the_shop_works_from_the_keyboard(g):
     g.total_coins = 60
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == 0
     g._handle_shop_key(pg.K_RETURN)
-    assert g.owned_abilities["shoot"] == 1 and g.total_coins == 10
+    assert g.owned_abilities["shoot"] == 1 and g.total_coins == 30
     g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
     assert g._shop_selected == len(g._shop_rows()) - 1
     assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view

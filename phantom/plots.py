@@ -197,7 +197,9 @@ def learning_curves(results_dir, out_path=None, dpi=200):
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=dpi, facecolor=SURFACE, bbox_inches="tight")
-    fig.savefig(out_path.with_suffix(".pdf"), facecolor=SURFACE, bbox_inches="tight")
+    # No creation date, so regenerating an unchanged figure leaves the file unchanged.
+    fig.savefig(out_path.with_suffix(".pdf"), facecolor=SURFACE, bbox_inches="tight",
+                metadata={"CreationDate": None})
     plt.close(fig)
     return out_path
 

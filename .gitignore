@@ -45,4 +45,4 @@ runs/
 data/
 
 # Resume checkpoints from phantom.experiment (episodes.jsonl holds the same data)
-results/*/tasks/
+results/**/tasks/

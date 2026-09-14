@@ -388,10 +388,16 @@ def evaluate_policy(policy, episodes_per_family=25, families=TRAIN_FAMILIES, see
     return rows
 
 
-def behaviour_distance(rows, reference, metrics=STYLE_METRICS):
+def behaviour_distance(rows, reference, metrics=STYLE_METRICS, scale=None, zero_sd="drop"):
     """Mean absolute standardised difference from the real players' rates.
 
     ``reference``: ``{family: {metric: (mean, sd)}}`` over real test players.
+    ``scale``: ``{metric: sd}`` to standardise every family by one SD instead.
+
+    A family whose real players never vary on a rate (dashers never shoot) has an
+    SD of 0, and a difference standardised by it is undefined, so the pair is
+    left out. ``zero_sd="floor"`` reproduces the registered implementation, which
+    floored that SD at 1e-6 and let the one pair decide the distance.
     """
     diffs = []
     for family, ref in reference.items():
@@ -400,7 +406,13 @@ def behaviour_distance(rows, reference, metrics=STYLE_METRICS):
             continue
         for metric in metrics:
             mean, sd = ref[metric]
-            diffs.append(abs(statistics.fmean(r[metric] for r in fam) - mean) / max(sd, 1e-6))
+            if scale is not None:
+                sd = scale[metric]
+            elif zero_sd == "floor":
+                sd = max(sd, 1e-6)
+            elif sd == 0:
+                continue
+            diffs.append(abs(statistics.fmean(r[metric] for r in fam) - mean) / sd)
     return statistics.fmean(diffs)
 
 
@@ -419,6 +431,76 @@ def real_reference(clone_sessions_path):
         reference[family] = {m: (statistics.fmean(p[m] for p in means),
                                  statistics.pstdev([p[m] for p in means])) for m in METRICS}
     return reference
+
+
+def pooled_sd(clone_sessions_path):
+    """Per metric, the SD of session-mean rates across every real test player."""
+    with open(clone_sessions_path, encoding="utf-8") as f:
+        rows = [json.loads(line) for line in f if line.strip()]
+    players = {}
+    for r in rows:
+        if r["kind"] == "real":
+            players.setdefault(r["player_id"], []).append(r)
+    means = [{m: statistics.fmean(s[m] for s in ss) for m in METRICS} for ss in players.values()]
+    return {m: statistics.pstdev([p[m] for p in means]) for m in METRICS}
+
+
+# The style distance as reported, and the two versions logged beside it (protocol, 6.2).
+DISTANCES = {"behaviour_distance": {},
+             "behaviour_distance_pooled_sd": "pooled",
+             "behaviour_distance_unrepaired": {"zero_sd": "floor"}}
+
+
+def summarise(episodes, clone_sessions):
+    """Per-condition results and the pre-registered comparisons, from the episode log."""
+    from phantom import stats
+
+    reference = real_reference(clone_sessions)
+    pooled = pooled_sd(clone_sessions)
+    kwargs = {name: ({"scale": pooled} if kw == "pooled" else kw) for name, kw in DISTANCES.items()}
+
+    def distances(rows):
+        return {name: behaviour_distance(rows, reference, **kw) for name, kw in kwargs.items()}
+
+    summary = {"conditions": {}, "comparisons": {}}
+    for condition in CONDITIONS:
+        rows = [r for r in episodes if r["condition"] == condition]
+        per_seed = {}
+        for s in sorted({r["policy_seed"] for r in rows}):
+            srows = [r for r in rows if r["policy_seed"] == s]
+            per_seed[str(s)] = {"seconds": statistics.fmean(r["seconds"] for r in srows), **distances(srows)}
+        summary["conditions"][condition] = {
+            "episodes": len(rows),
+            "seconds": stats.describe([r["seconds"] for r in rows]),
+            **{m: statistics.fmean(r[m] for r in rows) for m in METRICS if m != "seconds"},
+            "died_fraction": sum(r["died"] for r in rows) / len(rows),
+            **distances(rows),
+            "per_seed": per_seed,
+        }
+    seconds = {c: [r["seconds"] for r in episodes if r["condition"] == c] for c in CONDITIONS}
+    for a, b in (("bc_rl", "rl_scratch"), ("bc_rl", "bc"), ("rl_scratch", "bc")):
+        summary["comparisons"][f"{a}_vs_{b}"] = stats.compare(seconds[a], seconds[b], label_a=a, label_b=b)
+    for name in DISTANCES:
+        label = name.replace("behaviour_distance", "distance")
+        per = {c: [v[name] for v in summary["conditions"][c]["per_seed"].values()] for c in ("rl_scratch", "bc_rl")}
+        summary["comparisons"][f"{label}_bc_rl_minus_rl_scratch"] = {
+            "difference": statistics.fmean(per["bc_rl"]) - statistics.fmean(per["rl_scratch"]),
+            "difference_ci": stats.bootstrap_diff_ci(per["bc_rl"], per["rl_scratch"]),
+            "unit": "policy seed"}
+    return summary
+
+
+def write_summary(out, clone_sessions="results/phase06/clone/clone_sessions.jsonl"):
+    """Rebuild ``finetune_eval.json`` from ``episodes.jsonl``, keeping the run's protocol and wall time."""
+    out = Path(out)
+    path = out / "finetune_eval.json"
+    old = json.loads(path.read_text(encoding="utf-8"))
+    with open(out / "episodes.jsonl", encoding="utf-8") as f:
+        episodes = [json.loads(line) for line in f if line.strip()]
+    summary = {"protocol": old["protocol"], **summarise(episodes, clone_sessions),
+               "wall_seconds": old["wall_seconds"]}
+    path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    return summary
 
 
 def _run_task(task):
@@ -456,37 +538,12 @@ def run(clone_path, clone_sessions, out, chaser_path=DEFAULT_CHASER, max_frames=
             episodes += rows
             print(f"  {condition} seed {seed}: {seconds}s", flush=True)
 
-    reference = real_reference(clone_sessions)
     summary = {"protocol": {"conditions": list(CONDITIONS), "seeds": seeds, "ppo": asdict(cfg),
                             "reward": asdict(RewardSpec()), "families": list(TRAIN_FAMILIES),
                             "chaser": chaser_path, "max_frames": max_frames,
                             "eval_episodes_per_family": 25, "train_seed_base": TRAIN_SEED_BASE,
                             "eval_seed_base": EVAL_SEED_BASE, "style_metrics": list(STYLE_METRICS)},
-               "conditions": {}, "comparisons": {}}
-    for condition in CONDITIONS:
-        rows = [r for r in episodes if r["condition"] == condition]
-        per_seed = {}
-        for s in sorted({r["policy_seed"] for r in rows}):
-            srows = [r for r in rows if r["policy_seed"] == s]
-            per_seed[str(s)] = {"seconds": statistics.fmean(r["seconds"] for r in srows),
-                                "distance": behaviour_distance(srows, reference)}
-        summary["conditions"][condition] = {
-            "episodes": len(rows),
-            "seconds": stats.describe([r["seconds"] for r in rows]),
-            **{m: statistics.fmean(r[m] for r in rows) for m in METRICS if m != "seconds"},
-            "died_fraction": sum(r["died"] for r in rows) / len(rows),
-            "behaviour_distance": behaviour_distance(rows, reference),
-            "per_seed": per_seed,
-        }
-    seconds = {c: [r["seconds"] for r in episodes if r["condition"] == c] for c in CONDITIONS}
-    for a, b in (("bc_rl", "rl_scratch"), ("bc_rl", "bc"), ("rl_scratch", "bc")):
-        summary["comparisons"][f"{a}_vs_{b}"] = stats.compare(seconds[a], seconds[b], label_a=a, label_b=b)
-    distances = {c: [v["distance"] for v in summary["conditions"][c]["per_seed"].values()]
-                 for c in ("rl_scratch", "bc_rl")}
-    summary["comparisons"]["distance_bc_rl_minus_rl_scratch"] = {
-        "difference": statistics.fmean(distances["bc_rl"]) - statistics.fmean(distances["rl_scratch"]),
-        "difference_ci": stats.bootstrap_diff_ci(distances["bc_rl"], distances["rl_scratch"]),
-        "unit": "policy seed"}
+               **summarise(episodes, clone_sessions)}
     summary["wall_seconds"] = round(time.perf_counter() - start, 1)
     with open(out / "episodes.jsonl", "w", encoding="utf-8") as f:
         for r in episodes:
@@ -509,9 +566,14 @@ def _main(argv=None):
     ap.add_argument("--seeds", type=int, default=5)
     ap.add_argument("--episodes", type=int, default=PPOConfig.episodes)
     ap.add_argument("--jobs", type=int, default=11)
+    ap.add_argument("--summarise", action="store_true",
+                    help="rebuild finetune_eval.json from episodes.jsonl in --out, without training")
     args = ap.parse_args(argv)
-    s = run(args.clone, args.clone_sessions, args.out, args.chaser or None, args.max_frames,
-            args.seeds, args.jobs, PPOConfig(episodes=args.episodes))
+    if args.summarise:
+        s = write_summary(args.out, args.clone_sessions)
+    else:
+        s = run(args.clone, args.clone_sessions, args.out, args.chaser or None, args.max_frames,
+                args.seeds, args.jobs, PPOConfig(episodes=args.episodes))
     for c, e in s["conditions"].items():
         print(f"  {c:10s} survival {e['seconds']['mean']:6.1f}s  died {e['died_fraction']:.0%}  "
               f"jumps {e['jumps_per_min']:5.1f}  dashes {e['dashes_per_min']:5.1f}  "

@@ -357,6 +357,16 @@ what players did; it holds nothing about a chaser worth copying.
   players were recorded against a different one. It is computed per policy
   seed, and compared across seeds. (3) Actions are sampled from the policy in
   training and in evaluation for every condition.
+- *Correction logged after results.* The human-likeness distance divides each
+  difference by the real players' SD for that family and metric. Real dashers
+  never shoot, so that SD is 0, and the implementation floored it at 1e-6: any
+  shooting by a dasher policy became a distance in the hundreds of thousands,
+  and that one pair decided the metric. A standardised difference from an SD of
+  0 is undefined, so the pair is dropped, leaving 11 of the 12 family-metric
+  pairs. As a check, the distance is also reported with each rate standardised
+  by its SD across all real test players. Because this was found after the
+  results were seen, the unrepaired number stays in the log as well; all three
+  versions order the conditions the same way, with intervals far from 0.
 
 ### 6.3 Skill-conditioned level generation
 
@@ -408,6 +418,31 @@ what players did; it holds nothing about a chaser worth copying.
   only, since a player trained after the last would never be played against.
   Learning curves are the survival of the chasers' own training episodes,
   averaged per 50.
+
+## Phase 07: deliverables
+
+Fixed before the 6.4 results existed.
+
+- **Master ablation table (7.2)**, `python -m phantom.claims`. One row per claim
+  the report makes, phrased as the hypothesis the roadmap posed. The verdict is
+  decided by rule. *Supported* means the 95% CI excludes no effect in the
+  claimed direction, or a pre-registered count is met. *Opposite* means it
+  excludes no effect the other way. Otherwise the claim is *not supported*. A
+  difference that excludes no effect is *inconclusive* when more than half the
+  episodes of either condition reached the episode cap. Measurements without a
+  test, such as ICCs or the speed-up, are *descriptive*. A claim whose result
+  file is missing is *pending*, not dropped.
+- **Reproducibility (7.1)**, `python -m phantom.reproduce --check`. This
+  rebuilds every table and figure from the committed logs and fails if a table
+  differs from git. Figures are compared but do not fail the check, since
+  renderer and font versions move pixels without moving numbers. `--full` reruns
+  the experiments in dependency order first.
+- **Demo (7.5)**, `python -m phantom.demo`. It shows one 4.10 evaluation
+  episode, with the `dqn_history` chaser (policy seed 0) beside the scripted
+  chaser, against the same test player on the same level. The level is the one
+  where both chasers' survival is closest to their own medians, by the sum of
+  absolute standardised distances. Each replay must reproduce its logged steps,
+  survival, contacts and stuns, both before it is drawn and after.
 
 ## Limitations
 
@@ -471,3 +506,14 @@ These bound what the current numbers can support.
     draws of 100 new players from the same families. The intervals overlap
     heavily; the honest reading is that the controller probably narrows
     survival a little and 100 players cannot settle it.
+14. **The 6.2 style distance was repaired after its results were seen.** Real
+    dashers never shoot, so one of its 12 standardised differences divided by
+    an SD of 0. The repair drops that pair. The unrepaired number and a
+    pooled-SD version are kept beside it, and all three agree on the ordering.
+    That agreement is why the repair is safe to report, but it is still a
+    change made with the results in view.
+15. **The simulated players are not the players.** Clones pass 11 of 20
+    closed-loop checks (6.1). Fine-tuned players survive about 21 s longer
+    against the 4.10 chaser than the real test players do (6.2). Anything
+    trained against them (6.4) is trained against opponents that differ from
+    the archetypes in known ways.

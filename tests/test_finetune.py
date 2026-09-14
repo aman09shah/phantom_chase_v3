@@ -112,3 +112,13 @@ def test_behaviour_distance_is_zero_at_the_reference():
     assert finetune.behaviour_distance(rows, reference) == 0.0
     rows[0]["jumps_per_min"] = 16.0
     assert finetune.behaviour_distance(rows, reference) == pytest.approx(1.0)   # 3 SDs / 3 metrics
+
+
+def test_a_rate_real_players_never_vary_on_is_left_out():
+    reference = {"dasher": {"jumps_per_min": (10.0, 2.0), "dashes_per_min": (5.0, 1.0),
+                            "shots_per_min": (0.0, 0.0)}}                    # dashers never shoot
+    rows = [{"family": "dasher", "jumps_per_min": 12.0, "dashes_per_min": 5.0, "shots_per_min": 3.0}]
+    assert finetune.behaviour_distance(rows, reference) == pytest.approx(0.5)            # (1 + 0) / 2
+    assert finetune.behaviour_distance(rows, reference, zero_sd="floor") > 1e5          # as registered
+    pooled = {"jumps_per_min": 4.0, "dashes_per_min": 1.0, "shots_per_min": 3.0}
+    assert finetune.behaviour_distance(rows, reference, scale=pooled) == pytest.approx(0.5)  # (0.5+0+1)/3

@@ -1,0 +1,535 @@
+[
+  {
+    "id": "H-1",
+    "roadmap": "1.1",
+    "claim": "The headless simulation runs hundreds of times faster than rendered play",
+    "test": "steps per second with no renderer or clock, against the 60 steps per second of play",
+    "kind": "speedup",
+    "source": "harness/benchmark.json",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": null,
+    "ci": null,
+    "detail": "",
+    "verdict": "pending",
+    "note": ""
+  },
+  {
+    "id": "C02-1",
+    "roadmap": "2.3, 2.6",
+    "claim": "Tabular Q-learning makes a better chaser than the scripted rules it replaced",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase02/comparisons.json [tabular_vs_scripted]",
+    "short": "tabular vs scripted",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": -1.9753539999999994,
+    "ci": [
+      -2.838324850000008,
+      -1.1702817500000036
+    ],
+    "detail": "p<0.001, delta -0.27; tabular better on 5/5 seeds",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C02-2",
+    "roadmap": "2.2",
+    "claim": "Tabular Q-learning makes a better chaser than a random one",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase02/comparisons.json [tabular_vs_random]",
+    "short": "tabular vs random",
+    "panel": "",
+    "better": "lower",
+    "estimate": -14.565356000000005,
+    "ci": [
+      -15.274483349999995,
+      -13.857065799999999
+    ],
+    "detail": "p<0.001, delta -0.98; tabular better on 5/5 seeds",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C03-1",
+    "roadmap": "3.6",
+    "claim": "Double DQN makes a better chaser than the scripted rules",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase03/comparisons.json [dqn_vs_scripted]",
+    "short": "Double DQN vs scripted",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": -0.8236519999999992,
+    "ci": [
+      -1.7216120499999972,
+      0.008940249999998913
+    ],
+    "detail": "p=0.077, delta -0.17; dqn better on 3/5 seeds",
+    "verdict": "not supported",
+    "note": ""
+  },
+  {
+    "id": "C03-2",
+    "roadmap": "3.6",
+    "claim": "Double DQN makes a better chaser than tabular Q-learning",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase03/comparisons.json [tabular_vs_dqn]",
+    "short": "Double DQN vs tabular",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": 1.1517020000000002,
+    "ci": [
+      0.6711386500000016,
+      1.6441607500000026
+    ],
+    "detail": "p<0.001, delta -0.18; tabular better on 5/5 seeds",
+    "verdict": "opposite",
+    "note": ""
+  },
+  {
+    "id": "C03-3",
+    "roadmap": "3.7",
+    "claim": "Double Q-learning improves on vanilla DQN",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase03/comparisons.json [dqn_vanilla_vs_dqn]",
+    "short": "Double vs vanilla DQN",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": 1.4669659999999993,
+    "ci": [
+      0.9604936999999981,
+      1.9682945500000024
+    ],
+    "detail": "p<0.001, delta -0.24; dqn_vanilla better on 5/5 seeds",
+    "verdict": "opposite",
+    "note": ""
+  },
+  {
+    "id": "C04-1",
+    "roadmap": "4.5, 4.6, 4.8",
+    "claim": "Gradient boosting predicts a held-out player's next action better than every trivial baseline",
+    "test": "test players: macro-F1, 95% CI from resampling players; baselines: majority, one-step Markov, lift-based Markov",
+    "kind": "f1",
+    "source": "phase04/player_models.json [models.gbm.test]",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": 0.5746421213639019,
+    "ci": [
+      0.5290057757360894,
+      0.6175752961798757
+    ],
+    "detail": "best baseline (majority) 0.211",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C04-2",
+    "roadmap": "4.7",
+    "claim": "A GRU on raw frames predicts better than gradient boosting on window features",
+    "test": "test-player macro-F1 intervals of the two models",
+    "kind": "f1",
+    "source": "phase04/player_models.json [models.gru.test]",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": 0.4853968735349812,
+    "ci": [
+      0.44054586743626933,
+      0.5282297439917439
+    ],
+    "detail": "gradient boosting 0.575 [0.529, 0.618]",
+    "verdict": "opposite",
+    "note": "two separate intervals, not a paired test"
+  },
+  {
+    "id": "C04-3",
+    "roadmap": "4.8",
+    "claim": "The player model still beats the baselines on a play style it never saw",
+    "test": "held-out panickers: macro-F1, 95% CI from resampling players; baselines: majority, one-step Markov, lift-based Markov",
+    "kind": "f1",
+    "source": "phase04/player_models.json [models.gbm.holdout]",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": 0.368846049426989,
+    "ci": [
+      0.36248412254950474,
+      0.3755569483506649
+    ],
+    "detail": "best baseline (majority) 0.223",
+    "verdict": "supported",
+    "note": "test players 0.575: transfer costs a third of the score"
+  },
+  {
+    "id": "C04-4",
+    "roadmap": "4.10",
+    "claim": "Player history makes a better chaser than plain DQN",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase04_chase/comparisons.json [dqn_history_vs_dqn]",
+    "short": "history vs plain DQN",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": -5.584949999999999,
+    "ci": [
+      -7.0728998,
+      -4.131090100000003
+    ],
+    "detail": "p<0.001, delta -0.20; dqn_history better on 5/5 seeds",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C04-5",
+    "roadmap": "4.9, 4.10",
+    "claim": "Player-model predictions make a better chaser than plain DQN",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase04_chase/comparisons.json [dqn_pm_vs_dqn]",
+    "short": "player model vs plain DQN",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": -6.221927999999998,
+    "ci": [
+      -7.835288799999999,
+      -4.619056799999995
+    ],
+    "detail": "p<0.001, delta -0.30; dqn_pm better on 5/5 seeds",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C04-6",
+    "roadmap": "4.10 (thesis)",
+    "claim": "Player-model predictions make a better chaser than player history alone",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase04_chase/comparisons.json [dqn_pm_vs_dqn_history]",
+    "short": "player model vs history",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": -0.6369779999999992,
+    "ci": [
+      -1.9878956500000085,
+      0.7144161999999995
+    ],
+    "detail": "p=0.351, delta -0.14; dqn_pm better on 3/5 seeds",
+    "verdict": "not supported",
+    "note": ""
+  },
+  {
+    "id": "C04-7",
+    "roadmap": "4.10",
+    "claim": "... and against a play style neither saw in training",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase04_chase/comparisons_holdout.json [dqn_pm_vs_dqn_history]",
+    "short": "player model vs history (held-out)",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": -2.014246,
+    "ci": [
+      -3.047445950000006,
+      -0.9566118000000049
+    ],
+    "detail": "p<0.001, delta -0.08; dqn_pm better on 3/5 seeds",
+    "verdict": "inconclusive",
+    "note": "capped: dqn_pm 64%, dqn_history 70%"
+  },
+  {
+    "id": "C04-8",
+    "roadmap": "4.10",
+    "claim": "A history-aware DQN makes a better chaser than the scripted rules",
+    "test": "player survival (s), learned minus reference; 5 policies x 100 held-out episodes; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase04_chase/comparisons.json [dqn_history_vs_scripted]",
+    "short": "history vs scripted",
+    "panel": "",
+    "better": "lower",
+    "estimate": -24.387572000000006,
+    "ci": [
+      -25.845678750000005,
+      -22.816932800000004
+    ],
+    "detail": "p<0.001, delta -0.92; dqn_history better on 5/5 seeds",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C05-1",
+    "roadmap": "5.1",
+    "claim": "Hits per minute is a repeatable, player-level signal",
+    "test": "ICC(1) over three sessions of 40 players, next to the other candidate signals",
+    "kind": "value",
+    "source": "phase05/signal_study.json [icc1]",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": 0.5595894211448919,
+    "ci": null,
+    "detail": "coins_per_min 0.82, distance_per_min 0.76, hits_per_min 0.56, seconds 0.54",
+    "verdict": "descriptive",
+    "note": "chosen over coins and distance because it measures pressure, not routing"
+  },
+  {
+    "id": "C05-2",
+    "roadmap": "5.2",
+    "claim": "The first 30 s of a run predict the rest of its hit rate better than assuming it continues",
+    "test": "MAE gain of gradient boosting over persistence, 5-fold CV by player, player-bootstrap CI",
+    "kind": "value",
+    "source": "phase05/skill.json [cross_validation.models.gbm]",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": 0.29193714610675,
+    "ci": [
+      0.04964451662967639,
+      0.5373305392629532
+    ],
+    "detail": "MAE 3.68 vs 3.98; R^2 0.19",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C05-3",
+    "roadmap": "5.5",
+    "claim": "Feedback DDA narrows the spread of hit rates across players",
+    "test": "across-player SD of hit rate against `off`, 100 players x 3 sessions on identical levels; paired player-bootstrap CI",
+    "kind": "ratio",
+    "source": "phase05/dda_eval.json [conditions.feedback]",
+    "short": "feedback: hit-rate spread",
+    "panel": "spread",
+    "better": "lower",
+    "estimate": 0.9752979248087305,
+    "ci": [
+      0.893750089966036,
+      1.064839336433385
+    ],
+    "detail": "runs in the flow band 42% (off 32%); capped 1%",
+    "verdict": "not supported",
+    "note": ""
+  },
+  {
+    "id": "C05-4",
+    "roadmap": "5.5",
+    "claim": "Predictive DDA narrows the spread of hit rates across players",
+    "test": "across-player SD of hit rate against `off`, 100 players x 3 sessions on identical levels; paired player-bootstrap CI",
+    "kind": "ratio",
+    "source": "phase05/dda_eval.json [conditions.predictive]",
+    "short": "predictive: hit-rate spread",
+    "panel": "spread",
+    "better": "lower",
+    "estimate": 0.7121700849588984,
+    "ci": [
+      0.6209421582294041,
+      0.8150844520553956
+    ],
+    "detail": "runs in the flow band 52% (off 32%); capped 1%",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C05-5",
+    "roadmap": "5.5 (roadmap criterion)",
+    "claim": "Predictive DDA narrows the spread of survival time across players",
+    "test": "across-player SD of survival time against `off`, 100 players x 3 sessions on identical levels; paired player-bootstrap CI",
+    "kind": "ratio",
+    "source": "phase05/dda_eval.json [conditions.predictive]",
+    "short": "predictive: survival spread",
+    "panel": "spread",
+    "better": "lower",
+    "estimate": 0.8457878716847501,
+    "ci": [
+      0.6619686387611403,
+      1.0734254212377863
+    ],
+    "detail": "runs in the flow band 52% (off 32%); capped 1%",
+    "verdict": "not supported",
+    "note": ""
+  },
+  {
+    "id": "C06-1",
+    "roadmap": "6.1",
+    "claim": "A behavioural clone predicts held-out players' decisions better than both baselines",
+    "test": "macro-F1 over 12 actions on the 32 test players, 95% CI from resampling players; baselines: repeat the last decision, the family's action frequencies",
+    "kind": "f1",
+    "source": "phase06/clone/clone_eval.json [open_loop]",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": 0.5024862270806132,
+    "ci": [
+      0.4564088388408907,
+      0.5290173539051483
+    ],
+    "detail": "best baseline (repeat_last) 0.407; accuracy 0.906",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C06-2",
+    "roadmap": "6.1 (criterion)",
+    "claim": "Clones play like the players they copy",
+    "test": "family-metric pairs whose clone median lies inside the real players' IQR; usable at 16 or more of 20",
+    "kind": "count",
+    "source": "phase06/clone/clone_eval.json [closed_loop]",
+    "short": "",
+    "panel": "",
+    "better": "higher",
+    "estimate": 11,
+    "ci": null,
+    "detail": "11 of 20 pairs",
+    "verdict": "not supported",
+    "note": ""
+  },
+  {
+    "id": "C06-3",
+    "roadmap": "6.2 (1)",
+    "claim": "Starting RL from the clone survives longer than RL from scratch on the same budget",
+    "test": "player survival (s) against the frozen 4.10 history chaser, 5 policies x 100 episodes, 120 s cap; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase06/finetune/finetune_eval.json [comparisons.bc_rl_vs_rl_scratch]",
+    "short": "clone warm start vs scratch",
+    "panel": "player",
+    "better": "higher",
+    "estimate": 3.5693666666666672,
+    "ci": [
+      1.6793133333333226,
+      5.4153358333333435
+    ],
+    "detail": "p<0.001, delta +0.15; bc_rl above rl_scratch on 4/5 seeds",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C06-4",
+    "roadmap": "6.2 (2)",
+    "claim": "Fine-tuning from the clone plays more like the real players than RL from scratch",
+    "test": "mean absolute standardised difference from real players' jump, dash and shot rates, per policy seed; bootstrap CI",
+    "kind": "value",
+    "source": "phase06/finetune/finetune_eval.json [comparisons.distance_bc_rl_minus_rl_scratch]",
+    "short": "",
+    "panel": "",
+    "better": "lower",
+    "estimate": -11.193740379359895,
+    "ci": [
+      -11.496630235593662,
+      -10.892871906746548
+    ],
+    "detail": "bc_rl 2.07, rl_scratch 13.27, clone 1.63",
+    "verdict": "supported",
+    "note": "an undefined pair dropped after results were seen; checks: pooled SD -2.2 [-2.26, -2.14]; unrepaired -1.51e+06 [-1.6e+06, -1.42e+06]"
+  },
+  {
+    "id": "C06-5",
+    "roadmap": "6.2 (3)",
+    "claim": "Fine-tuning makes the clone survive longer",
+    "test": "player survival (s) against the frozen 4.10 history chaser, 5 policies x 100 episodes, 120 s cap; bootstrap 95% CI, permutation test",
+    "kind": "seconds",
+    "source": "phase06/finetune/finetune_eval.json [comparisons.bc_rl_vs_bc]",
+    "short": "fine-tuned vs clone",
+    "panel": "player",
+    "better": "higher",
+    "estimate": 23.748666666666665,
+    "ci": [
+      21.728664166666668,
+      25.732596666666655
+    ],
+    "detail": "p<0.001, delta +0.86; bc_rl above bc on 5/5 seeds",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C06-6",
+    "roadmap": "6.3 (criterion)",
+    "claim": "Conditioning level difficulty on skill narrows the spread of survival time",
+    "test": "across-player SD of survival time against `off`, 100 players x 3 sessions on identical levels; paired player-bootstrap CI",
+    "kind": "ratio",
+    "source": "phase06/levels/dda_eval.json [conditions.level]",
+    "short": "levels: survival spread",
+    "panel": "spread",
+    "better": "lower",
+    "estimate": 0.9702536196021937,
+    "ci": [
+      0.880218308070822,
+      1.0605886196789276
+    ],
+    "detail": "runs in the flow band 36% (off 36%); capped 0%",
+    "verdict": "not supported",
+    "note": ""
+  },
+  {
+    "id": "C06-7",
+    "roadmap": "6.3 (replication)",
+    "claim": "Predictive threat DDA narrows the spread of survival time, on 100 new players",
+    "test": "across-player SD of survival time against `off`, 100 players x 3 sessions on identical levels; paired player-bootstrap CI",
+    "kind": "ratio",
+    "source": "phase06/levels/dda_eval.json [conditions.predictive]",
+    "short": "predictive: survival spread (new players)",
+    "panel": "spread",
+    "better": "lower",
+    "estimate": 0.763133911255898,
+    "ci": [
+      0.5707614694491187,
+      0.9819814707721466
+    ],
+    "detail": "runs in the flow band 54% (off 36%); capped 1%",
+    "verdict": "supported",
+    "note": ""
+  },
+  {
+    "id": "C06-8",
+    "roadmap": "6.4 (primary)",
+    "claim": "Training against a population of archetypes, clones and fine-tuned players makes a better chaser against an unseen play style",
+    "test": "held-out panicker survival (s), minus the archetype-trained chasers; 5 policies x 100 episodes, 120 s cap; bootstrap 95% CI",
+    "kind": "seconds",
+    "source": "phase06/population/population_eval.json [comparisons.holdout:population_vs_archetypes]",
+    "short": "population vs archetypes (held-out)",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": null,
+    "ci": null,
+    "detail": "",
+    "verdict": "pending",
+    "note": ""
+  },
+  {
+    "id": "C06-9",
+    "roadmap": "6.4 (primary)",
+    "claim": "Self-play training makes a better chaser against an unseen play style",
+    "test": "held-out panicker survival (s), minus the archetype-trained chasers; 5 policies x 100 episodes, 120 s cap; bootstrap 95% CI",
+    "kind": "seconds",
+    "source": "phase06/population/population_eval.json [comparisons.holdout:self_play_vs_archetypes]",
+    "short": "self-play vs archetypes (held-out)",
+    "panel": "chaser",
+    "better": "lower",
+    "estimate": null,
+    "ci": null,
+    "detail": "",
+    "verdict": "pending",
+    "note": ""
+  },
+  {
+    "id": "C06-10",
+    "roadmap": "6.4 (secondary)",
+    "claim": "No new training regime costs more than 2 s against the test players",
+    "test": "upper 95% CI bound of test-player survival difference against archetypes, below +2 s for every condition",
+    "kind": "seconds",
+    "source": "phase06/population/population_eval.json [comparisons.test:*_vs_archetypes]",
+    "short": "",
+    "panel": "",
+    "better": "lower",
+    "estimate": null,
+    "ci": null,
+    "detail": "",
+    "verdict": "pending",
+    "note": ""
+  }
+]

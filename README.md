@@ -17,8 +17,12 @@ Welcome to **Phantom Chase: Neural Hunter**, a fast-paced, high-energy endless r
 - `phantoms_assasin.py`: The game. All engine systems, AI agents, particle effects, world generation and audio synthesis, plus `SimCore` — the renderer-free simulation step that both the game and the research harness drive.
 - `phantom/`: Headless experiment harness — seeding, configuration, null output devices, the episode runner, agents and experiments.
 - `phantom/dda/`: Phase 05 dynamic difficulty — the skill signal, skill regressor, flow band, controller and A/B harness.
-- `phantom/players/`: Phase 04 player modelling — telemetry, scripted player archetypes, player models, and the player context fed to the chaser.
-- `tests/`: pytest suite covering the smoke path, run reproducibility and the game shell.
+- `phantom/players/`: Phase 04 player modelling — telemetry, scripted player archetypes, player models and the player context fed to the chaser — and Phase 06 behavioural cloning (`clone.py`) and PPO fine-tuning of players (`finetune.py`).
+- `phantom/population.py`: Phase 06 population and self-play training for the chaser.
+- `phantom/reproduce.py`, `phantom/claims.py`, `phantom/demo.py`: Phase 07 — rebuild every table and figure, the master ablation table, and the side-by-side demo.
+- `docs/`: the evaluation protocol, the capstone report and the demo.
+- `results/`: logged results of every experiment, and the tables and figures generated from them.
+- `tests/`: pytest suite covering the simulation, agents, experiments, player models, DDA, the game shell and the Phase 07 tooling.
 - `ROADMAP.md`: The AI/ML capstone plan this repository is being built out against.
 - `phantom_chase_save.json`: Auto-generated save file containing the player's progress and high scores (ignored in version control).
 
@@ -321,6 +325,50 @@ weak population.
 python -m phantom.players.clone --data data/telemetry --out results/phase06/clone
 ```
 
+### 6.2 Fine-tuning a clone with RL
+
+Here the player is the agent. PPO trains a player to survive against the
+frozen 4.10 `dqn_history` chaser, with a 120 s cap. It starts either from the
+6.1 clone, with a KL penalty that keeps it near the clone (`bc_rl`), or from a
+random network (`rl_scratch`). There are five policies per condition, each
+trained for 1,000 episodes and then scored on 100 episodes on new levels.
+
+| player | survival | jumps / dashes / shots per min | distance from the real players' style |
+|---|---|---|---|
+| the clone, untrained (`bc`) | 29.8 s | 33.9 / 9.8 / 7.1 | 1.63 |
+| RL from scratch | 49.9 s | 161.2 / 29.2 / 23.6 | 13.27 |
+| **RL from the clone** | **53.5 s** | 44.6 / 11.4 / 9.9 | 2.07 |
+
+Style distance is the mean gap from the real test players' jump, dash and shot
+rates, in real-player SDs, taken family by family.
+
+- **Warm start (question 1):** starting from the clone survives **3.57 s
+  longer** [1.68, 5.42] than starting from scratch, and 4 of 5 policies beat
+  the scratch mean. It is a small effect (δ 0.15). Most of the gain comes early:
+  after 300 training episodes the warm start already survives 46.9 s against
+  40.3 s, while by 1,000 the two are 51.8 s and 50.2 s.
+- **Human-likeness (question 2):** starting from the clone stays far closer to
+  how people play: 11.2 SDs closer per rate [−11.5, −10.9]. RL from scratch
+  finds one style and plays every family the same way, about 161 jumps, 29
+  dashes and 24 shots a minute whatever the family. Fine-tuned clones keep their
+  families apart: dashers still dash most and hoppers still jump most.
+- **Fine-tuning (question 3):** the fine-tuned clone survives **23.75 s
+  longer** than the clone it started from [21.73, 25.73].
+- The KL penalty slows the drift from the clone's style; it does not stop it.
+  Fine-tuned cautious, dasher and gunner players jump about a third less than
+  the real ones, and fine-tuned hoppers dash 2.6 times as often.
+- Fine-tuned players outlive the real test players against this chaser
+  (53.5 s against about 32 s). They are stronger opponents than the players
+  they were cloned from, which is what 6.4 uses them for.
+- The style distance as first computed was undefined for one of its 12
+  family-rate pairs: real dashers never shoot, so that SD is 0. The protocol
+  logs the correction, made after the results were seen. The pair is dropped,
+  and the ordering and intervals above hold with or without it.
+
+```bash
+python -m phantom.players.finetune --out results/phase06/finetune --jobs 11   # ~25 min
+```
+
 ### 6.3 Skill-conditioned level generation
 
 The Phase 05 predictive controller pointed at the level generator instead of
@@ -348,6 +396,42 @@ fewer walls, spikes and moving platforms; a player taking too few gets more.
 ```bash
 python -m phantom.dda.evaluate --skill results/phase05 --out results/phase06/levels \
     --conditions off,predictive,level,both --profile-seed-base 3000 --seed-base 8000000
+```
+
+## Capstone deliverables (Phase 07)
+
+**Reproducing the results (7.1).** One command rebuilds every table and figure
+from the committed logs. `--check` fails if a committed table is not exactly
+what the committed logs produce:
+
+```bash
+pip install -r requirements.txt
+python -m phantom.reproduce --check           # about a minute
+pytest                                        # the test suite
+python -m phantom.reproduce --list            # every experiment, in order, with its recorded wall time
+python -m phantom.reproduce --full --jobs 12  # rerun every experiment first: many hours
+```
+
+**Master ablation table (7.2).** [results/master_table.md](results/master_table.md)
+lists every claim the report makes: the test behind it, its estimate with a
+95% CI, and a verdict decided by a fixed rule. A claim without a row is not
+made.
+
+![headline effects](results/headline_effects.png)
+
+**Report (7.3, 7.4).** [docs/report.md](docs/report.md) covers the problem,
+related work, method, setup, results, limitations and future work.
+
+**Demo (7.5).** The learned chaser and the scripted one, against the same test
+player on the same level. It is one episode of the 4.10 evaluation, chosen by
+rule as typical for both chasers, and checked against its logged result before
+and after it is drawn.
+
+![demo: learned chaser beside the scripted chaser](docs/demo.gif)
+
+```bash
+python -m phantom.demo                     # play it in a window
+python -m phantom.demo --out docs/demo.gif --every 2
 ```
 
 ## Research harness

@@ -517,3 +517,10 @@ These bound what the current numbers can support.
     against the 4.10 chaser than the real test players do (6.2). Anything
     trained against them (6.4) is trained against opponents that differ from
     the archetypes in known ways.
+16. **6.4 fixed the censoring for one chaser only.** Under the 120 s cap only
+    2–11% of held-out episodes are capped. But only `dqn_history` policies were
+    re-scored under it, so the 4.10 player-model comparison on the held-out
+    family (limitation 12) is still unsettled. The population result is also
+    tied to this population: two of its three groups were imitations known to
+    differ from the archetypes, so it does not show that a population built
+    closer to the unseen players would fail.

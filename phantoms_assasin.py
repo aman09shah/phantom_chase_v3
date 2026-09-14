@@ -1334,7 +1334,7 @@ class Player:
                 for side in [-1, 1]:
                     jx = cx + side * (dw // 4)
                     jy = btm + 1
-                    flicker = random.uniform(0.5, 1.0)
+                    flicker = VFX_RNG.uniform(0.5, 1.0)
                     jet_h = int(4 + flicker * 6 + abs(self.vy) * 0.3)
                     jet_s = pygame.Surface((8, jet_h + 4), pygame.SRCALPHA)
                     for jj in range(jet_h):
@@ -1410,10 +1410,11 @@ class Player:
             # ─── SPEED BOOST LINES ───
             if self.speed_boost_timer > 0:
                 for _ in range(4):
-                    lx = cx - random.randint(15, 40)
-                    ly = int(by + random.randint(5, dh - 5))
-                    ll = random.randint(8, 22)
-                    la = random.randint(100, 200)
+                    # Visual stream: drawing must never move the world's RNG.
+                    lx = cx - VFX_RNG.randint(15, 40)
+                    ly = int(by + VFX_RNG.randint(5, dh - 5))
+                    ll = VFX_RNG.randint(8, 22)
+                    la = VFX_RNG.randint(100, 200)
                     line_s = pygame.Surface((ll, 2), pygame.SRCALPHA)
                     line_s.fill((*NEON_YELLOW[:3], la))
                     surface.blit(line_s, (lx - ll, ly))

@@ -111,7 +111,7 @@ def run_experiments(steps, jobs=None, resume=False):
         print(f"== {step.name} done in {_duration(time.perf_counter() - start)}", flush=True)
 
 
-def benchmark(out="results/harness/benchmark.json", episodes=30):
+def benchmark(out="results/harness/benchmark.json", episodes=200):
     from phantom.runner import benchmark as bench
     result = bench(episodes)
     result["python"] = sys.version.split()[0]

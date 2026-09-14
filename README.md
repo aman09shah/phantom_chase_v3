@@ -398,6 +398,41 @@ python -m phantom.dda.evaluate --skill results/phase05 --out results/phase06/lev
     --conditions off,predictive,level,both --profile-seed-base 3000 --seed-base 8000000
 ```
 
+### 6.4 Population and self-play training
+
+Five `dqn_history` chasers per condition, each trained for 1,000 episodes.
+They are identical except for whom they train against. Each is scored on the
+32 test players with a 60 s cap, and on the 40 held-out panickers with a
+**120 s cap**. The longer cap removes the censoring that clouded 4.10: only
+2–11% of held-out episodes reach it.
+
+| trained against | test players | held-out panickers | held-out, vs archetypes |
+|---|---|---|---|
+| archetypes (the 4.10 policies) | 32.4 s | 70.8 s | — |
+| clones | 36.0 s | 76.0 s | +5.26 s [+2.50, +8.01] |
+| **population** of archetypes, clones and fine-tuned players | 37.8 s | 80.5 s | **+9.72 s** [+7.03, +12.53], 1/5 seeds |
+| **self-play**, three generations | 31.5 s | 69.5 s | −1.27 s [−4.00, +1.48], 2/5 seeds |
+
+- **A wider mix of training opponents does not make a better chaser against a
+  play style it never saw.** Players survive *longer* against the population
+  chaser than against the archetype-trained one: the opposite of the
+  hypothesis. Self-play cannot be told apart from archetype training.
+- The secondary criterion fails too. On test players the population chaser is
+  5.42 s worse [+3.95, +6.88] and the clone chaser 3.62 s worse, both beyond
+  the 2 s allowed; self-play is within it (−0.92 s [−2.13, +0.28]).
+- Policies vary a lot between seeds. One population chaser lets panickers
+  survive 106.5 s; the other four average 74.0 s, still worse than 70.8 s.
+- A likely reason, not tested: two of the population's three groups are clones
+  and fine-tuned clones, which differ from the archetypes in known ways (6.1,
+  6.2). Budget spent learning to catch them is budget not spent on the kind of
+  players the chaser is scored against.
+- The 120 s cap also shows how large the transfer gap is. Held-out panickers
+  survive 70.8 s against the history chaser, against 32.4 s for test players.
+
+```bash
+python -m phantom.population --out results/phase06/population --jobs 16   # ~1 h per condition on 5 workers
+```
+
 ## Capstone deliverables (Phase 07)
 
 **Reproducing the results (7.1).** One command rebuilds every table and figure
@@ -437,8 +472,8 @@ python -m phantom.demo --out docs/demo.gif --every 2
 ## Research harness
 
 The simulation can be run without a display or a 60fps clock, which is what
-makes training and evaluation practical — roughly **590x faster** than watching
-the game play itself.
+makes training and evaluation practical — roughly **690x faster** than watching
+the game play itself (`results/harness/benchmark.json`, 200 episodes, one core).
 
 ```bash
 python -m phantom.runner                      # run one episode, print a summary

@@ -8,13 +8,19 @@ every episode to disk so the report is generated from data rather than typed.
     python -m phantom.experiment --out results/phase02
     python -m phantom.experiment --out results/smoke --episodes 100 --seeds 2
 
+Each policy's logs are saved as soon as it finishes, so an interrupted run can
+pick up where it stopped with ``--resume``.
+
 The protocol below is the whole of roadmap 2.8, stated in code so it cannot
 drift from what the report claims was done.
 """
 
 import argparse
+import hashlib
 import json
+import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -252,6 +258,83 @@ def train_one(condition, agent_seed, protocol, config, on_progress=None):
 # the experiment
 # ---------------------------------------------------------------------------
 
+def _check_player_model_split(protocol, pools):
+    """The chaser's players must be the player model's players, split the same way.
+
+    Players are shuffled into splits within each family, so a model trained on a
+    different number of players per family has different people in every split,
+    and the chaser would be scored against players the model trained on.  The
+    documented data command once collected 30 players per family where the
+    experiment samples 40; nothing caught it.
+    """
+    if not (protocol.player_model and pools):
+        return
+    from phantom.players import models
+    trained = getattr(models.load_player_model(protocol.player_model), "meta", {}).get("players")
+    if trained is None:
+        raise ValueError(f"{protocol.player_model} does not record which players it trained on: "
+                         f"retrain it with python -m phantom.players.evaluate")
+    chaser = {which: sorted(p.player_id for p in profiles) for which, profiles in pools.items()}
+    model = {which: sorted(ids) for which, ids in trained.items()}
+    if model != chaser:
+        counts = lambda split: {w: len(ids) for w, ids in sorted(split.items())}
+        raise ValueError(f"{protocol.player_model} was trained on different players than this "
+                         f"experiment uses (model {counts(model)}, experiment {counts(chaser)}): "
+                         f"collect telemetry with --per-family {protocol.archetype_per_family}")
+
+
+# A worker that dies -- killed, or out of memory -- breaks the whole process pool
+# and every policy still running in it.  Runs are fully seeded, so retrying the
+# unfinished ones changes the wall clock and nothing else.
+POOL_RETRIES = 2
+
+
+def _run_fingerprint(protocol, config):
+    """Everything a finished policy's results depend on.
+
+    The protocol, the config, the code (the game and this package) and the
+    player-model file.  A resumed run reuses a saved policy only when all of it
+    is unchanged, so retraining a model or editing the game can never quietly
+    mix old results with new.
+    """
+    code = hashlib.sha256()
+    for path in [Path(game.__file__)] + sorted(Path(__file__).resolve().parent.rglob("*.py")):
+        code.update(path.read_bytes())
+    model = (hashlib.sha256(Path(protocol.player_model).read_bytes()).hexdigest()
+             if protocol.player_model else None)
+    return json.loads(json.dumps({"protocol": asdict(protocol), "config": asdict(config),
+                                  "code": code.hexdigest(), "player_model": model}, default=str))
+
+
+def _task_path(out, task):
+    return Path(out) / "tasks" / f"{task[0]}_seed_{task[1]}.json"
+
+
+def _save_finished(out, task, result, fingerprint):
+    """Write one policy's logs the moment it finishes."""
+    curves, episodes, holdout, message = result
+    path = _task_path(out, task)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"fingerprint": fingerprint, "curves": curves, "episodes": episodes,
+                               "holdout": holdout, "message": message}), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _load_finished(out, tasks, fingerprint):
+    """Policies an earlier run of exactly this experiment already finished."""
+    results = {}
+    for task in tasks:
+        path = _task_path(out, task)
+        if not path.exists():
+            continue
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if saved.get("fingerprint") == fingerprint:
+            results[task] = (saved["curves"], saved["episodes"], saved["holdout"],
+                             saved["message"] + "  (resumed)")
+    return results
+
+
 def _run_learner(condition, agent_seed, protocol, config, out_dir):
     """Train, save and evaluate one policy.  Top-level so worker processes can run it."""
     t0 = time.perf_counter()
@@ -280,7 +363,8 @@ def _run_learner(condition, agent_seed, protocol, config, out_dir):
 
 
 def run_experiment(protocol=None, config=None, out_dir="results/phase02",
-                   resamples=10_000, stats_seed=0, pairs=None, verbose=True, jobs=1):
+                   resamples=10_000, stats_seed=0, pairs=None, verbose=True, jobs=1,
+                   resume=False):
     protocol = protocol or Protocol()
     config = config or RunConfig(run_id="phase02")
     owned = {}
@@ -296,6 +380,7 @@ def run_experiment(protocol=None, config=None, out_dir="results/phase02",
     started = time.perf_counter()
     episodes, holdout, curves = [], [], []
     pools = player_pools(protocol)
+    _check_player_model_split(protocol, pools)
 
     def log(msg):
         if verbose:
@@ -306,18 +391,37 @@ def run_experiment(protocol=None, config=None, out_dir="results/phase02",
     # changes the wall clock and nothing else; results are gathered back into
     # sequential order before anything is written.
     tasks = [(c, s) for c in protocol.conditions for s in protocol.agent_seeds]
-    results = {}
-    if jobs > 1 and len(tasks) > 1:
-        with ProcessPoolExecutor(max_workers=min(jobs, len(tasks))) as pool:
-            futures = {pool.submit(_run_learner, c, s, protocol, config, str(out)): (c, s)
-                       for c, s in tasks}
-            for future in as_completed(futures):
-                results[futures[future]] = future.result()
-                log(results[futures[future]][3])
-    else:
-        for task in tasks:
-            results[task] = _run_learner(task[0], task[1], protocol, config, str(out))
-            log(results[task][3])
+    fingerprint = _run_fingerprint(protocol, config)
+    results = _load_finished(out, tasks, fingerprint) if resume else {}
+    if results:
+        log(f"  resuming: {len(results)} of {len(tasks)} policies already trained")
+
+    def finish(task, result):
+        results[task] = result
+        _save_finished(out, task, result, fingerprint)
+        log(result[3])
+
+    for attempt in range(POOL_RETRIES + 1):
+        pending = [t for t in tasks if t not in results]
+        if not pending:
+            break
+        if jobs <= 1 or len(pending) == 1:
+            for c, s in pending:
+                finish((c, s), _run_learner(c, s, protocol, config, str(out)))
+            break
+        try:
+            with ProcessPoolExecutor(max_workers=min(jobs, len(pending))) as pool:
+                futures = {pool.submit(_run_learner, c, s, protocol, config, str(out)): (c, s)
+                           for c, s in pending}
+                for future in as_completed(futures):
+                    finish(futures[future], future.result())
+        except BrokenProcessPool as error:
+            if attempt == POOL_RETRIES:
+                raise RuntimeError(
+                    f"worker processes kept dying ({error}); {len(results)} of {len(tasks)} "
+                    f"policies are saved under {out / 'tasks'}: rerun with --resume") from error
+            log(f"  a worker process died; retrying the {len(tasks) - len(results)} "
+                f"unfinished policies")
     for task in tasks:
         task_curves, task_episodes, task_holdout, _ = results[task]
         curves += task_curves
@@ -522,6 +626,8 @@ def _main(argv=None):
     ap.add_argument("--conditions", default=",".join(Protocol.conditions),
                     help=f"comma-separated learners to train from {sorted(AGENTS)}")
     ap.add_argument("--resamples", type=int, default=10_000)
+    ap.add_argument("--resume", action="store_true",
+                    help="reuse policies an interrupted run of this exact experiment finished")
     args = ap.parse_args(argv)
 
     conditions = tuple(c.strip() for c in args.conditions.split(",") if c.strip())
@@ -546,7 +652,7 @@ def _main(argv=None):
           f"{args.seeds} agent seeds x {args.episodes} episodes, "
           f"{args.eval_episodes} held-out eval episodes each", flush=True)
     summary = run_experiment(protocol, out_dir=args.out, resamples=args.resamples,
-                             jobs=args.jobs)
+                             jobs=args.jobs, resume=args.resume)
     print(json.dumps(summary, indent=2))
     return summary
 

@@ -147,6 +147,39 @@ def test_the_chaser_is_split_exactly_like_the_player_model():
     assert {p.family for p in pools["holdout"]} == {"panicker"}
 
 
+def _model_trained_on(monkeypatch, per_family=None, players=None):
+    from types import SimpleNamespace
+    from phantom.players import models
+
+    if players is None and per_family is not None:
+        pools = experiment.player_pools(experiment.Protocol(player="archetypes",
+                                                            archetype_per_family=per_family))
+        players = {which: sorted(p.player_id for p in ps) for which, ps in pools.items()}
+    meta = {"window": 30} if players is None else {"window": 30, "players": players}
+    monkeypatch.setattr(models, "load_player_model", lambda path: SimpleNamespace(meta=meta))
+
+
+def test_a_player_model_trained_on_the_same_players_is_accepted(monkeypatch):
+    protocol = experiment.Protocol(player="archetypes", player_model="gbm.pkl")
+    _model_trained_on(monkeypatch, per_family=protocol.archetype_per_family)
+    experiment._check_player_model_split(protocol, experiment.player_pools(protocol))
+
+
+def test_a_player_model_trained_on_other_players_is_refused(monkeypatch):
+    # 30 players per family is what the documented data command used to collect.
+    protocol = experiment.Protocol(player="archetypes", player_model="gbm.pkl")
+    _model_trained_on(monkeypatch, per_family=30)
+    with pytest.raises(ValueError, match="--per-family 40"):
+        experiment._check_player_model_split(protocol, experiment.player_pools(protocol))
+
+
+def test_a_player_model_that_does_not_record_its_players_is_refused(monkeypatch):
+    protocol = experiment.Protocol(player="archetypes", player_model="gbm.pkl")
+    _model_trained_on(monkeypatch)
+    with pytest.raises(ValueError, match="retrain"):
+        experiment._check_player_model_split(protocol, experiment.player_pools(protocol))
+
+
 def test_the_model_condition_is_compared_against_plain_history():
     pairs = experiment.default_pairs(["dqn", "dqn_history", "dqn_pm", "scripted", "random"])
     assert ("dqn_pm", "dqn_history") in pairs

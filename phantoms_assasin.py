@@ -36,6 +36,11 @@ def set_display_mode(fullscreen=False):
     renderer, which SDL's headless driver lacks: fall back to a plain window.
     """
     global screen
+    if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
+        # Headless (tests, training workers): nothing to scale, and SCALED only
+        # prints "no fast renderer available" from every process that imports this.
+        screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        return screen
     flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
     try:
         screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)

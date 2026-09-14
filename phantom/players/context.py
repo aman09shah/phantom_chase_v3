@@ -174,6 +174,8 @@ class ModelContext:
                 self._cached = np.full(len(LABELS), 1.0 / len(LABELS), dtype=np.float32)
             elif hasattr(self.model, "net_"):
                 self._cached = _gru_probabilities(self.model, window)
+            elif hasattr(self.model, "predict_proba_one"):
+                self._cached = np.asarray(self.model.predict_proba_one(window), dtype=np.float32)
             else:
                 with self._threads.limit(limits=1, user_api="openmp"):
                     proba = self.model.predict_proba(window[None])[0]

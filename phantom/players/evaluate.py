@@ -67,8 +67,11 @@ def run(data, out, models=tuple(MODELS), window=WINDOW, horizon=HORIZON, stride=
         entry = {"fit_seconds": round(time.perf_counter() - start, 3)}
         entry.update(getattr(model, "report_", {}))
         if hasattr(model, "save"):
+            # Which players were in which split, so the chaser experiment can check
+            # it is using the same people: see phantom.experiment._check_player_model_split.
             model.save(out / f"{name}{model.suffix}", window=window, horizon=horizon, stride=stride,
-                       holdout_family=holdout_family)
+                       holdout_family=holdout_family,
+                       players={w: sorted(map(str, np.unique(s.players))) for w, s in sets.items()})
         for which in SCORED:
             s = sets[which]
             if not len(s.y):

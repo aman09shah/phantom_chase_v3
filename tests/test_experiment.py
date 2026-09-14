@@ -220,3 +220,108 @@ def test_the_whole_experiment_is_reproducible(tmp_path):
         return experiment.load_jsonl(where / "episodes.jsonl")
 
     assert run(tmp_path / "a") == run(tmp_path / "b")
+
+
+# ---- surviving a crash ------------------------------------------------------------
+# The first 4.10 run lost 25 minutes of finished training when one worker died:
+# results were only written once every policy was done.
+
+def _small_protocol(**changes):
+    base = dict(train_episodes=6, agent_seeds=(0, 1), eval_episodes=2, curve_every=6,
+                curve_episodes=1, max_steps=300, conditions=("tabular",))
+    return Protocol(**{**base, **changes})
+
+
+def _count_training(monkeypatch):
+    trained, real = [], experiment._run_learner
+    monkeypatch.setattr(experiment, "_run_learner",
+                        lambda c, s, *rest: trained.append((c, s)) or real(c, s, *rest))
+    return trained
+
+
+def test_a_resumed_run_trains_only_what_was_lost_and_matches_a_fresh_run(tmp_path, monkeypatch):
+    protocol = _small_protocol()
+    out = tmp_path / "interrupted"
+    experiment.run_experiment(protocol, out_dir=out, resamples=50, verbose=False)
+    assert sorted(p.name for p in (out / "tasks").glob("*.json")) == [
+        "tabular_seed_0.json", "tabular_seed_1.json"]
+
+    (out / "tasks" / "tabular_seed_1.json").unlink()      # as if seed 1 never finished
+    trained = _count_training(monkeypatch)
+    experiment.run_experiment(protocol, out_dir=out, resamples=50, verbose=False, resume=True)
+    assert trained == [("tabular", 1)]
+
+    fresh = tmp_path / "fresh"
+    experiment.run_experiment(protocol, out_dir=fresh, resamples=50, verbose=False)
+    for name in ("episodes.jsonl", "curves.jsonl"):
+        assert experiment.load_jsonl(out / name) == experiment.load_jsonl(fresh / name)
+
+
+def test_resume_retrains_when_the_protocol_changed(tmp_path, monkeypatch):
+    out = tmp_path / "run"
+    experiment.run_experiment(_small_protocol(agent_seeds=(0,)), out_dir=out,
+                              resamples=50, verbose=False)
+    trained = _count_training(monkeypatch)
+    experiment.run_experiment(_small_protocol(agent_seeds=(0,), train_episodes=7), out_dir=out,
+                              resamples=50, verbose=False, resume=True)
+    assert trained == [("tabular", 0)]
+
+
+def test_the_fingerprint_follows_the_player_model_file(tmp_path):
+    model = tmp_path / "model.pkl"
+    model.write_bytes(b"one")
+    protocol = _small_protocol(player_model=str(model))
+    config = experiment.RunConfig(run_id="fingerprint")
+    before = experiment._run_fingerprint(protocol, config)
+    model.write_bytes(b"two")                             # a retrained model, same path
+    assert experiment._run_fingerprint(protocol, config) != before
+
+
+class _Pool:
+    """A stand-in process pool that runs work inline, or fails it like a dead worker."""
+
+    def __init__(self, fail):
+        self.fail = fail
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def submit(self, fn, *args):
+        from concurrent.futures import Future
+        from concurrent.futures.process import BrokenProcessPool
+        future = Future()
+        if self.fail(args):
+            future.set_exception(BrokenProcessPool("a worker died"))
+        else:
+            future.set_result(fn(*args))
+        return future
+
+
+def test_a_dead_worker_is_retried_rather_than_fatal(tmp_path, monkeypatch, capsys):
+    pools = []
+
+    def make_pool(max_workers):
+        first = not pools
+        pools.append(max_workers)
+        return _Pool(fail=lambda args: first and args[1] == 1)   # the first pool loses seed 1
+
+    monkeypatch.setattr(experiment, "ProcessPoolExecutor", make_pool)
+    out = tmp_path / "run"
+    experiment.run_experiment(_small_protocol(), out_dir=out, resamples=50, jobs=2)
+    # Whether the retry needs a second pool depends on which future the first
+    # pool reports first (one leftover policy runs inline), so check the outcome.
+    assert "a worker process died" in capsys.readouterr().out
+    rows = experiment.load_jsonl(out / "episodes.jsonl")
+    assert {r["agent_seed"] for r in rows if r["condition"] == "tabular"} == {0, 1}
+    assert (out / "tasks" / "tabular_seed_1.json").exists()
+
+
+def test_a_worker_that_keeps_dying_stops_with_a_way_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiment, "ProcessPoolExecutor",
+                        lambda max_workers: _Pool(fail=lambda args: True))
+    with pytest.raises(RuntimeError, match="--resume"):
+        experiment.run_experiment(_small_protocol(), out_dir=tmp_path / "run", resamples=50,
+                                  verbose=False, jobs=2)

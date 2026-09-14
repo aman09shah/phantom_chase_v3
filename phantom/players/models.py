@@ -65,6 +65,54 @@ def _class_weights(y):
     return counts.sum() / (len(LABELS) * np.maximum(counts, 1.0))
 
 
+class _CompiledTrees:
+    """A fitted ``HistGradientBoostingClassifier``'s trees, walked together for one sample.
+
+    scikit-learn predicts tree by tree with Python overhead per tree: 1,200 trees
+    cost ~6.5 ms a window, and the chaser asks once per decision -- about 95% of a
+    dqn_pm run's time.  Here every tree's nodes sit in flat arrays and all trees
+    step down a level at once.  Per class, the leaf values are summed from the
+    baseline in scikit-learn's own order, so the raw scores are the same numbers.
+    """
+
+    def __init__(self, estimator):
+        trees = [p.nodes for iteration in estimator._predictors for p in iteration]
+        if any(n["is_categorical"].any() for n in trees):
+            raise ValueError("categorical splits are not supported by the fast path")
+        width = max(len(n) for n in trees)
+
+        def flat(field, fill, dtype):
+            out = np.full((len(trees), width), fill, dtype=dtype)
+            for i, nodes in enumerate(trees):
+                out[i, :len(nodes)] = nodes[field]
+            return out.ravel()
+
+        self.feature = flat("feature_idx", 0, np.int64)
+        self.threshold = flat("num_threshold", 0.0, np.float64)
+        self.missing_left = flat("missing_go_to_left", 1, bool)
+        self.left = flat("left", 0, np.int64)
+        self.right = flat("right", 0, np.int64)
+        self.leaf = flat("is_leaf", 1, bool)
+        self.value = flat("value", 0.0, np.float64)
+        self.base = np.arange(len(trees), dtype=np.int64) * width    # each tree's root
+        self.k = estimator.n_trees_per_iteration_
+        self.baseline = np.asarray(estimator._baseline_prediction, dtype=np.float64).reshape(1, -1)
+
+    def raw(self, x):
+        """Raw scores for one feature vector ``x`` (float64), shape ``(k,)``."""
+        node = self.base.copy()
+        active = np.flatnonzero(~self.leaf[node])
+        while active.size:
+            at = node[active]
+            value = x[self.feature[at]]
+            go_left = np.where(np.isnan(value), self.missing_left[at], value <= self.threshold[at])
+            at = self.base[active] + np.where(go_left, self.left[at], self.right[at])
+            node[active] = at
+            active = active[~self.leaf[at]]
+        leaves = self.value[node].reshape(-1, self.k)                   # (iterations, k)
+        return np.cumsum(np.vstack([self.baseline, leaves]), axis=0)[-1]
+
+
 class HandFeatureGBM:
     name = "gbm"
     suffix = ".pkl"
@@ -94,6 +142,21 @@ class HandFeatureGBM:
         proba = self.model_.predict_proba(hand_features(X))
         full = np.zeros((len(X), len(LABELS)), dtype=np.float64)
         full[:, self.model_.classes_] = proba
+        return full
+
+    def predict_proba_one(self, window):
+        """``predict_proba`` for one ``(WINDOW, len(INPUT_FIELDS))`` window, fast.
+
+        What the chaser calls every decision.  Same probabilities as
+        :meth:`predict_proba` (tested); the compiled trees are built on first use
+        and never saved.
+        """
+        if getattr(self, "_compiled", None) is None:
+            self._compiled = _CompiledTrees(self.model_)
+        x = hand_features(window[None])[0].astype(np.float64)
+        proba = self.model_._loss.predict_proba(self._compiled.raw(x)[None, :])[0]
+        full = np.zeros(len(LABELS), dtype=np.float64)
+        full[self.model_.classes_] = proba
         return full
 
     def predict(self, X):

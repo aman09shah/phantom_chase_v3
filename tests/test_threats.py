@@ -102,7 +102,7 @@ def _world(seed, speed, chunks=80):
 @pytest.mark.parametrize("seed", range(6))
 def test_no_jump_comes_down_on_spikes_or_in_a_pit(seed, speed):
     world = _world(seed, speed)
-    reach, half = world.landing_reach(), game.Obstacle.TYPES["barrier"]["width"] // 2
+    reach = world.landing_reach()
     ground = [o for o in world.obstacles if o.y == game.GROUND_Y]
     spikes = [o for o in ground if o.otype == "hazard"]
     assert spikes, "no spikes generated: the test would pass vacuously"
@@ -113,12 +113,13 @@ def test_no_jump_comes_down_on_spikes_or_in_a_pit(seed, speed):
     floor = sorted((p.get_rect() for p in world.platforms if p.height >= 100), key=lambda r: r.left)
     gaps = [(a.right, b.left) for a, b in zip(floor, floor[1:]) if b.left > a.right]
     for o in ground:
+        r = o.get_rect()
         after = reach if o.otype == "hazard" else game._JUMP_CLEARANCE
         for left, right in gaps:
-            if o.x + half <= left:
-                assert left - (o.x + half) >= reach, (o.otype, o.x, (left, right))
+            if r.right <= left:
+                assert left - r.right >= reach, (o.otype, tuple(r), (left, right))
             else:
-                assert (o.x - half) - right >= after, (o.otype, o.x, (left, right))
+                assert r.left - right >= after, (o.otype, tuple(r), (left, right))
 
 
 # ---- the Phantom's abilities -------------------------------------------------------------------

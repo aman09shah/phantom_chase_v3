@@ -2646,21 +2646,25 @@ class InfiniteWorldGenerator:
         """How far past a wall a jump over it can land, at the speed being played."""
         return int(_LANDING_REACH * self.speed_factor)
 
-    def _clear_of_gaps(self, x, half, otype='barrier'):
-        """Can an obstacle spanning x +/- half sit on the ground here?
+    def _clear_of_gaps(self, x, otype='barrier'):
+        """Can an obstacle of this type, centred on x, sit on the ground here?
 
         Before a gap it must leave a jump's landing clear of it: every pit death
         of a careful test player was a jump over a wall landing in a gap just
         behind it, and the faster the run, the further out that landing is.
         After a gap it must leave room to land -- a whole jump, for spikes.
+        Measured from the obstacle's own rect, as it is drawn and collided with.
         """
         reach = self.landing_reach()
         after = reach if otype == 'hazard' else _JUMP_CLEARANCE
+        width = Obstacle.TYPES[otype]['width']
+        left_edge = x - width // 2
+        right_edge = left_edge + width
         for left, right in self.gaps:
-            if x + half <= left:
-                if left - (x + half) < reach:
+            if right_edge <= left:
+                if left - right_edge < reach:
                     return False
-            elif (x - half) - right < after:
+            elif left_edge - right < after:
                 return False
         return True
 
@@ -2723,7 +2727,7 @@ class InfiniteWorldGenerator:
             # where a jump over one of them lands, or leave this ground whole.
             for o in self.obstacles:
                 if o.y == GROUND_Y and o.x < gap_x:
-                    gap_x = max(gap_x, o.x + o.width // 2 + self.landing_reach())
+                    gap_x = max(gap_x, o.get_rect().right + self.landing_reach())
             has_full_ground = gap_x > cs + CHUNK_WIDTH - 350
         if has_full_ground:
             self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id))
@@ -2905,7 +2909,7 @@ class InfiniteWorldGenerator:
             # Skip if directly below an elevated platform
             if _is_below_platform(ox):
                 continue
-            if not self._clear_of_gaps(ox, Obstacle.TYPES['barrier']['width'] // 2, otype):
+            if not self._clear_of_gaps(ox, otype):
                 continue
             obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
             self.obstacles.append(obs)
@@ -2920,7 +2924,7 @@ class InfiniteWorldGenerator:
                 ox = random.randint(safe_left, safe_right)
                 # Even in fallback, avoid placing below elevated platforms
                 if ('barrier' in allowed_types and not _is_below_platform(ox)
-                        and self._clear_of_gaps(ox, Obstacle.TYPES['barrier']['width'] // 2)
+                        and self._clear_of_gaps(ox)
                         and self._spacing_ok(ox, 'barrier')):
                     obs = Obstacle(ox, GROUND_Y, 'barrier', chunk_id)
                     self.obstacles.append(obs)

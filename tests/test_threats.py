@@ -1,0 +1,165 @@
+"""Threats from the review: aimed bombs, spikes that exist, readable stealth, honest banners."""
+
+import pytest
+
+from phantom.headless import game
+from phantom.nulls import CountingSound, Keys, NullParticles, NullSound
+from phantom.runner import make_sim
+from phantom.seeding import set_seed
+
+pg = game.pygame
+
+
+# ---- heli bomber ---------------------------------------------------------------------
+
+def _bomb_a_runner(speed_after_drop, height=0.0):
+    """Bomb a player running at 5px/frame, who then runs on at *speed_after_drop*."""
+    player = game.Player()
+    player.world_x, player.y, player.vx = 1000.0, float(game.GROUND_Y), 5.0
+    heli = game.HeliBomber()
+    heli.world_x = player.world_x + 300
+    heli._drop_bomb(player, 0, NullSound(), NullParticles(),
+                    [game.Platform(0, game.GROUND_Y, 5000, 150)])
+    bomb, hp = heli.bombs[0], player.health
+    player.y -= height
+    for _ in range(game.HeliBomb.FALL_FRAMES):
+        player.world_x += speed_after_drop
+        bomb.update(player, NullParticles(), NullSound(), 0)
+    return bomb, hp - player.health
+
+
+def test_a_bomb_lands_where_a_steady_runner_will_be():
+    bomb, damage = _bomb_a_runner(5.0)
+    assert bomb.exploded and bomb.target_y == game.GROUND_Y
+    assert damage == bomb.damage
+
+
+@pytest.mark.parametrize("speed", [3.5, 7.5])
+def test_changing_speed_gets_out_of_the_blast(speed):
+    assert _bomb_a_runner(speed)[1] == 0
+
+
+def test_jumping_clears_the_blast():
+    assert _bomb_a_runner(5.0, height=120)[1] == 0
+
+
+def test_a_bomb_marks_the_surface_the_player_runs_on_not_a_ledge_above():
+    player = game.Player()
+    player.world_x, player.y, player.vx = 1000.0, float(game.GROUND_Y), 5.0
+    heli = game.HeliBomber()
+    ledge = game.Platform(1200, game.GROUND_Y - 150, 300, 25)
+    heli._drop_bomb(player, 0, NullSound(), NullParticles(),
+                    [game.Platform(0, game.GROUND_Y, 5000, 150), ledge])
+    assert heli.bombs[0].target_y == game.GROUND_Y
+
+
+# ---- spikes ------------------------------------------------------------------------------
+
+def _sim():
+    set_seed(0)
+    sim = make_sim()
+    sim.reset()
+    return sim
+
+
+def test_spikes_hurt_and_bounce_the_player_once():
+    sim = _sim()
+    p = sim.player
+    for _ in range(30):                                # land first
+        sim.step(1 / 60, Keys())
+    spike = game.Obstacle(p.world_x + 10, game.GROUND_Y, "hazard")
+    sim.world.obstacles.append(spike)
+    hp = p.health
+    sim.step(1 / 60, Keys())
+    assert p.health == hp - spike.info["damage"]
+    assert p.vy < 0 and p.invincible > 0
+    for _ in range(20):
+        sim.step(1 / 60, Keys())
+    assert p.health == hp - spike.info["damage"]
+
+
+def test_spikes_join_the_walls_after_a_minute():
+    sim = _sim()
+    sim.game_time = game.HAZARD_START_S - 1
+    sim.step(1 / 60, Keys())
+    assert "hazard" not in sim.world.allowed_obstacle_types
+    sim.game_time = game.HAZARD_START_S
+    sim.step(1 / 60, Keys())
+    assert "hazard" in sim.world.allowed_obstacle_types
+
+
+def _world(seed, speed, chunks=80):
+    set_seed(seed)
+    world = game.InfiniteWorldGenerator()
+    world.allowed_obstacle_types = ["barrier", "hazard"]
+    world.speed_factor = speed
+    for chunk in range(chunks):
+        world.generate_chunk(chunk)
+    return world
+
+
+@pytest.mark.parametrize("speed", [1.0, 1.9])
+@pytest.mark.parametrize("seed", range(6))
+def test_no_jump_comes_down_on_spikes_or_in_a_pit(seed, speed):
+    world = _world(seed, speed)
+    reach, half = world.landing_reach(), game.Obstacle.TYPES["barrier"]["width"] // 2
+    ground = [o for o in world.obstacles if o.y == game.GROUND_Y]
+    spikes = [o for o in ground if o.otype == "hazard"]
+    assert spikes, "no spikes generated: the test would pass vacuously"
+    assert all(o.otype == "barrier" for o in world.obstacles if o.y != game.GROUND_Y)
+    for spike in spikes:
+        for other in ground:
+            assert not 0 < spike.x - other.x < reach, (other.otype, other.x, spike.x)
+    floor = sorted((p.get_rect() for p in world.platforms if p.height >= 100), key=lambda r: r.left)
+    gaps = [(a.right, b.left) for a, b in zip(floor, floor[1:]) if b.left > a.right]
+    for o in ground:
+        after = reach if o.otype == "hazard" else game._JUMP_CLEARANCE
+        for left, right in gaps:
+            if o.x + half <= left:
+                assert left - (o.x + half) >= reach, (o.otype, o.x, (left, right))
+            else:
+                assert (o.x - half) - right >= after, (o.otype, o.x, (left, right))
+
+
+# ---- the Phantom's abilities -------------------------------------------------------------------
+
+def _ability_fired(shield):
+    enemy = game.ChaserEnemy(500, game.GROUND_Y)
+    enemy.ability_cycle_index = game.ChaserEnemy.ABILITY_CYCLE.index("shield_break")
+    enemy.ability_cycle_timer = 10_000
+    enemy.ability_requested = True
+    player = game.Player()
+    player.shield_timer = 300 if shield else 0
+    enemy._activate_ability(difficulty=4, allow_activation=True, player=player)
+    return enemy.current_ability
+
+
+def test_shield_break_only_fires_at_a_shield():
+    assert _ability_fired(shield=True) == "shield_break"
+    assert _ability_fired(shield=False) not in (None, "shield_break")
+
+
+def test_stealth_is_heard_readable_and_announced():
+    set_seed(0)
+    sound = CountingSound()
+    sim = make_sim(sound=sound)
+    sim.reset()
+    sim.game_time = 20.0                               # past the opening grace
+    enemy = sim.enemy
+    enemy.ability_cycle_index = game.ChaserEnemy.ABILITY_CYCLE.index("stealth")
+    enemy.ability_cycle_timer = 10_000
+    enemy.ability_requested = True
+    sim.step(1 / 60, Keys())
+    assert enemy.current_ability == "stealth"
+    assert sound.counts.get("stealth") == 1
+    sim.step(1 / 60, Keys())
+
+    surface = pg.Surface((game.WIDTH, game.HEIGHT))
+    surface.fill((0, 0, 0))
+    enemy.draw(surface, sim.camera.x, 1.0)
+    sx, top = int(enemy.world_x - sim.camera.x), int(enemy.y - enemy.height)
+    bright = sum(1 for x in range(sx - 30, sx + 30) for y in range(top - 10, top + enemy.height + 10)
+                 if max(surface.get_at((x, y))[:3]) > 100)
+    assert bright > 50, f"stealth drew {bright} bright pixels (the old outline drew none)"
+    # the banner used to be skipped by stealth's early return
+    assert any(surface.get_at((game.WIDTH // 2, y))[:3] != (0, 0, 0) for y in range(74, 80))

@@ -56,14 +56,14 @@ def gap_distance(player, platforms, horizon=HORIZON, step=PROBE_STEP):
 def wall_distance(player, platforms, obstacles, horizon=HORIZON):
     """Distance to the nearest thing ahead that would block the player's body.
 
-    Barriers, and platform edges that overlap the body's vertical span — a low
-    ledge stops a runner just as a barrier does.
+    Walls, spikes, and platform edges that overlap the body's vertical span — a
+    low ledge stops a runner just as a wall does, and spikes have to be jumped.
     """
     front = player.world_x + player.width / 2
     body_top, body_bottom = player.y - player.height, player.y
     best = horizon
     blockers = _rects_ahead(platforms, front, front + horizon)
-    blockers += _rects_ahead([o for o in obstacles if o.active and o.otype == "barrier"],
+    blockers += _rects_ahead([o for o in obstacles if o.active and o.otype in ("barrier", "hazard")],
                              front, front + horizon)
     for r in blockers:
         if r.left < front:

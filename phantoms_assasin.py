@@ -253,6 +253,17 @@ class SoundManager:
         noise = np.random.uniform(-1, 1, n) * 0.15
         static = (tone + noise) * self._ev(n, a=0.002, r=0.03)
         self.sounds['static_click'] = self._mk(static, 0.08)
+        # The Phantom going stealth: a falling, wavering tone, heard when it can't be seen
+        n = int(sr*0.45); f = np.linspace(900, 250, n)
+        wobble = 0.6 + 0.4*np.sin(2*np.pi*14*np.linspace(0, 0.45, n))
+        self.sounds['stealth'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*wobble*self._ev(n, a=0.02, r=0.3), 0.22)
+        # A low pulse while a stealthed Phantom is close
+        n = int(sr*0.12); t = np.linspace(0, 0.12, n, False)
+        self.sounds['phantom_near'] = self._mk(np.sin(2*np.pi*55*t)*np.exp(-t*30), 0.35)
+        # Bomb impact (a hit on the player still plays 'damage')
+        n = int(sr*0.35); t = np.linspace(0, 0.35, n, False)
+        boom = (np.random.uniform(-1, 1, n)*0.8 + np.sin(2*np.pi*60*t))*np.exp(-t*9)
+        self.sounds['explosion'] = self._mk(boom, 0.3)
 
     def _generate_music(self):
         """Generate procedural music tracks for menu and gameplay."""
@@ -1406,6 +1417,7 @@ class ChaserEnemy:
         self.ability_cycle_timer = 0  # Counts up each frame
         self.ability_cycle_interval = 480  # 8 seconds at 60fps (decreases with difficulty)
         self.ability_requested = False  # raised by the 'ability' action
+        self.ability_started = None     # the ability that fired this frame, for SimCore's sound cue
         self.grace = 1.0
 
         # --- control ------------------------------------------------------
@@ -1587,7 +1599,7 @@ class ChaserEnemy:
         """Force a fresh controller decision on the next update."""
         self._decision_timer = 0
 
-    def _activate_ability(self, difficulty, allow_activation=True):
+    def _activate_ability(self, difficulty, allow_activation=True, player=None):
         """Fire an ability when the policy asks for one and the cooldown allows.
 
         The cycle timer still ticks every frame and still gates how often an
@@ -1622,7 +1634,10 @@ class ChaserEnemy:
 
         # Build the set of abilities available at the current difficulty
         available = {'stealth', 'rage'}
-        if difficulty > 3: available.add('shield_break')
+        # Only when there is a shield to break: it used to fill the screen with
+        # "YOUR SHIELD IS NULLIFIED!" at players who had no shield.
+        if difficulty > 3 and (player is None or player.shield_timer > 0):
+            available.add('shield_break')
         if difficulty > 5: available.add('phase_shift')
 
         # Walk the master cycle to find the next available ability
@@ -1639,6 +1654,7 @@ class ChaserEnemy:
             return  # No unlocked ability found (should not happen)
 
         self.current_ability = chosen
+        self.ability_started = chosen
         if chosen == 'stealth':
             self.ability_timer = 300  # 5 seconds invisible
             self.ability_announce = "STEALTH MODE!"
@@ -1707,7 +1723,7 @@ class ChaserEnemy:
         self.can_shoot = difficulty >= 4
 
         # Ability cycling: timer always ticks; activation gated by grace
-        self._activate_ability(difficulty, allow_activation=grace < 0.3)
+        self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
         self._update_ability(player, particles)
 
         if self.stunned > 0:
@@ -1936,6 +1952,12 @@ class ChaserEnemy:
 
     def draw(self, surface, cam_x, t):
         if not self.active: return
+        # Banner and fireballs first.  The body below returns early (the stunned
+        # blink, stealth), which used to hide the STEALTH MODE banner and every
+        # fireball the Phantom fired while stealthed.
+        self._draw_announcement(surface)
+        for fb in self.fireballs:
+            fb.draw(surface, cam_x)
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
             # Stunned blink
@@ -1944,12 +1966,22 @@ class ChaserEnemy:
             # Stealth rendering
             alpha = self.stealth_alpha
             if self.current_ability == 'stealth' and alpha < 50:
-                # Nearly invisible — only faint outline
-                br = pygame.Rect(sx - self.width//2, self.y - self.height, self.width, self.height)
-                gs = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-                pygame.draw.rect(gs, (180, 0, 255, 20), (0, 0, self.width, self.height), border_radius=8)
-                pygame.draw.rect(gs, (180, 0, 255, 40), (0, 0, self.width, self.height), 2, border_radius=8)
-                surface.blit(gs, (br.x, br.y))
+                # Hard to see, never gone: a shimmering outline, haze and eyes.  At
+                # 20-40 alpha it vanished for about a quarter of all play, which
+                # read as the enemy disappearing rather than as a threat.
+                shimmer = abs(math.sin(t * 5))
+                pad = 6
+                gs = pygame.Surface((self.width + pad * 2, self.height + pad * 2), pygame.SRCALPHA)
+                body = pygame.Rect(pad, pad, self.width, self.height)
+                pygame.draw.rect(gs, (180, 0, 255, 28), body, border_radius=8)
+                pygame.draw.rect(gs, (200, 120, 255, int(90 + 70 * shimmer)), body, 2, border_radius=8)
+                for i in range(3):   # haze lines drifting up through the body
+                    ly = pad + int((t * 40 + i * self.height / 3) % self.height)
+                    pygame.draw.line(gs, (200, 120, 255, 60), (pad + 4, ly), (pad + self.width - 4, ly), 1)
+                for ex in (pad + self.width // 2 - 8, pad + self.width // 2 + 8):
+                    pygame.draw.circle(gs, (220, 90, 255, int(140 + 100 * shimmer)),
+                                       (ex, pad + self.height // 2 - 5), 3)
+                surface.blit(gs, (int(sx - self.width // 2 - pad), int(self.y - self.height - pad)))
                 return
 
             # Color based on state — distinct colors per mode
@@ -2022,14 +2054,15 @@ class ChaserEnemy:
             if self.can_shoot:
                 pygame.draw.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
 
-        # Ability announcement — large dramatic banner
+    def _draw_announcement(self, surface):
+        """Full-width banner naming the ability the Phantom just used."""
         if self.announce_timer > 0:
             frac = self.announce_timer / 90.0  # 1.0 at start, 0 at end
             alpha = min(255, int(frac * 400))  # quick fade-in, slow fade-out
 
             # Ability-specific color and description
             ab_info = {
-                'STEALTH MODE!':  (NEON_PURPLE, 'PHANTOM IS INVISIBLE!'),
+                'STEALTH MODE!':  (NEON_PURPLE, 'PHANTOM FADES OUT: WATCH AND LISTEN!'),
                 'RAGE BURST!':    (NEON_RED, 'PHANTOM SPEED x2.5!'),
                 'SHIELD BREAK!':  (NEON_ORANGE, 'YOUR SHIELD IS NULLIFIED!'),
                 'PHASE SHIFT!':   (NEON_BLUE, 'PHANTOM PASSES THROUGH WALLS!'),
@@ -2067,9 +2100,6 @@ class ChaserEnemy:
                 desc_txt = desc_font.render(ab_desc, True, WHITE)
                 desc_txt.set_alpha(min(255, int(alpha * 0.85)))
                 surface.blit(desc_txt, (WIDTH // 2 - desc_txt.get_width() // 2, banner_y + 44))
-
-        for fb in self.fireballs:
-            fb.draw(surface, cam_x)
 
 
 # ============================================================================
@@ -2283,127 +2313,101 @@ class CyberGun:
 # ============================================================================
 
 class HeliBomb:
-    """A bomb dropped by the HeliBomber. Falls, lands, ticks, then explodes."""
-    def __init__(self, world_x, start_y, target_y):
-        self.world_x = world_x
-        self.y = float(start_y)
-        self.target_y = target_y
-        self.fall_speed = 5.0
+    """A bomb aimed at where the player will be when it lands.
+
+    It falls for exactly FALL_FRAMES onto a marked spot and explodes on impact.
+    The old bomb aimed roughly ahead, sat on a 0.9 s fuse and exploded for a
+    single frame: it hit a careful test player once in 80 runs.  Now the marker
+    says where, the fall says when, and the answer is to change speed or jump.
+    """
+    FALL_FRAMES = 60
+
+    def __init__(self, start_x, start_y, target_x, target_y):
+        self.start_x, self.start_y = float(start_x), float(start_y)
+        self.world_x, self.y = self.start_x, self.start_y
+        self.target_x, self.target_y = float(target_x), float(target_y)
+        self.frame = 0
         self.falling = True
-        self.fuse_timer = 0  # Starts counting after landing
-        self.fuse_max = 55   # ~0.9 seconds at 60fps — shorter fuse
         self.exploded = False
         self.active = True
-        self.blast_radius = 55
+        self.blast_radius = 70
         self.damage = 15
-        # Explosion animation
         self.explosion_timer = 0
         self.explosion_max = 30  # 0.5 second explosion visual
-        self.phase = random.random() * 6.28
 
     def update(self, player, particles, sound, cam_x):
         if not self.active:
             return
         if self.falling:
-            self.y += self.fall_speed
-            self.fall_speed += 0.3  # Accelerate
-            if self.y >= self.target_y:
-                self.y = self.target_y
+            self.frame += 1
+            f = self.frame / self.FALL_FRAMES
+            self.world_x = self.start_x + (self.target_x - self.start_x) * f
+            self.y = self.start_y + (self.target_y - self.start_y) * f * f   # accelerating
+            if self.frame >= self.FALL_FRAMES:
                 self.falling = False
-                self.fuse_timer = 0
-                # Landing thud
-                particles.emit(self.world_x, self.y, 6, (200, 100, 0),
-                              speed=(1, 3), life=(8, 15), size=(2, 4), angles=(200, 340))
-        elif not self.exploded:
-            self.fuse_timer += 1
-            if self.fuse_timer >= self.fuse_max:
-                self._explode(player, particles, sound, cam_x)
+                self._explode(player, particles, sound)
         else:
             self.explosion_timer += 1
             if self.explosion_timer >= self.explosion_max:
                 self.active = False
 
-    def _explode(self, player, particles, sound, cam_x):
+    def _explode(self, player, particles, sound):
         self.exploded = True
         self.explosion_timer = 0
-        sound.play('damage')
-        # Big explosion particles
+        sound.play('explosion')
         particles.emit(self.world_x, self.y, 25, NEON_ORANGE,
                       speed=(3, 9), life=(15, 35), size=(3, 10), angles=(0, 360))
         particles.emit(self.world_x, self.y, 15, NEON_RED,
                       speed=(2, 6), life=(10, 25), size=(2, 7), angles=(0, 360))
         particles.emit(self.world_x, self.y, 10, NEON_YELLOW,
                       speed=(1, 4), life=(8, 18), size=(1, 4), angles=(0, 360))
-        # Check damage
         dx = player.world_x - self.world_x
         dy = (player.y - player.height // 2) - self.y
-        dist = math.hypot(dx, dy)
-        if dist < self.blast_radius and player.invincible == 0:
+        if math.hypot(dx, dy) < self.blast_radius and player.invincible == 0:
             if player.shield_timer <= 0:
                 player.health -= self.damage
                 player.invincible = 30
+                sound.play('damage')
 
     def draw(self, surface, cam_x, t):
         if not self.active:
             return
-        sx = self.world_x - cam_x
-        if -50 < sx < WIDTH + 50:
-            if not self.exploded:
-                # Bomb body
-                blink = abs(math.sin(t * 8 + self.phase)) if not self.falling else 0
-                body_col = (80, 80, 80)
-                # Blink faster as fuse runs out
-                if not self.falling:
-                    fuse_frac = self.fuse_timer / self.fuse_max
-                    blink_speed = 4 + fuse_frac * 20
-                    blink = abs(math.sin(t * blink_speed + self.phase))
-                    if blink > 0.5:
-                        body_col = (200, 50, 0)
-
-                # Main bomb shape (oval)
+        if self.falling:
+            # The landing spot: a ring on the surface, darkening as the bomb comes down
+            f = self.frame / self.FALL_FRAMES
+            tx, ty = int(self.target_x - cam_x), int(self.target_y)
+            w, h = self.blast_radius * 2, self.blast_radius // 2
+            if -w < tx < WIDTH + w:
+                marker = pygame.Surface((w + 4, h + 4), pygame.SRCALPHA)
+                pygame.draw.ellipse(marker, (*NEON_RED, int(30 + 50 * f)), (2, 2, w, h))
+                pulse = abs(math.sin(t * (6 + 14 * f)))
+                pygame.draw.ellipse(marker, (*NEON_RED, int(120 + 135 * pulse)), (2, 2, w, h), 2)
+                sw, sh = int(w * (0.25 + 0.75 * f)), max(2, int(h * (0.25 + 0.75 * f)))
+                pygame.draw.ellipse(marker, (0, 0, 0, int(110 * f)),
+                                    ((w + 4 - sw) // 2, (h + 4 - sh) // 2, sw, sh))
+                surface.blit(marker, (tx - (w + 4) // 2, ty - (h + 4) // 2))
+            sx = self.world_x - cam_x
+            if -50 < sx < WIDTH + 50:
                 bomb_w, bomb_h = 16, 20
-                pygame.draw.ellipse(surface, body_col,
-                                   (int(sx - bomb_w // 2), int(self.y - bomb_h), bomb_w, bomb_h))
-                pygame.draw.ellipse(surface, NEON_ORANGE,
-                                   (int(sx - bomb_w // 2), int(self.y - bomb_h), bomb_w, bomb_h), 2)
-                # Fuse on top
-                pygame.draw.line(surface, NEON_YELLOW,
-                                (int(sx), int(self.y - bomb_h)),
-                                (int(sx + 4), int(self.y - bomb_h - 6)), 2)
-                # Spark at fuse tip when grounded
-                if not self.falling:
-                    spark_sz = int(2 + blink * 3)
-                    pygame.draw.circle(surface, NEON_YELLOW,
-                                     (int(sx + 4), int(self.y - bomb_h - 6)), spark_sz)
-
-                # Danger radius indicator (faint, pulsing) when grounded
-                if not self.falling:
-                    fuse_frac = self.fuse_timer / self.fuse_max
-                    indicator_alpha = int(20 + fuse_frac * 40)
-                    r_surf = pygame.Surface((self.blast_radius * 2, self.blast_radius * 2), pygame.SRCALPHA)
-                    pygame.draw.circle(r_surf, (*NEON_RED, indicator_alpha),
-                                     (self.blast_radius, self.blast_radius), self.blast_radius)
-                    pygame.draw.circle(r_surf, (*NEON_RED, indicator_alpha + 20),
-                                     (self.blast_radius, self.blast_radius), self.blast_radius, 2)
-                    surface.blit(r_surf, (int(sx - self.blast_radius),
-                                         int(self.y - bomb_h // 2 - self.blast_radius)))
-            else:
-                # Explosion visual
-                exp_frac = self.explosion_timer / self.explosion_max
-                # Expanding ring
-                ring_r = int(self.blast_radius * exp_frac)
-                ring_alpha = int(200 * (1 - exp_frac))
-                if ring_r > 0 and ring_alpha > 0:
-                    exp_s = pygame.Surface((ring_r * 2, ring_r * 2), pygame.SRCALPHA)
-                    pygame.draw.circle(exp_s, (*NEON_ORANGE, ring_alpha),
-                                     (ring_r, ring_r), ring_r)
-                    pygame.draw.circle(exp_s, (*NEON_YELLOW, min(255, ring_alpha + 30)),
-                                     (ring_r, ring_r), max(1, ring_r // 2))
-                    surface.blit(exp_s, (int(sx - ring_r), int(self.y - ring_r)))
-                # Core flash
-                core_r = int(20 * (1 - exp_frac))
-                if core_r > 0:
-                    pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), core_r)
+                body = (int(sx - bomb_w // 2), int(self.y - bomb_h), bomb_w, bomb_h)
+                pygame.draw.ellipse(surface, (80, 80, 80), body)
+                pygame.draw.ellipse(surface, NEON_ORANGE, body, 2)
+                pygame.draw.line(surface, NEON_YELLOW, (int(sx), int(self.y - bomb_h)),
+                                 (int(sx + 4), int(self.y - bomb_h - 6)), 2)
+        else:
+            sx = self.world_x - cam_x
+            exp_frac = self.explosion_timer / self.explosion_max
+            ring_r = int(self.blast_radius * exp_frac)
+            ring_alpha = int(200 * (1 - exp_frac))
+            if ring_r > 0 and ring_alpha > 0 and -ring_r < sx < WIDTH + ring_r:
+                exp_s = pygame.Surface((ring_r * 2, ring_r * 2), pygame.SRCALPHA)
+                pygame.draw.circle(exp_s, (*NEON_ORANGE, ring_alpha), (ring_r, ring_r), ring_r)
+                pygame.draw.circle(exp_s, (*NEON_YELLOW, min(255, ring_alpha + 30)),
+                                   (ring_r, ring_r), max(1, ring_r // 2))
+                surface.blit(exp_s, (int(sx - ring_r), int(self.y - ring_r)))
+            core_r = int(20 * (1 - exp_frac))
+            if core_r > 0:
+                pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), core_r)
 
 
 class HeliBomber:
@@ -2425,7 +2429,7 @@ class HeliBomber:
         self.body_bob = 0.0
         self._difficulty = 0
 
-    def update(self, game_time, player, cam_x, particles, sound, difficulty=0):
+    def update(self, game_time, player, cam_x, particles, sound, difficulty=0, platforms=()):
         self._difficulty = difficulty
 
         if not self.active:
@@ -2457,7 +2461,7 @@ class HeliBomber:
         # Drop bomb
         time_since_drop = game_time - self.drop_timer
         if time_since_drop >= drop_interval:
-            self._drop_bomb(player, cam_x, sound, particles)
+            self._drop_bomb(player, cam_x, sound, particles, platforms)
             self.drop_timer = game_time
 
         # Update bombs
@@ -2472,17 +2476,16 @@ class HeliBomber:
         return max(6.0, self.base_drop_interval - 1.25 * min(difficulty, 8.0)
                    - 0.25 * max(0.0, difficulty - 8.0))
 
-    def _drop_bomb(self, player, cam_x, sound, particles):
-        """Drop a bomb aimed ahead of the player's path."""
-        # Predict where the player will be when the bomb lands
-        fall_distance = player.y - self.y
-        fall_time = max(1, math.sqrt(2 * max(1, fall_distance) / 5.3))  # Estimate fall time from gravity
-        predict_x = player.world_x + player.vx * fall_time * 8  # Drop ahead of player
-        target_y = player.y  # Drop to player's Y level
-        bomb = HeliBomb(predict_x, self.y, target_y)
-        self.bombs.append(bomb)
+    def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
+        """Bomb the spot the player will reach in HeliBomb.FALL_FRAMES at their current
+        speed, on the highest surface there that is not above their feet."""
+        speed = max(player.vx, player.scroll_speed)   # vx is 0 for a frame against a wall
+        target_x = player.world_x + speed * HeliBomb.FALL_FRAMES
+        tops = [pl.y for pl in platforms
+                if pl.x <= target_x <= pl.x + pl.width and pl.y >= player.y - 40]
+        target_y = min(tops) if tops else GROUND_Y
+        self.bombs.append(HeliBomb(self.world_x, self.y + 15, target_x, target_y))
         sound.play('shoot')
-        # Drop particles
         particles.emit(self.world_x, self.y + 15, 6, NEON_ORANGE,
                        speed=(1, 3), life=(8, 15), size=(2, 4), angles=(60, 120))
 
@@ -2623,6 +2626,10 @@ _COIN_Y_ABOVE_SURFACE = 45  # Coins float this many pixels above their surface
 _COIN_AIR_LIFT = 60         # ...and this much higher again over a gap, on a jump's path
 _COIN_CLEARANCE = 20        # a coin this near a wall or ledge edge sits on top of it, not beside it
 
+# Spikes join the walls a minute into a run.  They were drawn and given damage
+# values from the start, but nothing ever allowed one to spawn or to hurt.
+HAZARD_START_S = 60.0
+
 class InfiniteWorldGenerator:
     def __init__(self):
         self.platforms = []; self.coins = []; self.powerups = []
@@ -2633,24 +2640,50 @@ class InfiniteWorldGenerator:
         self.allowed_obstacle_types = []  # Set by Game each frame before update
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
         self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
+        self.gaps = []                  # (left, right) of each gap in the ground, for spacing obstacles
 
     def landing_reach(self):
         """How far past a wall a jump over it can land, at the speed being played."""
         return int(_LANDING_REACH * self.speed_factor)
 
-    def _clear_of_gap(self, x, half, gap_span):
-        """Can an obstacle spanning x +/- half sit on the ground near this gap?
+    def _clear_of_gaps(self, x, half, otype='barrier'):
+        """Can an obstacle spanning x +/- half sit on the ground here?
 
-        Before the gap it must leave a jump's landing clear of it: every pit death
+        Before a gap it must leave a jump's landing clear of it: every pit death
         of a careful test player was a jump over a wall landing in a gap just
         behind it, and the faster the run, the further out that landing is.
-        After the gap it must leave room to land in front of it.
+        After a gap it must leave room to land -- a whole jump, for spikes.
         """
-        if gap_span is None:
-            return True
-        if x + half <= gap_span[0]:
-            return gap_span[0] - (x + half) >= self.landing_reach()
-        return (x - half) - gap_span[1] >= _JUMP_CLEARANCE
+        reach = self.landing_reach()
+        after = reach if otype == 'hazard' else _JUMP_CLEARANCE
+        for left, right in self.gaps:
+            if x + half <= left:
+                if left - (x + half) < reach:
+                    return False
+            elif (x - half) - right < after:
+                return False
+        return True
+
+    def _spacing_ok(self, x, otype):
+        """Ground obstacles at least 100px apart, and nothing just before spikes,
+        where a jump over it would come down on them."""
+        reach = self.landing_reach()
+        for o in self.obstacles:
+            if not o.active or o.y != GROUND_Y:
+                continue
+            if abs(o.x - x) < 100:
+                return False
+            if otype == 'hazard' and 0 < x - o.x < reach:
+                return False
+            if o.otype == 'hazard' and 0 < o.x - x < reach:
+                return False
+        return True
+
+    def _ground_obstacle_type(self, allowed_types, diff):
+        """A wall; once spikes are allowed, spikes for a share rising from 15% to 45%."""
+        if 'hazard' in allowed_types and 'barrier' in allowed_types:
+            return 'hazard' if random.random() < min(0.45, 0.15 + 0.04 * diff) else 'barrier'
+        return random.choice(allowed_types)
 
     def get_difficulty(self, chunk_id):
         return min(chunk_id / 8.0, 8.0)
@@ -2698,6 +2731,7 @@ class InfiniteWorldGenerator:
             # Ground with a jumpable gap
             gap_w = self._jumpable_gap(diff)
             gap_span = (gap_x, gap_x + gap_w)
+            self.gaps.append(gap_span)
             self.platforms.append(Platform(cs, GROUND_Y, gap_x - cs, 150, chunk_id))
             self.platforms.append(Platform(gap_x + gap_w, GROUND_Y,
                                           cs + CHUNK_WIDTH - gap_x - gap_w + 50, 150, chunk_id))
@@ -2744,7 +2778,7 @@ class InfiniteWorldGenerator:
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
         #     avoid placing walls directly below them ===
         if self.allowed_obstacle_types and chunk_id >= 2:
-            self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, gap_span)
+            self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff)
 
         # === POWER-UPS — skip for spawn chunks ===
         if chunk_id >= 2 and random.random() < 0.09 + diff * 0.01:
@@ -2817,12 +2851,13 @@ class InfiniteWorldGenerator:
         self.coins = [c for c in self.coins if c.x > cull_x or c.collected]
         self.powerups = [p for p in self.powerups if p.x > cull_x or p.collected]
         self.obstacles = [o for o in self.obstacles if o.x + o.width > cull_x and o.active]
+        self.gaps = [g for g in self.gaps if g[1] > cull_x]
         self.generated_chunks = {c for c in self.generated_chunks if c * CHUNK_WIDTH + CHUNK_WIDTH > cull_x}
 
     def update_platforms(self, t):
         for p in self.platforms: p.update(t)
 
-    def generate_obstacles(self, chunk_id, allowed_types, diff, gap_span=None):
+    def generate_obstacles(self, chunk_id, allowed_types, diff):
         """Generate obstacles for a chunk, only the allowed types.
         Obstacles can spawn on ground AND on elevated platforms."""
         if not allowed_types:
@@ -2860,10 +2895,8 @@ class InfiniteWorldGenerator:
         while placed < num_ground_obs and attempts < max_attempts:
             attempts += 1
             ox = cs + random.randint(80, CHUNK_WIDTH - 80)
-            # Check not too close to other obstacles
-            too_close = any(abs(ob.x - ox) < 100 for ob in self.obstacles
-                            if ob.chunk_id == chunk_id)
-            if too_close:
+            otype = self._ground_obstacle_type(allowed_types, diff)
+            if not self._spacing_ok(ox, otype):
                 continue
             # Check that there's ground at this position
             has_ground = any(p.x <= ox <= p.x + p.width for p in ground_plats)
@@ -2872,9 +2905,8 @@ class InfiniteWorldGenerator:
             # Skip if directly below an elevated platform
             if _is_below_platform(ox):
                 continue
-            if not self._clear_of_gap(ox, Obstacle.TYPES['barrier']['width'] // 2, gap_span):
+            if not self._clear_of_gaps(ox, Obstacle.TYPES['barrier']['width'] // 2, otype):
                 continue
-            otype = random.choice(allowed_types)
             obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
             self.obstacles.append(obs)
             placed += 1
@@ -2887,10 +2919,10 @@ class InfiniteWorldGenerator:
             if safe_right > safe_left:
                 ox = random.randint(safe_left, safe_right)
                 # Even in fallback, avoid placing below elevated platforms
-                if not _is_below_platform(ox) and self._clear_of_gap(
-                        ox, Obstacle.TYPES['barrier']['width'] // 2, gap_span):
-                    otype = random.choice(allowed_types)
-                    obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
+                if ('barrier' in allowed_types and not _is_below_platform(ox)
+                        and self._clear_of_gaps(ox, Obstacle.TYPES['barrier']['width'] // 2)
+                        and self._spacing_ok(ox, 'barrier')):
+                    obs = Obstacle(ox, GROUND_Y, 'barrier', chunk_id)
                     self.obstacles.append(obs)
 
         # --- Elevated platform obstacles (random chance per platform) ---
@@ -2903,10 +2935,10 @@ class InfiniteWorldGenerator:
                 # Don't stack on existing obstacles
                 too_close = any(abs(ob.x - ox) < 80 for ob in self.obstacles
                                 if ob.chunk_id == chunk_id)
-                if too_close:
+                if too_close or 'barrier' not in allowed_types:
                     continue
-                otype = random.choice(allowed_types)
-                obs = Obstacle(ox, int(plat.y), otype, chunk_id)
+                # Walls only up here: spikes stay on the ground, where there is a run-up
+                obs = Obstacle(ox, int(plat.y), 'barrier', chunk_id)
                 self.obstacles.append(obs)
 
     def draw(self, surface, cam_x, t):
@@ -4101,6 +4133,8 @@ class SimCore:
         allowed_obs_types = []
         if self.game_time >= self._barrier_start_time:
             allowed_obs_types.append('barrier')
+        if self.game_time >= HAZARD_START_S:
+            allowed_obs_types.append('hazard')
         self.world.allowed_obstacle_types = allowed_obs_types
 
         self.world.player_health_ratio = self.player.health / self.player.max_health
@@ -4113,6 +4147,12 @@ class SimCore:
         # Single persistent enemy
         if self.enemy and self.enemy.active:
             self.enemy.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty), self.game_time, self.world.obstacles)
+            if self.enemy.ability_started == 'stealth':
+                self.sound.play('stealth')          # heard when it can't be seen
+            self.enemy.ability_started = None
+            if (self.enemy.current_ability == 'stealth' and self.frame % 30 == 0
+                    and abs(self.enemy.world_x - self.player.world_x) < 300):
+                self.sound.play('phantom_near')
             self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
             self.enemy.check_contact(self.player, self.sound, self.particles, self.camera)
 
@@ -4153,7 +4193,8 @@ class SimCore:
         # Heli Bomber update
         if self.heli_bomber:
             self.heli_bomber.update(self.game_time, self.player, self.camera.get_x(),
-                                   self.particles, self.sound, self.threat_difficulty)
+                                   self.particles, self.sound, self.threat_difficulty,
+                                   platforms=self.world.platforms)
 
 
 
@@ -4205,6 +4246,19 @@ class SimCore:
             if not obs.active:
                 continue
             obs_r = obs.get_rect()
+            if obs.otype == 'hazard':
+                # Spikes hurt and bounce the player off; they block nothing
+                if pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0:
+                    if self.player.shield_timer <= 0:
+                        self.player.health -= obs.info['damage']
+                        self.sound.play('damage')
+                        self.camera.add_shake(6)
+                        self.particles.emit(self.player.world_x, self.player.y, 8, NEON_RED,
+                                            speed=(2, 5), life=(10, 20), size=(2, 5))
+                    self.player.invincible = 45
+                    self.player.vy = PLAYER_JUMP_POWER * 0.55
+                    self.player.on_ground = False
+                continue
             if obs.otype == 'barrier':
                 # Barrier: solid like a platform — stand on top, block from sides
                 if pr.colliderect(obs_r):
@@ -4801,7 +4855,7 @@ class Game:
                 "The Phantom watches where you are and how you move, and picks",
                 "  one of six moves: advance, sprint, hold, retreat, jump, ability.",
                 "",
-                "STEALTH MODE   — Phantom turns nearly invisible",
+                "STEALTH MODE   — Phantom fades to a faint outline; listen for it",
                 "RAGE BURST     — Phantom gets 2.5x speed for 4 seconds",
                 "SHIELD BREAK   — Removes your shield power-up",
                 "PHASE SHIFT    — Phantom passes through platforms",
@@ -4811,12 +4865,13 @@ class Game:
             ]),
             ("THREATS", NEON_ORANGE, [
                 "CYBER GUN  (appears at 30s)",
-                "  A turret on the right edge of the screen.",
-                "  It fires if you take no damage for too long — stay aggressive!",
+                "  A turret on the right edge of the screen that tests players who are cruising:",
+                "  go long enough without taking a hit and it charges a shot at your height.",
+                "  Jump it when the charge meter fills.",
                 "",
                 "HELI BOMBER  (appears at 60s)",
-                "  A helicopter that drops bombs ahead of you.",
-                "  Watch for the red blast radius and move away!",
+                "  Bombs the spot you will reach in one second at your current speed.",
+                "  A red ring marks it: sprint, ease off, or jump before the bomb lands.",
             ]),
             ("POWER-UPS", NEON_PINK, [
                 "Diamond-shaped pickups that float on platforms:",
@@ -4833,6 +4888,8 @@ class Game:
                 "WALL  (cyan box with cross-hatch) — Blocks your path.",
                 "  Jump over it or land on top. The enemy also gets blocked!",
                 "  Walls never spawn directly below elevated platforms.",
+                "SPIKES  (red, from 60s) — 20 damage and a bounce. Jump them.",
+                "  They block nothing, and the Phantom ignores them.",
             ]),
             ("SCORING", NEON_YELLOW, [
                 "10 points per metre, plus 25 points per coin collected.",
@@ -4852,7 +4909,7 @@ class Game:
                 "1. Sprint (hold RIGHT) to stay ahead of the Phantom.",
                 "2. Jump early — coyote time gives you 6 extra frames!",
                 "3. Shoot the Phantom right before it catches you.",
-                "4. Take calculated damage to reset the Cyber Gun timer.",
+                "4. Cruising untouched? The Cyber Gun will test you: watch its charge meter.",
                 "5. Use barriers strategically — the enemy gets blocked too!",
                 "6. Jumped short of a pit? Aero Dash (Phase Dash level 2) can carry you over.",
                 "7. The day/night cycle is cosmetic — it doesn't affect gameplay.",

@@ -170,8 +170,8 @@ python -m phantom.experiment --out results/phase04_chase --player archetypes --c
 ### Model selection
 
 The validation players are used only to stop GRU training and to choose the
-model fed to the chaser: gradient boosting (validation macro-F1 0.556, against
-0.483 for the GRU). That choice was fixed before any chaser trained with it.
+model fed to the chaser: gradient boosting (validation macro-F1 0.573, against
+0.477 for the GRU). That choice was fixed before any chaser trained with it.
 Test and held-out players are scored once.
 
 ### The chaser ablation (roadmap 4.10)
@@ -196,9 +196,13 @@ Test and held-out players are scored once.
 - Cold start (4.11): until 30 frames exist, the earliest frame is repeated
   backwards with its actions cleared; before any frame, the model context is
   uniform.
-- Gradient-boosting inference is limited to one OpenMP thread per call
-  (12.8 ms → 4.7 ms, identical probabilities), so the per-decision cost does not
-  depend on how many cores the machine has.
+- The chaser queries the player model once per decision, so a one-window
+  gradient-boosting prediction walks all 1,200 trees together in NumPy instead
+  of calling scikit-learn tree by tree: 6.8 ms → 0.7 ms per decision, with
+  probabilities tested equal to scikit-learn's.
+- The run refuses a player model whose recorded train / val / test / holdout
+  players differ from the chaser's pools, and saves each policy as it finishes
+  (`--resume` continues an interrupted run; a dead worker is retried).
 
 ## Phase 05: dynamic difficulty
 
@@ -224,9 +228,10 @@ sessions.
 ### Skill signal (5.1)
 
 Candidates were scored by ICC(1), the share of variance between players rather
-than between one player's sessions. Hits per minute (0.47) was chosen over coins
-per minute (0.61, but a measure of routing rather than difficulty), distance
-per minute (0.38) and survival (0.26, and only known at the end of a run).
+than between one player's sessions. Hits per minute (0.56) was chosen over coins
+per minute (0.82) and distance per minute (0.76), which measure routing and
+running speed rather than difficulty, and survival (0.54, and only known at
+the end of a run).
 
 ### Skill regressor (5.2)
 
@@ -239,12 +244,12 @@ per minute (0.38) and survival (0.26, and only known at the end of a run).
   the mean, because persistence is what a controller gets by reading the hit
   rate directly. The rule, stated before fitting: the regressor's early
   correction is credited only if it beats persistence with a CI excluding
-  zero. It did: MAE 3.30 against 3.61, gain 0.30 [0.09, 0.51].
+  zero. It did: MAE 3.68 against 3.98, gain 0.29 [0.05, 0.54].
 
 ### Flow band (5.3)
 
 The interquartile range of session hit rates among the middle third of skill
-dataset players, ranked by survival on the shipped difficulty: 6.73–9.47 hits
+dataset players, ranked by survival on the shipped difficulty: 8.02–10.68 hits
 per minute. Fixed before any controller ran.
 
 ### Controller (5.4)
@@ -295,24 +300,26 @@ These bound what the current numbers can support.
 6. **Player data was recorded against the scripted chaser.** A learned chaser
    changes how players move, so in the 4.10 ablation the player model runs on
    a distribution it was not trained on.
-7. **The player model transfers poorly to the held-out family** (macro-F1 0.36
-   against 0.56 on seen families). A 4.10 effect on the held-out family should
+7. **The player model transfers poorly to the held-out family** (macro-F1 0.37
+   against 0.58 on seen families). A 4.10 effect on the held-out family should
    be expected to be weaker than on test players, for that reason alone.
 8. **The DDA controller is untuned.** Its gain and limits were set once, before
-   the A/B test. Offsets stayed near ±1 and the most and least pressured
-   families remained outside the band, so a stronger gain is likely to do more;
+   the A/B test. Offsets stayed near ±1 and the least pressured family
+   (panickers) stayed below the band, so a stronger gain is likely to do more;
    it must be tuned on players other than the evaluation players.
 9. **DDA met a weaker criterion than the roadmap's.** The spread of hit rates
-   across players shrank significantly (ratio 0.74 with the regressor); the
-   spread of survival time — the roadmap's criterion — did not.
+   across players shrank significantly with the regressor (ratio 0.71), and
+   not with feedback alone (0.98); the spread of survival time — the roadmap's
+   criterion — did not shrink significantly (0.85 [0.66, 1.07]).
 10. **The flow band is a proxy.** It is what a typical scripted player
     experiences on the shipped game. Whether it corresponds to flow, or to fun,
     needs human players.
-11. **The game has changed since these results.** Phases 03–05 ran on the game
-    as of commit `0e1f018`. Two later changes alter what they measured: the
-    level-generation fixes (`7c44d1c`, `1fa2302`), and the game-review rebalance
-    (`8283a53` onwards). The rebalance caps world speed at 1.9×, makes Phase
-    Dash last its full duration, adds spikes after 60 s, aims the Heli Bomber's
-    bombs, and fires Shield Break only at a shield. The committed numbers
-    describe the earlier game; checking out `0e1f018` reproduces them, and
-    re-running a phase on current code will not.
+11. **Every phase was re-run after the game changed.** Phases 02–05 were first
+    run on the game as of commit `0e1f018`. The level-generation fixes (`7c44d1c`,
+    `1fa2302`) and the game-review rebalance (`8283a53` onwards) changed what
+    they measured, so all of them were regenerated on the rebalanced game.
+    Some findings moved: Double DQN no longer beats the scripted chaser on
+    survival (−0.82 s, CI includes 0; it was −2.28 s), tabular now beats Double
+    DQN, feedback-only DDA no longer narrows hit rates, and distance per minute
+    became more repeatable than hits per minute. The earlier numbers are
+    reproducible from `0e1f018`.

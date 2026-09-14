@@ -19,5 +19,9 @@
     "dqn_vanilla"
   ],
   "player": "sprinter",
-  "max_steps": 3600
+  "max_steps": 3600,
+  "player_model": null,
+  "archetype_per_family": 40,
+  "holdout_family": "panicker",
+  "holdout_episodes": 0
 }

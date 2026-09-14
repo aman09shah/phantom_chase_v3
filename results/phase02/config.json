@@ -23,5 +23,24 @@
     "epsilon_end": 0.05,
     "epsilon_decay_steps": 200000,
     "action_repeat": 4
+  },
+  "dqn": {
+    "hidden": [
+      128,
+      128
+    ],
+    "lr": 0.001,
+    "gamma": 0.99,
+    "batch_size": 64,
+    "buffer_size": 100000,
+    "warmup": 1000,
+    "learn_every": 4,
+    "target_sync": 250,
+    "grad_clip": 10.0,
+    "double": true,
+    "epsilon_start": 1.0,
+    "epsilon_end": 0.05,
+    "epsilon_decay_steps": 200000,
+    "action_repeat": 4
   }
 }

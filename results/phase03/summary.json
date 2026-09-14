@@ -1,7 +1,8 @@
 {
   "out_dir": "results\\phase03",
-  "wall_seconds": 3124.9,
+  "wall_seconds": 835.2,
   "eval_episodes_total": 2100,
+  "holdout_episodes_total": 0,
   "curve_points": 315,
   "primary_metric": "sim_seconds",
   "conditions": [

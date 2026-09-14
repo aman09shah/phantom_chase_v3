@@ -88,15 +88,15 @@ differences are policy differences rather than differences in level difficulty.
 
 | condition | survival (s) ↓ | return ↑ | pursuit (px) ↓ | contacts/min ↑ |
 |---|---|---|---|---|
-| **learned** (n=500) | **19.90** | **+52.5** | **96.2** | **32.8** |
-| scripted baseline (n=100) | 21.43 | +36.5 | 169.3 | 29.8 |
-| random (n=500) | 34.40 | -254.5 | 920.6 | 18.1 |
+| **learned** (n=500) | **18.28** | **+53.2** | **78.8** | **34.5** |
+| scripted baseline (n=100) | 20.25 | +32.6 | 164.8 | 31.0 |
+| random (n=500) | 32.84 | -222.0 | 805.5 | 19.0 |
 
 On the primary metric — how long the player survives, lower being a better
-chaser — the learned policy beats the scripted rules by 1.53s
-(95% bootstrap CI [-2.62, -0.46], permutation p=0.0050, Cliff's δ=-0.19,
+chaser — the learned policy beats the scripted rules by 1.98s
+(95% bootstrap CI [-2.84, -1.17], permutation p=0.0001, Cliff's δ=-0.27,
 *small*), and **5 of 5 independently trained policies beat it**. The effect on
-survival is real but modest; the win on pursuit distance (-73px, δ=-0.92) is much
+survival is real but modest; the win on pursuit distance (-86px, δ=-1.00) is much
 larger. Every reported metric favours the learned policy, all with 5/5 seed
 consistency.
 
@@ -138,7 +138,7 @@ starts in the next 0.25 s: none, jump, dash or shoot. The split is by *player*,
 never by frame, and one whole family — the panicker — is held out.
 
 ```bash
-python -m phantom.players.dataset  --out data/telemetry        # ~4 min
+python -m phantom.players.dataset  --out data/telemetry --per-family 40 --sessions 3   # ~10 min
 python -m phantom.players.evaluate --data data/telemetry --out results/phase04
 ```
 
@@ -146,11 +146,11 @@ Macro-F1 on players no model saw (95% CI from resampling players):
 
 | model | test players (seen families) | held-out family |
 |---|---|---|
-| majority class | 0.212 | 0.219 |
-| one-step Markov | 0.212 | 0.219 |
-| lift-based Markov | 0.145 | 0.100 |
-| **gradient boosting**, 112 window features | **0.557** [0.510, 0.601] | **0.361** [0.352, 0.370] |
-| GRU, raw frame sequence | 0.481 [0.438, 0.524] | 0.317 [0.299, 0.335] |
+| majority class | 0.211 | 0.223 |
+| one-step Markov | 0.211 | 0.223 |
+| lift-based Markov | 0.122 | 0.081 |
+| **gradient boosting**, 112 window features | **0.575** [0.529, 0.618] | **0.369** [0.362, 0.376] |
+| GRU, raw frame sequence | 0.485 [0.441, 0.528] | 0.323 [0.313, 0.333] |
 
 - Gradient boosting beats the GRU. "Frames since the last jump" is most of
   what a rhythm player gives away, and the trees are handed it directly.
@@ -159,7 +159,7 @@ Macro-F1 on players no model saw (95% CI from resampling players):
   rare actions and does worse. Both learned models clear every baseline by a
   wide margin.
 - Transfer to an unseen play style is poor. Against panickers, dash F1 falls
-  from 0.38 to 0.12 and shoot from 0.29 to 0.06.
+  from 0.43 to 0.10 and shoot from 0.31 to 0.05.
 
 **Does the chaser benefit?** Three DQN chasers train identically against the
 player model's training players. `dqn` sees no history; `dqn_history` adds how
@@ -175,6 +175,11 @@ python -m phantom.plots  --results results/phase04_chase
 python -m phantom.report --results results/phase04_chase
 ```
 
+Each trained policy is saved as it finishes, so an interrupted run can continue with the
+same command plus `--resume`, retraining only what had not finished. The experiment
+refuses a player model trained on different players from its own split: collect the
+telemetry with 40 players per family, as above.
+
 ## Dynamic difficulty (Phase 05)
 
 A chaser that only ever gets better eventually stops being fun to play against.
@@ -183,23 +188,24 @@ and turns the threats up or down to match.
 
 **What it measures (5.1).** Hits taken per minute. Three-minute runs of 40
 scripted players scored each candidate signal by how much of its variation
-belongs to the player rather than to the session (ICC): coins per minute 0.61,
-**hits per minute 0.47**, distance per minute 0.38, survival time 0.26. Coins
-are the most repeatable but measure how a player routes, not how hard the game
-is; hits per minute is the most repeatable signal that *is* about difficulty,
-and it is available during a run rather than only at the end.
+belongs to the player rather than to the session (ICC): coins per minute 0.82,
+distance per minute 0.76, **hits per minute 0.56**, survival time 0.54. Coins
+and distance are the most repeatable, but they measure how a player routes and
+how fast they run, not how hard the game is. Of the two signals that *are*
+about difficulty, hits per minute is the more repeatable, and unlike survival
+it is available during a run rather than only at the end.
 
 **What it turns (5.4).** A threat offset added to the distance-based
 difficulty. It drives only the chaser, the Cyber Gun and the Heli Bomber; the
 player's own speed and the level layout never change.
 
-**The target (5.3).** A flow band of **6.73–9.47 hits per minute**: the middle
+**The target (5.3).** A flow band of **8.02–10.68 hits per minute**: the middle
 half of hit rates among the middle third of players on the shipped game.
 
 **Predicting pressure (5.2).** From the first 30 s of a run, gradient boosting
-predicts the rest of the run's hit rate with mean absolute error 3.30, against
-3.61 for "the rest will look like the start" — a gain of 0.30, 95% CI
-[0.09, 0.51], cross-validated by player. Useful, but R² is 0.27: most of a
+predicts the rest of the run's hit rate with mean absolute error 3.68, against
+3.98 for "the rest will look like the start" — a gain of 0.29, 95% CI
+[0.05, 0.54], cross-validated by player. Useful, but R² is 0.19: most of a
 run's later pressure is not predictable from its opening.
 
 **Does it work (5.5)?** 100 new players from all five families, three
@@ -208,22 +214,24 @@ the regressor's early correction:
 
 | condition | spread of hit rate across players | spread of survival | runs in band | runs capped |
 |---|---|---|---|---|
-| off | 2.58 | 23.2 s | 33% | 4% |
-| feedback | 2.25, ratio **0.87** [0.79, 0.95] | 23.4 s, ratio 1.01 [0.84, 1.21] | 40% | 3% |
-| predictive | 1.92, ratio **0.74** [0.67, 0.82] | 23.1 s, ratio 0.99 [0.84, 1.16] | 42% | 3% |
+| off | 2.31 | 23.6 s | 32% | 1% |
+| feedback | 2.25, ratio 0.98 [0.89, 1.06] | 24.0 s, ratio 1.02 [0.87, 1.17] | 42% | 1% |
+| predictive | 1.64, ratio **0.71** [0.62, 0.82] | 19.9 s, ratio 0.85 [0.66, 1.07] | 52% | 1% |
 
 - The controller moves the right players the right way. It eases off the
-  dashers, the most overmatched family (offset −1.31 in predictive mode), and
-  pushes the gunners and panickers, the least pressured (+0.93, +1.04).
-- The spread of hit rates shrinks significantly, and the regressor's early
-  correction nearly doubles the effect. The share of runs reaching the
-  three-minute cap stays at 3–4%, so this is not an artefact of easing weak
+  dashers, the most overmatched family (offset −1.28 in predictive mode), and
+  pushes the gunners and panickers, the least pressured (+0.69, +1.35).
+- Only the regressor's early correction shrinks the spread of hit rates
+  significantly. Feedback alone did on the game before the rebalance (0.87) and
+  does not on the current one (0.98). The share of runs reaching the
+  three-minute cap stays at 1%, so this is not an artefact of easing weak
   players into the cap.
-- **The spread of survival time does not shrink**, and that is the roadmap's
-  stated criterion. How long a player lasts depends on more than how often
-  they are hit — heals, shields, the 200 HP budget — and offsets of about ±1 do
-  not move it. The corrections are small: dashers are still above the band and
-  panickers still below it.
+- **The spread of survival time does not shrink significantly** (0.85, with a
+  CI that includes 1), and that is the roadmap's stated criterion. How long a
+  player lasts depends on more than how often they are hit — heals, shields,
+  the HP budget — and offsets of about ±1 do not move it far. With the
+  predictive controller, dashers come into the band (median 10.4 hits per
+  minute); panickers stay below it (7.1).
 - The controller's settings were fixed before this evaluation and not tuned
   on it. A stronger gain may reach survival too, but it has to be tuned on
   different players.

@@ -13,6 +13,13 @@
   "eval_episodes": 100,
   "curve_every": 50,
   "curve_episodes": 20,
+  "conditions": [
+    "tabular"
+  ],
   "player": "sprinter",
-  "max_steps": 3600
+  "max_steps": 3600,
+  "player_model": null,
+  "archetype_per_family": 40,
+  "holdout_family": "panicker",
+  "holdout_episodes": 0
 }

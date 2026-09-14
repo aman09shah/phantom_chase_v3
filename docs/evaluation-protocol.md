@@ -274,6 +274,114 @@ per minute. Fixed before any controller ran.
   cap (a controller that eases weak players could shrink the survival spread
   just by capping more runs), and per-family medians and mean offsets.
 
+## Phase 06: stretch contributions
+
+Designed and fixed here before any Phase 06 experiment ran. Where a detail has
+to change once the code exists, the change is logged under its item, with the
+reason, before that item's results are looked at.
+
+The four items are one line of work plus a side experiment. 6.1 builds
+opponents that play like the recorded players, 6.2 makes them adapt, and 6.4
+trains chasers against a population of them to test transfer to a kind of
+player never seen in training. 6.3 is separate: the Phase 05 controller turned
+on the level generator.
+
+Interpretation, stated because the roadmap is terse: "behavioural cloning from
+the telemetry" clones the *players* in the telemetry. The telemetry records
+what players did; it holds nothing about a chaser worth copying.
+
+### 6.1 Behavioural cloning of players
+
+- Data: the Phase 04 telemetry and its player split. Train on the 104 training
+  players (four families), stop on the 24 validation players, score on the 32
+  test players. The held-out family has no data by design, so it cannot be
+  cloned and is not part of 6.1.
+- A decision every 4 frames, like the chaser. The action is sprint held or not,
+  times the first of dash, shoot or jump started in those frames (or none):
+  8 classes.
+- Input: the 112 window features of the Phase 04 gradient-boosting model (the
+  last 30 frames of perception and actions), the player's own last 8
+  decisions, and the family as a one-hot. A small MLP trained with unweighted
+  cross-entropy: a clone should reproduce how often actions happen, not
+  over-produce rare ones. Early stopping on validation log-loss.
+- Baselines: the family's action frequencies; repeating the last decision.
+- Open loop, on the test players: log-loss, accuracy, macro-F1.
+- **Closed loop, the real test**, because small per-decision errors compound
+  once a clone's actions change what it sees next. Each test player is cloned
+  with its family and plays its own three recorded world seeds against the
+  scripted chaser, 60 s cap, sampling actions from the policy. Compared with
+  the real test players, per family: survival, and jumps, dashes, shots and
+  hits per minute.
+- **Criterion:** a family-metric pair passes when the clones' median lies inside
+  the real test players' interquartile range. With 16 or more of the 20 pairs
+  (4 families x 5 metrics) the clones count as usable opponents; with fewer,
+  6.4 still runs and reports them as a weak population.
+
+### 6.2 Fine-tuning a clone with RL
+
+- Environment: the player is the agent, with the same 8 actions and decision
+  rate, against the scripted chaser, all abilities, 60 s cap.
+- Reward per decision: + seconds survived (4/60), − 0.5 per hit taken, − 5 on
+  death.
+- PPO: clip 0.2, GAE λ 0.95, γ 0.99, learning rate 3e-4, 4 epochs of
+  512-decision minibatches per 4,096-decision rollout. 1,000 episodes per
+  policy, 5 seeds, training families in rotation, world seeds from 9,000,000.
+- Conditions: `bc` (the 6.1 clone, not trained further), `rl_scratch` (the same
+  network from a random start, no penalty), `bc_rl` (starting from the clone,
+  with a KL penalty of β = 0.1 towards it).
+- Evaluation: frozen policies, 25 episodes per training family on world seeds
+  from 9,500,000.
+- **Questions, in order.** (1) Warm start: does `bc_rl` survive longer than
+  `rl_scratch` after the same budget? Bootstrap CI on the difference and seeds
+  beating. (2) Human-likeness: is `bc_rl` closer to the real players than
+  `rl_scratch`, measured as the mean absolute standardised difference of the
+  five closed-loop rates from 6.1? (3) Does fine-tuning make the clone survive
+  longer than `bc`?
+- On cold start (4.11): read here as the RL cold start, an agent that begins
+  random, rather than the player model's missing history, which 4.11 already
+  handles. A clone is a starting policy that already plays.
+
+### 6.3 Skill-conditioned level generation
+
+- The generator's chunk difficulty (from distance, 0–8) gains an offset,
+  clamped to the same range. It sets gap frequency and width, platforms,
+  obstacle count and the spike share; the threats are untouched.
+- Controller: exactly the 5.4 predictive flow controller (band, gain 0.02,
+  limits ±4, a 30 s feed-forward correction with gain 0.3), fitted on Phase 05
+  data and not tuned for levels. Chunks are built a screen or two ahead, so it
+  acts a few seconds late.
+- A/B as in 5.5, with new players and seeds: 20 players per family (profile
+  seeds from 3000), 3 sessions each, world seeds from 8,000,000, a 3-minute cap.
+  Conditions `off`, `predictive` (threats, as in 5.5), `level`, and `both`
+  (threats and levels, each with its own controller).
+- **Criterion:** `level` is credited if the across-player standard deviation of
+  survival shrinks against `off`, with a paired player-bootstrap CI below 1.
+  That is the roadmap's 5.5 criterion, which the threat controller did not
+  meet. Hit-rate spread, runs in the band and runs reaching the cap are
+  reported alongside, as in 5.5.
+
+### 6.4 Population and self-play training
+
+- Chaser: `dqn_history`, the 4.10 winner, same configuration, 5 seeds, 1,000
+  episodes, 60 s training cap.
+- Training opponents, by condition:
+  - `archetypes`: the 104 training archetypes, i.e. the 4.10 `dqn_history`
+    policies.
+  - `clones`: the 6.1 clones of the four training families.
+  - `population`: archetypes, clones and 6.2 `bc_rl` players in rotation.
+  - `self_play`: three generations. Each trains the chaser for a third of the
+    budget against the current pool, then fine-tunes a new `bc_rl` player
+    against that frozen chaser and adds it to the pool, which starts as
+    archetypes and clones.
+- Evaluation: frozen chasers against the Phase 04 test players (100 episodes,
+  60 s cap, as in 4.10) and against the held-out panickers (100 episodes with a
+  **120 s cap**; the 60 s cap censored 64–83% of held-out episodes in 4.10). The
+  `archetypes` policies are re-evaluated under the same caps.
+- **Primary:** held-out survival for `population` and `self_play` against
+  `archetypes`, lower being better, with a bootstrap CI, seeds beating and the
+  share reaching the cap. **Secondary:** on the test players no condition should
+  be more than 2 s worse than `archetypes` (upper CI bound below +2 s).
+
 ## Limitations
 
 These bound what the current numbers can support.

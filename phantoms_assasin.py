@@ -2833,6 +2833,7 @@ class InfiniteWorldGenerator:
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
         self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
         self.gaps = []                  # (left, right) of each gap in the ground, for spacing obstacles
+        self.difficulty_offset = 0.0    # set by SimCore's level controller (roadmap 6.3); 0 as shipped
 
     def landing_reach(self):
         """How far past a wall a jump over it can land, at the speed being played."""
@@ -2882,7 +2883,9 @@ class InfiniteWorldGenerator:
         return random.choice(allowed_types)
 
     def get_difficulty(self, chunk_id):
-        return min(chunk_id / 8.0, 8.0)
+        # Distance sets a chunk's difficulty; a level controller (roadmap 6.3)
+        # can shift it for this player, within the same 0-8 range.
+        return min(max(0.0, chunk_id / 8.0 + self.difficulty_offset), 8.0)
 
     def _jumpable_y(self, from_y):
         """Return a Y position reachable from from_y based on actual jump physics.
@@ -4237,6 +4240,9 @@ class SimCore:
         # Dynamic difficulty adjustment (roadmap 5.4).  Anything with
         # ``reset()`` and ``offset(sim)``.  None leaves the game as shipped.
         self.dda = None
+        # The same kind of controller turning the level generator instead of the
+        # threats (roadmap 6.3).  None leaves levels as shipped.
+        self.level_dda = None
         self.reset_world_state()
 
     # ---- lifecycle -------------------------------------------------------
@@ -4252,6 +4258,8 @@ class SimCore:
         self.dda_offset = 0.0
         if getattr(self, "dda", None) is not None:
             self.dda.reset()
+        if getattr(self, "level_dda", None) is not None:
+            self.level_dda.reset()
         self.score = 0; self.world_ready = False
         self._barrier_start_time = random.uniform(10, 20)  # 10-20 seconds
 
@@ -4325,6 +4333,10 @@ class SimCore:
         self.difficulty = self.player.distance / 3000.0
         if self.dda is not None:
             self.dda_offset = float(self.dda.offset(self))
+        if self.level_dda is not None:
+            # Chunks are built a screen or two ahead, so this reshapes terrain
+            # the player reaches a few seconds from now.
+            self.world.difficulty_offset = float(self.level_dda.offset(self))
 
         # Free unlock for anyone who hasn't bought the Neural Blaster.  Meant for
         # 3000 m, but the check compared pixels with 3000, so it came at 60 m --

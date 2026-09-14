@@ -25,8 +25,13 @@ SEED_BASE = 6_000_000
 PROFILE_SEED_BASE = 1000
 
 
-def run_session(profile, seed, dda=None, cap_frames=CAP_FRAMES, early_seconds=EARLY_SECONDS):
-    """Play one session and summarise it.  ``dda`` is an optional controller."""
+def run_session(profile, seed, dda=None, cap_frames=CAP_FRAMES, early_seconds=EARLY_SECONDS,
+                level_dda=None):
+    """Play one session and summarise it.
+
+    ``dda`` is an optional threat controller (5.4), ``level_dda`` an optional
+    level controller (6.3).
+    """
     from phantom.dda.signals import RunTracker
     from phantom.players.archetypes import ALL_ABILITIES, ArchetypePlayer
     from phantom.runner import make_sim
@@ -35,12 +40,13 @@ def run_session(profile, seed, dda=None, cap_frames=CAP_FRAMES, early_seconds=EA
     set_seed(seed)
     sim = make_sim(ALL_ABILITIES)
     sim.dda = dda
+    sim.level_dda = level_dda
     sim.reset()
     tracker = RunTracker()
     tracker.observe(sim)
     player = ArchetypePlayer(profile)
 
-    early, early_hits, offsets, died = None, 0, [], False
+    early, early_hits, offsets, level_offsets, died = None, 0, [], [], False
     for step in range(cap_frames):
         events = sim.step(1 / 60, player(sim, step))
         tracker.observe(sim)
@@ -48,6 +54,7 @@ def run_session(profile, seed, dda=None, cap_frames=CAP_FRAMES, early_seconds=EA
             early, early_hits = tracker.features(), tracker.hits
         if step % 60 == 0:
             offsets.append(sim.dda_offset)
+            level_offsets.append(sim.world.difficulty_offset)
         if events["died"]:
             died = True
             break
@@ -63,6 +70,7 @@ def run_session(profile, seed, dda=None, cap_frames=CAP_FRAMES, early_seconds=EA
         "hits_per_min": tracker.hits / max(tracker.minutes, 1e-9),
         "early": early, "late_hits_per_min": late_rate,
         "mean_offset": statistics.fmean(offsets) if offsets else 0.0,
+        "mean_level_offset": statistics.fmean(level_offsets) if level_offsets else 0.0,
     }
 
 

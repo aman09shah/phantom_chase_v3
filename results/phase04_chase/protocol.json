@@ -1,0 +1,27 @@
+{
+  "train_episodes": 1000,
+  "agent_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "train_seed_base": 0,
+  "monitor_seed_base": 2000000,
+  "eval_seed_base": 1000000,
+  "eval_episodes": 100,
+  "curve_every": 50,
+  "curve_episodes": 20,
+  "conditions": [
+    "dqn",
+    "dqn_history",
+    "dqn_pm"
+  ],
+  "player": "archetypes",
+  "max_steps": 3600,
+  "player_model": "results/phase04/gbm.pkl",
+  "archetype_per_family": 40,
+  "holdout_family": "panicker",
+  "holdout_episodes": 100
+}

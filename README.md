@@ -181,6 +181,34 @@ same command plus `--resume`, retraining only what had not finished. The experim
 refuses a player model trained on different players from its own split: collect the
 telemetry with 40 players per family, as above.
 
+**Result (4.10).** Five policies per condition, 100 episodes each against the 32
+test players (families the model saw) and against the 40 held-out panickers.
+Episodes are capped at 60 s.
+
+| comparison | test players: survival difference | held-out panickers: survival difference |
+|---|---|---|
+| `dqn_history` vs `dqn` | **−5.58 s** [−7.07, −4.13], 5/5 seeds | −1.20 s [−2.07, −0.31], 4/5 |
+| `dqn_pm` vs `dqn` | **−6.22 s** [−7.84, −4.62], 5/5 seeds | −3.21 s [−4.22, −2.19], 3/5 |
+| **`dqn_pm` vs `dqn_history`** | **−0.64 s** [−1.99, 0.71], n.s., 3/5 | −2.01 s [−3.05, −0.96], 3/5, δ −0.08 |
+
+- **History makes a better chaser; the player model adds nothing measurable on
+  top of it** for the families it was trained on. Test players survive 32.4 s
+  against `dqn_history` and 31.7 s against `dqn_pm`, against 38.0 s for `dqn`
+  and 56.8 s for the scripted chaser. By the rule stated before the run, the
+  honest conclusion is that history mattered and the model did not.
+- Against the held-out family the model's chaser does slightly better than
+  history, but 64–83% of those episodes reach the 60 s cap, the effect size is
+  negligible and only 3 of 5 policies agree. That is a direction, not a result;
+  a longer episode cap is what would test it.
+- Censoring does not explain the main result: only 3–6% of test episodes reach
+  the cap against `dqn_history` and `dqn_pm` (20% against `dqn`, whose mean is
+  therefore, if anything, flattering to it).
+- Learning happens in the first ~100 episodes. Monitored survival falls from
+  54–60 s untrained to about 34 s by episodes 50–200 and does not improve after
+  (36–38 s by episode 1,000, within the noise of 20 monitoring episodes).
+
+![learning curves](results/phase04_chase/learning_curves.png)
+
 ## Dynamic difficulty (Phase 05)
 
 A chaser that only ever gets better eventually stops being fun to play against.
@@ -241,6 +269,7 @@ the regressor's early correction:
   can check.
 
 ```bash
+python -m phantom.dda.signal_study --out results/phase05   # 5.1: which signal is a skill
 python -m phantom.dda.dataset  --out data/dda
 python -m phantom.dda.skill    --data data/dda --out results/phase05
 python -m phantom.dda.evaluate --skill results/phase05 --out results/phase05

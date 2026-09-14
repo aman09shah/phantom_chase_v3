@@ -209,6 +209,7 @@ Test and held-out players are scored once.
 Regenerate:
 
 ```bash
+python -m phantom.dda.signal_study --out results/phase05
 python -m phantom.dda.dataset  --out data/dda
 python -m phantom.dda.skill    --data data/dda --out results/phase05
 python -m phantom.dda.evaluate --skill results/phase05 --out results/phase05
@@ -323,3 +324,9 @@ These bound what the current numbers can support.
     DQN, feedback-only DDA no longer narrows hit rates, and distance per minute
     became more repeatable than hits per minute. The earlier numbers are
     reproducible from `0e1f018`.
+12. **The held-out family comparison in 4.10 is censored.** Panickers reach the
+    60 s episode cap in 64–83% of held-out episodes against the learned chasers,
+    so survival there bunches at the cap. The model-over-history difference on
+    that family (−2.01 s, negligible effect, 3 of 5 policies) needs a longer cap
+    before it can be called a result. On the test players, where the model adds
+    nothing over history, only 3–6% of episodes reach the cap.

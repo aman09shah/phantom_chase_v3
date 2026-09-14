@@ -43,3 +43,6 @@ runs/
 
 # Telemetry (per-frame player recordings) -- regenerated, and large
 data/
+
+# Resume checkpoints from phantom.experiment (episodes.jsonl holds the same data)
+results/*/tasks/

@@ -57,6 +57,7 @@ pip install -r requirements.txt
 - **Speed** rises towards 1.9× the starting speed and levels off. Pressure keeps growing after that: the Heli Bomber drops more often, and spikes, which appear after the first minute, make up a growing share of obstacles.
 - **Threats:** the Cyber Gun charges a shot at players who go a while without being hit. Heli Bomber bombs land where you will be in a second, under a red marker.
 - **Shop:** abilities and upgrades have levels at rising prices. Each continue in a run costs double the last: 100, 200, then 400 coins.
+- **Adaptive difficulty** (Settings, off by default): watches how often you are hit and aims for the Phase 05 flow band. Hit too often and the Phantom, Cyber Gun and Heli Bomber ease off; too rarely and they push harder; in between it changes nothing. It starts 30 s into a run, never changes your speed, the level or scoring, and shows what it is doing under the difficulty readout.
 
 ## Training and playing against a learned policy
 
@@ -245,6 +246,11 @@ python -m phantom.dda.skill    --data data/dda --out results/phase05
 python -m phantom.dda.evaluate --skill results/phase05 --out results/phase05
 python phantoms_assasin.py --dda results/phase05                 # play with it on
 ```
+
+In the game it is **Settings → Adaptive difficulty**, which uses the same
+predictive controller (feedback alone no longer narrows hit rates on this game).
+Selecting the row explains what it does; the HUD shows whether it is reading your
+play, easing off or pushing harder.
 
 ## Research harness
 

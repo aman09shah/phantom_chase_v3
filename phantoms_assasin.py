@@ -108,10 +108,26 @@ SAVE_FILE = "phantom_chase_save.json"
 
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
-                    'flash_effects': True, 'controls_hint': True, 'fullscreen': False}
+                    'flash_effects': True, 'controls_hint': True, 'fullscreen': False,
+                    'adaptive_difficulty': False}
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
-                  'fullscreen': 'FULLSCREEN'}
+                  'fullscreen': 'FULLSCREEN', 'adaptive_difficulty': 'ADAPTIVE DIFFICULTY'}
+# The Phase 05 flow band and skill model that adaptive difficulty runs on.
+DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
+# Shown beside the settings menu for the selected row (adaptive difficulty is
+# explained in full by Game._setting_help_lines).
+SETTING_HELP = {
+    'sound': "All sound and music. M toggles it during play.",
+    'music_volume': "LEFT / RIGHT change it; ENTER steps it up.",
+    'sfx_volume': "LEFT / RIGHT change it; ENTER steps it up.",
+    'screen_shake': "The camera jolt when you take a hit.",
+    'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
+    'controls_hint': "The key reminder along the bottom of the screen.",
+    'fullscreen': "F11 also toggles it. In a window, drag an edge to resize.",
+    'controls': "Move jump, sprint, dash and shoot to other keys.",
+    'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
+}
 VOLUME_LABELS = {'music_volume': 'MUSIC', 'sfx_volume': 'EFFECTS'}        # percent
 VOLUME_STEP = 25
 # Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
@@ -216,6 +232,21 @@ DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'sprint': pygame.K_RIGHT,
 ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'sprint': (pygame.K_d,),
                   'dash': (pygame.K_RSHIFT,), 'shoot': ()}
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_p, pygame.K_m, pygame.K_F11, pygame.K_RETURN)
+
+
+def wrap_text(font, text, width):
+    """Split *text* into lines no wider than *width* pixels in *font*."""
+    lines, line = [], ""
+    for word in text.split():
+        trial = f"{line} {word}".strip()
+        if not line or font.size(trial)[0] <= width:
+            line = trial
+        else:
+            lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
+    return lines
 
 
 def key_label(key):
@@ -4502,6 +4533,8 @@ class Game:
         self._rebinding = None; self._controls_message = ""
         self._reset_armed = False
         self._fullscreen_applied = False   # the window opens windowed at import
+        self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
+        self.dda_error = ""                # why adaptive difficulty could not start, if it could not
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
         self._apply_settings()
         self._shop_scroll = 0
@@ -4530,12 +4563,12 @@ class Game:
         # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
         # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
-            # "CONTROLS HINT: OFF" is wider than the standard 300px button.
-            return pygame.Rect(WIDTH // 2 - 240, 146 + 52 * i, 480, 46)
+            # "ADAPTIVE DIFFICULTY: OFF" is wider than the standard 300px button.
+            return pygame.Rect(WIDTH // 2 - 260, 140 + 48 * i, 520, 42)
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen')
+                 'controls_hint', 'fullscreen', 'adaptive_difficulty')
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
@@ -4544,9 +4577,9 @@ class Game:
             else:
                 self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                               lambda k=key: self.toggle_setting(k))
-        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(7), self.open_controls)
-        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(8), self._press_reset)
-        self.settings_menu.add_button('back', 'BACK', wide_row(9), self.close_settings)
+        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(8), self.open_controls)
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(9), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(10), self.close_settings)
         self.controls_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
             self.controls_menu.add_button(action, ACTION_LABELS[action], wide_row(i),
@@ -4615,6 +4648,7 @@ class Game:
             self._recorder = Recorder(
                 session_id, recording["player"], "human", fps=FPS,
                 opponent=getattr(self, "_chaser_policy_path", None) or "scripted",
+                adaptive_difficulty=self.sim.dda is not None,
                 owned_abilities=dict(self.owned_abilities))
         return self._recorder
 
@@ -4704,6 +4738,69 @@ class Game:
             self._fullscreen_applied = self.settings['fullscreen']
             set_display_mode(self._fullscreen_applied)
         self._refresh_control_labels()
+        self._apply_adaptive_difficulty()
+
+    # ---- adaptive difficulty (Phase 05) --------------------------------------------
+
+    def _apply_adaptive_difficulty(self):
+        """Attach the flow controller to the simulation, or detach it, to match the setting.
+
+        The predictive controller, because it is the one that works: in the
+        Phase 05 evaluation on this game it narrowed the spread of hit rates
+        across players (ratio 0.71), and feedback alone did not (0.98).
+        """
+        want = bool(self.settings['adaptive_difficulty'])
+        if want and self.sim.dda is None:
+            try:
+                from phantom.dda.controller import FlowController
+                self.sim.dda = FlowController.from_results(self.dda_dir, predictive=True)
+                self.dda_error = ""
+            except Exception as error:     # results missing, or fitted with another scikit-learn
+                self.settings['adaptive_difficulty'] = False
+                self.dda_error = f"Unavailable: {error}"
+                label = SETTING_LABELS['adaptive_difficulty']
+                self.settings_menu.buttons['adaptive_difficulty']['text'] = f"{label}: OFF"
+        elif not want and self.sim.dda is not None:
+            self.sim.dda = None
+            self.sim.dda_offset = 0.0      # a leftover offset would go on easing or pushing
+
+    def enable_adaptive_difficulty(self, directory):
+        """``--dda DIR``: switch it on with the band and model fitted in *directory*."""
+        self.dda_dir = str(directory)
+        self.sim.dda = None
+        self.settings['adaptive_difficulty'] = True
+        self._apply_settings()
+        return self.sim.dda is not None
+
+    def dda_band(self):
+        """The (low, high) hits per minute adaptive difficulty aims for, or None."""
+        if self.sim.dda is not None:
+            return self.sim.dda.low, self.sim.dda.high
+        try:
+            with open(os.path.join(self.dda_dir, 'skill.json'), encoding='utf-8') as f:
+                band = json.load(f)['flow_band']
+            return band['low'], band['high']
+        except Exception:
+            return None
+
+    def _setting_help_lines(self, key):
+        if key != 'adaptive_difficulty':
+            return [SETTING_HELP.get(key, "")]
+        band = self.dda_band()
+        zone = f"{band[0]:.0f}-{band[1]:.0f} hits a minute" if band else "a target number of hits a minute"
+        lines = [
+            "Watches how often you get hit and adjusts the threats to keep the chase challenging but fair.",
+            f"It aims for {zone}.",
+            "Hit more often: the Phantom slows and uses fewer abilities, and the Cyber Gun and bombs come less often.",
+            "Hit less often: they speed up and come more often.",
+            "In between, it changes nothing.",
+            "It starts 30 s into a run and adjusts once a second, by up to 4 difficulty levels either way.",
+            "Your speed, the level and how score is counted never change.",
+            "Tuned on computer-played test runs, not on people. Off by default.",
+        ]
+        if self.dda_error:
+            lines.insert(0, self.dda_error)
+        return lines
 
     # ---- reset progress ---------------------------------------------------------
 
@@ -4949,6 +5046,7 @@ class Game:
                 self.settings_menu.draw(screen, "SETTINGS", backdrop=False)
             else:
                 self.settings_menu.draw(screen, "SETTINGS")
+            self._draw_setting_help()
         elif self.state == STATE_CONTROLS:
             self._draw_controls()
         elif self.state == STATE_STATS:
@@ -5068,6 +5166,20 @@ class Game:
         # Difficulty indicator
         diff_txt = f"Difficulty: {self.difficulty:.1f}"
         screen.blit(self.font_sm.render(diff_txt, True, NEON_RED if self.difficulty > 5 else (150,150,150)), (pu_x, 180))
+        # Adaptive difficulty: what it is doing to the threats right now
+        dda = self.sim.dda
+        if dda is not None:
+            offset = self.sim.dda_offset
+            if dda.tracker.frames < dda.window_frames:
+                text, colour = "Adaptive: reading your play", (150, 150, 150)
+            elif offset <= -0.05:
+                text, colour = f"Adaptive: easing off ({offset:+.1f})", NEON_GREEN
+            elif offset >= 0.05:
+                text, colour = f"Adaptive: pushing harder ({offset:+.1f})", NEON_ORANGE
+            else:
+                text, colour = "Adaptive: steady", (150, 150, 150)
+            surf = self.font_sm.render(text, True, colour)
+            screen.blit(surf, (WIDTH - 20 - surf.get_width(), 200))
 
         # Controls
         if not self.settings['controls_hint']:
@@ -5173,6 +5285,8 @@ class Game:
                 "  Bombs the spot you will reach in one second at your current speed.",
                 "  A red ring marks it: sprint, ease off, or jump before the bomb lands.",
             ]),
+            ("ADAPTIVE DIFFICULTY  (Settings, off by default)", NEON_PURPLE,
+             self._setting_help_lines('adaptive_difficulty')),
             ("POWER-UPS", NEON_PINK, [
                 "Diamond-shaped pickups that float on platforms:",
                 "",
@@ -5744,6 +5858,33 @@ class Game:
                 pygame.draw.circle(spark_s, (*col, spark_a), (4, 4), 4)
                 screen.blit(spark_s, (spark_x - 4, spark_y - 4))
 
+    def _draw_setting_help(self):
+        """What the selected settings row does, in a panel to the right of the menu."""
+        menu = self.settings_menu
+        key = menu.selected
+        if key not in menu.buttons or menu.buttons[key]['hidden']:
+            return
+        paragraphs = [text for text in self._setting_help_lines(key) if text]
+        if not paragraphs:
+            return
+        x = menu.buttons[key]['rect'].right + 32
+        width = WIDTH - x - 28
+        rows = [(line, i) for i, text in enumerate(paragraphs)
+                for line in wrap_text(self.font_sm, text, width)]
+        height = 22 * len(rows) + 8 * (len(paragraphs) - 1) + 24
+        panel = pygame.Surface((width + 24, height), pygame.SRCALPHA)
+        panel.fill((10, 10, 25, 220))
+        pygame.draw.rect(panel, (*NEON_CYAN, 120), panel.get_rect(), 1, border_radius=8)
+        screen.blit(panel, (x - 12, 140))
+        y, paragraph = 152, 0
+        for line, i in rows:
+            if i != paragraph:
+                y += 8
+                paragraph = i
+            warning = self.dda_error and key == 'adaptive_difficulty' and i == 0
+            screen.blit(self.font_sm.render(line, True, NEON_RED if warning else (200, 200, 215)), (x, y))
+            y += 22
+
     def _draw_controls(self):
         self.controls_menu.draw(screen, "CONTROLS")
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
@@ -5926,8 +6067,8 @@ def main(argv=None):
     ap.add_argument("--player", default="player",
                     help="who is playing; recordings are split by this name")
     ap.add_argument("--dda", metavar="DIR",
-                    help="adjust threat difficulty with the flow controller fitted in "
-                         "DIR (e.g. results/phase05); off by default")
+                    help="turn adaptive difficulty on with the flow band and skill model "
+                         "fitted in DIR; the in-game setting uses results/phase05")
     args = ap.parse_args(argv)
 
     game = Game()
@@ -5941,13 +6082,13 @@ def main(argv=None):
     if args.record:
         game.enable_recording(args.record, args.player)
         print(f"recording telemetry to {args.record} as player {args.player!r}")
-    if args.dda:
-        from phantom.dda.controller import FlowController
-        game.sim.dda = FlowController.from_results(args.dda)
-        print(f"dynamic difficulty: on, flow band {game.sim.dda.low:.1f}-"
+    if args.dda and not game.enable_adaptive_difficulty(args.dda):
+        raise SystemExit(f"--dda {args.dda}: {game.dda_error}")
+    if game.sim.dda is not None:
+        print(f"adaptive difficulty: on, aiming for {game.sim.dda.low:.1f}-"
               f"{game.sim.dda.high:.1f} hits/min")
     else:
-        print("dynamic difficulty: off")
+        print("adaptive difficulty: off (Settings > Adaptive difficulty)")
     try:
         game.run()
     finally:

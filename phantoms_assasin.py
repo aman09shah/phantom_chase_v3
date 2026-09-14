@@ -65,7 +65,7 @@ STATE_GUIDE = 8
 STATE_SETTINGS = 9
 STATE_STATS = 10
 
-CONTINUE_COST = 100
+CONTINUE_COST = 100          # the first continue of a run; each one after costs double the last
 CONTINUE_TIMER_SECONDS = 10
 MAX_CONTINUES = 2
 
@@ -74,6 +74,11 @@ JUMP_BUFFER_FRAMES = 6
 DASH_DURATION = 12
 DASH_COOLDOWN = 120
 FIREBALL_COOLDOWN_MAX = 150
+FIREBALL_COOLDOWN_FAST = 100   # Neural Blaster level 2
+FIREBALL_STUN = 90             # frames a player's fireball stuns the Phantom
+FIREBALL_STUN_LONG = 150       # Neural Blaster level 3
+DASH_COOLDOWN_FAST = 72        # Phase Dash level 3
+FREE_BLASTER_M = 3000          # shooting unlocks for free this far into a run
 SAVE_FILE = "phantom_chase_save.json"
 
 # Player settings, persisted in the save file (Settings menu).
@@ -82,7 +87,95 @@ SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT'}
 # Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
 DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_collected': 0,
-                 'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0}
+                 'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0, 'best_combo': 0}
+
+# ---- scoring ------------------------------------------------------------------
+# Distance is the score; coins add to it, and more when collected in a row.
+# Scores used to add 500 for every coin still held at death, which was worth
+# three times the run itself and made the high score a count of coins not
+# spent.  Saves scored that way have no score_version (see Game.__init__).
+PX_PER_M = 50
+POINTS_PER_M = 10
+COIN_POINTS = 25
+COMBO_STEP = 10       # every 10 coins in a row raises what a coin is worth...
+COMBO_MAX_MULT = 3    # ...up to three times
+COMBO_MISS_PX = 120   # a coin this far behind the player was missed (past any pickup range)
+SCORE_VERSION = 2
+
+
+def combo_multiplier(streak):
+    """What a coin is worth, in COIN_POINTS, when it makes the streak *streak* long."""
+    return min(COMBO_MAX_MULT, 1 + streak // COMBO_STEP)
+
+
+def score_breakdown(player, owned_abilities):
+    """How a run's score is made up: one formula for the HUD and the game-over sum.
+
+    Coins count when collected, never from the wallet, so spending coins on a
+    continue or in the shop can never take points away.
+    """
+    distance = int(player.distance / PX_PER_M * POINTS_PER_M)
+    mult = 2 if owned_abilities.get('score_mult') else 1
+    return {'distance': distance, 'coins': player.coin_points, 'multiplier': mult,
+            'total': (distance + player.coin_points) * mult}
+
+# ---- shop -------------------------------------------------------------------
+# (save key, name, category, levels).  Each level is (price, what it adds).  The
+# save stores the level reached under the key; saves from before levels stored
+# True, which reads as level 1.  Every ability and upgrade used to cost 795
+# coins in all -- about five runs -- and did not help anyone survive longer.
+SHOP_ITEMS = (
+    ('shoot', 'Neural Blaster', 'ability', (
+        (50, 'Shoot fireballs backward (F)'),
+        (150, 'Faster recharge: 2.5 s -> 1.7 s'),
+        (300, 'Longer stun: 1.5 s -> 2.5 s'))),
+    ('dash', 'Phase Dash', 'ability', (
+        (100, 'SHIFT: a burst of speed, invincible'),
+        (200, 'Aero Dash: a mid-air dash holds your height'),
+        (300, 'Faster recharge: 2 s -> 1.2 s'))),
+    ('double_jump', 'Anti-Grav Boots', 'ability', (
+        (150, 'Jump again in mid-air'),)),
+    ('armor_level', 'Reinforced Armor', 'upgrade',
+     tuple((price, '+25 max HP') for price in (75, 150, 250, 400))),
+    ('revival_potion', 'Revival Potion', 'upgrade',
+     tuple((price, '+1 continue in every run') for price in (120, 240, 480))),
+    ('magnet_upgrade', 'Coin Magnet+', 'ability', (
+        (100, 'Wider coin collection range'),)),
+    ('score_mult', 'Score Multiplier', 'ability', (
+        (200, 'Doubles your whole score, for good'),)),
+)
+SKINS = (  # (skin, name, description, price)
+    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300),
+    ('green', 'Toxic Green', 'Radioactive green glow', 300),
+    ('gold', 'Golden Elite', 'Prestigious golden finish', 800),
+    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 400),
+    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 400),
+    ('shadow', 'Shadow Purple', 'Dark void energy', 500),
+)
+SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 120, 58, HEIGHT - 90
+SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
+    'shoot': 'shoot backward, then faster recharge, then a longer stun',
+    'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
+    'double_jump': 'jump again in mid-air',
+    'armor_level': '+25 max HP per level',
+    'revival_potion': '+1 continue per run per level',
+    'magnet_upgrade': 'wider coin collection range',
+    'score_mult': 'doubles your whole score',
+}
+
+# ---- speed ------------------------------------------------------------------
+# The world speeds up towards a ceiling instead of without limit.  At the old
+# +8% per difficulty level a long run passed 2.7x its starting speed and kept
+# going (one test run reached 8.8x).  Pressure keeps rising after the ceiling
+# through the threats: see HeliBomber.drop_interval and the spike hazard.
+SPEED_RAMP_MAX = 0.9       # never faster than 1.9x the starting speed
+SPEED_RAMP_SCALE = 10.0    # difficulty by which ~63% of that increase has happened
+
+
+def speed_factor(difficulty):
+    """How much faster than at the start everything moves, at *difficulty*."""
+    return 1.0 + SPEED_RAMP_MAX * (1.0 - math.exp(-max(0.0, difficulty) / SPEED_RAMP_SCALE))
+
 
 # ============================================================================
 # SOUND MANAGER
@@ -595,6 +688,7 @@ class Fireball:
         self.vx = direction * (self.BASE_SPEED * speed_mult); self.vy = 0
         self.radius = 8; self.is_player = is_player
         self.life = 90; self.active = True
+        self.stun = FIREBALL_STUN   # how long a player's fireball stuns the Phantom
         self.trail = deque(maxlen=8)
 
     def update(self):
@@ -660,6 +754,7 @@ class Coin:
     def __init__(self, x, y, chunk_id=0):
         self.x = x; self.y = y
         self.chunk_id = chunk_id; self.collected = False
+        self.missed = False   # passed without being collected: breaks the combo
         # From position rather than the world RNG, so placing coins can never
         # shift how the rest of the level is generated; neighbours bob as a
         # gentle wave along the grid.
@@ -824,12 +919,16 @@ class Player:
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
         self.fireball_cooldown = 0; self.fireballs = []
         self.dash_cooldown = 0; self.dash_timer = 0
+        # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
+        self.fireball_cooldown_max = FIREBALL_COOLDOWN_MAX; self.fireball_stun = FIREBALL_STUN
+        self.dash_cooldown_max = DASH_COOLDOWN; self.aero_dash = False
         self.jumps_left = 1
         self.coyote_timer = 0; self.jump_buffer = 0; self.prev_on_ground = False
         self._jump_consumed = False
         self.anim_time = 0.0; self.land_squash = 0; self.state = "run"
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
-        self.combo = 0; self.combo_timer = 0
+        self.combo = 0; self.best_combo = 0   # coins collected in a row; missing one resets it
+        self.coin_points = 0                   # points from coins, at the combo value of each pickup
         self.distance = 0.0
         self.skin_color = 'cyan'  # Default skin
 
@@ -839,13 +938,10 @@ class Player:
 
     def update(self, keys, platforms, difficulty, dt, particles, sound):
         self.anim_time += dt
-        speed_mult = 1.0 + difficulty * 0.08
+        speed_mult = speed_factor(difficulty)
         if self.speed_boost_timer > 0:
             speed_mult *= 1.5; self.speed_boost_timer -= 1
         self.scroll_speed = BASE_SCROLL_SPEED * speed_mult
-
-        if self.combo_timer > 0: self.combo_timer -= 1
-        else: self.combo = 0
 
         # Auto-forward + optional sprint
         self.vx = self.scroll_speed
@@ -857,11 +953,13 @@ class Player:
         if self.can_dash and (keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]):
             if self.dash_cooldown <= 0 and self.dash_timer <= 0:
                 self.dash_timer = DASH_DURATION
-                self.dash_cooldown = DASH_COOLDOWN
-                self.vx = self.scroll_speed * 3.5
+                self.dash_cooldown = self.dash_cooldown_max
                 self.invincible = max(self.invincible, DASH_DURATION)
                 sound.play('dash')
         if self.dash_timer > 0:
+            # For the whole dash.  The burst was applied on the frame the dash
+            # started and nowhere else, so a dash moved the player about 9px.
+            self.vx = self.scroll_speed * 3.5
             self.dash_timer -= 1; self.state = "dash"
             particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
         if self.dash_cooldown > 0: self.dash_cooldown -= 1
@@ -903,8 +1001,10 @@ class Player:
 
         # Fireball — shoots BACKWARD to hit chasing enemy
         if self.can_shoot and keys[pygame.K_f] and self.fireball_cooldown == 0:
-            self.fireballs.append(Fireball(self.world_x - 20, self.y - self.height//2, -1, True, speed_mult))
-            self.fireball_cooldown = FIREBALL_COOLDOWN_MAX
+            fireball = Fireball(self.world_x - 20, self.y - self.height//2, -1, True, speed_mult)
+            fireball.stun = self.fireball_stun
+            self.fireballs.append(fireball)
+            self.fireball_cooldown = self.fireball_cooldown_max
             sound.play('shoot')
         if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
         for fb in self.fireballs[:]:
@@ -912,7 +1012,10 @@ class Player:
             if not fb.active: self.fireballs.remove(fb)
 
         # Physics — sub-step collision to prevent tunneling at high speed
-        self.vy += GRAVITY
+        if self.aero_dash and self.dash_timer > 0 and not self.on_ground:
+            self.vy = 0.0   # Aero Dash: a dash in mid-air holds its height, across a pit
+        else:
+            self.vy += GRAVITY
         # Break movement into sub-steps so we never move more than MAX_STEP pixels
         # per step. This prevents the player from phasing through platform edges.
         MAX_STEP = 4.0
@@ -1564,7 +1667,7 @@ class ChaserEnemy:
                 d, dx, dy = self.get_dist(player)
                 if d < 500 and self.fireball_cooldown <= 0 and random.random() < 0.008:
                     direction = 1 if dx > 0 else -1
-                    enemy_speed_mult = 1.0 + self.difficulty * 0.08
+                    enemy_speed_mult = speed_factor(self.difficulty)
                     self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False, enemy_speed_mult))
                     self.fireball_cooldown = 180
             elif self.current_ability == 'rage':
@@ -1596,7 +1699,9 @@ class ChaserEnemy:
         self.grace = grace   # exposed so the training env can build the same observation
         speed_mult = 1.0 - grace * 0.45  # Start at 55% speed, ramp to 100%
 
-        self.base_speed = (2.8 + difficulty * 0.2) * speed_mult
+        # In proportion to the player's speed, so sprint out-paces a running
+        # player at every difficulty (the old +0.2/level fell behind +8%/level).
+        self.base_speed = 2.8 * speed_factor(difficulty) * speed_mult
         if not self.rage_active:
             self.speed = self.base_speed
         self.can_shoot = difficulty >= 4
@@ -1631,7 +1736,7 @@ class ChaserEnemy:
                 self._traverse_terrain(platforms)
 
             # Shooting — scale fireball speed with difficulty
-            enemy_speed_mult = 1.0 + self.difficulty * 0.08
+            enemy_speed_mult = speed_factor(self.difficulty)
             if self.can_shoot and self.fireball_cooldown <= 0 and d < 400:
                 if random.random() < 0.006:
                     direction = 1 if dx > 0 else -1
@@ -1812,7 +1917,7 @@ class ChaserEnemy:
             dx = fb.x - self.world_x
             dy = fb.y - (self.y - self.height//2)
             if math.hypot(dx, dy) < 35:
-                self.stunned = 90  # ~1.5 seconds stun
+                self.stunned = fb.stun  # 1.5 s; 2.5 s with Neural Blaster level 3
                 self.stun_count += 1   # reward signal (env diffs this)
                 fb.active = False
                 # Moderate knockback (stays on-screen)
@@ -2071,7 +2176,7 @@ class CyberGun:
         gun_x = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim)
         barrel_tip_x = gun_x - 35
         # Scale projectile speed with difficulty (matches game speed scaling)
-        speed_mult = 1.0 + self._difficulty * 0.08
+        speed_mult = speed_factor(self._difficulty)
         proj = {
             'x': barrel_tip_x,
             'y': self.y,
@@ -2305,7 +2410,7 @@ class HeliBomber:
     """Helicopter that appears above the player and drops bombs periodically.
     - Appears 30 seconds after CyberGun activates.
     - Tracks player X position at the top of the screen.
-    - Drops bombs every 20s, decreasing to 10s with difficulty.
+    - Drops bombs every 20s, down to 10s by difficulty 8 and 6s by difficulty 24.
     """
     def __init__(self):
         self.active = False
@@ -2347,8 +2452,7 @@ class HeliBomber:
         self.rotor_angle += 15  # Fast rotor spin
         self.body_bob += 0.08
 
-        # Drop interval scales with difficulty: 20s -> 10s
-        drop_interval = max(10.0, self.base_drop_interval - difficulty * 1.25)
+        drop_interval = self.drop_interval(difficulty)
 
         # Drop bomb
         time_since_drop = game_time - self.drop_timer
@@ -2361,6 +2465,12 @@ class HeliBomber:
             bomb.update(player, particles, sound, cam_x)
             if not bomb.active:
                 self.bombs.remove(bomb)
+
+    def drop_interval(self, difficulty):
+        """Seconds between bombs.  Keeps shortening after difficulty 8, when
+        everything else has levelled off, until it reaches 6s."""
+        return max(6.0, self.base_drop_interval - 1.25 * min(difficulty, 8.0)
+                   - 0.25 * max(0.0, difficulty - 8.0))
 
     def _drop_bomb(self, player, cam_x, sound, particles):
         """Drop a bomb aimed ahead of the player's path."""
@@ -2500,6 +2610,11 @@ _PLAYER_W, _PLAYER_H = 30, 50
 # be passed, and there is no way back.
 _JUMP_CLEARANCE = _PLAYER_W + 20
 
+# Frames a full jump spends in the air, and how far past a wall a sprinting
+# jump over it can come down (with a margin), at the starting speed.
+_JUMP_AIRTIME = 2 * abs(PLAYER_JUMP_POWER) / GRAVITY
+_LANDING_REACH = _JUMP_AIRTIME * BASE_SCROLL_SPEED * 1.5 * 1.2
+
 # Coins sit on one grid anchored to the world: exactly this far apart
 # everywhere, across chunk boundaries and whatever the layout below them.
 # 400px keeps the coin rate close to the old layout's ~2.2 per 800px chunk.
@@ -2517,6 +2632,25 @@ class InfiniteWorldGenerator:
         self.prev_plat_end_x = 0  # Track last platform end X
         self.allowed_obstacle_types = []  # Set by Game each frame before update
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
+        self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
+
+    def landing_reach(self):
+        """How far past a wall a jump over it can land, at the speed being played."""
+        return int(_LANDING_REACH * self.speed_factor)
+
+    def _clear_of_gap(self, x, half, gap_span):
+        """Can an obstacle spanning x +/- half sit on the ground near this gap?
+
+        Before the gap it must leave a jump's landing clear of it: every pit death
+        of a careful test player was a jump over a wall landing in a gap just
+        behind it, and the faster the run, the further out that landing is.
+        After the gap it must leave room to land in front of it.
+        """
+        if gap_span is None:
+            return True
+        if x + half <= gap_span[0]:
+            return gap_span[0] - (x + half) >= self.landing_reach()
+        return (x - half) - gap_span[1] >= _JUMP_CLEARANCE
 
     def get_difficulty(self, chunk_id):
         return min(chunk_id / 8.0, 8.0)
@@ -2550,11 +2684,18 @@ class InfiniteWorldGenerator:
         # === GROUND — always present for first 3 chunks, then occasional gaps ===
         has_full_ground = chunk_id < 3 or random.random() > min(0.35, diff * 0.04)
         gap_span = None
+        if not has_full_ground:
+            gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
+            # Walls from the chunk before are already placed: move the gap past
+            # where a jump over one of them lands, or leave this ground whole.
+            for o in self.obstacles:
+                if o.y == GROUND_Y and o.x < gap_x:
+                    gap_x = max(gap_x, o.x + o.width // 2 + self.landing_reach())
+            has_full_ground = gap_x > cs + CHUNK_WIDTH - 350
         if has_full_ground:
             self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id))
         else:
             # Ground with a jumpable gap
-            gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
             gap_w = self._jumpable_gap(diff)
             gap_span = (gap_x, gap_x + gap_w)
             self.platforms.append(Platform(cs, GROUND_Y, gap_x - cs, 150, chunk_id))
@@ -2603,7 +2744,7 @@ class InfiniteWorldGenerator:
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
         #     avoid placing walls directly below them ===
         if self.allowed_obstacle_types and chunk_id >= 2:
-            self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff)
+            self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, gap_span)
 
         # === POWER-UPS — skip for spawn chunks ===
         if chunk_id >= 2 and random.random() < 0.09 + diff * 0.01:
@@ -2681,7 +2822,7 @@ class InfiniteWorldGenerator:
     def update_platforms(self, t):
         for p in self.platforms: p.update(t)
 
-    def generate_obstacles(self, chunk_id, allowed_types, diff):
+    def generate_obstacles(self, chunk_id, allowed_types, diff, gap_span=None):
         """Generate obstacles for a chunk, only the allowed types.
         Obstacles can spawn on ground AND on elevated platforms."""
         if not allowed_types:
@@ -2731,6 +2872,8 @@ class InfiniteWorldGenerator:
             # Skip if directly below an elevated platform
             if _is_below_platform(ox):
                 continue
+            if not self._clear_of_gap(ox, Obstacle.TYPES['barrier']['width'] // 2, gap_span):
+                continue
             otype = random.choice(allowed_types)
             obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
             self.obstacles.append(obs)
@@ -2744,7 +2887,8 @@ class InfiniteWorldGenerator:
             if safe_right > safe_left:
                 ox = random.randint(safe_left, safe_right)
                 # Even in fallback, avoid placing below elevated platforms
-                if not _is_below_platform(ox):
+                if not _is_below_platform(ox) and self._clear_of_gap(
+                        ox, Obstacle.TYPES['barrier']['width'] // 2, gap_span):
                     otype = random.choice(allowed_types)
                     obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
                     self.obstacles.append(obs)
@@ -3891,8 +4035,14 @@ class SimCore:
         for i in range(5):
             self.world.generate_chunk(i)
         self.player = Player(SPAWN_X, SPAWN_Y)
-        if self.owned_abilities.get('shoot'): self.player.can_shoot = True
-        if self.owned_abilities.get('dash'): self.player.can_dash = True
+        blaster = int(self.owned_abilities.get('shoot', 0))
+        dash = int(self.owned_abilities.get('dash', 0))
+        self.player.can_shoot = blaster >= 1
+        if blaster >= 2: self.player.fireball_cooldown_max = FIREBALL_COOLDOWN_FAST
+        if blaster >= 3: self.player.fireball_stun = FIREBALL_STUN_LONG
+        self.player.can_dash = dash >= 1
+        self.player.aero_dash = dash >= 2
+        if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
         if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
         extra_hp = self.owned_abilities.get('armor_level', 0) * 25
         self.player.max_health += extra_hp
@@ -3939,8 +4089,10 @@ class SimCore:
         if self.dda is not None:
             self.dda_offset = float(self.dda.offset(self))
 
-        # Free unlock: fireball at 3000m
-        if self.player.distance > 3000 and not self.player.can_shoot:
+        # Free unlock for anyone who hasn't bought the Neural Blaster.  Meant for
+        # 3000 m, but the check compared pixels with 3000, so it came at 60 m --
+        # nine seconds into every run -- and the shop item sold nothing.
+        if self.player.distance >= FREE_BLASTER_M * PX_PER_M and not self.player.can_shoot:
             self.player.can_shoot = True; self.sound.play('level_up'); events['unlocked_shoot'] = True
 
 
@@ -3952,6 +4104,8 @@ class SimCore:
         self.world.allowed_obstacle_types = allowed_obs_types
 
         self.world.player_health_ratio = self.player.health / self.player.max_health
+        # Chunks are built a screen or two ahead; allow for the speed by then.
+        self.world.speed_factor = speed_factor(self.difficulty + 1.0)
         self.world.update(self.camera.x, self.player.world_x)
         self.world.update_platforms(t)
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
@@ -4016,10 +4170,18 @@ class SimCore:
                 if math.hypot(dx, dy) < collect_range:
                     coin.collected = True; self.player.coins += 1
                     self.player.coins_collected += 1
-                    self.player.combo += 1; self.player.combo_timer = 120
+                    self.player.combo += 1
+                    self.player.best_combo = max(self.player.best_combo, self.player.combo)
+                    self.player.coin_points += COIN_POINTS * combo_multiplier(self.player.combo)
                     self.sound.play('coin')
                     self.particles.emit(coin.x, coin.y, 6, NEON_YELLOW,
                                        speed=(2,5), life=(10,20), size=(2,5))
+                elif not coin.missed and coin.x < self.player.world_x - COMBO_MISS_PX:
+                    # Coins sit on one fixed grid, so a combo is simply a run of
+                    # them collected in a row -- at any speed.  It used to be a
+                    # 2s timer, which at 400px spacing almost never ran out.
+                    coin.missed = True
+                    self.player.combo = 0
 
         # Power-up collection
         for pu in self.world.powerups:
@@ -4075,11 +4237,7 @@ class SimCore:
         self.camera.update(self.player.world_x, self.player.scroll_speed)
         self.particles.update()
 
-        # Score multiplier from shop
-        score_mult = 2 if self.owned_abilities.get('score_mult') else 1
-        # Coins *collected*, not coins held: scoring from the wallet meant that
-        # paying for a continue took 100 points off the score per coin spent.
-        self.score = (int(self.player.distance / 10) + self.player.coins_collected * 100) * score_mult
+        self.score = score_breakdown(self.player, self.owned_abilities)['total']
 
         events['died'] = self.player.health <= 0
         return events
@@ -4101,6 +4259,13 @@ class Game:
         # Load persistent save data
         self.save_data = self._load_save()
         self.high_score = self.save_data.get('high_score', 0)
+        if self.save_data and self.save_data.get('score_version', 1) < SCORE_VERSION:
+            # Scored under the old rules (+500 per coin held at death): no run
+            # under the current rules could ever beat it.  Kept on the Stats screen.
+            self.legacy_high_score = self.high_score
+            self.high_score = 0
+        else:
+            self.legacy_high_score = self.save_data.get('legacy_high_score', 0)
         self.total_coins = self.save_data.get('total_coins', 0)
         self.owned_abilities = self.save_data.get('abilities', {})
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
@@ -4239,7 +4404,7 @@ class Game:
         self.state = STATE_COUNTDOWN
         self.sound.play_music('game')
 
-    def open_shop(self): self._shop_scroll = 0; self.state = STATE_SHOP
+    def open_shop(self): self._shop_scroll = 0; self._shop_selected = None; self.state = STATE_SHOP
     def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
     def exit_game(self): self._save(); pygame.quit(); exit()
     def resume_game(self): self.state = STATE_PLAYING
@@ -4275,6 +4440,10 @@ class Game:
         self.stats_menu.reset_hover()
         self.state = STATE_STATS
 
+    def _continue_cost(self):
+        """100 coins, then 200, then 400: each continue in a run costs double the last."""
+        return CONTINUE_COST * 2 ** self.continues_used
+
     def _continues_allowed(self):
         return MAX_CONTINUES + self.owned_abilities.get('revival_potion', 0)
 
@@ -4289,14 +4458,12 @@ class Game:
         s['time_played_s'] += int(self.game_time)
         s['longest_run_s'] = max(s['longest_run_s'], int(self.game_time))
         s['continues_used'] += self.continues_used
+        s['best_combo'] = max(s['best_combo'], p.best_combo)
 
     def _game_over(self):
-        """End the run: add the coin bonus, then high score, stats and save."""
+        """End the run: keep the score breakdown, then high score, stats and save."""
         self.state = STATE_GAME_OVER
-        self._run_coins = self.player.coins          # before _save() banks them
-        self._run_score = self.score                 # before the coin bonus
-        self._coin_bonus = self.player.coins * 500
-        self.score += self._coin_bonus
+        self._breakdown = score_breakdown(self.player, self.owned_abilities)
         # Compared *before* saving: _save() raises the high score to this score,
         # which is why "NEW HIGH SCORE" could never appear.
         self._new_high_score = self.score > self.high_score
@@ -4349,7 +4516,9 @@ class Game:
                     self.total_coins += self.player.coins
                     self.player.coins = 0  # Avoid double-counting
             data = {
+                'score_version': SCORE_VERSION,
                 'high_score': self.high_score,
+                'legacy_high_score': getattr(self, 'legacy_high_score', 0),
                 'total_coins': self.total_coins,
                 'abilities': self.owned_abilities,
                 'settings': getattr(self, 'settings', dict(DEFAULT_SETTINGS)),
@@ -4399,7 +4568,7 @@ class Game:
             self.stop_recording("died")
             avail = self.total_coins + self.player.coins
             max_continues = self._continues_allowed()
-            if self.continues_used < max_continues and avail >= CONTINUE_COST:
+            if self.continues_used < max_continues and avail >= self._continue_cost():
                 # Show continue prompt
                 self.state = STATE_CONTINUE
                 self.continue_start_time = time.time()
@@ -4507,9 +4676,15 @@ class Game:
         spd = self.player.scroll_speed
         screen.blit(self.font_sm.render(f"Speed: {spd:.1f}", True, (150,150,150)), (20, 146))
 
-        # Combo
-        if self.player.combo > 1:
-            screen.blit(self.font.render(f"x{self.player.combo} COMBO!", True, NEON_ORANGE), (20, 170))
+        # Combo: coins in a row, and a bar filling towards the next multiplier
+        combo = self.player.combo
+        if combo > 1:
+            mult = combo_multiplier(combo)
+            screen.blit(self.font.render(f"COMBO {combo}   coins x{mult}", True, NEON_ORANGE), (20, 170))
+            if mult < COMBO_MAX_MULT:
+                frac = (combo % COMBO_STEP) / COMBO_STEP
+                pygame.draw.rect(screen, (70, 35, 0), (20, 198, 160, 5), border_radius=2)
+                pygame.draw.rect(screen, NEON_ORANGE, (20, 198, int(160 * frac), 5), border_radius=2)
 
         # Power-up timers
         pu_x = WIDTH - 200
@@ -4535,7 +4710,7 @@ class Game:
 
         # Heli Bomber warning
         if self.heli_bomber and self.heli_bomber.active:
-            drop_interval = max(10.0, self.heli_bomber.base_drop_interval - self.sim.threat_difficulty * 1.25)
+            drop_interval = self.heli_bomber.drop_interval(self.sim.threat_difficulty)
             time_since_drop = self.game_time - self.heli_bomber.drop_timer
             time_to_drop = max(0, drop_interval - time_since_drop)
             if time_to_drop < 5:
@@ -4552,26 +4727,50 @@ class Game:
         hint = self.font_sm.render("RIGHT:Sprint  SPACE:Jump  F:Shoot  SHIFT:Dash  ESC/P:Pause  M:Sound", True, (80,80,80))
         screen.blit(hint, (WIDTH//2 - hint.get_width()//2, HEIGHT - 20))
 
-    def _get_shop_items(self):
-        """Return the full list of shop items."""
-        return [
-            # Abilities
-            ('shoot', 'Neural Blaster', 'Shoot fireballs backward (F key)', 50, 'ability'),
-            ('dash', 'Phase Dash', 'Shift to dash with invincibility', 100, 'ability'),
-            ('double_jump', 'Anti-Grav Boots', 'Jump again in mid-air', 150, 'ability'),
-            # Upgrades
-            ('armor', 'Reinforced Armor', '+25 max HP per level (stacks)', 75, 'upgrade'),
-            ('revival_potion', 'Revival Potion', '+1 extra continue per run (stacks)', 120, 'upgrade'),
-            ('magnet_upgrade', 'Coin Magnet+', 'Permanently wider coin collection range', 100, 'ability'),
-            ('score_mult', 'Score Multiplier', 'Permanently doubles your score', 200, 'ability'),
-            # Skins (expensive — multi-game grind)
-            ('skin_pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300, 'skin'),
-            ('skin_green', 'Toxic Green', 'Radioactive green glow', 300, 'skin'),
-            ('skin_gold', 'Golden Elite', 'Prestigious golden finish', 800, 'skin'),
-            ('skin_crimson', 'Crimson Red', 'Blood-red phantom hunter', 400, 'skin'),
-            ('skin_ice', 'Ice Blue', 'Frozen crystal aesthetic', 400, 'skin'),
-            ('skin_shadow', 'Shadow Purple', 'Dark void energy', 500, 'skin'),
-        ]
+    def _shop_rows(self):
+        """Every shop row as it stands now: what the next purchase is, and its state.
+
+        state is 'buy', 'owned' (single-level item), 'max' (every level
+        bought), 'equip' (skin owned, not worn) or 'equipped'.
+        """
+        rows = []
+        for key, name, category, levels in SHOP_ITEMS:
+            level = min(int(self.owned_abilities.get(key, 0)), len(levels))
+            maxed = level >= len(levels)
+            if len(levels) == 1:
+                label, state, desc = name, 'owned' if maxed else 'buy', levels[0][1]
+            else:
+                label = f"{name}   Lv {level}/{len(levels)}"
+                state = 'max' if maxed else 'buy'
+                desc = 'Fully upgraded' if maxed else f"Lv {level + 1}: {levels[level][1]}"
+            rows.append({'key': key, 'label': label, 'desc': desc, 'category': category,
+                         'price': None if maxed else levels[level][0], 'state': state})
+        owned_skins = self.owned_abilities.get('owned_skins', [])
+        worn = self.owned_abilities.get('skin', '')
+        for skin, name, desc, price in SKINS:
+            state = 'equipped' if worn == skin else 'equip' if skin in owned_skins else 'buy'
+            rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'skin',
+                         'price': price, 'state': state})
+        return rows
+
+    def _buy(self, row):
+        """Buy the next level of a row, or equip a skin.  True if anything changed."""
+        avail = self.total_coins + (self.player.coins if self.player else 0)
+        if row['state'] == 'equip':
+            self.owned_abilities['skin'] = row['key']
+            self.sound.play('click')
+        elif row['state'] == 'buy' and avail >= row['price']:
+            self.total_coins -= row['price']
+            if row['category'] == 'skin':
+                self.owned_abilities.setdefault('owned_skins', []).append(row['key'])
+                self.owned_abilities['skin'] = row['key']
+            else:
+                self.owned_abilities[row['key']] = int(self.owned_abilities.get(row['key'], 0)) + 1
+            self.sound.play('powerup')
+        else:
+            return False
+        self._save()
+        return True
 
     # ---- Game Guide ----
 
@@ -4581,7 +4780,7 @@ class Game:
             ("CONTROLS", NEON_CYAN, [
                 "SPACE / W / UP  —  Jump  (hold for higher jump)",
                 "RIGHT / D       —  Sprint  (1.5x speed)",
-                "F               —  Shoot fireball backward  (Neural Blaster, or free at 60 m)",
+                "F               —  Shoot fireball backward  (Neural Blaster, or free at 3,000 m)",
                 "SHIFT           —  Dash  (invincible burst, needs Phase Dash)",
                 "SPACE (in air)  —  Double Jump  (needs Anti-Grav Boots)",
                 "ESC / P         —  Pause game",
@@ -4596,7 +4795,7 @@ class Game:
                 "If you fall off the map, you also die instantly.",
                 "The game gets harder the further you run — speed increases,",
                 "  the enemy gets smarter, and new threats appear.",
-                "You can continue twice per run for 100 coins each (+1 per Revival Potion).",
+                "Continue twice a run (+1 per Revival Potion level): 100 coins, then 200, 400...",
             ]),
             ("ENEMY AI  (THE PHANTOM)", NEON_RED, [
                 "The Phantom watches where you are and how you move, and picks",
@@ -4636,21 +4835,18 @@ class Game:
                 "  Walls never spawn directly below elevated platforms.",
             ]),
             ("SCORING", NEON_YELLOW, [
-                "5 points per metre, plus 100 points per coin collected.",
-                "When the run ends, every coin you still hold adds 500 more.",
-                "Spending coins on a continue never lowers your score.",
-                "Score Multiplier (shop) doubles the distance and coin points.",
-                "Combo counts coins collected in quick succession.",
+                "10 points per metre, plus 25 points per coin collected.",
+                "COMBO — coins collected in a row. Miss one and it resets.",
+                "  10 in a row doubles what each coin is worth; 20 in a row triples it.",
+                "Spending coins in the shop or on a continue never lowers your score.",
+                "Score Multiplier (shop) doubles the whole score.",
             ]),
             ("SHOP ITEMS", NEON_GREEN, [
-                "Neural Blaster (50)   — Shoot fireballs backward",
-                "Phase Dash (100)      — Invincible dash with SHIFT",
-                "Anti-Grav Boots (150) — Double jump in mid-air",
-                "Reinforced Armor (75) — +25 max HP (stackable)",
-                "Revival Potion (120)  — +1 continue per run (stackable)",
-                "Coin Magnet+ (100)    — Wider coin collection range",
-                "Score Multiplier (200)— 2x score permanently",
-                "Skins (300-800)       — Cosmetic color changes",
+                # Prices come from SHOP_ITEMS, so the guide cannot drift from the shop.
+                f"{name}  ({' / '.join(str(price) for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
+                for key, name, _, levels in SHOP_ITEMS
+            ] + [
+                f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  cosmetic colour changes",
             ]),
             ("TIPS & TRICKS", (255, 200, 50), [
                 "1. Sprint (hold RIGHT) to stay ahead of the Phantom.",
@@ -4658,9 +4854,9 @@ class Game:
                 "3. Shoot the Phantom right before it catches you.",
                 "4. Take calculated damage to reset the Cyber Gun timer.",
                 "5. Use barriers strategically — the enemy gets blocked too!",
-                "6. Reinforced Armor stacks: every level adds 25 max HP.",
+                "6. Jumped short of a pit? Aero Dash (Phase Dash level 2) can carry you over.",
                 "7. The day/night cycle is cosmetic — it doesn't affect gameplay.",
-                "8. Shooting unlocks for free at 60 m, even without the Neural Blaster.",
+                "8. Shooting unlocks for free at 3,000 m, even without the Neural Blaster.",
             ]),
         ]
 
@@ -4817,94 +5013,48 @@ class Game:
         ct = self.font.render(f"Available: {avail}", True, NEON_YELLOW)
         screen.blit(ct, (WIDTH//2 - 95, 84))
 
-        items = self._get_shop_items()
-
-        # Scrollable item area
-        scroll_y = getattr(self, '_shop_scroll', 0)
-        item_start_y = 120
-        item_h = 58
-        visible_area_top = item_start_y
-        visible_area_bottom = HEIGHT - 90
-
-        # Clip region for items
-        clip_rect = pygame.Rect(0, visible_area_top, WIDTH, visible_area_bottom - visible_area_top)
-        screen.set_clip(clip_rect)
-
+        # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
         mx, my = pygame.mouse.get_pos()
-        y = item_start_y - scroll_y
-        for iid, name, desc, price, category in items:
-            r = pygame.Rect(WIDTH//2 - 310, y, 620, item_h - 4)
-            # Only process if visible
-            if y + item_h > visible_area_top and y < visible_area_bottom:
-                hover = r.collidepoint(mx, my) and clip_rect.collidepoint(mx, my)
-
-                if category == 'upgrade':
-                    if iid == 'armor':
-                        al = self.owned_abilities.get('armor_level', 0)
-                        name_d = f"{name} (Lvl {al})"
-                        owned = False
-                    elif iid == 'revival_potion':
-                        rp = self.owned_abilities.get('revival_potion', 0)
-                        name_d = f"{name} (x{rp})"
-                        owned = False
-                    else:
-                        owned = False; name_d = name
-                elif category == 'skin':
-                    skin_name = iid.replace('skin_', '')
-                    owned_skins = self.owned_abilities.get('owned_skins', [])
-                    is_equipped = self.owned_abilities.get('skin', '') == skin_name
-                    is_owned = skin_name in owned_skins or is_equipped
-                    owned = is_owned
-                    name_d = name
-                else:
-                    owned = self.owned_abilities.get(iid, False)
-                    name_d = name
-
-                if owned:
-                    bg_col = (30, 100, 30)
-                    if category == 'skin':
-                        status = "EQUIPPED" if is_equipped else "EQUIP"
-                    else:
-                        status = "OWNED"
-                elif avail >= price:
-                    bg_col = (40, 40, 90) if not hover else (60, 60, 130)
-                    status = f"{price} coins"
-                else:
-                    bg_col = (60, 25, 25); status = f"{price} coins"
-
-                cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK}[category]
-                pygame.draw.rect(screen, bg_col, r, border_radius=8)
-                pygame.draw.rect(screen, cat_col if hover else (100,100,120), r, 2, border_radius=8)
-                pygame.draw.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)
-
-                screen.blit(self.font_sm.render(name_d, True, WHITE), (r.x + 15, r.y + 6))
-                screen.blit(self.font_sm.render(desc, True, (180,180,200)), (r.x + 15, r.y + 30))
-                if owned and category == 'skin' and not is_equipped:
-                    status_col = NEON_CYAN  # Owned but not equipped — click to equip
-                else:
-                    status_col = NEON_GREEN if owned else (NEON_YELLOW if avail >= price else NEON_RED)
-                screen.blit(self.font.render(status, True, status_col), (r.x + 440, r.y + 12))
-            y += item_h
-
+        selected = getattr(self, '_shop_selected', None)
+        screen.set_clip(pygame.Rect(0, SHOP_LIST_TOP, WIDTH, SHOP_LIST_BOTTOM - SHOP_LIST_TOP))
+        for i, row in enumerate(self._shop_rows()):
+            r = self._shop_row_rect(i)
+            if r.bottom <= SHOP_LIST_TOP or r.top >= SHOP_LIST_BOTTOM:
+                continue
+            focus = i == selected
+            state, price = row['state'], row['price']
+            affordable = price is not None and avail >= price
+            if state == 'equip':
+                bg_col, status, status_col = (30, 100, 30), "EQUIP", NEON_CYAN
+            elif state != 'buy':
+                bg_col, status_col = (30, 100, 30), NEON_GREEN
+                status = {'owned': "OWNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
+            elif affordable:
+                bg_col, status, status_col = (60, 60, 130) if focus else (40, 40, 90), f"{price} coins", NEON_YELLOW
+            else:
+                bg_col, status, status_col = (60, 25, 25), f"{price} coins", NEON_RED
+            cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK}[row['category']]
+            pygame.draw.rect(screen, bg_col, r, border_radius=8)
+            pygame.draw.rect(screen, cat_col if focus else (100,100,120), r, 2, border_radius=8)
+            pygame.draw.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)
+            screen.blit(self.font_sm.render(row['label'], True, WHITE), (r.x + 15, r.y + 6))
+            screen.blit(self.font_sm.render(row['desc'], True, (180,180,200)), (r.x + 15, r.y + 30))
+            screen.blit(self.font.render(status, True, status_col), (r.x + 440, r.y + 12))
         screen.set_clip(None)
 
-        # Scroll indicators
-        total_content_h = len(items) * item_h
-        visible_h = visible_area_bottom - visible_area_top
-        if total_content_h > visible_h:
-            if scroll_y > 0:
-                # Beside the list, not on top of its first row.
-                pygame.draw.polygon(screen, NEON_CYAN, [
-                    (WIDTH//2 + 335, visible_area_top + 2),
-                    (WIDTH//2 + 325, visible_area_top + 14),
-                    (WIDTH//2 + 345, visible_area_top + 14)
-                ])
-            if scroll_y < total_content_h - visible_h:
-                pygame.draw.polygon(screen, NEON_CYAN, [
-                    (WIDTH//2 + 335, visible_area_bottom - 2),
-                    (WIDTH//2 + 325, visible_area_bottom - 14),
-                    (WIDTH//2 + 345, visible_area_bottom - 14)
-                ])
+        # Scroll indicators, beside the list rather than on top of its first row
+        if self._shop_scroll > 0:
+            pygame.draw.polygon(screen, NEON_CYAN, [
+                (WIDTH//2 + 335, SHOP_LIST_TOP + 2),
+                (WIDTH//2 + 325, SHOP_LIST_TOP + 14),
+                (WIDTH//2 + 345, SHOP_LIST_TOP + 14)
+            ])
+        if self._shop_scroll < self._shop_max_scroll():
+            pygame.draw.polygon(screen, NEON_CYAN, [
+                (WIDTH//2 + 335, SHOP_LIST_BOTTOM - 2),
+                (WIDTH//2 + 325, SHOP_LIST_BOTTOM - 14),
+                (WIDTH//2 + 345, SHOP_LIST_BOTTOM - 14)
+            ])
 
         # Back button
         back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
@@ -4913,86 +5063,76 @@ class Game:
         pygame.draw.rect(screen, NEON_CYAN if back_hover else WHITE, back_r, 3, border_radius=10)
         back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
         screen.blit(back_txt, back_txt.get_rect(center=back_r.center))
+        hint = self.font_sm.render("UP / DOWN + ENTER to buy  |  ESC to go back", True, (80, 80, 100))
+        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 20))
+
+    def _shop_row_rect(self, i):
+        return pygame.Rect(WIDTH // 2 - 310, SHOP_LIST_TOP + i * SHOP_ROW_H - self._shop_scroll,
+                           620, SHOP_ROW_H - 4)
+
+    def _shop_max_scroll(self):
+        return max(0, len(self._shop_rows()) * SHOP_ROW_H - (SHOP_LIST_BOTTOM - SHOP_LIST_TOP))
+
+    def _shop_row_at(self, pos):
+        if not SHOP_LIST_TOP <= pos[1] < SHOP_LIST_BOTTOM:
+            return None
+        return next((i for i in range(len(self._shop_rows()))
+                     if self._shop_row_rect(i).collidepoint(pos)), None)
 
     def _handle_shop_click(self, pos):
-        avail = self.total_coins + (self.player.coins if self.player else 0)
-        # Back button
         back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
         if back_r.collidepoint(pos):
             self.sound.play('click'); self.to_menu(); return
+        i = self._shop_row_at(pos)
+        if i is not None:
+            self._shop_selected = i
+            self._buy(self._shop_rows()[i])
 
-        items = self._get_shop_items()
-        scroll_y = getattr(self, '_shop_scroll', 0)
-        item_start_y = 120
-        item_h = 58
-        visible_area_top = item_start_y
-        visible_area_bottom = HEIGHT - 90
+    def _handle_shop_motion(self, pos):
+        i = self._shop_row_at(pos)
+        if i is not None:
+            self._shop_selected = i
 
-        y = item_start_y - scroll_y
-        for iid, name, desc, price, category in items:
-            r = pygame.Rect(WIDTH//2 - 310, y, 620, item_h - 4)
-            if r.collidepoint(pos) and y + item_h > visible_area_top and y < visible_area_bottom:
-                if category == 'skin':
-                    skin_name = iid.replace('skin_', '')
-                    owned_skins = self.owned_abilities.get('owned_skins', [])
-                    is_owned = skin_name in owned_skins
-                    is_equipped = self.owned_abilities.get('skin', '') == skin_name
-                    if is_equipped:
-                        pass  # Already equipped
-                    elif is_owned:
-                        # Equip owned skin (free)
-                        self.owned_abilities['skin'] = skin_name
-                        self.sound.play('click')
-                    elif avail >= price:
-                        # Buy + equip new skin
-                        self.total_coins -= price
-                        if 'owned_skins' not in self.owned_abilities:
-                            self.owned_abilities['owned_skins'] = []
-                        self.owned_abilities['owned_skins'].append(skin_name)
-                        self.owned_abilities['skin'] = skin_name
-                        self.sound.play('powerup')
-                elif avail >= price:
-                    if category == 'upgrade':
-                        if iid == 'armor':
-                            self.total_coins -= price
-                            self.owned_abilities['armor_level'] = self.owned_abilities.get('armor_level', 0) + 1
-                            self.sound.play('powerup')
-                        elif iid == 'revival_potion':
-                            self.total_coins -= price
-                            self.owned_abilities['revival_potion'] = self.owned_abilities.get('revival_potion', 0) + 1
-                            self.sound.play('powerup')
-                    elif not self.owned_abilities.get(iid, False):
-                        self.total_coins -= price
-                        self.owned_abilities[iid] = True
-                        self.sound.play('powerup')
-                self._save()
-            y += item_h
+    def _handle_shop_key(self, key):
+        """UP / DOWN choose a row, scrolling it into view; ENTER buys or equips it."""
+        rows = self._shop_rows()
+        selected = getattr(self, '_shop_selected', None)
+        if key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
+            step = -1 if key in (pygame.K_UP, pygame.K_w) else 1
+            if selected is None:
+                selected = len(rows) - 1 if step < 0 else 0
+            else:
+                selected = (selected + step) % len(rows)
+            self._shop_selected = selected
+            visible = SHOP_LIST_BOTTOM - SHOP_LIST_TOP
+            row_top = selected * SHOP_ROW_H
+            if row_top < self._shop_scroll:
+                self._shop_scroll = row_top
+            elif row_top + SHOP_ROW_H > self._shop_scroll + visible:
+                self._shop_scroll = min(self._shop_max_scroll(), row_top + SHOP_ROW_H - visible)
+            self.sound.play('click')
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER) and selected is not None:
+            self._buy(rows[selected])
 
     def _handle_shop_scroll(self, event):
         """Handle scroll wheel events in the shop."""
-        items = self._get_shop_items()
-        item_h = 58
-        total_content_h = len(items) * item_h
-        visible_h = (HEIGHT - 90) - 120
-        max_scroll = max(0, total_content_h - visible_h)
-        scroll = getattr(self, '_shop_scroll', 0)
         if event.button == 4:  # Scroll up
-            scroll = max(0, scroll - 40)
+            self._shop_scroll = max(0, self._shop_scroll - 40)
         elif event.button == 5:  # Scroll down
-            scroll = min(max_scroll, scroll + 40)
-        self._shop_scroll = scroll
+            self._shop_scroll = min(self._shop_max_scroll(), self._shop_scroll + 40)
 
     # ---- Continue screen ----
 
     def _continue_revive(self):
         """Revive the player, deduct coins, and resume."""
         avail_total = self.total_coins + self.player.coins
-        if avail_total >= CONTINUE_COST:
+        cost = self._continue_cost()
+        if avail_total >= cost:
             # Deduct from session coins first, then from banked total
-            if self.player.coins >= CONTINUE_COST:
-                self.player.coins -= CONTINUE_COST
+            if self.player.coins >= cost:
+                self.player.coins -= cost
             else:
-                remainder = CONTINUE_COST - self.player.coins
+                remainder = cost - self.player.coins
                 self.player.coins = 0
                 self.total_coins -= remainder
             self.continues_used += 1
@@ -5074,7 +5214,7 @@ class Game:
 
         # === Cost info ===
         avail = self.total_coins + self.player.coins
-        cost_text = f"Cost: {CONTINUE_COST} coins   |   You have: {avail} coins"
+        cost_text = f"Cost: {self._continue_cost()} coins   |   You have: {avail} coins"
         cost_surf = self.font.render(cost_text, True, NEON_YELLOW)
         screen.blit(cost_surf, (cx - cost_surf.get_width() // 2, bar_y + 25))
 
@@ -5269,14 +5409,17 @@ class Game:
                 ("Coins collected", f"{s['coins_collected']:,}"),
                 ("Coins in the bank", f"{self.total_coins:,}"),
                 ("Time played", f"{minutes} min {seconds} s"),
-                ("Continues used", f"{s['continues_used']:,}")]
-        y = 170
+                ("Continues used", f"{s['continues_used']:,}"),
+                ("Best coin combo", f"{s['best_combo']:,}")]
+        if self.legacy_high_score:
+            rows.insert(1, ("High score (old scoring)", f"{self.legacy_high_score:,}"))
+        y = 160
         for label, value in rows:
             ls = self.font.render(label, True, (170, 170, 190))
             vs = self.font.render(value, True, WHITE)
             screen.blit(ls, (cx - 240, y))
             screen.blit(vs, (cx + 240 - vs.get_width(), y))
-            y += 44
+            y += 40
 
     def _draw_game_over(self):
         self._draw_game()
@@ -5288,17 +5431,19 @@ class Game:
         if getattr(self, '_new_high_score', False):
             banner = self.font.render("NEW HIGH SCORE!", True, NEON_YELLOW)
             screen.blit(banner, (cx - banner.get_width() // 2, 162))
-        dist_m = int(self.player.distance / 50) if self.player else 0
-        run_coins = getattr(self, '_run_coins', 0)
-        # The coin bonus used to be added silently, so the final score jumped
-        # with no explanation.  Show the sum.
-        rows = [("Run score", f"{getattr(self, '_run_score', self.score):,}"),
-                (f"Coin bonus  ({run_coins} x 500)", f"+{getattr(self, '_coin_bonus', 0):,}"),
-                ("Final score", f"{self.score:,}"),
-                ("Best score", f"{self.high_score:,}"),
-                ("Distance", f"{dist_m:,} m   (best {self.stats['best_distance_m']:,} m)"),
-                ("Time", f"{int(self.game_time)} s")]
-        y = 210
+        dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
+        b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities)
+        # Show the sum, so the final score is never a number with no explanation.
+        rows = [(f"Distance  ({dist_m:,} m x {POINTS_PER_M})", f"{b['distance']:,}"),
+                (f"Coins  ({self.player.coins_collected}, best combo {self.player.best_combo})",
+                 f"+{b['coins']:,}")]
+        if b['multiplier'] > 1:
+            rows.append(("Score Multiplier", f"x{b['multiplier']}"))
+        rows += [("Final score", f"{self.score:,}"),
+                 ("Best score", f"{self.high_score:,}"),
+                 ("Best distance", f"{self.stats['best_distance_m']:,} m"),
+                 ("Time", f"{int(self.game_time)} s")]
+        y = 196
         for label, value in rows:
             final = label == "Final score"
             if final:
@@ -5308,7 +5453,7 @@ class Game:
             vs = self.font.render(value, True, colour)
             screen.blit(ls, (cx - 260, y))
             screen.blit(vs, (cx + 260 - vs.get_width(), y))
-            y += 42
+            y += 40
         mx, my = pygame.mouse.get_pos()
         self._gameover_buttons = {}
         for i, (key, text) in enumerate((('again', 'PLAY AGAIN  [R]'), ('menu', 'MAIN MENU  [SPACE]'))):
@@ -5376,6 +5521,10 @@ class Game:
                         elif event.button in (4, 5):
                             self._handle_guide_scroll(event)
                 elif self.state == STATE_SHOP:
+                    if event.type == pygame.KEYDOWN:
+                        self._handle_shop_key(event.key)
+                    elif event.type == pygame.MOUSEMOTION:
+                        self._handle_shop_motion(event.pos)
                     # Handle left-clicks and scroll wheel
                     if event.type == pygame.MOUSEBUTTONDOWN:
                         if event.button == 1:

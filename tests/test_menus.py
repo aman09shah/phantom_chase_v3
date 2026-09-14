@@ -168,12 +168,53 @@ def test_new_high_score_is_announced_and_stats_recorded(g):
     assert g.stats["runs"] == 2
 
 
-def test_game_over_shows_the_coin_bonus_in_the_sum(g):
-    _play(g, 60)
-    g.sim.player.coins = 4
+def test_game_over_score_is_the_sum_it_shows_and_held_coins_add_nothing(g):
+    _play(g, 120)
+    g.sim.player.coins = 40
+    before = g.sim.score
     _die(g)
-    assert g._coin_bonus == 2000
-    assert g.score == g._run_score + g._coin_bonus
+    b = g._breakdown
+    assert g.score == (b["distance"] + b["coins"]) * b["multiplier"]
+    assert g.score - before < 50, "coins held at death used to add 500 each"
+    g.draw()
+
+
+# ---- scoring ------------------------------------------------------------------
+
+def test_a_combo_is_coins_in_a_row_and_missing_one_resets_it(g):
+    _play(g)
+    sim, p = g.sim, g.sim.player
+    sim.world.coins.clear()
+    gained = []
+    for _ in range(12):
+        sim.world.coins.append(game.Coin(p.world_x, p.y - p.height // 2))
+        before = p.coin_points
+        g.update(1 / 60)
+        gained.append(p.coin_points - before)
+    assert p.combo == 12
+    assert gained == [game.COIN_POINTS] * 9 + [2 * game.COIN_POINTS] * 3
+    sim.world.coins.append(game.Coin(p.world_x - game.COMBO_MISS_PX - 10, 0))   # behind, out of reach
+    g.update(1 / 60)
+    assert p.combo == 0 and p.best_combo == 12
+
+
+def test_distance_is_most_of_a_clean_runs_score():
+    player = game.Player()
+    player.distance = 1000 * game.PX_PER_M
+    player.coin_points = 125 * game.COIN_POINTS           # every grid coin over 1000 m
+    b = game.score_breakdown(player, {})
+    assert b["distance"] > b["coins"]
+
+
+def test_an_old_save_keeps_its_high_score_apart(tmp_path, monkeypatch):
+    save = tmp_path / "old_rules.json"
+    save.write_text(json.dumps({"high_score": 250_000, "total_coins": 10}))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    old = game.Game()
+    assert (old.high_score, old.legacy_high_score, old.total_coins) == (0, 250_000, 10)
+    old._save()
+    again = game.Game()
+    assert (again.high_score, again.legacy_high_score) == (0, 250_000)
 
 
 def test_play_again_starts_a_new_run(g):

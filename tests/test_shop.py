@@ -1,0 +1,177 @@
+"""The shop and what it sells: levels, rising prices, and what each level does."""
+
+import pytest
+
+from phantom.headless import game
+from phantom.nulls import Keys, NullParticles, NullSound
+from phantom.runner import make_sim
+from phantom.seeding import set_seed
+
+pg = game.pygame
+
+
+@pytest.fixture(scope="module")
+def shell(tmp_path_factory):
+    original = game.SAVE_FILE
+    game.SAVE_FILE = str(tmp_path_factory.mktemp("save") / "shop_save.json")
+    try:
+        yield game.Game()
+    finally:
+        game.SAVE_FILE = original
+
+
+@pytest.fixture
+def g(shell):
+    """The shared Game, in an empty shop with no coins and nothing owned."""
+    shell.total_coins = 0
+    shell.owned_abilities.clear()
+    shell.reset_game()
+    shell.continues_used = 0
+    shell.open_shop()
+    return shell
+
+
+def _row(g, key):
+    return next(r for r in g._shop_rows() if r["key"] == key)
+
+
+# ---- buying ------------------------------------------------------------------------
+
+def test_a_save_from_before_levels_reads_as_level_one(g):
+    g.owned_abilities.update({"shoot": True, "dash": True, "score_mult": True})
+    blaster = _row(g, "shoot")
+    assert blaster["label"].endswith("Lv 1/3") and blaster["price"] == 150
+    assert _row(g, "score_mult")["state"] == "owned"
+
+
+def test_levels_cost_more_each_time_and_stop_at_the_top(g):
+    g.total_coins = 10_000
+    prices = []
+    while _row(g, "shoot")["state"] == "buy":
+        row = _row(g, "shoot")
+        prices.append(row["price"])
+        assert g._buy(row)
+    assert len(prices) == 3 and prices == sorted(set(prices))
+    assert g.total_coins == 10_000 - sum(prices)
+    assert _row(g, "shoot")["state"] == "max"
+    assert not g._buy(_row(g, "shoot"))
+    assert g.owned_abilities["shoot"] == 3
+
+
+def test_progression_lasts_several_times_longer_than_it_did():
+    total = sum(price for _, _, _, levels in game.SHOP_ITEMS for price, _ in levels)
+    assert total > 3 * 795          # every ability and upgrade used to cost 795 coins
+
+
+def test_skins_buy_then_equip(g):
+    g.total_coins = 1000
+    assert g._buy(_row(g, "pink")) and g.owned_abilities["skin"] == "pink"
+    assert g._buy(_row(g, "green")) and g.owned_abilities["skin"] == "green"
+    assert _row(g, "pink")["state"] == "equip"
+    assert g._buy(_row(g, "pink")) and g.total_coins == 400
+    assert not g._buy(_row(g, "pink"))                 # already worn
+
+
+def test_the_shop_works_from_the_keyboard(g):
+    g.total_coins = 60
+    g._handle_shop_key(pg.K_DOWN)
+    assert g._shop_selected == 0
+    g._handle_shop_key(pg.K_RETURN)
+    assert g.owned_abilities["shoot"] == 1 and g.total_coins == 10
+    g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
+    assert g._shop_selected == len(g._shop_rows()) - 1
+    assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view
+    g.draw()
+
+
+def test_every_shop_text_fits_its_row(g):
+    texts = []
+    for key, name, _, levels in game.SHOP_ITEMS:
+        texts.append(f"{name}   Lv {len(levels)}/{len(levels)}")
+        texts += [f"Lv {i + 1}: {desc}" for i, (_, desc) in enumerate(levels)] + [levels[0][1]]
+    texts += [desc for _, _, desc, _ in game.SKINS]
+    for text in texts:
+        assert g.font_sm.size(text)[0] <= 420, text     # the status column starts 440px in
+    assert g.font.size("800 coins")[0] <= 170
+
+
+# ---- what the levels do ----------------------------------------------------------------
+
+def _sim(owned):
+    set_seed(0)
+    sim = make_sim(owned)
+    sim.reset()
+    return sim
+
+
+def test_each_level_reaches_the_player():
+    base = _sim({"shoot": 1, "dash": 1}).player
+    top = _sim({"shoot": 3, "dash": 3}).player
+    assert base.fireball_cooldown_max == game.FIREBALL_COOLDOWN_MAX and not base.aero_dash
+    assert top.fireball_cooldown_max == game.FIREBALL_COOLDOWN_FAST
+    assert top.fireball_stun == game.FIREBALL_STUN_LONG
+    assert top.aero_dash and top.dash_cooldown_max == game.DASH_COOLDOWN_FAST
+
+
+def test_a_dash_carries_the_player_for_its_whole_duration():
+    ran, dashed = _sim({"dash": 1}), _sim({"dash": 1})
+    for _ in range(game.DASH_DURATION):
+        ran.step(1 / 60, Keys())
+        dashed.step(1 / 60, Keys({pg.K_LSHIFT}))
+    gained = dashed.player.world_x - ran.player.world_x
+    # it used to be one frame of burst: about 9px
+    assert gained > 2 * game.BASE_SCROLL_SPEED * (game.DASH_DURATION - 1), gained
+
+
+def _height_after_a_dash_in_the_air(aero):
+    player = game.Player()
+    player.can_dash, player.aero_dash = True, aero
+    player.y, player.on_ground = game.GROUND_Y - 200, False
+    for _ in range(game.DASH_DURATION - 1):
+        player.update(Keys({pg.K_LSHIFT}), [], 0, 1 / 60, NullParticles(), NullSound())
+    return player.y
+
+
+def test_aero_dash_holds_height_and_a_plain_dash_does_not():
+    assert _height_after_a_dash_in_the_air(aero=True) == game.GROUND_Y - 200
+    assert _height_after_a_dash_in_the_air(aero=False) > game.GROUND_Y - 200 + 30
+
+
+def test_neural_blaster_level_three_stuns_longer():
+    enemy = game.ChaserEnemy(500, game.GROUND_Y)
+    fireball = game.Fireball(enemy.world_x, enemy.y - enemy.height // 2, -1)
+    fireball.stun = game.FIREBALL_STUN_LONG
+    assert enemy.check_hit([fireball], NullParticles(), NullSound())
+    assert enemy.stunned == game.FIREBALL_STUN_LONG
+
+
+def test_shooting_unlocks_for_free_at_3000_m_not_60():
+    sim = _sim({})
+    p = sim.player
+    for metres, expected in ((60, False), (2990, False), (3001, True)):
+        p.world_x = game.SPAWN_X + metres * game.PX_PER_M
+        p.distance = p.world_x - game.SPAWN_X
+        sim.camera.x = p.distance
+        p.y, p.vy, p.health = game.GROUND_Y - 300, 0, p.max_health
+        sim.step(1 / 60, Keys())
+        assert p.can_shoot is expected, metres
+
+
+# ---- continues -----------------------------------------------------------------------------
+
+def test_each_continue_costs_double_the_last(g):
+    costs = []
+    for used in range(3):
+        g.continues_used = used
+        costs.append(g._continue_cost())
+    assert costs == [100, 200, 400]
+
+
+def test_a_second_continue_charges_the_higher_price(g):
+    g.total_coins = 1000
+    g.start_game()
+    g._countdown_start -= 10
+    g.update(1 / 60)
+    g.continues_used, g.sim.player.coins = 1, 0
+    g._continue_revive()
+    assert g.total_coins == 800 and g.continues_used == 2

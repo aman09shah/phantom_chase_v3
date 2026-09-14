@@ -398,6 +398,16 @@ what players did; it holds nothing about a chaser worth copying.
   `archetypes`, lower being better, with a bootstrap CI, seeds beating and the
   share reaching the cap. **Secondary:** on the test players no condition should
   be more than 2 s worse than `archetypes` (upper CI bound below +2 s).
+- *Details fixed before the run.* Each player group holds 104 players, as many
+  as there are training archetypes, and training episodes take the groups in
+  turn. Clone and fine-tuned groups cycle the four training families, each
+  player with its own sampling seed; the fine-tuned group draws on all five 6.2
+  `bc_rl` policies. In `self_play` the 1,000 chaser episodes split 334/333/333
+  across generations; a new `bc_rl` player is fine-tuned for 333 episodes (120 s
+  cap, world seeds from 9,200,000) after each of the first two generations
+  only, since a player trained after the last would never be played against.
+  Learning curves are the survival of the chasers' own training episodes,
+  averaged per 50.
 
 ## Limitations
 

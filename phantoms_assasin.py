@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import List
 import json
 import os
+import sys
 
 try:
     pygame.mixer.pre_init(44100, -16, 2, 512)
@@ -25,7 +26,25 @@ pygame.init()
 
 WIDTH, HEIGHT = 1280, 720
 FPS = 60
-screen = pygame.display.set_mode((WIDTH, HEIGHT))
+
+
+def set_display_mode(fullscreen=False):
+    """Open the window, or switch it to or from fullscreen.
+
+    SCALED keeps the game's 1280x720 coordinates at any size, so the window can
+    be resized or made fullscreen and the mouse still lines up.  It needs a
+    renderer, which SDL's headless driver lacks: fall back to a plain window.
+    """
+    global screen
+    flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
+    try:
+        screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)
+    except pygame.error:
+        screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    return screen
+
+
+screen = set_display_mode()
 pygame.display.set_caption("∞ PHANTOM CHASE: Infinite Runner")
 clock = pygame.time.Clock()
 
@@ -64,6 +83,7 @@ STATE_BOOT_SCREEN = 7
 STATE_GUIDE = 8
 STATE_SETTINGS = 9
 STATE_STATS = 10
+STATE_CONTROLS = 11
 
 CONTINUE_COST = 100          # the first continue of a run; each one after costs double the last
 CONTINUE_TIMER_SECONDS = 10
@@ -82,9 +102,13 @@ FREE_BLASTER_M = 3000          # shooting unlocks for free this far into a run
 SAVE_FILE = "phantom_chase_save.json"
 
 # Player settings, persisted in the save file (Settings menu).
-DEFAULT_SETTINGS = {'sound': True, 'screen_shake': True, 'flash_effects': True, 'controls_hint': True}
-SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',
-                  'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT'}
+DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
+                    'flash_effects': True, 'controls_hint': True, 'fullscreen': False}
+SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
+                  'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
+                  'fullscreen': 'FULLSCREEN'}
+VOLUME_LABELS = {'music_volume': 'MUSIC', 'sfx_volume': 'EFFECTS'}        # percent
+VOLUME_STEP = 25
 # Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
 DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_collected': 0,
                  'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0, 'best_combo': 0}
@@ -177,6 +201,128 @@ def speed_factor(difficulty):
     return 1.0 + SPEED_RAMP_MAX * (1.0 - math.exp(-max(0.0, difficulty) / SPEED_RAMP_SCALE))
 
 
+# ---- input -------------------------------------------------------------------
+# Rebindable actions (Settings > Controls).  Each has one bound key, plus fixed
+# alternates that keep working unless another action is bound to them.
+ACTIONS = ('jump', 'sprint', 'dash', 'shoot')
+ACTION_LABELS = {'jump': 'JUMP', 'sprint': 'SPRINT', 'dash': 'DASH', 'shoot': 'SHOOT'}
+DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'sprint': pygame.K_RIGHT,
+                    'dash': pygame.K_LSHIFT, 'shoot': pygame.K_f}
+ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'sprint': (pygame.K_d,),
+                  'dash': (pygame.K_RSHIFT,), 'shoot': ()}
+RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_p, pygame.K_m, pygame.K_F11, pygame.K_RETURN)
+
+
+def key_label(key):
+    return pygame.key.name(key).upper() or f"KEY {key}"
+
+
+class ActionKeys:
+    """Held keys as the simulation reads them: indexable by pygame key code."""
+    __slots__ = ('_held',)
+
+    def __init__(self, held=()):
+        self._held = frozenset(held)
+
+    def __getitem__(self, code):
+        return code in self._held
+
+
+class InputState:
+    """The keyboard, with the player's bindings, and any gamepads.
+
+    SimCore reads fixed key codes -- K_SPACE to jump, K_RIGHT to sprint -- and so
+    do the telemetry recorder and every scripted player.  Rather than teach all
+    of them about bindings, this answers for those codes: "is K_SPACE held"
+    means "is whatever jumps held", on the keyboard or a gamepad.
+    """
+    DEADZONE = 0.5
+    # Xbox-style layout as SDL numbers it: A 0, B 1, X 2, Y 3, LB 4, RB 5, START 7
+    PAD_JUMP, PAD_BACK, PAD_SHOOT, PAD_DASH, PAD_START = (0,), 1, (2, 3), (4, 5), 7
+
+    def __init__(self, bindings=None):
+        self.bindings = dict(DEFAULT_BINDINGS)
+        for action, key in (bindings or {}).items():
+            if action in self.bindings and isinstance(key, int):
+                self.bindings[action] = key
+        self.joysticks = {}
+        self._axis_side = {}
+
+    # ---- keyboard ----------------------------------------------------------
+    def keys_for(self, action):
+        taken = {key for other, key in self.bindings.items() if other != action}
+        return (self.bindings[action],) + tuple(k for k in ALTERNATE_KEYS[action] if k not in taken)
+
+    def rebind(self, action, key):
+        """Bind *key* to *action*; an action already on that key swaps to this one's."""
+        if key in RESERVED_KEYS:
+            return False
+        for other, bound in self.bindings.items():
+            if other != action and bound == key:
+                self.bindings[other] = self.bindings[action]
+        self.bindings[action] = key
+        return True
+
+    def game_keys(self, pressed):
+        """The keys to hand the simulation this frame."""
+        return ActionKeys(DEFAULT_BINDINGS[action] for action in ACTIONS
+                          if any(pressed[k] for k in self.keys_for(action)) or self._pad_held(action))
+
+    # ---- gamepads ----------------------------------------------------------
+    def handle_device(self, event):
+        if event.type == pygame.JOYDEVICEADDED:
+            try:
+                pad = pygame.joystick.Joystick(event.device_index)
+                self.joysticks[pad.get_instance_id()] = pad
+            except pygame.error:
+                pass
+        elif event.type == pygame.JOYDEVICEREMOVED:
+            self.joysticks.pop(event.instance_id, None)
+
+    def _pad_held(self, action):
+        for pad in self.joysticks.values():
+            button = lambda i: i < pad.get_numbuttons() and pad.get_button(i)
+            axis = lambda i: pad.get_axis(i) if i < pad.get_numaxes() else 0.0
+            hat = pad.get_hat(0) if pad.get_numhats() else (0, 0)
+            if action == 'jump' and (any(map(button, self.PAD_JUMP)) or hat[1] > 0
+                                     or axis(1) < -self.DEADZONE):
+                return True
+            if action == 'sprint' and (hat[0] > 0 or axis(0) > self.DEADZONE):
+                return True
+            if action == 'dash' and (any(map(button, self.PAD_DASH)) or axis(5) > self.DEADZONE):
+                return True
+            if action == 'shoot' and any(map(button, self.PAD_SHOOT)):
+                return True
+        return False
+
+    def menu_key(self, event, playing=False):
+        """The key a gamepad event stands for, so no menu needs gamepad code."""
+        if event.type == pygame.JOYBUTTONDOWN:
+            if event.button == self.PAD_START:
+                return pygame.K_ESCAPE            # pause and resume
+            if playing:
+                return None                       # in play, buttons are held actions
+            return {0: pygame.K_RETURN, self.PAD_BACK: pygame.K_ESCAPE}.get(event.button)
+        if playing:
+            return None
+        if event.type == pygame.JOYHATMOTION:
+            x, y = event.value
+            return (pygame.K_UP if y > 0 else pygame.K_DOWN if y < 0
+                    else pygame.K_LEFT if x < 0 else pygame.K_RIGHT if x > 0 else None)
+        if event.type == pygame.JOYAXISMOTION and event.axis in (0, 1):
+            side = 0 if abs(event.value) < 0.6 else (1 if event.value > 0 else -1)
+            slot = (getattr(event, 'instance_id', 0), event.axis)
+            if side == self._axis_side.get(slot, 0):
+                return None                       # one step per push of the stick
+            self._axis_side[slot] = side
+            if side == 0:
+                return None
+            if event.axis == 0:
+                return pygame.K_RIGHT if side > 0 else pygame.K_LEFT
+            return pygame.K_DOWN if side > 0 else pygame.K_UP
+        return None
+
+
 # ============================================================================
 # SOUND MANAGER
 # ============================================================================
@@ -190,6 +336,7 @@ class SoundManager:
         self.music_channel = None
         self._current_track = None
         self.available = True
+        self.music_volume = self.sfx_volume = 1.0
         try:
             self._gen()
             self._generate_music()
@@ -508,6 +655,15 @@ class SoundManager:
 
     def play(self, name):
         if self.enabled and name in self.sounds: self.sounds[name].play()
+
+    def set_volumes(self, music, effects):
+        """Music and sound-effect volume, each 0..1."""
+        self.music_volume, self.sfx_volume = music, effects
+        for snd in self.sounds.values():
+            snd.set_volume(effects)
+        for snd in (self.menu_music, self.game_music):
+            if snd:
+                snd.set_volume(music)
 
     def toggle(self):
         self.enabled = not self.enabled
@@ -2964,8 +3120,10 @@ class MenuSystem:
         self.font_md = pygame.font.Font(None, 48)
         self.font_sm = pygame.font.Font(None, 36)
 
-    def add_button(self, name, text, rect, callback):
-        self.buttons[name] = {'text': text, 'rect': rect, 'callback': callback, 'hover': False}
+    def add_button(self, name, text, rect, callback, adjust=None):
+        """*adjust*, if given, is called with -1 / +1 for LEFT / RIGHT while selected."""
+        self.buttons[name] = {'text': text, 'rect': rect, 'callback': callback, 'hover': False,
+                              'adjust': adjust, 'hidden': False}
 
     def reset_hover(self):
         """Reset all button hover states."""
@@ -3000,6 +3158,8 @@ class MenuSystem:
 
     def _draw_buttons(self, surface, t, glitch_amount=0.0):
         for btn in self.buttons.values():
+            if btn['hidden']:
+                continue
             col = NEON_CYAN if btn['hover'] else WHITE
             bg = (30, 30, 60) if btn['hover'] else (20, 20, 40)
 
@@ -3462,7 +3622,7 @@ class MenuSystem:
         # === STATS BAR ===
         stats_y = HEIGHT - 42
         stat_font = pygame.font.Font(None, 26)
-        stats_text = f"High Score: {high_score}  |  Total Coins: {total_coins}  |  Arrows + ENTER or mouse"
+        stats_text = f"High Score: {high_score}  |  Total Coins: {total_coins}  |  Keyboard, mouse or gamepad"
         stat_surf = stat_font.render(stats_text, True, (80, 90, 120))
         # Subtle stat glow
         sg = stat_font.render(stats_text, True, (0, 40, 60))
@@ -3484,18 +3644,19 @@ class MenuSystem:
         # Don't process clicks until buttons are visible
         if menu_elapsed < 2.5:
             return None
+        shown = {name: btn for name, btn in self.buttons.items() if not btn['hidden']}
         if event.type == pygame.MOUSEMOTION:
-            for name, btn in self.buttons.items():
+            for name, btn in shown.items():
                 btn['hover'] = btn['rect'].collidepoint(event.pos)
                 if btn['hover']:
                     self.selected = name
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for name, btn in self.buttons.items():
+            for name, btn in shown.items():
                 if btn['rect'].collidepoint(event.pos):
                     return self.activate(name, sound)
         if event.type == pygame.KEYDOWN:
             # The game is played on the keyboard; its menus should be too.
-            names = list(self.buttons)
+            names = list(shown)
             if names and event.key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
                 step = -1 if event.key in (pygame.K_UP, pygame.K_w) else 1
                 if self.selected in names:
@@ -3504,7 +3665,11 @@ class MenuSystem:
                     index = 0 if step > 0 else len(names) - 1
                 self.select(names[index])
                 if sound: sound.play('click')
-            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.selected in self.buttons:
+            elif (event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d)
+                  and self.selected in shown and shown[self.selected]['adjust']):
+                shown[self.selected]['adjust'](-1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1)
+                if sound: sound.play('click')
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.selected in shown:
                 return self.activate(self.selected, sound)
         return None
 
@@ -4328,6 +4493,10 @@ class Game:
         self.owned_abilities = self.save_data.get('abilities', {})
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
+        self.input = InputState(self.save_data.get('bindings'))
+        self._rebinding = None; self._controls_message = ""
+        self._reset_armed = False
+        self._fullscreen_applied = False   # the window opens windowed at import
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
         self._apply_settings()
         self._shop_scroll = 0
@@ -4354,16 +4523,32 @@ class Game:
         self.pause_menu.add_button('settings', 'SETTINGS', row(2), lambda: self.open_settings(STATE_PAUSED))
         self.pause_menu.add_button('menu', 'MAIN MENU', row(3), self.to_menu)
         # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
-        # the save has been loaded.
+        # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
             # "CONTROLS HINT: OFF" is wider than the standard 300px button.
-            return pygame.Rect(WIDTH // 2 - 240, sy + sp * i, 480, bh)
+            return pygame.Rect(WIDTH // 2 - 240, 146 + 52 * i, 480, 46)
 
         self.settings_menu = MenuSystem()
-        for i, key in enumerate(SETTING_LABELS):
-            self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
-                                          lambda k=key: self.toggle_setting(k))
-        self.settings_menu.add_button('back', 'BACK', row(len(SETTING_LABELS)), self.close_settings)
+        order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
+                 'controls_hint', 'fullscreen')
+        for i, key in enumerate(order):
+            if key in VOLUME_LABELS:
+                self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
+                                              lambda k=key: self.change_volume(k, 1, wrap=True),
+                                              adjust=lambda step, k=key: self.change_volume(k, step))
+            else:
+                self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
+                                              lambda k=key: self.toggle_setting(k))
+        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(7), self.open_controls)
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(8), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(9), self.close_settings)
+        self.controls_menu = MenuSystem()
+        for i, action in enumerate(ACTIONS):
+            self.controls_menu.add_button(action, ACTION_LABELS[action], wide_row(i),
+                                          lambda a=action: self.start_rebind(a))
+        self.controls_menu.add_button('defaults', 'RESET TO DEFAULTS', wide_row(len(ACTIONS)),
+                                      self.reset_bindings)
+        self.controls_menu.add_button('back', 'BACK', wide_row(len(ACTIONS) + 1), self.close_controls)
         self.stats_menu = MenuSystem()
         self.stats_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 110, bw, bh), self.to_menu)
 
@@ -4464,7 +4649,7 @@ class Game:
 
     def open_shop(self): self._shop_scroll = 0; self._shop_selected = None; self.state = STATE_SHOP
     def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
-    def exit_game(self): self._save(); pygame.quit(); exit()
+    def exit_game(self): self._save(); pygame.quit(); sys.exit()   # exit() is absent from frozen builds
     def resume_game(self): self.state = STATE_PLAYING
 
     # ---- settings & stats ---------------------------------------------------
@@ -4472,9 +4657,13 @@ class Game:
     def open_settings(self, return_state):
         self._settings_return = return_state
         self.settings_menu.reset_hover()
+        # Erasing progress mid-run makes no sense: offered from the main menu only
+        self.settings_menu.buttons['reset']['hidden'] = return_state == STATE_PAUSED
+        self._disarm_reset()
         self.state = STATE_SETTINGS
 
     def close_settings(self):
+        self._disarm_reset()
         self._save(bank_coins=False)
         if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
             self.state = STATE_PAUSED
@@ -4486,13 +4675,96 @@ class Game:
         self._apply_settings()
         self._save(bank_coins=False)
 
+    def change_volume(self, key, step, wrap=False):
+        """LEFT / RIGHT step a volume by VOLUME_STEP; ENTER steps up, wrapping past 100%."""
+        value = self.settings[key] + step * VOLUME_STEP
+        if wrap and value > 100:
+            value = 0
+        self.settings[key] = max(0, min(100, value))
+        self._apply_settings()
+        self._save(bank_coins=False)
+
     def _apply_settings(self):
-        """Push settings into the systems they control, and relabel the menu."""
+        """Push settings into the systems they control, and relabel the menus."""
         if getattr(self.sound, 'available', True) and self.sound.enabled != self.settings['sound']:
             self.sound.toggle()
+        if hasattr(self.sound, 'set_volumes'):
+            self.sound.set_volumes(self.settings['music_volume'] / 100, self.settings['sfx_volume'] / 100)
         self.camera.shake_scale = 1.0 if self.settings['screen_shake'] else 0.0
         for key, label in SETTING_LABELS.items():
             self.settings_menu.buttons[key]['text'] = f"{label}: {'ON' if self.settings[key] else 'OFF'}"
+        for key, label in VOLUME_LABELS.items():
+            self.settings_menu.buttons[key]['text'] = f"{label}: {self.settings[key]}%"
+        if self._fullscreen_applied != self.settings['fullscreen']:
+            self._fullscreen_applied = self.settings['fullscreen']
+            set_display_mode(self._fullscreen_applied)
+        self._refresh_control_labels()
+
+    # ---- reset progress ---------------------------------------------------------
+
+    def _press_reset(self):
+        """The first press arms it and a second erases.  Moving off the row disarms it."""
+        if self._reset_armed:
+            self.reset_progress()
+            self._reset_armed = False
+            self.settings_menu.buttons['reset']['text'] = "PROGRESS ERASED"
+        else:
+            self._reset_armed = True
+            self.settings_menu.buttons['reset']['text'] = "CONFIRM: ERASE ALL?"
+
+    def _disarm_reset(self):
+        self._reset_armed = False
+        self.settings_menu.buttons['reset']['text'] = "RESET PROGRESS"
+
+    def reset_progress(self):
+        """Erase coins, purchases, high scores and stats.  Settings and bindings stay."""
+        self.total_coins = 0
+        self.high_score = self.legacy_high_score = 0
+        self.owned_abilities.clear()          # the sim holds this same dict
+        self.stats = dict(DEFAULT_STATS)
+        self._save(bank_coins=False)
+
+    # ---- controls ------------------------------------------------------------------
+
+    def open_controls(self):
+        self._rebinding = None
+        self._controls_message = ""
+        self._refresh_control_labels()
+        self.controls_menu.reset_hover()
+        self.state = STATE_CONTROLS
+
+    def close_controls(self):
+        self._rebinding = None
+        self._refresh_control_labels()
+        self._save(bank_coins=False)
+        self.state = STATE_SETTINGS
+
+    def start_rebind(self, action):
+        self._rebinding = action
+        self._controls_message = ""
+        self._refresh_control_labels()
+
+    def finish_rebind(self, key):
+        """Take the key pressed while an action waits for one.  ESC cancels."""
+        action, self._rebinding = self._rebinding, None
+        if key != pygame.K_ESCAPE:
+            if self.input.rebind(action, key):
+                self._save(bank_coins=False)
+            else:
+                self._controls_message = f"{key_label(key)} is kept for menus, pausing and sound"
+        self._refresh_control_labels()
+
+    def reset_bindings(self):
+        self.input.bindings = dict(DEFAULT_BINDINGS)
+        self._rebinding = None
+        self._controls_message = ""
+        self._refresh_control_labels()
+        self._save(bank_coins=False)
+
+    def _refresh_control_labels(self):
+        for action in ACTIONS:
+            key = "PRESS A KEY" if self._rebinding == action else key_label(self.input.bindings[action])
+            self.controls_menu.buttons[action]['text'] = f"{ACTION_LABELS[action]}: {key}"
 
     def open_stats(self):
         self.stats_menu.reset_hover()
@@ -4581,6 +4853,7 @@ class Game:
                 'abilities': self.owned_abilities,
                 'settings': getattr(self, 'settings', dict(DEFAULT_SETTINGS)),
                 'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
+                'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
             }
             # Write a temporary file and swap it in.  Writing in place meant a
             # crash mid-write left a truncated file, which loads as {} and
@@ -4605,9 +4878,17 @@ class Game:
             if time.time() - self._countdown_start >= self._countdown_duration + 0.6:
                 self.state = STATE_PLAYING
             return
+        if self.state == STATE_CONTINUE:
+            # On game time, not the wall clock: dragging the window or a stall
+            # used to eat the prompt (the main loop caps dt at 0.05s).
+            self.continue_timer -= dt
+            if self.continue_timer <= 0:
+                self._continue_decline()
+            return
         if self.state != STATE_PLAYING or not self.world_ready: return
 
-        keys = pygame.key.get_pressed()
+        # Bindings and gamepads, answered as the fixed keys the simulation reads
+        keys = self.input.game_keys(pygame.key.get_pressed())
         recorder = self._live_recorder()
         if recorder is not None:
             recorder.before_step(self.sim, keys)
@@ -4654,6 +4935,8 @@ class Game:
             ov.fill((0,0,0,150)); screen.blit(ov, (0,0))
             self.pause_menu.draw(screen, "PAUSED", backdrop=False)
         elif self.state == STATE_SETTINGS:
+            if self._reset_armed and self.settings_menu.selected != 'reset':
+                self._disarm_reset()
             if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
                 self._draw_game()
                 ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -4661,6 +4944,8 @@ class Game:
                 self.settings_menu.draw(screen, "SETTINGS", backdrop=False)
             else:
                 self.settings_menu.draw(screen, "SETTINGS")
+        elif self.state == STATE_CONTROLS:
+            self._draw_controls()
         elif self.state == STATE_STATS:
             self._draw_stats()
         elif self.state == STATE_GUIDE:
@@ -4782,7 +5067,10 @@ class Game:
         # Controls
         if not self.settings['controls_hint']:
             return
-        hint = self.font_sm.render("RIGHT:Sprint  SPACE:Jump  F:Shoot  SHIFT:Dash  ESC/P:Pause  M:Sound", True, (80,80,80))
+        b = self.input.bindings
+        hint = self.font_sm.render(f"{key_label(b['sprint'])}:Sprint  {key_label(b['jump'])}:Jump  "
+                                   f"{key_label(b['shoot'])}:Shoot  {key_label(b['dash'])}:Dash  "
+                                   "ESC/P:Pause  M:Sound", True, (80,80,80))
         screen.blit(hint, (WIDTH//2 - hint.get_width()//2, HEIGHT - 20))
 
     def _shop_rows(self):
@@ -4843,7 +5131,10 @@ class Game:
                 "SPACE (in air)  —  Double Jump  (needs Anti-Grav Boots)",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
-                "MENUS           —  Arrow keys + ENTER, or the mouse",
+                "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
+                "F11             —  Fullscreen",
+                "REBIND KEYS     —  SETTINGS > CONTROLS",
+                "GAMEPAD         —  A jump, X shoot, RB dash, stick right sprint, START pause",
             ]),
             ("GAMEPLAY", NEON_GREEN, [
                 "You are a droid running through an infinite cyberpunk city.",
@@ -5025,7 +5316,7 @@ class Game:
 
         # Back button
         mx, my = pygame.mouse.get_pos()
-        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 65, 300, 50)
+        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 72, 300, 50)   # clear of the hint line
         back_hover = back_r.collidepoint(mx, my)
         pygame.draw.rect(screen, (30, 30, 60) if back_hover else (20, 20, 40),
                          back_r, border_radius=10)
@@ -5035,25 +5326,21 @@ class Game:
         screen.blit(back_txt, back_txt.get_rect(center=back_r.center))
 
         # Hint at bottom
-        hint = self.font_sm.render("Scroll to see more  |  ESC to go back", True, (80, 80, 100))
+        hint = self.font_sm.render("Scroll or UP / DOWN  |  ESC to go back", True, (80, 80, 100))
         screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 18))
 
     def _handle_guide_click(self, pos):
-        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 65, 300, 50)
+        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 72, 300, 50)   # clear of the hint line
         if back_r.collidepoint(pos):
             self.sound.play('click')
             self.to_menu()
 
     def _handle_guide_scroll(self, event):
-        total_h = getattr(self, '_guide_total_h', 600)
-        visible_h = HEIGHT - 75 - 85
-        max_scroll = max(0, total_h - visible_h)
-        scroll = getattr(self, '_guide_scroll', 0)
-        if event.button == 4:  # Scroll up
-            scroll = max(0, scroll - 40)
-        elif event.button == 5:  # Scroll down
-            scroll = min(max_scroll, scroll + 40)
-        self._guide_scroll = scroll
+        self._scroll_guide({4: -40, 5: 40}.get(event.button, 0))
+
+    def _scroll_guide(self, delta):
+        max_scroll = max(0, getattr(self, '_guide_total_h', 600) - (HEIGHT - 75 - 85))
+        self._guide_scroll = max(0, min(max_scroll, getattr(self, '_guide_scroll', 0) + delta))
 
     def _draw_shop(self):
         screen.fill(MENU_BG)
@@ -5226,13 +5513,7 @@ class Game:
         screen.blit(ov, (0, 0))
 
         t = pygame.time.get_ticks() / 1000
-        elapsed = time.time() - self.continue_start_time
-        remaining = max(0, CONTINUE_TIMER_SECONDS - elapsed)
-
-        # Auto-expire
-        if remaining <= 0:
-            self._continue_decline()
-            return
+        remaining = max(0.0, self.continue_timer)   # counted down, and expired, in update()
 
         # === Title ===
         title_text = "CONTINUE?"
@@ -5458,6 +5739,18 @@ class Game:
                 pygame.draw.circle(spark_s, (*col, spark_a), (4, 4), 4)
                 screen.blit(spark_s, (spark_x - 4, spark_y - 4))
 
+    def _draw_controls(self):
+        self.controls_menu.draw(screen, "CONTROLS")
+        lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
+        lines += [("ENTER on an action, then press its new key  (ESC cancels)", (130, 130, 160)),
+                  ("Gamepad:  A jump  |  X shoot  |  RB dash  |  stick or d-pad right sprint  |  START pause",
+                   (130, 130, 160))]
+        y = HEIGHT - 60 - 28 * len(lines)
+        for text, colour in lines:
+            surf = self.font_sm.render(text, True, colour)
+            screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y))
+            y += 28
+
     def _draw_stats(self):
         self.stats_menu.draw(screen, "STATS")
         s, cx = self.stats, WIDTH // 2
@@ -5537,10 +5830,22 @@ class Game:
     def run(self):
         running = True; last_time = time.time()
         print("PHANTOM CHASE: Infinite Runner Edition")
+        guide_keys = {pygame.K_UP: -40, pygame.K_w: -40, pygame.K_DOWN: 40, pygame.K_s: 40,
+                      pygame.K_PAGEUP: -400, pygame.K_PAGEDOWN: 400}
         while running:
             now = time.time(); dt = min(now - last_time, 0.05); last_time = now
             for event in pygame.event.get():
                 if event.type == pygame.QUIT: running = False
+                if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+                    self.input.handle_device(event)
+                    continue
+                # A gamepad drives every menu by standing in for the keys it knows
+                pad_key = self.input.menu_key(event, playing=self.state == STATE_PLAYING)
+                if pad_key is not None:
+                    event = pygame.event.Event(pygame.KEYDOWN, key=pad_key, mod=0, unicode='', scancode=0)
+                if self.state == STATE_CONTROLS and self._rebinding and event.type == pygame.KEYDOWN:
+                    self.finish_rebind(event.key)      # this key is the new binding
+                    continue
                 if event.type == pygame.KEYDOWN:
                     # Skip boot screen
                     if self.state == STATE_BOOT_SCREEN:
@@ -5553,10 +5858,12 @@ class Game:
                         elif self.state == STATE_PAUSED: self.state = STATE_PLAYING
                         elif event.key == pygame.K_ESCAPE:
                             if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS): self.to_menu()
+                            elif self.state == STATE_CONTROLS: self.close_controls()
                             elif self.state == STATE_SETTINGS: self.close_settings()
                             elif self.state == STATE_CONTINUE: self._continue_decline()
                             elif self.state == STATE_GAME_OVER: self.to_menu()
                     if event.key == pygame.K_m: self.toggle_setting('sound')
+                    if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
                     if self.state == STATE_GAME_OVER:
                         if event.key == pygame.K_SPACE: self.to_menu()
                         elif event.key in (pygame.K_r, pygame.K_RETURN): self.to_menu(); self.start_game()
@@ -5568,6 +5875,7 @@ class Game:
                     self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
                 elif self.state == STATE_PAUSED: self.pause_menu.handle_event(event, self.sound)
                 elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
+                elif self.state == STATE_CONTROLS: self.controls_menu.handle_event(event, self.sound)
                 elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
                 elif self.state == STATE_GAME_OVER:
                     if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -5576,6 +5884,8 @@ class Game:
                     if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                         self._handle_continue_click(event.pos)
                 elif self.state == STATE_GUIDE:
+                    if event.type == pygame.KEYDOWN and event.key in guide_keys:
+                        self._scroll_guide(guide_keys[event.key])
                     if event.type == pygame.MOUSEBUTTONDOWN:
                         if event.button == 1:
                             self._handle_guide_click(event.pos)

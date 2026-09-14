@@ -308,3 +308,11 @@ These bound what the current numbers can support.
 10. **The flow band is a proxy.** It is what a typical scripted player
     experiences on the shipped game. Whether it corresponds to flow, or to fun,
     needs human players.
+11. **The game has changed since these results.** Phases 03–05 ran on the game
+    as of commit `0e1f018`. Two later changes alter what they measured: the
+    level-generation fixes (`7c44d1c`, `1fa2302`), and the game-review rebalance
+    (`8283a53` onwards). The rebalance caps world speed at 1.9×, makes Phase
+    Dash last its full duration, adds spikes after 60 s, aims the Heli Bomber's
+    bombs, and fires Shield Break only at a shield. The committed numbers
+    describe the earlier game; checking out `0e1f018` reproduces them, and
+    re-running a phase on current code will not.

@@ -43,11 +43,20 @@ pip install -r requirements.txt
 ## Controls
 - **Sprint:** `Right Arrow` or `D`
 - **Jump:** `Space`, `W` or `Up Arrow` (hold for a higher jump; press again in mid-air to double jump with Anti-Grav Boots)
-- **Dash:** `Shift` (needs Phase Dash)
-- **Shoot backwards:** `F` (needs the Neural Blaster, or unlocks free at 60 m)
+- **Dash:** `Shift` (needs Phase Dash; its level 2, Aero Dash, holds your height in mid-air)
+- **Shoot backwards:** `F` (needs the Neural Blaster, or unlocks free at 3,000 m)
 - **Pause:** `Escape` or `P`
 - **Sound:** `M`
-- **Menus:** arrow keys and `Enter`, or the mouse. Game over: `R` to play again, `Space` for the menu. Continue prompt: `Y` / `N`.
+- **Fullscreen:** `F11`, or Settings. The window can also be resized.
+- **Menus:** arrow keys and `Enter`, the mouse, or a gamepad. Game over: `R` to play again, `Space` for the menu. Continue prompt: `Y` / `N`.
+- **Rebinding:** Settings → Controls moves jump, sprint, dash or shoot to any key.
+- **Gamepad:** `A` jump, `X` shoot, `RB` dash, left stick or d-pad right to sprint, `Start` to pause.
+
+## Scoring and progression
+- **Score:** 10 points per metre and 25 per coin. Coins collected in a row build a combo: 10 in a row doubles what each coin is worth, 20 in a row triples it, and missing one resets it. The Score Multiplier doubles everything.
+- **Speed** rises towards 1.9× the starting speed and levels off. Pressure keeps growing after that: the Heli Bomber drops more often, and spikes, which appear after the first minute, make up a growing share of obstacles.
+- **Threats:** the Cyber Gun charges a shot at players who go a while without being hit. Heli Bomber bombs land where you will be in a second, under a red marker.
+- **Shop:** abilities and upgrades have levels at rising prices. Each continue in a run costs double the last: 100, 200, then 400 coins.
 
 ## Training and playing against a learned policy
 

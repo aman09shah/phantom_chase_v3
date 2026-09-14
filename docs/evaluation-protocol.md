@@ -346,6 +346,17 @@ what players did; it holds nothing about a chaser worth copying.
 - On cold start (4.11): read here as the RL cold start, an agent that begins
   random, rather than the player model's missing history, which 4.11 already
   handles. A clone is a starting policy that already plays.
+- *Changes logged before results.* (1) The opponent is the frozen 4.10
+  `dqn_history` chaser (seed 0) and episodes are capped at 120 s, not the
+  scripted chaser at 60 s. In a four-episode smoke test against the scripted
+  chaser a nearly untrained policy already reached the 60 s cap in half its
+  episodes, so survival would have been censored at the cap and question (1)
+  could not be answered; test players survive about 32 s against this chaser.
+  (2) Human-likeness uses the three action rates only (jumps, dashes and shots
+  per minute): survival and hit rate depend on the opponent, and the real
+  players were recorded against a different one. It is computed per policy
+  seed, and compared across seeds. (3) Actions are sampled from the policy in
+  training and in evaluation for every condition.
 
 ### 6.3 Skill-conditioned level generation
 

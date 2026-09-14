@@ -286,6 +286,41 @@ play, easing off or pushing harder.
 Every Phase 06 experiment was designed, with its pass criterion, in
 [docs/evaluation-protocol.md](docs/evaluation-protocol.md) before it ran.
 
+### 6.1 Behavioural cloning of players
+
+A network trained on the Phase 04 telemetry to play like the recorded players.
+Every 4 frames it chooses whether to sprint, whether to hold jump, and a tap
+(none, dash or shoot), from the last half-second it saw, its own last 8
+decisions and its family.
+
+**Open loop**, predicting the 32 test players' recorded decisions:
+
+| model | log-loss | accuracy | macro-F1 |
+|---|---|---|---|
+| **clone** | **0.270** | **0.906** | **0.502** [0.456, 0.529] |
+| repeat the last decision | — | 0.862 | 0.407 [0.376, 0.423] |
+| the family's action frequencies | 0.753 | 0.704 | 0.069 [0.065, 0.072] |
+
+**Closed loop**, each test player's clone playing that player's own recorded
+seeds: **11 of 20** family-metric pairs land inside the real players'
+interquartile range, short of the 16 the protocol set, so the clones count as a
+weak population.
+
+- The shortfall is systematic. Cautious, dasher and gunner clones jump about a
+  third less often than the players they copy, and gunner clones die before the
+  60 s cap that the real gunners reach. Hopper clones match on jumps.
+- It is not a pipeline fault: the inputs a clone builds while playing are
+  exactly the inputs it was trained on (a test replays archetypes through both
+  paths and compares them).
+- Predicting 91% of decisions does not carry over to play. Once a clone's own
+  decisions shape what it sees next, its behaviour drifts from the players' —
+  the known weakness of behavioural cloning, and the reason 6.2 trains in
+  closed loop.
+
+```bash
+python -m phantom.players.clone --data data/telemetry --out results/phase06/clone
+```
+
 ### 6.3 Skill-conditioned level generation
 
 The Phase 05 predictive controller pointed at the level generator instead of

@@ -7,7 +7,7 @@ import numpy as np
 import random
 import math
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import List
 import json
@@ -717,6 +717,47 @@ class SoundManager:
 # simulated world.  Seeding `random` therefore reproduces a run regardless of
 # whether anything was drawn.  See phantom/seeding.py.
 VFX_RNG = random.Random()
+
+
+# ============================================================================
+# RENDER CACHES
+# ============================================================================
+# Draw code runs 60 times a second. Building a font reads its file from disk and
+# every new surface allocates memory, so anything that looks the same from one
+# frame to the next is built once and reused. The browser build runs Python
+# compiled to WebAssembly, several times slower than native, which is where this
+# matters most. Cached surfaces are shared: never draw on, or set_alpha on, one
+# returned from here.
+
+_FONTS = {}
+
+
+def get_font(size):
+    """pygame.font.Font(None, size), built once per size."""
+    font = _FONTS.get(size)
+    if font is None:
+        font = _FONTS[size] = pygame.font.Font(None, size)
+    return font
+
+
+_TEXT_CACHE = OrderedDict()
+_TEXT_CACHE_MAX = 512
+
+
+def text_surface(text, size, color, alpha=None):
+    """Rendered text in the default font, cached by content, size, colour and alpha."""
+    key = (text, size, color, alpha)
+    surf = _TEXT_CACHE.get(key)
+    if surf is None:
+        surf = get_font(size).render(text, True, color)
+        if alpha is not None:
+            surf.set_alpha(alpha)
+        _TEXT_CACHE[key] = surf
+        if len(_TEXT_CACHE) > _TEXT_CACHE_MAX:
+            _TEXT_CACHE.popitem(last=False)      # least recently used
+    else:
+        _TEXT_CACHE.move_to_end(key)
+    return surf
 
 
 class Camera:
@@ -3197,8 +3238,14 @@ class MenuSystem:
             self._draw_buttons(surface, t)
 
     def _draw_buttons(self, surface, t, glitch_amount=0.0):
+        # A steady button (no intro glitch) looks the same every frame: compose it once.
+        cache = self.__dict__.setdefault('_button_cache', {})
         for btn in self.buttons.values():
             if btn['hidden']:
+                continue
+            key = (btn['text'], btn['hover'], btn['rect'].size)
+            if glitch_amount <= 0 and key in cache:
+                surface.blit(cache[key], (btn['rect'].x - 10, btn['rect'].y - 10))
                 continue
             col = NEON_CYAN if btn['hover'] else WHITE
             bg = (30, 30, 60) if btn['hover'] else (20, 20, 40)
@@ -3255,9 +3302,87 @@ class MenuSystem:
                 btn_surf.blit(txt_b, (txt_rect.x + split, txt_rect.y))
 
             btn_surf.blit(txt, txt_rect)
+            if glitch_amount <= 0:
+                cache[key] = btn_surf
             surface.blit(btn_surf, (draw_rect.x - 10, draw_rect.y - 10))
 
+    # The main menu used to rebuild its whole skyline, rain and title glow every
+    # frame: about 6,400 line draws and 690 text renders, over the frame budget
+    # before a browser's slowdown. What never changes is built once; what
+    # animates is drawn each frame from cached pieces.
+    MENU_BUILDINGS = (
+        (20, 210, 55), (80, 160, 48), (140, 240, 60), (210, 175, 52), (275, 255, 58),
+        (345, 140, 45), (400, 200, 55), (465, 180, 50), (530, 230, 62), (600, 155, 48),
+        (655, 195, 53), (720, 170, 47), (780, 225, 60), (850, 150, 44), (905, 205, 56),
+        (970, 185, 50), (1030, 245, 65), (1100, 160, 48), (1160, 200, 55), (1225, 175, 50),
+    )
+    MENU_RAIN_CHARS = "0123456789ABCDEF<>/=+*#"
+    MENU_SWEEP_STEPS = 128     # positions the title's sweeping highlight is cached at
+
+    def _menu_cache(self):
+        """Everything about the main menu background that does not change, built once."""
+        cache = getattr(self, '_menu_cache_data', None)
+        if cache is not None:
+            return cache
+        grid_top = int(HEIGHT * 0.58)
+
+        # Building bodies and outlines, and each window's and sign's fixed
+        # properties, drawn from the same per-building RNG in the same order.
+        city = pygame.Surface((WIDTH, grid_top + 5), pygame.SRCALPHA)
+        buildings = []
+        for bx, bh, bw in self.MENU_BUILDINGS:
+            by = grid_top - bh
+            for py_b in range(bh + 5):
+                shade = max(0, int(12 + (py_b / bh) * 6))
+                pygame.draw.line(city, (shade, shade - 2, shade + 10),
+                                 (bx, by + py_b), (bx + bw, by + py_b))
+            pygame.draw.rect(city, (25, 22, 50), (bx, by, bw, bh + 5), 1)
+            rng = random.Random(bx * 31 + bh * 17)
+            windows = []
+            for wy in range(by + 8, by + bh - 8, 12):
+                for wx in range(bx + 5, bx + bw - 5, 9):
+                    if rng.random() > 0.30:
+                        w_type = rng.randint(0, 4)
+                        rate = 1.5 + rng.random() * 2
+                        can_black_out = rng.random() < 0.08
+                        windows.append((wx, wy, w_type, rate, can_black_out))
+            sign = None
+            if rng.random() < 0.4:
+                sign_x = bx + rng.randint(5, max(6, bw - 10))
+                sign_h = rng.randint(15, 35)
+                sign_y = by + rng.randint(10, max(11, bh - sign_h - 10))
+                sign = (sign_x, sign_y, sign_h, rng.randint(0, 2))
+            buildings.append((bx, by, bw, windows, sign))
+
+        rain = []
+        for col_i in range(0, WIDTH, 22):
+            rng_col = random.Random(col_i * 7 + 13)
+            rain.append((col_i, rng_col.uniform(30, 80), rng_col.randint(6, 18), rng_col.uniform(0, 500)))
+
+        scanlines = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        for sl_y in range(0, HEIGHT, 3):
+            pygame.draw.line(scanlines, (0, 0, 0, 12), (0, sl_y), (WIDTH, sl_y))
+        vignette = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        for vig_r in range(3):
+            vig_alpha = 30 - vig_r * 8
+            if vig_alpha > 0:
+                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (0, 0, WIDTH, 40 - vig_r * 12))
+                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (0, HEIGHT - 40 + vig_r * 12, WIDTH, 40 - vig_r * 12))
+                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (0, 0, 50 - vig_r * 15, HEIGHT))
+                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (WIDTH - 50 + vig_r * 15, 0, 50 - vig_r * 15, HEIGHT))
+
+        cache = self._menu_cache_data = {
+            'grid_top': grid_top, 'city': city, 'buildings': buildings, 'rain': rain,
+            'scanlines': scanlines, 'vignette': vignette,
+            'window_glow': pygame.Surface((WIDTH, grid_top + 5), pygame.SRCALPHA),
+            'grid': pygame.Surface((WIDTH, HEIGHT - grid_top), pygame.SRCALPHA),
+            'beams': pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA),
+            'glyphs': {}, 'title_glow': {}, 'sweep': {},
+        }
+        return cache
+
     def _draw_main_menu(self, surface, title, t, high_score, total_coins, menu_elapsed=0.0):
+        cache = self._menu_cache()
         # === IMMERSIVE CYBERPUNK BACKGROUND ===
         surface.fill((2, 2, 8))  # Near-black base
 
@@ -3274,13 +3399,10 @@ class MenuSystem:
         # ── DIGITAL RAIN (Matrix-style falling characters) ──
         # ASCII only: the default font has no katakana, so the original
         # characters rendered as columns of empty boxes.
-        rain_chars = "0123456789ABCDEF<>/=+*#"
-        rain_font = pygame.font.Font(None, 16)
-        for col_i in range(0, WIDTH, 22):
-            rng_col = random.Random(col_i * 7 + 13)
-            speed = rng_col.uniform(30, 80)
-            length = rng_col.randint(6, 18)
-            offset = rng_col.uniform(0, 500)
+        rain_chars = self.MENU_RAIN_CHARS
+        rain_font = get_font(16)
+        glyphs = cache['glyphs']
+        for col_i, speed, length, offset in cache['rain']:
             for char_j in range(length):
                 cy = int((t * speed + offset + char_j * 22) % (HEIGHT + 200)) - 100
                 if 0 <= cy < HEIGHT:
@@ -3295,13 +3417,17 @@ class MenuSystem:
                         char_col = (0, green_val, int(green_val * 0.4))
                     if alpha > 10:
                         ch_idx = (col_i * 3 + char_j + int(t * 5)) % len(rain_chars)
-                        ch_s = rain_font.render(rain_chars[ch_idx], True, char_col)
-                        ch_s.set_alpha(alpha)
+                        key = (ch_idx, char_col, alpha)
+                        ch_s = glyphs.get(key)
+                        if ch_s is None:
+                            ch_s = glyphs[key] = rain_font.render(rain_chars[ch_idx], True, char_col)
+                            ch_s.set_alpha(alpha)
                         surface.blit(ch_s, (col_i, cy))
 
         # ── NEON HOLOGRAPHIC GRID (perspective with pulse waves) ──
-        grid_top = int(HEIGHT * 0.58)
-        grid_surf = pygame.Surface((WIDTH, HEIGHT - grid_top), pygame.SRCALPHA)
+        grid_top = cache['grid_top']
+        grid_surf = cache['grid']
+        grid_surf.fill((0, 0, 0, 0))
 
         # Horizontal lines with depth
         for i in range(25):
@@ -3335,62 +3461,42 @@ class MenuSystem:
         surface.blit(grid_surf, (0, grid_top))
 
         # ── CYBERPUNK CITYSCAPE (detailed multi-layer) ──
-        buildings = [
-            (20, 210, 55), (80, 160, 48), (140, 240, 60), (210, 175, 52), (275, 255, 58),
-            (345, 140, 45), (400, 200, 55), (465, 180, 50), (530, 230, 62), (600, 155, 48),
-            (655, 195, 53), (720, 170, 47), (780, 225, 60), (850, 150, 44), (905, 205, 56),
-            (970, 185, 50), (1030, 245, 65), (1100, 160, 48), (1160, 200, 55), (1225, 175, 50)
-        ]
-        for bx, bh, bw in buildings:
-            by = grid_top - bh
-            # Building body — dark with subtle gradient
-            for py_b in range(bh + 5):
-                shade = max(0, int(12 + (py_b / bh) * 6))
-                pygame.draw.line(surface, (shade, shade - 2, shade + 10),
-                                 (bx, by + py_b), (bx + bw, by + py_b))
-            # Building outline — neon trim
-            outline_col = (25, 22, 50)
-            pygame.draw.rect(surface, outline_col, (bx, by, bw, bh + 5), 1)
+        surface.blit(cache['city'], (0, 0))
+        window_glow = cache['window_glow']
+        window_glow.fill((0, 0, 0, 0))
+        for bx, by, bw, windows, sign in cache['buildings']:
             # Rooftop neon edge
             roof_pulse = abs(math.sin(t * 1.5 + bx * 0.01)) * 0.5 + 0.5
             roof_col = (0, int(80 * roof_pulse), int(120 * roof_pulse))
             pygame.draw.line(surface, roof_col, (bx, by), (bx + bw, by), 2)
 
             # Animated windows — glowing, some flickering
-            rng = random.Random(bx * 31 + bh * 17)
-            for wy in range(by + 8, by + bh - 8, 12):
-                for wx in range(bx + 5, bx + bw - 5, 9):
-                    if rng.random() > 0.30:
-                        # Window color variety: cyan, pink, orange, yellow
-                        w_type = rng.randint(0, 4)
-                        flicker = abs(math.sin(t * (1.5 + rng.random() * 2) + wx * 0.03 + wy * 0.02))
-                        if w_type == 0:
-                            wc = (0, int(120 + flicker * 100), int(180 + flicker * 75))
-                        elif w_type == 1:
-                            wc = (int(180 + flicker * 75), 0, int(80 + flicker * 60))
-                        elif w_type == 2:
-                            wc = (int(200 + flicker * 55), int(120 + flicker * 80), 0)
-                        elif w_type == 3:
-                            wc = (int(200 + flicker * 55), int(180 + flicker * 60), 0)
-                        else:
-                            wc = (int(60 + flicker * 40), int(180 + flicker * 60), int(220 + flicker * 35))
-                        wc = tuple(min(255, c) for c in wc)
-                        # Random blackout flickering
-                        if rng.random() < 0.08 and math.sin(t * 12 + wx + wy) > 0.7:
-                            wc = (5, 5, 10)  # Window goes dark
-                        pygame.draw.rect(surface, wc, (wx, wy, 4, 6))
-                        # Tiny glow around bright windows
-                        if flicker > 0.7 and w_type < 2:
-                            gs = pygame.Surface((10, 12), pygame.SRCALPHA)
-                            pygame.draw.rect(gs, (*wc, 20), (0, 0, 10, 12))
-                            surface.blit(gs, (wx - 3, wy - 3))
+            for wx, wy, w_type, rate, can_black_out in windows:
+                flicker = abs(math.sin(t * rate + wx * 0.03 + wy * 0.02))
+                if w_type == 0:
+                    wc = (0, int(120 + flicker * 100), int(180 + flicker * 75))
+                elif w_type == 1:
+                    wc = (int(180 + flicker * 75), 0, int(80 + flicker * 60))
+                elif w_type == 2:
+                    wc = (int(200 + flicker * 55), int(120 + flicker * 80), 0)
+                elif w_type == 3:
+                    wc = (int(200 + flicker * 55), int(180 + flicker * 60), 0)
+                else:
+                    wc = (int(60 + flicker * 40), int(180 + flicker * 60), int(220 + flicker * 35))
+                wc = tuple(min(255, c) for c in wc)
+                # Random blackout flickering
+                if can_black_out and math.sin(t * 12 + wx + wy) > 0.7:
+                    wc = (5, 5, 10)  # Window goes dark
+                pygame.draw.rect(surface, wc, (wx, wy, 4, 6))
+                # Tiny glow around bright windows, all blitted in one go below
+                if flicker > 0.7 and w_type < 2:
+                    pygame.draw.rect(window_glow, (*wc, 20), (wx - 3, wy - 3, 10, 12))
+        surface.blit(window_glow, (0, 0))
 
+        for bx, by, bw, windows, sign in cache['buildings']:
             # Neon signs on some buildings (vertical strips)
-            if rng.random() < 0.4:
-                sign_x = bx + rng.randint(5, max(6, bw - 10))
-                sign_h = rng.randint(15, 35)
-                sign_y = by + rng.randint(10, max(11, bh - sign_h - 10))
-                sign_type = rng.randint(0, 2)
+            if sign is not None:
+                sign_x, sign_y, sign_h, sign_type = sign
                 sign_pulse = abs(math.sin(t * 3 + bx * 0.1)) * 0.6 + 0.4
                 if sign_type == 0:
                     sc = (int(255 * sign_pulse), 0, int(120 * sign_pulse))
@@ -3405,6 +3511,7 @@ class MenuSystem:
                 surface.blit(sg, (sign_x - 5, sign_y - 4))
 
         # ── VOLUMETRIC LIGHT BEAMS (scanning searchlights) ──
+        beam_surf = cache['beams']
         for beam_i in range(3):
             beam_rng = random.Random(beam_i * 97)
             beam_base_x = beam_rng.randint(200, WIDTH - 200)
@@ -3412,7 +3519,10 @@ class MenuSystem:
             beam_y_base = grid_top - beam_rng.randint(20, 80)
             beam_len = 300
             beam_w = 40
-            beam_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            # Only the beam's own box is cleared and blitted: it stays within
+            # 140px of its base (sway under 117px plus half its width).
+            area = pygame.Rect(beam_base_x - 140, beam_y_base - beam_len, 281, beam_len + 1).clip(beam_surf.get_rect())
+            beam_surf.fill((0, 0, 0, 0), area)
             for seg in range(beam_len):
                 seg_frac = seg / beam_len
                 bx1 = beam_base_x + int(math.sin(beam_angle) * seg) - int(beam_w * seg_frac / 2)
@@ -3423,7 +3533,7 @@ class MenuSystem:
                     if seg_alpha > 1:
                         pygame.draw.line(beam_surf, (100, 180, 255, seg_alpha),
                                          (max(0, bx1), by_seg), (min(WIDTH, bx2), by_seg))
-            surface.blit(beam_surf, (0, 0))
+            surface.blit(beam_surf, area.topleft, area)
 
         # ── ENERGY ARCS (electrical discharges between buildings) ──
         if int(t * 4) % 7 < 2:  # Intermittent arcs
@@ -3525,36 +3635,35 @@ class MenuSystem:
             surface.blit(tr_s, (tr_x, phantom_y - 45 + i * 2))
 
         # ── HOLOGRAPHIC TITLE with chromatic aberration & scanlines ──
-        title_font = pygame.font.Font(None, 96)
-        sub_font = pygame.font.Font(None, 36)
+        title_font = get_font(96)
 
         # Glitch timing — more dynamic
         glitch_active = (int(t * 3) % 11 == 0) or (int(t * 7) % 13 == 0)
         glitch = int(math.sin(t * 20) * 3) if glitch_active else 0
         glitch_y = int(math.cos(t * 15) * 1) if glitch_active else 0
 
-        ts_main = title_font.render(title, True, NEON_CYAN)
+        ts_main = text_surface(title, 96, NEON_CYAN)
         tw = ts_main.get_width()
         tx = WIDTH // 2 - tw // 2
         ty = 55
 
-        # Outer glow layers
+        # Outer glow layers, each composed once
         for glow_i in range(3, 0, -1):
-            glow_alpha = 20 + glow_i * 8
-            gs = pygame.Surface((tw + glow_i * 12, 80), pygame.SRCALPHA)
-            gt = title_font.render(title, True, (0, 100, 120))
-            gt.set_alpha(glow_alpha)
-            gs.blit(gt, (glow_i * 6, 0))
+            gs = cache['title_glow'].get((title, glow_i))
+            if gs is None:
+                glow_alpha = 20 + glow_i * 8
+                gs = pygame.Surface((tw + glow_i * 12, 80), pygame.SRCALPHA)
+                gt = title_font.render(title, True, (0, 100, 120))
+                gt.set_alpha(glow_alpha)
+                gs.blit(gt, (glow_i * 6, 0))
+                cache['title_glow'][(title, glow_i)] = gs
             surface.blit(gs, (tx - glow_i * 6, ty - 2))
 
         # RGB chromatic split — layered for depth
         split = 3 + abs(glitch)
-        ts_r = title_font.render(title, True, (255, 0, 60))
-        ts_r.set_alpha(90)
-        ts_g = title_font.render(title, True, (0, 255, 120))
-        ts_g.set_alpha(70)
-        ts_b = title_font.render(title, True, (0, 80, 255))
-        ts_b.set_alpha(90)
+        ts_r = text_surface(title, 96, (255, 0, 60), 90)
+        ts_g = text_surface(title, 96, (0, 255, 120), 70)
+        ts_b = text_surface(title, 96, (0, 80, 255), 90)
         surface.blit(ts_r, (tx - split + glitch, ty + 1 + glitch_y))
         surface.blit(ts_b, (tx + split - glitch, ty - 1 - glitch_y))
         surface.blit(ts_g, (tx + glitch // 2, ty + glitch_y // 2))
@@ -3576,36 +3685,42 @@ class MenuSystem:
         sub_text = "INFINITE CYBERPUNK RUNNER"
         sub_pulse = abs(math.sin(t * 2.5))
         sub_col = (int(80 + sub_pulse * 100), int(80 + sub_pulse * 100), int(140 + sub_pulse * 80))
-        sub_surf = sub_font.render(sub_text, True, sub_col)
+        sub_surf = text_surface(sub_text, 36, sub_col)
         # Subtitle glow
-        sub_glow = sub_font.render(sub_text, True, (0, int(60 + sub_pulse * 40), int(80 + sub_pulse * 40)))
-        sub_glow.set_alpha(60)
+        sub_glow = text_surface(sub_text, 36, (0, int(60 + sub_pulse * 40), int(80 + sub_pulse * 40)), 60)
         surface.blit(sub_glow, (WIDTH // 2 - sub_surf.get_width() // 2 + 1, ty + 73))
         surface.blit(sub_surf, (WIDTH // 2 - sub_surf.get_width() // 2, ty + 72))
 
-        # Decorative neon line under title with animated sweep
+        # Decorative neon line under title with animated sweep, cached at
+        # MENU_SWEEP_STEPS positions (a step is well under a pixel of colour)
         line_w = int(tw * 0.85)
         line_x = WIDTH // 2 - line_w // 2
         line_y = ty + 102
-        sweep_pos = (t * 0.8) % 1.0  # Animated bright spot sweeping left to right
-        for i in range(line_w):
-            frac = i / line_w
-            base_intensity = abs(math.sin(frac * math.pi)) * 0.6
-            # Sweeping glow
-            sweep_dist = abs(frac - sweep_pos)
-            sweep_add = max(0, 1 - sweep_dist * 4) * 0.8
-            intensity = min(1.0, base_intensity + sweep_add)
-            lc = (int(intensity * 80), int(intensity * 255), int(intensity * 255))
-            pygame.draw.line(surface, lc, (line_x + i, line_y), (line_x + i, line_y + 2))
-        # Mirror glow line slightly below
-        for i in range(line_w):
-            frac = i / line_w
-            base_intensity = abs(math.sin(frac * math.pi)) * 0.2
-            sweep_dist = abs(frac - sweep_pos)
-            sweep_add = max(0, 1 - sweep_dist * 6) * 0.3
-            intensity = min(1.0, base_intensity + sweep_add)
-            lc = (int(intensity * 60), int(intensity * 180), int(intensity * 180))
-            pygame.draw.line(surface, lc, (line_x + i, line_y + 4), (line_x + i, line_y + 5))
+        step = int(((t * 0.8) % 1.0) * self.MENU_SWEEP_STEPS)
+        sweep = cache['sweep'].get((line_w, step))
+        if sweep is None:
+            sweep_pos = step / self.MENU_SWEEP_STEPS
+            sweep = pygame.Surface((line_w, 6), pygame.SRCALPHA)
+            for i in range(line_w):
+                frac = i / line_w
+                base_intensity = abs(math.sin(frac * math.pi)) * 0.6
+                # Sweeping glow
+                sweep_dist = abs(frac - sweep_pos)
+                sweep_add = max(0, 1 - sweep_dist * 4) * 0.8
+                intensity = min(1.0, base_intensity + sweep_add)
+                lc = (int(intensity * 80), int(intensity * 255), int(intensity * 255))
+                pygame.draw.line(sweep, lc, (i, 0), (i, 2))
+            # Mirror glow line slightly below
+            for i in range(line_w):
+                frac = i / line_w
+                base_intensity = abs(math.sin(frac * math.pi)) * 0.2
+                sweep_dist = abs(frac - sweep_pos)
+                sweep_add = max(0, 1 - sweep_dist * 6) * 0.3
+                intensity = min(1.0, base_intensity + sweep_add)
+                lc = (int(intensity * 60), int(intensity * 180), int(intensity * 180))
+                pygame.draw.line(sweep, lc, (i, 4), (i, 5))
+            cache['sweep'][(line_w, step)] = sweep
+        surface.blit(sweep, (line_x, line_y))
 
         # ── FLOATING DATA PARTICLES (holographic orbs) ──
         for i in range(25):
@@ -3638,35 +3753,16 @@ class MenuSystem:
                 pygame.draw.circle(p_surf, (*pc, pa), (ps + 1, ps + 1), ps)
                 surface.blit(p_surf, (px - ps - 1, py - ps - 1))
 
-        # ── HORIZONTAL SCANLINE OVERLAY (CRT effect) ──
-        scanline_s = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        for sl_y in range(0, HEIGHT, 3):
-            pygame.draw.line(scanline_s, (0, 0, 0, 12), (0, sl_y), (WIDTH, sl_y))
-        surface.blit(scanline_s, (0, 0))
-
-        # ── VIGNETTE (dark corners) ──
-        vig = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        for vig_r in range(3):
-            vig_alpha = 30 - vig_r * 8
-            if vig_alpha > 0:
-                # Top
-                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (0, 0, WIDTH, 40 - vig_r * 12))
-                # Bottom
-                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (0, HEIGHT - 40 + vig_r * 12, WIDTH, 40 - vig_r * 12))
-                # Left
-                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (0, 0, 50 - vig_r * 15, HEIGHT))
-                # Right
-                pygame.draw.rect(vig, (0, 0, 0, vig_alpha), (WIDTH - 50 + vig_r * 15, 0, 50 - vig_r * 15, HEIGHT))
-        surface.blit(vig, (0, 0))
+        # ── HORIZONTAL SCANLINE OVERLAY (CRT effect) and VIGNETTE (dark corners) ──
+        surface.blit(cache['scanlines'], (0, 0))
+        surface.blit(cache['vignette'], (0, 0))
 
         # === STATS BAR ===
         stats_y = HEIGHT - 42
-        stat_font = pygame.font.Font(None, 26)
         stats_text = f"High Score: {high_score}  |  Total Coins: {total_coins}  |  Keyboard, mouse or gamepad"
-        stat_surf = stat_font.render(stats_text, True, (80, 90, 120))
+        stat_surf = text_surface(stats_text, 26, (80, 90, 120))
         # Subtle stat glow
-        sg = stat_font.render(stats_text, True, (0, 40, 60))
-        sg.set_alpha(80)
+        sg = text_surface(stats_text, 26, (0, 40, 60), 80)
         surface.blit(sg, (WIDTH // 2 - stat_surf.get_width() // 2 + 1, stats_y + 1))
         surface.blit(stat_surf, (WIDTH // 2 - stat_surf.get_width() // 2, stats_y))
 

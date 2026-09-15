@@ -1,0 +1,170 @@
+"""Render a fixed set of frames with frozen clocks, or compare two sets.
+
+    python tools/golden_frames.py capture DIR         # render every frame into DIR
+    python tools/golden_frames.py compare BEFORE AFTER
+
+For changes that should not alter what the game looks like, such as performance
+work or moving code between modules: capture before, capture after, compare.
+Clocks, random seeds and the run itself are fixed, so an unchanged renderer
+produces identical images.
+"""
+
+import argparse
+import os
+import random
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+FROZEN_WALL = 1_000_000.0
+LOADOUT = {"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2}
+
+
+def capture(out_dir):
+    out = Path(out_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    os.chdir(tempfile.mkdtemp(prefix="golden_"))      # a fresh save; the real one is untouched
+
+    from phantom.headless import game as g
+    from phantom.players.archetypes import make_player
+    from phantom.seeding import set_seed
+
+    pg = g.pygame
+    clock = {"ticks": 0}
+    pg.time.get_ticks = lambda: clock["ticks"]
+    g.time.time = lambda: FROZEN_WALL
+
+    # The skyline and stars are drawn from `random` when the game is built, and
+    # particles from VFX_RNG while the run plays: seed both, or no two captures match.
+    random.seed(2024)
+    g.VFX_RNG.seed(2024)
+    G = g.Game()
+    G._save = lambda *args, **kwargs: None
+    names = []
+
+    def shot(name, ticks_ms=12_345):
+        clock["ticks"] = ticks_ms
+        g.VFX_RNG.seed(7)
+        world_rng = random.getstate()         # a few draw calls use `random`; keep the run unaffected
+        random.seed(99)
+        G.draw()
+        random.setstate(world_rng)
+        pg.image.save(g.screen, str(out / f"{name}.png"))
+        names.append(name)
+
+    G.state = g.STATE_MENU
+    G._menu_enter_time = FROZEN_WALL - 10
+    G._first_menu_visit = False
+    for ms in (0, 1_700, 3_300, 8_000):
+        shot(f"menu_{ms:05d}ms", ms)
+
+    G.owned_abilities.update(LOADOUT)
+    set_seed(1234)
+    G.start_game()
+    G.state = g.STATE_PLAYING
+    player = make_player("cautious", 3)
+    frame = 0
+    for mark in (5, 35, 65):
+        while frame < mark * 60:
+            if G.sim.step(1 / 60, player(G.sim, frame))["died"]:
+                break
+            frame += 1
+        shot(f"play_{mark:03d}s")
+
+    # Effects a short run may not show, forced on at the end of the run.
+    e, p = G.sim.enemy, G.sim.player
+    e.announce_timer, e.ability_announce = 60, "STEALTH MODE!"
+    e.current_ability, e.stealth_alpha, e.ability_timer = "stealth", 38, 100
+    p.shield_timer, p.speed_boost_timer, p.on_ground, p.vy, p.invincible = 300, 200, False, 4.0, 0
+    gun = G.sim.cyber_gun
+    gun.active, gun.appear_anim, gun.charge_timer = True, 1.0, 20
+    gun.projectiles.append({"x": 900.0, "y": 500.0, "speed": 9, "life": 100,
+                            "trail": [(960.0, 500.0), (940.0, 500.0), (920.0, 500.0)]})
+    heli = G.sim.heli_bomber
+    heli.active, heli.appear_anim, heli.world_x = True, 1.0, p.world_x + 300
+    bomb = g.HeliBomb(p.world_x + 300, 70, p.world_x + 420, g.GROUND_Y)
+    bomb.frame = 30
+    heli.bombs.append(bomb)
+    shot("effects_stealth")
+    e.current_ability, e.stealth_alpha, e.rage_active = "rage", 255, True
+    e.announce_timer, e.ability_announce = 45, "RAGE BURST!"
+    shot("effects_rage")
+
+    G.state = g.STATE_PAUSED
+    shot("pause")
+    G.state = g.STATE_CONTINUE
+    G.continue_timer = 6.4
+    shot("continue")
+    G._game_over()
+    shot("game_over")
+
+    G.restart_game()
+    G._countdown_start = FROZEN_WALL - 1.2
+    shot("countdown_2")
+    G._countdown_start = FROZEN_WALL - 3.1
+    shot("countdown_chase")
+
+    G.total_coins = 180
+    G.owned_abilities.clear()
+    G.open_shop()
+    shot("shop")
+    G.open_guide()
+    shot("guide")
+    G._guide_scroll = 400
+    shot("guide_scrolled")
+    G.open_settings(g.STATE_MENU)
+    shot("settings")
+    G.open_controls()
+    shot("controls")
+    G.open_stats()
+    shot("stats")
+    print(f"captured {len(names)} frames into {out}")
+    return names
+
+
+def compare(before_dir, after_dir):
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+    import numpy as np
+    import pygame
+
+    before, after = Path(before_dir), Path(after_dir)
+    missing = 0
+    print(f"{'frame':20s} {'max diff':>8s} {'changed':>9s} {'> 24':>8s}")
+    for png in sorted(before.glob("*.png")):
+        other = after / png.name
+        if not other.exists():
+            print(f"{png.stem:20s} missing in {after}")
+            missing += 1
+            continue
+        a = pygame.surfarray.array3d(pygame.image.load(str(png))).astype(np.int16)
+        b = pygame.surfarray.array3d(pygame.image.load(str(other))).astype(np.int16)
+        if a.shape != b.shape:
+            print(f"{png.stem:20s} size differs: {a.shape} vs {b.shape}")
+            missing += 1
+            continue
+        diff = np.abs(a - b).max(axis=2)
+        print(f"{png.stem:20s} {int(diff.max()):8d} {float((diff > 0).mean()):9.3%} {float((diff > 24).mean()):8.3%}")
+    return missing
+
+
+def _main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    cap = sub.add_parser("capture")
+    cap.add_argument("out_dir")
+    cmp_ = sub.add_parser("compare")
+    cmp_.add_argument("before_dir")
+    cmp_.add_argument("after_dir")
+    args = ap.parse_args(argv)
+    if args.command == "capture":
+        capture(args.out_dir)
+        return 0
+    return 1 if compare(args.before_dir, args.after_dir) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

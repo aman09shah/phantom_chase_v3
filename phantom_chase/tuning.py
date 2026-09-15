@@ -1,0 +1,150 @@
+"""Every gameplay number worth balancing, in one place.
+
+Change a value here and the whole game follows. Units: frames are 1/60 s (the
+world always steps at a fixed 60 Hz), speeds are pixels per frame, distances are
+pixels (50 px is one metre on the HUD). "Level" is difficulty, which rises by one
+every DIFFICULTY_STEP_PX of distance.
+
+Before playtesting a change, run the simulated players over it: they show in
+seconds what it does to run length and causes of death for every play style.
+Everything here is imported into phantoms_assasin, so game code uses the names
+directly.
+"""
+
+# ---- world and speed ------------------------------------------------------------------
+CHUNK_WIDTH = 800
+GRAVITY = 0.8
+BASE_SCROLL_SPEED = 3.5
+DIFFICULTY_STEP_PX = 3000.0     # distance per difficulty level
+SPEED_RAMP_MAX = 0.9            # never faster than 1.9x the starting speed
+SPEED_RAMP_SCALE = 10.0         # difficulty by which ~63% of that increase has happened
+
+# ---- the player -------------------------------------------------------------------------
+PLAYER_MAX_HEALTH = 200
+PLAYER_JUMP_POWER = -15
+DOUBLE_JUMP_MULT = 0.85         # a mid-air jump's power, as a share of a ground jump
+SPRINT_MULT = 1.5
+COYOTE_FRAMES = 6
+JUMP_BUFFER_FRAMES = 6
+DASH_DURATION = 12
+DASH_SPEED_MULT = 3.5
+DASH_COOLDOWN = 120
+DASH_COOLDOWN_FAST = 72         # Phase Dash level 3
+FIREBALL_COOLDOWN_MAX = 150
+FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 2
+FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom
+FIREBALL_STUN_LONG = 150        # Neural Blaster level 3
+FREE_BLASTER_M = 3000           # shooting unlocks for free this far into a run
+ARMOR_HP_PER_LEVEL = 25
+
+# ---- getting hit ------------------------------------------------------------------------
+PHANTOM_CONTACT_DAMAGE = 20
+SPIKE_DAMAGE = 20
+SPIKE_BOUNCE_MULT = 0.55        # spikes throw the player up at this share of a jump
+PHANTOM_FIREBALL_DAMAGE = 12
+CYBER_GUN_DAMAGE = 12
+BOMB_DAMAGE = 15
+HIT_INVINCIBLE_FRAMES = 45      # after the Phantom or spikes
+SHOT_INVINCIBLE_FRAMES = 30     # after a fireball, a Cyber Gun shot or a bomb
+
+# ---- the Phantom ------------------------------------------------------------------------
+PHANTOM_BASE_SPEED = 2.8
+PHANTOM_GRACE_S = 15.0          # it starts slow and ramps to full speed over this long
+PHANTOM_GRACE_SLOWDOWN = 0.45   # ...starting at 55% speed
+PHANTOM_ATTACK_COOLDOWN = 60
+PHANTOM_ABILITY_INTERVAL = 480
+PHANTOM_ABILITY_INTERVAL_MIN = 240
+PHANTOM_ABILITY_INTERVAL_PER_LEVEL = 30
+PHANTOM_ABILITY_COOLDOWN = 300  # after each ability ends
+SHIELD_BREAK_FROM_LEVEL = 3     # available above this level
+PHASE_SHIFT_FROM_LEVEL = 5      # available above this level
+STEALTH_FRAMES = 300
+RAGE_FRAMES = 240
+RAGE_SPEED_MULT = 2.5
+SHIELD_BREAK_FRAMES = 60
+PHASE_SHIFT_FRAMES = 180
+PHANTOM_SHOOTS_FROM_LEVEL = 4
+PHANTOM_SHOT_RANGE = 400
+PHANTOM_SHOT_CHANCE = 0.006     # per frame, in range and off cooldown
+PHANTOM_SHOT_COOLDOWN = 200
+STEALTH_SHOT_RANGE = 500
+STEALTH_SHOT_CHANCE = 0.008
+STEALTH_SHOT_COOLDOWN = 180
+
+# ---- threats ------------------------------------------------------------------------------
+BARRIER_START_S = (10, 20)      # walls start somewhere in this window
+HAZARD_START_S = 60.0           # spikes join the walls a minute in
+CYBER_GUN_APPEARS_S = 30.0
+CYBER_GUN_THRESHOLD_S = 20.0    # untouched this long and it charges a shot
+CYBER_GUN_THRESHOLD_MIN_S = 10.0
+CYBER_GUN_THRESHOLD_PER_LEVEL = 1.25
+CYBER_GUN_CHARGE_FRAMES = 45
+CYBER_GUN_SHOT_SPEED = 9
+HELI_APPEARS_S = 60.0
+HELI_DROP_INTERVAL_S = 20.0
+HELI_DROP_INTERVAL_MIN_S = 6.0
+HELI_DROP_FASTER_PER_LEVEL = 1.25   # up to level 8
+HELI_DROP_LATE_PER_LEVEL = 0.25     # beyond level 8
+BOMB_FALL_FRAMES = 60
+BOMB_BLAST_RADIUS = 70
+
+# ---- pickups ----------------------------------------------------------------------------
+SHIELD_FRAMES = 600
+SPEED_BOOST_FRAMES = 480
+SPEED_BOOST_MULT = 1.5
+MAGNET_FRAMES = 720
+HEAL_AMOUNT = 50
+HEAL_FRACTION = 0.25            # or this share of max HP, whichever is more
+COIN_PICKUP_RADIUS = 40
+COIN_PICKUP_RADIUS_UPGRADED = 50    # Coin Magnet+
+MAGNET_PULL_RADIUS = 150
+MAGNET_PULL_RADIUS_UPGRADED = 200   # Coin Magnet+
+
+# ---- score ------------------------------------------------------------------------------
+PX_PER_M = 50
+POINTS_PER_M = 10
+COIN_POINTS = 25
+COMBO_STEP = 10                 # every 10 coins in a row raises what a coin is worth...
+COMBO_MAX_MULT = 3              # ...up to three times
+COMBO_MISS_PX = 120             # a coin this far behind the player was missed
+
+# ---- continues --------------------------------------------------------------------------
+CONTINUE_COST = 100             # the first continue of a run; each one after costs double the last
+CONTINUE_TIMER_SECONDS = 10
+MAX_CONTINUES = 2
+REVIVE_INVINCIBLE_FRAMES = 120
+REVIVE_PHANTOM_GAP = 350        # the Phantom is put back this far behind a revived player
+REVIVE_PHANTOM_STUN = 120
+
+# ---- shop ---------------------------------------------------------------------------------
+# (save key, name, category, levels). Each level is (price, what it adds). The save
+# stores the level reached under the key; saves from before levels stored True,
+# which reads as level 1.
+SHOP_ITEMS = (
+    ('shoot', 'Neural Blaster', 'ability', (
+        (30, 'Shoot fireballs backward (F)'),   # a first run earns about 46 coins
+        (150, 'Faster recharge: 2.5 s -> 1.7 s'),
+        (300, 'Longer stun: 1.5 s -> 2.5 s'))),
+    ('dash', 'Phase Dash', 'ability', (
+        (100, 'SHIFT: a burst of speed, invincible'),
+        (200, 'Aero Dash: a mid-air dash holds your height'),
+        (300, 'Faster recharge: 2 s -> 1.2 s'))),
+    ('double_jump', 'Anti-Grav Boots', 'ability', (
+        (150, 'Jump again in mid-air'),)),
+    ('armor_level', 'Reinforced Armor', 'upgrade',
+     tuple((price, f'+{ARMOR_HP_PER_LEVEL} max HP') for price in (75, 150, 250, 400))),
+    ('revival_potion', 'Revival Potion', 'upgrade',
+     tuple((price, '+1 continue in every run') for price in (120, 240, 480))),
+    ('magnet_upgrade', 'Coin Magnet+', 'ability', (
+        (100, 'Wider coin collection range'),)),
+    ('score_mult', 'Score Multiplier', 'ability', (
+        (200, 'Doubles your whole score, for good'),)),
+)
+SKINS = (  # (skin, name, description, price)
+    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300),
+    ('green', 'Toxic Green', 'Radioactive green glow', 300),
+    ('gold', 'Golden Elite', 'Prestigious golden finish', 800),
+    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 400),
+    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 400),
+    ('shadow', 'Shadow Purple', 'Dark void energy', 500),
+)

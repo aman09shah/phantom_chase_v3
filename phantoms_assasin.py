@@ -25,6 +25,9 @@ except Exception:
     pass
 pygame.init()
 
+# Every gameplay number worth balancing lives in phantom_chase/tuning.py.
+from phantom_chase.tuning import *  # noqa: E402,F403
+
 # ============================================================================
 # CONSTANTS
 # ============================================================================
@@ -74,10 +77,6 @@ PLATFORM_TOP = (90, 90, 110)
 PLATFORM_SIDE = (55, 55, 75)
 MENU_BG = (12, 12, 25)
 
-CHUNK_WIDTH = 800
-GRAVITY = 0.8
-BASE_SCROLL_SPEED = 3.5
-PLAYER_JUMP_POWER = -15
 SPAWN_X = 300
 SPAWN_Y = HEIGHT - 150
 GROUND_Y = HEIGHT - 100
@@ -95,20 +94,7 @@ STATE_SETTINGS = 9
 STATE_STATS = 10
 STATE_CONTROLS = 11
 
-CONTINUE_COST = 100          # the first continue of a run; each one after costs double the last
-CONTINUE_TIMER_SECONDS = 10
-MAX_CONTINUES = 2
 
-COYOTE_FRAMES = 6
-JUMP_BUFFER_FRAMES = 6
-DASH_DURATION = 12
-DASH_COOLDOWN = 120
-FIREBALL_COOLDOWN_MAX = 150
-FIREBALL_COOLDOWN_FAST = 100   # Neural Blaster level 2
-FIREBALL_STUN = 90             # frames a player's fireball stuns the Phantom
-FIREBALL_STUN_LONG = 150       # Neural Blaster level 3
-DASH_COOLDOWN_FAST = 72        # Phase Dash level 3
-FREE_BLASTER_M = 3000          # shooting unlocks for free this far into a run
 SAVE_FILE = "phantom_chase_save.json"
 
 # Player settings, persisted in the save file (Settings menu).
@@ -144,12 +130,6 @@ DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_
 # Scores used to add 500 for every coin still held at death, which was worth
 # three times the run itself and made the high score a count of coins not
 # spent.  Saves scored that way have no score_version (see Game.__init__).
-PX_PER_M = 50
-POINTS_PER_M = 10
-COIN_POINTS = 25
-COMBO_STEP = 10       # every 10 coins in a row raises what a coin is worth...
-COMBO_MAX_MULT = 3    # ...up to three times
-COMBO_MISS_PX = 120   # a coin this far behind the player was missed (past any pickup range)
 SCORE_VERSION = 2
 
 
@@ -174,34 +154,6 @@ def score_breakdown(player, owned_abilities):
 # save stores the level reached under the key; saves from before levels stored
 # True, which reads as level 1.  Every ability and upgrade used to cost 795
 # coins in all -- about five runs -- and did not help anyone survive longer.
-SHOP_ITEMS = (
-    ('shoot', 'Neural Blaster', 'ability', (
-        (30, 'Shoot fireballs backward (F)'),   # a first run earns about 46 coins
-        (150, 'Faster recharge: 2.5 s -> 1.7 s'),
-        (300, 'Longer stun: 1.5 s -> 2.5 s'))),
-    ('dash', 'Phase Dash', 'ability', (
-        (100, 'SHIFT: a burst of speed, invincible'),
-        (200, 'Aero Dash: a mid-air dash holds your height'),
-        (300, 'Faster recharge: 2 s -> 1.2 s'))),
-    ('double_jump', 'Anti-Grav Boots', 'ability', (
-        (150, 'Jump again in mid-air'),)),
-    ('armor_level', 'Reinforced Armor', 'upgrade',
-     tuple((price, '+25 max HP') for price in (75, 150, 250, 400))),
-    ('revival_potion', 'Revival Potion', 'upgrade',
-     tuple((price, '+1 continue in every run') for price in (120, 240, 480))),
-    ('magnet_upgrade', 'Coin Magnet+', 'ability', (
-        (100, 'Wider coin collection range'),)),
-    ('score_mult', 'Score Multiplier', 'ability', (
-        (200, 'Doubles your whole score, for good'),)),
-)
-SKINS = (  # (skin, name, description, price)
-    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300),
-    ('green', 'Toxic Green', 'Radioactive green glow', 300),
-    ('gold', 'Golden Elite', 'Prestigious golden finish', 800),
-    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 400),
-    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 400),
-    ('shadow', 'Shadow Purple', 'Dark void energy', 500),
-)
 SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 120, 58, HEIGHT - 90
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
     'shoot': 'shoot backward, then faster recharge, then a longer stun',
@@ -218,8 +170,6 @@ SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added fro
 # +8% per difficulty level a long run passed 2.7x its starting speed and kept
 # going (one test run reached 8.8x).  Pressure keeps rising after the ceiling
 # through the threats: see HeliBomber.drop_interval and the spike hazard.
-SPEED_RAMP_MAX = 0.9       # never faster than 1.9x the starting speed
-SPEED_RAMP_SCALE = 10.0    # difficulty by which ~63% of that increase has happened
 
 
 def speed_factor(difficulty):
@@ -1148,10 +1098,10 @@ class Coin:
 
 class PowerUp:
     TYPES = {
-        'shield': {'color': NEON_BLUE, 'duration': 600},
-        'speed': {'color': NEON_YELLOW, 'duration': 480},
-        'magnet': {'color': NEON_PINK, 'duration': 720},
-        'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': 50},
+        'shield': {'color': NEON_BLUE, 'duration': SHIELD_FRAMES},
+        'speed': {'color': NEON_YELLOW, 'duration': SPEED_BOOST_FRAMES},
+        'magnet': {'color': NEON_PINK, 'duration': MAGNET_FRAMES},
+        'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': HEAL_AMOUNT},
     }
 
     def __init__(self, x, y, ptype, chunk_id=0):
@@ -1191,7 +1141,7 @@ class Obstacle:
     # Type 2: 'hazard'  — damages player on contact, enemy ignores it, red spikes
     TYPES = {
         'barrier': {'width': 50, 'height': 50, 'color': NEON_CYAN, 'damage': 0},
-        'hazard':  {'width': 35, 'height': 45, 'color': NEON_RED,  'damage': 20},
+        'hazard':  {'width': 35, 'height': 45, 'color': NEON_RED,  'damage': SPIKE_DAMAGE},
     }
 
     def __init__(self, x, y, otype='barrier', chunk_id=0):
@@ -1275,7 +1225,7 @@ class Player:
         self.width = 30; self.height = 50
         self.scroll_speed = BASE_SCROLL_SPEED
         self.on_ground = False
-        self.health = 200; self.max_health = 200
+        self.health = PLAYER_MAX_HEALTH; self.max_health = PLAYER_MAX_HEALTH
         self.coins = 0; self.facing_right = True
         self.coins_collected = 0   # every coin picked up this run; spending never lowers it
         self.invincible = 0
@@ -1303,13 +1253,13 @@ class Player:
         self.anim_time += dt
         speed_mult = speed_factor(difficulty)
         if self.speed_boost_timer > 0:
-            speed_mult *= 1.5; self.speed_boost_timer -= 1
+            speed_mult *= SPEED_BOOST_MULT; self.speed_boost_timer -= 1
         self.scroll_speed = BASE_SCROLL_SPEED * speed_mult
 
         # Auto-forward + optional sprint
         self.vx = self.scroll_speed
         if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-            self.vx = self.scroll_speed * 1.5
+            self.vx = self.scroll_speed * SPRINT_MULT
         # No backward movement at all
 
         # Dash
@@ -1322,7 +1272,7 @@ class Player:
         if self.dash_timer > 0:
             # For the whole dash.  The burst was applied on the frame the dash
             # started and nowhere else, so a dash moved the player about 9px.
-            self.vx = self.scroll_speed * 3.5
+            self.vx = self.scroll_speed * DASH_SPEED_MULT
             self.dash_timer -= 1; self.state = "dash"
             particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
         if self.dash_cooldown > 0: self.dash_cooldown -= 1
@@ -1353,7 +1303,7 @@ class Player:
                 particles.emit(self.world_x, self.y, 6, NEON_CYAN,
                               speed=(1,3), life=(10,20), size=(2,4), angles=(200,340))
             elif self.can_double_jump and self.jumps_left > 0 and not self.on_ground:
-                self.vy = PLAYER_JUMP_POWER * 0.85
+                self.vy = PLAYER_JUMP_POWER * DOUBLE_JUMP_MULT
                 self.jumps_left -= 1; self.jump_buffer = 0
                 self._jump_consumed = True
                 sound.play('double_jump')
@@ -1745,7 +1695,7 @@ class ChaserEnemy:
         self.vx = 0.0; self.vy = 0.0
         self.width = 40; self.height = 45
         self.difficulty = difficulty; self.eid = eid
-        self.base_speed = 2.8
+        self.base_speed = PHANTOM_BASE_SPEED
         self.speed = self.base_speed
         self.jump_power = -14; self.on_ground = False
         self.stunned = 0; self.active = True
@@ -1763,7 +1713,7 @@ class ChaserEnemy:
         # Cycle-based activation: fixed interval, cycles through abilities in order
         self.ability_cycle_index = 0  # Index into the cycle
         self.ability_cycle_timer = 0  # Counts up each frame
-        self.ability_cycle_interval = 480  # 8 seconds at 60fps (decreases with difficulty)
+        self.ability_cycle_interval = PHANTOM_ABILITY_INTERVAL  # decreases with difficulty
         self.ability_requested = False  # raised by the 'ability' action
         self.ability_started = None     # the ability that fired this frame, for SimCore's sound cue
         self.grace = 1.0
@@ -1960,7 +1910,8 @@ class ChaserEnemy:
         # schedule that fires them on the policy's behalf.  Triggering is an
         # action: previously 'use_ability' was in the action list but did
         # nothing, because abilities came out on a timer regardless.
-        self.ability_cycle_interval = max(240, 480 - int(difficulty * 30))
+        self.ability_cycle_interval = max(PHANTOM_ABILITY_INTERVAL_MIN, PHANTOM_ABILITY_INTERVAL
+                                          - int(difficulty * PHANTOM_ABILITY_INTERVAL_PER_LEVEL))
         self.ability_cycle_timer += 1
 
         requested = self.ability_requested
@@ -1984,9 +1935,9 @@ class ChaserEnemy:
         available = {'stealth', 'rage'}
         # Only when there is a shield to break: it used to fill the screen with
         # "YOUR SHIELD IS NULLIFIED!" at players who had no shield.
-        if difficulty > 3 and (player is None or player.shield_timer > 0):
+        if difficulty > SHIELD_BREAK_FROM_LEVEL and (player is None or player.shield_timer > 0):
             available.add('shield_break')
-        if difficulty > 5: available.add('phase_shift')
+        if difficulty > PHASE_SHIFT_FROM_LEVEL: available.add('phase_shift')
 
         # Walk the master cycle to find the next available ability
         chosen = None
@@ -2004,20 +1955,20 @@ class ChaserEnemy:
         self.current_ability = chosen
         self.ability_started = chosen
         if chosen == 'stealth':
-            self.ability_timer = 300  # 5 seconds invisible
+            self.ability_timer = STEALTH_FRAMES
             self.ability_announce = "STEALTH MODE!"
         elif chosen == 'rage':
-            self.ability_timer = 240  # 4 seconds of rage speed
+            self.ability_timer = RAGE_FRAMES
             self.rage_active = True
             self.ability_announce = "RAGE BURST!"
         elif chosen == 'shield_break':
-            self.ability_timer = 60
+            self.ability_timer = SHIELD_BREAK_FRAMES
             self.ability_announce = "SHIELD BREAK!"
         elif chosen == 'phase_shift':
-            self.ability_timer = 180  # 3 seconds ghostly
+            self.ability_timer = PHASE_SHIFT_FRAMES
             self.phase_shift_active = True
             self.ability_announce = "PHASE SHIFT!"
-        self.ability_cooldown = 300  # 5s cooldown after each ability ends
+        self.ability_cooldown = PHANTOM_ABILITY_COOLDOWN  # after each ability ends
         self.announce_timer = 90
 
     def _update_ability(self, player, particles):
@@ -2029,13 +1980,13 @@ class ChaserEnemy:
                                     (100, 0, 150), 1, 2)
                 # Shoot while in stealth mode
                 d, dx, dy = self.get_dist(player)
-                if d < 500 and self.fireball_cooldown <= 0 and random.random() < 0.008:
+                if d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and random.random() < STEALTH_SHOT_CHANCE:
                     direction = 1 if dx > 0 else -1
                     enemy_speed_mult = speed_factor(self.difficulty)
                     self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False, enemy_speed_mult))
-                    self.fireball_cooldown = 180
+                    self.fireball_cooldown = STEALTH_SHOT_COOLDOWN
             elif self.current_ability == 'rage':
-                self.speed = self.base_speed * 2.5
+                self.speed = self.base_speed * RAGE_SPEED_MULT
                 particles.emit_trail(self.world_x, self.y - self.height//2,
                                     NEON_RED, 2, 4)
             elif self.current_ability == 'shield_break':
@@ -2059,16 +2010,16 @@ class ChaserEnemy:
         self.difficulty = difficulty
 
         # --- Grace period: less hostile for first 15 seconds ---
-        grace = max(0.0, 1.0 - game_time / 15.0)  # 1.0 at t=0, 0 at t=15
+        grace = max(0.0, 1.0 - game_time / PHANTOM_GRACE_S)  # 1.0 at the start, 0 once it has passed
         self.grace = grace   # exposed so the training env can build the same observation
-        speed_mult = 1.0 - grace * 0.45  # Start at 55% speed, ramp to 100%
+        speed_mult = 1.0 - grace * PHANTOM_GRACE_SLOWDOWN  # slow at first, ramping to full speed
 
         # In proportion to the player's speed, so sprint out-paces a running
         # player at every difficulty (the old +0.2/level fell behind +8%/level).
-        self.base_speed = 2.8 * speed_factor(difficulty) * speed_mult
+        self.base_speed = PHANTOM_BASE_SPEED * speed_factor(difficulty) * speed_mult
         if not self.rage_active:
             self.speed = self.base_speed
-        self.can_shoot = difficulty >= 4
+        self.can_shoot = difficulty >= PHANTOM_SHOOTS_FROM_LEVEL
 
         # Ability cycling: timer always ticks; activation gated by grace
         self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
@@ -2101,11 +2052,11 @@ class ChaserEnemy:
 
             # Shooting — scale fireball speed with difficulty
             enemy_speed_mult = speed_factor(self.difficulty)
-            if self.can_shoot and self.fireball_cooldown <= 0 and d < 400:
-                if random.random() < 0.006:
+            if self.can_shoot and self.fireball_cooldown <= 0 and d < PHANTOM_SHOT_RANGE:
+                if random.random() < PHANTOM_SHOT_CHANCE:
                     direction = 1 if dx > 0 else -1
                     self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False, enemy_speed_mult))
-                    self.fireball_cooldown = 200
+                    self.fireball_cooldown = PHANTOM_SHOT_COOLDOWN
             if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
 
         # Physics — sub-step collision to prevent tunneling at high speed
@@ -2255,7 +2206,7 @@ class ChaserEnemy:
             pdy = fb.y - (player.y - player.height//2)
             if fb.active and math.hypot(pdx, pdy) < 25 and player.invincible == 0:
                 if player.shield_timer <= 0:
-                    player.health -= 12; player.invincible = 30
+                    player.health -= PHANTOM_FIREBALL_DAMAGE; player.invincible = SHOT_INVINCIBLE_FRAMES
                 fb.active = False
             if not fb.active: self.fireballs.remove(fb)
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
@@ -2266,13 +2217,13 @@ class ChaserEnemy:
         if d < 40 and player.invincible == 0:
             self.contact_count += 1   # reward signal (env diffs this)
             if player.shield_timer <= 0:
-                player.health -= 20
+                player.health -= PHANTOM_CONTACT_DAMAGE
                 sound.play('damage')
                 camera.add_shake(8)
                 particles.emit(player.world_x, player.y - player.height//2, 8, NEON_RED,
                               speed=(2,5), life=(10,20), size=(2,5))
-            player.invincible = 45
-            self.attack_cooldown = 60
+            player.invincible = HIT_INVINCIBLE_FRAMES
+            self.attack_cooldown = PHANTOM_ATTACK_COOLDOWN
 
     def check_hit(self, player_fbs, particles, sound):
         if self.stunned > 0: return False
@@ -2470,20 +2421,21 @@ class CyberGun:
         self.width = 50
         self.height = 60
         self.projectiles = []  # Pure screen-space projectiles
-        self.appear_time = 30.0
-        self.base_threshold = 20.0
-        self.no_damage_threshold = 20.0
+        self.appear_time = CYBER_GUN_APPEARS_S
+        self.base_threshold = CYBER_GUN_THRESHOLD_S
+        self.no_damage_threshold = CYBER_GUN_THRESHOLD_S
         self.last_damage_time = 0.0
         self.last_player_health = 100
         self.charge_timer = 0
-        self.charge_max = 45
+        self.charge_max = CYBER_GUN_CHARGE_FRAMES
         self.appear_anim = 0.0
         self.body_pulse = 0.0
 
     def update(self, game_time, player, cam_x, particles, sound, difficulty=0):
         self._difficulty = difficulty  # Store for _fire speed scaling
         # Scale threshold: 20s at diff 0 -> 10s at diff 8
-        self.no_damage_threshold = max(10.0, self.base_threshold - difficulty * 1.25)
+        self.no_damage_threshold = max(CYBER_GUN_THRESHOLD_MIN_S,
+                                       self.base_threshold - difficulty * CYBER_GUN_THRESHOLD_PER_LEVEL)
 
         if not self.active:
             if game_time >= self.appear_time:
@@ -2538,8 +2490,8 @@ class CyberGun:
             dy = proj['y'] - (player.y - player.height // 2)
             if abs(dx) < 25 and abs(dy) < 30 and player.invincible == 0:
                 if player.shield_timer <= 0:
-                    player.health -= 12
-                    player.invincible = 30
+                    player.health -= CYBER_GUN_DAMAGE
+                    player.invincible = SHOT_INVINCIBLE_FRAMES
                     sound.play('damage')
                     particles.emit(player.world_x, player.y - player.height // 2,
                                    10, (255, 0, 80), speed=(2, 6), life=(10, 25), size=(2, 6))
@@ -2558,7 +2510,7 @@ class CyberGun:
         proj = {
             'x': barrel_tip_x,
             'y': self.y,
-            'speed': 9 * speed_mult,
+            'speed': CYBER_GUN_SHOT_SPEED * speed_mult,
             'life': 200,
             'trail': []
         }
@@ -2663,7 +2615,7 @@ class HeliBomb:
     single frame: it hit a careful test player once in 80 runs.  Now the marker
     says where, the fall says when, and the answer is to change speed or jump.
     """
-    FALL_FRAMES = 60
+    FALL_FRAMES = BOMB_FALL_FRAMES
 
     def __init__(self, start_x, start_y, target_x, target_y):
         self.start_x, self.start_y = float(start_x), float(start_y)
@@ -2673,8 +2625,8 @@ class HeliBomb:
         self.falling = True
         self.exploded = False
         self.active = True
-        self.blast_radius = 70
-        self.damage = 15
+        self.blast_radius = BOMB_BLAST_RADIUS
+        self.damage = BOMB_DAMAGE
         self.explosion_timer = 0
         self.explosion_max = 30  # 0.5 second explosion visual
 
@@ -2709,7 +2661,7 @@ class HeliBomb:
         if math.hypot(dx, dy) < self.blast_radius and player.invincible == 0:
             if player.shield_timer <= 0:
                 player.health -= self.damage
-                player.invincible = 30
+                player.invincible = SHOT_INVINCIBLE_FRAMES
                 sound.play('damage')
 
     def draw(self, surface, cam_x, t):
@@ -2763,10 +2715,10 @@ class HeliBomber:
         self.active = False
         self.world_x = 0.0
         self.y = 55.0  # Near top of screen
-        self.appear_time = 60.0  # 30s after CyberGun (which appears at 30s)
+        self.appear_time = HELI_APPEARS_S
         self.bombs = []
         self.drop_timer = 0.0
-        self.base_drop_interval = 20.0  # seconds
+        self.base_drop_interval = HELI_DROP_INTERVAL_S
         self.appear_anim = 0.0
         self.rotor_angle = 0.0
         self.body_bob = 0.0
@@ -2816,8 +2768,8 @@ class HeliBomber:
     def drop_interval(self, difficulty):
         """Seconds between bombs.  Keeps shortening after difficulty 8, when
         everything else has levelled off, until it reaches 6s."""
-        return max(6.0, self.base_drop_interval - 1.25 * min(difficulty, 8.0)
-                   - 0.25 * max(0.0, difficulty - 8.0))
+        return max(HELI_DROP_INTERVAL_MIN_S, self.base_drop_interval - HELI_DROP_FASTER_PER_LEVEL * min(difficulty, 8.0)
+                   - HELI_DROP_LATE_PER_LEVEL * max(0.0, difficulty - 8.0))
 
     def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
         """Bomb the spot the player will reach in HeliBomb.FALL_FRAMES at their current
@@ -2966,9 +2918,6 @@ _COIN_Y_ABOVE_SURFACE = 45  # Coins float this many pixels above their surface
 _COIN_AIR_LIFT = 60         # ...and this much higher again over a gap, on a jump's path
 _COIN_CLEARANCE = 20        # a coin this near a wall or ledge edge sits on top of it, not beside it
 
-# Spikes join the walls a minute into a run.  They were drawn and given damage
-# values from the start, but nothing ever allowed one to spawn or to hurt.
-HAZARD_START_S = 60.0
 
 class InfiniteWorldGenerator:
     def __init__(self):
@@ -4467,7 +4416,7 @@ class SimCore:
         if getattr(self, "level_dda", None) is not None:
             self.level_dda.reset()
         self.score = 0; self.world_ready = False
-        self._barrier_start_time = random.uniform(10, 20)  # 10-20 seconds
+        self._barrier_start_time = random.uniform(*BARRIER_START_S)
 
     @property
     def threat_difficulty(self):
@@ -4495,7 +4444,7 @@ class SimCore:
         self.player.aero_dash = dash >= 2
         if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
         if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
-        extra_hp = self.owned_abilities.get('armor_level', 0) * 25
+        extra_hp = self.owned_abilities.get('armor_level', 0) * ARMOR_HP_PER_LEVEL
         self.player.max_health += extra_hp
         self.player.health = self.player.max_health
         # Apply skin color
@@ -4536,7 +4485,7 @@ class SimCore:
         t = self.sim_time
 
         # Difficulty scales with distance (slower)
-        self.difficulty = self.player.distance / 3000.0
+        self.difficulty = self.player.distance / DIFFICULTY_STEP_PX
         if self.dda is not None:
             self.dda_offset = float(self.dda.offset(self))
         if self.level_dda is not None:
@@ -4622,13 +4571,13 @@ class SimCore:
 
 
         # Coin collection
-        base_collect = 50 if self.owned_abilities.get('magnet_upgrade') else 40
+        base_collect = COIN_PICKUP_RADIUS_UPGRADED if self.owned_abilities.get('magnet_upgrade') else COIN_PICKUP_RADIUS
         for coin in self.world.coins:
             if not coin.collected:
                 dx = coin.x - self.player.world_x
                 dy = coin.y - (self.player.y - self.player.height//2)
                 collect_range = base_collect * 2 if self.player.magnet_timer > 0 else base_collect
-                magnet_pull = 200 if self.owned_abilities.get('magnet_upgrade') else 150
+                magnet_pull = MAGNET_PULL_RADIUS_UPGRADED if self.owned_abilities.get('magnet_upgrade') else MAGNET_PULL_RADIUS
                 if self.player.magnet_timer > 0 and math.hypot(dx, dy) < magnet_pull:
                     coin.x += (-dx * 0.1); coin.y += (-dy * 0.1)
                 if math.hypot(dx, dy) < collect_range:
@@ -4660,7 +4609,7 @@ class SimCore:
                     elif pu.ptype == 'speed': self.player.speed_boost_timer = pu.info['duration']
                     elif pu.ptype == 'magnet': self.player.magnet_timer = pu.info['duration']
                     elif pu.ptype == 'heal':
-                        heal_amt = max(pu.info['heal_amount'], int(self.player.max_health * 0.25))
+                        heal_amt = max(pu.info['heal_amount'], int(self.player.max_health * HEAL_FRACTION))
                         self.player.health = min(self.player.max_health, self.player.health + heal_amt)
 
         # Obstacle collision
@@ -4678,8 +4627,8 @@ class SimCore:
                         self.camera.add_shake(6)
                         self.particles.emit(self.player.world_x, self.player.y, 8, NEON_RED,
                                             speed=(2, 5), life=(10, 20), size=(2, 5))
-                    self.player.invincible = 45
-                    self.player.vy = PLAYER_JUMP_POWER * 0.55
+                    self.player.invincible = HIT_INVINCIBLE_FRAMES
+                    self.player.vy = PLAYER_JUMP_POWER * SPIKE_BOUNCE_MULT
                     self.player.on_ground = False
                 continue
             if obs.otype == 'barrier':
@@ -5816,15 +5765,15 @@ class Game:
             self.continues_used += 1
             # Revive player
             self.player.health = self.player.max_health
-            self.player.invincible = 120  # 2 seconds of invincibility after revive
+            self.player.invincible = REVIVE_INVINCIBLE_FRAMES
             # If player fell off screen, reposition on ground
             if self.player.y > HEIGHT:
                 self.player.y = GROUND_Y - 50
             self.player.vy = PLAYER_JUMP_POWER * 0.5  # Small upward boost
             # Push enemy back so it doesn't instant-kill again
             if self.enemy:
-                self.enemy.world_x = self.player.world_x - 350
-                self.enemy.stunned = 120
+                self.enemy.world_x = self.player.world_x - REVIVE_PHANTOM_GAP
+                self.enemy.stunned = REVIVE_PHANTOM_STUN
             self.sound.play('powerup')
             self.state = STATE_PLAYING
 

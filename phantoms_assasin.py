@@ -2,6 +2,7 @@
 # PHANTOM CHASE: Neural Hunter — INFINITE RUNNER EDITION
 # ============================================================================
 
+import asyncio
 import pygame
 import numpy as np
 import random
@@ -6141,83 +6142,124 @@ class Game:
                 if key == 'again':
                     self.start_game()
 
-    def run(self):
-        running = True; last_time = time.time()
+    # ---- main loop ------------------------------------------------------------
+    # The world always advances in fixed 1/60 s steps, whatever the display does.
+    # Movement is measured per step, so tying steps to drawn frames made a slow
+    # machine (or a browser tab) play in slow motion and let game time drift from
+    # the simulation. Now a slow frame runs extra steps, a fast display repeats a
+    # state, and a long stall is dropped instead of fast-forwarded.
+    STEP = 1 / FPS
+    MAX_STEPS_PER_FRAME = 5
+    GUIDE_SCROLL_KEYS = {pygame.K_UP: -40, pygame.K_w: -40, pygame.K_DOWN: 40, pygame.K_s: 40,
+                         pygame.K_PAGEUP: -400, pygame.K_PAGEDOWN: 400}
+
+    def advance(self, elapsed):
+        """Run update() in fixed steps for *elapsed* seconds of real time; returns the step count.
+
+        Leftover time carries to the next call. More than MAX_STEPS_PER_FRAME steps
+        of backlog is dropped, so a stall cannot make the chase jump ahead.
+        """
+        lag = getattr(self, '_lag', 0.0) + max(0.0, elapsed)
+        lag = min(lag, self.STEP * self.MAX_STEPS_PER_FRAME)
+        steps = 0
+        while lag >= self.STEP - 1e-9:
+            self.update(self.STEP)
+            lag -= self.STEP
+            steps += 1
+        self._lag = max(0.0, lag)
+        return steps
+
+    def handle_event(self, event):
+        """React to one pygame event. Returns False once the window has been closed."""
+        keep_running = event.type != pygame.QUIT
+        if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+            self.input.handle_device(event)
+            return keep_running
+        # A gamepad drives every menu by standing in for the keys it knows
+        pad_key = self.input.menu_key(event, playing=self.state == STATE_PLAYING)
+        if pad_key is not None:
+            event = pygame.event.Event(pygame.KEYDOWN, key=pad_key, mod=0, unicode='', scancode=0)
+        if self.state == STATE_CONTROLS and self._rebinding and event.type == pygame.KEYDOWN:
+            self.finish_rebind(event.key)      # this key is the new binding
+            return keep_running
+        if event.type == pygame.KEYDOWN:
+            # Skip boot screen
+            if self.state == STATE_BOOT_SCREEN:
+                if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
+                    self.state = STATE_MENU
+                    self._menu_enter_time = time.time()
+                    self.sound.play_music('menu')
+            elif event.key in (pygame.K_ESCAPE, pygame.K_p):
+                if self.state == STATE_PLAYING: self.state = STATE_PAUSED
+                elif self.state == STATE_PAUSED: self.state = STATE_PLAYING
+                elif event.key == pygame.K_ESCAPE:
+                    if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS): self.to_menu()
+                    elif self.state == STATE_CONTROLS: self.close_controls()
+                    elif self.state == STATE_SETTINGS: self.close_settings()
+                    elif self.state == STATE_CONTINUE: self._continue_decline()
+                    elif self.state == STATE_GAME_OVER: self.to_menu()
+            if event.key == pygame.K_m: self.toggle_setting('sound')
+            if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
+            if self.state == STATE_GAME_OVER:
+                if event.key == pygame.K_SPACE: self.to_menu()
+                elif event.key in (pygame.K_r, pygame.K_RETURN): self.to_menu(); self.start_game()
+            elif self.state == STATE_CONTINUE:
+                if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
+                elif event.key == pygame.K_n: self._continue_decline()
+        if self.state == STATE_MENU:
+            menu_el = time.time() - self._menu_enter_time
+            self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
+        elif self.state == STATE_PAUSED: self.pause_menu.handle_event(event, self.sound)
+        elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
+        elif self.state == STATE_CONTROLS: self.controls_menu.handle_event(event, self.sound)
+        elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
+        elif self.state == STATE_GAME_OVER:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self._handle_game_over_click(event.pos)
+        elif self.state == STATE_CONTINUE:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                self._handle_continue_click(event.pos)
+        elif self.state == STATE_GUIDE:
+            if event.type == pygame.KEYDOWN and event.key in self.GUIDE_SCROLL_KEYS:
+                self._scroll_guide(self.GUIDE_SCROLL_KEYS[event.key])
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    self._handle_guide_click(event.pos)
+                elif event.button in (4, 5):
+                    self._handle_guide_scroll(event)
+        elif self.state == STATE_SHOP:
+            if event.type == pygame.KEYDOWN:
+                self._handle_shop_key(event.key)
+            elif event.type == pygame.MOUSEMOTION:
+                self._handle_shop_motion(event.pos)
+            # Handle left-clicks and scroll wheel
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    self._handle_shop_click(event.pos)
+                elif event.button in (4, 5):
+                    self._handle_shop_scroll(event)
+        return keep_running
+
+    async def run_async(self):
+        """The main loop. It yields every frame, which the browser build (pygbag) requires."""
         print("PHANTOM CHASE: Infinite Runner Edition")
-        guide_keys = {pygame.K_UP: -40, pygame.K_w: -40, pygame.K_DOWN: 40, pygame.K_s: 40,
-                      pygame.K_PAGEUP: -400, pygame.K_PAGEDOWN: 400}
+        running = True
+        last = time.perf_counter()
         while running:
-            now = time.time(); dt = min(now - last_time, 0.05); last_time = now
             for event in pygame.event.get():
-                if event.type == pygame.QUIT: running = False
-                if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
-                    self.input.handle_device(event)
-                    continue
-                # A gamepad drives every menu by standing in for the keys it knows
-                pad_key = self.input.menu_key(event, playing=self.state == STATE_PLAYING)
-                if pad_key is not None:
-                    event = pygame.event.Event(pygame.KEYDOWN, key=pad_key, mod=0, unicode='', scancode=0)
-                if self.state == STATE_CONTROLS and self._rebinding and event.type == pygame.KEYDOWN:
-                    self.finish_rebind(event.key)      # this key is the new binding
-                    continue
-                if event.type == pygame.KEYDOWN:
-                    # Skip boot screen
-                    if self.state == STATE_BOOT_SCREEN:
-                        if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
-                            self.state = STATE_MENU
-                            self._menu_enter_time = time.time()
-                            self.sound.play_music('menu')
-                    elif event.key in (pygame.K_ESCAPE, pygame.K_p):
-                        if self.state == STATE_PLAYING: self.state = STATE_PAUSED
-                        elif self.state == STATE_PAUSED: self.state = STATE_PLAYING
-                        elif event.key == pygame.K_ESCAPE:
-                            if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS): self.to_menu()
-                            elif self.state == STATE_CONTROLS: self.close_controls()
-                            elif self.state == STATE_SETTINGS: self.close_settings()
-                            elif self.state == STATE_CONTINUE: self._continue_decline()
-                            elif self.state == STATE_GAME_OVER: self.to_menu()
-                    if event.key == pygame.K_m: self.toggle_setting('sound')
-                    if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
-                    if self.state == STATE_GAME_OVER:
-                        if event.key == pygame.K_SPACE: self.to_menu()
-                        elif event.key in (pygame.K_r, pygame.K_RETURN): self.to_menu(); self.start_game()
-                    elif self.state == STATE_CONTINUE:
-                        if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
-                        elif event.key == pygame.K_n: self._continue_decline()
-                if self.state == STATE_MENU:
-                    menu_el = time.time() - self._menu_enter_time
-                    self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
-                elif self.state == STATE_PAUSED: self.pause_menu.handle_event(event, self.sound)
-                elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
-                elif self.state == STATE_CONTROLS: self.controls_menu.handle_event(event, self.sound)
-                elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
-                elif self.state == STATE_GAME_OVER:
-                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                        self._handle_game_over_click(event.pos)
-                elif self.state == STATE_CONTINUE:
-                    if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                        self._handle_continue_click(event.pos)
-                elif self.state == STATE_GUIDE:
-                    if event.type == pygame.KEYDOWN and event.key in guide_keys:
-                        self._scroll_guide(guide_keys[event.key])
-                    if event.type == pygame.MOUSEBUTTONDOWN:
-                        if event.button == 1:
-                            self._handle_guide_click(event.pos)
-                        elif event.button in (4, 5):
-                            self._handle_guide_scroll(event)
-                elif self.state == STATE_SHOP:
-                    if event.type == pygame.KEYDOWN:
-                        self._handle_shop_key(event.key)
-                    elif event.type == pygame.MOUSEMOTION:
-                        self._handle_shop_motion(event.pos)
-                    # Handle left-clicks and scroll wheel
-                    if event.type == pygame.MOUSEBUTTONDOWN:
-                        if event.button == 1:
-                            self._handle_shop_click(event.pos)
-                        elif event.button in (4, 5):
-                            self._handle_shop_scroll(event)
-            self.update(dt); self.draw(); clock.tick(FPS)
+                if not self.handle_event(event):
+                    running = False
+            now = time.perf_counter()
+            self.advance(now - last)
+            last = now
+            self.draw()
+            clock.tick(FPS)
+            await asyncio.sleep(0)
         self._save(); pygame.quit()
+
+    def run(self):
+        """Desktop entry point: the same loop as the browser build."""
+        asyncio.run(self.run_async())
 
 # ============================================================================
 # ENTRY POINT

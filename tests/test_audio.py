@@ -25,6 +25,7 @@ def test_without_the_files_the_game_synthesises_the_same_set(tmp_path):
 
 
 def test_the_baked_files_need_no_numpy(monkeypatch):
-    monkeypatch.setattr(game, "np", None)
+    from phantom_chase import audio
+    monkeypatch.setattr(audio, "np", None)
     sounds = game.SoundManager()
     assert sounds.enabled and sounds.source == "baked"

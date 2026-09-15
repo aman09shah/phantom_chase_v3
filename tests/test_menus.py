@@ -250,14 +250,14 @@ def test_taking_damage_flashes_the_screen(g):
 
 def test_every_character_the_game_draws_exists_in_its_font():
     font = pg.font.Font(None, 52)
-    box = pg.image.tostring(font.render("", True, (255, 255, 255)), "RGBA")
+    box = pg.image.tobytes(font.render("", True, (255, 255, 255)), "RGBA")
     missing = set()
     for line in Path(game.__file__).read_text(encoding="utf-8").splitlines():
         code = line.strip()
         if code.startswith("#") or "set_caption" in code:
             continue                               # the window title is drawn by the OS
         for ch in code:
-            if ord(ch) > 127 and pg.image.tostring(font.render(ch, True, (255, 255, 255)), "RGBA") == box:
+            if ord(ch) > 127 and pg.image.tobytes(font.render(ch, True, (255, 255, 255)), "RGBA") == box:
                 missing.add(ch)
     assert not missing, ", ".join(f"{c} {unicodedata.name(c, '?')}" for c in sorted(missing))
 

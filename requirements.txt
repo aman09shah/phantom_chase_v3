@@ -1,22 +1,30 @@
-# Pinned so an experiment can be rerun against the same code that produced it.
+# Phantom Chase: pinned so every machine runs the same game.
 # Verified on Python 3.13.1 / Windows 11.
-#
-# On Python 3.14 there is no `pygame` wheel and the source build fails; use the
-# maintained fork instead — it is API-compatible with everything here:
-#     pygame-ce==2.5.8
-pygame==2.6.1
-numpy==2.4.2
-matplotlib==3.11.2
 
-# Test + experiment tooling
+# ---- the game ----------------------------------------------------------------
+# pygame-ce, the maintained fork. `import pygame` works unchanged, and it is what
+# pygbag runs in the browser. Remove plain `pygame` first: both install as `pygame`.
+pygame-ce==2.5.8
+numpy==2.4.2            # procedural audio, until it is baked into OGG files
+
+# ---- building and authoring ----------------------------------------------------
+pygbag==0.9.3           # the browser (WebAssembly) build
+pedalboard==0.9.25      # music rendered through synths and effects
+pyfxr==0.3.0            # sfxr-style sound effects
+pyloudnorm==0.2.0       # consistent loudness across sounds
+mido==1.3.3             # MIDI for authored music
+
+# ---- tests and tooling -----------------------------------------------------------
 pytest==9.1.1
+pytest-xdist==3.8.0     # pytest -n auto
+hypothesis==6.168.0
+ruff==0.16.7
+py-spy==0.4.2           # profile the running game without changing it
 
-# Statistics (bootstrap, permutation test, Mann-Whitney U, Cliff's delta) are
-# implemented in phantom/stats.py rather than pulled from SciPy, so every number
-# in the report comes from code a reader can inspect and a seed they can rerun.
-#
-# Phase 03 — DQN.  The CPU build is enough: the network is two 128-unit layers.
+# ---- capstone research (phantom/) -------------------------------------------------
+# Not needed to play. The capstone is frozen at tag v1.0-capstone; this code stays
+# useful to the game as simulated playtesters, the learned chaser and adaptive
+# difficulty.
+matplotlib==3.11.2
 torch==2.14.0
-
-# Phase 04 — player-model baselines (gradient boosting) and classification metrics
 scikit-learn==1.9.1

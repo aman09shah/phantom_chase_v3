@@ -10,6 +10,7 @@ import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 from typing import List
+import functools
 import json
 import os
 import sys
@@ -760,6 +761,88 @@ def text_surface(text, size, color, alpha=None):
     return surf
 
 
+class CachedFont:
+    """A stand-in for a default-font Font whose render() goes through text_surface.
+
+    For antialiased text with no background, which is all the guide draws.
+    """
+
+    def __init__(self, px):
+        self.px = px
+
+    def render(self, text, antialias, color):
+        return text_surface(text, self.px, color)
+
+
+_SIZED_FONTS = OrderedDict()
+
+
+def get_font_sized(size, keep=48):
+    """Like get_font, for sizes that animate frame to frame: holds only the latest *keep*."""
+    font = _SIZED_FONTS.get(size)
+    if font is None:
+        font = _SIZED_FONTS[size] = pygame.font.Font(None, size)
+        if len(_SIZED_FONTS) > keep:
+            _SIZED_FONTS.popitem(last=False)
+    else:
+        _SIZED_FONTS.move_to_end(size)
+    return font
+
+
+@functools.lru_cache(maxsize=512)
+def glow_circle(box, radius, rgba):
+    """A transparent box x box surface with a filled RGBA circle at its centre."""
+    surf = pygame.Surface((box, box), pygame.SRCALPHA)
+    pygame.draw.circle(surf, rgba, (box // 2, box // 2), radius)
+    return surf
+
+
+@functools.lru_cache(maxsize=256)
+def alpha_rect(width, height, rgba, border_radius=0):
+    """A transparent surface filled with an RGBA (optionally rounded) rectangle."""
+    surf = pygame.Surface((width, height), pygame.SRCALPHA)
+    pygame.draw.rect(surf, rgba, (0, 0, width, height), border_radius=border_radius)
+    return surf
+
+
+@functools.lru_cache(maxsize=64)
+def alpha_ellipse(width, height, rgba):
+    """A transparent surface filled with an RGBA ellipse."""
+    surf = pygame.Surface((width, height), pygame.SRCALPHA)
+    pygame.draw.ellipse(surf, rgba, (0, 0, width, height))
+    return surf
+
+
+@functools.lru_cache(maxsize=64)
+def sun_glow(sun_r, outer_alpha, inner_alpha):
+    """The sun's two-ring halo."""
+    surf = pygame.Surface((sun_r * 4, sun_r * 4), pygame.SRCALPHA)
+    pygame.draw.circle(surf, (255, 220, 100, outer_alpha), (sun_r * 2, sun_r * 2), sun_r * 2)
+    pygame.draw.circle(surf, (255, 240, 150, inner_alpha), (sun_r * 2, sun_r * 2), sun_r)
+    return surf
+
+
+@functools.lru_cache(maxsize=64)
+def section_bar(width, height, rgb):
+    """The guide's tinted section header with its accent edge."""
+    surf = pygame.Surface((width, height), pygame.SRCALPHA)
+    pygame.draw.rect(surf, (*rgb, 25), (0, 0, width, height), border_radius=4)
+    pygame.draw.line(surf, (*rgb, 180), (0, 0), (0, height), 4)
+    return surf
+
+
+_DIM = {}
+
+
+def dim_overlay(alpha):
+    """A shared black full-screen layer at *alpha*, instead of a new 1280x720 surface each frame."""
+    surf = _DIM.get('surface')
+    if surf is None:
+        surf = _DIM['surface'] = pygame.Surface((WIDTH, HEIGHT))
+    surf.set_alpha(alpha)
+    return surf
+
+
 class Camera:
     def __init__(self):
         self.x = 0.0
@@ -865,7 +948,15 @@ class ParallaxBackground:
                         if random.random() > 0.4:
                             pygame.draw.rect(surf, (*glow, 50), (wx, wy, 5, 7))
                 x += w + random.randint(ming, maxg)
-            self.layers.append((surf, par, lw))
+            # Only the band the buildings occupy is blitted each frame (a full
+            # 720px-tall alpha layer was most of the gameplay draw time), in the
+            # display's own pixel format.
+            band = surf.get_bounding_rect()
+            band = pygame.Rect(0, band.y, lw, band.height)
+            layer = surf.subsurface(band).copy()
+            if pygame.display.get_surface() is not None:
+                layer = layer.convert_alpha()
+            self.layers.append((layer, par, lw, band.y))
 
     def draw(self, surface, cam_x, t, game_time=0):
         # Day/night cycle: alternate every 45 seconds
@@ -899,23 +990,24 @@ class ParallaxBackground:
                     pygame.draw.circle(surface, (c, c, min(255, c + 50)), (sx, sy), max(1, int(br)))
 
         # Parallax building layers with day tint
-        for surf, par, lw in self.layers:
+        for surf, par, lw, top in self.layers:
             off = int(cam_x * par) % lw
-            surface.blit(surf, (-off, 0))
+            surface.blit(surf, (-off, top))
             if lw - off < WIDTH:
-                surface.blit(surf, (lw - off, 0))
+                surface.blit(surf, (lw - off, top))
         if blend > 0.1:
-            tint = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            tint.fill((80, 100, 140, int(blend * 40)))
+            tint = getattr(self, '_tint', None)
+            if tint is None:
+                tint = self._tint = pygame.Surface((WIDTH, HEIGHT))
+                tint.fill((80, 100, 140))
+            tint.set_alpha(int(blend * 40))
             surface.blit(tint, (0, 0))
 
         # Sun during day
         if blend > 0.3:
             sun_y = int(80 + (1 - blend) * 100)
             sun_r = int(20 + blend * 15)
-            gs = pygame.Surface((sun_r * 4, sun_r * 4), pygame.SRCALPHA)
-            pygame.draw.circle(gs, (255, 220, 100, int(40 * blend)), (sun_r * 2, sun_r * 2), sun_r * 2)
-            pygame.draw.circle(gs, (255, 240, 150, int(80 * blend)), (sun_r * 2, sun_r * 2), sun_r)
+            gs = sun_glow(sun_r, int(40 * blend), int(80 * blend))
             surface.blit(gs, (WIDTH - 150 - sun_r * 2, sun_y - sun_r * 2))
             pygame.draw.circle(surface, (255, 230, 120), (WIDTH - 150, sun_y), int(sun_r * 0.7))
 
@@ -1009,10 +1101,8 @@ class Coin:
         sx = self.x - cam_x
         if -30 < sx < WIDTH + 30:
             fy = self.y + math.sin(t*3+self.phase)*5
-            gs = pygame.Surface((30, 30), pygame.SRCALPHA)
             gr = 12 + abs(math.sin(t*4+self.phase))*5
-            pygame.draw.circle(gs, (*NEON_YELLOW, 80), (15, 15), int(gr))
-            surface.blit(gs, (int(sx-15), int(fy-15)))
+            surface.blit(glow_circle(30, int(gr), (*NEON_YELLOW, 80)), (int(sx-15), int(fy-15)))
             pygame.draw.circle(surface, NEON_YELLOW, (int(sx), int(fy)), 8)
             pygame.draw.circle(surface, WHITE, (int(sx), int(fy)), 8, 2)
             pygame.draw.circle(surface, NEON_RED, (int(sx), int(fy)), 4)
@@ -1043,10 +1133,8 @@ class PowerUp:
         if -30 < sx < WIDTH + 30:
             fy = self.y + math.sin(t*2+self.phase)*8
             col = self.info['color']
-            gs = pygame.Surface((40, 40), pygame.SRCALPHA)
             pulse = abs(math.sin(t*3+self.phase))*6
-            pygame.draw.circle(gs, (*col, 60), (20, 20), int(16+pulse))
-            surface.blit(gs, (int(sx-20), int(fy-20)))
+            surface.blit(glow_circle(40, int(16+pulse), (*col, 60)), (int(sx-20), int(fy-20)))
             if self.ptype == 'heal':
                 # Green cross/plus symbol for heal
                 cw, ch = 6, 14
@@ -1113,8 +1201,7 @@ class Obstacle:
                                 (int(r.x + 2), int(r.y + 2)),
                                 (int(r.x + self.width - 2), int(r.y + 2)), 2)
                 # Label
-                font = pygame.font.Font(None, 18)
-                txt = font.render("WALL", True, NEON_CYAN)
+                txt = text_surface("WALL", 18, NEON_CYAN)
                 surface.blit(txt, (int(sx - txt.get_width() // 2), int(self.y - self.height // 2 - 6)))
 
             elif self.otype == 'hazard':
@@ -1136,9 +1223,7 @@ class Obstacle:
                     ], 2)
                 # Pulsing danger glow
                 pulse = abs(math.sin(t * 5 + self.phase)) * 6
-                glow_s = pygame.Surface((self.width + 20, self.height + 20), pygame.SRCALPHA)
-                pygame.draw.rect(glow_s, (*NEON_RED, int(30 + pulse * 5)),
-                                 (0, 0, self.width + 20, self.height + 20), border_radius=5)
+                glow_s = alpha_rect(self.width + 20, self.height + 20, (*NEON_RED, int(30 + pulse * 5)), 5)
                 surface.blit(glow_s, (int(sx - self.width // 2 - 10), int(tip_y - 10)))
                 # Skull warning icon
                 pygame.draw.circle(surface, NEON_YELLOW,
@@ -1357,9 +1442,7 @@ class Player:
 
             # ─── GROUND SHADOW ───
             if self.on_ground:
-                shadow_s = pygame.Surface((dw + 12, 6), pygame.SRCALPHA)
-                pygame.draw.ellipse(shadow_s, (0, 0, 0, 50), (0, 0, dw + 12, 6))
-                surface.blit(shadow_s, (cx - (dw + 12) // 2, btm - 2))
+                surface.blit(alpha_ellipse(dw + 12, 6, (0, 0, 0, 50)), (cx - (dw + 12) // 2, btm - 2))
 
             # ─── DASH AFTERIMAGES ───
             if self.state == "dash":
@@ -1410,15 +1493,12 @@ class Player:
                 trail_len = 3 + int(abs(self.vx) * 0.3)
                 for ti in range(trail_len, 0, -1):
                     ta = max(0, int(50 * (1 - ti / trail_len)))
-                    tr_s = pygame.Surface((2, eye_r * 2), pygame.SRCALPHA)
-                    tr_s.fill((*color[:3], ta))
-                    surface.blit(tr_s, (ex - eye_r - ti, ey - eye_r))
+                    surface.blit(alpha_rect(2, eye_r * 2, (*color[:3], ta)), (ex - eye_r - ti, ey - eye_r))
 
                 # Eye glow aura
-                eg_s = pygame.Surface((eye_r * 3, eye_r * 3), pygame.SRCALPHA)
                 eg_a = int(40 + pulse * 40)
-                pygame.draw.circle(eg_s, (*color[:3], eg_a), (eye_r * 3 // 2, eye_r * 3 // 2), eye_r + 2)
-                surface.blit(eg_s, (ex - eye_r * 3 // 2, ey - eye_r * 3 // 2))
+                surface.blit(glow_circle(eye_r * 3, eye_r + 2, (*color[:3], eg_a)),
+                             (ex - eye_r * 3 // 2, ey - eye_r * 3 // 2))
 
                 # Eye body
                 pygame.draw.circle(surface, color, (ex, ey), eye_r)
@@ -2323,14 +2403,14 @@ class ChaserEnemy:
             surface.blit(banner_s, (0, banner_y))
 
             # Main announcement text — large and bold
-            title_font = pygame.font.Font(None, 52)
+            title_font = get_font(52)
             title_txt = title_font.render(f"!!  {self.ability_announce}  !!", True, ab_col)
             title_txt.set_alpha(alpha)
             surface.blit(title_txt, (WIDTH // 2 - title_txt.get_width() // 2, banner_y + 8))
 
             # Description text below
             if ab_desc:
-                desc_font = pygame.font.Font(None, 28)
+                desc_font = get_font(28)
                 desc_txt = desc_font.render(ab_desc, True, WHITE)
                 desc_txt.set_alpha(min(255, int(alpha * 0.85)))
                 surface.blit(desc_txt, (WIDTH // 2 - desc_txt.get_width() // 2, banner_y + 44))
@@ -2463,9 +2543,7 @@ class CyberGun:
 
         # Body glow
         glow_r = 45 + int(math.sin(self.body_pulse) * 8)
-        glow_s = pygame.Surface((glow_r * 2, glow_r * 2), pygame.SRCALPHA)
-        pygame.draw.circle(glow_s, (180, 0, 80, 25), (glow_r, glow_r), glow_r)
-        surface.blit(glow_s, (gun_screen_x - glow_r + 15, gy - glow_r))
+        surface.blit(glow_circle(glow_r * 2, glow_r, (180, 0, 80, 25)), (gun_screen_x - glow_r + 15, gy - glow_r))
 
         # Main body
         body_w, body_h = 50, 55
@@ -2521,8 +2599,7 @@ class CyberGun:
             (gun_screen_x + 40, gy + body_h // 2)])
 
         # Label
-        font = pygame.font.Font(None, 16)
-        label = font.render("CYBER", True, (200, 0, 100))
+        label = text_surface("CYBER", 16, (200, 0, 100))
         surface.blit(label, (gun_screen_x + 8, gy + body_h // 2 + 15))
 
         # Projectiles (screen-space)
@@ -2537,9 +2614,7 @@ class CyberGun:
                 pygame.draw.circle(surface, (255, 30, 120), (px, py_proj), 8)
                 pygame.draw.circle(surface, (255, 200, 220), (px, py_proj), 4)
                 pygame.draw.circle(surface, WHITE, (px, py_proj), 8, 2)
-                gs = pygame.Surface((36, 36), pygame.SRCALPHA)
-                pygame.draw.circle(gs, (255, 0, 100, 70), (18, 18), 16)
-                surface.blit(gs, (px - 18, py_proj - 18))
+                surface.blit(glow_circle(36, 16, (255, 0, 100, 70)), (px - 18, py_proj - 18))
 
 
 # ============================================================================
@@ -2812,10 +2887,8 @@ class HeliBomber:
             pygame.draw.circle(surface, NEON_CYAN, (ix, rotor_y), 5, 2)
 
             # Rotor blur circle (when spinning fast)
-            blur_s = pygame.Surface((blade_len * 2 + 10, blade_len * 2 + 10), pygame.SRCALPHA)
-            pygame.draw.circle(blur_s, (100, 200, 255, 18),
-                              (blade_len + 5, blade_len + 5), blade_len)
-            surface.blit(blur_s, (ix - blade_len - 5, rotor_y - blade_len - 5))
+            surface.blit(glow_circle(blade_len * 2 + 10, blade_len, (100, 200, 255, 18)),
+                         (ix - blade_len - 5, rotor_y - blade_len - 5))
 
             # Warning light (red blink)
             if int(t * 6) % 2 == 0:
@@ -2824,8 +2897,7 @@ class HeliBomber:
                 pygame.draw.circle(surface, (80, 0, 0), (ix, gy + body_h // 2 - 3), 4)
 
             # Label
-            font = pygame.font.Font(None, 18)
-            label = font.render("BOMBER", True, NEON_ORANGE)
+            label = text_surface("BOMBER", 18, NEON_ORANGE)
             surface.blit(label, (ix - label.get_width() // 2, gy + body_h // 2 + 12))
 
 
@@ -3345,7 +3417,7 @@ class MenuSystem:
                         w_type = rng.randint(0, 4)
                         rate = 1.5 + rng.random() * 2
                         can_black_out = rng.random() < 0.08
-                        windows.append((wx, wy, w_type, rate, can_black_out))
+                        windows.append((wx, wy, w_type, rate, wx * 0.03 + wy * 0.02, wx + wy, can_black_out))
             sign = None
             if rng.random() < 0.4:
                 sign_x = bx + rng.randint(5, max(6, bw - 10))
@@ -3471,8 +3543,8 @@ class MenuSystem:
             pygame.draw.line(surface, roof_col, (bx, by), (bx + bw, by), 2)
 
             # Animated windows — glowing, some flickering
-            for wx, wy, w_type, rate, can_black_out in windows:
-                flicker = abs(math.sin(t * rate + wx * 0.03 + wy * 0.02))
+            for wx, wy, w_type, rate, phase, blink_phase, can_black_out in windows:
+                flicker = abs(math.sin(t * rate + phase))
                 if w_type == 0:
                     wc = (0, int(120 + flicker * 100), int(180 + flicker * 75))
                 elif w_type == 1:
@@ -3483,9 +3555,8 @@ class MenuSystem:
                     wc = (int(200 + flicker * 55), int(180 + flicker * 60), 0)
                 else:
                     wc = (int(60 + flicker * 40), int(180 + flicker * 60), int(220 + flicker * 35))
-                wc = tuple(min(255, c) for c in wc)
-                # Random blackout flickering
-                if can_black_out and math.sin(t * 12 + wx + wy) > 0.7:
+                # Random blackout flickering (no clamp needed: every channel tops out at 255)
+                if can_black_out and math.sin(t * 12 + blink_phase) > 0.7:
                     wc = (5, 5, 10)  # Window goes dark
                 pygame.draw.rect(surface, wc, (wx, wy, 4, 6))
                 # Tiny glow around bright windows, all blitted in one go below
@@ -5142,16 +5213,14 @@ class Game:
 
         elif self.state == STATE_PAUSED:
             self._draw_game()
-            ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            ov.fill((0,0,0,150)); screen.blit(ov, (0,0))
+            screen.blit(dim_overlay(150), (0, 0))
             self.pause_menu.draw(screen, "PAUSED", backdrop=False)
         elif self.state == STATE_SETTINGS:
             if self._reset_armed and self.settings_menu.selected != 'reset':
                 self._disarm_reset()
             if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
                 self._draw_game()
-                ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-                ov.fill((0,0,0,170)); screen.blit(ov, (0,0))
+                screen.blit(dim_overlay(170), (0, 0))
                 self.settings_menu.draw(screen, "SETTINGS", backdrop=False)
             else:
                 self.settings_menu.draw(screen, "SETTINGS")
@@ -5203,9 +5272,8 @@ class Game:
         t = pygame.time.get_ticks() / 1000
         glow = abs(math.sin(t * 3)) * 3
         # Outer glow
-        gs = pygame.Surface((size * 3, size * 3), pygame.SRCALPHA)
-        pygame.draw.circle(gs, (*NEON_YELLOW, 60), (size * 3 // 2, size * 3 // 2), int(size + glow))
-        screen.blit(gs, (x - size * 3 // 2 + size, y - size * 3 // 2 + size))
+        screen.blit(glow_circle(size * 3, int(size + glow), (*NEON_YELLOW, 60)),
+                    (x - size * 3 // 2 + size, y - size * 3 // 2 + size))
         # Coin body
         pygame.draw.circle(screen, NEON_YELLOW, (x + size, y + size), size)
         pygame.draw.circle(screen, WHITE, (x + size, y + size), size, 2)
@@ -5453,8 +5521,8 @@ class Game:
             pygame.draw.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line + off))
 
         # Title
-        title = self.font_big.render("GAME GUIDE", True, NEON_CYAN)
-        title_shadow = self.font_big.render("GAME GUIDE", True, NEON_PURPLE)
+        title = text_surface("GAME GUIDE", 74, NEON_CYAN)
+        title_shadow = text_surface("GAME GUIDE", 74, NEON_PURPLE)
         screen.blit(title_shadow, (WIDTH // 2 - title.get_width() // 2 + 3, 18))
         screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 15))
 
@@ -5471,8 +5539,8 @@ class Game:
         screen.set_clip(clip_rect)
 
         sections = self._get_guide_sections()
-        section_font = pygame.font.Font(None, 34)
-        line_font = pygame.font.Font(None, 24)
+        section_font = CachedFont(34)       # renders go through the text cache
+        line_font = CachedFont(24)
         y = content_top + 10 - scroll_y
 
         for sec_title, sec_color, lines in sections:
@@ -5480,11 +5548,7 @@ class Game:
             if y + 30 > content_top - 40 and y < content_bottom + 40:
                 # Accent bar
                 bar_rect = pygame.Rect(80, y, WIDTH - 160, 32)
-                bar_s = pygame.Surface((bar_rect.width, bar_rect.height), pygame.SRCALPHA)
-                pygame.draw.rect(bar_s, (*sec_color, 25), (0, 0, bar_rect.width, bar_rect.height),
-                                 border_radius=4)
-                pygame.draw.line(bar_s, (*sec_color, 180), (0, 0), (0, bar_rect.height), 4)
-                screen.blit(bar_s, (bar_rect.x, y))
+                screen.blit(section_bar(bar_rect.width, bar_rect.height, sec_color), (bar_rect.x, y))
 
                 sec_txt = section_font.render(sec_title, True, sec_color)
                 screen.blit(sec_txt, (95, y + 5))
@@ -5736,9 +5800,7 @@ class Game:
         self._draw_game()
 
         # Dark overlay
-        ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        ov.fill((0, 0, 0, 180))
-        screen.blit(ov, (0, 0))
+        screen.blit(dim_overlay(180), (0, 0))
 
         t = pygame.time.get_ticks() / 1000
         remaining = max(0.0, self.continue_timer)   # counted down, and expired, in update()
@@ -5746,7 +5808,7 @@ class Game:
         # === Title ===
         title_text = "CONTINUE?"
         pulse = 1.0 + math.sin(t * 4) * 0.08
-        title_font = pygame.font.Font(None, int(74 * pulse))
+        title_font = get_font(int(74 * pulse))
         title_surf = title_font.render(title_text, True, NEON_CYAN)
         title_shadow = title_font.render(title_text, True, NEON_PURPLE)
         cx = WIDTH // 2
@@ -5762,7 +5824,7 @@ class Game:
             timer_col = NEON_YELLOW
         else:
             timer_col = NEON_RED
-        timer_font = pygame.font.Font(None, 120)
+        timer_font = get_font(120)
         timer_surf = timer_font.render(str(timer_int), True, timer_col)
         # Pulsing glow ring behind the number
         glow_radius = 65 + int(math.sin(t * 6) * 8)
@@ -5849,9 +5911,7 @@ class Game:
         self._draw_game()
 
         # Semi-transparent overlay
-        ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        ov.fill((0, 0, 0, 120))
-        screen.blit(ov, (0, 0))
+        screen.blit(dim_overlay(120), (0, 0))
 
         elapsed = time.time() - self._countdown_start
         t_tick = pygame.time.get_ticks() / 1000
@@ -5911,7 +5971,7 @@ class Game:
             alpha = 255
 
         font_size = max(20, min(400, font_size))
-        countdown_font = pygame.font.Font(None, font_size)
+        countdown_font = get_font_sized(font_size)
 
         # Glow ring behind the number
         glow_r = int(font_size * 0.6)
@@ -5949,7 +6009,7 @@ class Game:
         else:
             sub = "THE PHANTOM IS COMING!"
             sub_col = NEON_RED
-        sub_font = pygame.font.Font(None, 32)
+        sub_font = get_font(32)
         sub_txt = sub_font.render(sub, True, sub_col)
         sub_txt.set_alpha(min(255, alpha))
         screen.blit(sub_txt, sub_txt.get_rect(center=(cx, cy + 110)))
@@ -6032,13 +6092,12 @@ class Game:
 
     def _draw_game_over(self):
         self._draw_game()
-        ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        ov.fill((0,0,0,200)); screen.blit(ov, (0,0))
+        screen.blit(dim_overlay(200), (0, 0))
         cx = WIDTH // 2
-        title = self.font_big.render("GAME OVER", True, NEON_RED)
+        title = text_surface("GAME OVER", 74, NEON_RED)
         screen.blit(title, (cx - title.get_width() // 2, 100))
         if getattr(self, '_new_high_score', False):
-            banner = self.font.render("NEW HIGH SCORE!", True, NEON_YELLOW)
+            banner = text_surface("NEW HIGH SCORE!", 36, NEON_YELLOW)
             screen.blit(banner, (cx - banner.get_width() // 2, 162))
         dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
         b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities)
@@ -6058,8 +6117,8 @@ class Game:
             if final:
                 pygame.draw.line(screen, (90, 90, 120), (cx - 260, y - 6), (cx + 260, y - 6), 1)
             colour = NEON_YELLOW if final else WHITE
-            ls = self.font.render(label, True, colour if final else (170, 170, 190))
-            vs = self.font.render(value, True, colour)
+            ls = text_surface(label, 36, colour if final else (170, 170, 190))
+            vs = text_surface(value, 36, colour)
             screen.blit(ls, (cx - 260, y))
             screen.blit(vs, (cx + 260 - vs.get_width(), y))
             y += 40
@@ -6070,7 +6129,7 @@ class Game:
             hover = r.collidepoint(mx, my)
             pygame.draw.rect(screen, (30, 30, 60) if hover else (20, 20, 40), r, border_radius=10)
             pygame.draw.rect(screen, NEON_CYAN if hover else WHITE, r, 3, border_radius=10)
-            txt = self.font.render(text, True, NEON_CYAN if hover else WHITE)
+            txt = text_surface(text, 36, NEON_CYAN if hover else WHITE)
             screen.blit(txt, txt.get_rect(center=r.center))
             self._gameover_buttons[key] = r
 

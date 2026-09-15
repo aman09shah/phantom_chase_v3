@@ -46,3 +46,9 @@ data/
 
 # Resume checkpoints from phantom.experiment (episodes.jsonl holds the same data)
 results/**/tasks/
+
+# Browser automation screenshots and console logs
+.playwright-mcp/
+
+# Windows shortcuts left by installers
+*.lnk

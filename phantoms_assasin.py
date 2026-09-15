@@ -27,7 +27,7 @@ pygame.init()
 
 # Every gameplay number worth balancing lives in phantom_chase/tuning.py.
 from phantom_chase.tuning import *  # noqa: E402,F403
-from phantom_chase.screen import FPS, HEIGHT, WIDTH  # noqa: E402
+from phantom_chase.screen import FPS, HEIGHT, WEB, WIDTH  # noqa: E402
 from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
@@ -4225,6 +4225,7 @@ class Game:
         self.menu.add_button('guide', 'GAME GUIDE', row(3), self.open_guide)
         self.menu.add_button('settings', 'SETTINGS', row(4), lambda: self.open_settings(STATE_MENU))
         self.menu.add_button('exit', 'EXIT', row(5), self.exit_game)
+        self.menu.buttons['exit']['hidden'] = WEB    # a browser tab cannot close itself
         self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
         self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)
         self.pause_menu.add_button('settings', 'SETTINGS', row(2), lambda: self.open_settings(STATE_PAUSED))

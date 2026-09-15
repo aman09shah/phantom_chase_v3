@@ -21,6 +21,10 @@ MAIN = '''"""Browser entry point for pygbag: nothing may follow asyncio.run."""
 
 import asyncio
 
+# pygbag sets up only the packages this file imports; it never reads
+# phantoms_assasin, so without this line pygame arrives as an empty shell.
+import pygame  # noqa: F401
+
 import phantoms_assasin
 
 

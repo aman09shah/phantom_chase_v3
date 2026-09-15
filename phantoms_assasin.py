@@ -4,7 +4,10 @@
 
 import asyncio
 import pygame
-import numpy as np
+try:
+    import numpy as np      # only to synthesise audio when the baked files are missing
+except ImportError:         # the browser build ships the baked files instead
+    np = None
 import random
 import math
 import time
@@ -365,8 +368,29 @@ class InputState:
 # SOUND MANAGER
 # ============================================================================
 
+# Audio baked from the synthesis below by tools/bake_audio.py. Loading the files is
+# faster than synthesising at start-up, and needs no numpy, which the browser build
+# cannot count on. If any file is missing the game synthesises instead.
+AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'audio')
+SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
+             'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
+             'phantom_near', 'explosion')
+BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
+                    'flash_hit', 'run_impact', 'error_beep')
+
+
+def load_baked_sounds(folder, names):
+    """{name: Sound} from *folder*/<name>.ogg, or None if the folder or any file is missing."""
+    if not folder:
+        return None
+    paths = {name: os.path.join(folder, name + '.ogg') for name in names}
+    if not all(os.path.exists(path) for path in paths.values()):
+        return None
+    return {name: pygame.mixer.Sound(path) for name, path in paths.items()}
+
+
 class SoundManager:
-    def __init__(self):
+    def __init__(self, audio_dir=AUDIO_DIR):
         self.enabled = True
         self.sounds = {}
         self.menu_music = None
@@ -375,9 +399,18 @@ class SoundManager:
         self._current_track = None
         self.available = True
         self.music_volume = self.sfx_volume = 1.0
+        self.source = None      # 'baked' or 'synthesised'
         try:
-            self._gen()
-            self._generate_music()
+            sfx = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'sfx'), SFX_NAMES)
+            music = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'music'), ('menu', 'game'))
+            if sfx is not None and music is not None:
+                self.sounds = sfx
+                self.menu_music, self.game_music = music['menu'], music['game']
+                self.source = 'baked'
+            else:
+                self._gen()
+                self._generate_music()
+                self.source = 'synthesised'
         except Exception:
             self.enabled = False
             self.available = False
@@ -3912,7 +3945,7 @@ class BootScreen:
     RUN_APPEAR = 9.8
     TRANSITION = 11.8
 
-    def __init__(self):
+    def __init__(self, audio_dir=AUDIO_DIR):
         self.start_time = None
         self.finished = False
         self.phase = 0  # 0=boot/gap1, 1=corrupt/gap2, 2=RUN
@@ -3974,7 +4007,11 @@ class BootScreen:
         self.sounds = {}
         self._sound_triggers_fired = set()  # Track which one-shot sounds have played
         try:
-            self._generate_sounds()
+            baked = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'boot'), BOOT_SOUND_NAMES)
+            if baked is not None:
+                self.sounds = baked
+            else:
+                self._generate_sounds()
         except Exception:
             pass
 

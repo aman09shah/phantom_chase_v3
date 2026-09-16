@@ -73,6 +73,7 @@ def run(frames=120):
     G._game_over()
     measure("game over")
     G.restart_game()
+    G.resume_game()                    # the countdown now follows a pause or a continue
     G._countdown_start = time.time() - 1.2
     measure("countdown")
     G.open_shop()

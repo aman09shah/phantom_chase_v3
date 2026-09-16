@@ -102,6 +102,7 @@ def capture(out_dir):
     shot("game_over")
 
     G.restart_game()
+    G.resume_game()                    # the countdown now follows a pause or a continue
     G._countdown_start = FROZEN_WALL - 1.2
     shot("countdown_2")
     G._countdown_start = FROZEN_WALL - 3.1

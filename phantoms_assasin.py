@@ -2879,6 +2879,10 @@ class MenuSystem:
     )
     MENU_RAIN_CHARS = "0123456789ABCDEF<>/=+*#"
     MENU_SWEEP_STEPS = 128     # positions the title's sweeping highlight is cached at
+    # The buttons flicker in, then settle: they take clicks from BUTTONS_AT_S
+    TEASER_AT_S = 0.3
+    BUTTONS_AT_S = 0.6
+    BUTTON_GLITCH_S = 0.6
 
     def _menu_cache(self):
         """Everything about the main menu background that does not change, built once."""
@@ -3333,18 +3337,18 @@ class MenuSystem:
         surface.blit(stat_surf, (WIDTH // 2 - stat_surf.get_width() // 2, stats_y))
 
         # === BUTTONS (custom styled) — appear after intro delay ===
-        if menu_elapsed > 2.5:
-            # Glitch effect: strong at first, fades to 0 over 1.5 seconds
-            glitch_frac = max(0.0, 1.0 - (menu_elapsed - 2.5) / 1.5)
+        if menu_elapsed > self.BUTTONS_AT_S:
+            # Glitch effect: strong at first, fades to nothing
+            glitch_frac = max(0.0, 1.0 - (menu_elapsed - self.BUTTONS_AT_S) / self.BUTTON_GLITCH_S)
             self._draw_buttons(surface, t, glitch_amount=glitch_frac)
-        elif menu_elapsed > 2.0:
+        elif menu_elapsed > self.TEASER_AT_S:
             # Teaser: brief flashes before buttons materialize
-            if random.random() < (menu_elapsed - 2.0) * 1.5:
+            if random.random() < 0.75 * (menu_elapsed - self.TEASER_AT_S) / (self.BUTTONS_AT_S - self.TEASER_AT_S):
                 self._draw_buttons(surface, t, glitch_amount=0.9)
 
     def handle_event(self, event, sound=None, menu_elapsed=999.0):
         # Don't process clicks until buttons are visible
-        if menu_elapsed < 2.5:
+        if menu_elapsed < self.BUTTONS_AT_S:
             return None
         shown = {name: btn for name, btn in self.buttons.items() if not btn['hidden']}
         if event.type == pygame.MOUSEMOTION:
@@ -3394,17 +3398,17 @@ class MenuSystem:
 class BootScreen:
     """Cinematic boot sequence that plays before the menu."""
 
-    # ---- Timing constants (with gaps between phases) ----
-    # Phase 0 (boot):       0.0  – 3.2s
-    # Gap 1 (cursor blink): 3.2  – 4.8s
-    # Phase 1 (corruption): 4.8  – 8.0s
-    # Gap 2 (fade to dark):  8.0  – 9.2s
-    # Phase 2 (RUN):        9.2  – 11.8s
-    PHASE1_START = 4.8
-    PHASE2_START = 9.2
-    BLACKOUT_TIME = 9.2
-    RUN_APPEAR = 9.8
-    TRANSITION = 11.8
+    # ---- Timeline: under two seconds, then a title that waits for the player ----
+    # 0.00 boot lines type out      0.60 the signal breaks up     1.20 blackout
+    # 1.35 RUN. slams in            1.85 "press any key" appears, and it waits
+    PHASE1_START = 0.60
+    PHASE2_START = 1.20
+    BLACKOUT_TIME = 1.20
+    RUN_APPEAR = 1.35
+    PROMPT_AT = 1.85
+    BAR_START, BAR_END = 0.46, 0.58     # the loading bar fills in this window
+    FADE_S = 0.25                       # the corrupted text fades to black over this long
+    RUN_GLITCHES = ("RUN.", "RUN_", "R#N.", "RUN!", "R0N.")
 
     def __init__(self, audio_dir=AUDIO_DIR):
         self.start_time = None
@@ -3418,23 +3422,26 @@ class BootScreen:
 
         # Phase 0: Boot text
         self.boot_lines = [
-            (0.0,  "INITIALIZING SYSTEM..."),
-            (0.8,  "LOADING CORE MODULES..."),
-            (1.6,  "MEMORY CHECK: OK"),
-            (2.0,  "SIGNAL LINK: UNSTABLE"),
-            (2.5,  ""),  # loading bar
+            (0.00, "INITIALIZING SYSTEM..."),
+            (0.15, "LOADING CORE MODULES..."),
+            (0.28, "MEMORY CHECK: OK"),
+            (0.38, "SIGNAL LINK: UNSTABLE"),
+            (self.BAR_START, ""),  # loading bar
         ]
         # Phase 1: Corruption text (starts at PHASE1_START)
         self.corrupt_lines = [
-            (self.PHASE1_START + 0.0, "SIGNAL LOST..."),
-            (self.PHASE1_START + 0.6, "RECONNECTING..."),
-            (self.PHASE1_START + 1.2, "ERR0R_#91"),
-            (self.PHASE1_START + 1.9, "...they are watching..."),
-            (self.PHASE1_START + 2.6, "...don't stop..."),
+            (self.PHASE1_START + 0.00, "SIGNAL LOST..."),
+            (self.PHASE1_START + 0.12, "RECONNECTING..."),
+            (self.PHASE1_START + 0.22, "ERR0R_#91"),
+            (self.PHASE1_START + 0.32, "...they are watching..."),
+            (self.PHASE1_START + 0.44, "...don't stop..."),
         ]
 
-        # Typewriter
-        self.char_speed = 0.03
+        # Typewriter: a line types out in about a fifth of a second
+        self.char_speed = 0.008
+        # RUN. with its glow, composed once per spelling rather than every frame
+        self._run_patches = {}
+        self._run_whites = {}
 
         # Effects
         self.loading_bar_progress = 0.0
@@ -3641,8 +3648,8 @@ class BootScreen:
             self._play_once('run_slam', 'run_impact')
 
         # Loading bar
-        if 2.5 < el < 3.2:
-            self.loading_bar_progress = min(1.0, (el - 2.5) / 0.7)
+        if self.BAR_START < el:
+            self.loading_bar_progress = min(1.0, (el - self.BAR_START) / (self.BAR_END - self.BAR_START))
 
         # Corruption ramp (within phase 1 window)
         if self.phase == 1:
@@ -3673,8 +3680,6 @@ class BootScreen:
         elif random.random() < 0.3:
             self.glitch_slices = []
 
-        if el >= self.TRANSITION:
-            self.finished = True
 
     def draw(self, surface):
         if self.start_time is None:
@@ -3731,7 +3736,7 @@ class BootScreen:
             y += 35
 
         # Gap after boot text: show blinking cursor on empty line
-        if el > 3.2:
+        if el > self.BAR_END:
             if int(el * 3) % 2 == 0:
                 pygame.draw.rect(self.surf, last_col, (72, y, 12, 22))
 
@@ -3791,8 +3796,8 @@ class BootScreen:
             y += 35
 
         # Gap after corruption text: screen darkens, text fades
-        if el > self.PHASE2_START - 1.2:
-            fade_frac = min(1.0, (el - (self.PHASE2_START - 1.2)) / 1.2)
+        if el > self.PHASE2_START - self.FADE_S:
+            fade_frac = min(1.0, (el - (self.PHASE2_START - self.FADE_S)) / self.FADE_S)
             dark = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             dark.fill((0, 0, 0, int(200 * fade_frac)))
             self.surf.blit(dark, (0, 0))
@@ -3826,32 +3831,20 @@ class BootScreen:
 
         pulse = abs(math.sin(dt_run * 4)) * 0.3 + 0.7
         glitch = random.random() < 0.08
+        text = random.choice(self.RUN_GLITCHES) if glitch else "RUN."
 
-        text = "RUN."
-        if glitch:
-            text = random.choice(["RUN.", "RUN_", "R#N.", "RUN!", "R0N."])
-
-        # Glow layers
-        for glow_col, off in [((0, 60, 60), 8), ((0, 120, 120), 4), ((0, 200, 200), 2)]:
-            sc = tuple(int(c * pulse) for c in glow_col)
-            gs = self.run_font.render(text, True, sc)
-            gr = gs.get_rect(center=(WIDTH // 2 + random.randint(-1, 1),
-                                     HEIGHT // 2 + random.randint(-1, 1)))
-            for dx in range(-off, off + 1, max(1, off // 2)):
-                for dy in range(-off, off + 1, max(1, off // 2)):
-                    self.surf.blit(gs, (gr.x + dx, gr.y + dy))
-
-        # Main text
-        mc = (0, int(255 * pulse), int(255 * pulse))
-        ms = self.run_font.render(text, True, mc)
-        jx = random.randint(-1, 1) if glitch else 0
-        jy = random.randint(-2, 2) if glitch else 0
-        mr = ms.get_rect(center=(WIDTH // 2 + jx, HEIGHT // 2 + jy))
-        self.surf.blit(ms, mr)
+        # Glow and letters in one patch, dimmed by the pulse (it sits on black)
+        patch = self._run_patch(text)
+        patch.set_alpha(int(255 * pulse))
+        jx = random.randint(-2, 2) if glitch else random.randint(-1, 1)
+        jy = random.randint(-2, 2) if glitch else random.randint(-1, 1)
+        self.surf.blit(patch, patch.get_rect(center=(WIDTH // 2 + jx, HEIGHT // 2 + jy)))
 
         # White highlight
         if pulse > 0.9:
-            ws = self.run_font.render(text, True, (255, 255, 255))
+            ws = self._run_whites.get(text)
+            if ws is None:
+                ws = self._run_whites[text] = self.run_font.render(text, True, (255, 255, 255))
             ws.set_alpha(int((pulse - 0.9) * 10 * 80))
             self.surf.blit(ws, ws.get_rect(center=(WIDTH // 2, HEIGHT // 2)))
 
@@ -3862,6 +3855,33 @@ class BootScreen:
             if 0 < sy < HEIGHT - sh:
                 strip = self.surf.subsurface((0, sy, WIDTH, sh)).copy()
                 self.surf.blit(strip, (random.randint(-15, 15), sy))
+
+        # The title waits for the player
+        if el >= self.PROMPT_AT:
+            fade = min(1.0, (el - self.PROMPT_AT) / 0.4)
+            blink = 0.55 + 0.45 * abs(math.sin((el - self.PROMPT_AT) * 2.5))
+            alpha = int(255 * fade * blink) // 16 * 16
+            if alpha > 0:
+                prompt = text_surface(self.PROMPT, 34, (120, 255, 220), alpha)
+                self.surf.blit(prompt, (WIDTH // 2 - prompt.get_width() // 2, HEIGHT // 2 + 110))
+
+    PROMPT = "TAP OR PRESS ANY KEY" if WEB else "PRESS ANY KEY"
+
+    def _run_patch(self, text):
+        """RUN. with its three glow layers, composed at full brightness on black."""
+        patch = self._run_patches.get(text)
+        if patch is None:
+            margin = 10
+            main = self.run_font.render(text, True, (0, 255, 255))
+            patch = pygame.Surface((main.get_width() + margin * 2, main.get_height() + margin * 2))
+            for glow_col, off in [((0, 60, 60), 8), ((0, 120, 120), 4), ((0, 200, 200), 2)]:
+                gs = self.run_font.render(text, True, glow_col)
+                for dx in range(-off, off + 1, max(1, off // 2)):
+                    for dy in range(-off, off + 1, max(1, off // 2)):
+                        patch.blit(gs, (margin + dx, margin + dy))
+            patch.blit(main, (margin, margin))
+            self._run_patches[text] = patch
+        return patch
 
 
 # ============================================================================
@@ -4209,6 +4229,10 @@ class Game:
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'))
+        # The boot sequence plays on the very first launch; after that the game opens on the menu
+        self.intro_seen = bool(self.save_data.get('intro_seen'))
+        if self.intro_seen:
+            self.state = STATE_MENU
         self._rebinding = None; self._controls_message = ""
         self._reset_armed = False
         self._fullscreen_applied = False   # the window opens windowed at import
@@ -4219,6 +4243,8 @@ class Game:
         self._shop_scroll = 0
         self._menu_enter_time = time.time()  # Track when menu was entered
         self._first_menu_visit = True  # Glitch intro only on first launch
+        if self.state == STATE_MENU:
+            self.sound.play_music('menu')
         self.reset_game()
         self.damage_flash = 0; self.level_up_flash = 0
 
@@ -4361,15 +4387,28 @@ class Game:
         self.sim.init_world()
 
     def start_game(self):
+        """Straight into a new run.
+
+        Retrying is the loop a runner lives on, so a new run has no countdown: the
+        Phantom's grace period already makes its first seconds safe.  A short
+        CHASE! cue plays over the running game instead.
+        """
         self.reset_game(); self._init_world()
-        self._countdown_start = time.time()
-        self.state = STATE_COUNTDOWN
+        self.state = STATE_PLAYING
+        self.sound.play('beep_go')
         self.sound.play_music('game')
+
+    def _begin_countdown(self):
+        """3, 2, 1 over the frozen world, so a player coming back from a pause or a
+        continue can find their feet before it moves again."""
+        self._countdown_start = time.time()
+        self._countdown_last_beep = -1
+        self.state = STATE_COUNTDOWN
 
     def open_shop(self): self._shop_scroll = 0; self._shop_selected = None; self.state = STATE_SHOP
     def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
     def exit_game(self): self._save(); pygame.quit(); sys.exit()   # exit() is absent from frozen builds
-    def resume_game(self): self.state = STATE_PLAYING
+    def resume_game(self): self._begin_countdown()
 
     # ---- settings & stats ---------------------------------------------------
 
@@ -4582,10 +4621,16 @@ class Game:
         self._record_run()
         self._save()
     def restart_game(self):
-        self.reset_game(); self._init_world()
-        self._countdown_start = time.time()
-        self.state = STATE_COUNTDOWN
-        self.sound.play_music('game')
+        self.start_game()
+    def _finish_intro(self):
+        """Leave the boot sequence for the menu, and remember it has been seen."""
+        self.state = STATE_MENU
+        self._menu_enter_time = time.time()
+        self.sound.play_music('menu')
+        if not self.intro_seen:
+            self.intro_seen = True
+            self._save(bank_coins=False)
+
     def to_menu(self):
         self._save()
         self.state = STATE_MENU
@@ -4636,6 +4681,7 @@ class Game:
                 'settings': getattr(self, 'settings', dict(DEFAULT_SETTINGS)),
                 'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
+                'intro_seen': getattr(self, 'intro_seen', False),
             }
             # Write a temporary file and swap it in.  Writing in place meant a
             # crash mid-write left a truncated file, which loads as {} and
@@ -4649,11 +4695,7 @@ class Game:
     def update(self, dt):
         # Handle boot screen
         if self.state == STATE_BOOT_SCREEN:
-            self.boot_screen.update(dt)
-            if self.boot_screen.finished:
-                self.state = STATE_MENU
-                self._menu_enter_time = time.time()
-                self.sound.play_music('menu')
+            self.boot_screen.update(dt)       # it waits on its title until a key or tap
             return
         # Handle countdown -> playing transition
         if self.state == STATE_COUNTDOWN:
@@ -4741,7 +4783,25 @@ class Game:
             self._draw_countdown()
         else:
             self._draw_game()
+            self._draw_run_start_cue()
         pygame.display.flip()
+
+    RUN_CUE_S = 0.9
+
+    def _draw_run_start_cue(self):
+        """CHASE! rising and fading over a run's first moments, in place of a countdown.
+
+        Timed on game time, so a pause holds it and a stalled frame cannot skip it.
+        """
+        elapsed = self.game_time
+        if not 0 <= elapsed < self.RUN_CUE_S or self.state != STATE_PLAYING or not self.world_ready:
+            return
+        frac = elapsed / self.RUN_CUE_S
+        alpha = int(255 * (1 - frac ** 2)) // 16 * 16     # a few cached steps, not one a frame
+        if alpha <= 0:
+            return
+        cue = text_surface("CHASE!", 120, NEON_RED, alpha)
+        screen.blit(cue, (WIDTH // 2 - cue.get_width() // 2, int(HEIGHT * 0.3 - frac * 40)))
 
     def _draw_game(self):
         if not self.world_ready: return
@@ -5288,7 +5348,7 @@ class Game:
                 self.enemy.world_x = self.player.world_x - REVIVE_PHANTOM_GAP
                 self.enemy.stunned = REVIVE_PHANTOM_STUN
             self.sound.play('powerup')
-            self.state = STATE_PLAYING
+            self._begin_countdown()
 
     def _continue_decline(self):
         """Player declined or timer ran out — go to game over."""
@@ -5637,9 +5697,10 @@ class Game:
         for key, r in getattr(self, '_gameover_buttons', {}).items():
             if r.collidepoint(pos):
                 self.sound.play('click')
-                self.to_menu()
                 if key == 'again':
                     self.start_game()
+                else:
+                    self.to_menu()
 
     # ---- main loop ------------------------------------------------------------
     # The world always advances in fixed 1/60 s steps, whatever the display does.
@@ -5681,16 +5742,15 @@ class Game:
         if self.state == STATE_CONTROLS and self._rebinding and event.type == pygame.KEYDOWN:
             self.finish_rebind(event.key)      # this key is the new binding
             return keep_running
+        if self.state == STATE_BOOT_SCREEN:
+            # Any key, click, tap or pad button ends the intro, and does nothing else
+            if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.JOYBUTTONDOWN):
+                self._finish_intro()
+            return keep_running
         if event.type == pygame.KEYDOWN:
-            # Skip boot screen
-            if self.state == STATE_BOOT_SCREEN:
-                if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
-                    self.state = STATE_MENU
-                    self._menu_enter_time = time.time()
-                    self.sound.play_music('menu')
-            elif event.key in (pygame.K_ESCAPE, pygame.K_p):
+            if event.key in (pygame.K_ESCAPE, pygame.K_p):
                 if self.state == STATE_PLAYING: self.state = STATE_PAUSED
-                elif self.state == STATE_PAUSED: self.state = STATE_PLAYING
+                elif self.state == STATE_PAUSED: self.resume_game()
                 elif event.key == pygame.K_ESCAPE:
                     if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS): self.to_menu()
                     elif self.state == STATE_CONTROLS: self.close_controls()
@@ -5701,7 +5761,7 @@ class Game:
             if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
             if self.state == STATE_GAME_OVER:
                 if event.key == pygame.K_SPACE: self.to_menu()
-                elif event.key in (pygame.K_r, pygame.K_RETURN): self.to_menu(); self.start_game()
+                elif event.key in (pygame.K_r, pygame.K_RETURN): self.start_game()
             elif self.state == STATE_CONTINUE:
                 if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()

@@ -217,12 +217,73 @@ def test_an_old_save_keeps_its_high_score_apart(tmp_path, monkeypatch):
     assert (again.high_score, again.legacy_high_score) == (0, 250_000)
 
 
-def test_play_again_starts_a_new_run(g):
+def test_play_again_starts_a_new_run_at_once(g):
     _play(g, 10)
     _die(g)
     g.draw()
     g._handle_game_over_click(g._gameover_buttons["again"].center)
+    assert g.state == game.STATE_PLAYING and g.sim.game_time == 0
+
+
+def test_r_on_game_over_is_an_instant_retry(g):
+    _play(g, 10)
+    _die(g)
+    g.handle_event(_keydown(pg.K_r))
+    assert g.state == game.STATE_PLAYING and g.sim.game_time == 0
+
+
+# ---- starting, pausing and continuing ---------------------------------------------
+
+def _keydown(key):
+    return pg.event.Event(pg.KEYDOWN, key=key, mod=0, unicode="", scancode=0)
+
+
+def test_a_new_run_moves_from_its_first_frame(g):
+    g.start_game()
+    assert g.state == game.STATE_PLAYING
+    start = g.sim.player.distance
+    for _ in range(30):
+        g.update(1 / 60)
+    assert g.sim.player.distance > start
+
+
+def test_the_pause_menu_restart_is_instant_too(g):
+    _play(g, 30)
+    g.restart_game()
+    assert g.state == game.STATE_PLAYING and g.sim.game_time == 0
+
+
+def test_unpausing_counts_down_over_a_frozen_world(g):
+    _play(g, 30)
+    g.handle_event(_keydown(pg.K_ESCAPE))
+    assert g.state == game.STATE_PAUSED
+    g.handle_event(_keydown(pg.K_ESCAPE))
     assert g.state == game.STATE_COUNTDOWN
+    frame = g.sim.frame
+    g.update(1 / 60)
+    assert g.sim.frame == frame
+    g._countdown_start -= 10
+    g.update(1 / 60)
+    assert g.state == game.STATE_PLAYING
+
+
+def test_a_continue_resumes_through_the_countdown(g):
+    g.total_coins = 1000
+    _play(g, 30)
+    _die(g)
+    assert g.state == game.STATE_CONTINUE
+    g._continue_revive()
+    assert g.state == game.STATE_COUNTDOWN
+
+
+def test_the_chase_cue_shows_over_a_new_run_and_then_goes(g):
+    g.start_game()
+    g.draw()
+    assert 0 <= g.game_time < g.RUN_CUE_S
+    for _ in range(int(g.RUN_CUE_S * 60) + 2):
+        g.update(1 / 60)
+    assert g.game_time >= g.RUN_CUE_S
+    g.draw()
 
 
 def test_stats_screen_renders(g):

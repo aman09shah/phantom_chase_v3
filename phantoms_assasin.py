@@ -725,6 +725,15 @@ class Obstacle:
 # ============================================================================
 
 class Player:
+    # Each earnable move, as the flag the movement code reads
+    MOVE_FLAGS = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot'}
+
+    def has_move(self, move):
+        return getattr(self, self.MOVE_FLAGS[move])
+
+    def grant_move(self, move):
+        setattr(self, self.MOVE_FLAGS[move], True)
+
     def __init__(self, x=SPAWN_X, y=SPAWN_Y):
         self.world_x = float(x); self.y = float(y)
         self.vx = 0.0; self.vy = 0.0
@@ -736,6 +745,7 @@ class Player:
         self.coins_collected = 0   # every coin picked up this run; spending never lowers it
         self.invincible = 0
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
+        self.last_hurt_by = None   # 'phantom', 'pit', 'spikes'...: at death, the cause of it
         self.fireball_cooldown = 0; self.fireballs = []
         self.dash_cooldown = 0; self.dash_timer = 0
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
@@ -894,7 +904,7 @@ class Player:
         self.prev_on_ground = was_on_ground
         if self.land_squash > 0: self.land_squash -= 1
 
-        if self.y > HEIGHT + 300: self.health = 0
+        if self.y > HEIGHT + 300: self.health = 0; self.last_hurt_by = 'pit'
         if self.invincible > 0: self.invincible -= 1
         if self.shield_timer > 0: self.shield_timer -= 1
         if self.magnet_timer > 0: self.magnet_timer -= 1
@@ -1713,6 +1723,7 @@ class ChaserEnemy:
             if fb.active and math.hypot(pdx, pdy) < 25 and player.invincible == 0:
                 if player.shield_timer <= 0:
                     player.health -= PHANTOM_FIREBALL_DAMAGE; player.invincible = SHOT_INVINCIBLE_FRAMES
+                    player.last_hurt_by = 'phantom_shot'
                 fb.active = False
             if not fb.active: self.fireballs.remove(fb)
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
@@ -1724,6 +1735,7 @@ class ChaserEnemy:
             self.contact_count += 1   # reward signal (env diffs this)
             if player.shield_timer <= 0:
                 player.health -= PHANTOM_CONTACT_DAMAGE
+                player.last_hurt_by = 'phantom'
                 sound.play('damage')
                 camera.add_shake(8)
                 particles.emit(player.world_x, player.y - player.height//2, 8, NEON_RED,
@@ -1997,6 +2009,7 @@ class CyberGun:
             if abs(dx) < 25 and abs(dy) < 30 and player.invincible == 0:
                 if player.shield_timer <= 0:
                     player.health -= CYBER_GUN_DAMAGE
+                    player.last_hurt_by = 'cyber_gun'
                     player.invincible = SHOT_INVINCIBLE_FRAMES
                     sound.play('damage')
                     particles.emit(player.world_x, player.y - player.height // 2,
@@ -2167,6 +2180,7 @@ class HeliBomb:
         if math.hypot(dx, dy) < self.blast_radius and player.invincible == 0:
             if player.shield_timer <= 0:
                 player.health -= self.damage
+                player.last_hurt_by = 'bomb'
                 player.invincible = SHOT_INVINCIBLE_FRAMES
                 sound.play('damage')
 
@@ -3914,8 +3928,11 @@ class SimCore:
     """
 
     def __init__(self, particles, sound, camera, owned_abilities=None,
-                 controller_factory=None):
+                 controller_factory=None, move_unlocks=MOVE_UNLOCKS_M):
         self.particles = particles
+        # (move, metres): each move a run earns the first time it gets that far.
+        # Empty keeps a fixed loadout, for experiments that want one.
+        self.move_unlocks = tuple(move_unlocks)
         self.sound = sound
         self.camera = camera
         self.owned_abilities = {} if owned_abilities is None else owned_abilities
@@ -4011,7 +4028,7 @@ class SimCore:
         Returns an event dict for the shell to react to.  The simulation never
         changes game state and never touches the save file.
         """
-        events = {'unlocked_shoot': False, 'died': False}
+        events = {'unlocked': [], 'died': False}
         self.frame += 1
         self.game_time += dt
         t = self.sim_time
@@ -4025,11 +4042,13 @@ class SimCore:
             # the player reaches a few seconds from now.
             self.world.difficulty_offset = float(self.level_dda.offset(self))
 
-        # Free unlock for anyone who hasn't bought the Neural Blaster.  Meant for
-        # 3000 m, but the check compared pixels with 3000, so it came at 60 m --
-        # nine seconds into every run -- and the shop item sold nothing.
-        if self.player.distance >= FREE_BLASTER_M * PX_PER_M and not self.player.can_shoot:
-            self.player.can_shoot = True; self.sound.play('level_up'); events['unlocked_shoot'] = True
+        # Moves earned by distance.  The player has one from this step on; keeping
+        # it for later runs is the shell's job (the simulation never saves).
+        for move, metres in self.move_unlocks:
+            if self.player.distance >= metres * PX_PER_M and not self.player.has_move(move):
+                self.player.grant_move(move)
+                self.sound.play('level_up')
+                events['unlocked'].append(move)
 
 
         # --- Obstacle type unlocking (time-based) ---
@@ -4155,6 +4174,7 @@ class SimCore:
                 if pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0:
                     if self.player.shield_timer <= 0:
                         self.player.health -= obs.info['damage']
+                        self.player.last_hurt_by = 'spikes'
                         self.sound.play('damage')
                         self.camera.add_shake(6)
                         self.particles.emit(self.player.world_x, self.player.y, 8, NEON_RED,
@@ -4239,6 +4259,7 @@ class Game:
         self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
         self.dda_error = ""                # why adaptive difficulty could not start, if it could not
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
+        self._migrate_to_earned_moves()
         self._apply_settings()
         self._shop_scroll = 0
         self._menu_enter_time = time.time()  # Track when menu was entered
@@ -4397,6 +4418,61 @@ class Game:
         self.state = STATE_PLAYING
         self.sound.play('beep_go')
         self.sound.play_music('game')
+
+    LEGACY_MOVE_PRICES = {'shoot': 30, 'dash': 100, 'double_jump': 150}   # level 1, when moves were bought
+
+    def _migrate_to_earned_moves(self):
+        """A save from when moves were bought: refund what level 1 cost, and hand
+        over every move its best run has already reached.  Runs once per save."""
+        if not self.save_data or self.save_data.get('moves_earned'):
+            return
+        for move, price in self.LEGACY_MOVE_PRICES.items():
+            if int(self.owned_abilities.get(move, 0)) >= 1:
+                self.total_coins += price
+        for move, metres in MOVE_UNLOCKS_M:
+            if self.stats.get('best_distance_m', 0) >= metres:
+                self.owned_abilities[move] = max(1, int(self.owned_abilities.get(move, 0)))
+        self._save(bank_coins=False)
+
+    NEW_MOVE_S = 3.5
+    NEW_MOVE_TEXT = {   # the banner: the move's name, then how to use it
+        'double_jump': ("DOUBLE JUMP", "Press {jump} again in mid-air"),
+        'dash': ("PHASE DASH", "Press {dash}: a burst forward, untouchable"),
+        'shoot': ("NEURAL BLASTER", "Press {shoot} to stun the Phantom behind you"),
+    }
+
+    def _draw_new_move_banner(self):
+        """NEW MOVE, its name and how to use it, for a few seconds after it is earned."""
+        new = getattr(self, '_new_move', None)
+        if new is None or self.state != STATE_PLAYING:
+            return
+        move, at = new
+        age = self.game_time - at
+        if not 0 <= age < self.NEW_MOVE_S:
+            return
+        alpha = int(255 * min(1.0, age / 0.2, (self.NEW_MOVE_S - age) / 0.6)) // 16 * 16
+        if alpha <= 0:
+            return
+        name, how = self.NEW_MOVE_TEXT[move]
+        keys = {action: key_label(key) for action, key in self.input.bindings.items()}
+        lines = (text_surface("NEW MOVE", 30, NEON_YELLOW, alpha),
+                 text_surface(name, 72, NEON_CYAN, alpha),
+                 text_surface(how.format(**keys), 34, WHITE, alpha))
+        width = max(s.get_width() for s in lines) + 60
+        height = sum(s.get_height() for s in lines) + 32
+        top = 200                      # below the Phantom's ability banner, above the action
+        screen.blit(alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 12), (WIDTH // 2 - width // 2, top))
+        y = top + 12
+        for s in lines:
+            screen.blit(s, (WIDTH // 2 - s.get_width() // 2, y))
+            y += s.get_height() + 4
+
+    def _move_unlocked(self, move):
+        """A move earned mid-run: kept for good at once, and marked with a moment."""
+        self.owned_abilities[move] = max(1, int(self.owned_abilities.get(move, 0)))
+        self._save(bank_coins=False)
+        self.level_up_flash = 60
+        self._new_move = (move, self.game_time)
 
     def _begin_countdown(self):
         """3, 2, 1 over the frozen world, so a player coming back from a pause or a
@@ -4682,6 +4758,7 @@ class Game:
                 'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
                 'intro_seen': getattr(self, 'intro_seen', False),
+                'moves_earned': True,
             }
             # Write a temporary file and swap it in.  Writing in place meant a
             # crash mid-write left a truncated file, which loads as {} and
@@ -4723,8 +4800,8 @@ class Game:
         if self.player.health < health_before:
             self.damage_flash = 12   # declared from the start, never set: hits had no feedback
 
-        if events['unlocked_shoot']:
-            self.level_up_flash = 60
+        for move in events['unlocked']:
+            self._move_unlocked(move)
 
         if events['died']:
             self.sound.play('death')
@@ -4784,6 +4861,7 @@ class Game:
         else:
             self._draw_game()
             self._draw_run_start_cue()
+            self._draw_new_move_banner()
         pygame.display.flip()
 
     RUN_CUE_S = 0.9
@@ -4821,11 +4899,20 @@ class Game:
         self.particles.draw(screen, cam_x)
         self._draw_hud(t)
         if self.damage_flash > 0 and self.settings['flash_effects']:
-            fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            fl.fill((255,0,0,int(self.damage_flash*8))); screen.blit(fl, (0,0))
+            screen.blit(self._flash((255, 0, 0), int(self.damage_flash * 8)), (0, 0))
         if self.level_up_flash > 0 and self.settings['flash_effects']:
-            fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            fl.fill((0,255,255,int(self.level_up_flash*3))); screen.blit(fl, (0,0))
+            screen.blit(self._flash((0, 255, 255), int(self.level_up_flash * 3)), (0, 0))
+
+    def _flash(self, colour, alpha):
+        """A full-screen tint: one plain surface per colour, faded with surface alpha.
+        A fresh per-pixel alpha layer every frame cost 10-30 ms in the browser."""
+        flashes = self.__dict__.setdefault('_flashes', {})
+        surf = flashes.get(colour)
+        if surf is None:
+            surf = flashes[colour] = pygame.Surface((WIDTH, HEIGHT))
+            surf.fill(colour)
+        surf.set_alpha(min(255, alpha))
+        return surf
 
     def _draw_coin_icon(self, x, y, size=10):
         """Draw a small animated coin icon."""
@@ -4930,15 +5017,23 @@ class Game:
     def _shop_rows(self):
         """Every shop row as it stands now: what the next purchase is, and its state.
 
-        state is 'buy', 'owned' (single-level item), 'max' (every level
-        bought), 'equip' (skin owned, not worn) or 'equipped'.
+        state is 'buy', 'locked' (a move not yet earned), 'owned' or 'earned'
+        (single-level item), 'max' (every level bought), 'equip' (skin owned,
+        not worn) or 'equipped'.
         """
         rows = []
+        earned_at = dict(MOVE_UNLOCKS_M)
         for key, name, category, levels in SHOP_ITEMS:
             level = min(int(self.owned_abilities.get(key, 0)), len(levels))
             maxed = level >= len(levels)
+            if key in earned_at and level == 0:
+                rows.append({'key': key, 'label': name, 'category': category, 'price': None,
+                             'desc': f"Earned by reaching {earned_at[key]} m in a run",
+                             'state': 'locked', 'status': f"{earned_at[key]} m"})
+                continue
             if len(levels) == 1:
-                label, state, desc = name, 'owned' if maxed else 'buy', levels[0][1]
+                label, desc = name, levels[0][1]
+                state = ('earned' if key in earned_at else 'owned') if maxed else 'buy'
             else:
                 label = f"{name}   Lv {level}/{len(levels)}"
                 state = 'max' if maxed else 'buy'
@@ -4980,9 +5075,9 @@ class Game:
             ("CONTROLS", NEON_CYAN, [
                 "SPACE / W / UP  —  Jump  (hold for higher jump)",
                 "RIGHT / D       —  Sprint  (1.5x speed)",
-                "F               —  Shoot fireball backward  (Neural Blaster, or free at 3,000 m)",
-                "SHIFT           —  Dash  (invincible burst, needs Phase Dash)",
-                "SPACE (in air)  —  Double Jump  (needs Anti-Grav Boots)",
+                f"SPACE (in air)  —  Double Jump  (earned at {dict(MOVE_UNLOCKS_M)['double_jump']} m)",
+                f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
+                f"F               —  Shoot backward to stun the Phantom  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
                 "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
@@ -5051,7 +5146,7 @@ class Game:
             ]),
             ("SHOP ITEMS", NEON_GREEN, [
                 # Prices come from SHOP_ITEMS, so the guide cannot drift from the shop.
-                f"{name}  ({' / '.join(str(price) for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
+                f"{name}  ({' / '.join(str(price) if price else 'earned' for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
                 for key, name, _, levels in SHOP_ITEMS
             ] + [
                 f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  cosmetic colour changes",
@@ -5064,7 +5159,7 @@ class Game:
                 "5. Use barriers strategically — the enemy gets blocked too!",
                 "6. Jumped short of a pit? Aero Dash (Phase Dash level 2) can carry you over.",
                 "7. The day/night cycle is cosmetic — it doesn't affect gameplay.",
-                "8. Shooting unlocks for free at 3,000 m, even without the Neural Blaster.",
+                "8. Double jump, dash and shooting are earned by distance, and kept for good.",
             ]),
         ]
 
@@ -5224,11 +5319,13 @@ class Game:
             focus = i == selected
             state, price = row['state'], row['price']
             affordable = price is not None and avail >= price
-            if state == 'equip':
+            if state == 'locked':
+                bg_col, status, status_col = (35, 35, 55), row['status'], (150, 160, 200)
+            elif state == 'equip':
                 bg_col, status, status_col = (30, 100, 30), "EQUIP", NEON_CYAN
             elif state != 'buy':
                 bg_col, status_col = (30, 100, 30), NEON_GREEN
-                status = {'owned': "OWNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
+                status = {'owned': "OWNED", 'earned': "EARNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
             elif affordable:
                 bg_col, status, status_col = (60, 60, 130) if focus else (40, 40, 90), f"{price} coins", NEON_YELLOW
             else:

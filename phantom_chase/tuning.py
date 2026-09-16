@@ -34,7 +34,12 @@ FIREBALL_COOLDOWN_MAX = 150
 FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 2
 FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom
 FIREBALL_STUN_LONG = 150        # Neural Blaster level 3
-FREE_BLASTER_M = 3000           # shooting unlocks for free this far into a run
+# Moves are earned, not bought: each unlocks for good the first time a run gets
+# this far (metres).  The shop sells what comes after: Aero Dash, faster
+# recharges, a longer stun.
+# Set with tools/sim_careers.py: double jump about 18 s into everyone's first run,
+# dash within the first run or two, the blaster by the third or fourth.
+MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 350), ('shoot', 500))
 ARMOR_HP_PER_LEVEL = 25
 
 # ---- getting hit ------------------------------------------------------------------------
@@ -121,16 +126,17 @@ REVIVE_PHANTOM_STUN = 120
 # stores the level reached under the key; saves from before levels stored True,
 # which reads as level 1.
 SHOP_ITEMS = (
+    # A price of None is a level earned by distance (MOVE_UNLOCKS_M), not bought
     ('shoot', 'Neural Blaster', 'ability', (
-        (30, 'Shoot fireballs backward (F)'),   # a first run earns about 46 coins
+        (None, 'Shoot fireballs backward (F)'),
         (150, 'Faster recharge: 2.5 s -> 1.7 s'),
         (300, 'Longer stun: 1.5 s -> 2.5 s'))),
     ('dash', 'Phase Dash', 'ability', (
-        (100, 'SHIFT: a burst of speed, invincible'),
+        (None, 'SHIFT: a burst of speed, invincible'),
         (200, 'Aero Dash: a mid-air dash holds your height'),
         (300, 'Faster recharge: 2 s -> 1.2 s'))),
     ('double_jump', 'Anti-Grav Boots', 'ability', (
-        (150, 'Jump again in mid-air'),)),
+        (None, 'Jump again in mid-air'),)),
     ('armor_level', 'Reinforced Armor', 'upgrade',
      tuple((price, f'+{ARMOR_HP_PER_LEVEL} max HP') for price in (75, 150, 250, 400))),
     ('revival_potion', 'Revival Potion', 'upgrade',

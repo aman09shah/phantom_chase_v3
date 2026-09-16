@@ -46,12 +46,13 @@ def test_a_save_from_before_levels_reads_as_level_one(g):
 
 def test_levels_cost_more_each_time_and_stop_at_the_top(g):
     g.total_coins = 10_000
+    g.owned_abilities["shoot"] = 1                     # level 1 is earned by distance
     prices = []
     while _row(g, "shoot")["state"] == "buy":
         row = _row(g, "shoot")
         prices.append(row["price"])
         assert g._buy(row)
-    assert len(prices) == 3 and prices == sorted(set(prices))
+    assert len(prices) == 2 and prices == sorted(set(prices))
     assert g.total_coins == 10_000 - sum(prices)
     assert _row(g, "shoot")["state"] == "max"
     assert not g._buy(_row(g, "shoot"))
@@ -59,7 +60,7 @@ def test_levels_cost_more_each_time_and_stop_at_the_top(g):
 
 
 def test_progression_lasts_several_times_longer_than_it_did():
-    total = sum(price for _, _, _, levels in game.SHOP_ITEMS for price, _ in levels)
+    total = sum(price or 0 for _, _, _, levels in game.SHOP_ITEMS for price, _ in levels)
     assert total > 3 * 795          # every ability and upgrade used to cost 795 coins
 
 
@@ -72,19 +73,20 @@ def test_skins_buy_then_equip(g):
     assert not g._buy(_row(g, "pink"))                 # already worn
 
 
-def test_a_first_run_buys_the_first_defence():
-    # A careful scripted player earns about 46 coins in a first run, with nothing
-    # to fight the Phantom off with; the Neural Blaster has to be within reach.
-    (first_price, _), *_ = game.SHOP_ITEMS[0][3]
-    assert game.SHOP_ITEMS[0][0] == "shoot" and first_price <= 40
+def test_something_is_for_sale_within_two_first_runs():
+    # A first run earns about 46 coins.  The moves themselves are earned by
+    # distance, so the shop has to offer something within a couple of runs.
+    cheapest = min(price for _, _, _, levels in game.SHOP_ITEMS for price, _ in levels if price)
+    assert cheapest <= 100
 
 
 def test_the_shop_works_from_the_keyboard(g):
-    g.total_coins = 60
+    g.total_coins = 160
+    g.owned_abilities["shoot"] = 1
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == 0
     g._handle_shop_key(pg.K_RETURN)
-    assert g.owned_abilities["shoot"] == 1 and g.total_coins == 30
+    assert g.owned_abilities["shoot"] == 2 and g.total_coins == 10
     g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
     assert g._shop_selected == len(g._shop_rows()) - 1
     assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view
@@ -97,6 +99,7 @@ def test_every_shop_text_fits_its_row(g):
         texts.append(f"{name}   Lv {len(levels)}/{len(levels)}")
         texts += [f"Lv {i + 1}: {desc}" for i, (_, desc) in enumerate(levels)] + [levels[0][1]]
     texts += [desc for _, _, desc, _ in game.SKINS]
+    texts += [f"Earned by reaching {metres} m in a run" for _, metres in game.MOVE_UNLOCKS_M]
     for text in texts:
         assert g.font_sm.size(text)[0] <= 420, text     # the status column starts 440px in
     assert g.font.size("800 coins")[0] <= 170
@@ -152,10 +155,12 @@ def test_neural_blaster_level_three_stuns_longer():
     assert enemy.stunned == game.FIREBALL_STUN_LONG
 
 
-def test_shooting_unlocks_for_free_at_3000_m_not_60():
+def test_shooting_is_earned_at_its_distance_in_metres_not_pixels():
+    # The free blaster this replaced compared pixels with metres and came at 60 m.
+    earned_at = dict(game.MOVE_UNLOCKS_M)["shoot"]
     sim = _sim({})
     p = sim.player
-    for metres, expected in ((60, False), (2990, False), (3001, True)):
+    for metres, expected in ((earned_at / game.PX_PER_M + 1, False), (earned_at - 10, False), (earned_at + 1, True)):
         p.world_x = game.SPAWN_X + metres * game.PX_PER_M
         p.distance = p.world_x - game.SPAWN_X
         sim.camera.x = p.distance

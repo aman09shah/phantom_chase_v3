@@ -78,14 +78,17 @@ STEALTH_SHOT_COOLDOWN = 180
 
 # ---- threats ------------------------------------------------------------------------------
 BARRIER_START_S = (10, 20)      # walls start somewhere in this window
-HAZARD_START_S = 60.0           # spikes join the walls a minute in
+# The threat curve, set with tools/sim_careers.py so every play style meets every
+# threat in its first run: walls first met ~25 s, the Cyber Gun 30 s, the Heli
+# Bomber 40 s (its first bomb a drop interval later), spikes ~42 s.
+HAZARD_START_S = 30.0           # spikes join the walls; their share ramps from 15%
 CYBER_GUN_APPEARS_S = 30.0
 CYBER_GUN_THRESHOLD_S = 20.0    # untouched this long and it charges a shot
 CYBER_GUN_THRESHOLD_MIN_S = 10.0
 CYBER_GUN_THRESHOLD_PER_LEVEL = 1.25
 CYBER_GUN_CHARGE_FRAMES = 45
 CYBER_GUN_SHOT_SPEED = 9
-HELI_APPEARS_S = 60.0
+HELI_APPEARS_S = 40.0
 HELI_DROP_INTERVAL_S = 20.0
 HELI_DROP_INTERVAL_MIN_S = 6.0
 HELI_DROP_FASTER_PER_LEVEL = 1.25   # up to level 8

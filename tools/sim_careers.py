@@ -2,6 +2,7 @@
 
     python tools/sim_careers.py                       # 5 play styles x 8 players x 6 runs
     python tools/sim_careers.py --players 4 --runs 3 --json out.json
+    python tools/sim_careers.py --set HAZARD_START_S=25 --set "BARRIER_START_S=(4, 8)"
 
 Moves earned in a run carry into the next, as in the game; nothing is bought.
 For each run number it reports how long runs last and how far they get, what
@@ -13,6 +14,7 @@ for seeing where the design pushes, not for predicting how people will play.
 """
 
 import argparse
+import ast
 import json
 import os
 import statistics
@@ -73,8 +75,16 @@ def play_run(sim, player, max_steps):
     }
 
 
-def career(family, index, runs, max_steps, move_unlocks, owned=None):
-    """One scripted player's first *runs* runs, carrying earned moves between them."""
+def career(family, index, runs, max_steps, move_unlocks, overrides=None, owned=None):
+    """One scripted player's first *runs* runs, carrying earned moves between them.
+
+    *overrides* sets tuning constants first (in this process: workers do not
+    inherit the parent's).
+    """
+    for name, value in (overrides or {}).items():
+        if not hasattr(game, name):
+            raise ValueError(f"no tuning constant {name}")
+        setattr(game, name, value)
     owned = dict(owned or {})
     player = make_player(family, index)
     results = []
@@ -135,6 +145,8 @@ def _main(argv=None):
     ap.add_argument("--runs", type=int, default=6, help="runs per career")
     ap.add_argument("--max-seconds", type=float, default=300)
     ap.add_argument("--unlocks", help="override distances, e.g. double_jump=150,dash=350,shoot=600, or none")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a tuning constant for this run, e.g. HELI_APPEARS_S=45")
     ap.add_argument("--json", help="write every run's result here")
     args = ap.parse_args(argv)
 
@@ -143,11 +155,14 @@ def _main(argv=None):
         move_unlocks = ()
     elif args.unlocks:
         move_unlocks = tuple((k, float(v)) for k, v in (item.split("=") for item in args.unlocks.split(",")))
+    overrides = {name: ast.literal_eval(value) for name, value in (item.split("=", 1) for item in args.set)}
     max_steps = int(args.max_seconds * FPS)
-    jobs = [(family, index, args.runs, max_steps, move_unlocks) for family in FAMILIES for index in range(args.players)]
+    jobs = [(family, index, args.runs, max_steps, move_unlocks, overrides)
+            for family in FAMILIES for index in range(args.players)]
     with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 2)) as pool:
         results = [r for rs in pool.map(career, *zip(*jobs)) for r in rs]
-    print(f"unlocks: {', '.join(f'{m} at {d:g} m' for m, d in move_unlocks) or 'none'}\n")
+    print(f"unlocks: {', '.join(f'{m} at {d:g} m' for m, d in move_unlocks) or 'none'}")
+    print(f"tuning: {overrides or 'as shipped'}\n")
     print(summarise(results, args.runs))
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=1), encoding="utf-8")

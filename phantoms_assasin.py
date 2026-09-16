@@ -13,7 +13,7 @@ import math
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass
-from typing import List
+from typing import ClassVar, List
 import functools
 import json
 import os
@@ -726,7 +726,7 @@ class Obstacle:
 
 class Player:
     # Each earnable move, as the flag the movement code reads
-    MOVE_FLAGS = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot'}
+    MOVE_FLAGS: ClassVar[dict] = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot'}
 
     def has_move(self, move):
         return getattr(self, self.MOVE_FLAGS[move])
@@ -4251,6 +4251,14 @@ class Game:
         self.input = InputState(self.save_data.get('bindings'))
         # The boot sequence plays on the very first launch; after that the game opens on the menu
         self.intro_seen = bool(self.save_data.get('intro_seen'))
+        tips = self.save_data.get('tips_done')
+        if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
+            # A save from before tips: this player already runs and jumps, and
+            # knows every move they own
+            abilities = self.save_data.get('abilities', {})
+            tips = ['jump', 'sprint'] + [m for m in Player.MOVE_FLAGS if abilities.get(m)]
+        self.tips_done = set(tips or ())
+        self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
         if self.intro_seen:
             self.state = STATE_MENU
         self._rebinding = None; self._controls_message = ""
@@ -4415,11 +4423,12 @@ class Game:
         CHASE! cue plays over the running game instead.
         """
         self.reset_game(); self._init_world()
+        self._tip = None; self._sprint_frames = 0
         self.state = STATE_PLAYING
         self.sound.play('beep_go')
         self.sound.play_music('game')
 
-    LEGACY_MOVE_PRICES = {'shoot': 30, 'dash': 100, 'double_jump': 150}   # level 1, when moves were bought
+    LEGACY_MOVE_PRICES: ClassVar[dict] = {'shoot': 30, 'dash': 100, 'double_jump': 150}   # level 1, when moves were bought
 
     def _migrate_to_earned_moves(self):
         """A save from when moves were bought: refund what level 1 cost, and hand
@@ -4434,8 +4443,121 @@ class Game:
                 self.owned_abilities[move] = max(1, int(self.owned_abilities.get(move, 0)))
         self._save(bank_coins=False)
 
+    # ---- tips: teaching inside the run ---------------------------------------------
+    # One prompt at a time, above the player, at the moment it helps.  Doing the
+    # thing retires its tip for good.
+    TIP_ORDER = ('jump', 'dash', 'shoot', 'sprint', 'double_jump')   # first that applies is shown
+    TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
+        'jump': ('jump', "JUMP"),
+        'double_jump': ('jump', "AGAIN IN MID-AIR"),
+        'dash': ('dash', "DASH THROUGH"),
+        'shoot': ('shoot', "STUN IT"),
+        'sprint': ('sprint', "HOLD TO SPRINT: IT'S BEHIND YOU"),
+    }
+    TIP_MIN_S = 1.2           # a tip stays up at least this long, so it does not flicker
+    SPRINT_TIP_FRAMES = 20    # holding sprint this long counts as having sprinted
+    JUMP_TIP_PX = 420         # a wall, spike or pit this close ahead prompts a jump
+    SPRINT_TIP_PX = 260       # the Phantom this close behind prompts a sprint
+
+    def _tip_snapshot(self):
+        p = self.player
+        return p.jumps_left, p.on_ground, p.dash_timer, p.fireball_cooldown
+
+    def _retire_tip(self, tip):
+        self.tips_done.add(tip)
+        if tip == 'double_jump':
+            self.tips_done.add('jump')
+        if self._tip in self.tips_done:
+            self._tip = None
+
+    def _update_tips(self, before, keys):
+        """Retire the tips the player just acted on, then pick the one to show."""
+        p = self.player
+        jumps_before, grounded_before, dash_before, cooldown_before = before
+        if p.jumps_left < jumps_before:
+            self._retire_tip('double_jump' if not grounded_before and p.can_double_jump else 'jump')
+        self._sprint_frames = self._sprint_frames + 1 if keys[DEFAULT_BINDINGS['sprint']] else 0
+        if self._sprint_frames >= self.SPRINT_TIP_FRAMES:
+            self._retire_tip('sprint')
+        if p.dash_timer > dash_before:
+            self._retire_tip('dash')
+        if p.fireball_cooldown > cooldown_before:
+            self._retire_tip('shoot')
+        if len(self.tips_done) >= len(self.TIP_ORDER):
+            return
+        if self._tip not in (None, *self.tips_done) and self.game_time - self._tip_since < self.TIP_MIN_S:
+            return
+        wanted = next((t for t in self.TIP_ORDER if t not in self.tips_done and self._tip_applies(t)), None)
+        if wanted != self._tip:
+            self._tip, self._tip_since = wanted, self.game_time
+
+    def _tip_applies(self, tip):
+        p, enemy = self.player, self.enemy
+        behind = p.world_x - enemy.world_x if enemy is not None and enemy.active else float('inf')
+        if tip == 'jump':
+            return p.on_ground and self._hazard_ahead_px() < self.JUMP_TIP_PX
+        if tip == 'sprint':
+            return 0 < behind < self.SPRINT_TIP_PX
+        if tip == 'double_jump':
+            return p.can_double_jump and not p.on_ground and p.jumps_left > 0 and p.vy > -6
+        if tip == 'dash':
+            return (p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
+                    and (0 < behind < self.SPRINT_TIP_PX + 60 or self._hazard_ahead_px() < 260))
+        if tip == 'shoot':
+            return p.can_shoot and p.fireball_cooldown == 0 and 0 < behind < 520
+        return False
+
+    def _hazard_ahead_px(self, horizon=JUMP_TIP_PX):
+        """How far ahead the next thing to jump is - a wall, spikes, a ledge at body
+        height or the edge of a pit; *horizon* if there is none."""
+        p = self.player
+        front = p.world_x + p.width / 2
+        body_top, body_bottom = p.y - p.height, p.y
+        nearest = horizon
+        rects = [o.get_rect() for o in self.world.obstacles if o.active]
+        rects += [pl.get_rect() for pl in self.world.platforms]
+        for r in rects:
+            if front <= r.left < front + nearest and r.bottom > body_top + 1 and r.top < body_bottom - 1:
+                nearest = r.left - front
+        footing = [pl for pl in self.world.platforms if abs(pl.y - p.y) <= 12]
+        for d in range(20, int(nearest), 20):
+            x = p.world_x + d
+            if not any(pl.x <= x <= pl.x + pl.width for pl in footing):
+                return d
+        return nearest
+
+    def _draw_tip(self):
+        tip = self._tip
+        if tip is None or self.state != STATE_PLAYING or not self.world_ready:
+            return
+        alpha = min(255, int(255 * (self.game_time - self._tip_since) / 0.15)) // 32 * 32
+        if alpha <= 0:
+            return
+        action, words = self.TIP_TEXT[tip]
+        key = text_surface(key_label(self.input.bindings[action]), 26, WHITE, alpha)
+        label = text_surface(words, 26, NEON_CYAN, alpha)
+        cap_w, cap_h = key.get_width() + 18, key.get_height() + 10
+        width, height = cap_w + label.get_width() + 40, cap_h + 12
+        px = int(self.player.world_x - self.camera.get_x())
+        x = max(10, min(WIDTH - width - 10, px - width // 2))
+        y = max(10, int(self.player.y - self.player.height) - height - 24)
+        screen.blit(alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 10), (x, y))
+        pygame.draw.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)
+        screen.blit(key, (x + 19, y + 11))
+        screen.blit(label, (x + 20 + cap_w, y + (height - label.get_height()) // 2))
+
+    def _controls_hint_text(self):
+        """The key hint along the bottom: only the moves this player has."""
+        b, p = self.input.bindings, self.player
+        parts = [f"{key_label(b['sprint'])}:Sprint", f"{key_label(b['jump'])}:Jump"]
+        if p.can_shoot:
+            parts.append(f"{key_label(b['shoot'])}:Shoot")
+        if p.can_dash:
+            parts.append(f"{key_label(b['dash'])}:Dash")
+        return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
+
     NEW_MOVE_S = 3.5
-    NEW_MOVE_TEXT = {   # the banner: the move's name, then how to use it
+    NEW_MOVE_TEXT: ClassVar[dict] = {   # the banner: the move's name, then how to use it
         'double_jump': ("DOUBLE JUMP", "Press {jump} again in mid-air"),
         'dash': ("PHASE DASH", "Press {dash}: a burst forward, untouchable"),
         'shoot': ("NEURAL BLASTER", "Press {shoot} to stun the Phantom behind you"),
@@ -4759,6 +4881,7 @@ class Game:
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
                 'intro_seen': getattr(self, 'intro_seen', False),
                 'moves_earned': True,
+                'tips_done': sorted(getattr(self, 'tips_done', ())),
             }
             # Write a temporary file and swap it in.  Writing in place meant a
             # crash mid-write left a truncated file, which loads as {} and
@@ -4794,9 +4917,11 @@ class Game:
         if recorder is not None:
             recorder.before_step(self.sim, keys)
         health_before = self.player.health
+        tips_before = self._tip_snapshot()
         events = self.sim.step(dt, keys)
         if recorder is not None:
             recorder.after_step(self.sim)
+        self._update_tips(tips_before, keys)
         if self.player.health < health_before:
             self.damage_flash = 12   # declared from the start, never set: hits had no feedback
 
@@ -4862,6 +4987,7 @@ class Game:
             self._draw_game()
             self._draw_run_start_cue()
             self._draw_new_move_banner()
+            self._draw_tip()
         pygame.display.flip()
 
     RUN_CUE_S = 0.9
@@ -5008,10 +5134,7 @@ class Game:
         # Controls
         if not self.settings['controls_hint']:
             return
-        b = self.input.bindings
-        hint = self.font_sm.render(f"{key_label(b['sprint'])}:Sprint  {key_label(b['jump'])}:Jump  "
-                                   f"{key_label(b['shoot'])}:Shoot  {key_label(b['dash'])}:Dash  "
-                                   "ESC/P:Pause  M:Sound", True, (80,80,80))
+        hint = self.font_sm.render(self._controls_hint_text(), True, (80,80,80))
         screen.blit(hint, (WIDTH//2 - hint.get_width()//2, HEIGHT - 20))
 
     def _shop_rows(self):

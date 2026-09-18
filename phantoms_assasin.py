@@ -607,7 +607,7 @@ class PowerUp:
         'shield': {'color': NEON_BLUE, 'duration': SHIELD_FRAMES},
         'speed': {'color': NEON_YELLOW, 'duration': SPEED_BOOST_FRAMES},
         'magnet': {'color': NEON_PINK, 'duration': MAGNET_FRAMES},
-        'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': HEAL_AMOUNT},
+        'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': HEAL_PIPS},
     }
 
     def __init__(self, x, y, ptype, chunk_id=0):
@@ -740,7 +740,8 @@ class Player:
         self.width = 30; self.height = 50
         self.scroll_speed = BASE_SCROLL_SPEED
         self.on_ground = False
-        self.health = PLAYER_MAX_HEALTH; self.max_health = PLAYER_MAX_HEALTH
+        # Integrity, in pips: a hit costs one, and the research code reads it as a fraction
+        self.health = PLAYER_PIPS; self.max_health = PLAYER_PIPS
         self.coins = 0; self.facing_right = True
         self.coins_collected = 0   # every coin picked up this run; spending never lowers it
         self.invincible = 0
@@ -1742,6 +1743,10 @@ class ChaserEnemy:
                               speed=(2,5), life=(10,20), size=(2,5))
             player.invincible = HIT_INVINCIBLE_FRAMES
             self.attack_cooldown = PHANTOM_ATTACK_COOLDOWN
+            # It recoils from its own hit, so a catch is a moment to recover from
+            # rather than the first of a run of them.
+            self.world_x -= CATCH_PUSHBACK_PX
+            self.stunned = max(self.stunned, CATCH_STUN_FRAMES)
 
     def check_hit(self, player_fbs, particles, sound):
         if self.stunned > 0: return False
@@ -3993,8 +3998,7 @@ class SimCore:
         self.player.aero_dash = dash >= 2
         if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
         if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
-        extra_hp = self.owned_abilities.get('armor_level', 0) * ARMOR_HP_PER_LEVEL
-        self.player.max_health += extra_hp
+        self.player.max_health += self.owned_abilities.get('armor_level', 0) * ARMOR_PIPS_PER_LEVEL
         self.player.health = self.player.max_health
         # Apply skin color
         self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
@@ -4160,8 +4164,8 @@ class SimCore:
                     elif pu.ptype == 'speed': self.player.speed_boost_timer = pu.info['duration']
                     elif pu.ptype == 'magnet': self.player.magnet_timer = pu.info['duration']
                     elif pu.ptype == 'heal':
-                        heal_amt = max(pu.info['heal_amount'], int(self.player.max_health * HEAL_FRACTION))
-                        self.player.health = min(self.player.max_health, self.player.health + heal_amt)
+                        self.player.health = min(self.player.max_health,
+                                                 self.player.health + pu.info['heal_amount'])
 
         # Obstacle collision
         pr = self.player.get_rect()
@@ -5096,14 +5100,24 @@ class Game:
         # Inner detail
         pygame.draw.circle(screen, NEON_RED, (x + size, y + size), size // 2)
 
+    PIP_W, PIP_H, PIP_GAP = 26, 14, 7
+
+    def _draw_pips(self, t):
+        """Integrity: a pip for every hit you can still take, the last one pulsing."""
+        pips, left = int(self.player.max_health), int(max(0, self.player.health))
+        for i in range(pips):
+            rect = pygame.Rect(20 + i * (self.PIP_W + self.PIP_GAP), 20, self.PIP_W, self.PIP_H)
+            if i >= left:
+                pygame.draw.rect(screen, (50, 18, 26), rect, border_radius=3)
+            elif left == 1:
+                pulse = abs(math.sin(t * 6))
+                pygame.draw.rect(screen, (255, int(60 + 80 * pulse), int(60 + 60 * pulse)), rect, border_radius=3)
+            else:
+                pygame.draw.rect(screen, NEON_GREEN if left > pips // 2 else NEON_YELLOW, rect, border_radius=3)
+            pygame.draw.rect(screen, WHITE, rect, 2, border_radius=3)
+
     def _draw_hud(self, t):
-        # Health bar
-        pygame.draw.rect(screen, (40,10,10), (20, 20, 200, 22), border_radius=4)
-        hp = max(0, self.player.health / self.player.max_health)
-        hcol = NEON_GREEN if hp > 0.5 else NEON_YELLOW if hp > 0.25 else NEON_RED
-        pygame.draw.rect(screen, hcol, (20, 20, int(200*hp), 22), border_radius=4)
-        pygame.draw.rect(screen, WHITE, (20, 20, 200, 22), 2, border_radius=4)
-        screen.blit(self.font_sm.render(f"HP {int(self.player.health)}/{self.player.max_health}", True, WHITE), (75, 23))
+        self._draw_pips(t)
         # Coin indicator with icon
         self._draw_coin_icon(20, 50, 10)
         screen.blit(self.font.render(f"Coins: {self.player.coins}", True, NEON_YELLOW), (46, 52))
@@ -5255,7 +5269,7 @@ class Game:
                 "You are a droid running through an infinite cyberpunk city.",
                 "The Phantom (red enemy) chases you from behind — don't let it catch you!",
                 "Collect coins to buy abilities and skins from the Shop.",
-                "Your health bar is at the top-left. Reach 0 HP and you die.",
+                "Your integrity pips are at the top-left. Every hit costs one; lose them all and you die.",
                 "If you fall off the map, you also die instantly.",
                 "The game gets harder the further you run — speed increases,",
                 "  the enemy gets smarter, and new threats appear.",
@@ -5292,8 +5306,8 @@ class Game:
                 "SPEED   (yellow)  — 1.5x speed boost for 8 seconds",
                 "MAGNET  (pink)    — Pulls coins toward you for 12 seconds",
                 "",
-                "HEAL   (green +)  — Restores 50 HP (or 25% of max HP)",
-                "  Only spawns when your HP drops below 50%.",
+                "HEAL   (green +)  — Restores one integrity pip",
+                "  Only spawns once you are down to half your pips.",
                 "  Rarer than other power-ups — grab them when you can!",
             ]),
             ("OBSTACLES", NEON_CYAN, [

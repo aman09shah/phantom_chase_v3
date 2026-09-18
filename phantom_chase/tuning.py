@@ -20,7 +20,10 @@ SPEED_RAMP_MAX = 0.9            # never faster than 1.9x the starting speed
 SPEED_RAMP_SCALE = 10.0         # difficulty by which ~63% of that increase has happened
 
 # ---- the player -------------------------------------------------------------------------
-PLAYER_MAX_HEALTH = 200
+# Integrity is counted in pips, not hit points: every hit costs one, so being
+# caught is a failure you can point at rather than a slow drain.  Set with
+# tools/sim_careers.py against the length of a first run.
+PLAYER_PIPS = 6
 PLAYER_JUMP_POWER = -15
 DOUBLE_JUMP_MULT = 0.85         # a mid-air jump's power, as a share of a ground jump
 SPRINT_MULT = 1.5
@@ -37,19 +40,22 @@ FIREBALL_STUN_LONG = 150        # Neural Blaster level 3
 # Moves are earned, not bought: each unlocks for good the first time a run gets
 # this far (metres).  The shop sells what comes after: Aero Dash, faster
 # recharges, a longer stun.
-# Set with tools/sim_careers.py: double jump about 18 s into everyone's first run,
-# dash within the first run or two, the blaster by the third or fourth.
-MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 350), ('shoot', 500))
-ARMOR_HP_PER_LEVEL = 25
+# Set with tools/sim_careers.py against how far a first run gets: double jump
+# early in everyone's first run, dash within the first run or two, the blaster
+# by the third or fourth.
+MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 280), ('shoot', 350))
+ARMOR_PIPS_PER_LEVEL = 1
 
 # ---- getting hit ------------------------------------------------------------------------
-PHANTOM_CONTACT_DAMAGE = 20
-SPIKE_DAMAGE = 20
+PHANTOM_CONTACT_DAMAGE = 1      # every hit costs one pip
+SPIKE_DAMAGE = 1
 SPIKE_BOUNCE_MULT = 0.55        # spikes throw the player up at this share of a jump
-PHANTOM_FIREBALL_DAMAGE = 12
-CYBER_GUN_DAMAGE = 12
-BOMB_DAMAGE = 15
-HIT_INVINCIBLE_FRAMES = 45      # after the Phantom or spikes
+PHANTOM_FIREBALL_DAMAGE = 1
+CYBER_GUN_DAMAGE = 1
+BOMB_DAMAGE = 1
+HIT_INVINCIBLE_FRAMES = 90      # after the Phantom or spikes: room to recover from a catch
+CATCH_PUSHBACK_PX = 90          # landing a catch throws the Phantom back this far...
+CATCH_STUN_FRAMES = 30          # ...and it takes this long to come again
 SHOT_INVINCIBLE_FRAMES = 30     # after a fireball, a Cyber Gun shot or a bomb
 
 # ---- the Phantom ------------------------------------------------------------------------
@@ -80,15 +86,15 @@ STEALTH_SHOT_COOLDOWN = 180
 BARRIER_START_S = (10, 20)      # walls start somewhere in this window
 # The threat curve, set with tools/sim_careers.py so every play style meets every
 # threat in its first run: walls first met ~25 s, the Cyber Gun 30 s, the Heli
-# Bomber 40 s (its first bomb a drop interval later), spikes ~42 s.
-HAZARD_START_S = 30.0           # spikes join the walls; their share ramps from 15%
+# Bomber 34 s (its first bomb a drop interval later), spikes ~38 s.
+HAZARD_START_S = 26.0           # spikes join the walls; their share ramps from 15%
 CYBER_GUN_APPEARS_S = 30.0
 CYBER_GUN_THRESHOLD_S = 20.0    # untouched this long and it charges a shot
 CYBER_GUN_THRESHOLD_MIN_S = 10.0
 CYBER_GUN_THRESHOLD_PER_LEVEL = 1.25
 CYBER_GUN_CHARGE_FRAMES = 45
 CYBER_GUN_SHOT_SPEED = 9
-HELI_APPEARS_S = 40.0
+HELI_APPEARS_S = 34.0
 HELI_DROP_INTERVAL_S = 20.0
 HELI_DROP_INTERVAL_MIN_S = 6.0
 HELI_DROP_FASTER_PER_LEVEL = 1.25   # up to level 8
@@ -112,8 +118,7 @@ SHIELD_FRAMES = 600
 SPEED_BOOST_FRAMES = 480
 SPEED_BOOST_MULT = 1.5
 MAGNET_FRAMES = 720
-HEAL_AMOUNT = 50
-HEAL_FRACTION = 0.25            # or this share of max HP, whichever is more
+HEAL_PIPS = 1                   # a heal pickup gives one pip back
 COIN_PICKUP_RADIUS = 40
 COIN_PICKUP_RADIUS_UPGRADED = 50    # Coin Magnet+
 MAGNET_PULL_RADIUS = 150
@@ -152,7 +157,7 @@ SHOP_ITEMS = (
     ('double_jump', 'Anti-Grav Boots', 'ability', (
         (None, 'Jump again in mid-air'),)),
     ('armor_level', 'Reinforced Armor', 'upgrade',
-     tuple((price, f'+{ARMOR_HP_PER_LEVEL} max HP') for price in (75, 150, 250, 400))),
+     tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in (75, 150, 250, 400))),
     ('revival_potion', 'Revival Potion', 'upgrade',
      tuple((price, '+1 continue in every run') for price in (120, 240, 480))),
     ('magnet_upgrade', 'Coin Magnet+', 'ability', (

@@ -94,7 +94,7 @@ def test_an_overmatched_player_gets_easier_threats(g):
     _play(g)
     player = g.sim.player
     for frame in range(60 * 36):                     # hit every two seconds: ~30 a minute
-        player.health = player.max_health - (10 if frame % 120 == 0 else 0)
+        player.health = player.max_health - (1 if frame % 120 == 0 else 0)   # one pip
         player.invincible = 0
         g.update(1 / 60)
     assert g.sim.dda_offset < 0

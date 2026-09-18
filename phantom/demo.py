@@ -95,8 +95,11 @@ class Panel:
         s = self.summary()
         for key in ("steps", "sim_seconds", "contacts", "stuns", "player_died"):
             if s[key] != self.logged[key]:
-                raise SystemExit(f"{self.title} {when}: {key} is {s[key]} but the evaluation logged "
-                                 f"{self.logged[key]}; this would not be the evaluated episode")
+                raise SystemExit(
+                    f"{self.title} {when}: {key} is {s[key]} but the evaluation logged "
+                    f"{self.logged[key]}; this would not be the evaluated episode. If the game's "
+                    "rules have changed since these results were logged, re-run the evaluation "
+                    "before demoing it.")
 
 
 def build(results=RESULTS, level=None, agent_seed=0, learned=LEARNED):

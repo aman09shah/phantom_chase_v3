@@ -132,6 +132,8 @@ def _ability_fired(shield):
     player = game.Player()
     player.shield_timer = 300 if shield else 0
     enemy._activate_ability(difficulty=4, allow_activation=True, player=player)
+    for _ in range(game.PHANTOM_TELL_FRAMES):          # it winds up before it fires
+        enemy._update_ability(player, game.ParticleSystem())
     return enemy.current_ability
 
 
@@ -151,6 +153,10 @@ def test_stealth_is_heard_readable_and_announced():
     enemy.ability_cycle_timer = 10_000
     enemy.ability_requested = True
     sim.step(1 / 60, Keys())
+    assert enemy.telegraph == "stealth"                # the wind-up first, and it is heard
+    assert sound.counts.get("phantom_tell") == 1
+    for _ in range(game.PHANTOM_TELL_FRAMES):
+        sim.step(1 / 60, Keys())
     assert enemy.current_ability == "stealth"
     assert sound.counts.get("stealth") == 1
     sim.step(1 / 60, Keys())

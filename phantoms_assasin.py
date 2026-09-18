@@ -1233,6 +1233,9 @@ class ChaserEnemy:
         self.ability_cycle_interval = PHANTOM_ABILITY_INTERVAL  # decreases with difficulty
         self.ability_requested = False  # raised by the 'ability' action
         self.ability_started = None     # the ability that fired this frame, for SimCore's sound cue
+        self.telegraph = None           # the ability it is winding up to, if any
+        self.telegraph_timer = 0
+        self.tell_started = None        # the wind-up that began this frame, for the sound cue
         self.grace = 1.0
 
         # --- control ------------------------------------------------------
@@ -1469,6 +1472,14 @@ class ChaserEnemy:
         if chosen is None:
             return  # No unlocked ability found (should not happen)
 
+        # It gathers itself first.  The wind-up is the tell: stun it here and the
+        # ability never comes out.
+        self.telegraph = chosen
+        self.telegraph_timer = PHANTOM_TELL_FRAMES
+        self.tell_started = chosen
+
+    def _begin_ability(self, chosen):
+        """The ability itself, once the wind-up has run its course."""
         self.current_ability = chosen
         self.ability_started = chosen
         if chosen == 'stealth':
@@ -1489,6 +1500,14 @@ class ChaserEnemy:
         self.announce_timer = 90
 
     def _update_ability(self, player, particles):
+        if self.telegraph_timer > 0:
+            self.telegraph_timer -= 1
+            self.speed = self.base_speed * PHANTOM_TELL_SLOWDOWN
+            if self.telegraph_timer <= 0:
+                chosen, self.telegraph = self.telegraph, None
+                self.speed = self.base_speed
+                if chosen is not None:
+                    self._begin_ability(chosen)
         if self.ability_timer > 0:
             self.ability_timer -= 1
             if self.current_ability == 'stealth':
@@ -1756,6 +1775,9 @@ class ChaserEnemy:
             dy = fb.y - (self.y - self.height//2)
             if math.hypot(dx, dy) < 35:
                 self.stunned = fb.stun  # 1.5 s; 2.5 s with Neural Blaster level 3
+                self.telegraph = None       # read the tell, stop the ability
+                self.telegraph_timer = 0
+                self.speed = self.base_speed
                 self.stun_count += 1   # reward signal (env diffs this)
                 fb.active = False
                 # Moderate knockback (stays on-screen)
@@ -1830,8 +1852,15 @@ class ChaserEnemy:
                 intensity = min(255, 100 + int(self.difficulty) * 20)
                 col = (intensity, 40, 40)
 
-            br = pygame.Rect(sx - self.width//2, self.y - self.height, self.width, self.height)
+            # Winding up: it crouches and its eyes flare, for as long as the tell lasts
+            tell = 1 - self.telegraph_timer / PHANTOM_TELL_FRAMES if self.telegraph_timer > 0 else 0.0
+            body_h = int(self.height * (1 - 0.18 * tell))
+            body_w = int(self.width * (1 + 0.12 * tell))
+            br = pygame.Rect(sx - body_w//2, self.y - body_h, body_w, body_h)
             pygame.draw.rect(surface, col, br, border_radius=8)
+            if tell:
+                gather = int(70 * (1 - tell)) + 20
+                pygame.draw.circle(surface, (255, 190, 120), (int(sx), int(self.y - body_h // 2)), gather, 2)
             # Edge color matches mode
             if self.rage_active:
                 edge_col = (50, 50, 255)  # Blue edge for rage
@@ -1855,8 +1884,11 @@ class ChaserEnemy:
                 eye_col = (180, 0, 255)  # Purple eyes in stealth
             else:
                 eye_col = NEON_PINK
-            pygame.draw.circle(surface, eye_col, (int(sx-8), int(self.y-self.height//2-5)), int(5+pulse//2))
-            pygame.draw.circle(surface, eye_col, (int(sx+8), int(self.y-self.height//2-5)), int(5+pulse//2))
+            if tell:
+                eye_col = tuple(min(255, int(c + (255 - c) * tell)) for c in eye_col)
+            eye_r = int(5 + pulse//2 + 4 * tell)
+            for eye_x in (sx - 8, sx + 8):
+                pygame.draw.circle(surface, eye_col, (int(eye_x), int(self.y - body_h//2 - 5)), eye_r)
 
             # Stunned stars
             if self.stunned > 0:
@@ -4077,6 +4109,9 @@ class SimCore:
             if self.enemy.ability_started == 'stealth':
                 self.sound.play('stealth')          # heard when it can't be seen
             self.enemy.ability_started = None
+            if self.enemy.tell_started:
+                self.sound.play('phantom_tell')     # it is gathering itself: a tell you can hear
+                self.enemy.tell_started = None
             if (self.enemy.current_ability == 'stealth' and self.frame % 30 == 0
                     and abs(self.enemy.world_x - self.player.world_x) < 300):
                 self.sound.play('phantom_near')

@@ -116,6 +116,9 @@ def test_the_ability_action_really_triggers_an_ability():
     assert enemy.ability_requested is True
 
     enemy._activate_ability(difficulty=0, allow_activation=True)
+    assert enemy.telegraph is not None and enemy.current_ability is None   # it winds up first
+    for _ in range(game.PHANTOM_TELL_FRAMES):
+        enemy._update_ability(game.Player(), game.ParticleSystem())
     assert enemy.current_ability is not None
 
 

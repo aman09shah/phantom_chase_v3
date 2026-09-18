@@ -20,7 +20,7 @@ except ImportError:         # the browser build ships the baked files instead
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'audio')
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
-             'phantom_near', 'explosion', 'heartbeat')
+             'phantom_near', 'explosion', 'heartbeat', 'phantom_tell')
 BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
                     'flash_hit', 'run_impact', 'error_beep')
 
@@ -124,6 +124,12 @@ class SoundManager:
         # A low pulse while a stealthed Phantom is close
         n = int(sr*0.12); t = np.linspace(0, 0.12, n, False)
         self.sounds['phantom_near'] = self._mk(np.sin(2*np.pi*55*t)*np.exp(-t*30), 0.35)
+        # The Phantom gathering itself before an ability: a rising, breathy hiss
+        n = int(sr*0.45); t = np.linspace(0, 0.45, n, False)
+        rise = np.linspace(180, 520, n)
+        hiss = np.convolve(np.random.uniform(-1, 1, n), np.ones(12)/12, 'same')
+        self.sounds['phantom_tell'] = self._mk(
+            (np.sin(2*np.pi*np.cumsum(rise/sr))*0.5 + hiss*0.6)*np.linspace(0.1, 1.0, n)**2, 0.3)
         # The player's own heartbeat, quickening as the Phantom closes in
         n = int(sr*0.30); t = np.linspace(0, 0.30, n, False)
         beat = np.zeros(n)

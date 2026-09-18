@@ -96,6 +96,17 @@ HELI_DROP_LATE_PER_LEVEL = 0.25     # beyond level 8
 BOMB_FALL_FRAMES = 60
 BOMB_BLAST_RADIUS = 70
 
+# ---- feeling the Phantom behind you -------------------------------------------------------
+# The chase should be read off the gap, not off a health bar: the screen's left
+# edge burns, a marker names the gap once it is off-screen, and the heartbeat
+# quickens.
+PROXIMITY_NEAR_PX = 420         # the glow and the heartbeat start here
+PROXIMITY_CLOSE_PX = 120        # ...and are at full strength from here in
+PROXIMITY_GLOW_PX = 260         # how far the glow reaches in from the edge
+PROXIMITY_GLOW_ALPHA = 165      # how strong it gets
+HEARTBEAT_SLOW_S = 1.05         # seconds between beats as it comes into range
+HEARTBEAT_FAST_S = 0.34         # ...and when it is on your heels
+
 # ---- pickups ----------------------------------------------------------------------------
 SHIELD_FRAMES = 600
 SPEED_BOOST_FRAMES = 480

@@ -31,8 +31,8 @@ from phantom_chase.screen import FPS, HEIGHT, WEB, WIDTH  # noqa: E402
 from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
-                                  get_font, get_font_sized, glow_circle, section_bar,
-                                  sun_glow, text_surface)
+                                  edge_glow, get_font, get_font_sized, glow_circle,
+                                  section_bar, sun_glow, text_surface)
 
 # ============================================================================
 # CONSTANTS
@@ -4411,6 +4411,7 @@ class Game:
         self._countdown_start = 0.0  # time.time() when countdown began
         self._countdown_duration = 3.0  # seconds
         self._countdown_last_beep = -1  # Track which beep we last played
+        self._heartbeat_at = -99.0      # the first beat in range lands at once
 
     def _init_world(self):
         self.sim.init_world()
@@ -4442,6 +4443,46 @@ class Game:
             if self.stats.get('best_distance_m', 0) >= metres:
                 self.owned_abilities[move] = max(1, int(self.owned_abilities.get(move, 0)))
         self._save(bank_coins=False)
+
+    def _phantom_pressure(self):
+        """The gap to the Phantom in pixels, and how hard that presses, from 0 to 1."""
+        enemy = self.enemy
+        if enemy is None or not enemy.active or not self.world_ready:
+            return None, 0.0
+        gap = self.player.world_x - enemy.world_x
+        if gap <= PROXIMITY_CLOSE_PX:
+            return gap, 1.0
+        span = PROXIMITY_NEAR_PX - PROXIMITY_CLOSE_PX
+        return gap, max(0.0, min(1.0, (PROXIMITY_NEAR_PX - gap) / span))
+
+    def _draw_phantom_pressure(self, cam_x):
+        """The edge burning red as it closes, and where it is while it is off-screen."""
+        gap, pressure = self._phantom_pressure()
+        if gap is None:
+            return
+        if pressure > 0:
+            # Brightest right after each beat, so the screen and the heartbeat push together
+            beat = math.exp(-max(0.0, self.game_time - self._heartbeat_at) * 6)
+            alpha = int(min(255, PROXIMITY_GLOW_ALPHA * pressure * (0.8 + 0.35 * beat))) // 16 * 16
+            if alpha > 0:
+                screen.blit(edge_glow(PROXIMITY_GLOW_PX, HEIGHT, NEON_RED, alpha), (0, 0))
+        # Off the left edge, it still has to be somewhere -- unless it is stealthed,
+        # where not knowing is the whole point of the ability.
+        if self.enemy.world_x - cam_x < 0 and self.enemy.current_ability != 'stealth':
+            at_y = int(max(70, min(HEIGHT - 70, self.enemy.y - 30)))
+            pygame.draw.polygon(screen, NEON_RED, ((12, at_y), (40, at_y - 15), (40, at_y + 15)))
+            label = text_surface(f"{max(0, int(gap / PX_PER_M))} m", 26, NEON_RED)
+            screen.blit(label, (48, at_y - label.get_height() // 2))
+
+    def _heartbeat(self):
+        """A beat that quickens as the Phantom closes, and stops when it falls back."""
+        _gap, pressure = self._phantom_pressure()
+        if pressure <= 0:
+            return
+        interval = HEARTBEAT_SLOW_S + (HEARTBEAT_FAST_S - HEARTBEAT_SLOW_S) * pressure
+        if self.game_time - self._heartbeat_at >= interval:
+            self._heartbeat_at = self.game_time
+            self.sound.play('heartbeat')
 
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
@@ -4922,6 +4963,7 @@ class Game:
         if recorder is not None:
             recorder.after_step(self.sim)
         self._update_tips(tips_before, keys)
+        self._heartbeat()
         if self.player.health < health_before:
             self.damage_flash = 12   # declared from the start, never set: hits had no feedback
 
@@ -5023,6 +5065,7 @@ class Game:
         if self.heli_bomber: self.heli_bomber.draw(screen, cam_x, t)
         self.player.draw(screen, cam_x, t)
         self.particles.draw(screen, cam_x)
+        self._draw_phantom_pressure(cam_x)
         self._draw_hud(t)
         if self.damage_flash > 0 and self.settings['flash_effects']:
             screen.blit(self._flash((255, 0, 0), int(self.damage_flash * 8)), (0, 0))

@@ -20,7 +20,7 @@ except ImportError:         # the browser build ships the baked files instead
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'audio')
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
-             'phantom_near', 'explosion')
+             'phantom_near', 'explosion', 'heartbeat')
 BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
                     'flash_hit', 'run_impact', 'error_beep')
 
@@ -124,6 +124,13 @@ class SoundManager:
         # A low pulse while a stealthed Phantom is close
         n = int(sr*0.12); t = np.linspace(0, 0.12, n, False)
         self.sounds['phantom_near'] = self._mk(np.sin(2*np.pi*55*t)*np.exp(-t*30), 0.35)
+        # The player's own heartbeat, quickening as the Phantom closes in
+        n = int(sr*0.30); t = np.linspace(0, 0.30, n, False)
+        beat = np.zeros(n)
+        for start, freq, amp in ((0.0, 64, 1.0), (0.15, 54, 0.7)):
+            i = int(start*sr); m = int(sr*0.13); tt = t[:m]
+            beat[i:i+m] += np.sin(2*np.pi*freq*tt)*np.exp(-tt*17)*amp
+        self.sounds['heartbeat'] = self._mk(beat, 0.33)
         # Bomb impact (a hit on the player still plays 'damage')
         n = int(sr*0.35); t = np.linspace(0, 0.35, n, False)
         boom = (np.random.uniform(-1, 1, n)*0.8 + np.sin(2*np.pi*60*t))*np.exp(-t*9)

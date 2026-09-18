@@ -92,6 +92,17 @@ def alpha_rect(width, height, rgba, border_radius=0):
     return surf
 
 
+@functools.lru_cache(maxsize=24)
+def edge_glow(width, height, rgb, alpha):
+    """A band fading inward from the left edge, built once per strength."""
+    surf = pygame.Surface((width, height), pygame.SRCALPHA)
+    for x in range(width):
+        step = int(alpha * (1 - x / width) ** 2)
+        if step > 0:
+            pygame.draw.line(surf, (*rgb, step), (x, 0), (x, height))
+    return surf
+
+
 @functools.lru_cache(maxsize=64)
 def alpha_ellipse(width, height, rgba):
     """A transparent surface filled with an RGBA ellipse."""

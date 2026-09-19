@@ -52,3 +52,6 @@ results/**/tasks/
 
 # Windows shortcuts left by installers
 *.lnk
+
+# The launcher's private environment (Play Phantom Chase.bat)
+.venv-play/

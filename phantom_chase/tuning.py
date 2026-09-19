@@ -181,6 +181,8 @@ DAILY_WALLS_FROM_CHUNK = 6       # a seeded level unlocks hazards by distance, n
 DAILY_SPIKES_FROM_CHUNK = 11     # ...(about where 13 s and 26 s fall in an ordinary run)
 DAILY_HISTORY_DAYS = 14
 # Feel: the world holds still for a few frames when something lands
+TENSION_RISE = 0.04               # the tension layer swells this much a frame towards its level...
+TENSION_FALL = 0.012              # ...and ebbs away slower, so it lingers after an escape
 HITSTOP_HURT = 6                 # you are hit
 HITSTOP_STUN = 4                 # you stun the Phantom
 HITSTOP_PERFECT = 8              # a perfect dash

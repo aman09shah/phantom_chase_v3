@@ -4945,6 +4945,15 @@ class Game:
         span = PROXIMITY_NEAR_PX - PROXIMITY_CLOSE_PX
         return gap, max(0.0, min(1.0, (PROXIMITY_NEAR_PX - gap) / span))
 
+    def _update_tension(self):
+        """The music's tension layer follows the Phantom: up as it closes, slowly back down."""
+        _, pressure = self._phantom_pressure()
+        now = getattr(self.sound, 'tension', 0.0)
+        step = TENSION_RISE if pressure > now else -TENSION_FALL
+        level = min(pressure, now + step) if step > 0 else max(pressure, now + step)
+        if hasattr(self.sound, 'set_tension'):
+            self.sound.set_tension(level)
+
     def _draw_phantom_pressure(self, cam_x):
         """The edge burning red as it closes, and where it is while it is off-screen."""
         gap, pressure = self._phantom_pressure()
@@ -5666,6 +5675,8 @@ class Game:
         p = self.player
         self._dying = DEATH_MOMENT_FRAMES
         self._hitstop = 0
+        if hasattr(self.sound, 'set_tension'):
+            self.sound.set_tension(0.0)         # the chase is over: the pulse stops with it
         self._death_word = self.DEATH_WORDS.get(p.last_hurt_by, "DOWN")
         self._death_at = (p.world_x, min(p.y, GROUND_Y) - p.height // 2)
         x, y = self._death_at
@@ -5843,6 +5854,7 @@ class Game:
             recorder.after_step(self.sim)
         self._update_tips(tips_before, keys)
         self._heartbeat()
+        self._update_tension()
         if self.player.health < health_before:
             self.damage_flash = 12   # declared from the start, never set: hits had no feedback
 

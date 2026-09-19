@@ -22,7 +22,7 @@ SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'le
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
              'phantom_near', 'explosion', 'heartbeat', 'phantom_tell')
 # The chase track, and the chase with each district's layer over it
-MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout')
+MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout', 'tension')
 BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
                     'flash_hit', 'run_impact', 'error_beep')
 
@@ -45,6 +45,8 @@ class SoundManager:
         self.game_music = None
         self.music = {}         # every track by name (MUSIC_NAMES)
         self.music_channel = None
+        self.tension_channel = None     # the layer that rises as the Phantom closes in
+        self.tension = 0.0
         self._current_track = None
         self.available = True
         self.music_volume = self.sfx_volume = 1.0
@@ -438,6 +440,26 @@ class SoundManager:
                 t, env = note(1.2, 3)
                 add(blackout, int((b + 0.5) * bar * sr), np.sin(2 * np.pi * 1318.5 * t) * env * 0.05)
 
+        # Tension: played under every chase track, its volume following how close the
+        # Phantom is.  A driving low pulse on sixteenths and a trembling high fifth.
+        # The same length as the chase, so the two stay in step for good.
+        tension = np.zeros(n)
+        sixteenth = beat / 4
+        for i in range(8 * 16):
+            t, env = note(sixteenth * 0.8, 14)
+            root = ROOTS[section(i // 16)] / 2
+            pulse = np.tanh(2.5 * np.sin(2 * np.pi * root * t)) * env
+            add(tension, int(i * sixteenth * sr), pulse * (0.34 if i % 4 == 0 else 0.22))
+        tt = np.arange(n) / sr
+        tremolo = 0.5 + 0.5 * np.sin(2 * np.pi * 8 * tt)
+        swell = 0.6 + 0.4 * np.sin(2 * np.pi * tt / (2 * bar))
+        tension += (np.sin(2 * np.pi * 659.25 * tt) + np.sin(2 * np.pi * 987.77 * tt)) * tremolo * swell * 0.035
+        edge = int(sr * 0.1)
+        tension[:edge] *= np.linspace(0, 1, edge)
+        tension[-edge:] *= np.linspace(1, 0, edge)
+        s = (np.clip(tension, -1, 1) * 32767).astype(np.int16)
+        self.music['tension'] = pygame.sndarray.make_sound(np.column_stack((s, s)))
+
         fade = int(sr * 0.1)
         for name, layer in (('game_stacks', stacks), ('game_foundry', foundry),
                             ('game_skyway', skyway), ('game_blackout', blackout)):
@@ -460,13 +482,31 @@ class SoundManager:
             self.stop_music()
         self.music_channel = snd.play(loops=-1, fade_ms=fade_ms)
         self._current_track = track
+        # The tension layer starts with every chase track, in step with it
+        if self.tension_channel:
+            self.tension_channel.stop()
+            self.tension_channel = None
+        layer = self.music.get('tension')
+        if track.startswith('game') and layer:
+            self.tension_channel = layer.play(loops=-1)
+            if self.tension_channel:
+                self.tension_channel.set_volume(self.tension)
 
     def stop_music(self):
         """Stop background music."""
         if self.music_channel:
             self.music_channel.stop()
             self.music_channel = None
+        if self.tension_channel:
+            self.tension_channel.stop()
+            self.tension_channel = None
         self._current_track = None
+
+    def set_tension(self, level):
+        """How loud the tension layer plays, 0 to 1 (the music volume applies on top)."""
+        self.tension = max(0.0, min(1.0, level))
+        if self.tension_channel:
+            self.tension_channel.set_volume(self.tension)
 
     def play(self, name):
         if self.enabled and name in self.sounds: self.sounds[name].play()

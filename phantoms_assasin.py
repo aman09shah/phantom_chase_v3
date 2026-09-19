@@ -33,6 +33,8 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, SFX_NAMES,  # noqa
 from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
                                   edge_glow, get_font, get_font_sized, glow_circle,
                                   section_bar, sun_glow, text_surface)
+from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES,
+                                   crouch_scale, crouch_step, eye_positions, phantom_frame)
 
 # ============================================================================
 # CONSTANTS
@@ -1807,88 +1809,46 @@ class ChaserEnemy:
             # Stunned blink
             if self.stunned > 0 and self.stunned % 6 < 3: return
 
+            frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
+            feet = (int(sx), int(self.y))
+
             # Stealth rendering
             alpha = self.stealth_alpha
             if self.current_ability == 'stealth' and alpha < 50:
-                # Hard to see, never gone: a shimmering outline, haze and eyes.  At
+                # Hard to see, never gone: a shimmering outline and eyes.  At
                 # 20-40 alpha it vanished for about a quarter of all play, which
                 # read as the enemy disappearing rather than as a threat.
                 shimmer = abs(math.sin(t * 5))
-                pad = 6
-                gs = pygame.Surface((self.width + pad * 2, self.height + pad * 2), pygame.SRCALPHA)
-                body = pygame.Rect(pad, pad, self.width, self.height)
-                pygame.draw.rect(gs, (180, 0, 255, 28), body, border_radius=8)
-                pygame.draw.rect(gs, (200, 120, 255, int(90 + 70 * shimmer)), body, 2, border_radius=8)
-                for i in range(3):   # haze lines drifting up through the body
-                    ly = pad + int((t * 40 + i * self.height / 3) % self.height)
-                    pygame.draw.line(gs, (200, 120, 255, 60), (pad + 4, ly), (pad + self.width - 4, ly), 1)
-                for ex in (pad + self.width // 2 - 8, pad + self.width // 2 + 8):
-                    pygame.draw.circle(gs, (220, 90, 255, int(140 + 100 * shimmer)),
-                                       (ex, pad + self.height // 2 - 5), 3)
-                surface.blit(gs, (int(sx - self.width // 2 - pad), int(self.y - self.height - pad)))
+                ghost = 90 + 20 * round(shimmer * 3.5)        # four baked shimmer levels
+                self._blit_sprite(surface, feet, phantom_frame((180, 0, 255), (200, 120, 255), frame, 0, ghost))
+                self._draw_eyes(surface, feet, 0, (220, 90, 255), 3, int(140 + 100 * shimmer))
                 return
 
-            # Color based on state — distinct colors per mode
-            if self.rage_active:
-                # Rage mode: pulsing electric blue/black to contrast base red
-                pulse = abs(math.sin(t * 12))
-                b_intensity = min(255, 80 + int(pulse * 175))
-                col = (10, 10, b_intensity)
-            elif self.phase_shift_active:
-                # Phase shift: ghostly purple
-                pulse = abs(math.sin(t * 6))
-                p_intensity = min(255, 120 + int(pulse * 135))
-                col = (p_intensity, 20, min(255, 180 + int(pulse * 75)))
-            elif self.current_ability == 'stealth':
-                # Stealth mode: dark shadow grey-purple
-                col = (50, 20, 70)
-            elif self.current_ability == 'shield_break':
-                # Shield break: orange-black pulsing
-                pulse = abs(math.sin(t * 8))
-                col = (min(255, int(200 * pulse)), min(255, int(80 * pulse)), 0)
-            elif self.stunned > 0:
-                col = (80, 80, 80)  # Grey when stunned
-            else:
-                intensity = min(255, 100 + int(self.difficulty) * 20)
-                col = (intensity, 40, 40)
+            fill, edge_col = self._palette(t)
 
             # Winding up: it crouches and its eyes flare, for as long as the tell lasts
             tell = 1 - self.telegraph_timer / PHANTOM_TELL_FRAMES if self.telegraph_timer > 0 else 0.0
-            body_h = int(self.height * (1 - 0.18 * tell))
-            body_w = int(self.width * (1 + 0.12 * tell))
-            br = pygame.Rect(sx - body_w//2, self.y - body_h, body_w, body_h)
-            pygame.draw.rect(surface, col, br, border_radius=8)
+            step = crouch_step(tell)
+            if self.on_ground:
+                surface.blit(alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
+                             (feet[0] - (self.width + 16) // 2, feet[1] - 2))
+            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, step))
             if tell:
                 gather = int(70 * (1 - tell)) + 20
-                pygame.draw.circle(surface, (255, 190, 120), (int(sx), int(self.y - body_h // 2)), gather, 2)
-            # Edge color matches mode
-            if self.rage_active:
-                edge_col = (50, 50, 255)  # Blue edge for rage
-            elif self.phase_shift_active:
-                edge_col = NEON_PURPLE
-            elif self.current_ability == 'stealth':
-                edge_col = (100, 50, 150)
-            elif self.current_ability == 'shield_break':
-                edge_col = NEON_ORANGE
-            else:
-                edge_col = NEON_RED
-            pygame.draw.rect(surface, edge_col, br, 2, border_radius=8)
+                body_h = self.height * crouch_scale(step)[1]
+                pygame.draw.circle(surface, (255, 190, 120), (feet[0], int(self.y - body_h // 2)), gather, 2)
 
             # Eyes — color varies by mode
-            pulse = abs(math.sin(t * 3)) * 5
+            pulse = abs(math.sin(t * 3))
             if self.rage_active:
                 eye_col = (100, 200, 255)  # Bright ice-blue eyes in rage
             elif self.phase_shift_active:
                 eye_col = (220, 100, 255)  # Violet eyes in phase shift
-            elif self.current_ability == 'stealth':
-                eye_col = (180, 0, 255)  # Purple eyes in stealth
             else:
                 eye_col = NEON_PINK
             if tell:
                 eye_col = tuple(min(255, int(c + (255 - c) * tell)) for c in eye_col)
-            eye_r = int(5 + pulse//2 + 4 * tell)
-            for eye_x in (sx - 8, sx + 8):
-                pygame.draw.circle(surface, eye_col, (int(eye_x), int(self.y - body_h//2 - 5)), eye_r)
+            self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * tell), int(60 + 60 * pulse))
 
             # Stunned stars
             if self.stunned > 0:
@@ -1907,6 +1867,44 @@ class ChaserEnemy:
 
             if self.can_shoot:
                 pygame.draw.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
+
+    # Pulsing colours are stepped, so the baked frames stay a small, fixed set.
+    PULSE_STEPS = 6
+
+    def _palette(self, t):
+        """(body, edge) colours for its current state — distinct per mode."""
+        def stepped(speed):
+            return round(abs(math.sin(t * speed)) * self.PULSE_STEPS) / self.PULSE_STEPS
+        if self.rage_active:
+            # Rage mode: pulsing electric blue/black to contrast base red
+            return (10, 10, min(255, 80 + int(stepped(12) * 175))), (50, 50, 255)
+        if self.phase_shift_active:
+            # Phase shift: ghostly purple
+            pulse = stepped(6)
+            return (min(255, 120 + int(pulse * 135)), 20, min(255, 180 + int(pulse * 75))), NEON_PURPLE
+        if self.current_ability == 'stealth':
+            return (50, 20, 70), (100, 50, 150)          # fading in or out: dark shadow
+        if self.current_ability == 'shield_break':
+            pulse = stepped(8)                             # orange-black pulsing
+            return (int(200 * pulse), int(80 * pulse), 0), NEON_ORANGE
+        if self.stunned > 0:
+            return (80, 80, 80), NEON_RED                  # grey when stunned
+        return (min(255, 100 + int(self.difficulty) * 20), 40, 40), NEON_RED
+
+    @staticmethod
+    def _blit_sprite(surface, feet, sprite):
+        surface.blit(sprite, (feet[0] - ANCHOR_X, feet[1] - ANCHOR_Y))
+
+    @staticmethod
+    def _draw_eyes(surface, feet, step, colour, radius, glow_alpha):
+        """Two eyes burning out of the hood, with a glow around each."""
+        for ex, ey in eye_positions(step):
+            x, y = feet[0] + ex, feet[1] + ey
+            box = radius * 4
+            glow_alpha = glow_alpha // 20 * 20          # stepped, so the glows stay cached
+            surface.blit(glow_circle(box, radius * 2, (*colour, glow_alpha)), (x - box // 2, y - box // 2))
+            pygame.draw.circle(surface, colour, (x, y), radius)
+            pygame.draw.circle(surface, WHITE, (x, y), max(1, radius // 2))
 
     def _draw_announcement(self, surface):
         """Full-width banner naming the ability the Phantom just used."""

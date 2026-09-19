@@ -787,6 +787,10 @@ class Player:
         self.last_hurt_by = None   # 'phantom', 'pit', 'spikes'...: at death, the cause of it
         self.fireball_cooldown = 0; self.fireballs = []
         self.dash_cooldown = 0; self.dash_timer = 0
+        self.dash_fatigue = 0           # back-to-back dashes: each one recharges slower
+        self.dash_cooldown_now = DASH_COOLDOWN   # the recharge of the dash just taken, for the HUD
+        self._dash_held = False; self._since_ready = DASH_REST_FRAMES + 1   # the first dash is fresh
+        self.winded = 0                 # frames of slow recovery after a tired dash
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
         self.fireball_cooldown_max = FIREBALL_COOLDOWN_MAX; self.fireball_stun = FIREBALL_STUN
         self.dash_cooldown_max = DASH_COOLDOWN; self.aero_dash = False
@@ -817,18 +821,36 @@ class Player:
             self.vx = self.scroll_speed * SPRINT_MULT
         # No backward movement at all
 
-        # Dash
-        if self.can_dash and (keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]):
-            if self.dash_cooldown <= 0 and self.dash_timer <= 0:
-                self.dash_timer = DASH_DURATION
-                self.dash_cooldown = self.dash_cooldown_max
-                self.invincible = max(self.invincible, DASH_DURATION)
-                sound.play('dash')
+        # Dash: on a fresh press.  Holding the key gives one dash, not one every recharge.
+        held = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
+        pressed, self._dash_held = held and not self._dash_held, held
+        ready = self.dash_cooldown <= 0 and self.dash_timer <= 0
+        if ready:
+            self._since_ready += 1
+            if self._since_ready > DASH_REST_FRAMES:
+                self.dash_fatigue = 0               # rested
+        if self.can_dash and pressed and ready:
+            # Straight away again: it tires, and the next recharge is longer
+            if self._since_ready <= DASH_CHAIN_FRAMES:
+                self.dash_fatigue = min(DASH_FATIGUE_MAX, self.dash_fatigue + 1)
+            elif self._since_ready > DASH_REST_FRAMES:
+                self.dash_fatigue = 0
+            self.dash_timer = DASH_DURATION
+            self.dash_cooldown_now = int(self.dash_cooldown_max * (1 + DASH_FATIGUE_STEP * self.dash_fatigue))
+            self.dash_cooldown = self.dash_cooldown_now
+            self.invincible = max(self.invincible, DASH_DURATION)
+            self._since_ready = 0
+            sound.play('dash')
         if self.dash_timer > 0:
             # For the whole dash.  The burst was applied on the frame the dash
             # started and nowhere else, so a dash moved the player about 9px.
             self.vx = self.scroll_speed * DASH_SPEED_MULT
             self.dash_timer -= 1; self.state = "dash"
+            if self.dash_timer == 0 and self.dash_fatigue:
+                self.winded = DASH_WINDED_FRAMES        # a tired dash: catch your breath
+        elif self.winded > 0:
+            self.vx = self.scroll_speed * DASH_WINDED_SPEED
+            self.winded -= 1
             particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
         if self.dash_cooldown > 0: self.dash_cooldown -= 1
 
@@ -5334,8 +5356,24 @@ class Game:
                 pygame.draw.rect(screen, NEON_GREEN if left > pips // 2 else NEON_YELLOW, rect, border_radius=3)
             pygame.draw.rect(screen, WHITE, rect, 2, border_radius=3)
 
+    def _draw_dash_meter(self):
+        """Dash recharge under the pips: cyan when ready, amber while back-to-back dashes tire it."""
+        p = self.player
+        if not p.can_dash:
+            return
+        width = int(p.max_health) * (self.PIP_W + self.PIP_GAP) - self.PIP_GAP
+        rect = pygame.Rect(20, 20 + self.PIP_H + 5, width, 5)
+        pygame.draw.rect(screen, (30, 30, 50), rect, border_radius=2)
+        if p.dash_cooldown <= 0 and p.dash_timer <= 0:
+            pygame.draw.rect(screen, NEON_CYAN, rect, border_radius=2)
+            return
+        done = 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)
+        colour = NEON_ORANGE if p.dash_fatigue else (0, 150, 170)
+        pygame.draw.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
+
     def _draw_hud(self, t):
         self._draw_pips(t)
+        self._draw_dash_meter()
         name, colour, *_ = MODE_INFO[self.settings['mode']]
         tag = text_surface(name, 26, colour)
         pips = int(self.player.max_health)
@@ -5479,6 +5517,8 @@ class Game:
                 "RIGHT / D       —  Sprint  (1.5x speed)",
                 f"SPACE (in air)  —  Double Jump  (earned at {dict(MOVE_UNLOCKS_M)['double_jump']} m)",
                 f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
+                "                    One per press. Dash again the moment it recharges and it tires:",
+                "                    a longer recharge (amber bar), and a moment winded after.",
                 f"F               —  Shoot backward to stun the Phantom  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",

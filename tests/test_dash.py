@@ -1,0 +1,93 @@
+"""Dash takes a fresh press, and back-to-back dashes tire: holding Shift used to be a cheat code."""
+
+import pytest
+
+from phantom.headless import game
+from phantom.nulls import CountingSound, Keys
+from phantom.runner import make_sim
+from phantom.seeding import set_seed
+
+pg = game.pygame
+
+
+@pytest.fixture
+def sim():
+    set_seed(0)
+    sim = make_sim({"dash": 1}, sound=CountingSound())
+    sim.reset()
+    return sim
+
+
+def frames(sim, n, *held):
+    for _ in range(n):
+        sim.step(1 / 60, Keys(held))
+
+
+def dashes(sim):
+    return sim.sound.counts.get("dash", 0)
+
+
+def test_holding_dash_gives_one_dash(sim):
+    frames(sim, 600, pg.K_LSHIFT)
+    assert dashes(sim) == 1
+
+
+def test_a_fresh_press_once_it_is_ready_dashes_again(sim):
+    frames(sim, 1, pg.K_LSHIFT)
+    frames(sim, game.DASH_COOLDOWN + game.DASH_REST_FRAMES + 5)
+    frames(sim, 1, pg.K_LSHIFT)
+    assert dashes(sim) == 2
+    assert sim.player.dash_fatigue == 0                    # rested in between
+    assert sim.player.dash_cooldown_now == game.DASH_COOLDOWN
+
+
+def _spam(sim, presses):
+    """Press again the moment it is ready, *presses* times."""
+    taken = []
+    while len(taken) < presses:
+        ready = sim.player.dash_cooldown <= 0 and sim.player.dash_timer <= 0
+        frames(sim, 1, *([pg.K_LSHIFT] if ready else []))
+        if ready:
+            taken.append(sim.player.dash_cooldown_now)
+        frames(sim, 1)                                     # release
+    return taken
+
+
+def test_back_to_back_dashes_recharge_slower_up_to_a_limit(sim):
+    base = game.DASH_COOLDOWN
+    assert _spam(sim, 4) == [base, int(base * 1.5), int(base * 2.0), int(base * 2.0)]
+
+
+def test_a_rest_makes_it_fresh_again(sim):
+    _spam(sim, 3)
+    frames(sim, game.DASH_COOLDOWN * 2 + game.DASH_REST_FRAMES + 5)
+    frames(sim, 1, pg.K_LSHIFT)
+    assert sim.player.dash_fatigue == 0 and sim.player.dash_cooldown_now == game.DASH_COOLDOWN
+
+
+def test_a_tired_dash_leaves_you_winded(sim):
+    _spam(sim, 2)
+    p = sim.player
+    while p.dash_timer > 0:
+        frames(sim, 1)
+    assert p.winded > 0
+    frames(sim, 1)
+    assert p.vx == pytest.approx(p.scroll_speed * game.DASH_WINDED_SPEED)
+
+
+def test_a_fresh_dash_does_not(sim):
+    frames(sim, 1, pg.K_LSHIFT)
+    while sim.player.dash_timer > 0:
+        frames(sim, 1)
+    assert sim.player.winded == 0
+
+
+def test_the_hud_shows_the_recharge(monkeypatch, tmp_path):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = game.Game()
+    g.owned_abilities["dash"] = 1
+    g.start_game()
+    for fatigue, cooldown in ((0, 0), (0, 60), (2, 200)):
+        g.player.dash_fatigue, g.player.dash_cooldown = fatigue, cooldown
+        g.player.dash_cooldown_now = max(cooldown, 1)
+        g._draw_hud(0.0)

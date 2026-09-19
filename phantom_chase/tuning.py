@@ -33,6 +33,14 @@ DASH_DURATION = 12
 DASH_SPEED_MULT = 3.5
 DASH_COOLDOWN = 120
 DASH_COOLDOWN_FAST = 72         # Phase Dash level 3
+# A dash takes a fresh press, and dashing again as soon as it is ready tires it:
+# holding Shift re-dashed every 2 s and made the Phantom all but harmless.
+DASH_CHAIN_FRAMES = 60          # dashing within this long of it being ready is back-to-back...
+DASH_FATIGUE_STEP = 0.5         # ...and adds this share of the cooldown to the next one
+DASH_FATIGUE_MAX = 2            # (at most 2 s -> 3 s -> 4 s)
+DASH_REST_FRAMES = 180          # this long without dashing and it is fresh again
+DASH_WINDED_FRAMES = 30         # after a tired dash, winded this long...
+DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming gains little ground
 FIREBALL_COOLDOWN_MAX = 150
 FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 2
 FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom

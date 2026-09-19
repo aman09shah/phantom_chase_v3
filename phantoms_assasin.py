@@ -116,7 +116,7 @@ def _size_window(width, height):
         user32.AdjustWindowRectEx(ctypes.byref(rect), user32.GetWindowLongW(hwnd, -16), False, 0)
         w, h = rect.right - rect.left, rect.bottom - rect.top
         user32.SetWindowPos(hwnd, 0, (screen_w - w) // 2, (screen_h - h) // 2, w, h, 0x0004)   # no z-order change
-    except Exception:  # noqa: BLE001 - a window of the default size is fine
+    except Exception:  # noqa: BLE001, S110 - a window of the default size is fine
         pass
 
 

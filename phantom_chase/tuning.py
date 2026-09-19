@@ -144,6 +144,12 @@ MAGNET_PULL_RADIUS_UPGRADED = 200   # Coin Magnet+
 
 # ---- score ------------------------------------------------------------------------------
 PX_PER_M = 50
+# Route choices.  Now and then a run of rooftops over clear street: a dense line of coins
+# up top, with gaps to fall through (and lose the combo); nothing on the street below.
+ROOFTOP_CHANCE = 0.2           # a chunk's chance of a rooftop run...
+ROOFTOP_CHANCE_STACKS = 0.45    # ...in a district of rooftops
+ROOF_COIN_SPACING = 100         # coins along the rooftops, this far apart
+TRAIL_COIN_SPACING = 50         # coins tracing a jump's arc over a gap
 POINTS_PER_M = 10
 COIN_POINTS = 25
 COMBO_STEP = 10                 # every 10 coins in a row raises what a coin is worth...

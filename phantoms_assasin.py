@@ -13,6 +13,7 @@ import math
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import ClassVar, List
 import functools
 import json
@@ -615,9 +616,10 @@ class Platform:
 # ============================================================================
 
 class Coin:
-    def __init__(self, x, y, chunk_id=0):
+    def __init__(self, x, y, chunk_id=0, kind='grid'):
         self.x = x; self.y = y
         self.chunk_id = chunk_id; self.collected = False
+        self.kind = kind      # 'grid' (every 400px), 'roof' (a rooftop run) or 'trail' (over a gap)
         self.missed = False   # passed without being collected: breaks the combo
         # From position rather than the world RNG, so placing coins can never
         # shift how the rest of the level is generated; neighbours bob as a
@@ -2545,6 +2547,8 @@ class InfiniteWorldGenerator:
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
         self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
         self.gaps = []                  # (left, right) of each gap in the ground, for spacing obstacles
+        self.routes = []                # (left, right) of each rooftop run: its coins replace the grid's
+        self.trails = []                # (left, right) of each coin trail over a gap: likewise
         self.difficulty_offset = 0.0    # set by SimCore's level controller (roadmap 6.3); 0 as shipped
 
     def landing_reach(self):
@@ -2653,7 +2657,14 @@ class InfiniteWorldGenerator:
                                           cs + CHUNK_WIDTH - gap_x - gap_w + 50, 150, chunk_id))
 
         # === ELEVATED PLATFORMS — skip for spawn chunks (0-1) for clean runway ===
-        if chunk_id < 2 or breather:
+        # === ROUTE CHOICE — now and then, rooftops over clear street ===
+        rooftops = []
+        if chunk_id >= 3 and not breather and gap_span is None:
+            chance = ROOFTOP_CHANCE_STACKS if district.ledges else ROOFTOP_CHANCE
+            if random.random() < chance:
+                rooftops = self._rooftops(chunk_id)
+
+        if chunk_id < 2 or breather or rooftops:
             num_plats = 0
         else:
             num_plats = random.randint(0, max(1, min(int(diff), 2)) + district.ledges)
@@ -2729,6 +2740,74 @@ class InfiniteWorldGenerator:
         # === COINS — last, once everything they sit above exists ===
         self._place_coins(chunk_id)
 
+    def _rooftops(self, chunk_id):
+        """A run of three or four rooftops across the chunk, with jumpable gaps between.
+
+        One safe jump up from the street, and high enough to walk under: the
+        street below keeps no walls (none is ever placed under a ledge) and no
+        coins, so the choice is a coin line up top against a clear road below.
+        """
+        cs = chunk_id * CHUNK_WIDTH
+        x, y = cs + random.randint(100, 140), GROUND_Y - _SAFE_JUMP_HEIGHT
+        roofs = []
+        while len(roofs) < 4:
+            w = random.randint(110, 150)
+            if x + w > cs + CHUNK_WIDTH - 80:
+                break
+            roofs.append(Platform(x, y, w, 25, chunk_id))
+            x += w + random.randint(60, 90)
+            y = max(_PLATFORM_CEILING, min(GROUND_Y - _SAFE_JUMP_HEIGHT + 10, y + random.choice((-20, 0, 20))))
+        if len(roofs) < 3:
+            return []
+        for roof in roofs:
+            roof.route = True
+        self.platforms.extend(roofs)
+        self.routes.append((roofs[0].x - _COIN_CLEARANCE, roofs[-1].x + roofs[-1].width + _COIN_CLEARANCE))
+        return roofs
+
+    def _arc(self, left, right, surface_y, chunk_id):
+        """Coins tracing a jump across (left, right), from *surface_y* and back to it.
+
+        Where a step stands on the way the line lifts over it, onto it: the
+        landing it traces.  A wall on the way and the ordinary coins stay instead.
+        """
+        half = (right - left) / 2 + 45
+        mid = (left + right) / 2
+        rise = min(_SAFE_JUMP_HEIGHT * 0.75, 30 + (right - left) * 0.6)
+        n = max(3, int(2 * half // TRAIL_COIN_SPACING) + 1)
+        xs = [mid - half + 2 * half * i / (n - 1) for i in range(n)]
+        c = _COIN_CLEARANCE
+        if any(o.active and abs(o.x - x) <= o.width // 2 + c for o in self.obstacles for x in xs):
+            return
+        for x in xs:
+            u = (x - mid) / half
+            y = surface_y - _COIN_Y_ABOVE_SURFACE - rise * (1 - u * u)
+            if self._solid_near(int(x)):
+                y = min(y, self._coin_height(int(x)))
+            self.coins.append(Coin(int(x), int(y), chunk_id, 'trail'))
+        self.trails.append((mid - half - _COIN_CLEARANCE, mid + half + _COIN_CLEARANCE))
+
+    def _solid_near(self, x):
+        """A ledge or wall at *x* that a trail could run into (the rooftops a trail joins aside)."""
+        c = _COIN_CLEARANCE
+        return (any(p.x - c <= x <= p.x + p.width + c and p.height < 100 and not getattr(p, 'route', False)
+                    for p in self.platforms)
+                or any(o.active and abs(o.x - x) <= o.width // 2 + c for o in self.obstacles))
+
+    def _place_route_coins(self, chunk_id):
+        """Trails over this chunk's gaps, and the coin line along its rooftops."""
+        cs = chunk_id * CHUNK_WIDTH
+        for left, right in self.gaps:
+            if cs <= left < cs + CHUNK_WIDTH:
+                self._arc(left, right, GROUND_Y, chunk_id)
+        roofs = sorted((p for p in self.platforms if p.chunk_id == chunk_id and getattr(p, 'route', False)),
+                       key=lambda p: p.x)
+        for roof in roofs:
+            for x in range(int(roof.x) + 25, int(roof.x + roof.width) - 15, ROOF_COIN_SPACING):
+                self.coins.append(Coin(x, int(roof.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, 'roof'))
+        for a, b in pairwise(roofs):
+            self._arc(a.x + a.width, b.x, max(a.y, b.y), chunk_id)
+
     def _place_coins(self, chunk_id):
         """One coin every ``_COIN_SPACING_X`` pixels, on a grid anchored to the world.
 
@@ -2741,13 +2820,15 @@ class InfiniteWorldGenerator:
         already occupies is left to the power-up.
         """
         cs = chunk_id * CHUNK_WIDTH
+        self._place_route_coins(chunk_id)
         offset = _COIN_SPACING_X // 2
         k = max(0, -(-(cs - offset) // _COIN_SPACING_X))
         x = offset + k * _COIN_SPACING_X
         while x < cs + CHUNK_WIDTH:
             behind_spawn = chunk_id == 0 and x < SPAWN_X + 50
             taken = any(abs(pu.x - x) < 40 for pu in self.powerups if pu.chunk_id == chunk_id)
-            if not behind_spawn and not taken:
+            routed = any(left <= x <= right for left, right in self.routes + self.trails)
+            if not behind_spawn and not taken and not routed:
                 self.coins.append(Coin(x, self._coin_height(x), chunk_id))
             x += _COIN_SPACING_X
 
@@ -2773,6 +2854,8 @@ class InfiniteWorldGenerator:
         self.powerups = [p for p in self.powerups if p.x > cull_x or p.collected]
         self.obstacles = [o for o in self.obstacles if o.x + o.width > cull_x and o.active]
         self.gaps = [g for g in self.gaps if g[1] > cull_x]
+        self.routes = [r for r in self.routes if r[1] > cull_x]
+        self.trails = [r for r in self.trails if r[1] > cull_x]
         self.generated_chunks = {c for c in self.generated_chunks if c * CHUNK_WIDTH + CHUNK_WIDTH > cull_x}
 
     def update_platforms(self, t):
@@ -2850,7 +2933,8 @@ class InfiniteWorldGenerator:
         # --- Elevated platform obstacles (random chance per platform) ---
         elevated_plats = [p for p in self.platforms
                           if p.chunk_id == chunk_id and p.height < 30
-                          and p.width >= 100]  # Only on platforms wide enough
+                          and p.width >= 100  # Only on platforms wide enough
+                          and not getattr(p, 'route', False)]   # a rooftop run's risk is its gaps
         for plat in elevated_plats:
             if random.random() < 0.25:  # 25% chance to place obstacle on a platform
                 ox = plat.x + random.randint(30, max(31, plat.width - 30))

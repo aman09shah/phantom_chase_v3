@@ -6,8 +6,7 @@ hazards, and a layer of its own over the chase music.  The first chunks of
 each new district are a breather: no walls, spikes or gaps while the colours
 blend across and its name comes up.
 
-Neon Row is the game as it was, value for value, so the opening 300 m play and
-look exactly as before.
+Neon Row keeps the game's original colours and hazard mix.
 """
 
 from dataclasses import dataclass
@@ -54,7 +53,7 @@ DISTRICTS = (
     District('blackout', "BLACKOUT", "walls in the dark",
              night=((2, 2, 4), (8, 10, 12)), day=((40, 50, 60), (70, 80, 90)),
              tint=(0, 0, 0, 110), edge=(80, 255, 80), accent=(80, 255, 80),
-             walls=1, music='game_blackout'),
+             walls=2, music='game_blackout'),
 )
 
 

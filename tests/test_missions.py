@@ -109,3 +109,11 @@ def test_the_panels_draw(g):
     g._run_completed = ["a", "b", "c", "d"]
     g._game_over()
     g.draw()
+
+
+def test_one_is_singular():
+    state = M.fresh()
+    assert M.text(state, "perfect") == "Land 1 perfect dash in one run"
+    assert M.text(state, "daily") == "Finish 1 Daily Run"
+    state["tiers"]["perfect"] = 1
+    assert M.text(state, "perfect") == "Land 2 perfect dashes in one run"

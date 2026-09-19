@@ -64,13 +64,14 @@ def _die(g):
 # ---- menus -------------------------------------------------------------------
 
 def test_main_menu_offers_stats_and_settings(g):
-    assert list(g.menu.buttons) == ["play", "shop", "stats", "guide", "settings", "exit"]
+    assert list(g.menu.buttons) == ["play", "daily", "shop", "stats", "guide", "settings", "exit"]
     bottom = max(b["rect"].bottom for b in g.menu.buttons.values())
     assert bottom < game.HEIGHT - 50, "buttons must clear the stats bar"
 
 
 def test_menus_work_from_the_keyboard(g):
     _key(g, g.menu, pg.K_DOWN)                     # play
+    _key(g, g.menu, pg.K_DOWN)                     # daily run
     _key(g, g.menu, pg.K_DOWN)                     # shop
     assert g.menu.selected == "shop" and g.menu.buttons["shop"]["hover"]
     _key(g, g.menu, pg.K_RETURN)

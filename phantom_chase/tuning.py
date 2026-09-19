@@ -174,6 +174,12 @@ COMBO_MISS_PX = 120             # a coin this far behind the player was missed
 # then 400 from savings, at the moment the player had just failed.  One token is
 # earned each run by getting this far; each Revival Potion level starts a run with one.
 REVIVE_EARN_M = 150
+# The Daily Run: one level a day, the same for every attempt, on ranked rules --
+# everyone runs with the same moves, nothing that changes the score, and one life.
+DAILY_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1}
+DAILY_WALLS_FROM_CHUNK = 6       # a seeded level unlocks hazards by distance, not time...
+DAILY_SPIKES_FROM_CHUNK = 11     # ...(about where 13 s and 26 s fall in an ordinary run)
+DAILY_HISTORY_DAYS = 14
 CONTINUE_TIMER_SECONDS = 10
 REVIVE_INVINCIBLE_FRAMES = 120
 REVIVE_PHANTOM_GAP = 350        # the Phantom is put back this far behind a revived player
@@ -202,7 +208,7 @@ SHOP_ITEMS = (
     ('magnet_upgrade', 'Coin Magnet+', 'ability', (
         (100, 'Wider coin collection range'),)),
     ('score_mult', 'Score Multiplier', 'ability', (
-        (200, 'Doubles your whole score, for good'),)),
+        (200, 'Doubles your score (not in the Daily Run)'),)),
 )
 SKINS = (  # (skin, name, description, price)
     ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300),

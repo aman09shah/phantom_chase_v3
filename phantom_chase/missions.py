@@ -17,12 +17,12 @@ POOL = {
     'coins':      ("Collect {n} coins in one run",         'coins',      (30, 50, 80, 110, 150), False),
     'combo':      ("Build a {n}-coin combo",               'combo',      (10, 20, 30, 45, 60), False),
     'stuns':      ("Stun the Phantom {n} times in one run", 'stuns',     (2, 3, 5, 7, 10), False),
-    'perfect':    ("Land {n} perfect dashes in one run",   'perfect',    (1, 2, 3, 4, 6), False),
+    'perfect':    ("Land {n} perfect dash{es} in one run", 'perfect',    (1, 2, 3, 4, 6), False),
     'district':   ("Reach district {n}",                   'district',   (2, 3, 4, 5, 6), False),
-    'ambush':     ("Get past {n} ambushes uncaught in one run", 'ambush_clean', (1, 1, 2, 2, 3), False),
+    'ambush':     ("Get past {n} ambush{es} uncaught in one run", 'ambush_clean', (1, 1, 2, 2, 3), False),
     'hunter':     ("Reach {n} m against the Hunter",       'hunter_distance', (150, 250, 400, 550, 750), False),
     'total':      ("Run {n} m in all",                     'distance',   (1000, 2500, 5000, 8000, 12000), True),
-    'daily':      ("Finish {n} Daily Runs",                'daily',      (1, 2, 3, 5, 7), True),
+    'daily':      ("Finish {n} Daily Run{s}",              'daily',      (1, 2, 3, 5, 7), True),
 }
 ACTIVE = 3
 FIRST = ('distance', 'coins', 'stuns')   # a new player's first three: all doable in a first run
@@ -79,7 +79,8 @@ def target(state, key):
 
 
 def text(state, key):
-    return POOL[key][0].format(n=f"{target(state, key):,}")
+    n = target(state, key)
+    return POOL[key][0].format(n=f"{n:,}", s="" if n == 1 else "s", es="" if n == 1 else "es")
 
 
 def _refill(state):

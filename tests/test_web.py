@@ -36,7 +36,7 @@ def test_the_desktop_main_menu_offers_exit(monkeypatch, tmp_path):
 
 
 def test_a_browser_tab_gets_no_exit_button(monkeypatch, tmp_path):
-    assert _shown_main_menu(monkeypatch, tmp_path, web=True) == ["play", "shop", "stats", "guide", "settings"]
+    assert _shown_main_menu(monkeypatch, tmp_path, web=True) == ["play", "daily", "shop", "stats", "guide", "settings"]
 
 
 # Every module the shipped game imports, anywhere in it, as checked running in the
@@ -45,8 +45,8 @@ def test_a_browser_tab_gets_no_exit_button(monkeypatch, tmp_path):
 # Before adding an import here, build with tools/build_web.py --serve and watch
 # the page reach the boot screen.
 BROWSER_CHECKED_IMPORTS = {
-    'argparse', 'array', 'asyncio', 'base64', 'collections', 'dataclasses', 'functools',
-    'itertools', 'json', 'math', 'operator', 'os', 'pathlib', 'random', 'sys', 'time', 'typing',
+    'argparse', 'array', 'asyncio', 'base64', 'collections', 'dataclasses', 'datetime', 'functools',
+    'itertools', 'json', 'math', 'operator', 'os', 'pathlib', 'random', 'sys', 'time', 'typing', 'zlib',
     'pygame', 'phantom_chase',
     'numpy', 'phantom',      # desktop-only paths, imported inside functions the browser never calls
 }

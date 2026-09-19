@@ -3,6 +3,8 @@
 # ============================================================================
 
 import asyncio
+import datetime
+import zlib
 import pygame
 try:
     import numpy as np      # only to synthesise audio when the baked files are missing
@@ -236,6 +238,16 @@ def wrap_text(font, text, width):
 
 def key_label(key):
     return pygame.key.name(key).upper() or f"KEY {key}"
+
+
+def daily_date():
+    """Today, as the Daily Run counts days: the player's local date."""
+    return datetime.datetime.now().astimezone().date().isoformat()
+
+
+def daily_seed(date=None):
+    """The level seed for a day: the same on every machine for the same date."""
+    return zlib.crc32(f"phantom-chase-daily-{date or daily_date()}".encode())
 
 
 class ActionKeys:
@@ -2639,6 +2651,18 @@ class InfiniteWorldGenerator:
         self.routes = []                # (left, right) of each rooftop run: its coins replace the grid's
         self.trails = []                # (left, right) of each coin trail over a gap: likewise
         self.difficulty_offset = 0.0    # set by SimCore's level controller (roadmap 6.3); 0 as shipped
+        self.fixed = None               # a seeded level's own random state (the Daily Run); None as usual
+
+    def seed_level(self, seed):
+        """Make this a fixed level: the same chunks for everyone, however they play.
+
+        Generation draws from its own random stream, and hazards unlock by how far
+        into the level a chunk is rather than by when it is reached.  Otherwise the
+        Phantom's shots, which share the global stream, and the player's pace
+        would reshape the level from one attempt to the next.
+        """
+        rng = random.Random(seed)
+        self.fixed = rng.getstate()
 
     def landing_reach(self):
         """How far past a wall a jump over it can land, at the speed being played."""
@@ -2716,6 +2740,23 @@ class InfiniteWorldGenerator:
 
     def generate_chunk(self, chunk_id):
         if chunk_id in self.generated_chunks: return
+        if self.fixed is None:
+            return self._generate_chunk(chunk_id)
+        outer = random.getstate()
+        random.setstate(self.fixed)
+        allowed, speed = self.allowed_obstacle_types, self.speed_factor
+        self.allowed_obstacle_types = (['barrier'] * (chunk_id >= DAILY_WALLS_FROM_CHUNK)
+                                       + ['hazard'] * (chunk_id >= DAILY_SPIKES_FROM_CHUNK))
+        ahead = max(0.0, (chunk_id * CHUNK_WIDTH - 2 * WIDTH - SPAWN_X) / DIFFICULTY_STEP_PX)
+        self.speed_factor = speed_factor(ahead + 1.0)
+        try:
+            self._generate_chunk(chunk_id)
+        finally:
+            self.fixed = random.getstate()
+            random.setstate(outer)
+            self.allowed_obstacle_types, self.speed_factor = allowed, speed
+
+    def _generate_chunk(self, chunk_id):
         self.generated_chunks.add(chunk_id)
         cs = chunk_id * CHUNK_WIDTH
         diff = self.get_difficulty(chunk_id)
@@ -2815,7 +2856,7 @@ class InfiniteWorldGenerator:
                 self.powerups.append(PowerUp(cs + CHUNK_WIDTH//2, GROUND_Y - 80, ptype, chunk_id))
 
         # === HEAL POWER-UP — only when player HP < 50%, lower spawn rate ===
-        if chunk_id >= 2 and self.player_health_ratio < 0.5 and random.random() < 0.04:
+        if chunk_id >= 2 and self.fixed is None and self.player_health_ratio < 0.5 and random.random() < 0.04:
             chunk_plats = [p for p in self.platforms
                            if p.chunk_id == chunk_id and p.height < 30
                            and p.y >= _PLATFORM_CEILING]
@@ -4261,6 +4302,8 @@ class SimCore:
     def init_world(self):
         """Build the opening chunks, the player and the chaser."""
         self.world = InfiniteWorldGenerator()
+        if getattr(self, 'world_seed', None) is not None:
+            self.world.seed_level(self.world_seed)
         for i in range(5):
             self.world.generate_chunk(i)
         self.player = Player(SPAWN_X, SPAWN_Y)
@@ -4631,6 +4674,9 @@ class Game:
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
         self.missions = missions.clean(self.save_data.get('missions'))
+        self.daily = dict(self.save_data.get('daily') or {})
+        self.daily_history = dict(self.save_data.get('daily_history') or {})
+        self.ranked = False             # a Daily Run is under way (or was the last run)
         tips = self.save_data.get('tips_done')
         if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
             # A save from before tips: this player already runs and jumps, and
@@ -4664,11 +4710,12 @@ class Game:
             return pygame.Rect(x, sy + sp * i, bw, bh)
 
         self.menu.add_button('play', 'PLAY', row(0), self.open_modes)
-        self.menu.add_button('shop', 'SHOP', row(1), self.open_shop)
-        self.menu.add_button('stats', 'STATS', row(2), self.open_stats)
-        self.menu.add_button('guide', 'GAME GUIDE', row(3), self.open_guide)
-        self.menu.add_button('settings', 'SETTINGS', row(4), lambda: self.open_settings(STATE_MENU))
-        self.menu.add_button('exit', 'EXIT', row(5), self.exit_game)
+        self.menu.add_button('daily', 'DAILY RUN', row(1), self.start_daily)
+        self.menu.add_button('shop', 'SHOP', row(2), self.open_shop)
+        self.menu.add_button('stats', 'STATS', row(3), self.open_stats)
+        self.menu.add_button('guide', 'GAME GUIDE', row(4), self.open_guide)
+        self.menu.add_button('settings', 'SETTINGS', row(5), lambda: self.open_settings(STATE_MENU))
+        self.menu.add_button('exit', 'EXIT', row(6), self.exit_game)
         self.menu.buttons['exit']['hidden'] = WEB    # a browser tab cannot close itself
         self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
         self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)
@@ -4824,14 +4871,31 @@ class Game:
     def _init_world(self):
         self.sim.init_world()
 
-    def start_game(self):
-        """Straight into a new run.
+    def start_game(self, ranked=None):
+        """Straight into a new run: the same kind as the last unless *ranked* says.
 
         Retrying is the loop a runner lives on, so a new run has no countdown: the
         Phantom's grace period already makes its first seconds safe.  A short
         CHASE! cue plays over the running game instead.
         """
+        if ranked is not None:
+            self.ranked = ranked
+        if getattr(self, 'ranked', False):
+            # Ranked rules: today's level, the same moves for everyone, the scripted
+            # Phantom, no score upgrades, no adaptive difficulty, one life
+            seed = daily_seed()
+            self.sim.world_seed = seed
+            self.sim.owned_abilities = dict(DAILY_LOADOUT)
+            self.sim.controller_factory = None
+            self.sim.dda = None
+            random.seed(seed)
+        else:
+            self.sim.world_seed = None
+            self.sim.owned_abilities = self.owned_abilities
+            self._apply_settings()
         self.reset_game(); self._init_world()
+        if getattr(self, 'ranked', False):
+            self._district_card = ('daily', None, 0.0)
         self._tip = None; self._sprint_frames = 0
         self.state = STATE_PLAYING
         self.sound.play('beep_go')
@@ -5169,7 +5233,7 @@ class Game:
             return
         self.set_mode(mode)
         self._save(bank_coins=False)
-        self.start_game()
+        self.start_game(ranked=False)
 
     def _mode_cards(self):
         w, h, gap = 360, 330, 30
@@ -5494,6 +5558,33 @@ class Game:
             screen.blit(count, (cx + 330 - count.get_width(), y))
             y += 28
 
+    def start_daily(self):
+        self.start_game(ranked=True)
+
+    def daily_today(self):
+        """Today's record: best distance and score, attempts, and the streak of days played."""
+        today = daily_date()
+        d = self.daily if self.daily.get('date') == today else {}
+        return {'date': today, 'best_m': d.get('best_m', 0), 'best_score': d.get('best_score', 0),
+                'attempts': d.get('attempts', 0), 'streak': self.daily.get('streak', 0),
+                'last_day': self.daily.get('last_day')}
+
+    def _record_daily(self):
+        """Fold a finished Daily Run into today's record and the streak."""
+        today = daily_date()
+        d = self.daily_today()
+        metres = int(self.player.distance / PX_PER_M)
+        yesterday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=1)).isoformat()
+        streak = d['streak'] if d['last_day'] == today else (d['streak'] + 1 if d['last_day'] == yesterday else 1)
+        self._daily_new_best = metres > d['best_m']
+        self.daily = {'date': today, 'best_m': max(d['best_m'], metres), 'best_score': max(d['best_score'], self.score),
+                      'attempts': d['attempts'] + 1, 'streak': streak, 'last_day': today,
+                      'ghost': self.daily.get('ghost') if self.daily.get('date') == today else None}
+        history = dict(self.daily_history)
+        history[today] = self.daily['best_m']
+        self.daily_history = dict(sorted(history.items())[-DAILY_HISTORY_DAYS:])
+        self.run_stats['daily'] = 1
+
     def _earn_revive(self):
         """The run's revive token, for getting REVIVE_EARN_M in."""
         if not self._revive_earned and self.player.distance >= REVIVE_EARN_M * PX_PER_M:
@@ -5530,6 +5621,8 @@ class Game:
         # which is why "NEW HIGH SCORE" could never appear.
         self._new_high_score = self.score > self.high_score
         self._record_run()
+        if getattr(self, 'ranked', False):
+            self._record_daily()
         self._pay_missions()
         missions.bank(self.missions, self.run_stats)
         self._save()
@@ -5593,6 +5686,8 @@ class Game:
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
                 'pad_bindings': dict(self.input.pad_bindings) if hasattr(self, 'input') else dict(pad.PAD_DEFAULTS),
                 'missions': getattr(self, 'missions', None) or missions.fresh(),
+                'daily': getattr(self, 'daily', {}),
+                'daily_history': getattr(self, 'daily_history', {}),
                 'moves_earned': True,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
             }
@@ -5827,6 +5922,8 @@ class Game:
         self._draw_pips(t)
         self._draw_dash_meter()
         name, colour, *_ = MODE_INFO[self.settings['mode']]
+        if getattr(self, 'ranked', False):
+            name, colour = "DAILY", NEON_YELLOW
         tag = text_surface(name, 26, colour)
         pips = int(self.player.max_health)
         tag_x = 20 + pips * (self.PIP_W + self.PIP_GAP) + 8
@@ -6823,9 +6920,16 @@ class Game:
         if alpha <= 0:
             return
         y = int(HEIGHT * 0.22)
-        for text, size, colour, dy in ((f"DISTRICT {n + 1}", 30, (200, 200, 220), 0),
-                                       (d.name, 84, d.accent, 30),
-                                       (d.blurb, 32, WHITE, 100)):
+        if n == 'daily':
+            best = self.daily_today()['best_m']
+            lines = ((datetime.date.fromisoformat(daily_date()).strftime("%d %B").upper(), 30, (200, 200, 220), 0),
+                     ("DAILY RUN", 84, NEON_YELLOW, 30),
+                     ("Same level all day. Same moves for everyone. One life."
+                      + (f"  Today's best: {best:,} m" if best else ""), 30, WHITE, 100))
+        else:
+            lines = ((f"DISTRICT {n + 1}", 30, (200, 200, 220), 0), (d.name, 84, d.accent, 30),
+                     (d.blurb, 32, WHITE, 100))
+        for text, size, colour, dy in lines:
             surf = text_surface(text, size, colour, alpha)
             screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
 
@@ -6869,7 +6973,14 @@ class Game:
         hunter_lines = self._hunter_lines()
         title = text_surface("GAME OVER", 74, NEON_RED)
         screen.blit(title, (cx - title.get_width() // 2, 100))
-        if getattr(self, '_new_high_score', False):
+        if getattr(self, 'ranked', False):
+            d = self.daily_today()
+            best = "NEW BEST TODAY!  " if getattr(self, '_daily_new_best', False) else ""
+            banner = text_surface(f"DAILY RUN   {best}Today's best {d['best_m']:,} m   "
+                                  f"attempt {d['attempts']}   streak {d['streak']} day"
+                                  + ("s" if d['streak'] != 1 else ""), 32, NEON_YELLOW)
+            screen.blit(banner, (cx - banner.get_width() // 2, 162))
+        elif getattr(self, '_new_high_score', False):
             banner = text_surface("NEW HIGH SCORE!", 36, NEON_YELLOW)
             screen.blit(banner, (cx - banner.get_width() // 2, 162))
         dist_m = int(self.player.distance / PX_PER_M) if self.player else 0

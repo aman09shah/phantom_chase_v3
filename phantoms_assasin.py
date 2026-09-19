@@ -4408,7 +4408,7 @@ class SimCore:
         # Timing, not spamming: a perfect dash never tires
         p.dash_fatigue = p._fatigue_before
         p.dash_cooldown = p.dash_cooldown_now = int(p.dash_cooldown_max * (1 + DASH_FATIGUE_STEP * p.dash_fatigue))
-        self.sound.play('enemy_hit')
+        self.sound.play('perfect')
         self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_CYAN, speed=(3, 7), life=(12, 24), size=(2, 5))
         self.camera.add_shake(5)
         return True

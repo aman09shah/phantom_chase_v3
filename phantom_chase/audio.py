@@ -20,7 +20,7 @@ except ImportError:         # the browser build ships the baked files instead
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'audio')
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
-             'phantom_near', 'explosion', 'heartbeat', 'phantom_tell')
+             'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect')
 # The chase track, and the chase with each district's layer over it
 MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout', 'tension')
 BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
@@ -136,6 +136,12 @@ class SoundManager:
         hiss = np.convolve(np.random.uniform(-1, 1, n), np.ones(12)/12, 'same')
         self.sounds['phantom_tell'] = self._mk(
             (np.sin(2*np.pi*np.cumsum(rise/sr))*0.5 + hiss*0.6)*np.linspace(0.1, 1.0, n)**2, 0.3)
+        # A perfect dash: a bright rising sweep over a shimmer (baked from a designed
+        # sound; this is the fallback when the baked files are missing)
+        n = int(sr*0.35); t = np.linspace(0, 0.35, n, False)
+        sweep = np.sin(2*np.pi*np.cumsum(np.linspace(500, 1600, n))/sr)
+        shimmer = np.sin(2*np.pi*2400*t) * np.sin(2*np.pi*23*t)
+        self.sounds['perfect'] = self._mk((sweep*0.6 + shimmer*0.3)*np.exp(-t*7), 0.35)
         # The player's own heartbeat, quickening as the Phantom closes in
         n = int(sr*0.30); t = np.linspace(0, 0.30, n, False)
         beat = np.zeros(n)

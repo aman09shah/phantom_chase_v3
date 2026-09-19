@@ -23,6 +23,75 @@ sys.path.insert(0, str(ROOT))
 
 SAMPLE_RATE = 44100
 
+# How loud each sound effect should be at its loudest 50 ms, in dBFS RMS, by what it
+# is for: what lands loudest, what you do next, what you collect, what warns you, and
+# the menu quietest.  Measured before this pass the effects spread over 27 dB (the
+# dash, a core action, at -30.5; the countdown's GO the loudest thing in the game).
+# Short clips are measured this way because loudness in LUFS needs 0.4 s or more.
+SFX_TARGET_DB = {
+    'damage': -13, 'enemy_hit': -14, 'perfect': -13, 'explosion': -14, 'death': -13,
+    'jump': -18, 'double_jump': -18, 'dash': -17, 'shoot': -17, 'land': -24,
+    'coin': -20, 'powerup': -17, 'level_up': -16,
+    'phantom_tell': -16, 'stealth': -18, 'phantom_near': -19, 'heartbeat': -17,
+    'click': -22, 'static_click': -26, 'beep_high': -17, 'beep_go': -15,
+}
+PEAK_CEILING_DB = -1.0
+
+
+def loudest_rms_db(mono):
+    import numpy as np
+    win = SAMPLE_RATE // 20
+    starts = range(0, max(1, len(mono) - win), win // 2)
+    rms = max(float(np.sqrt(np.mean(mono[i:i + win] ** 2))) for i in starts)
+    return 20 * np.log10(rms + 1e-9)
+
+
+def balance(name, mono):
+    """Scale a sound effect to its target loudness, never letting its peak pass the ceiling."""
+    import numpy as np
+    target = SFX_TARGET_DB.get(name)
+    if target is None:
+        return mono
+    gain = 10 ** ((target - loudest_rms_db(mono)) / 20)
+    peak = float(np.abs(mono).max()) or 1.0
+    gain = min(gain, 10 ** (PEAK_CEILING_DB / 20) / peak)
+    return mono * gain
+
+
+def designed_sfx(pg, sounds):
+    """The impacts, redesigned: the synthesised sound with a pyfxr layer over it.
+
+    pyfxr's presets draw from the random module; each is seeded, so baking twice
+    gives the same sounds.  Without pyfxr the synthesised ones are kept.
+    """
+    import random
+
+    import numpy as np
+    try:
+        import pyfxr
+    except ImportError:
+        print("  pyfxr not installed: impacts stay as synthesised")
+        return {}
+
+    def fx(preset, seed):
+        random.seed(seed)
+        return np.frombuffer(getattr(pyfxr, preset)().build(), dtype=np.int16).astype(float) / 32768
+
+    def base(name):
+        return pg.sndarray.array(sounds.sounds[name])[:, 0].astype(float) / 32768
+
+    def mix(*parts):
+        out = np.zeros(max(len(a) for a, _ in parts))
+        for a, w in parts:
+            out[:len(a)] += a * w
+        return out
+
+    return {
+        'damage': mix((base('damage'), 0.6), (fx('hurt', 11), 0.9)),         # a crunch under the thump
+        'enemy_hit': mix((base('enemy_hit'), 0.5), (fx('laser', 7), 0.8)),   # the stun: a falling zap
+        'perfect': mix((fx('powerup', 5), 0.8), (fx('pickup', 3), 0.5)),     # bright, rising, rewarding
+    }
+
 
 def _write_mono_wav(path, samples):
     with wave.open(str(path), "wb") as w:
@@ -46,7 +115,17 @@ def bake(out_dir, ffmpeg, quality=6):
     if sounds.source != "synthesised" or not boot.sounds:
         raise SystemExit("synthesis failed; nothing baked")
 
-    clips = {f"sfx/{name}": sounds.sounds[name] for name in g.SFX_NAMES}
+    # Sound effects as mono arrays: the designed impacts in place of their
+    # synthesised versions, then every effect balanced to its target loudness
+    designed = designed_sfx(pg, sounds)
+    clips = {}
+    for name in g.SFX_NAMES:
+        mono = designed.get(name)
+        if mono is None:
+            mono = pg.sndarray.array(sounds.sounds[name])[:, 0].astype(float) / 32768
+        mono = balance(name, mono)
+        pcm = (np.clip(mono, -1, 1) * 32767).astype(np.int16)
+        clips[f"sfx/{name}"] = pg.sndarray.make_sound(np.column_stack((pcm, pcm)))
     clips.update({f"music/{name}": sounds.music[name] for name in g.MUSIC_NAMES})
     clips.update({f"boot/{name}": boot.sounds[name] for name in g.BOOT_SOUND_NAMES})
 

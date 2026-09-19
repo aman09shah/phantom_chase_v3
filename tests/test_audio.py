@@ -29,3 +29,23 @@ def test_the_baked_files_need_no_numpy(monkeypatch):
     monkeypatch.setattr(audio, "np", None)
     sounds = game.SoundManager()
     assert sounds.enabled and sounds.source == "baked"
+
+
+def test_every_effect_is_baked_at_its_loudness():
+    """The sound pass: each effect at the loudness its role asks for (within 1.5 dB)."""
+    import importlib.util
+    from pathlib import Path
+
+    import numpy as np
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("bake_audio", root / "tools" / "bake_audio.py")
+    bake = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bake)
+    assert set(bake.SFX_TARGET_DB) == set(game.SFX_NAMES)
+    pg = game.pygame
+    for name, target in bake.SFX_TARGET_DB.items():
+        mono = pg.sndarray.array(pg.mixer.Sound(str(root / "assets" / "audio" / "sfx" / f"{name}.ogg")))
+        level = bake.loudest_rms_db(mono[:, 0].astype(float) / 32768)
+        assert abs(level - target) < 1.5, (name, level, target)
+    assert np.isfinite(level)

@@ -8,13 +8,20 @@ the result card.  Every line is a count or a median from the run just played;
 none claims more about the network than that it watches these three things.
 """
 
-import statistics
 from itertools import pairwise
 
 CLOSE_PX = 250            # "when it closes in": the Phantom within this many px
 AFTER_JUMP_S = 0.6        # a catch this soon after a jump came "just after a jump"
 DOUBLE_JUMP_S = 0.45      # a second jump this soon after the first is a double jump
 PX_PER_M = 50
+
+
+def _median(values):
+    # Not statistics.median: pygbag mistakes `statistics` for a PyPI package and
+    # stalls the browser build installing it.
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
 
 
 class PlayReading:
@@ -71,7 +78,7 @@ class PlayReading:
         takeoffs = [t for i, t in enumerate(self.jumps) if i == 0 or t - self.jumps[i - 1] > DOUBLE_JUMP_S]
         if len(takeoffs) >= 4:
             gaps = [b - a for a, b in pairwise(takeoffs)]
-            return f"You jump about every {statistics.median(gaps):.1f} s."
+            return f"You jump about every {_median(gaps):.1f} s."
         if self.seconds >= 15 and len(self.jumps) <= 2:
             return f"You hardly jump: {len(self.jumps)} in {self.seconds:.0f} s."
         return None
@@ -91,6 +98,6 @@ class PlayReading:
 
     def _shot_line(self):
         if len(self.shots) >= 2:
-            metres = statistics.median(self.shots) / PX_PER_M
+            metres = _median(self.shots) / PX_PER_M
             return f"You shoot when it is about {metres:.0f} m behind you."
         return None

@@ -37,3 +37,28 @@ def test_the_desktop_main_menu_offers_exit(monkeypatch, tmp_path):
 
 def test_a_browser_tab_gets_no_exit_button(monkeypatch, tmp_path):
     assert _shown_main_menu(monkeypatch, tmp_path, web=True) == ["play", "shop", "stats", "guide", "settings"]
+
+
+# Every module the shipped game imports, anywhere in it, as checked running in the
+# browser build.  pygbag decides for itself which names are packages to install:
+# it took `statistics` for a PyPI package and the page stalled installing it.
+# Before adding an import here, build with tools/build_web.py --serve and watch
+# the page reach the boot screen.
+BROWSER_CHECKED_IMPORTS = {
+    'argparse', 'array', 'asyncio', 'base64', 'collections', 'dataclasses', 'functools',
+    'itertools', 'json', 'math', 'operator', 'os', 'pathlib', 'random', 'sys', 'time', 'typing',
+    'pygame', 'phantom_chase',
+    'numpy', 'phantom',      # desktop-only paths, imported inside functions the browser never calls
+}
+
+
+def test_the_game_imports_only_what_the_browser_build_was_checked_with():
+    shipped = [ROOT / "phantoms_assasin.py", *sorted((ROOT / "phantom_chase").glob("*.py"))]
+    names = set()
+    for path in shipped:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names |= {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                names.add(node.module.split(".")[0])
+    assert names <= BROWSER_CHECKED_IMPORTS, sorted(names - BROWSER_CHECKED_IMPORTS)

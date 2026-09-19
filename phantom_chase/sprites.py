@@ -156,3 +156,97 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
     # in the browser build and changes no pixel.
     body.set_alpha(255, pygame.RLEACCEL)
     return body
+
+
+# ---- the runner ----------------------------------------------------------------------------
+
+RUNNER_FRAMES = 8               # one stride
+RUNNER_STRIDE_PX = 13           # a frame per this many pixels run: the feet keep pace with the ground
+RUNNER_W, RUNNER_H = 72, 76
+RUNNER_AX, RUNNER_AY = 36, 70   # where the feet sit on the sprite
+RUNNER_POSES = ('run', 'jump', 'fall', 'dash', 'land')
+
+
+def _limb(start, angle_deg, length):
+    a = math.radians(angle_deg)
+    return (start[0] + math.sin(a) * length, start[1] + math.cos(a) * length)
+
+
+def runner_joints(pose, frame):
+    """Hips, shoulders, head, and each limb's (upper, lower) angles, degrees from straight down."""
+    phase = 2 * math.pi * frame / RUNNER_FRAMES
+    lean, crouch = 8, 0
+    if pose == 'run':
+        swing = 38 * math.sin(phase)
+        legs = [(swing, swing - 55 * max(0.0, math.sin(phase + math.pi / 2)) - 10),
+                (-swing, -swing - 55 * max(0.0, math.sin(phase - math.pi / 2)) - 10)]
+        arms = [(-swing * 0.9, -swing * 0.9 + 70), (swing * 0.9, swing * 0.9 + 70)]
+        bob = 2 * abs(math.cos(phase))
+    elif pose == 'jump':                          # rising: knees up, arms thrown up
+        legs, arms, bob = [(60, -40), (25, -70)], [(150, 175), (125, 150)], 0
+    elif pose == 'fall':                          # coming down: legs reaching, arms out
+        legs, arms, bob = [(20, 5), (-15, -5)], [(100, 120), (70, 95)], 0
+    elif pose == 'dash':                          # flat out: a hard lean, legs trailing
+        legs, arms, bob, lean = [(-50, -75), (15, -60)], [(-60, -40), (60, 80)], 0, 32
+    else:                                         # landing: knees bent, arms down
+        legs, arms, bob, crouch = [(40, -60), (-10, -70)], [(30, 60), (-20, 20)], 0, 3
+    hip = (0, -22 + crouch - bob)
+    shoulder = _limb(hip, 180 + lean, 13)
+    head = _limb(shoulder, 180 + lean * 0.7, 8)
+    return hip, shoulder, head, legs, arms, lean
+
+
+@functools.lru_cache(maxsize=256)
+def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
+    """The runner in one pose: a neon-outlined figure, the far limbs darker.  Shared: do not draw on it.
+
+    edge: outline colour (the skin, or white while invincible).  fill: body colour.
+    accent: the visor.  ghost: 0 solid, else the alpha of a dash afterimage.
+    """
+    surf = pygame.Surface((RUNNER_W, RUNNER_H), pygame.SRCALPHA)
+    hip, shoulder, head, legs, arms, _lean = runner_joints(pose, frame)
+
+    def at(p):
+        return (RUNNER_AX + p[0], RUNNER_AY + p[1])
+
+    far = tuple(c // 2 for c in edge)
+    alpha = ghost or 255
+
+    def limb(start, upper, lower, length, colour, width):
+        knee = _limb(start, upper, length)
+        foot = _limb(knee, lower, length)
+        for w, c in ((width + 3, colour), (width, fill)):
+            pygame.draw.line(surf, (*c, alpha), at(start), at(knee), w)
+            pygame.draw.line(surf, (*c, alpha), at(knee), at(foot), w)
+            pygame.draw.circle(surf, (*c, alpha), at(knee), w // 2)
+        return foot
+
+    # the far leg and arm first, darker, so the near ones read in front
+    limb(hip, *legs[1], 11, far, 6)
+    limb(shoulder, *arms[1], 8, far, 5)
+    # torso: broad shoulders to narrower hips
+    sx, sy = shoulder
+    hx, hy = hip
+    torso = [at((sx - 8, sy - 1)), at((sx + 8, sy - 1)), at((hx + 6, hy + 1)), at((hx - 6, hy + 1))]
+    pygame.draw.polygon(surf, (*fill, alpha), torso)
+    pygame.draw.polygon(surf, (*edge, alpha), torso, 2)
+    pygame.draw.line(surf, (*accent, alpha), at((sx - 3, sy + 4)), at((hx - 2, hy - 3)), 2)   # a neon seam
+    limb(hip, *legs[0], 11, edge, 6)
+    # helmet and visor
+    pygame.draw.circle(surf, (*fill, alpha), at(head), 8)
+    pygame.draw.circle(surf, (*edge, alpha), at(head), 8, 2)
+    visor = pygame.Rect(0, 0, 10, 5)
+    visor.center = at((head[0] + 3, head[1] - 1))
+    pygame.draw.rect(surf, (*accent, alpha), visor, border_radius=2)
+    limb(shoulder, *arms[0], 8, edge, 5)
+    surf.set_alpha(255, pygame.RLEACCEL)
+    return surf
+
+
+def runner_pose(on_ground, vy, dashing, landing):
+    """Which pose the runner is in."""
+    if dashing:
+        return 'dash'
+    if not on_ground:
+        return 'jump' if vy < -2 else 'fall'
+    return 'land' if landing else 'run'

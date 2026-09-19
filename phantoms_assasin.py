@@ -46,6 +46,8 @@ from phantom_chase import districts, missions, pad
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
+from phantom_chase.sprites import (RUNNER_AX, RUNNER_AY, RUNNER_FRAMES, RUNNER_STRIDE_PX, runner_joints,
+                                   runner_frame, runner_pose)
 from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES, SPRITE_W,
                                    crouch_scale, crouch_step, eye_positions, phantom_frame)
 
@@ -1133,7 +1135,7 @@ class Player:
                 s = self.land_squash / 8
                 dw = int(self.width * (1 + 0.2 * s)); dh = int(self.height * (1 - 0.15 * s))
 
-            bx = sx - dw // 2; by = self.y - dh
+            by = self.y - dh
             color = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
                      'gold': (255, 200, 50), 'crimson': (200, 30, 30),
                      'ice': (130, 200, 255), 'shadow': (140, 50, 200)}.get(self.skin_color, NEON_CYAN)
@@ -1142,7 +1144,6 @@ class Player:
             if self.shield_timer > 0: color = (100, 200, 255); accent = (180, 230, 255)
             if self.speed_boost_timer > 0: color = NEON_YELLOW; accent = (255, 180, 0)
             if self.invincible > 0: color = WHITE; accent = NEON_CYAN
-            color_dim = (max(0, color[0]//3), max(0, color[1]//3), max(0, color[2]//3))
 
             cx = int(sx)
             btm = int(self.y)
@@ -1156,11 +1157,8 @@ class Player:
             # ─── DASH AFTERIMAGES ───
             if self.state == "dash":
                 for i in range(1, 5):
-                    ax = cx - i * 14
-                    aa = max(0, 80 - i * 20)
-                    af = pygame.Surface((dw + 4, dh + 4), pygame.SRCALPHA)
-                    pygame.draw.rect(af, (*color[:3], aa), (2, 2, dw, dh), border_radius=8)
-                    surface.blit(af, (ax - dw // 2 - 2, int(by - 2)))
+                    ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
+                    surface.blit(ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
 
             # ─── JET EXHAUST (when falling) ───
             if not self.on_ground and self.vy > 0:
@@ -1177,47 +1175,14 @@ class Player:
                             pygame.draw.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
                     surface.blit(jet_s, (jx - 4, jy))
 
-            # ─── MAIN BODY (rounded rectangle — matches enemy style) ───
-            body_rect = pygame.Rect(int(bx), int(by), dw, dh)
-            pygame.draw.rect(surface, body_fill, body_rect, border_radius=8)
-            pygame.draw.rect(surface, color, body_rect, 2, border_radius=8)
-
-            # Inner horizontal accent lines (circuit pattern)
-            for ln_i in range(3):
-                ln_y = int(by + dh * 0.3 + ln_i * (dh * 0.18))
-                ln_alpha = int(40 + math.sin(gt * 2 + ln_i * 0.5) * 20)
-                pygame.draw.line(surface, (*color_dim, ),
-                                (int(bx + 5), int(ln_y)), (int(bx + dw - 5), int(ln_y)), 1)
-
-            # ─── EYES (dual glowing, with trailing afterglow) ───
-            eye_y = int(by + dh * 0.22)
-            eye_spacing = 7
-            eye_r = int(4 + pulse * 1.5)
-
-            for eye_side in [-1, 1]:
-                ex = cx + eye_side * eye_spacing
-                ey = eye_y
-
-                # Eye trail (afterglow streaks — speed-based length)
-                trail_len = 3 + int(abs(self.vx) * 0.3)
-                for ti in range(trail_len, 0, -1):
-                    ta = max(0, int(50 * (1 - ti / trail_len)))
-                    surface.blit(alpha_rect(2, eye_r * 2, (*color[:3], ta)), (ex - eye_r - ti, ey - eye_r))
-
-                # Eye glow aura
-                eg_a = int(40 + pulse * 40)
-                surface.blit(glow_circle(eye_r * 3, eye_r + 2, (*color[:3], eg_a)),
-                             (ex - eye_r * 3 // 2, ey - eye_r * 3 // 2))
-
-                # Eye body
-                pygame.draw.circle(surface, color, (ex, ey), eye_r)
-                # Bright pupil
-                pygame.draw.circle(surface, WHITE, (ex, ey), max(1, eye_r // 2))
-
-
-
-
-
+            # ─── THE RUNNER: a pre-drawn neon figure, its pose from what it is doing ───
+            pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
+            frame = int(self.world_x / RUNNER_STRIDE_PX) % RUNNER_FRAMES if pose == 'run' else 0
+            surface.blit(runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
+            # a live glow on the visor, pulsing
+            hx, hy = runner_joints(pose, frame)[2]
+            surface.blit(glow_circle(12, 4, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
+                         (cx + int(hx) + 3 - 6, btm + int(hy) - 1 - 6))
 
             # ─── SHIELD BUBBLE ───
             if self.shield_timer > 0:

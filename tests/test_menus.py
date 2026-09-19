@@ -59,6 +59,7 @@ def _play(g, frames=0):
 def _die(g):
     g.sim.player.health = 0
     g.update(1 / 60)
+    g._dying = 0                                   # past the death moment, to the card
 
 
 # ---- menus -------------------------------------------------------------------

@@ -4909,6 +4909,9 @@ class Game:
         self._mission_news = []         # [(text, colour, game time)] shown over the run
         self._run_completed = []        # missions finished this run, for the result screen
         self._ghost_trace = []          # [x, y] every GHOST_EVERY frames, for a Daily Run's ghost
+        self._hitstop = 0               # frames the world holds still: something just landed
+        self._dying = 0                 # frames left of the death moment
+        self._death_word = ""
         self.continue_timer = 0
         self.continue_start_time = 0
         self._countdown_start = 0.0  # time.time() when countdown began
@@ -5692,6 +5695,35 @@ class Game:
         self.daily_history = dict(sorted(history.items())[-DAILY_HISTORY_DAYS:])
         self.run_stats['daily'] = 1
 
+    DEATH_WORDS: ClassVar[dict] = {'phantom': "CAUGHT", 'pit': "FELL", 'spikes': "SPIKED", 'bomb': "BOMBED",
+                                   'cyber_gun': "SHOT", 'phantom_shot': "SHOT"}
+
+    def _begin_death_moment(self):
+        """The runner bursts apart and the world holds, before the result card or the continue prompt."""
+        p = self.player
+        self._dying = DEATH_MOMENT_FRAMES
+        self._hitstop = 0
+        self._death_word = self.DEATH_WORDS.get(p.last_hurt_by, "DOWN")
+        self._death_at = (p.world_x, min(p.y, GROUND_Y) - p.height // 2)
+        x, y = self._death_at
+        self.particles.emit(x, y, 26, NEON_CYAN, speed=(2, 7), life=(20, 40), size=(2, 5))
+        self.particles.emit(x, y, 14, WHITE, speed=(1, 4), life=(15, 30), size=(2, 4))
+        self.camera.add_shake(10)
+
+    def _draw_death_moment(self):
+        """Frozen frame, a ring spreading from where the runner fell, and the word for how."""
+        self._draw_game(hide_player=True)
+        age = 1 - self._dying / DEATH_MOMENT_FRAMES          # 0 -> 1
+        x, y = self._death_at
+        sx = int(x - self.camera.get_x())
+        screen.blit(dim_overlay(int(90 * age)), (0, 0))
+        radius = int(20 + age * 260)
+        pygame.draw.circle(screen, (255, 80, 110), (sx, int(y)), radius, max(1, int(6 * (1 - age))))
+        alpha = int(255 * min(1.0, age * 3)) // 16 * 16
+        if alpha:
+            word = text_surface(self._death_word, 110, NEON_RED, alpha)
+            screen.blit(word, (WIDTH // 2 - word.get_width() // 2, int(HEIGHT * 0.32)))
+
     def _earn_revive(self):
         """The run's revive token, for getting REVIVE_EARN_M in."""
         if not self._revive_earned and self.player.distance >= REVIVE_EARN_M * PX_PER_M:
@@ -5836,6 +5868,7 @@ class Game:
         if recorder is not None:
             recorder.before_step(self.sim, keys)
         health_before = self.player.health
+        stuns_before = self.enemy.stun_count
         tips_before = self._tip_snapshot()
         body_before = hunter_body_state(self.player)
         catches_before = self.enemy.contact_count
@@ -5861,7 +5894,12 @@ class Game:
         if getattr(self, 'ranked', False) and self.sim.frame % GHOST_EVERY == 0 \
                 and len(self._ghost_trace) < GHOST_MAX_POINTS:
             self._ghost_trace.append([int(self.player.world_x), int(self.player.y)])
+        if self.player.health < health_before and self.player.health > 0:
+            self._hitstop = max(self._hitstop, HITSTOP_HURT)
+        if self.enemy.stun_count > stuns_before:
+            self._hitstop = max(self._hitstop, HITSTOP_STUN)
         if events['perfect']:
+            self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
             self._perfect_at = self.game_time
             self.stats['perfect_dashes'] = self.stats.get('perfect_dashes', 0) + 1
             self._retire_tip('perfect')
@@ -5869,6 +5907,7 @@ class Game:
         if events['died']:
             self.sound.play('death')
             self.stop_recording("died")
+            self._begin_death_moment()
             if self.revives > 0 and self.revive_allowed():
                 # Show continue prompt
                 self.state = STATE_CONTINUE
@@ -5915,6 +5954,8 @@ class Game:
             self._draw_guide()
         elif self.state == STATE_SHOP:
             self._draw_shop()
+        elif self.state in (STATE_CONTINUE, STATE_GAME_OVER) and self._dying > 0:
+            self._draw_death_moment()
         elif self.state == STATE_CONTINUE:
             self._draw_continue_screen()
         elif self.state == STATE_GAME_OVER:
@@ -5949,7 +5990,7 @@ class Game:
         cue = text_surface("CHASE!", 120, NEON_RED, alpha)
         screen.blit(cue, (WIDTH // 2 - cue.get_width() // 2, int(HEIGHT * 0.3 - frac * 40)))
 
-    def _draw_game(self):
+    def _draw_game(self, hide_player=False):
         if not self.world_ready: return
         t = pygame.time.get_ticks() / 1000
         cam_x = self.camera.get_x()
@@ -5966,7 +6007,8 @@ class Game:
         if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
         if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
         if self.heli_bomber: self.heli_bomber.draw(screen, cam_x, t)
-        self.player.draw(screen, cam_x, t)
+        if not hide_player:
+            self.player.draw(screen, cam_x, t)
         self.particles.draw(screen, cam_x)
         self._draw_phantom_pressure(cam_x)
         self._draw_hud(t)
@@ -7181,7 +7223,13 @@ class Game:
         lag = min(lag, self.STEP * self.MAX_STEPS_PER_FRAME)
         steps = 0
         while lag >= self.STEP - 1e-9:
-            self.update(self.STEP)
+            if self._hitstop > 0 and self.state == STATE_PLAYING:
+                self._hitstop -= 1                  # the world holds still for a beat
+            elif self._dying > 0:
+                self._dying -= 1                    # the death moment: only its particles move
+                self.particles.update()
+            else:
+                self.update(self.STEP)
             lag -= self.STEP
             steps += 1
         self._lag = max(0.0, lag)
@@ -7205,6 +7253,8 @@ class Game:
         if self.state == STATE_CONTROLS and self._rebinding and event.type == pygame.KEYDOWN:
             self.finish_rebind(event.key)      # this key is the new binding
             return keep_running
+        if self._dying > 0 and self.state in (STATE_CONTINUE, STATE_GAME_OVER) and event.type != pygame.QUIT:
+            return keep_running                 # the death moment: nothing to press yet
         if self.state == STATE_BOOT_SCREEN:
             # Any key, click, tap or pad button skips the intro, and does nothing else
             if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.JOYBUTTONDOWN,

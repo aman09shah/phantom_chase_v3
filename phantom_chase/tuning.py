@@ -180,6 +180,11 @@ DAILY_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1}
 DAILY_WALLS_FROM_CHUNK = 6       # a seeded level unlocks hazards by distance, not time...
 DAILY_SPIKES_FROM_CHUNK = 11     # ...(about where 13 s and 26 s fall in an ordinary run)
 DAILY_HISTORY_DAYS = 14
+# Feel: the world holds still for a few frames when something lands
+HITSTOP_HURT = 6                 # you are hit
+HITSTOP_STUN = 4                 # you stun the Phantom
+HITSTOP_PERFECT = 8              # a perfect dash
+DEATH_MOMENT_FRAMES = 36         # the death moment, before the result card (0.6 s)
 GHOST_EVERY = 2                  # a ghost keeps the runner's position every this many frames
 GHOST_MAX_POINTS = 18_000        # ...for up to 10 minutes
 CONTINUE_TIMER_SECONDS = 10

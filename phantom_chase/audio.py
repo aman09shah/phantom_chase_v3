@@ -21,6 +21,8 @@ AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
              'phantom_near', 'explosion', 'heartbeat', 'phantom_tell')
+# The chase track, and the chase with each district's layer over it
+MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout')
 BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
                     'flash_hit', 'run_impact', 'error_beep')
 
@@ -41,6 +43,7 @@ class SoundManager:
         self.sounds = {}
         self.menu_music = None
         self.game_music = None
+        self.music = {}         # every track by name (MUSIC_NAMES)
         self.music_channel = None
         self._current_track = None
         self.available = True
@@ -48,9 +51,10 @@ class SoundManager:
         self.source = None      # 'baked' or 'synthesised'
         try:
             sfx = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'sfx'), SFX_NAMES)
-            music = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'music'), ('menu', 'game'))
+            music = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'music'), MUSIC_NAMES)
             if sfx is not None and music is not None:
                 self.sounds = sfx
+                self.music = music
                 self.menu_music, self.game_music = music['menu'], music['game']
                 self.source = 'baked'
             else:
@@ -146,6 +150,8 @@ class SoundManager:
         """Generate procedural music tracks for menu and gameplay."""
         self._generate_menu_music()
         self._generate_game_music()
+        self.music = {'menu': self.menu_music, 'game': self.game_music}
+        self._generate_district_music()
 
     def _generate_menu_music(self):
         """Ambient synthwave loop for menu screens (~16 seconds)."""
@@ -357,6 +363,8 @@ class SoundManager:
             hh = np.random.uniform(-1, 1, hh_len) * np.exp(-np.linspace(0, 1, hh_len) * 30) * accent
             mix[pos:pos + hh_len] += hh
 
+        self._chase = mix.copy()        # each district's track lays its layer over this
+
         # ═══ Crossfade for seamless looping ═══
         fade = int(sr * 0.1)
         mix[:fade] *= np.linspace(0, 1, fade)
@@ -366,14 +374,92 @@ class SoundManager:
         s = (mix * 32767 * 1.0).astype(np.int16)
         self.game_music = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
-    def play_music(self, track='menu'):
-        """Start looping background music. track = 'menu' or 'game'."""
+    def _generate_district_music(self):
+        """The chase track with a layer for each district, same tempo and length.
+
+        Each is a whole track rather than a layer played alongside, so nothing
+        can drift out of step: entering a district crossfades to its track.
+        """
+        sr, beat = 44100, 60.0 / 150
+        bar = beat * 4
+        n = len(self._chase)
+        CHORDS = [(164.81, 207.65, 246.94), (174.61, 220.00, 261.63),
+                  (220.00, 277.18, 329.63), (246.94, 293.66, 369.99)]    # Em, F, Am, B
+        ROOTS = [82.41, 87.31, 110.00, 123.47]
+
+        def note(length_s, decay):
+            t = np.linspace(0, length_s, int(sr * length_s), False)
+            return t, np.exp(-t * decay)
+
+        def add(layer, pos, wave):
+            end = min(n, pos + len(wave))
+            if pos < end:
+                layer[pos:end] += wave[:end - pos]
+
+        def section(bar_i):
+            return (bar_i // 2) % 4
+
+        stacks = np.zeros(n)          # a bright arpeggio climbing the chord, in eighths
+        for i in range(8 * 8):
+            chord = CHORDS[section(i // 8)]
+            freq = chord[[0, 1, 2, 1][i % 4]] * 4
+            t, env = note(beat / 2 * 0.9, 9)
+            wave = (np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(4 * np.pi * freq * t)) * env
+            add(stacks, int(i * beat / 2 * sr), wave * 0.11)
+
+        foundry = np.zeros(n)         # metal struck on the off-beats, over a growling drone
+        rng = np.random.default_rng(7)     # its own noise: the boot sounds' stream stays as it was
+        for i in range(8 * 4):
+            t, env = note(0.18, 28)
+            hit = sum(np.sin(2 * np.pi * f * t) for f in (1250, 1790, 2630)) / 3
+            hit = (hit + rng.uniform(-1, 1, len(t)) * 0.4) * env
+            add(foundry, int((i + 0.5) * beat * sr), hit * 0.16)
+        for b in range(8):
+            t = np.linspace(0, bar, int(bar * sr), False)
+            drone = np.tanh(3 * np.sin(2 * np.pi * ROOTS[section(b)] * t)) * 0.07
+            add(foundry, int(b * bar * sr), drone)
+
+        skyway = np.zeros(n)          # an airy pad an octave up, swelling each chord
+        for s_i in range(4):
+            length = 2 * bar
+            t = np.linspace(0, length, int(length * sr), False)
+            env = np.minimum(1, t / 0.6) * np.minimum(1, (length - t) / 0.6)
+            pad = sum(np.sin(2 * np.pi * f * 2 * t) + np.sin(2 * np.pi * f * 2.006 * t)
+                      for f in CHORDS[s_i])
+            pad *= env * (0.8 + 0.2 * np.sin(2 * np.pi * 0.5 * t))
+            add(skyway, int(s_i * length * sr), pad * 0.035)
+
+        blackout = np.zeros(n)        # a sub boom on each bar, and a lone ping every two
+        for b in range(8):
+            t, env = note(0.7, 5)
+            sweep = np.linspace(58, 34, len(t))
+            add(blackout, int(b * bar * sr), np.sin(2 * np.pi * np.cumsum(sweep / sr)) * env * 0.42)
+            if b % 2 == 1:
+                t, env = note(1.2, 3)
+                add(blackout, int((b + 0.5) * bar * sr), np.sin(2 * np.pi * 1318.5 * t) * env * 0.05)
+
+        fade = int(sr * 0.1)
+        for name, layer in (('game_stacks', stacks), ('game_foundry', foundry),
+                            ('game_skyway', skyway), ('game_blackout', blackout)):
+            mix = self._chase * 0.9 + layer
+            mix[:fade] *= np.linspace(0, 1, fade)
+            mix[-fade:] *= np.linspace(1, 0, fade)
+            s = (np.clip(mix, -1, 1) * 32767).astype(np.int16)
+            self.music[name] = pygame.sndarray.make_sound(np.column_stack((s, s)))
+
+    def play_music(self, track='menu', fade_ms=0):
+        """Start looping a track from MUSIC_NAMES; with *fade_ms*, crossfade from the last one."""
         if not self.enabled: return
-        self.stop_music()
-        snd = self.menu_music if track == 'menu' else self.game_music
-        if snd:
-            self.music_channel = snd.play(loops=-1)
-            self._current_track = track
+        snd = self.music.get(track) or (self.menu_music if track == 'menu' else self.game_music)
+        if not snd:
+            return
+        if fade_ms and self.music_channel:
+            self.music_channel.fadeout(fade_ms)
+            self.music_channel = None
+        else:
+            self.stop_music()
+        self.music_channel = snd.play(loops=-1, fade_ms=fade_ms)
+        self._current_track = track
 
     def stop_music(self):
         """Stop background music."""
@@ -390,7 +476,7 @@ class SoundManager:
         self.music_volume, self.sfx_volume = music, effects
         for snd in self.sounds.values():
             snd.set_volume(effects)
-        for snd in (self.menu_music, self.game_music):
+        for snd in {*self.music.values(), self.menu_music, self.game_music}:
             if snd:
                 snd.set_volume(music)
 

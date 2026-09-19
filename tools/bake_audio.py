@@ -47,8 +47,7 @@ def bake(out_dir, ffmpeg, quality=6):
         raise SystemExit("synthesis failed; nothing baked")
 
     clips = {f"sfx/{name}": sounds.sounds[name] for name in g.SFX_NAMES}
-    clips["music/menu"] = sounds.menu_music
-    clips["music/game"] = sounds.game_music
+    clips.update({f"music/{name}": sounds.music[name] for name in g.MUSIC_NAMES})
     clips.update({f"boot/{name}": boot.sounds[name] for name in g.BOOT_SOUND_NAMES})
 
     out = Path(out_dir)

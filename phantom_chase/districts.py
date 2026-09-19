@@ -1,0 +1,114 @@
+"""Districts: the city changes every ~300 m, so minute three is not minute one.
+
+A run starts in Neon Row, then passes through the others in a fixed cycle.
+Each district has its own sky, building tint and platform neon, its own mix of
+hazards, and a layer of its own over the chase music.  The first chunks of
+each new district are a breather: no walls, spikes or gaps while the colours
+blend across and its name comes up.
+
+Neon Row is the game as it was, value for value, so the opening 300 m play and
+look exactly as before.
+"""
+
+from dataclasses import dataclass
+
+from phantom_chase.tuning import CHUNK_WIDTH
+
+DISTRICT_CHUNKS = 19            # ~300 m at 50 px a metre and 800 px a chunk
+BREATHER_CHUNKS = 2             # ~32 m of clear street at the start of each new district
+
+
+@dataclass(frozen=True)
+class District:
+    key: str
+    name: str
+    blurb: str                  # a few words on what changes, shown with its name
+    night: tuple                # sky (top, bottom) at night
+    day: tuple                  # sky (top, bottom) by day
+    tint: tuple                 # (r, g, b, alpha) laid over the buildings
+    edge: tuple                 # platform neon
+    accent: tuple               # platform studs, the title card
+    gap_mult: float = 1.0       # chance of a gap in the ground
+    spike_mult: float = 1.0     # spikes' share of ground obstacles
+    ledges: int = 0             # extra elevated platforms a chunk may have
+    walls: int = 0              # extra ground obstacles a chunk may have
+    music: str = 'game'
+
+
+DISTRICTS = (
+    District('neon_row', "NEON ROW", "where it starts",
+             night=((8, 5, 25), (16, 17, 55)), day=((60, 120, 200), (100, 180, 140)),
+             tint=(0, 0, 0, 0), edge=(0, 255, 255), accent=(180, 0, 255)),
+    District('stacks', "THE STACKS", "rooftops and ledges",
+             night=((22, 4, 30), (48, 10, 60)), day=((150, 90, 190), (230, 150, 170)),
+             tint=(120, 20, 110, 45), edge=(255, 60, 200), accent=(255, 200, 80),
+             ledges=1, music='game_stacks'),
+    District('foundry', "THE FOUNDRY", "spikes underfoot",
+             night=((28, 8, 4), (70, 24, 8)), day=((200, 110, 60), (240, 170, 90)),
+             tint=(160, 60, 0, 55), edge=(255, 140, 0), accent=(255, 60, 60),
+             spike_mult=1.6, music='game_foundry'),
+    District('skyway', "SKYWAY", "gaps in the road",
+             night=((2, 14, 30), (8, 40, 70)), day=((70, 170, 230), (170, 230, 240)),
+             tint=(0, 90, 130, 45), edge=(120, 255, 200), accent=(0, 160, 255),
+             gap_mult=1.8, music='game_skyway'),
+    District('blackout', "BLACKOUT", "walls in the dark",
+             night=((2, 2, 4), (8, 10, 12)), day=((40, 50, 60), (70, 80, 90)),
+             tint=(0, 0, 0, 110), edge=(80, 255, 80), accent=(80, 255, 80),
+             walls=1, music='game_blackout'),
+)
+
+
+def number(chunk_id):
+    """Which district this is in the run: 0 for the first."""
+    return max(0, chunk_id) // DISTRICT_CHUNKS
+
+
+def of_chunk(chunk_id):
+    """The district a chunk belongs to: Neon Row first, then the others in turn."""
+    n = number(chunk_id)
+    return DISTRICTS[0] if n == 0 else DISTRICTS[1 + (n - 1) % (len(DISTRICTS) - 1)]
+
+
+def in_breather(chunk_id):
+    """The clear opening stretch of every district after the first."""
+    return number(chunk_id) > 0 and chunk_id % DISTRICT_CHUNKS < BREATHER_CHUNKS
+
+
+def chunk_at(world_x):
+    return int(world_x // CHUNK_WIDTH)
+
+
+def mix(a, b, t):
+    return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def palette_at(world_x):
+    """(district, blend): the colours at *world_x*, blending in across the breather.
+
+    *blend* runs 0 -> 1 over the breather, from the previous district's colours
+    to this one's; 1 everywhere else.
+    """
+    chunk = chunk_at(world_x)
+    here = of_chunk(chunk)
+    if not in_breather(chunk):
+        return here, None, 1.0
+    start = (number(chunk) * DISTRICT_CHUNKS) * CHUNK_WIDTH
+    t = (world_x - start) / (BREATHER_CHUNKS * CHUNK_WIDTH)
+    return here, of_chunk(chunk - DISTRICT_CHUNKS), max(0.0, min(1.0, t))
+
+
+def sky(world_x):
+    """(night, day) sky gradients at *world_x*, each a (top, bottom) pair of colours."""
+    here, before, t = palette_at(world_x)
+    if before is None:
+        return here.night, here.day
+    return ((mix(before.night[0], here.night[0], t), mix(before.night[1], here.night[1], t)),
+            (mix(before.day[0], here.day[0], t), mix(before.day[1], here.day[1], t)))
+
+
+def tint(world_x):
+    """(r, g, b, alpha) over the buildings at *world_x*."""
+    here, before, t = palette_at(world_x)
+    if before is None:
+        return here.tint
+    return mix(before.tint, here.tint, t)

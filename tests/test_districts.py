@@ -1,0 +1,114 @@
+"""Districts: the city changes every ~300 m, with a clear breather as each begins."""
+
+import random
+
+import pytest
+
+from phantom.headless import game
+from phantom_chase import districts as D
+
+C = D.DISTRICT_CHUNKS
+
+
+def test_a_run_starts_in_neon_row_exactly_as_the_game_was():
+    first = D.DISTRICTS[0]
+    assert all(D.of_chunk(c) is first for c in range(C))
+    assert (first.gap_mult, first.spike_mult, first.ledges, first.walls) == (1.0, 1.0, 0, 0)
+    assert first.tint[3] == 0 and first.edge == game.NEON_CYAN and first.music == "game"
+    assert not any(D.in_breather(c) for c in range(C))
+
+
+def test_then_the_others_in_a_cycle():
+    order = [D.of_chunk(n * C).key for n in range(1, 9)]
+    assert order == ["stacks", "foundry", "skyway", "blackout"] * 2
+    assert all(d.music in game.MUSIC_NAMES for d in D.DISTRICTS)
+
+
+def test_each_new_district_opens_with_a_breather():
+    for n in (1, 2, 5):
+        start = n * C
+        assert [D.in_breather(c) for c in range(start - 1, start + D.BREATHER_CHUNKS + 1)] == \
+            [False] + [True] * D.BREATHER_CHUNKS + [False]
+
+
+def test_colours_blend_across_the_breather_without_a_jump():
+    start = C * game.CHUNK_WIDTH
+    end = (C + D.BREATHER_CHUNKS) * game.CHUNK_WIDTH
+    assert D.sky(start) == D.sky(start - 1)                     # the old district's sky, at first
+    assert D.sky(end) == (D.DISTRICTS[1].night, D.DISTRICTS[1].day)
+    alphas = [D.tint(x)[3] for x in range(start, end + 1, 100)]
+    assert alphas == sorted(alphas) and alphas[-1] == D.DISTRICTS[1].tint[3]
+
+
+def _world(chunks, allowed=("barrier", "hazard"), seed=3):
+    random.seed(seed)
+    world = game.InfiniteWorldGenerator()
+    world.allowed_obstacle_types = list(allowed)
+    for c in chunks:
+        world.generate_chunk(c)
+    return world
+
+
+def test_the_breather_is_clear_street():
+    for n in (1, 2, 3, 4):
+        chunks = range(n * C, n * C + D.BREATHER_CHUNKS)
+        world = _world(chunks)
+        assert not world.obstacles
+        assert not world.gaps
+        assert all(p.height >= 100 for p in world.platforms)             # ground only
+
+
+def _stats(n, samples=300):
+    """Gaps, spikes, walls and ledges per chunk over many chunks of district n (breather excluded)."""
+    chunks = [n * C + D.BREATHER_CHUNKS + k % (C - D.BREATHER_CHUNKS) + (k // (C - D.BREATHER_CHUNKS)) * 4 * C
+              for k in range(samples)]
+    totals = {"gaps": 0, "spikes": 0, "obstacles": 0, "ledges": 0}
+    for i, c in enumerate(chunks):
+        world = _world([c], seed=i)
+        totals["gaps"] += len(world.gaps)
+        totals["spikes"] += sum(o.otype == "hazard" for o in world.obstacles)
+        totals["obstacles"] += sum(o.y == game.GROUND_Y for o in world.obstacles)
+        totals["ledges"] += sum(p.height < 100 for p in world.platforms)
+    return {k: v / samples for k, v in totals.items()}
+
+
+@pytest.mark.parametrize("n, key, more", [(1, "stacks", "ledges"), (2, "foundry", "spikes"),
+                                           (3, "skyway", "gaps"), (4, "blackout", "obstacles")])
+def test_each_district_leans_on_its_own_hazard(n, key, more):
+    """Against the same stretch of the run played as Neon Row's mix."""
+    assert D.of_chunk(n * C).key == key
+    theirs = _stats(n)
+    original = D.of_chunk
+    try:
+        D.of_chunk = lambda chunk: D.DISTRICTS[0]
+        baseline = _stats(n)
+    finally:
+        D.of_chunk = original
+    assert theirs[more] > baseline[more] * 1.15, (theirs, baseline)
+
+
+def test_platforms_wear_their_districts_neon():
+    world = _world(range(2 * C + 3, 2 * C + 5))
+    assert {p.edge for p in world.platforms} == {D.DISTRICTS[2].edge}
+
+
+def test_entering_a_district_names_it_and_changes_the_music(monkeypatch, tmp_path):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = game.Game()
+    g.start_game()
+    tracks = []
+    monkeypatch.setattr(g.sound, "play_music", lambda track, fade_ms=0: tracks.append((track, fade_ms)))
+    g.update(1 / 60)
+    assert g.sim.district == 0 and g._district_card is None
+    g.player.world_x = (C + 0.5) * game.CHUNK_WIDTH
+    g.player.invincible = 999
+    g.update(1 / 60)
+    assert g.sim.district == 1
+    n, district, _ = g._district_card
+    assert (n, district.key) == (1, "stacks")
+    assert tracks == [("game_stacks", 1500)]
+    g.update(1 / 60)
+    assert len(tracks) == 1                          # once, not every frame
+    g.draw()
+    g.game_time += g.DISTRICT_CARD_S
+    g.draw()                                         # and gone

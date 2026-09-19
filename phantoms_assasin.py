@@ -28,11 +28,12 @@ pygame.init()
 # Every gameplay number worth balancing lives in phantom_chase/tuning.py.
 from phantom_chase.tuning import *  # noqa: E402,F403
 from phantom_chase.screen import FPS, HEIGHT, WEB, WIDTH  # noqa: E402
-from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, SFX_NAMES,  # noqa: E402,F401
+from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
                                   edge_glow, get_font, get_font_sized, glow_circle,
                                   section_bar, sun_glow, text_surface)
+from phantom_chase import districts
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -471,7 +472,7 @@ class ParallaxBackground:
             layer.set_alpha(255, pygame.RLEACCEL)
             self.layers.append((layer, par, lw, band.y))
 
-    def draw(self, surface, cam_x, t, game_time=0):
+    def draw(self, surface, cam_x, t, game_time=0, world_x=None):
         # Day/night cycle: alternate every 45 seconds
         cycle_period = 45.0
         cycle_pos = (game_time % (cycle_period * 2)) / cycle_period  # 0..2
@@ -483,11 +484,12 @@ class ParallaxBackground:
         # blend: 0 = full night, 1 = full day
         blend = (math.sin((blend - 0.5) * math.pi) + 1) / 2
 
-        # Sky gradient: blend between night and day
+        # Sky gradient: blend between night and day, in the district's colours
+        (ntop, nbot), (dtop, dbot) = districts.sky(world_x if world_x is not None else 0)
         for y in range(0, HEIGHT, 4):
             frac = y / HEIGHT
-            nr, ng, nb = int(8 + frac * 8), int(5 + frac * 12), int(25 + frac * 30)
-            dr, dg, db = int(60 + frac * 40), int(120 + frac * 60), int(200 - frac * 60)
+            nr, ng, nb = (int(a + (z - a) * frac) for a, z in zip(ntop, nbot))
+            dr, dg, db = (int(a + (z - a) * frac) for a, z in zip(dtop, dbot))
             r = int(nr + (dr - nr) * blend)
             g = int(ng + (dg - ng) * blend)
             b = int(nb + (db - nb) * blend)
@@ -508,6 +510,16 @@ class ParallaxBackground:
             surface.blit(surf, (-off, top))
             if lw - off < WIDTH:
                 surface.blit(surf, (lw - off, top))
+        # The district's cast over the buildings: one surface-alpha fill, cheap in the browser
+        tr, tg, tb, ta = districts.tint(world_x if world_x is not None else 0)
+        if ta > 0:
+            band_top = min(top for _, _, _, top in self.layers)
+            cast = getattr(self, '_cast', None)
+            if cast is None:
+                cast = self._cast = pygame.Surface((WIDTH, HEIGHT - band_top))
+            cast.fill((tr, tg, tb))
+            cast.set_alpha(ta)
+            surface.blit(cast, (0, band_top))
         if blend > 0.1:
             tint = getattr(self, '_tint', None)
             if tint is None:
@@ -565,6 +577,9 @@ class Fireball:
 # ============================================================================
 
 class Platform:
+    edge = NEON_CYAN            # its district's neon, set by the generator
+    accent = NEON_PURPLE
+
     def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0):
         self.x = x; self.y = y
         self.width = width; self.height = height
@@ -590,9 +605,9 @@ class Platform:
                 col = PLATFORM_SIDE
             pygame.draw.rect(surface, col, (sx, self.y, self.width, self.height))
             pygame.draw.rect(surface, PLATFORM_TOP, (sx, self.y, self.width, 8))
-            pygame.draw.line(surface, NEON_CYAN, (sx, self.y), (sx+self.width, self.y), 2)
+            pygame.draw.line(surface, self.edge, (sx, self.y), (sx+self.width, self.y), 2)
             for i in range(0, self.width, 80):
-                pygame.draw.circle(surface, NEON_PURPLE, (int(sx+i+40), int(self.y+18)), 3)
+                pygame.draw.circle(surface, self.accent, (int(sx+i+40), int(self.y+18)), 3)
 
 
 # ============================================================================
@@ -2551,10 +2566,12 @@ class InfiniteWorldGenerator:
                 return False
         return True
 
-    def _ground_obstacle_type(self, allowed_types, diff):
-        """A wall; once spikes are allowed, spikes for a share rising from 15% to 45%."""
+    def _ground_obstacle_type(self, allowed_types, diff, spike_mult=1.0):
+        """A wall; once spikes are allowed, spikes for a share rising from 15% to 45%
+        (more in the Foundry)."""
         if 'hazard' in allowed_types and 'barrier' in allowed_types:
-            return 'hazard' if random.random() < min(0.45, 0.15 + 0.04 * diff) else 'barrier'
+            share = min(0.7, min(0.45, 0.15 + 0.04 * diff) * spike_mult)
+            return 'hazard' if random.random() < share else 'barrier'
         return random.choice(allowed_types)
 
     def get_difficulty(self, chunk_id):
@@ -2587,9 +2604,12 @@ class InfiniteWorldGenerator:
         self.generated_chunks.add(chunk_id)
         cs = chunk_id * CHUNK_WIDTH
         diff = self.get_difficulty(chunk_id)
+        district = districts.of_chunk(chunk_id)
+        breather = districts.in_breather(chunk_id)      # a new district opens on clear street
 
         # === GROUND — always present for first 3 chunks, then occasional gaps ===
-        has_full_ground = chunk_id < 3 or random.random() > min(0.35, diff * 0.04)
+        gap_chance = min(0.35, diff * 0.04) * district.gap_mult
+        has_full_ground = chunk_id < 3 or breather or random.random() > gap_chance
         gap_span = None
         if not has_full_ground:
             gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
@@ -2611,12 +2631,12 @@ class InfiniteWorldGenerator:
                                           cs + CHUNK_WIDTH - gap_x - gap_w + 50, 150, chunk_id))
 
         # === ELEVATED PLATFORMS — skip for spawn chunks (0-1) for clean runway ===
-        if chunk_id < 2:
+        if chunk_id < 2 or breather:
             num_plats = 0
         else:
-            num_plats = random.randint(0, max(1, min(int(diff), 2)))
-            # Sometimes skip elevated platforms entirely
-            if random.random() < 0.35:
+            num_plats = random.randint(0, max(1, min(int(diff), 2)) + district.ledges)
+            # Sometimes skip elevated platforms entirely (rarely in the Stacks)
+            if random.random() < (0.15 if district.ledges else 0.35):
                 num_plats = 0
         px = cs + random.randint(150, 300)
         py = GROUND_Y
@@ -2651,8 +2671,13 @@ class InfiniteWorldGenerator:
 
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
         #     avoid placing walls directly below them ===
-        if self.allowed_obstacle_types and chunk_id >= 2:
-            self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff)
+        if self.allowed_obstacle_types and chunk_id >= 2 and not breather:
+            self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, district)
+
+        if district.edge != Platform.edge:
+            for p in self.platforms:
+                if p.chunk_id == chunk_id:
+                    p.edge, p.accent = district.edge, district.accent
 
         # === POWER-UPS — skip for spawn chunks ===
         if chunk_id >= 2 and random.random() < 0.09 + diff * 0.01:
@@ -2731,11 +2756,12 @@ class InfiniteWorldGenerator:
     def update_platforms(self, t):
         for p in self.platforms: p.update(t)
 
-    def generate_obstacles(self, chunk_id, allowed_types, diff):
+    def generate_obstacles(self, chunk_id, allowed_types, diff, district=None):
         """Generate obstacles for a chunk, only the allowed types.
         Obstacles can spawn on ground AND on elevated platforms."""
         if not allowed_types:
             return
+        district = district or districts.DISTRICTS[0]
         cs = chunk_id * CHUNK_WIDTH
 
         # Collect ground platforms for this chunk
@@ -2762,14 +2788,14 @@ class InfiniteWorldGenerator:
                        for ep in elevated_plats_for_check)
 
         # --- Ground obstacles (increased frequency, with retries) ---
-        num_ground_obs = random.randint(1, min(3, 1 + int(diff * 0.3)))
+        num_ground_obs = random.randint(1, min(3, 1 + int(diff * 0.3)) + district.walls)
         placed = 0
         max_attempts = num_ground_obs * 4  # Retry up to 4x to find valid positions
         attempts = 0
         while placed < num_ground_obs and attempts < max_attempts:
             attempts += 1
             ox = cs + random.randint(80, CHUNK_WIDTH - 80)
-            otype = self._ground_obstacle_type(allowed_types, diff)
+            otype = self._ground_obstacle_type(allowed_types, diff, district.spike_mult)
             if not self._spacing_ok(ox, otype):
                 continue
             # Check that there's ground at this position
@@ -4012,6 +4038,7 @@ class SimCore:
         self.cyber_gun = CyberGun()
         self.heli_bomber = HeliBomber()
         self.game_time = 0; self.difficulty = 0
+        self.district = 0               # which district of the run the player is in
         self.dda_offset = 0.0
         if getattr(self, "dda", None) is not None:
             self.dda.reset()
@@ -4083,7 +4110,7 @@ class SimCore:
         Returns an event dict for the shell to react to.  The simulation never
         changes game state and never touches the save file.
         """
-        events = {'unlocked': [], 'died': False}
+        events = {'unlocked': [], 'died': False, 'district': None}
         # A chaser that reads the player's history watches every frame (Hunter mode)
         watch = getattr(self.enemy.controller, 'watch', None) if self.enemy is not None else None
         body_before = hunter_body_state(self.player) if watch else None
@@ -4102,6 +4129,10 @@ class SimCore:
 
         # Moves earned by distance.  The player has one from this step on; keeping
         # it for later runs is the shell's job (the simulation never saves).
+        here = districts.number(districts.chunk_at(self.player.world_x))
+        if here != getattr(self, 'district', 0):
+            self.district = here
+            events['district'] = here             # the shell names it and changes the music
         for move, metres in self.move_unlocks:
             if self.player.distance >= metres * PX_PER_M and not self.player.has_move(move):
                 self.player.grant_move(move)
@@ -4477,6 +4508,7 @@ class Game:
         self._countdown_last_beep = -1  # Track which beep we last played
         self._heartbeat_at = -99.0      # the first beat in range lands at once
         self.reading = PlayReading()    # what the Hunter read, for the result card
+        self._district_card = None      # (number, District, game time it came up)
 
     def _init_world(self):
         self.sim.init_world()
@@ -5154,6 +5186,8 @@ class Game:
 
         for move in events['unlocked']:
             self._move_unlocked(move)
+        if events['district'] is not None:
+            self._enter_district(events['district'])
 
         if events['died']:
             self.sound.play('death')
@@ -5215,6 +5249,7 @@ class Game:
         else:
             self._draw_game()
             self._draw_run_start_cue()
+            self._draw_district_card()
             self._draw_new_move_banner()
             self._draw_tip()
         pygame.display.flip()
@@ -5240,7 +5275,7 @@ class Game:
         if not self.world_ready: return
         t = pygame.time.get_ticks() / 1000
         cam_x = self.camera.get_x()
-        self.background.draw(screen, cam_x, t, self.game_time)
+        self.background.draw(screen, cam_x, t, self.game_time, world_x=cam_x + WIDTH / 2)
         goff = (cam_x * 0.3) % 50
         for x in range(-50, WIDTH+50, 50):
             pygame.draw.line(screen, DARK_GRID, (int(x-goff), 0), (int(x-goff), HEIGHT))
@@ -6113,6 +6148,32 @@ class Game:
             screen.blit(ls, (cx - 240, y))
             screen.blit(vs, (cx + 240 - vs.get_width(), y))
             y += 40
+
+    DISTRICT_CARD_S = 3.0
+
+    def _enter_district(self, n):
+        d = districts.of_chunk(n * districts.DISTRICT_CHUNKS)
+        self._district_card = (n, d, self.game_time)
+        self.sound.play_music(d.music, fade_ms=1500)
+
+    def _draw_district_card(self):
+        """The new district's name as you enter it: in, hold, out, over three seconds."""
+        if not self._district_card:
+            return
+        n, d, since = self._district_card
+        age = self.game_time - since
+        if not 0 <= age < self.DISTRICT_CARD_S:
+            return
+        fade = min(1.0, age / 0.4, (self.DISTRICT_CARD_S - age) / 0.6)
+        alpha = int(255 * fade) // 16 * 16
+        if alpha <= 0:
+            return
+        y = int(HEIGHT * 0.22)
+        for text, size, colour, dy in ((f"DISTRICT {n + 1}", 30, (200, 200, 220), 0),
+                                       (d.name, 84, d.accent, 30),
+                                       (d.blurb, 32, WHITE, 100)):
+            surf = text_surface(text, size, colour, alpha)
+            screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
 
     def _hunter_lines(self):
         """The result card's lines after a Hunter run; empty after any other."""

@@ -100,12 +100,13 @@ def _shade(surf, top, bottom):
 
 
 @functools.lru_cache(maxsize=512)
-def phantom_frame(fill, edge, frame, step, ghost=0):
+def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
     """One baked look of the Phantom.  Shared: never draw on the returned surface.
 
     fill, edge: RGB body and outline colours.  frame: animation frame.
     step: crouch step.  ghost: 0 for solid, else the outline alpha of its
-    stealthed form (a faint body with a shimmering edge).
+    stealthed form (a faint body with a shimmering edge).  flip: facing left,
+    for when it comes at the runner from ahead.
     """
     phase = 2 * math.pi * frame / PHANTOM_FRAMES
     sx, sy = crouch_scale(step)
@@ -149,6 +150,8 @@ def phantom_frame(fill, edge, frame, step, ghost=0):
         for y in (-16, -10):                 # faint circuit ribs, like the runner's
             pygame.draw.line(body, (*edge, 70), at((-13, y)), at((8, y)), 1)
 
+    if flip:
+        body = pygame.transform.flip(body, True, False)
     # Static from here on: run-length encoding makes the blit much cheaper
     # in the browser build and changes no pixel.
     body.set_alpha(255, pygame.RLEACCEL)

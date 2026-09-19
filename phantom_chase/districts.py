@@ -32,6 +32,7 @@ class District:
     ledges: int = 0             # extra elevated platforms a chunk may have
     walls: int = 0              # extra ground obstacles a chunk may have
     music: str = 'game'
+    setpiece: str = 'ambush'    # once per district: 'ambush' from ahead, or 'split' in two
 
 
 DISTRICTS = (
@@ -41,7 +42,7 @@ DISTRICTS = (
     District('stacks', "THE STACKS", "rooftops and ledges",
              night=((22, 4, 30), (48, 10, 60)), day=((150, 90, 190), (230, 150, 170)),
              tint=(120, 20, 110, 45), edge=(255, 60, 200), accent=(255, 200, 80),
-             ledges=1, music='game_stacks'),
+             ledges=1, music='game_stacks', setpiece='split'),
     District('foundry', "THE FOUNDRY", "spikes underfoot",
              night=((28, 8, 4), (70, 24, 8)), day=((200, 110, 60), (240, 170, 90)),
              tint=(160, 60, 0, 55), edge=(255, 140, 0), accent=(255, 60, 60),
@@ -49,7 +50,7 @@ DISTRICTS = (
     District('skyway', "SKYWAY", "gaps in the road",
              night=((2, 14, 30), (8, 40, 70)), day=((70, 170, 230), (170, 230, 240)),
              tint=(0, 90, 130, 45), edge=(120, 255, 200), accent=(0, 160, 255),
-             gap_mult=1.8, music='game_skyway'),
+             gap_mult=1.8, music='game_skyway', setpiece='split'),
     District('blackout', "BLACKOUT", "walls in the dark",
              night=((2, 2, 4), (8, 10, 12)), day=((40, 50, 60), (70, 80, 90)),
              tint=(0, 0, 0, 110), edge=(80, 255, 80), accent=(80, 255, 80),

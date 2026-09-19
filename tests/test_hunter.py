@@ -99,14 +99,14 @@ def test_it_drives_the_phantom_in_the_game():
     assert sim.enemy.contact_count > 0                        # and it catches
 
 
-# Recorded on this build (pips, Hunter tuning, districts, dash on a press, routes): world seed,
+# Recorded on this build (pips, Hunter tuning, districts, dash, routes, set pieces): world seed,
 # test player, then steps survived, distance, catches, stuns and barrier hits.
 # The learned chaser is deterministic, so any change to what it does, or to what
-# it sees, shows here as a different episode.  The hopper's run reaches the
-# second district; the dasher's stays in the first.
+# it sees, shows here as a different episode.  Both meet an ambush and reach
+# the second district.
 HUNTER_EPISODES = [
-    ("dasher", 1_000_017, 2271, 14271.04, 6, 0, 0),
-    ("hopper", 1_000_007, 2436, 15392.36, 5, 2, 1),
+    ("dasher", 1_000_017, 2363, 15035.16, 6, 0, 0),
+    ("hopper", 1_000_007, 2662, 17024.38, 6, 2, 1),
 ]
 
 

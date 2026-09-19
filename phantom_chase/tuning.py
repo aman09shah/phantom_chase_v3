@@ -47,6 +47,12 @@ PERFECT_DASH_PX = 110           # it is this close behind...
 PERFECT_DASH_DY = 70            # ...at about your height...
 PERFECT_TELL_PX = 260           # ...or winding up an ability this close
 PERFECT_DASH_STUN = 60          # it staggers this long (the blaster stuns 90)
+# Set pieces: once in each district the Phantom does something it never otherwise does.
+SETPIECE_FIRST_CHUNK = 17       # Neon Row's comes late, ~270 m in, past a new player's usual run...
+SETPIECE_AT_CHUNK = 8           # ...every later district's ~130 m in
+SETPIECE_WARN_FRAMES = 75       # warned this long before, like any tell
+AMBUSH_AHEAD_PX = 760           # the ambush: it reappears this far ahead, coming at you
+SPLIT_FRAMES = 480              # the split: a second Phantom chases for 8 s
 PERFECT_READY_FRAMES = 30       # only a dash held in reserve this long: firing it the moment it recharges is spam
 FIREBALL_COOLDOWN_MAX = 150
 FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 2
@@ -58,7 +64,7 @@ FIREBALL_STUN_LONG = 150        # Neural Blaster level 3
 # Set with tools/sim_careers.py against how far a first run gets: double jump
 # early in everyone's first run, dash within the first run or two, the blaster
 # by the third or fourth.
-MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 280), ('shoot', 350))
+MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 250), ('shoot', 300))
 ARMOR_PIPS_PER_LEVEL = 1
 
 # ---- getting hit ------------------------------------------------------------------------

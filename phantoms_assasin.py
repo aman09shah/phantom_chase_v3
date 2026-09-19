@@ -38,7 +38,7 @@ from phantom_chase import districts
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
-from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES,
+from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES, SPRITE_W,
                                    crouch_scale, crouch_step, eye_positions, phantom_frame)
 
 # ============================================================================
@@ -186,7 +186,7 @@ def score_breakdown(player, owned_abilities):
 # coins in all -- about five runs -- and did not help anyone survive longer.
 SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 120, 58, HEIGHT - 90
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
-    'shoot': 'shoot backward, then faster recharge, then a longer stun',
+    'shoot': 'shoot at the Phantom, then faster recharge, then a longer stun',
     'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
     'double_jump': 'jump again in mid-air',
     'armor_level': '+25 max HP per level',
@@ -794,6 +794,7 @@ class Player:
         self.dash_cooldown_now = DASH_COOLDOWN   # the recharge of the dash just taken, for the HUD
         self._dash_held = False; self._since_ready = DASH_REST_FRAMES + 1   # the first dash is fresh
         self.winded = 0                 # frames of slow recovery after a tired dash
+        self.aim = -1                   # which way the blaster fires: at the Phantom (SimCore sets it)
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
         self.fireball_cooldown_max = FIREBALL_COOLDOWN_MAX; self.fireball_stun = FIREBALL_STUN
         self.dash_cooldown_max = DASH_COOLDOWN; self.aero_dash = False
@@ -895,9 +896,9 @@ class Player:
 
         if not jump_pressed and self.vy < -5: self.vy *= 0.7
 
-        # Fireball — shoots BACKWARD to hit chasing enemy
+        # Fireball — at the Phantom: backward as it chases, forward when it ambushes from ahead
         if self.can_shoot and keys[pygame.K_f] and self.fireball_cooldown == 0:
-            fireball = Fireball(self.world_x - 20, self.y - self.height//2, -1, True, speed_mult)
+            fireball = Fireball(self.world_x + 20 * self.aim, self.y - self.height//2, self.aim, True, speed_mult)
             fireball.stun = self.fireball_stun
             self.fireballs.append(fireball)
             self.fireball_cooldown = self.fireball_cooldown_max
@@ -1505,8 +1506,8 @@ class ChaserEnemy:
         requested = self.ability_requested
         self.ability_requested = False
 
-        # Can't fire during grace period
-        if not allow_activation:
+        # Can't fire during grace period, and an echo never does
+        if not allow_activation or self.is_echo:
             return
         # Can't fire during cooldown, stun, or while an ability is active
         if self.ability_cooldown > 0 or self.stunned > 0 or self.current_ability is not None:
@@ -1623,7 +1624,7 @@ class ChaserEnemy:
         self.base_speed = PHANTOM_BASE_SPEED * speed_factor(difficulty) * speed_mult
         if not self.rage_active:
             self.speed = self.base_speed
-        self.can_shoot = difficulty >= PHANTOM_SHOOTS_FROM_LEVEL
+        self.can_shoot = difficulty >= PHANTOM_SHOOTS_FROM_LEVEL and not self.is_echo
 
         # Ability cycling: timer always ticks; activation gated by grace
         self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
@@ -1877,6 +1878,13 @@ class ChaserEnemy:
 
             frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
             feet = (int(sx), int(self.y))
+            flip = self._last_dx < 0            # coming at the runner from ahead
+
+            if self.is_echo:
+                # The split's echo: a ghost of it, solid enough to see coming
+                self._blit_sprite(surface, feet, phantom_frame((180, 30, 60), NEON_RED, frame, 0, 170, flip), flip)
+                self._draw_eyes(surface, feet, 0, NEON_PINK, 3, 120, flip)
+                return
 
             # Stealth rendering
             alpha = self.stealth_alpha
@@ -1886,8 +1894,9 @@ class ChaserEnemy:
                 # read as the enemy disappearing rather than as a threat.
                 shimmer = abs(math.sin(t * 5))
                 ghost = 90 + 20 * round(shimmer * 3.5)        # four baked shimmer levels
-                self._blit_sprite(surface, feet, phantom_frame((180, 0, 255), (200, 120, 255), frame, 0, ghost))
-                self._draw_eyes(surface, feet, 0, (220, 90, 255), 3, int(140 + 100 * shimmer))
+                self._blit_sprite(surface, feet,
+                                  phantom_frame((180, 0, 255), (200, 120, 255), frame, 0, ghost, flip), flip)
+                self._draw_eyes(surface, feet, 0, (220, 90, 255), 3, int(140 + 100 * shimmer), flip)
                 return
 
             fill, edge_col = self._palette(t)
@@ -1898,7 +1907,7 @@ class ChaserEnemy:
             if self.on_ground:
                 surface.blit(alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
                              (feet[0] - (self.width + 16) // 2, feet[1] - 2))
-            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, step))
+            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, step, 0, flip), flip)
             if tell:
                 gather = int(70 * (1 - tell)) + 20
                 body_h = self.height * crouch_scale(step)[1]
@@ -1914,7 +1923,7 @@ class ChaserEnemy:
                 eye_col = NEON_PINK
             if tell:
                 eye_col = tuple(min(255, int(c + (255 - c) * tell)) for c in eye_col)
-            self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * tell), int(60 + 60 * pulse))
+            self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * tell), int(60 + 60 * pulse), flip)
 
             # Stunned stars
             if self.stunned > 0:
@@ -1936,6 +1945,7 @@ class ChaserEnemy:
 
     # Pulsing colours are stepped, so the baked frames stay a small, fixed set.
     PULSE_STEPS = 6
+    is_echo = False     # the split's second Phantom: it chases and catches, nothing more
 
     def _palette(self, t):
         """(body, edge) colours for its current state — distinct per mode."""
@@ -1958,14 +1968,15 @@ class ChaserEnemy:
         return (min(255, 100 + int(self.difficulty) * 20), 40, 40), NEON_RED
 
     @staticmethod
-    def _blit_sprite(surface, feet, sprite):
-        surface.blit(sprite, (feet[0] - ANCHOR_X, feet[1] - ANCHOR_Y))
+    def _blit_sprite(surface, feet, sprite, flip=False):
+        anchor = SPRITE_W - ANCHOR_X if flip else ANCHOR_X
+        surface.blit(sprite, (feet[0] - anchor, feet[1] - ANCHOR_Y))
 
     @staticmethod
-    def _draw_eyes(surface, feet, step, colour, radius, glow_alpha):
+    def _draw_eyes(surface, feet, step, colour, radius, glow_alpha, flip=False):
         """Two eyes burning out of the hood, with a glow around each."""
         for ex, ey in eye_positions(step):
-            x, y = feet[0] + ex, feet[1] + ey
+            x, y = feet[0] + (-ex if flip else ex), feet[1] + ey
             box = radius * 4
             glow_alpha = glow_alpha // 20 * 20          # stepped, so the glows stay cached
             surface.blit(glow_circle(box, radius * 2, (*colour, glow_alpha)), (x - box // 2, y - box // 2))
@@ -4149,6 +4160,9 @@ class SimCore:
         self.heli_bomber = HeliBomber()
         self.game_time = 0; self.difficulty = 0
         self.district = 0               # which district of the run the player is in
+        self.echo = None                # the split's second Phantom, while it lasts
+        self.setpiece = None            # [kind, frames of warning left] while one is coming
+        self.setpieces_done = set()     # districts whose set piece has been played
         self.dda_offset = 0.0
         if getattr(self, "dda", None) is not None:
             self.dda.reset()
@@ -4198,6 +4212,52 @@ class SimCore:
         self.particles.clear()
         self.world_ready = True
 
+    def _update_setpiece(self, events):
+        """Once per district, well into it: warned like a tell, then an ambush or a split."""
+        e = self.enemy
+        if self.setpiece is not None:
+            self.setpiece[1] -= 1
+            if self.setpiece[1] <= 0:
+                kind = self.setpiece[0]
+                self.setpiece = None
+                (self._ambush if kind == 'ambush' else self._split)()
+                events['setpiece'] = ('start', kind)
+            return
+        chunk = districts.chunk_at(self.player.world_x)
+        n = districts.number(chunk)
+        at = n * districts.DISTRICT_CHUNKS + (SETPIECE_FIRST_CHUNK if n == 0 else SETPIECE_AT_CHUNK)
+        if (n in self.setpieces_done or chunk < at or e is None or not e.active
+                or e.stunned > 0 or self.echo is not None):
+            return
+        self.setpieces_done.add(n)
+        kind = districts.of_chunk(chunk).setpiece
+        self.setpiece = [kind, SETPIECE_WARN_FRAMES]
+        events['setpiece'] = ('warn', kind)
+        self.sound.play('phantom_tell')
+
+    def _ambush(self):
+        """It vanishes from behind and comes at the runner from ahead: jump it, dash through, or shoot."""
+        e = self.enemy
+        self.particles.emit(e.world_x, e.y - e.height // 2, 18, NEON_PURPLE, speed=(2, 6), life=(12, 26), size=(2, 5))
+        e.world_x = self.player.world_x + AMBUSH_AHEAD_PX
+        e.y, e.vy, e.vx = float(GROUND_Y), 0.0, 0.0
+        e.telegraph, e.telegraph_timer = None, 0
+        e._last_dx = -1.0                           # facing the runner
+        e._decision_timer = 0
+        self.particles.emit(e.world_x, e.y - e.height // 2, 18, NEON_RED, speed=(2, 6), life=(12, 26), size=(2, 5))
+        self.sound.play('stealth')
+
+    def _split(self):
+        """It splits in two: an echo without abilities or a gun chases alongside for a while."""
+        e = self.enemy
+        echo = ChaserEnemy(e.world_x - 140, e.y, e.difficulty, eid=1, controller=ScriptedChaser())
+        echo.is_echo = True
+        echo.life = SPLIT_FRAMES
+        echo.stunned = 20                           # a beat to separate before it runs
+        self.echo = echo
+        self.particles.emit(e.world_x, e.y - e.height // 2, 22, NEON_RED, speed=(2, 7), life=(12, 26), size=(2, 5))
+        self.sound.play('phantom_near')
+
     def _perfect_dash(self):
         """A dash timed as the Phantom closes in, or as it winds up close by: it staggers."""
         p, e = self.player, self.enemy
@@ -4242,7 +4302,7 @@ class SimCore:
         Returns an event dict for the shell to react to.  The simulation never
         changes game state and never touches the save file.
         """
-        events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False}
+        events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False, 'setpiece': None}
         # A chaser that reads the player's history watches every frame (Hunter mode)
         watch = getattr(self.enemy.controller, 'watch', None) if self.enemy is not None else None
         body_before = hunter_body_state(self.player) if watch else None
@@ -4265,6 +4325,7 @@ class SimCore:
         if here != getattr(self, 'district', 0):
             self.district = here
             events['district'] = here             # the shell names it and changes the music
+        self._update_setpiece(events)
         for move, metres in self.move_unlocks:
             if self.player.distance >= metres * PX_PER_M and not self.player.has_move(move):
                 self.player.grant_move(move)
@@ -4286,6 +4347,8 @@ class SimCore:
         self.world.speed_factor = speed_factor(self.difficulty + 1.0)
         self.world.update(self.camera.x, self.player.world_x)
         self.world.update_platforms(t)
+        if self.enemy is not None and self.enemy.active:
+            self.player.aim = 1 if self.enemy.world_x > self.player.world_x else -1
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
         if self.player.dash_started and self._perfect_dash():
             events['perfect'] = True
@@ -4304,6 +4367,17 @@ class SimCore:
                 self.sound.play('phantom_near')
             self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
             self.enemy.check_contact(self.player, self.sound, self.particles, self.camera)
+        if self.echo is not None:
+            echo = self.echo
+            echo.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty),
+                        self.game_time, self.world.obstacles)
+            echo.check_hit(self.player.fireballs, self.particles, self.sound)
+            echo.check_contact(self.player, self.sound, self.particles, self.camera)
+            echo.life -= 1
+            if echo.life <= 0:                      # it fades back into the one that made it
+                self.particles.emit(echo.world_x, echo.y - echo.height // 2, 16, NEON_RED,
+                                    speed=(1, 4), life=(15, 30), size=(2, 4))
+                self.echo = None
 
         # Fireball vs obstacle/platform collision (both player and enemy fireballs)
         all_fireballs = list(self.player.fireballs) if self.player else []
@@ -4644,6 +4718,7 @@ class Game:
         self.reading = PlayReading()    # what the Hunter read, for the result card
         self._district_card = None      # (number, District, game time it came up)
         self._perfect_at = -99.0        # when the last perfect dash landed
+        self._setpiece_banner = None    # (phase, kind, game time) of the last set piece news
 
     def _init_world(self):
         self.sim.init_world()
@@ -4840,7 +4915,7 @@ class Game:
     NEW_MOVE_TEXT: ClassVar[dict] = {   # the banner: the move's name, then how to use it
         'double_jump': ("DOUBLE JUMP", "Press {jump} again in mid-air"),
         'dash': ("PHASE DASH", "Press {dash}: a burst forward, untouchable"),
-        'shoot': ("NEURAL BLASTER", "Press {shoot} to stun the Phantom behind you"),
+        'shoot': ("NEURAL BLASTER", "Press {shoot}: it fires at the Phantom and stuns it"),
     }
 
     def _draw_new_move_banner(self):
@@ -5330,6 +5405,8 @@ class Game:
             self._move_unlocked(move)
         if events['district'] is not None:
             self._enter_district(events['district'])
+        if events['setpiece'] is not None:
+            self._setpiece_banner = (*events['setpiece'], self.game_time)
         if events['perfect']:
             self._perfect_at = self.game_time
             self.stats['perfect_dashes'] = self.stats.get('perfect_dashes', 0) + 1
@@ -5396,6 +5473,7 @@ class Game:
             self._draw_game()
             self._draw_run_start_cue()
             self._draw_district_card()
+            self._draw_setpiece_banner()
             self._draw_perfect()
             self._draw_new_move_banner()
             self._draw_tip()
@@ -5430,6 +5508,7 @@ class Game:
             pygame.draw.line(screen, DARK_GRID, (0, y), (WIDTH, y))
         self.world.draw(screen, cam_x, t)
         if self.enemy: self.enemy.draw(screen, cam_x, t)
+        if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
         if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
         if self.heli_bomber: self.heli_bomber.draw(screen, cam_x, t)
         self.player.draw(screen, cam_x, t)
@@ -5647,7 +5726,11 @@ class Game:
                 "                    PERFECT DASH: dash just as the Phantom closes in (or winds up",
                 "                    close by) and it staggers for a second. A perfect dash never tires,",
                 "                    but only a dash you have held in reserve counts.",
-                f"F               —  Shoot backward to stun the Phantom  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
+                "",
+                "ONCE A DISTRICT   The Phantom breaks pattern, after a warning:",
+                "                    AMBUSH: it slips ahead and comes at you. Jump it, dash through, or shoot.",
+                "                    SPLIT: an echo of it chases too for 8 s. It catches, but cannot shoot.",
+                f"F               —  Shoot at the Phantom to stun it  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
                 "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
@@ -6319,6 +6402,31 @@ class Game:
 
     DISTRICT_CARD_S = 3.0
     PERFECT_S = 0.9
+    SETPIECE_TEXT: ClassVar[dict] = {   # (phase, kind): (headline, how to deal with it)
+        ('warn', 'ambush'): ("IT'S SLIPPING AHEAD OF YOU...", None),
+        ('start', 'ambush'): ("AMBUSH!", "JUMP IT, DASH THROUGH IT, OR SHOOT"),
+        ('warn', 'split'): ("IT'S TEARING ITSELF APART...", None),
+        ('start', 'split'): ("IT SPLIT IN TWO!", "THE ECHO CATCHES TOO, BUT CAN'T SHOOT"),
+    }
+
+    def _draw_setpiece_banner(self):
+        if not self._setpiece_banner or not self.world_ready:
+            return
+        phase, kind, since = self._setpiece_banner
+        age = self.game_time - since
+        span = SETPIECE_WARN_FRAMES / 60 if phase == 'warn' else 2.5
+        if not 0 <= age < span:
+            return
+        alpha = int(255 * min(1.0, age / 0.2, (span - age) / 0.4)) // 16 * 16
+        if alpha <= 0:
+            return
+        head, how = self.SETPIECE_TEXT[(phase, kind)]
+        colour = NEON_ORANGE if phase == 'warn' else NEON_RED
+        surf = text_surface(head, 56 if phase == 'start' else 40, colour, alpha)
+        screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, 150))
+        if how:
+            sub = text_surface(how, 30, WHITE, alpha)
+            screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 205))
 
     def _draw_perfect(self):
         """PERFECT DASH! rising over the runner for a moment."""

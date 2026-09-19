@@ -6,7 +6,8 @@ hazards, and a layer of its own over the chase music.  The first chunks of
 each new district are a breather: no walls, spikes or gaps while the colours
 blend across and its name comes up.
 
-Neon Row keeps the game's original colours and hazard mix.
+Neon Row keeps the game's original hazard mix.  Daytime skies are muted, so the
+neon reads against them.
 """
 
 from dataclasses import dataclass
@@ -37,18 +38,18 @@ class District:
 
 DISTRICTS = (
     District('neon_row', "NEON ROW", "where it starts",
-             night=((8, 5, 25), (16, 17, 55)), day=((60, 120, 200), (100, 180, 140)),
+             night=((8, 5, 25), (16, 17, 55)), day=((64, 104, 150), (118, 146, 148)),
              tint=(0, 0, 0, 0), edge=(0, 255, 255), accent=(180, 0, 255)),
     District('stacks', "THE STACKS", "rooftops and ledges",
-             night=((22, 4, 30), (48, 10, 60)), day=((150, 90, 190), (230, 150, 170)),
+             night=((22, 4, 30), (48, 10, 60)), day=((126, 92, 150), (186, 140, 156)),
              tint=(120, 20, 110, 45), edge=(255, 60, 200), accent=(255, 200, 80),
              ledges=1, music='game_stacks', setpiece='split'),
     District('foundry', "THE FOUNDRY", "spikes underfoot",
-             night=((28, 8, 4), (70, 24, 8)), day=((200, 110, 60), (240, 170, 90)),
+             night=((28, 8, 4), (70, 24, 8)), day=((168, 108, 76), (196, 152, 104)),
              tint=(160, 60, 0, 55), edge=(255, 140, 0), accent=(255, 60, 60),
              spike_mult=1.6, music='game_foundry'),
     District('skyway', "SKYWAY", "gaps in the road",
-             night=((2, 14, 30), (8, 40, 70)), day=((70, 170, 230), (170, 230, 240)),
+             night=((2, 14, 30), (8, 40, 70)), day=((72, 140, 178), (150, 190, 196)),
              tint=(0, 90, 130, 45), edge=(120, 255, 200), accent=(0, 160, 255),
              gap_mult=1.8, music='game_skyway', setpiece='split'),
     District('blackout', "BLACKOUT", "walls in the dark",

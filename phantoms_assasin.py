@@ -622,6 +622,7 @@ class ParallaxBackground:
             blend = 1.0 - min(1.0, cp * 2) if cp < 0.5 else 0.0
         # blend: 0 = full night, 1 = full day
         blend = (math.sin((blend - 0.5) * math.pi) + 1) / 2
+        self.day = blend                # 0 night .. 1 day, for what is drawn over the sky
 
         # Sky gradient: blend between night and day, in the district's colours
         (ntop, nbot), (dtop, dbot) = districts.sky(world_x if world_x is not None else 0)
@@ -868,9 +869,6 @@ class Obstacle:
                 pygame.draw.line(surface, WHITE,
                                 (int(r.x + 2), int(r.y + 2)),
                                 (int(r.x + self.width - 2), int(r.y + 2)), 2)
-                # Label
-                txt = text_surface("WALL", 18, NEON_CYAN)
-                surface.blit(txt, (int(sx - txt.get_width() // 2), int(self.y - self.height // 2 - 6)))
 
             elif self.otype == 'hazard':
                 # Red spikes — very distinct from blue barrier
@@ -2352,9 +2350,6 @@ class CyberGun:
             (gun_screen_x + 25, gy + body_h // 2 + 12),
             (gun_screen_x + 40, gy + body_h // 2)])
 
-        # Label
-        label = text_surface("CYBER", 16, (200, 0, 100))
-        surface.blit(label, (gun_screen_x + 8, gy + body_h // 2 + 15))
 
         # Projectiles (screen-space)
         for proj in self.projectiles:
@@ -2651,9 +2646,6 @@ class HeliBomber:
             else:
                 pygame.draw.circle(surface, (80, 0, 0), (ix, gy + body_h // 2 - 3), 4)
 
-            # Label
-            label = text_surface("BOMBER", 18, NEON_ORANGE)
-            surface.blit(label, (ix - label.get_width() // 2, gy + body_h // 2 + 12))
 
 
 # ============================================================================
@@ -5990,16 +5982,29 @@ class Game:
         cue = text_surface("CHASE!", 120, NEON_RED, alpha)
         screen.blit(cue, (WIDTH // 2 - cue.get_width() // 2, int(HEIGHT * 0.3 - frac * 40)))
 
+    def _draw_grid(self, cam_x):
+        """The synthwave grid: there at night, gone by day, when dark lines on a bright sky looked harsh."""
+        night = 1 - getattr(self.background, 'day', 0.0)
+        if night <= 0.05:
+            return
+        grid = getattr(self, '_grid', None)
+        if grid is None:
+            grid = self._grid = pygame.Surface((WIDTH + 50, HEIGHT))
+            grid.fill((0, 0, 0))
+            grid.set_colorkey((0, 0, 0))
+            for x in range(0, WIDTH + 50, 50):
+                pygame.draw.line(grid, DARK_GRID, (x, 0), (x, HEIGHT))
+            for y in range(0, HEIGHT, 50):
+                pygame.draw.line(grid, DARK_GRID, (0, y), (WIDTH + 50, y))
+        grid.set_alpha(int(255 * night) // 16 * 16)
+        screen.blit(grid, (-int((cam_x * 0.3) % 50), 0))
+
     def _draw_game(self, hide_player=False):
         if not self.world_ready: return
         t = pygame.time.get_ticks() / 1000
         cam_x = self.camera.get_x()
         self.background.draw(screen, cam_x, t, self.game_time, world_x=cam_x + WIDTH / 2)
-        goff = (cam_x * 0.3) % 50
-        for x in range(-50, WIDTH+50, 50):
-            pygame.draw.line(screen, DARK_GRID, (int(x-goff), 0), (int(x-goff), HEIGHT))
-        for y in range(0, HEIGHT, 50):
-            pygame.draw.line(screen, DARK_GRID, (0, y), (WIDTH, y))
+        self._draw_grid(cam_x)
         self.world.draw(screen, cam_x, t)
         self._draw_best_post(cam_x)
         self._draw_ghost(cam_x)

@@ -152,7 +152,8 @@ VOLUME_LABELS = {'music_volume': 'MUSIC', 'sfx_volume': 'EFFECTS'}        # perc
 VOLUME_STEP = 25
 # Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
 DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_collected': 0,
-                 'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0, 'best_combo': 0}
+                 'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0, 'best_combo': 0,
+                 'perfect_dashes': 0}
 
 # ---- scoring ------------------------------------------------------------------
 # Distance is the score; coins add to it, and more when collected in a row.
@@ -812,6 +813,7 @@ class Player:
 
     def update(self, keys, platforms, difficulty, dt, particles, sound):
         self.anim_time += dt
+        self.dash_started = False       # SimCore judges a dash that starts this frame
         speed_mult = speed_factor(difficulty)
         if self.speed_boost_timer > 0:
             speed_mult *= SPEED_BOOST_MULT; self.speed_boost_timer -= 1
@@ -832,6 +834,8 @@ class Player:
             if self._since_ready > DASH_REST_FRAMES:
                 self.dash_fatigue = 0               # rested
         if self.can_dash and pressed and ready:
+            self.dash_started, self._fatigue_before = True, self.dash_fatigue
+            self._ready_for = self._since_ready     # how long it was held in reserve
             # Straight away again: it tires, and the next recharge is longer
             if self._since_ready <= DASH_CHAIN_FRAMES:
                 self.dash_fatigue = min(DASH_FATIGUE_MAX, self.dash_fatigue + 1)
@@ -4194,6 +4198,28 @@ class SimCore:
         self.particles.clear()
         self.world_ready = True
 
+    def _perfect_dash(self):
+        """A dash timed as the Phantom closes in, or as it winds up close by: it staggers."""
+        p, e = self.player, self.enemy
+        if e is None or not e.active or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
+            return False
+        behind = p.world_x - e.world_x
+        level = abs(p.y - e.y) < PERFECT_DASH_DY
+        lunging = 0 < behind < PERFECT_DASH_PX and level and e.vx > p.scroll_speed
+        reading = bool(e.telegraph) and 0 < behind < PERFECT_TELL_PX
+        if not (lunging or reading):
+            return False
+        e.stunned = PERFECT_DASH_STUN
+        e.stun_count += 1                       # a stun like any other, to whoever counts them
+        e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+        # Timing, not spamming: a perfect dash never tires
+        p.dash_fatigue = p._fatigue_before
+        p.dash_cooldown = p.dash_cooldown_now = int(p.dash_cooldown_max * (1 + DASH_FATIGUE_STEP * p.dash_fatigue))
+        self.sound.play('enemy_hit')
+        self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_CYAN, speed=(3, 7), life=(12, 24), size=(2, 5))
+        self.camera.add_shake(5)
+        return True
+
     def reset(self):
         """Full reset — the headless entry point."""
         self.reset_world_state()
@@ -4216,7 +4242,7 @@ class SimCore:
         Returns an event dict for the shell to react to.  The simulation never
         changes game state and never touches the save file.
         """
-        events = {'unlocked': [], 'died': False, 'district': None}
+        events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False}
         # A chaser that reads the player's history watches every frame (Hunter mode)
         watch = getattr(self.enemy.controller, 'watch', None) if self.enemy is not None else None
         body_before = hunter_body_state(self.player) if watch else None
@@ -4261,6 +4287,8 @@ class SimCore:
         self.world.update(self.camera.x, self.player.world_x)
         self.world.update_platforms(t)
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
+        if self.player.dash_started and self._perfect_dash():
+            events['perfect'] = True
 
         # Single persistent enemy
         if self.enemy and self.enemy.active:
@@ -4615,6 +4643,7 @@ class Game:
         self._heartbeat_at = -99.0      # the first beat in range lands at once
         self.reading = PlayReading()    # what the Hunter read, for the result card
         self._district_card = None      # (number, District, game time it came up)
+        self._perfect_at = -99.0        # when the last perfect dash landed
 
     def _init_world(self):
         self.sim.init_world()
@@ -4690,13 +4719,14 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('jump', 'dash', 'shoot', 'sprint', 'double_jump')   # first that applies is shown
+    TIP_ORDER = ('jump', 'dash', 'shoot', 'sprint', 'double_jump', 'perfect')   # first that applies is shown
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
         'double_jump': ('jump', "AGAIN IN MID-AIR"),
         'dash': ('dash', "DASH THROUGH"),
         'shoot': ('shoot', "STUN IT"),
         'sprint': ('sprint', "HOLD TO SPRINT: IT'S BEHIND YOU"),
+        'perfect': ('dash', "NOW! DASH AS IT LUNGES: IT STAGGERS"),
     }
     TIP_MIN_S = 1.2           # a tip stays up at least this long, so it does not flicker
     SPRINT_TIP_FRAMES = 20    # holding sprint this long counts as having sprinted
@@ -4749,6 +4779,12 @@ class Game:
                     and (0 < behind < self.SPRINT_TIP_PX + 60 or self._hazard_ahead_px() < 260))
         if tip == 'shoot':
             return p.can_shoot and p.fireball_cooldown == 0 and 0 < behind < 520
+        if tip == 'perfect':
+            # once dash is known: when a dash right now would be a perfect one
+            return ('dash' in self.tips_done and p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
+                    and p._since_ready >= PERFECT_READY_FRAMES
+                    and enemy is not None and enemy.stunned <= 0
+                    and 0 < behind < PERFECT_DASH_PX + 40 and enemy.vx > p.scroll_speed)
         return False
 
     def _hazard_ahead_px(self, horizon=JUMP_TIP_PX):
@@ -5294,6 +5330,10 @@ class Game:
             self._move_unlocked(move)
         if events['district'] is not None:
             self._enter_district(events['district'])
+        if events['perfect']:
+            self._perfect_at = self.game_time
+            self.stats['perfect_dashes'] = self.stats.get('perfect_dashes', 0) + 1
+            self._retire_tip('perfect')
 
         if events['died']:
             self.sound.play('death')
@@ -5356,6 +5396,7 @@ class Game:
             self._draw_game()
             self._draw_run_start_cue()
             self._draw_district_card()
+            self._draw_perfect()
             self._draw_new_move_banner()
             self._draw_tip()
         pygame.display.flip()
@@ -5603,6 +5644,9 @@ class Game:
                 f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
                 "                    One per press. Dash again the moment it recharges and it tires:",
                 "                    a longer recharge (amber bar), and a moment winded after.",
+                "                    PERFECT DASH: dash just as the Phantom closes in (or winds up",
+                "                    close by) and it staggers for a second. A perfect dash never tires,",
+                "                    but only a dash you have held in reserve counts.",
                 f"F               —  Shoot backward to stun the Phantom  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
@@ -6274,6 +6318,20 @@ class Game:
             y += 40
 
     DISTRICT_CARD_S = 3.0
+    PERFECT_S = 0.9
+
+    def _draw_perfect(self):
+        """PERFECT DASH! rising over the runner for a moment."""
+        age = self.game_time - self._perfect_at
+        if not 0 <= age < self.PERFECT_S or not self.world_ready:
+            return
+        alpha = int(255 * min(1.0, (self.PERFECT_S - age) / 0.4)) // 16 * 16
+        if alpha <= 0:
+            return
+        word = text_surface("PERFECT DASH!", 44, NEON_CYAN, alpha)
+        x = int(self.player.world_x - self.camera.get_x()) - word.get_width() // 2
+        y = int(self.player.y - self.player.height - 70 - age * 40)
+        screen.blit(word, (max(10, min(WIDTH - word.get_width() - 10, x)), y))
 
     def _enter_district(self, n):
         d = districts.of_chunk(n * districts.DISTRICT_CHUNKS)

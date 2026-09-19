@@ -41,6 +41,13 @@ DASH_FATIGUE_MAX = 2            # (at most 2 s -> 3 s -> 4 s)
 DASH_REST_FRAMES = 180          # this long without dashing and it is fresh again
 DASH_WINDED_FRAMES = 30         # after a tired dash, winded this long...
 DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming gains little ground
+# The perfect dash: dash as the Phantom closes in to catch you, or as it winds up close
+# by, and it staggers.  A perfect dash never tires: timing is rewarded, spamming is not.
+PERFECT_DASH_PX = 110           # it is this close behind...
+PERFECT_DASH_DY = 70            # ...at about your height...
+PERFECT_TELL_PX = 260           # ...or winding up an ability this close
+PERFECT_DASH_STUN = 60          # it staggers this long (the blaster stuns 90)
+PERFECT_READY_FRAMES = 30       # only a dash held in reserve this long: firing it the moment it recharges is spam
 FIREBALL_COOLDOWN_MAX = 150
 FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 2
 FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom

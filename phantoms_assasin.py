@@ -33,6 +33,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, SFX_NAMES,  # noqa
 from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
                                   edge_glow, get_font, get_font_sized, glow_circle,
                                   section_bar, sun_glow, text_surface)
+from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES,
                                    crouch_scale, crouch_step, eye_positions, phantom_frame)
 
@@ -106,7 +107,10 @@ SAVE_FILE = "phantom_chase_save.json"
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': True, 'fullscreen': False,
-                    'adaptive_difficulty': False}
+                    'adaptive_difficulty': False, 'mode': 'rookie'}
+# Who is chasing: the scripted rules, the learned history chaser, or the scripted
+# rules with difficulty that follows the player.
+MODES = ('rookie', 'hunter', 'adaptive')
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
                   'fullscreen': 'FULLSCREEN', 'adaptive_difficulty': 'ADAPTIVE DIFFICULTY'}
@@ -1244,6 +1248,8 @@ class ChaserEnemy:
         # Whoever is driving.  Defaults to the scripted rules so the game plays
         # the same with no policy file present; training injects its own.
         self.controller = controller if controller is not None else ScriptedChaser()
+        self.sprint_mult = self.SPRINT_MULT
+        self.catch_stun = CATCH_STUN_FRAMES
         self.action_repeat = self.ACTION_REPEAT
         self.auto_traverse = auto_traverse
         self.current_action = 'advance'
@@ -1385,7 +1391,7 @@ class ChaserEnemy:
         if name == 'advance':
             self.vx = toward * self.speed
         elif name == 'sprint':
-            self.vx = toward * self.speed * self.SPRINT_MULT
+            self.vx = toward * self.speed * self.sprint_mult
         elif name == 'hold':
             self.vx = 0.0
         elif name == 'retreat':
@@ -1767,7 +1773,7 @@ class ChaserEnemy:
             # It recoils from its own hit, so a catch is a moment to recover from
             # rather than the first of a run of them.
             self.world_x -= CATCH_PUSHBACK_PX
-            self.stunned = max(self.stunned, CATCH_STUN_FRAMES)
+            self.stunned = max(self.stunned, self.catch_stun)
 
     def check_hit(self, player_fbs, particles, sound):
         if self.stunned > 0: return False
@@ -4032,6 +4038,9 @@ class SimCore:
         self.enemy = ChaserEnemy(SPAWN_X - 120, GROUND_Y, 0, 0)
         if self.controller_factory is not None:
             self.enemy.controller = self.controller_factory()
+            if getattr(self.enemy.controller, 'is_hunter', False):
+                self.enemy.sprint_mult = HUNTER_SPRINT_MULT
+                self.enemy.catch_stun = HUNTER_CATCH_STUN_FRAMES
         self.particles.clear()
         self.world_ready = True
 
@@ -4058,6 +4067,9 @@ class SimCore:
         changes game state and never touches the save file.
         """
         events = {'unlocked': [], 'died': False}
+        # A chaser that reads the player's history watches every frame (Hunter mode)
+        watch = getattr(self.enemy.controller, 'watch', None) if self.enemy is not None else None
+        body_before = hunter_body_state(self.player) if watch else None
         self.frame += 1
         self.game_time += dt
         t = self.sim_time
@@ -4248,6 +4260,8 @@ class SimCore:
         self.particles.update()
 
         self.score = score_breakdown(self.player, self.owned_abilities)['total']
+        if watch:
+            watch(body_before, hunter_body_state(self.player))
 
         events['died'] = self.player.health <= 0
         return events
@@ -4725,6 +4739,29 @@ class Game:
             set_display_mode(self._fullscreen_applied)
         self._refresh_control_labels()
         self._apply_adaptive_difficulty()
+        self._apply_mode()
+
+    # ---- modes ----------------------------------------------------------------------
+
+    def _apply_mode(self):
+        """Hand the next run's Phantom to the driver the mode names."""
+        if self.settings.get('mode') not in MODES:
+            self.settings['mode'] = 'rookie'
+        hunting = self.settings['mode'] == 'hunter'
+        if hunting and self.sim.controller_factory is not self._hunter_factory:
+            self.sim.controller_factory = self._hunter_factory
+        elif not hunting and self.sim.controller_factory is self._hunter_factory:
+            self.sim.controller_factory = None          # the scripted rules
+
+    @staticmethod
+    def _hunter_factory():
+        return HunterController(ChaserEnemy.ACTIONS)
+
+    def set_mode(self, mode):
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r}; one of {MODES}")
+        self.settings['mode'] = mode
+        self._apply_settings()
 
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
 
@@ -6134,12 +6171,18 @@ def main(argv=None):
                     help="record telemetry of every life played, for player modelling")
     ap.add_argument("--player", default="player",
                     help="who is playing; recordings are split by this name")
+    ap.add_argument("--mode", choices=MODES,
+                    help="who chases you: rookie (scripted), hunter (the learned chaser), "
+                         "adaptive (difficulty that follows you); default: the last one played")
     ap.add_argument("--dda", metavar="DIR",
                     help="turn adaptive difficulty on with the flow band and skill model "
                          "fitted in DIR; the in-game setting uses results/phase05")
     args = ap.parse_args(argv)
 
     game = Game()
+    if args.mode:
+        game.set_mode(args.mode)
+    print(f"mode: {game.settings['mode']}")
     if args.policy:
         learner = game.set_chaser_policy(args.policy)
         print(f"chaser policy: {args.policy} "

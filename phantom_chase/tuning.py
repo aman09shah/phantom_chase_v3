@@ -56,6 +56,14 @@ BOMB_DAMAGE = 1
 HIT_INVINCIBLE_FRAMES = 90      # after the Phantom or spikes: room to recover from a catch
 CATCH_PUSHBACK_PX = 90          # landing a catch throws the Phantom back this far...
 CATCH_STUN_FRAMES = 30          # ...and it takes this long to come again
+# Hunter mode: the learned chaser was trained when a catch cost 20 of 200 HP.  Against
+# six pips its flat-out pursuit ends every run at ~19 s, so it sprints a little slower,
+# and its decisions stay its own.  Simulated first runs (tools/sim_careers.py --chaser):
+# Rookie 44 s; Hunter at 3.0x 19 s, every run, nothing earned; 2.6x 28 s, the Phantom
+# ending ~85% of runs and dash earned by half of players by their fourth run -- near the
+# capstone's 32.4 s against 56.8 s.
+HUNTER_SPRINT_MULT = 2.6
+HUNTER_CATCH_STUN_FRAMES = 30
 SHOT_INVINCIBLE_FRAMES = 30     # after a fireball, a Cyber Gun shot or a bomb
 
 # ---- the Phantom ------------------------------------------------------------------------

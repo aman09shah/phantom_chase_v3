@@ -34,7 +34,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_N
 from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
                                   edge_glow, get_font, get_font_sized, glow_circle,
                                   section_bar, sun_glow, text_surface)
-from phantom_chase import districts, pad
+from phantom_chase import districts, missions, pad
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -3622,7 +3622,9 @@ class MenuSystem:
 
         # === STATS BAR ===
         stats_y = HEIGHT - 42
-        stats_text = f"High Score: {high_score}  |  Total Coins: {total_coins}  |  Keyboard, mouse or gamepad"
+        level = getattr(self, 'account_level', None)
+        stats_text = (f"Level {level}  |  " if level else "") + \
+            f"High Score: {high_score}  |  Total Coins: {total_coins}  |  Keyboard, mouse or gamepad"
         stat_surf = text_surface(stats_text, 26, (80, 90, 120))
         # Subtle stat glow
         sg = text_surface(stats_text, 26, (0, 40, 60), 80)
@@ -4628,6 +4630,7 @@ class Game:
             self.settings['mode'] = 'adaptive'
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
+        self.missions = missions.clean(self.save_data.get('missions'))
         tips = self.save_data.get('tips_done')
         if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
             # A save from before tips: this player already runs and jumps, and
@@ -4692,7 +4695,7 @@ class Game:
         self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(8), self._press_reset)
         self.settings_menu.add_button('back', 'BACK', wide_row(9), self.close_settings)
         self.modes_menu = MenuSystem()
-        self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 110, bw, bh), self.to_menu)
+        self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 60, bw, 50), self.to_menu)
         self.controls_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
             self.controls_menu.add_button(action, ACTION_LABELS[action], wide_row(i),
@@ -4801,6 +4804,12 @@ class Game:
         self.revives = self.owned_abilities.get('revival_potion', 0) if self.revive_allowed() else 0
         self._revive_earned = False
         self._revive_at = -99.0
+        # This run, as the missions read it
+        self.run_stats = {'distance': 0, 'coins': 0, 'combo': 0, 'stuns': 0, 'perfect': 0, 'district': 1,
+                          'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0}
+        self._ambush_watch = None       # (catches when it began, game time) while an ambush is on
+        self._mission_news = []         # [(text, colour, game time)] shown over the run
+        self._run_completed = []        # missions finished this run, for the result screen
         self.continue_timer = 0
         self.continue_start_time = 0
         self._countdown_start = 0.0  # time.time() when countdown began
@@ -5219,7 +5228,8 @@ class Game:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
             screen.blit(foot, (card.centerx - foot.get_width() // 2, card.bottom - 50))
         hint = text_surface("LEFT / RIGHT to choose   ENTER to run   ESC back", 26, (130, 130, 160))
-        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, 520))
+        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, 505))
+        self._draw_missions_panel(530)
 
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
 
@@ -5405,6 +5415,85 @@ class Game:
         self.stats_menu.reset_hover()
         self.state = STATE_STATS
 
+    def _track_run(self, events):
+        """Keep this run's stats for the missions, and pay any mission it has just finished."""
+        r, p = self.run_stats, self.player
+        metres = int(p.distance / PX_PER_M)
+        r['distance'] = metres
+        r['coins'] = p.coins_collected
+        r['combo'] = p.best_combo
+        r['stuns'] = self.enemy.stun_count + (self.sim.echo.stun_count if self.sim.echo else 0)
+        r['perfect'] += 1 if events['perfect'] else 0
+        r['district'] = self.sim.district + 1
+        if self.settings['mode'] == 'hunter':
+            r['hunter_distance'] = metres
+        if events['setpiece'] == ('start', 'ambush'):
+            self._ambush_watch = (self.enemy.contact_count, self.game_time)
+        if self._ambush_watch is not None:
+            catches, since = self._ambush_watch
+            if self.enemy.contact_count > catches or self.game_time - since > 8:
+                self._ambush_watch = None                   # caught, or it never came
+            elif self.enemy.world_x < p.world_x - 60:
+                r['ambush_clean'] += 1                      # past it, untouched
+                self._ambush_watch = None
+        if self.sim.frame % 15 == 0:
+            self._pay_missions()
+
+    def _pay_missions(self):
+        done, levels = missions.check(self.missions, self.run_stats)
+        for text, xp, coins in done:
+            self.total_coins += coins
+            self._mission_news.append((f"MISSION COMPLETE: {text}   +{xp} XP  +{coins} coins",
+                                       NEON_GREEN, self.game_time))
+            self.sound.play('level_up')
+        for level, coins in levels:
+            self.total_coins += coins
+            self._mission_news.append((f"LEVEL {level}!   +{coins} coins", NEON_YELLOW, self.game_time))
+        if done or levels:
+            self._run_completed = getattr(self, '_run_completed', []) + [t for t, _, _ in done]
+
+    MISSION_NEWS_S = 3.0
+
+    def _draw_mission_news(self):
+        """A mission finished mid-run: a line under the HUD for a few seconds, one after another."""
+        news = [n for n in self._mission_news if self.game_time - n[2] < self.MISSION_NEWS_S]
+        self._mission_news = news
+        for i, (text, colour, since) in enumerate(news[:3]):
+            age = self.game_time - since
+            alpha = int(255 * min(1.0, age / 0.2, (self.MISSION_NEWS_S - age) / 0.5)) // 16 * 16
+            if alpha > 0:
+                surf = text_surface(text, 30, colour, alpha)
+                screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, 118 + 34 * i))
+
+    def _draw_missions_panel(self, top, completed=()):
+        """The account level with its XP bar, and the three missions with their progress."""
+        m = self.missions
+        need = missions.xp_to_next(m['level'])
+        head = text_surface(f"LEVEL {m['level']}", 30, NEON_YELLOW)
+        cx = WIDTH // 2
+        screen.blit(head, (cx - 330, top))
+        bar = pygame.Rect(cx - 220, top + 8, 300, 12)
+        pygame.draw.rect(screen, (40, 40, 60), bar, border_radius=6)
+        pygame.draw.rect(screen, NEON_YELLOW, (bar.x, bar.y, int(bar.w * m['xp'] / need), bar.h), border_radius=6)
+        xp = text_surface(f"{m['xp']} / {need} XP", 24, (180, 180, 200))
+        screen.blit(xp, (bar.right + 12, top + 2))
+        y = top + 34
+        completed = list(completed)[-3:]
+        for text in completed:
+            line = text_surface(f"DONE  {text}", 26, NEON_GREEN)
+            screen.blit(line, (cx - 330, y))
+            y += 28
+        run = self.run_stats if self.state in (STATE_GAME_OVER, STATE_PLAYING) else {}
+        for mission in m['active'][:max(1, 4 - len(completed))]:
+            key = mission['key']
+            goal = missions.target(m, key)
+            now = min(goal, missions.progress(m, mission, run))
+            line = text_surface(missions.text(m, key), 26, WHITE)
+            screen.blit(line, (cx - 330, y))
+            count = text_surface(f"{now:,} / {goal:,}", 26, NEON_CYAN)
+            screen.blit(count, (cx + 330 - count.get_width(), y))
+            y += 28
+
     def _earn_revive(self):
         """The run's revive token, for getting REVIVE_EARN_M in."""
         if not self._revive_earned and self.player.distance >= REVIVE_EARN_M * PX_PER_M:
@@ -5441,6 +5530,8 @@ class Game:
         # which is why "NEW HIGH SCORE" could never appear.
         self._new_high_score = self.score > self.high_score
         self._record_run()
+        self._pay_missions()
+        missions.bank(self.missions, self.run_stats)
         self._save()
     def restart_game(self):
         self.start_game()
@@ -5501,6 +5592,7 @@ class Game:
                 'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
                 'pad_bindings': dict(self.input.pad_bindings) if hasattr(self, 'input') else dict(pad.PAD_DEFAULTS),
+                'missions': getattr(self, 'missions', None) or missions.fresh(),
                 'moves_earned': True,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
             }
@@ -5563,6 +5655,7 @@ class Game:
             self._enter_district(events['district'])
         if events['setpiece'] is not None:
             self._setpiece_banner = (*events['setpiece'], self.game_time)
+        self._track_run(events)
         if events['perfect']:
             self._perfect_at = self.game_time
             self.stats['perfect_dashes'] = self.stats.get('perfect_dashes', 0) + 1
@@ -5589,6 +5682,7 @@ class Game:
             self.boot_screen.draw(screen)
         elif self.state == STATE_MENU:
             menu_elapsed = time.time() - self._menu_enter_time
+            self.menu.account_level = self.missions['level']
             self.menu.draw(screen, "PHANTOM CHASE", self.high_score, self.total_coins,
                           is_main_menu=True, menu_elapsed=menu_elapsed)
 
@@ -5628,6 +5722,7 @@ class Game:
             self._draw_district_card()
             self._draw_setpiece_banner()
             self._draw_perfect()
+            self._draw_mission_news()
             self._draw_new_move_banner()
             self._draw_tip()
         pygame.display.flip()
@@ -5953,7 +6048,7 @@ class Game:
                 "10 points per metre, plus 25 points per coin collected.",
                 "COMBO — coins collected in a row. Miss one and it resets.",
                 "  10 in a row doubles what each coin is worth; 20 in a row triples it.",
-                "Spending coins in the shop or on a continue never lowers your score.",
+                "Spending coins in the shop never lowers your score.",
                 "Score Multiplier (shop) doubles the whole score.",
             ]),
             ("SHOP ITEMS", NEON_GREEN, [
@@ -6657,7 +6752,8 @@ class Game:
                 ("Coins in the bank", f"{self.total_coins:,}"),
                 ("Time played", f"{minutes} min {seconds} s"),
                 ("Continues used", f"{s['continues_used']:,}"),
-                ("Best coin combo", f"{s['best_combo']:,}")]
+                ("Best coin combo", f"{s['best_combo']:,}"),
+                ("Account level", f"{self.missions['level']}  ({self.missions['completed']} missions done)")]
         if self.legacy_high_score:
             rows.insert(1, ("High score (old scoring)", f"{self.legacy_high_score:,}"))
         y = 160
@@ -6802,6 +6898,7 @@ class Game:
             y += 40
         if hunter_lines:
             self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
+        self._draw_missions_panel(560, completed=self._run_completed)
         mx, my = pygame.mouse.get_pos()
         self._gameover_buttons = {}
         for i, (key, text) in enumerate((('again', 'PLAY AGAIN  [R]'), ('menu', 'MAIN MENU  [SPACE]'))):

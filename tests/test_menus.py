@@ -129,14 +129,32 @@ def test_the_save_is_written_atomically(g):
 
 # ---- continue ----------------------------------------------------------------
 
-def test_continues_left_counts_revival_potions(g):
-    g.owned_abilities["revival_potion"] = 1
-    assert g._continues_allowed() == game.MAX_CONTINUES + 1
+def test_revival_potions_start_a_run_with_revive_tokens(g):
+    g.owned_abilities["revival_potion"] = 2
+    g.start_game()
+    assert g.revives == 2
 
 
-def test_continuing_never_lowers_the_score(g):
+def test_a_run_earns_a_revive_by_getting_far_enough(g):
+    _play(g)
+    assert g.revives == 0
+    g.sim.player.world_x = game.SPAWN_X + game.REVIVE_EARN_M * game.PX_PER_M
+    g.update(1 / 60)
+    assert g.revives == 1
+    g.update(1 / 60)
+    assert g.revives == 1                                   # once a run
+
+
+def test_without_a_token_death_ends_the_run(g):
+    _play(g)
+    _die(g)
+    assert g.state == game.STATE_GAME_OVER
+
+
+def test_continuing_spends_a_token_and_never_coins(g):
     g.total_coins = 1000
     _play(g, 120)
+    g.revives = 1
     g.sim.player.coins = g.sim.player.coins_collected = 150
     g.update(1 / 60)
     before = g.sim.score
@@ -144,7 +162,8 @@ def test_continuing_never_lowers_the_score(g):
     assert g.state == game.STATE_CONTINUE
     g._continue_revive()
     g.update(1 / 60)
-    assert g.sim.player.coins == 50
+    assert g.revives == 0 and g.total_coins == 1000
+    assert g.sim.player.coins == 150
     assert g.sim.score >= before
 
 
@@ -268,8 +287,8 @@ def test_unpausing_counts_down_over_a_frozen_world(g):
 
 
 def test_a_continue_resumes_through_the_countdown(g):
-    g.total_coins = 1000
     _play(g, 30)
+    g.revives = 1
     _die(g)
     assert g.state == game.STATE_CONTINUE
     g._continue_revive()

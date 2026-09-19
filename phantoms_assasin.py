@@ -190,7 +190,7 @@ SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added fro
     'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
     'double_jump': 'jump again in mid-air',
     'armor_level': '+25 max HP per level',
-    'revival_potion': '+1 continue per run per level',
+    'revival_potion': '+1 revive token each run per level',
     'magnet_upgrade': 'wider coin collection range',
     'score_mult': 'doubles your whole score',
 }
@@ -4797,6 +4797,10 @@ class Game:
         self.stop_recording("reset")
         self.sim.reset_world_state()
         self.continues_used = 0
+        # Revive tokens: one from each Revival Potion level, one more earned in the run
+        self.revives = self.owned_abilities.get('revival_potion', 0) if self.revive_allowed() else 0
+        self._revive_earned = False
+        self._revive_at = -99.0
         self.continue_timer = 0
         self.continue_start_time = 0
         self._countdown_start = 0.0  # time.time() when countdown began
@@ -5401,12 +5405,18 @@ class Game:
         self.stats_menu.reset_hover()
         self.state = STATE_STATS
 
-    def _continue_cost(self):
-        """100 coins, then 200, then 400: each continue in a run costs double the last."""
-        return CONTINUE_COST * 2 ** self.continues_used
+    def _earn_revive(self):
+        """The run's revive token, for getting REVIVE_EARN_M in."""
+        if not self._revive_earned and self.player.distance >= REVIVE_EARN_M * PX_PER_M:
+            self._revive_earned = True
+            if self.revive_allowed():
+                self.revives += 1
+                self._revive_at = self.game_time
+                self.sound.play('powerup')
 
-    def _continues_allowed(self):
-        return MAX_CONTINUES + self.owned_abilities.get('revival_potion', 0)
+    def revive_allowed(self):
+        """Continues are for ordinary runs; a ranked run has one life."""
+        return not getattr(self, 'ranked', False)
 
     def _record_run(self):
         """Fold a finished run into the lifetime stats."""
@@ -5548,6 +5558,7 @@ class Game:
 
         for move in events['unlocked']:
             self._move_unlocked(move)
+        self._earn_revive()
         if events['district'] is not None:
             self._enter_district(events['district'])
         if events['setpiece'] is not None:
@@ -5560,16 +5571,13 @@ class Game:
         if events['died']:
             self.sound.play('death')
             self.stop_recording("died")
-            avail = self.total_coins + self.player.coins
-            max_continues = self._continues_allowed()
-            if self.continues_used < max_continues and avail >= self._continue_cost():
+            if self.revives > 0 and self.revive_allowed():
                 # Show continue prompt
                 self.state = STATE_CONTINUE
                 self.continue_start_time = time.time()
                 self.continue_timer = CONTINUE_TIMER_SECONDS
             else:
-                # No continues left or can't afford — game over
-                self._game_over()
+                self._game_over()                   # no revive token left
 
         if self.damage_flash > 0: self.damage_flash -= 1
         if self.level_up_flash > 0: self.level_up_flash -= 1
@@ -5726,7 +5734,12 @@ class Game:
         name, colour, *_ = MODE_INFO[self.settings['mode']]
         tag = text_surface(name, 26, colour)
         pips = int(self.player.max_health)
-        screen.blit(tag, (20 + pips * (self.PIP_W + self.PIP_GAP) + 8, 18))
+        tag_x = 20 + pips * (self.PIP_W + self.PIP_GAP) + 8
+        screen.blit(tag, (tag_x, 18))
+        if self.revives > 0:
+            earned = 0 <= self.game_time - self._revive_at < 1.5
+            revive = text_surface(f"REVIVE x{self.revives}", 22, WHITE if earned else NEON_GREEN)
+            screen.blit(revive, (tag_x, 40))
         # Coin indicator with icon
         self._draw_coin_icon(20, 50, 10)
         screen.blit(self.font.render(f"Coins: {self.player.coins}", True, NEON_YELLOW), (46, 52))
@@ -6220,17 +6233,9 @@ class Game:
     # ---- Continue screen ----
 
     def _continue_revive(self):
-        """Revive the player, deduct coins, and resume."""
-        avail_total = self.total_coins + self.player.coins
-        cost = self._continue_cost()
-        if avail_total >= cost:
-            # Deduct from session coins first, then from banked total
-            if self.player.coins >= cost:
-                self.player.coins -= cost
-            else:
-                remainder = cost - self.player.coins
-                self.player.coins = 0
-                self.total_coins -= remainder
+        """Spend a revive token and resume.  Coins are never touched."""
+        if self.revives > 0:
+            self.revives -= 1
             self.continues_used += 1
             # Revive player
             self.player.health = self.player.max_health
@@ -6301,13 +6306,12 @@ class Game:
         pygame.draw.rect(screen, WHITE, (bar_x, bar_y, bar_w, bar_h), 1, border_radius=5)
 
         # === Cost info ===
-        avail = self.total_coins + self.player.coins
-        cost_text = f"Cost: {self._continue_cost()} coins   |   You have: {avail} coins"
-        cost_surf = self.font.render(cost_text, True, NEON_YELLOW)
+        cost_text = "Costs one revive token.  Your coins stay yours."
+        cost_surf = self.font.render(cost_text, True, NEON_GREEN)
         screen.blit(cost_surf, (cx - cost_surf.get_width() // 2, bar_y + 25))
 
         # === Continues remaining ===
-        rem_text = f"Continues left: {max(0, self._continues_allowed() - self.continues_used - 1)} after this"
+        rem_text = f"Revive tokens left after this: {self.revives - 1}"
         rem_surf = self.font_sm.render(rem_text, True, (150, 150, 170))
         screen.blit(rem_surf, (cx - rem_surf.get_width() // 2, bar_y + 58))
 

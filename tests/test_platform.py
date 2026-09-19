@@ -204,8 +204,8 @@ def test_reset_is_not_offered_mid_run(g):
 # ---- timers and exit --------------------------------------------------------------------------
 
 def test_the_continue_prompt_counts_game_time_not_the_wall_clock(g):
-    g.total_coins = 1000
     g.start_game()
+    g.revives = 1
     g._countdown_start -= 10
     g.update(1 / 60)
     g.sim.player.health = 0

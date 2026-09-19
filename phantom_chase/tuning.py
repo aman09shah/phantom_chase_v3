@@ -170,9 +170,11 @@ COMBO_MAX_MULT = 3              # ...up to three times
 COMBO_MISS_PX = 120             # a coin this far behind the player was missed
 
 # ---- continues --------------------------------------------------------------------------
-CONTINUE_COST = 100             # the first continue of a run; each one after costs double the last
+# A continue costs a revive token, never coins: continues used to take 100, then 200,
+# then 400 from savings, at the moment the player had just failed.  One token is
+# earned each run by getting this far; each Revival Potion level starts a run with one.
+REVIVE_EARN_M = 150
 CONTINUE_TIMER_SECONDS = 10
-MAX_CONTINUES = 2
 REVIVE_INVINCIBLE_FRAMES = 120
 REVIVE_PHANTOM_GAP = 350        # the Phantom is put back this far behind a revived player
 REVIVE_PHANTOM_STUN = 120
@@ -196,7 +198,7 @@ SHOP_ITEMS = (
     ('armor_level', 'Reinforced Armor', 'upgrade',
      tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in (75, 150, 250, 400))),
     ('revival_potion', 'Revival Potion', 'upgrade',
-     tuple((price, '+1 continue in every run') for price in (120, 240, 480))),
+     tuple((price, '+1 revive token at the start of every run') for price in (120, 240, 480))),
     ('magnet_upgrade', 'Coin Magnet+', 'ability', (
         (100, 'Wider coin collection range'),)),
     ('score_mult', 'Score Multiplier', 'ability', (

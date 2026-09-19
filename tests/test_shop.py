@@ -171,19 +171,14 @@ def test_shooting_is_earned_at_its_distance_in_metres_not_pixels():
 
 # ---- continues -----------------------------------------------------------------------------
 
-def test_each_continue_costs_double_the_last(g):
-    costs = []
-    for used in range(3):
-        g.continues_used = used
-        costs.append(g._continue_cost())
-    assert costs == [100, 200, 400]
-
-
-def test_a_second_continue_charges_the_higher_price(g):
+def test_a_continue_never_touches_banked_coins(g):
     g.total_coins = 1000
     g.start_game()
     g._countdown_start -= 10
     g.update(1 / 60)
-    g.continues_used, g.sim.player.coins = 1, 0
+    g.revives, g.sim.player.coins = 2, 0
     g._continue_revive()
-    assert g.total_coins == 800 and g.continues_used == 2
+    g._continue_revive()
+    assert g.total_coins == 1000 and g.continues_used == 2 and g.revives == 0
+    g._continue_revive()                                    # no token: nothing happens
+    assert g.continues_used == 2

@@ -159,12 +159,47 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
 
 
 # ---- the runner ----------------------------------------------------------------------------
+#
+# A figure made of solid, rounded shapes under one outline, so it reads as a person
+# even filled in black -- the silhouette test character artists use -- and drawn at
+# 4x then scaled down smoothly, so its edges are clean rather than stepped.
+#
+# The run is keyed pose by pose the way animators key one: contact, down, passing
+# and up for each leg, arms opposing legs, the body leaning into it, and both feet
+# off the ground at the top of each stride.  Angles are degrees from straight down,
+# positive forward; a shin's angle less than its thigh's bends the knee the right way.
 
-RUNNER_FRAMES = 8               # one stride
+RUNNER_FRAMES = 8               # one stride: four keys a leg
 RUNNER_STRIDE_PX = 13           # a frame per this many pixels run: the feet keep pace with the ground
 RUNNER_W, RUNNER_H = 72, 76
 RUNNER_AX, RUNNER_AY = 36, 70   # where the feet sit on the sprite
 RUNNER_POSES = ('run', 'jump', 'fall', 'dash', 'land')
+
+_SS = 4                         # drawn this many times larger, then scaled down
+_THIGH, _SHIN = 11, 11
+_UPPER_ARM, _FOREARM = 8, 8
+_TORSO = 13                     # hip to shoulder
+_NECK = 5                       # shoulder to the centre of the head
+_HEAD_R = 7
+_OUTLINE = 1.5
+_FOOT = 5                       # ankle to toe
+_SOLE = 2.4 + _OUTLINE          # the shoe's thickness under the ankle
+
+# The near leg through one stride: contact, down, passing, up, then the recovery
+# while the far leg (four frames behind) does the same.
+_RUN_LEG = ((30, 20), (8, -20), (-25, -35), (-40, -80),
+            (-20, -110), (20, -95), (55, -15), (50, 25))
+_RUN_ARM = (-35, -15, 20, 45, 35, -10, -45, -50)     # opposing the leg on its side
+_RUN_AIR = (0, 0, 0, 2, 0, 0, 0, 2)                  # both feet off the ground at the top
+
+# Held poses: near leg, far leg, near arm, far arm (upper, lower), lean, and whether
+# the pose is in the air (0) or has its feet on the ground (None)
+_POSES = {
+    'jump': ((70, -25), (15, -75), (115, 150), (-60, -15), 12, 0),        # knee driven up, arm thrown forward
+    'fall': ((30, 10), (-20, -55), (110, 140), (-75, -40), 6, 0),         # reaching for the ground, arms out
+    'dash': ((55, 20), (-60, -75), (-110, -85), (-95, -70), 34, 0),       # flat out, arms swept back
+    'land': ((75, -45), (40, -80), (60, 110), (20, 80), 24, None),        # knees soaking the drop
+}
 
 
 def _limb(start, angle_deg, length):
@@ -172,74 +207,126 @@ def _limb(start, angle_deg, length):
     return (start[0] + math.sin(a) * length, start[1] + math.cos(a) * length)
 
 
+def _reach(leg):
+    """How far below the hip this leg's foot reaches, sole and toe included."""
+    upper, lower = leg
+    ankle = _THIGH * math.cos(math.radians(upper)) + _SHIN * math.cos(math.radians(lower))
+    toe = ankle + _FOOT * math.cos(math.radians(lower + 90))
+    return max(ankle, toe) + _SOLE
+
+
 def runner_joints(pose, frame):
     """Hips, shoulders, head, and each limb's (upper, lower) angles, degrees from straight down."""
-    phase = 2 * math.pi * frame / RUNNER_FRAMES
-    lean, crouch = 8, 0
     if pose == 'run':
-        swing = 38 * math.sin(phase)
-        legs = [(swing, swing - 55 * max(0.0, math.sin(phase + math.pi / 2)) - 10),
-                (-swing, -swing - 55 * max(0.0, math.sin(phase - math.pi / 2)) - 10)]
-        arms = [(-swing * 0.9, -swing * 0.9 + 70), (swing * 0.9, swing * 0.9 + 70)]
-        bob = 2 * abs(math.cos(phase))
-    elif pose == 'jump':                          # rising: knees up, arms thrown up
-        legs, arms, bob = [(60, -40), (25, -70)], [(150, 175), (125, 150)], 0
-    elif pose == 'fall':                          # coming down: legs reaching, arms out
-        legs, arms, bob = [(20, 5), (-15, -5)], [(100, 120), (70, 95)], 0
-    elif pose == 'dash':                          # flat out: a hard lean, legs trailing
-        legs, arms, bob, lean = [(-50, -75), (15, -60)], [(-60, -40), (60, 80)], 0, 32
-    else:                                         # landing: knees bent, arms down
-        legs, arms, bob, crouch = [(40, -60), (-10, -70)], [(30, 60), (-20, 20)], 0, 3
-    hip = (0, -22 + crouch - bob)
-    shoulder = _limb(hip, 180 + lean, 13)
-    head = _limb(shoulder, 180 + lean * 0.7, 8)
+        f = frame % RUNNER_FRAMES
+        legs = [_RUN_LEG[f], _RUN_LEG[(f + 4) % RUNNER_FRAMES]]
+        arms = [(a, a + 95) for a in (_RUN_ARM[f], _RUN_ARM[(f + 4) % RUNNER_FRAMES])]
+        lean, air = 14, _RUN_AIR[f]
+    else:
+        near, far, arm_near, arm_far, lean, air = _POSES[pose]
+        legs, arms = [near, far], [arm_near, arm_far]
+    if pose == 'run' or air is None:        # the lower foot on the ground (lifted at the top of a stride)
+        hip = (0, -(max(_reach(leg) for leg in legs) + (air or 0)))
+    else:                                   # in the air: legs tucked under a hip at running height
+        hip = (0, -22)
+    shoulder = _limb(hip, 180 + lean, _TORSO)
+    head = _limb(shoulder, 180 + lean * 0.6, _NECK)
     return hip, shoulder, head, legs, arms, lean
+
+
+def _capsule(surf, colour, a, b, r):
+    """A thick rounded stroke from a to b."""
+    pygame.draw.circle(surf, colour, a, r)
+    pygame.draw.circle(surf, colour, b, r)
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = math.hypot(dx, dy)
+    if n:
+        ox, oy = -dy / n * r, dx / n * r
+        pygame.draw.polygon(surf, colour, [(a[0] + ox, a[1] + oy), (b[0] + ox, b[1] + oy),
+                                           (b[0] - ox, b[1] - oy), (a[0] - ox, a[1] - oy)])
+
+
+def _mix(a, b, t):
+    return tuple(int(x + (y - x) * t) for x, y in zip(a, b, strict=True))
 
 
 @functools.lru_cache(maxsize=256)
 def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
-    """The runner in one pose: a neon-outlined figure, the far limbs darker.  Shared: do not draw on it.
+    """The runner in one pose: solid shapes under a neon outline, the far limbs darker.
 
-    edge: outline colour (the skin, or white while invincible).  fill: body colour.
-    accent: the visor.  ghost: 0 solid, else the alpha of a dash afterimage.
+    Shared: do not draw on it.  edge: outline colour (the skin, or white while
+    invincible).  fill: the suit.  accent: visor and scarf.  ghost: 0 solid, else
+    the alpha of a dash afterimage.
     """
-    surf = pygame.Surface((RUNNER_W, RUNNER_H), pygame.SRCALPHA)
-    hip, shoulder, head, legs, arms, _lean = runner_joints(pose, frame)
+    big = pygame.Surface((RUNNER_W * _SS, RUNNER_H * _SS), pygame.SRCALPHA)
+    big.fill((*edge, 0))            # transparent, but edge-coloured, so the scaled edge doesn't darken
+    hip, shoulder, head, legs, arms, lean = runner_joints(pose, frame)
 
     def at(p):
-        return (RUNNER_AX + p[0], RUNNER_AY + p[1])
+        return ((RUNNER_AX + p[0]) * _SS, (RUNNER_AY + p[1]) * _SS)
 
-    far = tuple(c // 2 for c in edge)
-    alpha = ghost or 255
+    suit = _mix(fill, edge, 0.28)           # a mid-tone, so the figure is a solid shape
+    suit_far = _mix(fill, edge, 0.12)
+    edge_far = _mix(fill, edge, 0.55)
+    o = _OUTLINE
 
-    def limb(start, upper, lower, length, colour, width):
-        knee = _limb(start, upper, length)
-        foot = _limb(knee, lower, length)
-        for w, c in ((width + 3, colour), (width, fill)):
-            pygame.draw.line(surf, (*c, alpha), at(start), at(knee), w)
-            pygame.draw.line(surf, (*c, alpha), at(knee), at(foot), w)
-            pygame.draw.circle(surf, (*c, alpha), at(knee), w // 2)
-        return foot
+    def leg_parts(angles, near):
+        knee = _limb(hip, angles[0], _THIGH)
+        ankle = _limb(knee, angles[1], _SHIN)
+        toe = _limb(ankle, angles[1] + 90, _FOOT)      # the foot points forward from the shin
+        return [(hip, knee, 3.6), (knee, ankle, 3.0), (ankle, toe, 2.4 if near else 2.2)]
 
-    # the far leg and arm first, darker, so the near ones read in front
-    limb(hip, *legs[1], 11, far, 6)
-    limb(shoulder, *arms[1], 8, far, 5)
-    # torso: broad shoulders to narrower hips
-    sx, sy = shoulder
-    hx, hy = hip
-    torso = [at((sx - 8, sy - 1)), at((sx + 8, sy - 1)), at((hx + 6, hy + 1)), at((hx - 6, hy + 1))]
-    pygame.draw.polygon(surf, (*fill, alpha), torso)
-    pygame.draw.polygon(surf, (*edge, alpha), torso, 2)
-    pygame.draw.line(surf, (*accent, alpha), at((sx - 3, sy + 4)), at((hx - 2, hy - 3)), 2)   # a neon seam
-    limb(hip, *legs[0], 11, edge, 6)
-    # helmet and visor
-    pygame.draw.circle(surf, (*fill, alpha), at(head), 8)
-    pygame.draw.circle(surf, (*edge, alpha), at(head), 8, 2)
-    visor = pygame.Rect(0, 0, 10, 5)
-    visor.center = at((head[0] + 3, head[1] - 1))
-    pygame.draw.rect(surf, (*accent, alpha), visor, border_radius=2)
-    limb(shoulder, *arms[0], 8, edge, 5)
-    surf.set_alpha(255, pygame.RLEACCEL)
+    def arm_parts(angles):
+        elbow = _limb(shoulder, angles[0], _UPPER_ARM)
+        hand = _limb(elbow, angles[1], _FOREARM)
+        return [(shoulder, elbow, 2.6), (elbow, hand, 2.3)]
+
+    def group(parts, fill_c, edge_c, tip=None):
+        """Draw some parts as one shape: every outline first, then every fill."""
+        for grow, colour in ((o, edge_c), (0, fill_c)):
+            for a, b, r in parts:
+                _capsule(big, colour, at(a), at(b), (r + grow) * _SS)
+        if tip:                                     # a bright shoe or glove at the end of a limb
+            a, b, r = tip
+            _capsule(big, edge_c, at(a), at(b), r * _SS * 0.8)
+
+    # The scarf, streaming back from the neck: the one thing that trails, so motion reads
+    wave = math.sin(2 * math.pi * frame / RUNNER_FRAMES) * 2
+    neck = _limb(shoulder, 180 + lean, 1)
+    tail1 = (neck[0] - 9, neck[1] + 1 + wave * 0.5)
+    tail2 = (neck[0] - 16, neck[1] + 3 - wave)
+    for grow, colour in ((o * 0.8, _mix(accent, fill, 0.35)), (0, accent)):
+        _capsule(big, colour, at(neck), at(tail1), (1.8 + grow) * _SS)
+        _capsule(big, colour, at(tail1), at(tail2), (1.2 + grow) * _SS)
+
+    # far side, darker, behind the body
+    far_leg = leg_parts(legs[1], False)
+    group(far_leg, suit_far, edge_far, far_leg[2])
+    group(arm_parts(arms[1]), suit_far, edge_far)
+
+    # the body: torso, a tapered shape broader at the chest, then the helmet
+    chest = _limb(hip, 180 + lean, _TORSO * 0.62)
+    torso = [(hip, chest, 4.2), (chest, shoulder, 5.0)]
+    for grow, colour in ((o, edge), (0, suit)):
+        for a, b, r in torso:
+            _capsule(big, colour, at(a), at(b), (r + grow) * _SS)
+        pygame.draw.circle(big, colour, at(head), (_HEAD_R + grow) * _SS)
+    # a neon seam down the chest and a visor across the face, looking forward
+    seam_top, seam_bottom = _limb(hip, 180 + lean, _TORSO - 2), _limb(hip, 180 + lean, 3)
+    pygame.draw.line(big, accent, at((seam_top[0] + 2, seam_top[1])), at((seam_bottom[0] + 1, seam_bottom[1])), 2 * _SS)
+    visor = [at((head[0] - 1, head[1] - 3)), at((head[0] + _HEAD_R + 0.5, head[1] - 3)),
+             at((head[0] + _HEAD_R, head[1] + 1.5)), at((head[0] - 1, head[1] + 1.5))]
+    pygame.draw.polygon(big, accent, visor)
+    pygame.draw.circle(big, _mix(accent, (255, 255, 255), 0.6), at((head[0] + 4, head[1] - 1.5)), 1 * _SS)
+
+    # near side, in front
+    near_leg = leg_parts(legs[0], True)
+    group(near_leg, suit, edge, near_leg[2])
+    arm = arm_parts(arms[0])
+    group(arm, suit, edge, (arm[1][1], arm[1][1], 2.6))
+
+    surf = pygame.transform.smoothscale(big, (RUNNER_W, RUNNER_H))
+    surf.set_alpha(ghost or 255, pygame.RLEACCEL)
     return surf
 
 

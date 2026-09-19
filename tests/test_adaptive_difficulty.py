@@ -1,4 +1,4 @@
-"""Adaptive difficulty as a player sees it: a setting, an explanation, a HUD readout."""
+"""Adaptive difficulty as a player sees it: a mode, an explanation, a HUD readout."""
 
 import json
 from pathlib import Path
@@ -53,23 +53,30 @@ def _play(g):
 
 
 def test_it_is_off_by_default(g):
-    assert game.DEFAULT_SETTINGS["adaptive_difficulty"] is False
+    assert game.DEFAULT_SETTINGS["mode"] == "rookie"
     assert g.sim.dda is None
 
 
-def test_the_setting_attaches_the_predictive_controller_and_is_saved(g):
-    g.open_settings(game.STATE_MENU)
-    g.settings_menu.activate("adaptive_difficulty")
+def test_adaptive_mode_attaches_the_predictive_controller_and_is_saved(g):
+    g.open_modes()
+    g.play_mode("adaptive")
     assert g.sim.dda is not None and g.sim.dda.predictor is not None
-    assert g.settings_menu.buttons["adaptive_difficulty"]["text"] == "ADAPTIVE DIFFICULTY: ON"
-    assert json.loads(Path(game.SAVE_FILE).read_text())["settings"]["adaptive_difficulty"] is True
+    assert g.state == game.STATE_PLAYING
+    assert json.loads(Path(game.SAVE_FILE).read_text())["settings"]["mode"] == "adaptive"
 
 
-def test_turning_it_off_mid_run_leaves_no_offset_behind(g):
-    g.toggle_setting("adaptive_difficulty")
+def test_a_save_from_before_modes_keeps_adaptive_on(g):
+    g.settings["adaptive_difficulty"] = True
+    g.settings.pop("mode")
+    g._save(bank_coins=False)
+    assert game.Game().settings["mode"] == "adaptive"
+
+
+def test_leaving_it_mid_run_leaves_no_offset_behind(g):
+    g.set_mode("adaptive")
     _play(g)
     g.sim.dda_offset = 2.5
-    g.toggle_setting("adaptive_difficulty")
+    g.set_mode("rookie")
     assert g.sim.dda is None and g.sim.dda_offset == 0.0
     g.update(1 / 60)
     assert g.sim.threat_difficulty == g.sim.difficulty
@@ -77,10 +84,10 @@ def test_turning_it_off_mid_run_leaves_no_offset_behind(g):
 
 def test_missing_model_files_leave_it_off_with_a_reason(g, tmp_path):
     g.dda_dir = str(tmp_path)
-    g.toggle_setting("adaptive_difficulty")
-    assert g.sim.dda is None and g.settings["adaptive_difficulty"] is False
+    assert g.mode_unavailable("adaptive")                 # the card says why, and cannot be played
+    g.set_mode("adaptive")
+    assert g.sim.dda is None and g.settings["mode"] == "rookie"
     assert g.dda_error.startswith("Unavailable")
-    assert g.settings_menu.buttons["adaptive_difficulty"]["text"] == "ADAPTIVE DIFFICULTY: OFF"
     assert g._setting_help_lines("adaptive_difficulty")[0] == g.dda_error
 
 
@@ -90,7 +97,7 @@ def test_the_command_line_switch_uses_the_same_controller(g):
 
 
 def test_an_overmatched_player_gets_easier_threats(g):
-    g.toggle_setting("adaptive_difficulty")
+    g.set_mode("adaptive")
     _play(g)
     player = g.sim.player
     for frame in range(60 * 36):                     # hit every two seconds: ~30 a minute
@@ -102,7 +109,7 @@ def test_an_overmatched_player_gets_easier_threats(g):
 
 
 def test_the_hud_says_what_it_is_doing(g, monkeypatch):
-    g.toggle_setting("adaptive_difficulty")
+    g.set_mode("adaptive")
     _play(g)
     spy = _Spy(g.font_sm)
     monkeypatch.setattr(g, "font_sm", spy)
@@ -123,10 +130,7 @@ def test_every_settings_row_explains_itself(g, monkeypatch):
         g.draw()
         if key != "back":
             assert g._setting_help_lines(key) != [""], key
-    shown = " ".join(spy.texts)
-    band = g.dda_band()
-    assert f"{band[0]:.0f}-{band[1]:.0f} hits a minute" in shown
-    assert "never change" in shown
+    assert "adaptive_difficulty" not in g.settings_menu.buttons      # a mode now, chosen on PLAY
 
 
 def test_the_settings_menu_still_fits_the_screen(g):
@@ -137,5 +141,7 @@ def test_the_settings_menu_still_fits_the_screen(g):
 
 def test_the_guide_explains_it(g):
     sections = {title: lines for title, _, lines in g._get_guide_sections()}
-    title = next(t for t in sections if t.startswith("ADAPTIVE DIFFICULTY"))
-    assert any("hits a minute" in line for line in sections[title])
+    title = next(t for t in sections if t.startswith("ADAPTIVE MODE"))
+    band = g.dda_band()
+    assert any(f"{band[0]:.0f}-{band[1]:.0f} hits a minute" in line for line in sections[title])
+    assert any("never change" in line for line in sections[title])

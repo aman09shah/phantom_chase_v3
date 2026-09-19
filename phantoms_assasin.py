@@ -102,6 +102,7 @@ STATE_GUIDE = 8
 STATE_SETTINGS = 9
 STATE_STATS = 10
 STATE_CONTROLS = 11
+STATE_MODES = 12
 
 
 SAVE_FILE = "phantom_chase_save.json"
@@ -113,9 +114,23 @@ DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'scre
 # Who is chasing: the scripted rules, the learned history chaser, or the scripted
 # rules with difficulty that follows the player.
 MODES = ('rookie', 'hunter', 'adaptive')
+# Name, colour, what it is in a few words, and what that means for the player.
+MODE_INFO = {
+    'rookie': ('ROOKIE', (0, 255, 255), "Scripted rules",
+               ["The Phantom you can learn: it follows",
+                "a fixed set of rules. Start here."]),
+    'hunter': ('HUNTER', (255, 50, 80), "The learned chaser",
+               ["A network trained to catch players,",
+                "reading when you jump, dash and shoot.",
+                "After each run it shows what it read."]),
+    'adaptive': ('ADAPTIVE', (180, 0, 255), "Difficulty that follows you",
+                 ["Scripted rules, with threats that ease",
+                  "off when you are hit often and push",
+                  "harder when you are not."]),
+}
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
-                  'fullscreen': 'FULLSCREEN', 'adaptive_difficulty': 'ADAPTIVE DIFFICULTY'}
+                  'fullscreen': 'FULLSCREEN'}
 # The Phase 05 flow band and skill model that adaptive difficulty runs on.
 DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
 # Shown beside the settings menu for the selected row (adaptive difficulty is
@@ -4295,6 +4310,9 @@ class Game:
         self.total_coins = self.save_data.get('total_coins', 0)
         self.owned_abilities = self.save_data.get('abilities', {})
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
+        saved = self.save_data.get('settings', {})
+        if 'mode' not in saved and saved.get('adaptive_difficulty'):
+            self.settings['mode'] = 'adaptive'
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'))
         tips = self.save_data.get('tips_done')
@@ -4328,7 +4346,7 @@ class Game:
         def row(i):
             return pygame.Rect(x, sy + sp * i, bw, bh)
 
-        self.menu.add_button('play', 'PLAY', row(0), self.start_game)
+        self.menu.add_button('play', 'PLAY', row(0), self.open_modes)
         self.menu.add_button('shop', 'SHOP', row(1), self.open_shop)
         self.menu.add_button('stats', 'STATS', row(2), self.open_stats)
         self.menu.add_button('guide', 'GAME GUIDE', row(3), self.open_guide)
@@ -4347,7 +4365,7 @@ class Game:
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen', 'adaptive_difficulty')
+                 'controls_hint', 'fullscreen')            # adaptive difficulty is a mode now
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
@@ -4356,9 +4374,11 @@ class Game:
             else:
                 self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                               lambda k=key: self.toggle_setting(k))
-        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(8), self.open_controls)
-        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(9), self._press_reset)
-        self.settings_menu.add_button('back', 'BACK', wide_row(10), self.close_settings)
+        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(7), self.open_controls)
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(8), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(9), self.close_settings)
+        self.modes_menu = MenuSystem()
+        self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 110, bw, bh), self.to_menu)
         self.controls_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
             self.controls_menu.add_button(action, ACTION_LABELS[action], wide_row(i),
@@ -4741,6 +4761,9 @@ class Game:
             self._fullscreen_applied = self.settings['fullscreen']
             set_display_mode(self._fullscreen_applied)
         self._refresh_control_labels()
+        if self.settings.get('mode') not in MODES:
+            self.settings['mode'] = 'rookie'
+        self.settings['adaptive_difficulty'] = self.settings['mode'] == 'adaptive'
         self._apply_adaptive_difficulty()
         self._apply_mode()
 
@@ -4748,8 +4771,6 @@ class Game:
 
     def _apply_mode(self):
         """Hand the next run's Phantom to the driver the mode names."""
-        if self.settings.get('mode') not in MODES:
-            self.settings['mode'] = 'rookie'
         hunting = self.settings['mode'] == 'hunter'
         if hunting and self.sim.controller_factory is not self._hunter_factory:
             self.sim.controller_factory = self._hunter_factory
@@ -4766,6 +4787,97 @@ class Game:
         self.settings['mode'] = mode
         self._apply_settings()
 
+    def mode_unavailable(self, mode):
+        """Why *mode* cannot be played in this build, or "" if it can."""
+        if mode != 'adaptive':
+            return ""
+        checked = getattr(self, '_adaptive_checked', None)
+        if checked is None or checked[0] != self.dda_dir:
+            try:        # the skill model is scikit-learn, which the browser build lacks
+                from phantom.dda.controller import FlowController
+                FlowController.from_results(self.dda_dir, predictive=True)
+                reason = ""
+            except Exception:       # noqa: BLE001 - whatever stops it loading, the mode cannot run here
+                reason = ("Not in the browser version yet" if WEB
+                          else "Needs the adaptive difficulty results")
+            self._adaptive_checked = checked = (self.dda_dir, reason)
+        return checked[1]
+
+    def open_modes(self):
+        """PLAY: choose who chases you.  The last mode played is already picked."""
+        self._mode_choice = self.settings['mode']
+        self.modes_menu.reset_hover()
+        self.state = STATE_MODES
+
+    def _playable_modes(self):
+        return [m for m in MODES if not self.mode_unavailable(m)]
+
+    def play_mode(self, mode):
+        if self.mode_unavailable(mode):
+            return
+        self.set_mode(mode)
+        self._save(bank_coins=False)
+        self.start_game()
+
+    def _mode_cards(self):
+        w, h, gap = 360, 330, 30
+        left = WIDTH // 2 - (3 * w + 2 * gap) // 2
+        return {m: pygame.Rect(left + i * (w + gap), 170, w, h) for i, m in enumerate(MODES)}
+
+    def _handle_modes_event(self, event):
+        playable = self._playable_modes()
+        if event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                at = playable.index(self._mode_choice) if self._mode_choice in playable else 0
+                self._mode_choice = playable[(at + step) % len(playable)]
+                self.sound.play('click')
+            elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
+                self.play_mode(self._mode_choice)
+            return
+        if event.type == pygame.MOUSEMOTION:
+            for mode, rect in self._mode_cards().items():
+                if rect.collidepoint(event.pos) and mode in playable:
+                    self._mode_choice = mode
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for mode, rect in self._mode_cards().items():
+                if rect.collidepoint(event.pos):
+                    self.sound.play('click')
+                    self.play_mode(mode)
+                    return
+        self.modes_menu.handle_event(event, self.sound)
+
+    def _draw_modes(self):
+        self.modes_menu.draw(screen, "WHO CHASES YOU?")
+        best = self.stats.get('best_by_mode', {})
+        for mode, rect in self._mode_cards().items():
+            name, colour, tagline, lines = MODE_INFO[mode]
+            reason = self.mode_unavailable(mode)
+            chosen = mode == self._mode_choice and not reason
+            card = rect.move(0, -8) if chosen else rect
+            screen.blit(alpha_rect(card.w, card.h, (12, 12, 30, 235), 14), card.topleft)
+            edge = colour if chosen else ((70, 70, 90) if reason else tuple(c // 2 for c in colour))
+            pygame.draw.rect(screen, edge, card, 4 if chosen else 2, border_radius=14)
+            ink = (110, 110, 125) if reason else WHITE
+            title = text_surface(name, 64, (90, 90, 105) if reason else colour)
+            screen.blit(title, (card.centerx - title.get_width() // 2, card.y + 26))
+            sub = text_surface(tagline, 30, (150, 150, 165) if reason else (215, 215, 230))
+            screen.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 84))
+            y = card.y + 134
+            for line in lines:
+                surf = text_surface(line, 26, ink)
+                screen.blit(surf, (card.centerx - surf.get_width() // 2, y))
+                y += 28
+            if reason:
+                foot = text_surface(reason, 26, NEON_ORANGE)
+            elif mode in best:
+                foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
+            else:
+                foot = text_surface("Not run yet", 28, (150, 150, 165))
+            screen.blit(foot, (card.centerx - foot.get_width() // 2, card.bottom - 50))
+        hint = text_surface("LEFT / RIGHT to choose   ENTER to run   ESC back", 26, (130, 130, 160))
+        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, 520))
+
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
 
     def _apply_adaptive_difficulty(self):
@@ -4781,11 +4893,11 @@ class Game:
                 from phantom.dda.controller import FlowController
                 self.sim.dda = FlowController.from_results(self.dda_dir, predictive=True)
                 self.dda_error = ""
-            except Exception as error:     # results missing, or fitted with another scikit-learn
-                self.settings['adaptive_difficulty'] = False
+            except Exception as error:     # results missing, fitted with another scikit-learn,
+                self.settings['adaptive_difficulty'] = False     # or a build without it
                 self.dda_error = f"Unavailable: {error}"
-                label = SETTING_LABELS['adaptive_difficulty']
-                self.settings_menu.buttons['adaptive_difficulty']['text'] = f"{label}: OFF"
+                if self.settings.get('mode') == 'adaptive':
+                    self.settings['mode'] = 'rookie'
         elif not want and self.sim.dda is not None:
             self.sim.dda = None
             self.sim.dda_offset = 0.0      # a leftover offset would go on easing or pushing
@@ -4794,7 +4906,7 @@ class Game:
         """``--dda DIR``: switch it on with the band and model fitted in *directory*."""
         self.dda_dir = str(directory)
         self.sim.dda = None
-        self.settings['adaptive_difficulty'] = True
+        self.settings['mode'] = 'adaptive'
         self._apply_settings()
         return self.sim.dda is not None
 
@@ -4911,6 +5023,8 @@ class Game:
         metres = int(p.distance / 50)
         s['runs'] += 1
         s['best_distance_m'] = max(s['best_distance_m'], metres)
+        by_mode = s.setdefault('best_by_mode', {})
+        by_mode[self.settings['mode']] = max(by_mode.get(self.settings['mode'], 0), metres)
         s['total_distance_m'] += metres
         s['coins_collected'] += p.coins_collected
         s['time_played_s'] += int(self.game_time)
@@ -5084,6 +5198,8 @@ class Game:
             self._draw_setting_help()
         elif self.state == STATE_CONTROLS:
             self._draw_controls()
+        elif self.state == STATE_MODES:
+            self._draw_modes()
         elif self.state == STATE_STATS:
             self._draw_stats()
         elif self.state == STATE_GUIDE:
@@ -5185,6 +5301,10 @@ class Game:
 
     def _draw_hud(self, t):
         self._draw_pips(t)
+        name, colour, *_ = MODE_INFO[self.settings['mode']]
+        tag = text_surface(name, 26, colour)
+        pips = int(self.player.max_health)
+        screen.blit(tag, (20 + pips * (self.PIP_W + self.PIP_GAP) + 8, 18))
         # Coin indicator with icon
         self._draw_coin_icon(20, 50, 10)
         screen.blit(self.font.render(f"Coins: {self.player.coins}", True, NEON_YELLOW), (46, 52))
@@ -5364,7 +5484,7 @@ class Game:
                 "  Bombs the spot you will reach in one second at your current speed.",
                 "  A red ring marks it: sprint, ease off, or jump before the bomb lands.",
             ]),
-            ("ADAPTIVE DIFFICULTY  (Settings, off by default)", NEON_PURPLE,
+            ("ADAPTIVE MODE  (choose it on PLAY)", NEON_PURPLE,
              self._setting_help_lines('adaptive_difficulty')),
             ("POWER-UPS", NEON_PINK, [
                 "Diamond-shaped pickups that float on platforms:",
@@ -6133,7 +6253,7 @@ class Game:
                 if self.state == STATE_PLAYING: self.state = STATE_PAUSED
                 elif self.state == STATE_PAUSED: self.resume_game()
                 elif event.key == pygame.K_ESCAPE:
-                    if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS): self.to_menu()
+                    if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES): self.to_menu()
                     elif self.state == STATE_CONTROLS: self.close_controls()
                     elif self.state == STATE_SETTINGS: self.close_settings()
                     elif self.state == STATE_CONTINUE: self._continue_decline()
@@ -6153,6 +6273,7 @@ class Game:
         elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
         elif self.state == STATE_CONTROLS: self.controls_menu.handle_event(event, self.sound)
         elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
+        elif self.state == STATE_MODES: self._handle_modes_event(event)
         elif self.state == STATE_GAME_OVER:
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 self._handle_game_over_click(event.pos)
@@ -6244,7 +6365,7 @@ def main(argv=None):
         print(f"adaptive difficulty: on, aiming for {game.sim.dda.low:.1f}-"
               f"{game.sim.dda.high:.1f} hits/min")
     else:
-        print("adaptive difficulty: off (Settings > Adaptive difficulty)")
+        print("adaptive difficulty: off (choose Adaptive on PLAY)")
     try:
         game.run()
     finally:

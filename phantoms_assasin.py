@@ -2929,9 +2929,9 @@ class MenuSystem:
     MENU_RAIN_CHARS = "0123456789ABCDEF<>/=+*#"
     MENU_SWEEP_STEPS = 128     # positions the title's sweeping highlight is cached at
     # The buttons flicker in, then settle: they take clicks from BUTTONS_AT_S
-    TEASER_AT_S = 0.3
-    BUTTONS_AT_S = 0.6
-    BUTTON_GLITCH_S = 0.6
+    TEASER_AT_S = 2.0
+    BUTTONS_AT_S = 2.5
+    BUTTON_GLITCH_S = 1.5
 
     def _menu_cache(self):
         """Everything about the main menu background that does not change, built once."""
@@ -3447,16 +3447,19 @@ class MenuSystem:
 class BootScreen:
     """Cinematic boot sequence that plays before the menu."""
 
-    # ---- Timeline: under two seconds, then a title that waits for the player ----
-    # 0.00 boot lines type out      0.60 the signal breaks up     1.20 blackout
-    # 1.35 RUN. slams in            1.85 "press any key" appears, and it waits
-    PHASE1_START = 0.60
-    PHASE2_START = 1.20
-    BLACKOUT_TIME = 1.20
-    RUN_APPEAR = 1.35
-    PROMPT_AT = 1.85
-    BAR_START, BAR_END = 0.46, 0.58     # the loading bar fills in this window
-    FADE_S = 0.25                       # the corrupted text fades to black over this long
+    # ---- Timing constants (with gaps between phases) ----
+    # Phase 0 (boot):       0.0  - 3.2s
+    # Gap 1 (cursor blink): 3.2  - 4.8s
+    # Phase 1 (corruption): 4.8  - 8.0s
+    # Gap 2 (fade to dark): 8.0  - 9.2s
+    # Phase 2 (RUN):        9.2  - 11.8s, then the menu
+    PHASE1_START = 4.8
+    PHASE2_START = 9.2
+    BLACKOUT_TIME = 9.2
+    RUN_APPEAR = 9.8
+    TRANSITION = 11.8
+    BAR_START, BAR_END = 2.5, 3.2       # the loading bar fills in this window
+    FADE_S = 1.2                        # the corrupted text fades to black over this long
     RUN_GLITCHES = ("RUN.", "RUN_", "R#N.", "RUN!", "R0N.")
 
     def __init__(self, audio_dir=AUDIO_DIR):
@@ -3471,23 +3474,23 @@ class BootScreen:
 
         # Phase 0: Boot text
         self.boot_lines = [
-            (0.00, "INITIALIZING SYSTEM..."),
-            (0.15, "LOADING CORE MODULES..."),
-            (0.28, "MEMORY CHECK: OK"),
-            (0.38, "SIGNAL LINK: UNSTABLE"),
+            (0.0, "INITIALIZING SYSTEM..."),
+            (0.8, "LOADING CORE MODULES..."),
+            (1.6, "MEMORY CHECK: OK"),
+            (2.0, "SIGNAL LINK: UNSTABLE"),
             (self.BAR_START, ""),  # loading bar
         ]
         # Phase 1: Corruption text (starts at PHASE1_START)
         self.corrupt_lines = [
-            (self.PHASE1_START + 0.00, "SIGNAL LOST..."),
-            (self.PHASE1_START + 0.12, "RECONNECTING..."),
-            (self.PHASE1_START + 0.22, "ERR0R_#91"),
-            (self.PHASE1_START + 0.32, "...they are watching..."),
-            (self.PHASE1_START + 0.44, "...don't stop..."),
+            (self.PHASE1_START + 0.0, "SIGNAL LOST..."),
+            (self.PHASE1_START + 0.6, "RECONNECTING..."),
+            (self.PHASE1_START + 1.2, "ERR0R_#91"),
+            (self.PHASE1_START + 1.9, "...they are watching..."),
+            (self.PHASE1_START + 2.6, "...don't stop..."),
         ]
 
-        # Typewriter: a line types out in about a fifth of a second
-        self.char_speed = 0.008
+        # Typewriter
+        self.char_speed = 0.03
         # RUN. with its glow, composed once per spelling rather than every frame
         self._run_patches = {}
         self._run_whites = {}
@@ -3729,6 +3732,8 @@ class BootScreen:
         elif random.random() < 0.3:
             self.glitch_slices = []
 
+        if el >= self.TRANSITION:
+            self.finished = True
 
     def draw(self, surface):
         if self.start_time is None:
@@ -3905,16 +3910,6 @@ class BootScreen:
                 strip = self.surf.subsurface((0, sy, WIDTH, sh)).copy()
                 self.surf.blit(strip, (random.randint(-15, 15), sy))
 
-        # The title waits for the player
-        if el >= self.PROMPT_AT:
-            fade = min(1.0, (el - self.PROMPT_AT) / 0.4)
-            blink = 0.55 + 0.45 * abs(math.sin((el - self.PROMPT_AT) * 2.5))
-            alpha = int(255 * fade * blink) // 16 * 16
-            if alpha > 0:
-                prompt = text_surface(self.PROMPT, 34, (120, 255, 220), alpha)
-                self.surf.blit(prompt, (WIDTH // 2 - prompt.get_width() // 2, HEIGHT // 2 + 110))
-
-    PROMPT = "TAP OR PRESS ANY KEY" if WEB else "PRESS ANY KEY"
 
     def _run_patch(self, text):
         """RUN. with its three glow layers, composed at full brightness on black."""
@@ -4286,8 +4281,6 @@ class Game:
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'))
-        # The boot sequence plays on the very first launch; after that the game opens on the menu
-        self.intro_seen = bool(self.save_data.get('intro_seen'))
         tips = self.save_data.get('tips_done')
         if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
             # A save from before tips: this player already runs and jumps, and
@@ -4296,8 +4289,6 @@ class Game:
             tips = ['jump', 'sprint'] + [m for m in Player.MOVE_FLAGS if abilities.get(m)]
         self.tips_done = set(tips or ())
         self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
-        if self.intro_seen:
-            self.state = STATE_MENU
         self._rebinding = None; self._controls_message = ""
         self._reset_armed = False
         self._fullscreen_applied = False   # the window opens windowed at import
@@ -4899,13 +4890,10 @@ class Game:
     def restart_game(self):
         self.start_game()
     def _finish_intro(self):
-        """Leave the boot sequence for the menu, and remember it has been seen."""
+        """Leave the boot sequence for the menu."""
         self.state = STATE_MENU
         self._menu_enter_time = time.time()
         self.sound.play_music('menu')
-        if not self.intro_seen:
-            self.intro_seen = True
-            self._save(bank_coins=False)
 
     def to_menu(self):
         self._save()
@@ -4957,7 +4945,6 @@ class Game:
                 'settings': getattr(self, 'settings', dict(DEFAULT_SETTINGS)),
                 'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
-                'intro_seen': getattr(self, 'intro_seen', False),
                 'moves_earned': True,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
             }
@@ -4973,7 +4960,9 @@ class Game:
     def update(self, dt):
         # Handle boot screen
         if self.state == STATE_BOOT_SCREEN:
-            self.boot_screen.update(dt)       # it waits on its title until a key or tap
+            self.boot_screen.update(dt)
+            if self.boot_screen.finished:
+                self._finish_intro()
             return
         # Handle countdown -> playing transition
         if self.state == STATE_COUNTDOWN:
@@ -6053,7 +6042,7 @@ class Game:
             self.finish_rebind(event.key)      # this key is the new binding
             return keep_running
         if self.state == STATE_BOOT_SCREEN:
-            # Any key, click, tap or pad button ends the intro, and does nothing else
+            # Any key, click, tap or pad button skips the intro, and does nothing else
             if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.JOYBUTTONDOWN):
                 self._finish_intro()
             return keep_running

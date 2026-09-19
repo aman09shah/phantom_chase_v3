@@ -164,6 +164,7 @@ SAVE_FILE = "phantom_chase_save.json"
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': True, 'fullscreen': False, 'sharp_scaling': True,
+                    'debug_readouts': False,
                     'adaptive_difficulty': False, 'mode': 'rookie'}
 # Who is chasing: the scripted rules, the learned history chaser, or the scripted
 # rules with difficulty that follows the player.
@@ -184,7 +185,8 @@ MODE_INFO = {
 }
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
-                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SHARP SCALING'}
+                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SHARP SCALING',
+                  'debug_readouts': 'DEBUG READOUTS'}
 # The Phase 05 flow band and skill model that adaptive difficulty runs on.
 DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
 # Shown beside the settings menu for the selected row (adaptive difficulty is
@@ -198,6 +200,7 @@ SETTING_HELP = {
     'controls_hint': "The key reminder along the bottom of the screen.",
     'fullscreen': "F11 also toggles it. In a window, drag an edge to resize.",
     'sharp_scaling': "How the picture is stretched to your screen. ON: crisp edges. OFF: smoother, a little soft.",
+    'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
     'controls': "Move jump, sprint, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
@@ -567,6 +570,9 @@ class ParticleSystem:
 # PARALLAX BACKGROUND
 # ============================================================================
 
+SUN_X = int(WIDTH * 0.7)          # clear of the HUD in the top-right corner
+
+
 class ParallaxBackground:
     def __init__(self):
         self.stars = [(random.randint(0, WIDTH), random.randint(0, int(HEIGHT*0.6)),
@@ -673,8 +679,8 @@ class ParallaxBackground:
             sun_y = int(80 + (1 - blend) * 100)
             sun_r = int(20 + blend * 15)
             gs = sun_glow(sun_r, int(40 * blend), int(80 * blend))
-            surface.blit(gs, (WIDTH - 150 - sun_r * 2, sun_y - sun_r * 2))
-            pygame.draw.circle(surface, (255, 230, 120), (WIDTH - 150, sun_y), int(sun_r * 0.7))
+            surface.blit(gs, (SUN_X - sun_r * 2, sun_y - sun_r * 2))
+            pygame.draw.circle(surface, (255, 230, 120), (SUN_X, sun_y), int(sun_r * 0.7))
 
 
 # ============================================================================
@@ -4768,11 +4774,11 @@ class Game:
         # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
             # "ADAPTIVE DIFFICULTY: OFF" is wider than the standard 300px button.
-            return pygame.Rect(WIDTH // 2 - 260, 140 + 48 * i, 520, 42)
+            return pygame.Rect(WIDTH // 2 - 260, 138 + 44 * i, 520, 40)
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen', 'sharp_scaling')   # adaptive difficulty is a mode now
+                 'controls_hint', 'fullscreen', 'sharp_scaling', 'debug_readouts')   # adaptive is a mode now
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
@@ -4781,9 +4787,9 @@ class Game:
             else:
                 self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                               lambda k=key: self.toggle_setting(k))
-        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(8), self.open_controls)
-        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(9), self._press_reset)
-        self.settings_menu.add_button('back', 'BACK', wide_row(10), self.close_settings)
+        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(9), self.open_controls)
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(10), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(11), self.close_settings)
         self.modes_menu = MenuSystem()
         self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 60, bw, 50), self.to_menu)
         self.controls_menu = MenuSystem()
@@ -6077,6 +6083,20 @@ class Game:
         colour = NEON_ORANGE if p.dash_fatigue else (0, 150, 170)
         pygame.draw.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
 
+    _SHADOWS: ClassVar[dict] = {}
+
+    def _shadowed(self, surf, pos):
+        """Blit HUD text with a dark drop shadow, so it reads over a bright sky or the sun."""
+        shadow = self._SHADOWS.get(id(surf))
+        if shadow is None or shadow[0] is not surf:
+            mask = pygame.mask.from_surface(surf)
+            shadow = (surf, mask.to_surface(setcolor=(0, 0, 0, 170), unsetcolor=(0, 0, 0, 0)))
+            if len(self._SHADOWS) > 256:
+                self._SHADOWS.clear()
+            self._SHADOWS[id(surf)] = shadow
+        screen.blit(shadow[1], (pos[0] + 2, pos[1] + 2))
+        screen.blit(surf, pos)
+
     def _draw_hud(self, t):
         self._draw_pips(t)
         self._draw_dash_meter()
@@ -6096,61 +6116,60 @@ class Game:
             earned = 0 <= self.game_time - self._revive_at < 1.5
             revive = text_surface(f"REVIVE x{self.revives}", 22, WHITE if earned else NEON_GREEN)
             screen.blit(revive, (tag_x, 40))
-        # Coin indicator with icon
-        self._draw_coin_icon(20, 50, 10)
-        screen.blit(self.font.render(f"Coins: {self.player.coins}", True, NEON_YELLOW), (46, 52))
-        screen.blit(self.font.render(f"Score: {self.score}", True, WHITE), (20, 82))
+        p = self.player
+        # Centre: how far, big; the score beneath it
+        dist = text_surface(f"{int(p.distance / PX_PER_M):,} m", 56, WHITE)
+        self._shadowed(dist, (WIDTH // 2 - dist.get_width() // 2, 12))
+        score = text_surface(f"SCORE {self.score:,}", 26, (170, 180, 210))
+        self._shadowed(score, (WIDTH // 2 - score.get_width() // 2, 58))
 
-        # Distance & speed
-        dist_m = int(self.player.distance / 50)
-        screen.blit(self.font.render(f"Distance: {dist_m}m", True, NEON_CYAN), (20, 114))
-        spd = self.player.scroll_speed
-        screen.blit(self.font_sm.render(f"Speed: {spd:.1f}", True, (150,150,150)), (20, 146))
-
-        # Combo: coins in a row, and a bar filling towards the next multiplier
-        combo = self.player.combo
+        # Right: coins, and the combo filling towards its next multiplier
+        right = WIDTH - 24
+        coins = text_surface(f"{p.coins:,}", 44, NEON_YELLOW)
+        self._shadowed(coins, (right - coins.get_width(), 14))
+        self._draw_coin_icon(right - coins.get_width() - 20, 30, 11)
+        y = 56
+        combo = p.combo
         if combo > 1:
             mult = combo_multiplier(combo)
-            screen.blit(self.font.render(f"COMBO {combo}   coins x{mult}", True, NEON_ORANGE), (20, 170))
+            label = text_surface(f"COMBO {combo}  x{mult}", 26, NEON_ORANGE)
+            self._shadowed(label, (right - label.get_width(), y))
             if mult < COMBO_MAX_MULT:
                 frac = (combo % COMBO_STEP) / COMBO_STEP
-                pygame.draw.rect(screen, (70, 35, 0), (20, 198, 160, 5), border_radius=2)
-                pygame.draw.rect(screen, NEON_ORANGE, (20, 198, int(160 * frac), 5), border_radius=2)
+                pygame.draw.rect(screen, (70, 35, 0), (right - 150, y + 22, 150, 5), border_radius=2)
+                pygame.draw.rect(screen, NEON_ORANGE, (right - 150, y + 22, int(150 * frac), 5), border_radius=2)
+            y += 34
 
-        # Power-up timers
-        pu_x = WIDTH - 200
-        if self.player.shield_timer > 0:
-            screen.blit(self.font_sm.render(f"Shield {self.player.shield_timer//60}s", True, NEON_BLUE), (pu_x, 20))
-        if self.player.speed_boost_timer > 0:
-            screen.blit(self.font_sm.render(f"Speed {self.player.speed_boost_timer//60}s", True, NEON_YELLOW), (pu_x, 40))
-        if self.player.magnet_timer > 0:
-            screen.blit(self.font_sm.render(f"Magnet {self.player.magnet_timer//60}s", True, NEON_PINK), (pu_x, 60))
-
-        # Cyber Gun warning
+        # Power-ups running, and what is about to hit you: a line each, right-aligned
+        lines = []
+        for timer, name, colour in ((p.shield_timer, "SHIELD", NEON_BLUE), (p.speed_boost_timer, "SPEED", NEON_YELLOW),
+                                    (p.magnet_timer, "MAGNET", NEON_PINK)):
+            if timer > 0:
+                lines.append((f"{name} {timer // 60 + 1}s", colour))
         if self.cyber_gun and self.cyber_gun.active:
-            time_since_dmg = self.game_time - self.cyber_gun.last_damage_time
+            since = self.game_time - self.cyber_gun.last_damage_time
             threshold = self.cyber_gun.no_damage_threshold
-            warn_start = max(5, threshold - 5)
-            if time_since_dmg > warn_start:
-                warn_text = f"CYBER GUN: {max(0, threshold - time_since_dmg):.0f}s"
-                warn_col = NEON_RED if time_since_dmg > threshold - 2 else NEON_ORANGE
-                screen.blit(self.font_sm.render(warn_text, True, warn_col), (pu_x - 30, 100))
             if self.cyber_gun.charge_timer > 0:
-                charge_pct = int(self.cyber_gun.charge_timer / self.cyber_gun.charge_max * 100)
-                screen.blit(self.font_sm.render(f"CHARGING: {charge_pct}%", True, (255, 50, 150)), (pu_x - 30, 120))
-
-        # Heli Bomber warning
+                pct = int(self.cyber_gun.charge_timer / self.cyber_gun.charge_max * 100)
+                lines.append((f"! TURRET CHARGING {pct}%", NEON_RED))
+            elif since > max(5, threshold - 5):
+                lines.append((f"! TURRET {max(0, threshold - since):.0f}s",
+                              NEON_RED if since > threshold - 2 else NEON_ORANGE))
         if self.heli_bomber and self.heli_bomber.active:
-            drop_interval = self.heli_bomber.drop_interval(self.sim.threat_difficulty)
-            time_since_drop = self.game_time - self.heli_bomber.drop_timer
-            time_to_drop = max(0, drop_interval - time_since_drop)
-            if time_to_drop < 5:
-                bomb_col = NEON_RED if time_to_drop < 2 else NEON_ORANGE
-                screen.blit(self.font_sm.render(f"BOMB: {time_to_drop:.0f}s", True, bomb_col), (pu_x - 30, 160))
+            left = max(0, self.heli_bomber.drop_interval(self.sim.threat_difficulty)
+                       - (self.game_time - self.heli_bomber.drop_timer))
+            if left < 5:
+                lines.append((f"! BOMB {left:.0f}s", NEON_RED if left < 2 else NEON_ORANGE))
+        for words, colour in lines:
+            surf = text_surface(words, 24, colour)
+            self._shadowed(surf, (right - surf.get_width(), y))
+            y += 24
 
-        # Difficulty indicator
-        diff_txt = f"Difficulty: {self.difficulty:.1f}"
-        screen.blit(self.font_sm.render(diff_txt, True, NEON_RED if self.difficulty > 5 else (150,150,150)), (pu_x, 180))
+        # Readouts for tuning, behind Settings > DEBUG READOUTS
+        if self.settings.get('debug_readouts'):
+            debug = f"speed {p.scroll_speed:.1f}   difficulty {self.difficulty:.1f}   threat {self.sim.threat_difficulty:.1f}"
+            surf = text_surface(debug, 22, (140, 140, 160))
+            screen.blit(surf, (20, HEIGHT - 50))
         # Adaptive difficulty: what it is doing to the threats right now
         dda = self.sim.dda
         if dda is not None:
@@ -6164,13 +6183,13 @@ class Game:
             else:
                 text, colour = "Adaptive: steady", (150, 150, 150)
             surf = self.font_sm.render(text, True, colour)
-            screen.blit(surf, (WIDTH - 20 - surf.get_width(), 200))
+            screen.blit(surf, (WIDTH - 24 - surf.get_width(), max(y + 6, 150)))
 
         # Controls
         if not self.settings['controls_hint']:
             return
-        hint = self.font_sm.render(self._controls_hint_text(), True, (80,80,80))
-        screen.blit(hint, (WIDTH//2 - hint.get_width()//2, HEIGHT - 20))
+        hint = text_surface(self._controls_hint_text(), 22, (110, 110, 140))
+        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 24))
 
     def _shop_rows(self):
         """Every shop row as it stands now: what the next purchase is, and its state.

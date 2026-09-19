@@ -4857,6 +4857,7 @@ class Game:
         self._ambush_watch = None       # (catches when it began, game time) while an ambush is on
         self._mission_news = []         # [(text, colour, game time)] shown over the run
         self._run_completed = []        # missions finished this run, for the result screen
+        self._ghost_trace = []          # [x, y] every GHOST_EVERY frames, for a Daily Run's ghost
         self.continue_timer = 0
         self.continue_start_time = 0
         self._countdown_start = 0.0  # time.time() when countdown began
@@ -5558,6 +5559,58 @@ class Game:
             screen.blit(count, (cx + 330 - count.get_width(), y))
             y += 28
 
+    def _ghost(self):
+        """Today's best Daily Run, as positions, while racing it; None otherwise."""
+        if not getattr(self, 'ranked', False) or self.daily.get('date') != daily_date():
+            return None
+        return self.daily.get('ghost') or None
+
+    def ghost_gap_m(self):
+        """How far ahead of today's best (negative: behind) the runner is right now."""
+        ghost = self._ghost()
+        if not ghost:
+            return None
+        gx = ghost[min(len(ghost) - 1, self._ghost_index())][0]
+        return (self.player.world_x - gx) / PX_PER_M
+
+    def _ghost_index(self):
+        """The ghost's point for this frame: it recorded one every GHOST_EVERY frames from the second."""
+        return max(0, self.sim.frame // GHOST_EVERY - 1)
+
+    def _draw_ghost(self, cam_x):
+        """Today's best run, racing alongside: a pale runner marked BEST."""
+        ghost = self._ghost()
+        if not ghost or not self.world_ready:
+            return
+        i = self._ghost_index()
+        gx, gy = ghost[min(i, len(ghost) - 1)]
+        sx = int(gx - cam_x)
+        if not -40 < sx < WIDTH + 40:
+            return
+        ended = i >= len(ghost)
+        w, h = self.player.width, self.player.height
+        screen.blit(alpha_rect(w, h, (220, 230, 255, 40 if ended else 70), 8), (sx - w // 2, gy - h))
+        pygame.draw.rect(screen, (200, 220, 255), (sx - w // 2, gy - h, w, h), 1, border_radius=8)
+        tag = text_surface("BEST ENDED HERE" if ended else "BEST", 22, (200, 220, 255))
+        screen.blit(tag, (sx - tag.get_width() // 2, gy - h - 24))
+
+    def _draw_best_post(self, cam_x):
+        """A post at the player's best distance in this mode, or today's best on the Daily Run."""
+        if getattr(self, 'ranked', False):
+            best, colour = self.daily_today()['best_m'], NEON_YELLOW
+        else:
+            best = self.stats.get('best_by_mode', {}).get(self.settings['mode'], 0)
+            colour = MODE_INFO[self.settings['mode']][1]
+        if best <= 0:
+            return
+        sx = int(SPAWN_X + best * PX_PER_M - cam_x)
+        if not -60 < sx < WIDTH + 60:
+            return
+        for y in range(GROUND_Y - 220, GROUND_Y, 16):          # dashed, so it reads as a marker
+            pygame.draw.line(screen, colour, (sx, y), (sx, y + 9), 3)
+        tag = text_surface(f"BEST {best:,} m", 24, colour)
+        screen.blit(tag, (sx - tag.get_width() // 2, GROUND_Y - 248))
+
     def start_daily(self):
         self.start_game(ranked=True)
 
@@ -5577,9 +5630,11 @@ class Game:
         yesterday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=1)).isoformat()
         streak = d['streak'] if d['last_day'] == today else (d['streak'] + 1 if d['last_day'] == yesterday else 1)
         self._daily_new_best = metres > d['best_m']
+        ghost = self.daily.get('ghost') if self.daily.get('date') == today else None
+        if self._daily_new_best:
+            ghost = list(self._ghost_trace)                   # the run to beat, from now on
         self.daily = {'date': today, 'best_m': max(d['best_m'], metres), 'best_score': max(d['best_score'], self.score),
-                      'attempts': d['attempts'] + 1, 'streak': streak, 'last_day': today,
-                      'ghost': self.daily.get('ghost') if self.daily.get('date') == today else None}
+                      'attempts': d['attempts'] + 1, 'streak': streak, 'last_day': today, 'ghost': ghost}
         history = dict(self.daily_history)
         history[today] = self.daily['best_m']
         self.daily_history = dict(sorted(history.items())[-DAILY_HISTORY_DAYS:])
@@ -5751,6 +5806,9 @@ class Game:
         if events['setpiece'] is not None:
             self._setpiece_banner = (*events['setpiece'], self.game_time)
         self._track_run(events)
+        if getattr(self, 'ranked', False) and self.sim.frame % GHOST_EVERY == 0 \
+                and len(self._ghost_trace) < GHOST_MAX_POINTS:
+            self._ghost_trace.append([int(self.player.world_x), int(self.player.y)])
         if events['perfect']:
             self._perfect_at = self.game_time
             self.stats['perfect_dashes'] = self.stats.get('perfect_dashes', 0) + 1
@@ -5850,6 +5908,8 @@ class Game:
         for y in range(0, HEIGHT, 50):
             pygame.draw.line(screen, DARK_GRID, (0, y), (WIDTH, y))
         self.world.draw(screen, cam_x, t)
+        self._draw_best_post(cam_x)
+        self._draw_ghost(cam_x)
         if self.enemy: self.enemy.draw(screen, cam_x, t)
         if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
         if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
@@ -5928,6 +5988,11 @@ class Game:
         pips = int(self.player.max_health)
         tag_x = 20 + pips * (self.PIP_W + self.PIP_GAP) + 8
         screen.blit(tag, (tag_x, 18))
+        gap = self.ghost_gap_m() if getattr(self, 'ranked', False) else None
+        if gap is not None:
+            vs = text_surface(f"{'+' if gap >= 0 else ''}{gap:.0f} m vs best", 22,
+                              NEON_GREEN if gap >= 0 else NEON_ORANGE)
+            screen.blit(vs, (tag_x, 40))
         if self.revives > 0:
             earned = 0 <= self.game_time - self._revive_at < 1.5
             revive = text_surface(f"REVIVE x{self.revives}", 22, WHITE if earned else NEON_GREEN)
@@ -6123,6 +6188,19 @@ class Game:
             ]),
             ("ADAPTIVE MODE  (choose it on PLAY)", NEON_PURPLE,
              self._setting_help_lines('adaptive_difficulty')),
+            ("DAILY RUN, MISSIONS AND REVIVES", NEON_YELLOW, [
+                "DAILY RUN (main menu): one level a day, the same on every attempt.",
+                "  Everyone runs with the same moves: no armor, no upgrades, no Score Multiplier, one life.",
+                "  Your best attempt today runs beside you as a ghost marked BEST.",
+                "  Play on consecutive days to build a streak.",
+                "",
+                "MISSIONS: three at a time, shown on the PLAY screen. They pay XP and coins the moment",
+                "  they are done, and the next of the same kind asks for more. XP raises your level.",
+                "",
+                f"REVIVES: reach {REVIVE_EARN_M} m in a run to earn a revive token. A continue costs a token,",
+                "  never coins. Each Revival Potion level starts every run with one more.",
+                "  In ordinary runs a post marks your best distance in the mode you are playing.",
+            ]),
             ("POWER-UPS", NEON_PINK, [
                 "Diamond-shaped pickups that float on platforms:",
                 "",

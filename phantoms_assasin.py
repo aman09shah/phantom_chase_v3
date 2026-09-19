@@ -34,6 +34,8 @@ from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_ove
                                   edge_glow, get_font, get_font_sized, glow_circle,
                                   section_bar, sun_glow, text_surface)
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
+from phantom_chase.hunter import detect_events as hunter_events
+from phantom_chase.reading import PlayReading
 from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES,
                                    crouch_scale, crouch_step, eye_positions, phantom_frame)
 
@@ -4454,6 +4456,7 @@ class Game:
         self._countdown_duration = 3.0  # seconds
         self._countdown_last_beep = -1  # Track which beep we last played
         self._heartbeat_at = -99.0      # the first beat in range lands at once
+        self.reading = PlayReading()    # what the Hunter read, for the result card
 
     def _init_world(self):
         self.sim.init_world()
@@ -5022,7 +5025,12 @@ class Game:
             recorder.before_step(self.sim, keys)
         health_before = self.player.health
         tips_before = self._tip_snapshot()
+        body_before = hunter_body_state(self.player)
+        catches_before = self.enemy.contact_count
         events = self.sim.step(dt, keys)
+        self.reading.frame(self.game_time, hunter_events(body_before, hunter_body_state(self.player)),
+                           self.player.world_x - self.enemy.world_x,
+                           self.enemy.contact_count > catches_before, self.player.has_move('dash'))
         if recorder is not None:
             recorder.after_step(self.sim)
         self._update_tips(tips_before, keys)
@@ -5986,10 +5994,44 @@ class Game:
             screen.blit(vs, (cx + 240 - vs.get_width(), y))
             y += 40
 
+    def _hunter_lines(self):
+        """The result card's lines after a Hunter run; empty after any other."""
+        if self.settings.get('mode') != 'hunter' or not isinstance(self.enemy.controller, HunterController):
+            return []
+        return self.reading.lines() or ["Nothing stood out: you kept it guessing."]
+
+    def _draw_hunter_card(self, lines, left, top, width):
+        """WHAT THE HUNTER READ: patterns from the run it watched."""
+        blocks = []                              # each line, wrapped to the card
+        for line in lines:
+            rows, row = [], ""
+            for word in line.split():
+                trial = f"{row} {word}".strip()
+                if row and get_font(30).size(trial)[0] > width - 44:
+                    rows.append(row)
+                    row = word
+                else:
+                    row = trial
+            blocks.append(rows + [row])
+        height = 66 + sum(26 * len(rows) + 16 for rows in blocks) + 44
+        screen.blit(alpha_rect(width, height, (40, 8, 20, 190), 12), (left, top))
+        pygame.draw.rect(screen, NEON_RED, (left, top, width, height), 2, border_radius=12)
+        head = text_surface("WHAT THE HUNTER READ", 34, NEON_RED)
+        screen.blit(head, (left + 22, top + 18))
+        y = top + 66
+        for rows in blocks:
+            for row in rows:
+                screen.blit(text_surface(row, 30, WHITE), (left + 22, y))
+                y += 26
+            y += 16
+        note = text_surface("It watches when you last jumped, dashed and shot.", 24, (170, 150, 170))
+        screen.blit(note, (left + 22, top + height - 32))
+
     def _draw_game_over(self):
         self._draw_game()
         screen.blit(dim_overlay(200), (0, 0))
         cx = WIDTH // 2
+        hunter_lines = self._hunter_lines()
         title = text_surface("GAME OVER", 74, NEON_RED)
         screen.blit(title, (cx - title.get_width() // 2, 100))
         if getattr(self, '_new_high_score', False):
@@ -6008,16 +6050,19 @@ class Game:
                  ("Best distance", f"{self.stats['best_distance_m']:,} m"),
                  ("Time", f"{int(self.game_time)} s")]
         y = 196
+        col = cx - 290 if hunter_lines else cx      # the score moves left for the Hunter's card
         for label, value in rows:
             final = label == "Final score"
             if final:
-                pygame.draw.line(screen, (90, 90, 120), (cx - 260, y - 6), (cx + 260, y - 6), 1)
+                pygame.draw.line(screen, (90, 90, 120), (col - 260, y - 6), (col + 260, y - 6), 1)
             colour = NEON_YELLOW if final else WHITE
             ls = text_surface(label, 36, colour if final else (170, 170, 190))
             vs = text_surface(value, 36, colour)
-            screen.blit(ls, (cx - 260, y))
-            screen.blit(vs, (cx + 260 - vs.get_width(), y))
+            screen.blit(ls, (col - 260, y))
+            screen.blit(vs, (col + 260 - vs.get_width(), y))
             y += 40
+        if hunter_lines:
+            self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
         mx, my = pygame.mouse.get_pos()
         self._gameover_buttons = {}
         for i, (key, text) in enumerate((('again', 'PLAY AGAIN  [R]'), ('menu', 'MAIN MENU  [SPACE]'))):

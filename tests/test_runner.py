@@ -44,3 +44,27 @@ def test_the_player_draws_in_every_state():
         for k, v in setup.items():
             setattr(p, k, v)
         p.draw(surface, 0, 1.0)
+
+
+def _ankles(frame):
+    hip, _, _, legs, _, _ = S.runner_joints("run", frame)
+    return [S._limb(S._limb(hip, leg[0], S._THIGH), leg[1], S._SHIN) for leg in legs]
+
+
+def test_a_planted_foot_stays_put_on_the_ground():
+    """The foot on the ground slides back exactly as fast as the ground goes by: no skating."""
+    planted = 0
+    for f in range(S.RUNNER_FRAMES):
+        now, nxt = _ankles(f), _ankles((f + 1) % S.RUNNER_FRAMES)
+        for a, b in zip(now, nxt, strict=True):
+            if abs(a[1] - S._ANKLE_Y) < 0.01 and abs(b[1] - S._ANKLE_Y) < 0.01:
+                planted += 1
+                assert b[0] - a[0] == pytest.approx(-S.RUNNER_STRIDE_PX, abs=0.01)
+    assert planted >= 4
+
+
+def test_the_body_is_lowest_after_landing_and_highest_in_flight():
+    hips = [S.runner_joints("run", f)[0][1] for f in range(S.RUNNER_FRAMES)]
+    low, high = hips.index(max(hips)), hips.index(min(hips))
+    grounded = [any(abs(a[1] - S._ANKLE_Y) < 0.01 for a in _ankles(f)) for f in range(S.RUNNER_FRAMES)]
+    assert grounded[low] and not grounded[high]

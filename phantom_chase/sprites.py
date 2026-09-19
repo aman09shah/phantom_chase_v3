@@ -164,13 +164,18 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
 # even filled in black -- the silhouette test character artists use -- and drawn at
 # 4x then scaled down smoothly, so its edges are clean rather than stepped.
 #
-# The run is keyed pose by pose the way animators key one: contact, down, passing
-# and up for each leg, arms opposing legs, the body leaning into it, and both feet
-# off the ground at the top of each stride.  Angles are degrees from straight down,
-# positive forward; a shin's angle less than its thigh's bends the knee the right way.
+# The run is built the way games plant feet: each foot follows a path -- flat on the
+# ground and sliding back exactly as fast as the ground does, then lifting, kicking
+# up behind, driving the knee forward and reaching for the next step -- and the knee
+# is solved from where the hip and foot are (two-bone IK).  So the planted foot never
+# skates.  Over that: the animator's beats of contact, down, passing and up -- the
+# body lowest just after a foot lands and highest in the flight between steps, both
+# feet off the ground there -- arms swinging against the legs, and a lean into it.
+# Angles are degrees from straight down, positive forward.
 
-RUNNER_FRAMES = 8               # one stride: four keys a leg
-RUNNER_STRIDE_PX = 13           # a frame per this many pixels run: the feet keep pace with the ground
+RUNNER_FRAMES = 16              # one full cycle: a step with each leg
+_CYCLE_PX = 104                 # ground covered in a cycle: two steps, each about the runner's height
+RUNNER_STRIDE_PX = _CYCLE_PX / RUNNER_FRAMES    # a frame per this many pixels run
 RUNNER_W, RUNNER_H = 72, 76
 RUNNER_AX, RUNNER_AY = 36, 70   # where the feet sit on the sprite
 RUNNER_POSES = ('run', 'jump', 'fall', 'dash', 'land')
@@ -185,12 +190,20 @@ _OUTLINE = 1.5
 _FOOT = 5                       # ankle to toe
 _SOLE = 2.4 + _OUTLINE          # the shoe's thickness under the ankle
 
-# The near leg through one stride: contact, down, passing, up, then the recovery
-# while the far leg (four frames behind) does the same.
-_RUN_LEG = ((30, 20), (8, -20), (-25, -35), (-40, -80),
-            (-20, -110), (20, -95), (55, -15), (50, 25))
-_RUN_ARM = (-35, -15, 20, 45, 35, -10, -45, -50)     # opposing the leg on its side
-_RUN_AIR = (0, 0, 0, 2, 0, 0, 0, 2)                  # both feet off the ground at the top
+# One leg's cycle, as a fraction p of it.  The foot is on the ground for the first
+# _CONTACT of it, sliding from _PLANT_X ahead of the hip to _PLANT_X behind: that
+# distance at ground speed, so it stays put in the world.  The rest is its swing,
+# through these ankle positions (x forward of the hip, y up negative): toe-off, heel
+# rising behind, heel kicked up, passing under the hip with the knee driven forward,
+# knee high with the shin unfolding, reaching, and down onto the ground again.
+_PLANT_X = 11
+_CONTACT = 2 * _PLANT_X / _CYCLE_PX
+_ANKLE_Y = -_SOLE                                    # an ankle on the ground
+_SWING = ((_CONTACT, (-_PLANT_X, _ANKLE_Y)), (0.32, (-17, -10)), (0.45, (-12, -19)),
+          (0.62, (2, -16)), (0.78, (13, -12)), (0.92, (14, -7)), (1.0, (_PLANT_X, _ANKLE_Y)))
+_HIP_Y = -21.5                  # hip height through a stride...
+_BOB = 1.8                      # ...lower by this just after each landing, higher in the flight
+_ARM_SWING = 50                 # how far each upper arm swings either way
 
 # Held poses: near leg, far leg, near arm, far arm (upper, lower), lean, and whether
 # the pose is in the air (0) or has its feet on the ground (None)
@@ -209,23 +222,81 @@ def _limb(start, angle_deg, length):
 
 def _reach(leg):
     """How far below the hip this leg's foot reaches, sole and toe included."""
-    upper, lower = leg
+    upper, lower = leg[:2]
     ankle = _THIGH * math.cos(math.radians(upper)) + _SHIN * math.cos(math.radians(lower))
     toe = ankle + _FOOT * math.cos(math.radians(lower + 90))
     return max(ankle, toe) + _SOLE
 
 
+def _catmull(p0, p1, p2, p3, t):
+    return tuple(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)
+                 for a, b, c, d in zip(p0, p1, p2, p3, strict=True))
+
+
+def _ankle_at(p):
+    """Where one ankle is, relative to the hip's x and the ground, a fraction p into its cycle."""
+    p %= 1.0
+    if p < _CONTACT:                                    # planted: moving back with the ground
+        return (_PLANT_X - 2 * _PLANT_X * p / _CONTACT, _ANKLE_Y), True
+    keys = _SWING
+    for i in range(len(keys) - 1):
+        (p1, a), (p2, b) = keys[i], keys[i + 1]
+        if p <= p2:
+            before = keys[i - 1][1] if i > 0 else (-_PLANT_X - 4, _ANKLE_Y)
+            after = keys[i + 2][1] if i + 2 < len(keys) else (_PLANT_X - 4, _ANKLE_Y)
+            return _catmull(before, a, b, after, (p - p1) / (p2 - p1)), False
+    return (_PLANT_X, _ANKLE_Y), True
+
+
+def _solve_leg(hip, ankle):
+    """Two-bone IK: the thigh and shin angles that put this ankle there, the knee bending forward."""
+    vx, vy = ankle[0] - hip[0], ankle[1] - hip[1]
+    d = min(math.hypot(vx, vy), _THIGH + _SHIN - 0.01)
+    ux, uy = vx / d, vy / d
+    along = (_THIGH ** 2 - _SHIN ** 2 + d * d) / (2 * d)
+    out = math.sqrt(max(0.0, _THIGH ** 2 - along ** 2))
+    px, py = (-uy, ux) if -uy > uy else (uy, -ux)       # the perpendicular pointing forward
+    knee = (hip[0] + ux * along + px * out, hip[1] + uy * along + py * out)
+    upper = math.degrees(math.atan2(knee[0] - hip[0], knee[1] - hip[1]))
+    lower = math.degrees(math.atan2(ankle[0] - knee[0], ankle[1] - knee[1]))
+    return upper, lower
+
+
+def _run_joints(frame):
+    p = (frame % RUNNER_FRAMES) / RUNNER_FRAMES
+    # lowest a little after each foot lands (the down), highest in the flight between
+    sink = math.cos(4 * math.pi * (p - _CONTACT * 0.6))
+    hip = (0, _HIP_Y + _BOB * sink)
+    legs = []
+    for phase in (p, p + 0.5):                          # the far leg half a cycle behind
+        ankle, planted = _ankle_at(phase)
+        upper, lower = _solve_leg(hip, ankle)
+        foot = 90 if planted else lower + 90            # flat on the ground, else square to the shin...
+        if not planted and ankle[1] + _FOOT * math.cos(math.radians(foot)) > _ANKLE_Y:
+            # ...but never through the ground: pushing off, the heel lifts and the toe pivots
+            foot = math.degrees(math.acos(max(-1.0, min(1.0, (_ANKLE_Y - ankle[1]) / _FOOT))))
+        legs.append((upper, lower, foot))
+    # arms against the legs: the near arm furthest back as the near foot reaches forward,
+    # swinging further back than forward, the hand coming up to the chest, not the face
+    arms = []
+    for phase in (p, p + 0.5):
+        swing = -math.cos(2 * math.pi * (phase + 0.05))
+        upper = swing * (_ARM_SWING * 0.8 if swing > 0 else _ARM_SWING * 1.1)
+        arms.append((upper, upper + 85))
+    lean = 14 + 1.5 * sink                              # leaning in hardest as the foot pushes
+    return hip, legs, arms, lean
+
+
 def runner_joints(pose, frame):
     """Hips, shoulders, head, and each limb's (upper, lower) angles, degrees from straight down."""
     if pose == 'run':
-        f = frame % RUNNER_FRAMES
-        legs = [_RUN_LEG[f], _RUN_LEG[(f + 4) % RUNNER_FRAMES]]
-        arms = [(a, a + 95) for a in (_RUN_ARM[f], _RUN_ARM[(f + 4) % RUNNER_FRAMES])]
-        lean, air = 14, _RUN_AIR[f]
-    else:
-        near, far, arm_near, arm_far, lean, air = _POSES[pose]
-        legs, arms = [near, far], [arm_near, arm_far]
-    if pose == 'run' or air is None:        # the lower foot on the ground (lifted at the top of a stride)
+        hip, legs, arms, lean = _run_joints(frame)
+        shoulder = _limb(hip, 180 + lean, _TORSO)
+        head = _limb(shoulder, 180 + lean * 0.6, _NECK)
+        return hip, shoulder, head, legs, arms, lean
+    near, far, arm_near, arm_far, lean, air = _POSES[pose]
+    legs, arms = [near, far], [arm_near, arm_far]
+    if air is None:                         # the lower foot on the ground
         hip = (0, -(max(_reach(leg) for leg in legs) + (air or 0)))
     else:                                   # in the air: legs tucked under a hip at running height
         hip = (0, -22)
@@ -273,7 +344,8 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
     def leg_parts(angles, near):
         knee = _limb(hip, angles[0], _THIGH)
         ankle = _limb(knee, angles[1], _SHIN)
-        toe = _limb(ankle, angles[1] + 90, _FOOT)      # the foot points forward from the shin
+        foot = angles[2] if len(angles) > 2 else angles[1] + 90
+        toe = _limb(ankle, foot, _FOOT)                # the foot points forward
         return [(hip, knee, 3.6), (knee, ankle, 3.0), (ankle, toe, 2.4 if near else 2.2)]
 
     def arm_parts(angles):

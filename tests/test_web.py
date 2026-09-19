@@ -47,6 +47,7 @@ def test_a_browser_tab_gets_no_exit_button(monkeypatch, tmp_path):
 BROWSER_CHECKED_IMPORTS = {
     'argparse', 'array', 'asyncio', 'base64', 'collections', 'dataclasses', 'datetime', 'functools',
     'itertools', 'json', 'math', 'operator', 'os', 'pathlib', 'random', 'sys', 'time', 'typing', 'zlib',
+    'ctypes',            # Windows only (window sizing); never reached in a browser
     'pygame', 'phantom_chase',
     'numpy', 'phantom',      # desktop-only paths, imported inside functions the browser never calls
 }

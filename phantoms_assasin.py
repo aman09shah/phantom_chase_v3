@@ -22,6 +22,12 @@ import json
 import os
 import sys
 
+# Windows with display scaling (125% on a 1080p laptop) told an unaware game its
+# screen was 1536x864: SDL stretched 1280x720 to that, then Windows stretched the
+# result again to 1920x1080 -- two blurry scalings.  Declaring the game aware of
+# the real resolution leaves one.  Set before pygame opens the display.
+os.environ.setdefault("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2")
+
 try:
     pygame.mixer.pre_init(44100, -16, 2, 512)
 except Exception:
@@ -49,25 +55,69 @@ from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAM
 
 
 
-def set_display_mode(fullscreen=False):
-    """Open the window, or switch it to or from fullscreen.
+WINDOW_SIZE = (1600, 900)        # the window opens this big where the screen has room
+
+
+_display = None                 # (fullscreen, sharp) as the display is now set up
+
+
+def set_display_mode(fullscreen=False, sharp=True):
+    """Open the window, or switch it to or from fullscreen, or change how it scales.
 
     SCALED keeps the game's 1280x720 coordinates at any size, so the window can
     be resized or made fullscreen and the mouse still lines up.  It needs a
     renderer, which SDL's headless driver lacks: fall back to a plain window.
+    *sharp* scales with nearest-neighbour (crisp edges), otherwise linearly
+    (smoother, a little soft).
+
+    Fullscreen is switched with toggle_fullscreen: re-opening a SCALED display
+    from fullscreen straight to windowed crashes pygame-ce 2.5.8 once any font
+    exists.  A new scaling filter re-opens it in the mode it is already in.
     """
-    global screen
+    global screen, _display
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
         # Headless (tests, training workers): nothing to scale, and SCALED only
         # prints "no fast renderer available" from every process that imports this.
         screen = pygame.display.set_mode((WIDTH, HEIGHT))
         return screen
-    flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
-    try:
-        screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)
-    except pygame.error:
-        screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    if _display is None or _display[1] != sharp:
+        current = fullscreen if _display is None else _display[0]
+        os.environ['SDL_RENDER_SCALE_QUALITY'] = 'nearest' if sharp else 'linear'
+        flags = pygame.SCALED | (pygame.FULLSCREEN if current else pygame.RESIZABLE)
+        try:
+            screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)
+        except pygame.error:
+            screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        _display = (current, sharp)
+        if not current and sys.platform == 'win32':
+            _size_window(*WINDOW_SIZE)
+    if _display[0] != fullscreen:
+        pygame.display.toggle_fullscreen()
+        _display = (fullscreen, sharp)
+        if not fullscreen and sys.platform == 'win32':
+            _size_window(*WINDOW_SIZE)
+    screen = pygame.display.get_surface()
     return screen
+
+
+def _size_window(width, height):
+    """At the real resolution 1280x720 is a small window on a 1080p screen: open it
+    bigger, centred, where there is room.  Through Windows itself: resizing through
+    pygame's Window object crashed the next switch out of fullscreen."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        screen_w, screen_h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        if screen_w < width + 100 or screen_h < height + 100:
+            return
+        hwnd = pygame.display.get_wm_info()['window']
+        rect = wintypes.RECT(0, 0, width, height)
+        user32.AdjustWindowRectEx(ctypes.byref(rect), user32.GetWindowLongW(hwnd, -16), False, 0)
+        w, h = rect.right - rect.left, rect.bottom - rect.top
+        user32.SetWindowPos(hwnd, 0, (screen_w - w) // 2, (screen_h - h) // 2, w, h, 0x0004)   # no z-order change
+    except Exception:  # noqa: BLE001 - a window of the default size is fine
+        pass
 
 
 screen = set_display_mode()
@@ -113,7 +163,7 @@ SAVE_FILE = "phantom_chase_save.json"
 
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
-                    'flash_effects': True, 'controls_hint': True, 'fullscreen': False,
+                    'flash_effects': True, 'controls_hint': True, 'fullscreen': False, 'sharp_scaling': True,
                     'adaptive_difficulty': False, 'mode': 'rookie'}
 # Who is chasing: the scripted rules, the learned history chaser, or the scripted
 # rules with difficulty that follows the player.
@@ -134,7 +184,7 @@ MODE_INFO = {
 }
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
-                  'fullscreen': 'FULLSCREEN'}
+                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SHARP SCALING'}
 # The Phase 05 flow band and skill model that adaptive difficulty runs on.
 DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
 # Shown beside the settings menu for the selected row (adaptive difficulty is
@@ -147,6 +197,7 @@ SETTING_HELP = {
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
     'controls_hint': "The key reminder along the bottom of the screen.",
     'fullscreen': "F11 also toggles it. In a window, drag an edge to resize.",
+    'sharp_scaling': "How the picture is stretched to your screen. ON: crisp edges. OFF: smoother, a little soft.",
     'controls': "Move jump, sprint, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
@@ -4688,7 +4739,7 @@ class Game:
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
         self._reset_armed = False
-        self._fullscreen_applied = False   # the window opens windowed at import
+        self._fullscreen_applied = (False, True)   # the window opens windowed and sharp at import
         self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
         self.dda_error = ""                # why adaptive difficulty could not start, if it could not
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
@@ -4729,7 +4780,7 @@ class Game:
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen')            # adaptive difficulty is a mode now
+                 'controls_hint', 'fullscreen', 'sharp_scaling')   # adaptive difficulty is a mode now
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
@@ -4738,9 +4789,9 @@ class Game:
             else:
                 self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                               lambda k=key: self.toggle_setting(k))
-        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(7), self.open_controls)
-        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(8), self._press_reset)
-        self.settings_menu.add_button('back', 'BACK', wide_row(9), self.close_settings)
+        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(8), self.open_controls)
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(9), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(10), self.close_settings)
         self.modes_menu = MenuSystem()
         self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 60, bw, 50), self.to_menu)
         self.controls_menu = MenuSystem()
@@ -5174,9 +5225,10 @@ class Game:
             self.settings_menu.buttons[key]['text'] = f"{label}: {'ON' if self.settings[key] else 'OFF'}"
         for key, label in VOLUME_LABELS.items():
             self.settings_menu.buttons[key]['text'] = f"{label}: {self.settings[key]}%"
-        if self._fullscreen_applied != self.settings['fullscreen']:
-            self._fullscreen_applied = self.settings['fullscreen']
-            set_display_mode(self._fullscreen_applied)
+        display = (self.settings['fullscreen'], self.settings['sharp_scaling'])
+        if self._fullscreen_applied != display:
+            self._fullscreen_applied = display
+            set_display_mode(*display)
         self._refresh_control_labels()
         if self.settings.get('mode') not in MODES:
             self.settings['mode'] = 'rookie'

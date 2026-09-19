@@ -34,7 +34,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_N
 from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
                                   edge_glow, get_font, get_font_sized, glow_circle,
                                   section_bar, sun_glow, text_surface)
-from phantom_chase import districts
+from phantom_chase import districts, pad
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -258,16 +258,21 @@ class InputState:
     means "is whatever jumps held", on the keyboard or a gamepad.
     """
     DEADZONE = 0.5
-    # Xbox-style layout as SDL numbers it: A 0, B 1, X 2, Y 3, LB 4, RB 5, START 7
-    PAD_JUMP, PAD_BACK, PAD_SHOOT, PAD_DASH, PAD_START = (0,), 1, (2, 3), (4, 5), 7
+    # Raw joysticks (pads SDL does not know as game controllers) use Xbox numbering:
+    # A 0, B 1, START 7.  Known pads go through SDL's standard mapping (phantom_chase/pad.py).
+    PAD_BACK, PAD_START = 1, 7
 
-    def __init__(self, bindings=None):
+    def __init__(self, bindings=None, pad_bindings=None):
         self.bindings = dict(DEFAULT_BINDINGS)
         for action, key in (bindings or {}).items():
             if action in self.bindings and isinstance(key, int):
                 self.bindings[action] = key
-        self.joysticks = {}
+        self.pad_bindings = pad.clean_bindings(pad_bindings)
+        self.joysticks = {}             # instance id -> a pad (PadDevice, or a raw joystick)
+        self._wrapped = {}
         self._axis_side = {}
+        self.last_device = 'keyboard'   # what the player last used, for the prompts on screen
+        self._capture_prev = None
 
     # ---- keyboard ----------------------------------------------------------
     def keys_for(self, action):
@@ -286,38 +291,89 @@ class InputState:
 
     def game_keys(self, pressed):
         """The keys to hand the simulation this frame."""
-        return ActionKeys(DEFAULT_BINDINGS[action] for action in ACTIONS
-                          if any(pressed[k] for k in self.keys_for(action)) or self._pad_held(action))
+        held = []
+        for action in ACTIONS:
+            on_keys = any(pressed[k] for k in self.keys_for(action))
+            on_pad = self._pad_held(action)
+            if on_pad:
+                self.last_device = 'pad'
+            elif on_keys:
+                self.last_device = 'keyboard'
+            if on_keys or on_pad:
+                held.append(DEFAULT_BINDINGS[action])
+        return ActionKeys(held)
 
     # ---- gamepads ----------------------------------------------------------
     def handle_device(self, event):
         if event.type == pygame.JOYDEVICEADDED:
             try:
-                pad = pygame.joystick.Joystick(event.device_index)
-                self.joysticks[pad.get_instance_id()] = pad
+                instance_id, device = pad.open_pad(event.device_index)
+                self.joysticks[instance_id] = device
             except pygame.error:
                 pass
         elif event.type == pygame.JOYDEVICEREMOVED:
             self.joysticks.pop(event.instance_id, None)
 
+    def pads(self):
+        """Every connected pad, as a PadDevice."""
+        for key, device in list(self.joysticks.items()):
+            if not isinstance(device, pad.PadDevice):
+                wrapped = self._wrapped.get(key)
+                if wrapped is None or wrapped.device is not device:
+                    wrapped = self._wrapped[key] = pad.PadDevice(device)
+                device = wrapped
+            yield device
+
     def _pad_held(self, action):
-        for pad in self.joysticks.values():
-            button = lambda i: i < pad.get_numbuttons() and pad.get_button(i)
-            axis = lambda i: pad.get_axis(i) if i < pad.get_numaxes() else 0.0
-            hat = pad.get_hat(0) if pad.get_numhats() else (0, 0)
-            if action == 'jump' and (any(map(button, self.PAD_JUMP)) or hat[1] > 0
-                                     or axis(1) < -self.DEADZONE):
-                return True
-            if action == 'sprint' and (hat[0] > 0 or axis(0) > self.DEADZONE):
-                return True
-            if action == 'dash' and (any(map(button, self.PAD_DASH)) or axis(5) > self.DEADZONE):
-                return True
-            if action == 'shoot' and any(map(button, self.PAD_SHOOT)):
-                return True
+        controls = pad.controls_for(self.pad_bindings, action)
+        for device in self.pads():
+            try:
+                if any(device.held(c) for c in controls):
+                    return True
+            except pygame.error:
+                pass
         return False
+
+    def pad_family(self):
+        return next((d.family for d in self.pads()), 'xbox')
+
+    def pad_name(self):
+        return next((d.name for d in self.pads()), None)
+
+    def pad_label(self, action):
+        return pad.label(self.pad_bindings[action], self.pad_family())
+
+    def rebind_pad(self, action, control):
+        return pad.rebind(self.pad_bindings, action, control)
+
+    def _held_controls(self):
+        found = set()
+        for device in self.pads():
+            found |= device.held_controls()
+        return found
+
+    def begin_capture(self):
+        """Start listening for a control to bind: whatever is held now does not count."""
+        self._capture_prev = self._held_controls()
+
+    def capture(self):
+        """The control pressed since the last call, or None."""
+        now = self._held_controls()
+        new = now - (self._capture_prev or set())
+        self._capture_prev = now
+        return next((c for c in pad.CONTROLS if c in new), None)
+
+    def _standard(self, instance_id):
+        device = self.joysticks.get(instance_id)
+        return isinstance(device, pad.PadDevice) and device.standard
 
     def menu_key(self, event, playing=False):
         """The key a gamepad event stands for, so no menu needs gamepad code."""
+        if event.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERAXISMOTION):
+            return self._controller_menu_key(event, playing)
+        if (event.type in (pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION, pygame.JOYAXISMOTION)
+                and self._standard(getattr(event, 'instance_id', None))):
+            return None                           # read through its standard mapping instead
         if event.type == pygame.JOYBUTTONDOWN:
             if event.button == self.PAD_START:
                 return pygame.K_ESCAPE            # pause and resume
@@ -331,17 +387,35 @@ class InputState:
             return (pygame.K_UP if y > 0 else pygame.K_DOWN if y < 0
                     else pygame.K_LEFT if x < 0 else pygame.K_RIGHT if x > 0 else None)
         if event.type == pygame.JOYAXISMOTION and event.axis in (0, 1):
-            side = 0 if abs(event.value) < 0.6 else (1 if event.value > 0 else -1)
-            slot = (getattr(event, 'instance_id', 0), event.axis)
-            if side == self._axis_side.get(slot, 0):
-                return None                       # one step per push of the stick
-            self._axis_side[slot] = side
-            if side == 0:
-                return None
-            if event.axis == 0:
-                return pygame.K_RIGHT if side > 0 else pygame.K_LEFT
-            return pygame.K_DOWN if side > 0 else pygame.K_UP
+            return self._stick_step((getattr(event, 'instance_id', 0), event.axis), event.axis == 0, event.value)
         return None
+
+    def _stick_step(self, slot, horizontal, value):
+        """One menu step per push of a stick, not one a frame."""
+        side = 0 if abs(value) < 0.6 else (1 if value > 0 else -1)
+        if side == self._axis_side.get(slot, 0):
+            return None
+        self._axis_side[slot] = side
+        if side == 0:
+            return None
+        if horizontal:
+            return pygame.K_RIGHT if side > 0 else pygame.K_LEFT
+        return pygame.K_DOWN if side > 0 else pygame.K_UP
+
+    def _controller_menu_key(self, event, playing):
+        if event.type == pygame.CONTROLLERBUTTONDOWN:
+            if event.button == pygame.CONTROLLER_BUTTON_START:
+                return pygame.K_ESCAPE
+            if playing:
+                return None
+            return {pygame.CONTROLLER_BUTTON_A: pygame.K_RETURN, pygame.CONTROLLER_BUTTON_B: pygame.K_ESCAPE,
+                    pygame.CONTROLLER_BUTTON_DPAD_UP: pygame.K_UP, pygame.CONTROLLER_BUTTON_DPAD_DOWN: pygame.K_DOWN,
+                    pygame.CONTROLLER_BUTTON_DPAD_LEFT: pygame.K_LEFT,
+                    pygame.CONTROLLER_BUTTON_DPAD_RIGHT: pygame.K_RIGHT}.get(event.button)
+        if playing or event.axis not in (pygame.CONTROLLER_AXIS_LEFTX, pygame.CONTROLLER_AXIS_LEFTY):
+            return None
+        return self._stick_step((getattr(event, 'instance_id', 0), 'c', event.axis),
+                                event.axis == pygame.CONTROLLER_AXIS_LEFTX, event.value / 32767)
 
 
 # ============================================================================
@@ -4553,7 +4627,7 @@ class Game:
         if 'mode' not in saved and saved.get('adaptive_difficulty'):
             self.settings['mode'] = 'adaptive'
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
-        self.input = InputState(self.save_data.get('bindings'))
+        self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
         tips = self.save_data.get('tips_done')
         if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
             # A save from before tips: this player already runs and jumps, and
@@ -4563,6 +4637,7 @@ class Game:
         self.tips_done = set(tips or ())
         self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
         self._rebinding = None; self._controls_message = ""
+        self._pad_rebinding = None; self._controls_view = 'keyboard'
         self._reset_armed = False
         self._fullscreen_applied = False   # the window opens windowed at import
         self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
@@ -4624,7 +4699,20 @@ class Game:
                                           lambda a=action: self.start_rebind(a))
         self.controls_menu.add_button('defaults', 'RESET TO DEFAULTS', wide_row(len(ACTIONS)),
                                       self.reset_bindings)
-        self.controls_menu.add_button('back', 'BACK', wide_row(len(ACTIONS) + 1), self.close_controls)
+        self.controls_menu.add_button('controller', 'CONTROLLER', wide_row(len(ACTIONS) + 1),
+                                      lambda: self.show_controls('controller'))
+        self.controls_menu.add_button('back', 'BACK', wide_row(len(ACTIONS) + 2), self.close_controls)
+        # The controller page: actions down the left, the pad drawn on the right
+        def pad_row(i):
+            return pygame.Rect(40, 140 + 52 * i, 500, 44)
+        self.pad_menu = MenuSystem()
+        for i, action in enumerate(ACTIONS):
+            self.pad_menu.add_button(action, ACTION_LABELS[action], pad_row(i),
+                                     lambda a=action: self.start_pad_rebind(a))
+        self.pad_menu.add_button('defaults', 'RESET TO DEFAULTS', pad_row(len(ACTIONS)), self.reset_pad_bindings)
+        self.pad_menu.add_button('keyboard', 'KEYBOARD', pad_row(len(ACTIONS) + 1),
+                                 lambda: self.show_controls('keyboard'))
+        self.pad_menu.add_button('back', 'BACK', pad_row(len(ACTIONS) + 2), self.close_controls)
         self.stats_menu = MenuSystem()
         self.stats_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 110, bw, bh), self.to_menu)
 
@@ -4889,7 +4977,7 @@ class Game:
         if alpha <= 0:
             return
         action, words = self.TIP_TEXT[tip]
-        key = text_surface(key_label(self.input.bindings[action]), 26, WHITE, alpha)
+        key = text_surface(self.action_label(action), 26, WHITE, alpha)
         label = text_surface(words, 26, NEON_CYAN, alpha)
         cap_w, cap_h = key.get_width() + 18, key.get_height() + 10
         width, height = cap_w + label.get_width() + 40, cap_h + 12
@@ -4903,12 +4991,14 @@ class Game:
 
     def _controls_hint_text(self):
         """The key hint along the bottom: only the moves this player has."""
-        b, p = self.input.bindings, self.player
-        parts = [f"{key_label(b['sprint'])}:Sprint", f"{key_label(b['jump'])}:Jump"]
+        p, name = self.player, self.action_label
+        parts = [f"{name('sprint')}:Sprint", f"{name('jump')}:Jump"]
         if p.can_shoot:
-            parts.append(f"{key_label(b['shoot'])}:Shoot")
+            parts.append(f"{name('shoot')}:Shoot")
         if p.can_dash:
-            parts.append(f"{key_label(b['dash'])}:Dash")
+            parts.append(f"{name('dash')}:Dash")
+        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
+            return "  ".join(parts + [f"{pad.label('start', self.input.pad_family())}:Pause"])
         return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
 
     NEW_MOVE_S = 3.5
@@ -4931,7 +5021,7 @@ class Game:
         if alpha <= 0:
             return
         name, how = self.NEW_MOVE_TEXT[move]
-        keys = {action: key_label(key) for action, key in self.input.bindings.items()}
+        keys = {action: self.action_label(action) for action in self.input.bindings}
         lines = (text_surface("NEW MOVE", 30, NEON_YELLOW, alpha),
                  text_surface(name, 72, NEON_CYAN, alpha),
                  text_surface(how.format(**keys), 34, WHITE, alpha))
@@ -5216,14 +5306,27 @@ class Game:
     # ---- controls ------------------------------------------------------------------
 
     def open_controls(self):
-        self._rebinding = None
+        self._rebinding = self._pad_rebinding = None
         self._controls_message = ""
+        # The controller page first when a controller is connected
+        self._controls_view = 'controller' if any(True for _ in self.input.pads()) else 'keyboard'
         self._refresh_control_labels()
         self.controls_menu.reset_hover()
+        self.pad_menu.reset_hover()
         self.state = STATE_CONTROLS
 
+    def show_controls(self, view):
+        self._rebinding = self._pad_rebinding = None
+        self._controls_message = ""
+        self._controls_view = view
+        self._controls_menu_now().reset_hover()
+        self._refresh_control_labels()
+
+    def _controls_menu_now(self):
+        return self.pad_menu if self._controls_view == 'controller' else self.controls_menu
+
     def close_controls(self):
-        self._rebinding = None
+        self._rebinding = self._pad_rebinding = None
         self._refresh_control_labels()
         self._save(bank_coins=False)
         self.state = STATE_SETTINGS
@@ -5243,6 +5346,43 @@ class Game:
                 self._controls_message = f"{key_label(key)} is kept for menus, pausing and sound"
         self._refresh_control_labels()
 
+    def start_pad_rebind(self, action):
+        if not any(True for _ in self.input.pads()):
+            self._controls_message = "Connect a controller to remap it"
+            return
+        self._pad_rebinding = action
+        self._controls_message = ""
+        self.input.begin_capture()          # the press that chose the action does not count
+        self._refresh_control_labels()
+
+    def _poll_pad_rebind(self):
+        control = self.input.capture()
+        if control is not None:
+            self.finish_pad_rebind(control)
+
+    def finish_pad_rebind(self, control):
+        """Take the control pressed while an action waits for one.  START is kept for pausing."""
+        action, self._pad_rebinding = self._pad_rebinding, None
+        if control is not None:
+            if self.input.rebind_pad(action, control):
+                self._save(bank_coins=False)
+            else:
+                self._controls_message = f"{pad.label(control, self.input.pad_family())} always pauses"
+        self._refresh_control_labels()
+
+    def reset_pad_bindings(self):
+        self.input.pad_bindings = dict(pad.PAD_DEFAULTS)
+        self._pad_rebinding = None
+        self._controls_message = ""
+        self._refresh_control_labels()
+        self._save(bank_coins=False)
+
+    def action_label(self, action):
+        """The key or button for *action*, on whatever the player is using."""
+        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
+            return self.input.pad_label(action)
+        return key_label(self.input.bindings[action])
+
     def reset_bindings(self):
         self.input.bindings = dict(DEFAULT_BINDINGS)
         self._rebinding = None
@@ -5254,6 +5394,8 @@ class Game:
         for action in ACTIONS:
             key = "PRESS A KEY" if self._rebinding == action else key_label(self.input.bindings[action])
             self.controls_menu.buttons[action]['text'] = f"{ACTION_LABELS[action]}: {key}"
+            button = "PRESS A BUTTON" if self._pad_rebinding == action else self.input.pad_label(action)
+            self.pad_menu.buttons[action]['text'] = f"{ACTION_LABELS[action]}: {button}"
 
     def open_stats(self):
         self.stats_menu.reset_hover()
@@ -5348,6 +5490,7 @@ class Game:
                 'settings': getattr(self, 'settings', dict(DEFAULT_SETTINGS)),
                 'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
+                'pad_bindings': dict(self.input.pad_bindings) if hasattr(self, 'input') else dict(pad.PAD_DEFAULTS),
                 'moves_earned': True,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
             }
@@ -5361,6 +5504,8 @@ class Game:
         except Exception: pass
 
     def update(self, dt):
+        if self.state == STATE_CONTROLS and self._pad_rebinding:
+            self._poll_pad_rebind()
         # Handle boot screen
         if self.state == STATE_BOOT_SCREEN:
             self.boot_screen.update(dt)
@@ -5736,7 +5881,8 @@ class Game:
                 "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
                 "F11             —  Fullscreen",
                 "REBIND KEYS     —  SETTINGS > CONTROLS",
-                "GAMEPAD         —  A jump, X shoot, RB dash, stick right sprint, START pause",
+                "CONTROLLER      —  A jump, X shoot, RB dash, stick right sprint, START pause",
+                "                    Remap it, and see what every button does, in Settings > Controls.",
             ]),
             ("GAMEPLAY", NEON_GREEN, [
                 "You are a droid running through an infinite cyberpunk city.",
@@ -6365,16 +6511,134 @@ class Game:
             y += 22
 
     def _draw_controls(self):
+        if self._controls_view == 'controller':
+            self._draw_pad_controls()
+            return
         self.controls_menu.draw(screen, "CONTROLS")
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
         lines += [("ENTER on an action, then press its new key  (ESC cancels)", (130, 130, 160)),
-                  ("Gamepad:  A jump  |  X shoot  |  RB dash  |  stick or d-pad right sprint  |  START pause",
-                   (130, 130, 160))]
+                  ("CONTROLLER shows your pad, and remaps it", (130, 130, 160))]
         y = HEIGHT - 60 - 28 * len(lines)
         for text, colour in lines:
             surf = self.font_sm.render(text, True, colour)
             screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y))
             y += 28
+
+    def _draw_pad_controls(self):
+        self.pad_menu.draw(screen, "CONTROLS")
+        family = self.input.pad_family()
+        name = self.input.pad_name()
+        self._draw_pad_diagram(570, 150, family)
+        heading = (f"{name}" if name else "No controller connected: an Xbox-style pad shown")
+        surf = text_surface(heading[:60], 26, NEON_CYAN if name else (150, 150, 170))
+        screen.blit(surf, (570 + 340 - surf.get_width() // 2, 575))
+        lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
+        if self._pad_rebinding:
+            lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
+        else:
+            lines.append(("Select an action, then press its new button.  START always pauses.", (130, 130, 160)))
+        y = HEIGHT - 30 - 28 * len(lines)
+        for text, colour in lines:
+            surf = self.font_sm.render(text, True, colour)
+            screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y))
+            y += 28
+
+    FACE_COLOURS: ClassVar[dict] = {
+        'xbox': {'a': (90, 200, 90), 'b': (230, 70, 70), 'x': (70, 140, 255), 'y': (240, 200, 60)},
+        'playstation': {'a': (130, 170, 255), 'b': (255, 90, 90), 'x': (255, 120, 210), 'y': (70, 220, 160)},
+    }
+
+    def _draw_pad_diagram(self, x0, y0, family):
+        """The pad, drawn, with a label on every part saying what it does."""
+        spots = pad.layout(family)
+        at = lambda p: (x0 + p[0], y0 + p[1])            # noqa: E731
+        edge, body = NEON_CYAN, (26, 26, 48)
+        shapes = [('rect', pygame.Rect(x0 + 150, y0 + 95, 380, 160)),
+                  ('circle', at((205, 250)), 72), ('circle', at((475, 250)), 72)]
+        for grow, colour in ((3, edge), (0, body)):      # an outline round the whole shape, then the body
+            for s in shapes:
+                if s[0] == 'rect':
+                    pygame.draw.rect(screen, colour, s[1].inflate(grow * 2, grow * 2), border_radius=72)
+                else:
+                    pygame.draw.circle(screen, colour, s[1], s[2] + grow)
+        # shoulders and triggers
+        for part, size in (('lt', (70, 22)), ('rt', (70, 22)), ('lb', (92, 16)), ('rb', (92, 16))):
+            r = pygame.Rect(0, 0, *size)
+            r.center = at(spots[part])
+            pygame.draw.rect(screen, (50, 50, 80), r, border_radius=8)
+            pygame.draw.rect(screen, edge, r, 2, border_radius=8)
+            tag = text_surface(pad.label(part, family), 18, WHITE)
+            screen.blit(tag, tag.get_rect(center=r.center))
+        # sticks
+        for part in ('ls', 'rs'):
+            c = at(spots[part])
+            pygame.draw.circle(screen, (14, 14, 26), c, 26)
+            pygame.draw.circle(screen, edge, c, 26, 2)
+            pygame.draw.circle(screen, (60, 60, 95), c, 15)
+        # D-pad
+        cx, cy = at(spots['dpad'])
+        for r in (pygame.Rect(cx - 10, cy - 28, 20, 56), pygame.Rect(cx - 28, cy - 10, 56, 20)):
+            pygame.draw.rect(screen, (60, 60, 95), r, border_radius=4)
+        pygame.draw.rect(screen, edge, (cx - 10, cy - 28, 20, 56), 1, border_radius=4)
+        pygame.draw.rect(screen, edge, (cx - 28, cy - 10, 56, 20), 1, border_radius=4)
+        # back and start
+        for part in ('back', 'start'):
+            r = pygame.Rect(0, 0, 22, 12)
+            r.center = at(spots[part])
+            pygame.draw.ellipse(screen, (70, 70, 110), r)
+        # face buttons
+        fx, fy = at(spots['face'])
+        colours = self.FACE_COLOURS['playstation' if family == 'playstation' else 'xbox']
+        for part, (dx, dy) in pad.FACE_OFFSETS.items():
+            c = (fx + dx, fy + dy)
+            pygame.draw.circle(screen, (14, 14, 26), c, 13)
+            pygame.draw.circle(screen, colours[part], c, 13, 2)
+            if family == 'playstation':
+                self._draw_ps_symbol(part, c, colours[part])
+            else:
+                tag = text_surface(pad.label(part, family), 22, colours[part])
+                screen.blit(tag, tag.get_rect(center=c))
+        # what each part does
+        texts = pad.callouts(self.input.pad_bindings, family)
+        points = {}
+        for part in texts:
+            if part in pad.FACE_OFFSETS:
+                dx, dy = pad.FACE_OFFSETS[part]
+                points[part] = (fx + dx, fy + dy)
+            elif part in spots:
+                points[part] = at(spots[part])
+        left = sorted((p for p in points if points[p][0] < x0 + 340), key=lambda p: points[p][1])
+        right = sorted((p for p in points if points[p][0] >= x0 + 340), key=lambda p: points[p][1])
+        for column, anchor_x, align_right in ((left, x0 + 120, True), (right, x0 + 560, False)):
+            y = y0
+            for part in column:
+                rows = texts[part].split("  ")
+                height = 22 * len(rows)
+                y = max(y, points[part][1] - height // 2)
+                colour = (150, 150, 170) if texts[part].startswith("BACK") else (
+                    WHITE if texts[part] == "PAUSE" else NEON_YELLOW)
+                width = 0
+                for i, row in enumerate(rows):
+                    surf = text_surface(row, 22, colour)
+                    width = max(width, surf.get_width())
+                    tx = anchor_x - surf.get_width() if align_right else anchor_x
+                    screen.blit(surf, (tx, y + 22 * i))
+                end = (anchor_x + 6, y + height // 2) if align_right else (anchor_x - 6, y + height // 2)
+                pygame.draw.line(screen, (90, 90, 130), end, points[part], 1)
+                y += height + 8
+
+    @staticmethod
+    def _draw_ps_symbol(part, c, colour):
+        x, y = c
+        if part == 'a':          # cross
+            pygame.draw.line(screen, colour, (x - 6, y - 6), (x + 6, y + 6), 2)
+            pygame.draw.line(screen, colour, (x - 6, y + 6), (x + 6, y - 6), 2)
+        elif part == 'b':        # circle
+            pygame.draw.circle(screen, colour, c, 6, 2)
+        elif part == 'x':        # square
+            pygame.draw.rect(screen, colour, (x - 6, y - 6, 12, 12), 2)
+        else:                    # triangle
+            pygame.draw.polygon(screen, colour, [(x, y - 7), (x - 7, y + 5), (x + 7, y + 5)], 2)
 
     def _draw_stats(self):
         self.stats_menu.draw(screen, "STATS")
@@ -6587,6 +6851,11 @@ class Game:
         if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
             self.input.handle_device(event)
             return keep_running
+        if self.state == STATE_CONTROLS and self._pad_rebinding:
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                self._pad_rebinding = None      # cancelled
+                self._refresh_control_labels()
+            return keep_running                 # the pad is being listened to, not driving menus
         # A gamepad drives every menu by standing in for the keys it knows
         pad_key = self.input.menu_key(event, playing=self.state == STATE_PLAYING)
         if pad_key is not None:
@@ -6596,7 +6865,8 @@ class Game:
             return keep_running
         if self.state == STATE_BOOT_SCREEN:
             # Any key, click, tap or pad button skips the intro, and does nothing else
-            if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.JOYBUTTONDOWN):
+            if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.JOYBUTTONDOWN,
+                              pygame.CONTROLLERBUTTONDOWN):
                 self._finish_intro()
             return keep_running
         if event.type == pygame.KEYDOWN:
@@ -6622,7 +6892,7 @@ class Game:
             self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
         elif self.state == STATE_PAUSED: self.pause_menu.handle_event(event, self.sound)
         elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
-        elif self.state == STATE_CONTROLS: self.controls_menu.handle_event(event, self.sound)
+        elif self.state == STATE_CONTROLS: self._controls_menu_now().handle_event(event, self.sound)
         elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
         elif self.state == STATE_MODES: self._handle_modes_event(event)
         elif self.state == STATE_GAME_OVER:

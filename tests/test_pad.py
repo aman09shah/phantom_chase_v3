@@ -1,0 +1,201 @@
+"""Controllers: remappable, named for the pad in hand, and drawn with what every button does."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from phantom.headless import game
+from phantom_chase import pad
+
+pg = game.pygame
+
+
+class FakePad:
+    """A raw joystick with Xbox numbering: A 0, B 1, X 2, Y 3, LB 4, RB 5, START 7; axes lx ly rx ry lt rt."""
+
+    def __init__(self, name="Xbox Controller"):
+        self._name, self.buttons, self.axes, self.hat = name, set(), [0.0] * 6, (0, 0)
+
+    def get_name(self): return self._name
+    def get_numbuttons(self): return 12
+    def get_button(self, i): return i in self.buttons
+    def get_numhats(self): return 1
+    def get_hat(self, i): return self.hat
+    def get_numaxes(self): return 6
+    def get_axis(self, i): return self.axes[i]
+
+
+class NoKeys(dict):
+    def __missing__(self, key):
+        return False
+
+
+@pytest.fixture
+def g(monkeypatch, tmp_path):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    return game.Game()
+
+
+def held(g):
+    keys = g.input.game_keys(NoKeys())
+    return {a for a in game.ACTIONS if keys[game.DEFAULT_BINDINGS[a]]}
+
+
+# ---- names -------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("name, family", [("Xbox Wireless Controller", "xbox"), ("PS5 Controller", "playstation"),
+                                          ("DualShock 4", "playstation"), ("Nintendo Switch Pro Controller", "nintendo"),
+                                          ("Some Generic Gamepad", "xbox"), (None, "xbox")])
+def test_the_pad_family_comes_from_its_name(name, family):
+    assert pad.family_of(name) == family
+
+
+def test_buttons_are_named_the_way_the_pad_names_them():
+    assert [pad.label("a", f) for f in ("xbox", "playstation", "nintendo")] == ["A", "CROSS", "A"]
+    assert pad.label("rt", "playstation") == "R2"
+    assert pad.label("ls_right") == "L-STICK RIGHT" and pad.label("dpad_up") == "D-PAD UP"
+
+
+# ---- bindings ----------------------------------------------------------------------------
+
+def test_saved_bindings_are_cleaned():
+    assert pad.clean_bindings({"jump": "start", "dash": "nonsense", "shoot": "y", "fly": "a"}) == \
+        {**pad.PAD_DEFAULTS, "shoot": "y"}
+
+
+def test_remapping_swaps_and_start_always_pauses():
+    b = dict(pad.PAD_DEFAULTS)
+    assert pad.rebind(b, "jump", "rb")
+    assert b["jump"] == "rb" and b["dash"] == "a"          # the two swapped
+    assert not pad.rebind(b, "shoot", "start")
+
+
+def test_an_extra_stops_working_once_another_action_claims_it():
+    b = dict(pad.PAD_DEFAULTS)
+    assert "rt" in pad.controls_for(b, "dash")
+    pad.rebind(b, "shoot", "rt")
+    assert "rt" not in pad.controls_for(b, "dash")
+    assert pad.controls_for(b, "shoot")[0] == "rt"
+
+
+# ---- playing with a remapped pad ---------------------------------------------------------
+
+def test_a_remapped_pad_plays_the_game(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    fake.axes[5] = 0.9                                      # right trigger: dash by default
+    assert held(g) == {"dash"}
+    g.input.rebind_pad("jump", "rt")
+    assert held(g) == {"jump"}                              # now it jumps, and no longer dashes
+    fake.axes[5] = 0.0
+    fake.buttons = {0}
+    assert held(g) == set()                                 # A was jump's; nothing has it now
+
+
+def test_the_prompts_follow_whatever_the_player_last_used(g):
+    fake = FakePad("PS5 Controller")
+    g.input.joysticks[1] = fake
+    assert g.action_label("jump") == "SPACE"
+    fake.buttons = {0}
+    held(g)
+    assert g.action_label("jump") == "CROSS"
+    fake.buttons = set()
+    space = NoKeys()
+    space[pg.K_SPACE] = True
+    g.input.game_keys(space)
+    assert g.action_label("jump") == "SPACE"
+
+
+# ---- the Controls screen -----------------------------------------------------------------
+
+def test_controls_open_on_the_controller_page_when_one_is_connected(g):
+    g.open_controls()
+    assert g._controls_view == "keyboard"
+    g.input.joysticks[1] = FakePad()
+    g.open_controls()
+    assert g._controls_view == "controller"
+    g.draw()
+
+
+def test_remapping_takes_the_next_press_and_is_saved(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    g.open_controls()
+    fake.buttons = {0}                                      # A, still held from choosing the action
+    g.pad_menu.activate("shoot")
+    assert g._pad_rebinding == "shoot"
+    assert g.pad_menu.buttons["shoot"]["text"] == "SHOOT: PRESS A BUTTON"
+    g.update(1 / 60)
+    assert g._pad_rebinding == "shoot"                      # the held A does not count
+    fake.buttons = set()
+    g.update(1 / 60)
+    fake.buttons = {3}                                      # Y
+    g.update(1 / 60)
+    assert g._pad_rebinding is None and g.input.pad_bindings["shoot"] == "y"
+    assert g.pad_menu.buttons["shoot"]["text"] == "SHOOT: Y"
+    assert json.loads(Path(game.SAVE_FILE).read_text())["pad_bindings"]["shoot"] == "y"
+    assert game.Game().input.pad_bindings["shoot"] == "y"
+
+
+def test_start_is_kept_for_pausing(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    g.open_controls()
+    g.start_pad_rebind("jump")
+    fake.buttons = {7}
+    g.update(1 / 60)
+    assert g.input.pad_bindings["jump"] == "a" and "pauses" in g._controls_message
+
+
+def test_escape_cancels_and_a_pad_press_does_not_drive_the_menu_meanwhile(g):
+    g.input.joysticks[1] = FakePad()
+    g.open_controls()
+    g.start_pad_rebind("dash")
+    g.handle_event(pg.event.Event(pg.JOYBUTTONDOWN, button=1, instance_id=1))     # B: not "back" now
+    assert g.state == game.STATE_CONTROLS and g._pad_rebinding == "dash"
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE, mod=0, unicode="", scancode=0))
+    assert g._pad_rebinding is None and g.state == game.STATE_CONTROLS
+
+
+def test_remapping_needs_a_controller(g):
+    g.open_controls()
+    g.show_controls("controller")
+    g.start_pad_rebind("jump")
+    assert g._pad_rebinding is None and "Connect a controller" in g._controls_message
+    g.draw()
+
+
+def test_reset_to_defaults(g):
+    g.input.rebind_pad("jump", "b")
+    g.reset_pad_bindings()
+    assert g.input.pad_bindings == pad.PAD_DEFAULTS
+
+
+def test_the_diagram_says_what_every_bound_button_does():
+    texts = pad.callouts(dict(pad.PAD_DEFAULTS))
+    assert texts["a"] == "JUMP" and texts["x"] == "SHOOT" and texts["rb"] == "DASH"
+    assert texts["start"] == "PAUSE" and texts["b"] == "BACK (MENUS)"
+    assert "RIGHT: SPRINT" in texts["ls"] and "UP: JUMP" in texts["dpad"]
+
+
+@pytest.mark.parametrize("name", ["Xbox Controller", "PS4 Controller", "Nintendo Switch Pro Controller"])
+def test_the_diagram_draws_for_every_family(g, name):
+    g.input.joysticks[1] = FakePad(name)
+    g.open_controls()
+    g.draw()
+
+
+# ---- standard controller events in menus -------------------------------------------------
+
+def test_standard_controller_events_drive_menus(g):
+    def key(kind, playing=False, **fields):
+        return g.input.menu_key(pg.event.Event(kind, instance_id=0, **fields), playing=playing)
+
+    assert key(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_A) == pg.K_RETURN
+    assert key(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_B) == pg.K_ESCAPE
+    assert key(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_DPAD_DOWN) == pg.K_DOWN
+    assert key(pg.CONTROLLERBUTTONDOWN, playing=True, button=pg.CONTROLLER_BUTTON_START) == pg.K_ESCAPE
+    assert key(pg.CONTROLLERBUTTONDOWN, playing=True, button=pg.CONTROLLER_BUTTON_A) is None
+    steps = [key(pg.CONTROLLERAXISMOTION, axis=pg.CONTROLLER_AXIS_LEFTY, value=v) for v in (30000, 31000, 0, -30000)]
+    assert steps == [pg.K_DOWN, None, None, pg.K_UP]

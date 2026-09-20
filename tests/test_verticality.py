@@ -53,15 +53,25 @@ def test_a_launch_reaches_the_skyline_and_a_jump_never_does():
 
 
 def test_the_skyline_is_a_tier_of_its_own_above_every_other_platform():
+    """What makes it a separate tier is that the street cannot reach any of it.
+
+    The runs a pad serves sit in the SKYLINE band; a vent's step ledges hang lower,
+    in the gap a launch flies straight through.  Both have to be out of reach from
+    below, or they are just ledges to hit your head on.
+    """
+    head_at_apex = game.GROUND_Y - game._MAX_JUMP_HEIGHT - game._PLAYER_H
+    floor = game._PLATFORM_CEILING - 30
     for seed in SEEDS:
         world = _world(seed)
         sky = [p for p in world.platforms if p.sky]
         rest = [p for p in world.platforms if not p.sky]
         assert sky, f"seed {seed} generated no skyline at all"
-        assert max(p.y for p in sky) <= game.SKYLINE_FLOOR
         assert min(p.y for p in sky) >= game.SKYLINE_TOP
-        # Nothing else comes near it, so the two tiers can never be confused
-        assert min(p.y for p in rest) > game.SKYLINE_FLOOR
+        assert max(p.y for p in sky) <= floor
+        for p in sky:
+            assert p.y + p.height < head_at_apex, f"seed {seed}: {(p.x, p.y)} is within a jump"
+        # The tiers never interleave, so the two can never be confused
+        assert min(p.y for p in rest) > floor
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -106,11 +116,18 @@ def test_nothing_blocks_the_run_onto_a_pad(seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_skyline_runs_never_cross_each_other(seed):
-    """Runs overhang their chunk, so the next one can start inside the last."""
+    """Runs overhang their chunk, so the next one can start inside the last.
+
+    Two of them crossing puts one run's coins inside the other's platforms.  A
+    vent's step ledges do sit under its skyline run, which is the point of them,
+    so it is platforms at the *same* height that may not overlap.
+    """
     world = _world(seed)
     sky = sorted((p for p in world.platforms if p.sky), key=lambda p: p.x)
     for a, b in pairwise(sky):
-        assert b.x >= a.x + a.width, ((a.x, a.width), (b.x, b.width))
+        if abs(a.y - b.y) >= game._SAFE_JUMP_HEIGHT:
+            continue                                    # different tiers, stacked on purpose
+        assert b.x >= a.x + a.width, ((a.x, a.y, a.width), (b.x, b.y, b.width))
 
 
 # ---- what it is worth ------------------------------------------------------------------
@@ -210,3 +227,84 @@ def test_the_street_is_still_a_whole_route_on_its_own(seed):
         if any(p.x <= cs + game.CHUNK_WIDTH // 2 <= p.x + p.width for p in street):
             covered += 1
     assert covered > 50, f"only {covered} of 56 chunks have street at their middle"
+
+
+# ---- updraft vents ----------------------------------------------------------------------
+
+def _vent_world(chunks=80):
+    """A world with vents in it, and the vent to try things on."""
+    for seed in range(12):
+        world = _world(seed, chunks)
+        if world.vents:
+            return world, world.vents[0]
+    raise AssertionError("no seed in 12 generated a vent at all")
+
+
+def test_a_vent_carries_you_to_the_skyline_if_you_hold_the_key():
+    """The pad's bargain is instant and fixed; the vent's is held and yours to stop."""
+    sim = make_sim()
+    sim.reset()
+    for chunk in range(80):
+        sim.world.generate_chunk(chunk)
+    assert sim.world.vents, "no vents generated"
+    for vent in sim.world.vents[:3]:
+        sim.player.world_x = float(vent.x - vent.width // 2 - 30)
+        sim.player.y, sim.player.vy = float(game.GROUND_Y), 0.0
+        peak = game.GROUND_Y
+        for _ in range(160):
+            sim.step(1 / 60, Keys({pg.K_SPACE}))
+            peak = min(peak, sim.player.y)
+        assert peak <= game.SKYLINE_FLOOR, f"vent at {vent.x} only reached {peak:.0f}"
+
+
+def test_letting_go_in_a_vent_drops_you_out_of_it():
+    """Every frame of height is one you asked for: it is not an escalator."""
+    sim = make_sim()
+    sim.reset()
+    for chunk in range(80):
+        sim.world.generate_chunk(chunk)
+    vent = sim.world.vents[0]
+    sim.player.world_x = float(vent.x - vent.width // 2 - 30)
+    sim.player.y, sim.player.vy = float(game.GROUND_Y), 0.0
+    for _ in range(25):
+        sim.step(1 / 60, Keys({pg.K_SPACE}))
+    climbed = sim.player.y
+    assert climbed < game.GROUND_Y - 40, "it never lifted at all"
+    for _ in range(25):
+        sim.step(1 / 60, Keys(set()))               # hands off
+    assert sim.player.y > climbed, "it kept climbing with nothing held"
+
+
+def test_a_vent_never_throws_you_off_the_top_of_the_screen():
+    """The draught thins towards the top, so a full climb arrives rather than overshoots."""
+    _, vent = _vent_world()
+    above = pg.Rect(vent.x - 10, int(vent.top) - 90, 20, 50)      # feet clear above the cap
+    assert above.bottom < vent.top and vent.lift_for(above) == 0.0
+    at_top = pg.Rect(vent.x - 10, int(vent.top) - 30, 20, 50)     # feet just inside it
+    assert 0.0 < vent.lift_for(at_top) < 1.0                      # thinning, not full
+    deep = pg.Rect(vent.x - 10, int(game.GROUND_Y) - 50, 20, 50)  # down on the road
+    assert vent.lift_for(deep) == 1.0                             # the full draught
+
+
+def test_a_vent_stands_in_clear_air_with_ledges_to_leave_it_by():
+    """It is the reason to stop in the band a launch flies straight through."""
+    for seed in SEEDS:
+        world = _world(seed, 80)
+        for vent in world.vents:
+            half = vent.width // 2
+            assert any(p.height >= 100 and p.x <= vent.x - half and vent.x + half <= p.x + p.width
+                       for p in world.platforms), f"vent at {vent.x} is over a gap"
+            for p in world.platforms:
+                if p.sky or p.height >= 100:
+                    continue
+                assert not (p.x < vent.x + half and p.x + p.width > vent.x - half), \
+                    f"ledge at {p.x},{p.y} stands inside the vent at {vent.x}"
+
+
+def test_nothing_in_the_level_is_reachable_only_by_a_move_you_may_not_have():
+    """Pads and vents work from the first run: neither needs the double jump or the dash."""
+    player = game.Player()
+    assert not player.can_double_jump and not player.can_dash
+    player.launch()
+    assert player.vy == game.LAUNCH_POWER
+

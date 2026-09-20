@@ -914,11 +914,9 @@ class LaunchPad:
         # cached shaft at a quantised brightness, added rather than blended, in
         # place of stacked glow discs -- those read as three circles with the
         # lowest one sitting through the road.
-        beam_h = int(150 + squash * 150)
         step = max(1, min(BEAM_STEPS, round((0.35 + 0.5 * squash + 0.15 * pulse) * BEAM_STEPS)))
-        beam = launch_beam(PAD_W, 300, (0, 255, 170), step)
-        gfx.blit(surface, beam, (int(sx - PAD_W // 2), int(top - beam_h)),
-                 (0, 300 - beam_h, PAD_W, beam_h), pygame.BLEND_RGB_ADD)
+        beam = launch_beam(PAD_W, 260, (0, 255, 170), step)
+        gfx.blit(surface, beam, (int(sx - PAD_W // 2), int(top - 260)), None, pygame.BLEND_RGB_ADD)
         gfx.rect(surface, (14, 20, 26), (sx - PAD_W // 2, top, PAD_W, self.HEIGHT - squash * (self.HEIGHT - 4)))
         gfx.rect(surface, base, (sx - PAD_W // 2, top, PAD_W, 5))
         gfx.line(surface, (140, 255, 220), (sx - PAD_W // 2, top), (sx + PAD_W // 2, top), 2)
@@ -932,6 +930,71 @@ class LaunchPad:
         # Feet either side, so it looks bolted down rather than floating
         for side in (-1, 1):
             gfx.rect(surface, (40, 60, 70), (sx + side * (PAD_W // 2 - 6) - 3, top + 4, 6, self.y - top - 4))
+
+
+# ============================================================================
+# UPDRAFT VENT
+# ============================================================================
+
+class Updraft:
+    """A column of rising air.  Hold the jump key inside it and you climb.
+
+    The pad is a decision you make once, at the moment you touch it.  This is one
+    you keep making: every frame you hold the key is height you chose, and letting
+    go drops you out.  It is the only place in the game where the jump key does
+    something other than jump, so the column has to be unmistakable -- hence the
+    width, the draught inside it and the chevrons climbing it.
+    """
+
+    def __init__(self, x, top, width=UPDRAFT_W, chunk_id=0):
+        self.x = x                  # centre
+        self.top = top              # it lifts no higher than this
+        self.width = width          # set from the speed it will be crossed at
+        self.chunk_id = chunk_id
+        self.phase = (x * 0.013) % 6.283
+
+    def get_rect(self):
+        return pygame.Rect(int(self.x) - self.width // 2, int(self.top),
+                           self.width, int(GROUND_Y - self.top))
+
+    def lift_for(self, body_rect):
+        """How much of the draught reaches a body here: 1 in the column, 0 at its top.
+
+        It thins towards the top rather than stopping dead, and what it scales is the
+        climb *rate*, not the pull.  Thinning the pull alone did nothing: a climb at
+        full rate still carried 11px a frame of momentum into the last of the column
+        and coasted 60px out of the top of it.
+        """
+        if not body_rect.colliderect(self.get_rect()):
+            return 0.0
+        below = body_rect.bottom - self.top       # how far into the column, from its top
+        return max(0.0, min(1.0, below / UPDRAFT_TAPER))
+
+    def draw(self, surface, cam_x, t):
+        sx = self.x - cam_x
+        if not -self.width < sx < WIDTH + self.width:
+            return
+        height = int(GROUND_Y - self.top)
+        pulse = 0.6 + 0.4 * abs(math.sin(t * 2 + self.phase))
+        column = launch_beam(self.width, height, (0, 130, 235),
+                             max(2, min(BEAM_STEPS, round(0.4 * pulse * BEAM_STEPS))))
+        gfx.blit(surface, column, (int(sx - self.width // 2), int(self.top)),
+                 None, pygame.BLEND_RGB_ADD)
+        # Chevrons riding the draught upwards, so the direction reads without colour
+        for i in range(7):
+            cy = GROUND_Y - ((t * 95 + i * height / 7 + self.phase * 20) % height)
+            if cy < self.top:
+                continue
+            fade = (cy - self.top) / max(1, height)     # brightest low down
+            col = (0, int(120 + 100 * fade), int(180 + 60 * fade))
+            wide = int(self.width * 0.22)
+            gfx.line(surface, col, (sx - wide, cy), (sx, cy - 9), 2)
+            gfx.line(surface, col, (sx + wide, cy), (sx, cy - 9), 2)
+        # Its edges, so it is plainly a place and not a haze
+        for side in (-1, 1):
+            gfx.line(surface, (0, int(90 * pulse), int(140 * pulse)),
+                     (sx + side * self.width // 2, GROUND_Y),
+                     (sx + side * self.width // 2, self.top), 1)
 
 
 # ============================================================================
@@ -1120,6 +1183,8 @@ class Player:
         self.jumps_left = 1
         self.jump_count = 0             # every jump taken this run, for the player model
         self.launch_lock = 0            # frames a launch is protected from the jump-key cut
+        self.lift = 0.0                 # an updraft's pull this frame; SimCore sets it
+        self.lifting = False            # ...and whether the player is actually riding it
         self.launched = False           # a pad fired this frame, for SimCore's sound and dust
         self.coyote_timer = 0; self.jump_buffer = 0; self.prev_on_ground = False
         self._jump_consumed = False
@@ -1224,6 +1289,8 @@ class Player:
                 sound.play('jump')
                 particles.emit(self.world_x, self.y, 6, NEON_CYAN,
                               speed=(1,3), life=(10,20), size=(2,4), angles=(200,340))
+            elif self.lift and not self.on_ground:
+                pass            # in a vent the key is the vent's, not a second jump
             elif self.can_double_jump and self.jumps_left > 0 and not self.on_ground:
                 # A double jump sets your upward speed rather than adding to it, so
                 # taken off the top of a launch -- which throws you at 26.5 against
@@ -1240,6 +1307,16 @@ class Player:
                     sound.play('double_jump')
                     particles.emit(self.world_x, self.y, 8, NEON_GREEN,
                                   speed=(2,4), life=(10,18), size=(2,5), angles=(0,360))
+
+        # The draught.  Held, it lifts; unheld, it only breaks the fall, which is
+        # what makes a vent somewhere to be caught as well as somewhere to climb.
+        self.lifting = bool(self.lift) and jump_pressed
+        if self.lifting:
+            self.vy = max(self.vy - UPDRAFT_THRUST * self.lift, -UPDRAFT_MAX_RISE * self.lift)
+            self.on_ground = False
+            self.jumps_left = 2 if self.can_double_jump else 1
+        elif self.lift and self.vy > 0:
+            self.vy *= UPDRAFT_DRAG
 
         if self.launch_lock > 0:
             # A pad's throw is not a jump and the player did not ask for it, so the
@@ -2905,7 +2982,8 @@ class InfiniteWorldGenerator:
         self.platforms = []; self.coins = []; self.powerups = []
         self.obstacles = []
         self.pads = []                  # launch pads: the way up to the skyline
-        self.columns = []               # (left, right) over each pad: kept clear of ledges
+        self.vents = []                 # updraft vents: the other way up, at your own pace
+        self.columns = []               # (left, right) over each: kept clear of ledges
         self.generated_chunks = set()
         self.prev_plat_y = GROUND_Y  # Track last platform Y for reachability
         self.prev_plat_end_x = 0  # Track last platform end X
@@ -3105,8 +3183,10 @@ class InfiniteWorldGenerator:
         # the run onto a pad or stand in the column a launch rises through.
         if chunk_id >= PAD_FROM_CHUNK and not breather:
             chance = PAD_CHANCE_STACKS if district.ledges else PAD_CHANCE
-            if random.random() < chance:
-                self._launch_route(chunk_id, district)
+            placed_pad = random.random() < chance and self._launch_route(chunk_id, district)
+            if (not placed_pad and chunk_id >= UPDRAFT_FROM_CHUNK
+                    and random.random() < UPDRAFT_CHANCE):
+                self._vent_route(chunk_id, district)
 
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
         #     avoid placing walls directly below them ===
@@ -3154,12 +3234,12 @@ class InfiniteWorldGenerator:
         there.  The street underneath is left exactly as it was, so taking the
         pad is always a choice and never the only way through.
         """
-        pad_x = self._pad_spot(chunk_id)
+        pad_x = self._clear_spot(chunk_id, PAD_COLUMN)
         if pad_x is None:
-            return
+            return False
         roofs = self._skyline(chunk_id, pad_x)
         if not roofs:
-            return                                  # nowhere to land: no pad either
+            return False                            # nowhere to land: no pad either
         self.pads.append(LaunchPad(pad_x, GROUND_Y, chunk_id))
         # Nothing solid may be placed in the column the launch rises through
         self.columns.append((pad_x - PAD_COLUMN, pad_x + PAD_COLUMN))
@@ -3169,34 +3249,87 @@ class InfiniteWorldGenerator:
         self.platforms.extend(roofs)
         self.routes.append((roofs[0].x - _COIN_CLEARANCE,
                             roofs[-1].x + roofs[-1].width + _COIN_CLEARANCE))
+        return True
 
-    def _pad_spot(self, chunk_id):
-        """Somewhere on this chunk's street a pad can stand, or None.
+    def _vent_route(self, chunk_id, district):
+        """A vent, the ledges you can step off onto part way up, and a skyline over it.
 
-        It needs whole ground under it, clear air overhead for the launch, and
-        room to run onto it -- a pad tucked against a wall would be a trap
-        rather than an opportunity.
+        A pad flies straight through the middle of the screen; a vent is the reason
+        to stop there, so this is where the band between the ledges and the skyline
+        gets filled in.
+        """
+        width = int(UPDRAFT_W * self.speed_factor)
+        x = self._clear_spot(chunk_id, width // 2 + 10)
+        if x is None:
+            return False
+        top = SKYLINE_TOP - 20
+        # The run starts where the column ends, which is where the climb puts you out
+        roofs = self._skyline(chunk_id, x + width // 2, lead=(30, 130))
+        if not roofs:
+            return False
+        self.vents.append(Updraft(x, top, width, chunk_id))
+        self.columns.append((x - width // 2, x + width // 2))
+        # Somewhere to get off part way: a landing either side, in the band a
+        # launch passes straight through.
+        steps = []
+        for side in (-1, 1):
+            if random.random() >= 0.6:
+                continue
+            w = random.randint(90, 140)
+            ledge_x = (x - width // 2 - 20 - w) if side < 0 else (x + width // 2 + 20)
+            # Clear of the run overhead by a full jump.  Without this a step could
+            # come to rest 40px under a skyline platform, where standing on it means
+            # hitting your head on every jump.
+            over = [r.y for r in roofs + [p for p in self.platforms if p.sky]
+                    if r.x < ledge_x + w and r.x + r.width > ledge_x]
+            floor = max(SKYLINE_FLOOR + 40, min(over) + _SAFE_JUMP_HEIGHT if over else 0)
+            if floor > _PLATFORM_CEILING - 30:
+                continue                    # no room between the run and the street's ceiling
+            step = Platform(ledge_x, random.randint(floor, _PLATFORM_CEILING - 30),
+                            w, 22, chunk_id)
+            step.sky = True                 # a tier the street cannot reach: not a trap below
+            steps.append(step)
+        for roof in roofs:
+            roof.sky = True
+            roof.edge, roof.accent = district.accent, district.edge
+        self.platforms.extend(roofs)
+        self.platforms.extend(steps)
+        here = steps + roofs
+        self.routes.append((min(p.x for p in here) - _COIN_CLEARANCE,
+                            max(p.x + p.width for p in here) + _COIN_CLEARANCE))
+        # Coins climbing the column: what says "this goes up" before you try it
+        for cy in range(int(GROUND_Y) - UPDRAFT_COIN_LIFT, int(top) + 40, -UPDRAFT_COIN_LIFT):
+            self.coins.append(Coin(int(x), cy, chunk_id, 'sky'))
+        return True
+
+    def _clear_spot(self, chunk_id, column):
+        """Somewhere on this chunk's street a way up can stand, or None.
+
+        It needs whole ground under it, clear air overhead for the climb, and
+        room to run onto it -- one tucked against a wall would be a trap rather
+        than an opportunity.  *column* is the half-width that has to stay open.
         """
         cs = chunk_id * CHUNK_WIDTH
         ground = [p for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
         overhead = [p for p in self.platforms if p.height < 100
-                    and p.x < cs + CHUNK_WIDTH + 200 and p.x + p.width > cs - 200]
+                    and p.x < cs + CHUNK_WIDTH + 500 and p.x + p.width > cs - 500]
         for _ in range(12):
             x = cs + random.randint(150, CHUNK_WIDTH - 250)
-            half = PAD_W // 2 + _JUMP_CLEARANCE
+            half = column + _JUMP_CLEARANCE
             if not any(p.x <= x - half and x + half <= p.x + p.width for p in ground):
                 continue                            # a gap under it, or its edge too near
             if any(left - half < x < right + half for left, right in self.gaps):
                 continue
-            if any(p.x < x + PAD_COLUMN and p.x + p.width > x - PAD_COLUMN
-                   and not p.sky for p in overhead):
-                continue            # a ledge in the column: the launch passes the whole way up
+            if any(p.x < x + column and p.x + p.width > x - column for p in overhead):
+                continue            # anything in the column: the climb passes the whole way up
             if any(abs(p.x - x) < PAD_W * 3 for p in self.pads):
+                continue
+            if any(abs(v.x - x) < v.width + column for v in self.vents):
                 continue
             return x
         return None
 
-    def _skyline(self, chunk_id, pad_x):
+    def _skyline(self, chunk_id, pad_x, lead=SKYLINE_LEAD):
         """The run of platforms a launch from *pad_x* can reach, or [] if it does not fit.
 
         Laid out along the arc the throw actually follows, so the first one is
@@ -3208,7 +3341,7 @@ class InfiniteWorldGenerator:
         # player carries their running speed into it and cannot steer in the air, so
         # a lead fixed in pixels put the landing under them at the start of a run and
         # well behind them by the end, when everything moves nearly twice as fast.
-        x = pad_x + int(random.randint(*SKYLINE_LEAD) * self.speed_factor)
+        x = pad_x + int(random.randint(*lead) * self.speed_factor)
         y = random.randint(SKYLINE_TOP, SKYLINE_FLOOR)
         # A run may overhang well past its own chunk, so the next chunk's run can
         # start inside it.  Two crossing runs put one run's coins inside the other's
@@ -3362,6 +3495,7 @@ class InfiniteWorldGenerator:
         self.powerups = [p for p in self.powerups if p.x > cull_x or p.collected]
         self.obstacles = [o for o in self.obstacles if o.x + o.width > cull_x and o.active]
         self.pads = [p for p in self.pads if p.x + PAD_W > cull_x]
+        self.vents = [v for v in self.vents if v.x + v.width > cull_x]
         self.columns = [c for c in self.columns if c[1] > cull_x]
         self.gaps = [g for g in self.gaps if g[1] > cull_x]
         self.routes = [r for r in self.routes if r[1] > cull_x]
@@ -3413,6 +3547,8 @@ class InfiniteWorldGenerator:
             half = Obstacle.TYPES['barrier']['width'] // 2
             left, right = x - half - _JUMP_CLEARANCE, x + half + _JUMP_CLEARANCE
             return (any(p.x - PAD_COLUMN < right and p.x + PAD_COLUMN > left for p in self.pads)
+                    or any(v.x - v.width // 2 < right and v.x + v.width // 2 > left
+                           for v in self.vents)
                     or any(cl < right and cr > left for cl, cr in self.columns))
 
         # --- Ground obstacles (increased frequency, with retries) ---
@@ -3477,6 +3613,7 @@ class InfiniteWorldGenerator:
                 self.obstacles.append(obs)
 
     def draw(self, surface, cam_x, t):
+        for v in self.vents: v.draw(surface, cam_x, t)   # behind everything it lifts you to
         for p in self.platforms: p.draw(surface, cam_x, t)
         for p in self.pads: p.draw(surface, cam_x, t)
         for o in self.obstacles: o.draw(surface, cam_x, t)
@@ -4866,6 +5003,10 @@ class SimCore:
         self.world.speed_factor = speed_factor(self.difficulty + 1.0)
         self.world.update(self.camera.x, self.player.world_x)
         self.world.update_platforms(t)
+        # Which vent the player is standing in, if any, before they move: the lift is
+        # theirs to use or not, so the player reads it rather than the world applying it.
+        body = self.player.get_rect()
+        self.player.lift = max((v.lift_for(body) for v in self.world.vents), default=0.0)
         if self.enemy is not None and self.enemy.active:
             self.player.aim = 1 if self.enemy.world_x > self.player.world_x else -1
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
@@ -4968,6 +5109,9 @@ class SimCore:
 
         # Launch pads — checked before the power-ups so a pad under one still fires
         body = self.player.get_rect()
+        if self.player.lifting and self.frame % 4 == 0:
+            self.particles.emit(self.player.world_x, self.player.y, 2, (0, 170, 255),
+                                speed=(1, 3), life=(10, 20), size=(2, 4), angles=(240, 300))
         for padd in self.world.pads:
             if padd.catches(body, self.player.vy):
                 padd.fire()

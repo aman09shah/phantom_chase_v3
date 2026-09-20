@@ -100,13 +100,13 @@ def test_it_drives_the_phantom_in_the_game():
 
 
 # Recorded on this build (pips, Hunter tuning, districts, dash, routes, set pieces,
-# launch pads): world seed, test player, then steps survived, distance, catches, stuns
+# launch pads, updraft vents): world seed, test player, then steps survived, distance, catches, stuns
 # and barrier hits.  The learned chaser is deterministic, so any change to what it does,
 # or to what it sees, shows here as a different episode.  Both meet an ambush and reach
 # the second district.
 HUNTER_EPISODES = [
-    ("dasher", 1_000_017, 2100, 12919.22, 6, 0, 0),
-    ("hopper", 1_000_007, 2530, 15779.91, 6, 1, 0),
+    ("dasher", 1_000_017, 2027, 12512.33, 6, 0, 3),
+    ("hopper", 1_000_007, 2809, 19194.76, 6, 1, 6),
 ]
 
 

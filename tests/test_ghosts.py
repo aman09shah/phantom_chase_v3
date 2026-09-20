@@ -1,5 +1,7 @@
 """Ghosts: race today's best Daily Run on the same level; a BEST post in the other modes."""
 
+import statistics
+
 import pytest
 
 from phantom.headless import game
@@ -36,11 +38,22 @@ def test_the_best_attempt_today_becomes_the_ghost(g):
 
 
 def test_the_same_run_again_keeps_level_with_its_own_ghost(g):
-    """The level and the start are fixed, so the same inputs run exactly beside the ghost."""
+    """The level and the start are fixed, so the same inputs run exactly beside the ghost.
+
+    The ghost is a sample every GHOST_EVERY frames, so even a perfect repeat shows a
+    gap: the live runner moves on between samples while the ghost's figure waits for
+    the next one.  How big that gets is set by the fastest the runner can travel --
+    the speed ramp, sprinting and a dash on top -- so the bound is computed rather
+    than guessed at.  The median is what says the two runs really are the same run.
+    """
     _daily_attempt(g)
     gaps = []
     _daily_attempt(g, watch=lambda g: gaps.append(g.ghost_gap_m()))
-    assert gaps and max(abs(x) for x in gaps if x is not None) < 0.5
+    seen = [abs(x) for x in gaps if x is not None]
+    top = game.BASE_SCROLL_SPEED * (1 + game.SPEED_RAMP_MAX) * game.DASH_SPEED_MULT
+    resolution = top * game.GHOST_EVERY / game.PX_PER_M + 1 / game.PX_PER_M
+    assert seen and max(seen) <= resolution
+    assert statistics.median(seen) < 0.1
 
 
 def test_a_worse_attempt_keeps_the_best_ghost(g):

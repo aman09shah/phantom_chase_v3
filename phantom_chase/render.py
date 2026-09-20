@@ -152,7 +152,10 @@ BEAM_STEPS = 10                 # brightnesses a launch beam is cached at
 
 @functools.lru_cache(maxsize=16)
 def launch_beam(width, height, rgb, step):
-    """The shaft of light a launch pad throws upwards: brightest at the pad, fading out.
+    """A shaft of light: widest and brightest along its bottom edge, fading out upwards.
+
+    Anchor the surface's bottom where the light comes from -- the pad's face, the
+    road under a vent -- and it reads as a beam leaving it.
 
     Blitted with BLEND_RGB_ADD, so it adds light instead of tinting what is behind
     it -- laid over the dark city with ordinary blending it read as a stained
@@ -162,9 +165,9 @@ def launch_beam(width, height, rgb, step):
     surf = d.surface((width, height), pygame.SRCALPHA)
     strength = step / BEAM_STEPS
     for y in range(0, height, 2):
-        up = y / height                 # 0 at the top of the beam, 1 at the pad
-        taper = int(width * (0.35 + 0.65 * up) / 2)
-        lit = up * up * strength
+        up = y / height                 # 0 at the foot of the beam, 1 at its head
+        taper = int(width * (1.0 - 0.5 * up) / 2)
+        lit = (1.0 - up) ** 2 * strength
         d.rect(surf, tuple(int(c * lit) for c in rgb) + (255,),
                (width // 2 - taper, height - y - 2, taper * 2, 2))
     return surf

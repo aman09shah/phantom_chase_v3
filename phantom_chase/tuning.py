@@ -191,6 +191,28 @@ PAD_COLUMN = 64                 # a launch rises through this much air either si
 # reachable only by launching, going up would simply end the chase.  It rises instead,
 # which is what a ghost would do and keeps the top of the screen as dangerous as the
 # bottom: height buys you coins and speed, never safety.
+# Updraft vents: the other way up, and the opposite bargain.  A pad throws you a
+# fixed distance the moment you touch it; a vent gives you the height you ask for,
+# for as long as you hold the jump key and stay in the column.  That fills the band
+# between the ledges and the skyline, which a pad flies straight through, and gives
+# a fall off the skyline somewhere to be caught rather than dropping to the street.
+# The column has to be wide enough to hold the player for the whole climb, and there
+# is no steering in this game -- you cross it at whatever speed you are running.  So
+# its width is set from the speed the chunk will be played at, the way the skyline's
+# lead is: fixed in pixels, a vent reached the rooftops at the start of a run and
+# barely cleared the ledges by the end of one.
+UPDRAFT_W = 230                 # at 1x speed; the generator scales it
+UPDRAFT_THRUST = 2.2            # upward pull a frame while the key is held...
+UPDRAFT_MAX_RISE = 11.0         # ...up to this climb rate
+UPDRAFT_DRAG = 0.55             # falling through one without holding is slowed to this
+# The draught fades over the last of the column rather than stopping dead at the top.
+# Cut off sharply, a climb at full rate coasted another 75px on momentum -- out of the
+# column, up among the HUD, and then back down into the lift again, bobbing.
+UPDRAFT_TAPER = 110             # it eases off over this much of the top of the column
+UPDRAFT_FROM_CHUNK = 6
+UPDRAFT_CHANCE = 0.3            # ...in a chunk that has no pad of its own
+UPDRAFT_COIN_LIFT = 70          # coins climbing the column, this far apart
+
 PHANTOM_RISE_ABOVE = 130        # the player this far overhead and it starts to climb
 PHANTOM_RISE_SETTLE = 30        # ...and it stops once level with them
 # Fast enough that the climb takes about as long as the player's flight does.  At 3.4

@@ -24,8 +24,8 @@ def test_it_times_menu_sections_and_gameplay_statements_then_restores_the_method
     asyncio.run(tool.run(game, game.Game(), results.__setitem__, menu_frames=3, play_frames=3))
 
     menu = results["main menu"]["sections_ms"]
-    assert any("CITYSCAPE" in label for label in menu)
-    assert any("SCANLINE" in label for label in menu)
+    assert any("THE CITY" in label for label in menu)
+    assert any("SCANLINES" in label for label in menu)
     assert any("self.background.draw" in label for label in results["gameplay"]["sections_ms"])
     assert results["calibration"]["fullscreen_alpha_blit_ms"] > 0
     assert game.MenuSystem._draw_main_menu is menu_draw

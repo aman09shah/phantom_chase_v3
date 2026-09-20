@@ -3738,62 +3738,53 @@ class MenuSystem:
                 cache[key] = btn_surf
             gfx.blit(surface, btn_surf, (draw_rect.x - 10, draw_rect.y - 10))
 
-    # The main menu used to rebuild its whole skyline, rain and title glow every
-    # frame: about 6,400 line draws and 690 text renders, over the frame budget
-    # before a browser's slowdown. What never changes is built once; what
-    # animates is drawn each frame from cached pieces.
-    MENU_BUILDINGS = (
-        (20, 210, 55), (80, 160, 48), (140, 240, 60), (210, 175, 52), (275, 255, 58),
-        (345, 140, 45), (400, 200, 55), (465, 180, 50), (530, 230, 62), (600, 155, 48),
-        (655, 195, 53), (720, 170, 47), (780, 225, 60), (850, 150, 44), (905, 205, 56),
-        (970, 185, 50), (1030, 245, 65), (1100, 160, 48), (1160, 200, 55), (1225, 175, 50),
-    )
-    MENU_RAIN_CHARS = "0123456789ABCDEF<>/=+*#"
-    MENU_SWEEP_STEPS = 128     # positions the title's sweeping highlight is cached at
-    # The buttons flicker in, then settle: they take clicks from BUTTONS_AT_S
+    # ---- the main menu ---------------------------------------------------------------
+    # The menu is the game, running, with a terminal laid over it.
+    #
+    # What used to be here -- digital rain, a synthwave grid, searchlights, arcs
+    # between buildings, drifting particles -- all competed with seven identical
+    # buttons stacked down the middle, and the buttons won.  The city behind them
+    # was a wall of confetti windows nobody could see, and the chase the whole game
+    # is about was a stick figure an inch tall, hidden in a corner.  So: one idea,
+    # and the room to read it.  The city is the same ParallaxBackground a run is
+    # played in, drifting past; the runner and the Phantom are the same sprites the
+    # run uses, at the same size; and the menu itself moves left, off the art, where
+    # a scrim gives the type something to sit on.
+    MENU_LEFT = 84                  # the column the title and the list share
+    MENU_COL_W = 430
+    MENU_ROW_H = 46
+    MENU_ROW_GAP = 9
+    MENU_TOP = 262                  # the first row
+    MENU_SCROLL = 38.0              # px a second the city drifts past
+    MENU_NIGHT = 80.0               # a game_time the day/night cycle is fully night at
+    MENU_STREET = HEIGHT - 86       # where the runner's feet are
+    MENU_CHASE_X = 0.72             # ...and how far across, as a share of the width
+    MENU_GAP_PX = 250               # how far the Phantom trails the runner, at its closest
+    # A run is played with the camera close, so the sprites are sized for that.  The
+    # menu is a wide shot of the same street: at their own size they read as litter
+    # along the bottom edge rather than as the two figures the game is about.
+    MENU_SPRITE = 1.8
+    # Which stretch of city is on show.  Skyway's cast is cool enough to leave the
+    # runner's cyan alone and throw the Phantom's red forward.
+    MENU_DISTRICT_X = 63 * CHUNK_WIDTH
+    # The list flickers in, then settles: it takes clicks from BUTTONS_AT_S
     TEASER_AT_S = 2.0
     BUTTONS_AT_S = 2.5
     BUTTON_GLITCH_S = 1.5
 
     def _menu_cache(self):
-        """Everything about the main menu background that does not change, built once."""
+        """Everything about the main menu that does not change, built once."""
         cache = getattr(self, '_menu_cache_data', None)
         if cache is not None:
             return cache
-        grid_top = int(HEIGHT * 0.58)
 
-        # Building bodies and outlines, and each window's and sign's fixed
-        # properties, drawn from the same per-building RNG in the same order.
-        city = gfx.surface((WIDTH, grid_top + 5), pygame.SRCALPHA)
-        buildings = []
-        for bx, bh, bw in self.MENU_BUILDINGS:
-            by = grid_top - bh
-            for py_b in range(bh + 5):
-                shade = max(0, int(12 + (py_b / bh) * 6))
-                gfx.line(city, (shade, shade - 2, shade + 10),
-                                 (bx, by + py_b), (bx + bw, by + py_b))
-            gfx.rect(city, (25, 22, 50), (bx, by, bw, bh + 5), 1)
-            rng = random.Random(bx * 31 + bh * 17)
-            windows = []
-            for wy in range(by + 8, by + bh - 8, 12):
-                for wx in range(bx + 5, bx + bw - 5, 9):
-                    if rng.random() > 0.30:
-                        w_type = rng.randint(0, 4)
-                        rate = 1.5 + rng.random() * 2
-                        can_black_out = rng.random() < 0.08
-                        windows.append((wx, wy, w_type, rate, wx * 0.03 + wy * 0.02, wx + wy, can_black_out))
-            sign = None
-            if rng.random() < 0.4:
-                sign_x = bx + rng.randint(5, max(6, bw - 10))
-                sign_h = rng.randint(15, 35)
-                sign_y = by + rng.randint(10, max(11, bh - sign_h - 10))
-                sign = (sign_x, sign_y, sign_h, rng.randint(0, 2))
-            buildings.append((bx, by, bw, windows, sign))
-
-        rain = []
-        for col_i in range(0, WIDTH, 22):
-            rng_col = random.Random(col_i * 7 + 13)
-            rain.append((col_i, rng_col.uniform(30, 80), rng_col.randint(6, 18), rng_col.uniform(0, 500)))
+        # A scrim down the left so white type reads over whatever the city is doing
+        # beneath it.  Squared off, because a gradient that reaches the middle of the
+        # screen dims the one thing the screen is for.
+        edge = self.MENU_LEFT + self.MENU_COL_W + 150
+        scrim = gfx.surface((edge, HEIGHT), pygame.SRCALPHA)
+        for x in range(0, edge, 2):
+            gfx.rect(scrim, (3, 4, 12, int(240 * (1 - x / edge) ** 3.4)), (x, 0, 2, HEIGHT))
 
         scanlines = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         for sl_y in range(0, HEIGHT, 3):
@@ -3807,417 +3798,231 @@ class MenuSystem:
                 gfx.rect(vignette, (0, 0, 0, vig_alpha), (0, 0, 50 - vig_r * 15, HEIGHT))
                 gfx.rect(vignette, (0, 0, 0, vig_alpha), (WIDTH - 50 + vig_r * 15, 0, 50 - vig_r * 15, HEIGHT))
 
-        # Blitted over the whole screen every frame and never drawn on again:
-        # run-length encoded, their blits skip the transparent pixels (12-18x
-        # faster in the browser, identical pixels).
-        for static in (city, scanlines, vignette):
+        # Blitted whole every frame and never drawn on again: run-length encoded, so
+        # the blit skips their transparent pixels.
+        for static in (scrim, scanlines, vignette):
             static.set_alpha(255, pygame.RLEACCEL)
 
         cache = self._menu_cache_data = {
-            'grid_top': grid_top, 'city': city, 'buildings': buildings, 'rain': rain,
-            'scanlines': scanlines, 'vignette': vignette,
-            'window_glow': gfx.surface((WIDTH, grid_top + 5), pygame.SRCALPHA),
-            'grid': gfx.surface((WIDTH, HEIGHT - grid_top), pygame.SRCALPHA),
-            'beams': gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA),
-            'glyphs': {}, 'title_glow': {}, 'sweep': {},
+            'scrim': scrim, 'scanlines': scanlines, 'vignette': vignette,
+            # The boot screen's face, for the small print: the terminal voice the
+            # game already speaks in, against the display face of the title.
+            'mono': SysFont('consolas', 17), 'mono_bold': SysFont('consolas', 17, bold=True),
+            'title': {},
         }
         return cache
 
+    def _menu_scene(self):
+        """The city a run is played in, built once and drifting past behind the menu."""
+        scene = getattr(self, '_menu_scene_data', None)
+        if scene is None:
+            scene = self._menu_scene_data = ParallaxBackground()
+        return scene
+
     def _draw_main_menu(self, surface, title, t, high_score, total_coins, menu_elapsed=0.0):
         cache = self._menu_cache()
-        # === IMMERSIVE CYBERPUNK BACKGROUND ===
-        surface.fill((2, 2, 8))  # Near-black base
-
-        # ── DEEP SPACE GRADIENT with color banding ──
-        for y in range(0, HEIGHT, 2):
-            frac = y / HEIGHT
-            # Dark blue-violet gradient with subtle teal near horizon
-            r = int(3 + frac * 12 + math.sin(t * 0.3 + frac * 3) * 3)
-            g = int(2 + frac * 8 + math.sin(t * 0.5 + frac * 5) * 4)
-            b = int(12 + frac * 40 + math.sin(t * 0.2 + frac * 2) * 8)
-            gfx.line(surface, (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))),
-                             (0, y), (WIDTH, y))
-
-        # ── DIGITAL RAIN (Matrix-style falling characters) ──
-        # ASCII only: the default font has no katakana, so the original
-        # characters rendered as columns of empty boxes.
-        rain_chars = self.MENU_RAIN_CHARS
-        rain_font = get_font(16)
-        glyphs = cache['glyphs']
-        for col_i, speed, length, offset in cache['rain']:
-            for char_j in range(length):
-                cy = int((t * speed + offset + char_j * 22) % (HEIGHT + 200)) - 100
-                if 0 <= cy < HEIGHT:
-                    age = char_j / length
-                    alpha = int(max(0, min(255, (1 - age) * 120)))
-                    if char_j == 0:
-                        # Head character is bright
-                        char_col = (180, 255, 220)
-                        alpha = min(255, alpha + 80)
-                    else:
-                        green_val = max(0, int(180 * (1 - age * 0.7)))
-                        char_col = (0, green_val, int(green_val * 0.4))
-                    if alpha > 10:
-                        ch_idx = (col_i * 3 + char_j + int(t * 5)) % len(rain_chars)
-                        key = (ch_idx, char_col, alpha)
-                        ch_s = glyphs.get(key)
-                        if ch_s is None:
-                            ch_s = glyphs[key] = rain_font.render(rain_chars[ch_idx], True, char_col)
-                            ch_s.set_alpha(alpha)
-                        gfx.blit(surface, ch_s, (col_i, cy))
-
-        # ── NEON HOLOGRAPHIC GRID (perspective with pulse waves) ──
-        grid_top = cache['grid_top']
-        grid_surf = cache['grid']
-        grid_surf.fill((0, 0, 0, 0))
-
-        # Horizontal lines with depth
-        for i in range(25):
-            depth = (i / 25) ** 1.6
-            gy = int(depth * (HEIGHT - grid_top))
-            # Pulse wave: a bright line that sweeps from far to near
-            pulse_pos = (t * 0.4) % 1.0
-            pulse_dist = abs(depth - pulse_pos)
-            pulse_brightness = max(0, 1 - pulse_dist * 5)
-            base_alpha = int(25 + i * 6 + pulse_brightness * 120)
-            cyan_val = min(255, 80 + int(math.sin(t * 1.5 + i * 0.4) * 30) + int(pulse_brightness * 150))
-            col = (0, cyan_val, min(255, cyan_val + 40))
-            gfx.line(grid_surf, (*col, min(255, base_alpha)), (0, gy), (WIDTH, gy), 1)
-            # Second pulse wave offset
-            pulse2_dist = abs(depth - ((t * 0.25 + 0.5) % 1.0))
-            if pulse2_dist < 0.1:
-                p2_alpha = int(80 * (1 - pulse2_dist * 10))
-                gfx.line(grid_surf, (255, 0, 120, p2_alpha), (0, gy), (WIDTH, gy), 2)
-
-        # Vertical converging lines with glow
-        vanish_x = WIDTH // 2
-        vanish_y = -40
-        for i in range(18):
-            bx = int(i * WIDTH / 17)
-            # Animate: lines sway slightly
-            sway = math.sin(t * 0.8 + i * 0.5) * 8
-            end_x = vanish_x + (bx - vanish_x) // 4 + int(sway)
-            cyan_v = min(255, 50 + int(math.sin(t * 1.2 + i * 0.7) * 25))
-            gfx.line(grid_surf, (0, cyan_v, min(255, cyan_v + 30), 45),
-                             (bx, HEIGHT - grid_top), (end_x, vanish_y), 1)
-        gfx.blit(surface, grid_surf, (0, grid_top))
-
-        # ── CYBERPUNK CITYSCAPE (detailed multi-layer) ──
-        gfx.blit(surface, cache['city'], (0, 0))
-        window_glow = cache['window_glow']
-        window_glow.fill((0, 0, 0, 0))
-        for bx, by, bw, windows, sign in cache['buildings']:
-            # Rooftop neon edge
-            roof_pulse = abs(math.sin(t * 1.5 + bx * 0.01)) * 0.5 + 0.5
-            roof_col = (0, int(80 * roof_pulse), int(120 * roof_pulse))
-            gfx.line(surface, roof_col, (bx, by), (bx + bw, by), 2)
-
-            # Animated windows — glowing, some flickering
-            for wx, wy, w_type, rate, phase, blink_phase, can_black_out in windows:
-                flicker = abs(math.sin(t * rate + phase))
-                if w_type == 0:
-                    wc = (0, int(120 + flicker * 100), int(180 + flicker * 75))
-                elif w_type == 1:
-                    wc = (int(180 + flicker * 75), 0, int(80 + flicker * 60))
-                elif w_type == 2:
-                    wc = (int(200 + flicker * 55), int(120 + flicker * 80), 0)
-                elif w_type == 3:
-                    wc = (int(200 + flicker * 55), int(180 + flicker * 60), 0)
-                else:
-                    wc = (int(60 + flicker * 40), int(180 + flicker * 60), int(220 + flicker * 35))
-                # Random blackout flickering (no clamp needed: every channel tops out at 255)
-                if can_black_out and math.sin(t * 12 + blink_phase) > 0.7:
-                    wc = (5, 5, 10)  # Window goes dark
-                gfx.rect(surface, wc, (wx, wy, 4, 6))
-                # Tiny glow around bright windows, all blitted in one go below
-                if flicker > 0.7 and w_type < 2:
-                    gfx.rect(window_glow, (*wc, 20), (wx - 3, wy - 3, 10, 12))
-        gfx.blit(surface, window_glow, (0, 0))
-
-        for bx, by, bw, windows, sign in cache['buildings']:
-            # Neon signs on some buildings (vertical strips)
-            if sign is not None:
-                sign_x, sign_y, sign_h, sign_type = sign
-                sign_pulse = abs(math.sin(t * 3 + bx * 0.1)) * 0.6 + 0.4
-                if sign_type == 0:
-                    sc = (int(255 * sign_pulse), 0, int(120 * sign_pulse))
-                elif sign_type == 1:
-                    sc = (0, int(255 * sign_pulse), int(200 * sign_pulse))
-                else:
-                    sc = (int(255 * sign_pulse), int(180 * sign_pulse), 0)
-                gfx.rect(surface, sc, (sign_x, sign_y, 3, sign_h))
-                # Sign glow
-                sg = gfx.surface((12, sign_h + 8), pygame.SRCALPHA)
-                gfx.rect(sg, (*sc, 25), (0, 0, 12, sign_h + 8))
-                gfx.blit(surface, sg, (sign_x - 5, sign_y - 4))
-
-        # ── VOLUMETRIC LIGHT BEAMS (scanning searchlights) ──
-        beam_surf = cache['beams']
-        for beam_i in range(3):
-            beam_rng = random.Random(beam_i * 97)
-            beam_base_x = beam_rng.randint(200, WIDTH - 200)
-            beam_angle = math.sin(t * 0.5 + beam_i * 2.1) * 0.4
-            beam_y_base = grid_top - beam_rng.randint(20, 80)
-            beam_len = 300
-            beam_w = 40
-            # Only the beam's own box is cleared and blitted: it stays within
-            # 140px of its base (sway under 117px plus half its width).
-            area = pygame.Rect(beam_base_x - 140, beam_y_base - beam_len, 281, beam_len + 1).clip(beam_surf.get_rect())
-            gfx.fill(beam_surf, (0, 0, 0, 0), area)
-            for seg in range(beam_len):
-                seg_frac = seg / beam_len
-                bx1 = beam_base_x + int(math.sin(beam_angle) * seg) - int(beam_w * seg_frac / 2)
-                bx2 = bx1 + int(beam_w * seg_frac)
-                by_seg = beam_y_base - seg
-                if 0 <= by_seg < HEIGHT:
-                    seg_alpha = int(12 * (1 - seg_frac) * (0.5 + 0.5 * abs(math.sin(t * 2 + beam_i))))
-                    if seg_alpha > 1:
-                        gfx.line(beam_surf, (100, 180, 255, seg_alpha),
-                                         (max(0, bx1), by_seg), (min(WIDTH, bx2), by_seg))
-            gfx.blit(surface, beam_surf, area.topleft, area)
-
-        # ── ENERGY ARCS (electrical discharges between buildings) ──
-        if int(t * 4) % 7 < 2:  # Intermittent arcs
-            arc_rng = random.Random(int(t * 2))
-            for _ in range(2):
-                ax1 = arc_rng.randint(100, WIDTH - 200)
-                ay1 = grid_top - arc_rng.randint(30, 150)
-                ax2 = ax1 + arc_rng.randint(60, 200)
-                ay2 = ay1 + arc_rng.randint(-40, 40)
-                # Draw jagged arc
-                prev_x, prev_y = ax1, ay1
-                segments = arc_rng.randint(4, 8)
-                for seg in range(segments):
-                    frac = (seg + 1) / segments
-                    nx = int(ax1 + (ax2 - ax1) * frac + random.randint(-15, 15))
-                    ny = int(ay1 + (ay2 - ay1) * frac + random.randint(-15, 15))
-                    arc_alpha = max(0, int(180 * (1 - frac * 0.5)))
-                    gfx.line(surface, (min(255, 100 + arc_alpha), min(255, 200 + int(arc_alpha * 0.3)), 255),
-                                     (prev_x, prev_y), (nx, ny), 2)
-                    # Glow around arc
-                    as_s = gfx.surface((abs(nx - prev_x) + 20, abs(ny - prev_y) + 20), pygame.SRCALPHA)
-                    gfx.line(as_s, (80, 160, 255, 30), (10, 10),
-                                     (abs(nx - prev_x) + 10, abs(ny - prev_y) + 10), 6)
-                    gfx.blit(surface, as_s, (min(prev_x, nx) - 10, min(prev_y, ny) - 10))
-                    prev_x, prev_y = nx, ny
-
-        # ── ANIMATED RUNNER SILHOUETTE with holographic glow ──
-        runner_x = 160 + int(math.sin(t * 0.8) * 40)
-        runner_y = grid_top - 8
-        leg_anim = math.sin(t * 12)
-
-        # Runner glow aura
-        aura_s = gfx.surface((60, 70), pygame.SRCALPHA)
-        aura_pulse = abs(math.sin(t * 3)) * 0.4 + 0.6
-        gfx.ellipse(aura_s, (0, int(200 * aura_pulse), int(255 * aura_pulse), 20), (0, 0, 60, 70))
-        gfx.blit(surface, aura_s, (runner_x - 30, runner_y - 55))
-
-        # Body
-        gfx.rect(surface, NEON_CYAN, (runner_x - 8, runner_y - 42, 16, 26), border_radius=5)
-        # Body circuit lines
-        gfx.line(surface, (0, 180, 200), (runner_x - 4, runner_y - 38), (runner_x - 4, runner_y - 20), 1)
-        gfx.line(surface, (0, 180, 200), (runner_x + 4, runner_y - 35), (runner_x + 4, runner_y - 22), 1)
-        # Head
-        gfx.circle(surface, NEON_CYAN, (runner_x, runner_y - 50), 9)
-        # Visor (glowing)
-        visor_glow = abs(math.sin(t * 4)) * 80 + 175
-        gfx.rect(surface, (int(visor_glow), 0, int(visor_glow * 0.5)),
-                         (runner_x - 7, runner_y - 53, 14, 5), border_radius=2)
-        # Visor glow
-        vg = gfx.surface((24, 12), pygame.SRCALPHA)
-        gfx.rect(vg, (255, 0, 128, 40), (0, 0, 24, 12), border_radius=4)
-        gfx.blit(surface, vg, (runner_x - 12, runner_y - 56))
-        # Legs with neon joints
-        l1 = int(leg_anim * 10)
-        l2 = int(-leg_anim * 10)
-        gfx.line(surface, NEON_CYAN, (runner_x - 4, runner_y - 16), (runner_x - 4 + l1, runner_y), 3)
-        gfx.line(surface, NEON_CYAN, (runner_x + 4, runner_y - 16), (runner_x + 4 + l2, runner_y), 3)
-        # Knee glow
-        gfx.circle(surface, (0, 255, 200), (runner_x - 4 + l1 // 2, runner_y - 8), 2)
-        gfx.circle(surface, (0, 255, 200), (runner_x + 4 + l2 // 2, runner_y - 8), 2)
-        # Speed trail with glow
-        for i in range(6):
-            trail_x = runner_x - 22 - i * 16
-            ta = max(0, 100 - i * 18)
-            trail_h = 26 - i * 2
-            ts_s = gfx.surface((10, max(1, trail_h)), pygame.SRCALPHA)
-            ts_s.fill((*NEON_CYAN, ta))
-            gfx.blit(surface, ts_s, (trail_x, runner_y - 42 + i))
-
-        # ── PHANTOM SILHOUETTE (menacing, chasing) ──
-        phantom_x = runner_x - 120 + int(math.sin(t * 0.8 + 0.5) * 25)
-        phantom_y = grid_top - 8
-        # Distortion/phase effect
-        phase_off = int(math.sin(t * 8) * 2)
-        # Ghostly body with gradient
-        ph_s = gfx.surface((35, 50), pygame.SRCALPHA)
-        for py_p in range(40):
-            p_alpha = max(0, int(160 * (1 - py_p / 40)))
-            gfx.line(ph_s, (255, 20, 60, p_alpha), (5, py_p), (28, py_p))
-        # Ragged bottom edge
-        for rx in range(5, 28, 4):
-            rh = random.Random(rx + int(t * 3)).randint(2, 8)
-            gfx.line(ph_s, (255, 20, 60, 60), (rx, 35), (rx, 35 + rh))
-        gfx.rect(ph_s, (255, 30, 80, 100), (5, 0, 23, 38), border_radius=8)
-        # Eyes — menacing dual glow
-        eye_pulse_v = int(abs(math.sin(t * 4)) * 100)
-        gfx.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (12, 12), 5)
-        gfx.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (23, 12), 5)
-        gfx.circle(ph_s, (255, 255, 200), (12, 12), 2)
-        gfx.circle(ph_s, (255, 255, 200), (23, 12), 2)
-        gfx.blit(surface, ph_s, (phantom_x - 17 + phase_off, phantom_y - 50))
-        # Red energy trail
-        for i in range(5):
-            tr_x = phantom_x - 28 - i * 14
-            tr_a = max(0, 80 - i * 16)
-            tr_h = 35 - i * 3
-            tr_s = gfx.surface((8, max(1, tr_h)), pygame.SRCALPHA)
-            tr_s.fill((*NEON_RED, tr_a))
-            gfx.blit(surface, tr_s, (tr_x, phantom_y - 45 + i * 2))
-
-        # ── HOLOGRAPHIC TITLE with chromatic aberration & scanlines ──
-        title_font = get_font(96)
-
-        # Glitch timing — more dynamic
-        glitch_active = (int(t * 3) % 11 == 0) or (int(t * 7) % 13 == 0)
-        glitch = int(math.sin(t * 20) * 3) if glitch_active else 0
-        glitch_y = int(math.cos(t * 15) * 1) if glitch_active else 0
-
-        ts_main = text_surface(title, 96, NEON_CYAN)
-        tw = ts_main.get_width()
-        tx = WIDTH // 2 - tw // 2
-        ty = 55
-
-        # Outer glow layers, each composed once
-        for glow_i in range(3, 0, -1):
-            gs = cache['title_glow'].get((title, glow_i))
-            if gs is None:
-                glow_alpha = 20 + glow_i * 8
-                gs = gfx.surface((tw + glow_i * 12, 80), pygame.SRCALPHA)
-                gt = title_font.render(title, True, (0, 100, 120))
-                gt.set_alpha(glow_alpha)
-                gfx.blit(gs, gt, (glow_i * 6, 0))
-                cache['title_glow'][(title, glow_i)] = gs
-            gfx.blit(surface, gs, (tx - glow_i * 6, ty - 2))
-
-        # RGB chromatic split — layered for depth
-        split = 3 + abs(glitch)
-        ts_r = text_surface(title, 96, (255, 0, 60), 90)
-        ts_g = text_surface(title, 96, (0, 255, 120), 70)
-        ts_b = text_surface(title, 96, (0, 80, 255), 90)
-        gfx.blit(surface, ts_r, (tx - split + glitch, ty + 1 + glitch_y))
-        gfx.blit(surface, ts_b, (tx + split - glitch, ty - 1 - glitch_y))
-        gfx.blit(surface, ts_g, (tx + glitch // 2, ty + glitch_y // 2))
-        gfx.blit(surface, ts_main, (tx, ty))
-
-        # Glitch scanline slice through title
-        if glitch_active:
-            slice_y = ty + random.randint(5, 60)
-            slice_h = random.randint(2, 8)
-            slice_shift = random.randint(-20, 20)
-            if 0 < slice_y < HEIGHT - slice_h:
-                try:
-                    strip = gfx.subsurface(surface, (0, slice_y, WIDTH, slice_h)).copy()
-                    gfx.blit(surface, strip, (slice_shift, slice_y))
-                except ValueError:
-                    pass
-
-        # Subtitle with neon glow
-        sub_text = "INFINITE CYBERPUNK RUNNER"
-        sub_pulse = abs(math.sin(t * 2.5))
-        sub_col = (int(80 + sub_pulse * 100), int(80 + sub_pulse * 100), int(140 + sub_pulse * 80))
-        sub_surf = text_surface(sub_text, 36, sub_col)
-        # Subtitle glow
-        sub_glow = text_surface(sub_text, 36, (0, int(60 + sub_pulse * 40), int(80 + sub_pulse * 40)), 60)
-        gfx.blit(surface, sub_glow, (WIDTH // 2 - sub_surf.get_width() // 2 + 1, ty + 73))
-        gfx.blit(surface, sub_surf, (WIDTH // 2 - sub_surf.get_width() // 2, ty + 72))
-
-        # Decorative neon line under title with animated sweep, cached at
-        # MENU_SWEEP_STEPS positions (a step is well under a pixel of colour)
-        line_w = int(tw * 0.85)
-        line_x = WIDTH // 2 - line_w // 2
-        line_y = ty + 102
-        step = int(((t * 0.8) % 1.0) * self.MENU_SWEEP_STEPS)
-        sweep = cache['sweep'].get((line_w, step))
-        if sweep is None:
-            sweep_pos = step / self.MENU_SWEEP_STEPS
-            sweep = gfx.surface((line_w, 6), pygame.SRCALPHA)
-            for i in range(line_w):
-                frac = i / line_w
-                base_intensity = abs(math.sin(frac * math.pi)) * 0.6
-                # Sweeping glow
-                sweep_dist = abs(frac - sweep_pos)
-                sweep_add = max(0, 1 - sweep_dist * 4) * 0.8
-                intensity = min(1.0, base_intensity + sweep_add)
-                lc = (int(intensity * 80), int(intensity * 255), int(intensity * 255))
-                gfx.line(sweep, lc, (i, 0), (i, 2))
-            # Mirror glow line slightly below
-            for i in range(line_w):
-                frac = i / line_w
-                base_intensity = abs(math.sin(frac * math.pi)) * 0.2
-                sweep_dist = abs(frac - sweep_pos)
-                sweep_add = max(0, 1 - sweep_dist * 6) * 0.3
-                intensity = min(1.0, base_intensity + sweep_add)
-                lc = (int(intensity * 60), int(intensity * 180), int(intensity * 180))
-                gfx.line(sweep, lc, (i, 4), (i, 5))
-            cache['sweep'][(line_w, step)] = sweep
-        gfx.blit(surface, sweep, (line_x, line_y))
-
-        # ── FLOATING DATA PARTICLES (holographic orbs) ──
-        for i in range(25):
-            prng = random.Random(i * 47 + 3)
-            speed_x = prng.uniform(15, 55)
-            speed_y_amp = prng.uniform(40, 100)
-            base_y_p = prng.uniform(0.15, 0.75) * HEIGHT
-            px = (int(t * speed_x + i * 53) % (WIDTH + 40)) - 20
-            py = int(base_y_p + math.sin(t * prng.uniform(0.8, 2.0) + i * 1.3) * speed_y_amp * 0.3)
-            if 0 <= py < HEIGHT:
-                pa = int(60 + math.sin(t * 2.5 + i * 0.7) * 35)
-                ps = max(1, int(2 + math.sin(t * 1.5 + i * 0.4) * 1.5))
-                if i % 5 == 0:
-                    pc = (0, min(255, 200 + int(math.sin(t + i) * 55)), 255)  # Cyan
-                elif i % 5 == 1:
-                    pc = (min(255, 220 + int(math.sin(t + i) * 35)), 0, min(255, 150 + int(math.sin(t + i) * 50)))  # Pink
-                elif i % 5 == 2:
-                    pc = (min(255, 200 + int(math.sin(t + i) * 55)), min(255, 150 + int(math.sin(t + i) * 50)), 0)  # Orange
-                elif i % 5 == 3:
-                    pc = (0, min(255, 255), min(255, 150 + int(math.sin(t + i) * 50)))  # Teal
-                else:
-                    pc = (min(255, 150 + int(math.sin(t + i) * 60)), min(255, 100 + int(math.sin(t + i) * 40)), 255)  # Violet
-                # Outer glow
-                glow_sz = ps + 3
-                p_glow = gfx.surface((glow_sz * 2 + 4, glow_sz * 2 + 4), pygame.SRCALPHA)
-                gfx.circle(p_glow, (*pc, int(pa * 0.3)), (glow_sz + 2, glow_sz + 2), glow_sz)
-                gfx.blit(surface, p_glow, (px - glow_sz - 2, py - glow_sz - 2))
-                # Core particle
-                p_surf = gfx.surface((ps * 2 + 2, ps * 2 + 2), pygame.SRCALPHA)
-                gfx.circle(p_surf, (*pc, pa), (ps + 1, ps + 1), ps)
-                gfx.blit(surface, p_surf, (px - ps - 1, py - ps - 1))
-
-        # ── HORIZONTAL SCANLINE OVERLAY (CRT effect) and VIGNETTE (dark corners) ──
+        cam = t * self.MENU_SCROLL
+        # === THE CITY ===
+        # Held at night: the neon is the point, and it reads against nothing else
+        self._menu_scene().draw(surface, cam, t, game_time=self.MENU_NIGHT,
+                                world_x=self.MENU_DISTRICT_X)
+        # === THE STREET AND THE CHASE ===
+        self._draw_menu_street(surface, cam)
+        self._draw_menu_chase(surface, cam, t)
+        # === SCRIM AND TITLE ===
+        gfx.blit(surface, cache['scrim'], (0, 0))
+        self._draw_menu_title(surface, title, t, cache)
+        # === THE LIST ===
+        if menu_elapsed > self.BUTTONS_AT_S:
+            glitch = max(0.0, 1.0 - (menu_elapsed - self.BUTTONS_AT_S) / self.BUTTON_GLITCH_S)
+            self._draw_menu_items(surface, t, cache, glitch)
+        elif menu_elapsed > self.TEASER_AT_S:
+            # Teaser: brief flashes before the list materialises
+            if random.random() < 0.75 * (menu_elapsed - self.TEASER_AT_S) / (self.BUTTONS_AT_S - self.TEASER_AT_S):
+                self._draw_menu_items(surface, t, cache, 0.9)
+        # === STATUS STRIP ===
+        self._draw_menu_status(surface, cache, high_score, total_coins)
+        # === SCANLINES AND VIGNETTE ===
         gfx.blit(surface, cache['scanlines'], (0, 0))
         gfx.blit(surface, cache['vignette'], (0, 0))
 
-        # === STATS BAR ===
-        stats_y = HEIGHT - 42
-        level = getattr(self, 'account_level', None)
-        stats_text = (f"Level {level}  |  " if level else "") + \
-            f"High Score: {high_score}  |  Total Coins: {total_coins}  |  Keyboard, mouse or gamepad"
-        stat_surf = text_surface(stats_text, 26, (80, 90, 120))
-        # Subtle stat glow
-        sg = text_surface(stats_text, 26, (0, 40, 60), 80)
-        gfx.blit(surface, sg, (WIDTH // 2 - stat_surf.get_width() // 2 + 1, stats_y + 1))
-        gfx.blit(surface, stat_surf, (WIDTH // 2 - stat_surf.get_width() // 2, stats_y))
+    def _draw_menu_street(self, surface, cam):
+        """The road they are running on, drawn exactly as a platform in the run is."""
+        y = self.MENU_STREET
+        gfx.rect(surface, (22, 24, 38), (0, y, WIDTH, HEIGHT - y))
+        gfx.rect(surface, (38, 42, 60), (0, y, WIDTH, 6))
+        gfx.line(surface, NEON_CYAN, (0, y), (WIDTH, y), 2)
+        for i in range(WIDTH // 80 + 2):
+            gfx.circle(surface, (120, 0, 170), (int(i * 80 - cam % 80 + 40), y + 18), 3)
 
-        # === BUTTONS (custom styled) — appear after intro delay ===
-        if menu_elapsed > self.BUTTONS_AT_S:
-            # Glitch effect: strong at first, fades to nothing
-            glitch_frac = max(0.0, 1.0 - (menu_elapsed - self.BUTTONS_AT_S) / self.BUTTON_GLITCH_S)
-            self._draw_buttons(surface, t, glitch_amount=glitch_frac)
-        elif menu_elapsed > self.TEASER_AT_S:
-            # Teaser: brief flashes before buttons materialize
-            if random.random() < 0.75 * (menu_elapsed - self.TEASER_AT_S) / (self.BUTTONS_AT_S - self.TEASER_AT_S):
-                self._draw_buttons(surface, t, glitch_amount=0.9)
+    @staticmethod
+    @functools.lru_cache(maxsize=64)
+    def _menu_sprite(sprite, scale):
+        """*sprite* blown up for the menu's wider shot, built once per frame of the cycle."""
+        size = pygame.Surface.get_size(sprite)
+        big = pygame.transform.smoothscale(sprite, (round(size[0] * scale), round(size[1] * scale)))
+        return gfx.wrap(big)
+
+    def _blit_menu_sprite(self, surface, sprite, feet, anchor_x, anchor_y):
+        scale = self.MENU_SPRITE
+        gfx.blit(surface, self._menu_sprite(sprite, scale),
+                 (feet[0] - anchor_x * scale, feet[1] - anchor_y * scale))
+
+    def _draw_menu_chase(self, surface, cam, t):
+        """The runner, and the Phantom closing on it: the game, in one picture."""
+        y, scale = self.MENU_STREET, self.MENU_SPRITE
+        rx = int(WIDTH * self.MENU_CHASE_X)
+        # The Phantom breathes in and out of range rather than holding a fixed
+        # distance, which is what the chase actually feels like to play.
+        px = rx - self.MENU_GAP_PX - int(70 * (1 + math.sin(t * 0.5)))
+        frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
+        self._draw_menu_streaks(surface, t, px - ANCHOR_X * scale + 14,
+                                y - 100, y - 26, NEON_RED, 5)
+        gfx.blit(surface, alpha_ellipse(int(56 * scale), 8, (0, 0, 0, 70)), (px - 28 * scale, y - 3))
+        self._blit_menu_sprite(surface, phantom_frame((150, 30, 45), NEON_RED, frame, 0),
+                               (px, y), ANCHOR_X, ANCHOR_Y)
+        # The eyes are drawn over the sprite rather than baked into it, so without
+        # them the hood has two empty sockets and the whole figure reads as a blob.
+        burn = int(abs(math.sin(t * 2.2)) * 70)
+        for ex, ey in eye_positions(0):
+            eye = (px + ex * scale, y + ey * scale)
+            box = int(15 * scale)
+            gfx.blit(surface, glow_circle(box, box // 2, (255, 190, 60, 70 + burn)),
+                     (eye[0] - box // 2, eye[1] - box // 2))
+            gfx.circle(surface, (255, min(255, 150 + burn), 40), eye, int(3.4 * scale))
+            gfx.circle(surface, (255, 255, 210), eye, int(1.5 * scale))
+
+        # Its stride is tied to the scroll, so the feet do not skate -- the same
+        # rule the run itself uses to keep a planted foot on the ground.
+        step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+        self._draw_menu_streaks(surface, t, rx - RUNNER_AX * scale + 10,
+                                y - 92, y - 30, NEON_CYAN, 4)
+        gfx.blit(surface, alpha_ellipse(int(46 * scale), 8, (0, 0, 0, 65)), (rx - 23 * scale, y - 3))
+        self._blit_menu_sprite(surface, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step),
+                               (rx, y), RUNNER_AX, RUNNER_AY)
+
+    @staticmethod
+    def _draw_menu_streaks(surface, t, back, top, bottom, colour, count):
+        """Air torn open behind something moving.
+
+        They leave the body's trailing edge and fade as they fall behind it.  Started
+        anywhere else they read as loose debris near the figure rather than as its wake.
+        """
+        span = bottom - top
+        for i in range(count):
+            phase = (t * 2.3 + i * 0.41) % 1.0
+            length = int(18 + 46 * phase)
+            sx = int(back - phase * 62)
+            sy = int(top + span * ((i + 0.5) / count) + math.sin(t * 3 + i) * 3)
+            alpha = int(170 * (1 - phase) ** 1.4)
+            if alpha < 10:
+                continue
+            gfx.blit(surface, alpha_rect(length, 2, (*colour, alpha)), (sx - length, sy))
+
+    def _menu_title_lines(self, title):
+        """The title over one line or two: a long one stacks, so it can be set large."""
+        if self.font_lg.size(title)[0] <= self.MENU_COL_W or ' ' not in title:
+            return [title]
+        head, _, tail = title.partition(' ')
+        return [head, tail]
+
+    def _draw_menu_title(self, surface, title, t, cache):
+        x = self.MENU_LEFT
+        mono = cache['mono_bold']
+        eyebrow = mono.render(' '.join("INFINITE RUNNER"), True, (0, 150, 170))
+        gfx.blit(surface, eyebrow, (x + 3, 92))
+
+        lines = self._menu_title_lines(title)
+        y = 118
+        for line in lines:
+            art = cache['title'].get(line)
+            if art is None:
+                # One composed surface for each word of the title: the glow, the
+                # colour split and the face, which never change, built once.
+                w, h = self.font_lg.size(line)
+                art = gfx.surface((w + 26, h + 10), pygame.SRCALPHA)
+                for i in range(3, 0, -1):
+                    glow = self.font_lg.render(line, True, (0, 90, 115))
+                    glow.set_alpha(22 + i * 7)
+                    for dx, dy in ((-i * 2, 0), (i * 2, 0), (0, i)):
+                        gfx.blit(art, glow, (13 + dx, 5 + dy))
+                for colour, dx in (((255, 0, 70), -3), ((0, 90, 255), 3)):
+                    split = self.font_lg.render(line, True, colour)
+                    split.set_alpha(95)
+                    gfx.blit(art, split, (13 + dx, 5))
+                gfx.blit(art, self.font_lg.render(line, True, NEON_CYAN), (13, 5))
+                cache['title'][line] = art
+            # A slice of it tears sideways now and then, and only now and then
+            torn = int(t * 3) % 13 == 0
+            gfx.blit(surface, art, (x - 13 + (int(math.sin(t * 24) * 4) if torn else 0), y - 5))
+            y += self.font_lg.get_height() - 12
+
+        rule_y = y + 6
+        gfx.line(surface, (0, 70, 95), (x, rule_y), (x + self.MENU_COL_W, rule_y), 2)
+        sweep = (math.sin(t * 0.9) * 0.5 + 0.5) * self.MENU_COL_W
+        gfx.line(surface, NEON_CYAN, (x + sweep - 34, rule_y), (x + sweep + 34, rule_y), 2)
+        gfx.blit(surface, cache['mono'].render("OUTRUN THE PHANTOM", True, (120, 132, 170)),
+                 (x + 3, rule_y + 12))
+
+    def _draw_menu_items(self, surface, t, cache, glitch=0.0):
+        """The list: a rule, a label and a marker, rather than seven identical boxes.
+
+        Nothing here is a box.  Seven of those, all the same weight, said every
+        choice mattered equally and hid the screen behind them; a list says PLAY
+        first and lets the city through between the rows.
+        """
+        for name, btn in self.buttons.items():
+            if btn['hidden']:
+                continue
+            if glitch > 0.1 and random.random() < glitch * 0.25:
+                continue                            # a row that has not settled yet
+            rect = btn['rect']
+            hot = btn['hover']
+            lead = name == 'play'                   # the one thing the screen is for
+            slide = int(glitch * random.uniform(-26, 26)) if glitch > 0 else 0
+            x, y = rect.x + slide, rect.y
+            font = self.font_md if lead else self.font_sm
+            colour = WHITE if hot or lead else (150, 162, 196)
+            if hot:
+                # The row lights up from its left edge, like a bar filling
+                gfx.blit(surface, edge_glow(rect.width, rect.height,
+                                            NEON_CYAN if not lead else (120, 255, 235), 60), (x, y))
+            bar = NEON_CYAN if hot else ((0, 130, 150) if lead else (46, 58, 84))
+            gfx.rect(surface, bar, (x, y + 4, 4 if hot or lead else 2, rect.height - 8))
+            # The label always starts at the same place, hovered or not, with the
+            # marker sitting in the gap: a marker that pushed the text along made
+            # the whole list twitch as the selection moved down it.
+            text_x = x + 34
+            label = font.render(btn['text'], True, colour)
+            if glitch > 0.25:
+                for split, off in (((255, 40, 70), -3), ((0, 120, 255), 3)):
+                    torn = font.render(btn['text'], True, split)
+                    torn.set_alpha(110)
+                    gfx.blit(surface, torn, (text_x + off, y + (rect.height - label.get_height()) // 2))
+            gfx.blit(surface, label, (text_x, y + (rect.height - label.get_height()) // 2))
+            if hot:
+                # Drawn rather than typed: the default face has no arrow glyph and
+                # renders an empty box where one would go.
+                mx, my = x + 14, y + rect.height // 2
+                gfx.polygon(surface, NEON_CYAN, ((mx, my - 6), (mx + 10, my), (mx, my + 6)))
+
+    def _draw_menu_status(self, surface, cache, high_score, total_coins):
+        """The bottom strip: what you have, and what drives the menu."""
+        mono, y = cache['mono'], HEIGHT - 34
+        gfx.line(surface, (26, 32, 50), (self.MENU_LEFT, y - 14), (WIDTH - self.MENU_LEFT, y - 14), 1)
+        level = getattr(self, 'account_level', None)
+        fields = ([("LEVEL", f"{level}")] if level else []) + [
+            ("BEST", f"{high_score:,}"), ("COINS", f"{total_coins:,}")]
+        x = self.MENU_LEFT
+        for label, value in fields:
+            tag = mono.render(label, True, (74, 86, 120))
+            gfx.blit(surface, tag, (x, y))
+            x += tag.get_width() + 8
+            num = cache['mono_bold'].render(value, True, (176, 190, 226))
+            gfx.blit(surface, num, (x, y))
+            x += num.get_width() + 26
+        hint = mono.render("ARROWS  ENTER  MOUSE  GAMEPAD", True, (70, 80, 112))
+        gfx.blit(surface, hint, (WIDTH - self.MENU_LEFT - hint.get_width(), y))
 
     def handle_event(self, event, sound=None, menu_elapsed=999.0):
         # Don't process clicks until buttons are visible
@@ -5265,13 +5070,19 @@ class Game:
         def row(i):
             return pygame.Rect(x, sy + sp * i, bw, bh)
 
-        self.menu.add_button('play', 'PLAY', row(0), self.open_modes)
-        self.menu.add_button('daily', 'DAILY RUN', row(1), self.start_daily)
-        self.menu.add_button('shop', 'SHOP', row(2), self.open_shop)
-        self.menu.add_button('stats', 'STATS', row(3), self.open_stats)
-        self.menu.add_button('guide', 'GAME GUIDE', row(4), self.open_guide)
-        self.menu.add_button('settings', 'SETTINGS', row(5), lambda: self.open_settings(STATE_MENU))
-        self.menu.add_button('exit', 'EXIT', row(6), self.exit_game)
+        def menu_row(i):
+            """A row of the main menu's list, down the left column beside the city."""
+            m = MenuSystem
+            return pygame.Rect(m.MENU_LEFT, m.MENU_TOP + (m.MENU_ROW_H + m.MENU_ROW_GAP) * i,
+                               m.MENU_COL_W, m.MENU_ROW_H)
+
+        self.menu.add_button('play', 'PLAY', menu_row(0), self.open_modes)
+        self.menu.add_button('daily', 'DAILY RUN', menu_row(1), self.start_daily)
+        self.menu.add_button('shop', 'SHOP', menu_row(2), self.open_shop)
+        self.menu.add_button('stats', 'STATS', menu_row(3), self.open_stats)
+        self.menu.add_button('guide', 'GAME GUIDE', menu_row(4), self.open_guide)
+        self.menu.add_button('settings', 'SETTINGS', menu_row(5), lambda: self.open_settings(STATE_MENU))
+        self.menu.add_button('exit', 'EXIT', menu_row(6), self.exit_game)
         self.menu.buttons['exit']['hidden'] = WEB    # a browser tab cannot close itself
         self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
         self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)

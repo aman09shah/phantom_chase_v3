@@ -143,7 +143,11 @@ def test_placing_a_coin_does_not_touch_the_world_rng():
 @pytest.mark.parametrize("seed", SEEDS)
 def test_no_ground_wall_crowds_a_ledge(seed):
     world = _world(seed)
-    ledges = [p.get_rect() for p in world.platforms if p.height < 100]
+    # Only ledges low enough to block a jump can trap anyone against a wall; the
+    # skyline tier is 300px overhead, so a wall below one crowds nothing.
+    head_at_apex = game.GROUND_Y - game._MAX_JUMP_HEIGHT - game._PLAYER_H
+    ledges = [p.get_rect() for p in world.platforms
+              if p.height < 100 and p.y - p.move_range + p.height >= head_at_apex]
     for wall in world.obstacles:
         if wall.y != game.GROUND_Y:
             continue
@@ -159,11 +163,17 @@ def test_no_ledge_you_can_walk_under_reaches_a_gap(seed):
     ground = sorted((p.get_rect() for p in world.platforms if p.height >= 100),
                     key=lambda r: r.left)
     gaps = [(a.right, b.left) for a, b in zip(ground, ground[1:]) if b.left > a.right]
+    # The trap is a ledge whose underside a jump from the street actually hits.
+    # The skyline tier is 300px up: a jump tops out well below it, so walking
+    # under one of those is just walking down the street.
+    head_at_apex = game.GROUND_Y - game._MAX_JUMP_HEIGHT - game._PLAYER_H
     for p in world.platforms:
         if p.height >= 100:
             continue
         if p.y + p.move_range + p.height > game.GROUND_Y - game._PLAYER_H:
             continue                                   # a step: jumped onto, not walked under
+        if p.y - p.move_range + p.height < head_at_apex:
+            continue                                   # out of reach overhead
         for left, right in gaps:
             reaches = (p.x - game._JUMP_CLEARANCE < right
                        and p.x + p.width + game._JUMP_CLEARANCE > left)

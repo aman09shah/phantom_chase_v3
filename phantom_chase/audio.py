@@ -20,7 +20,7 @@ except ImportError:         # the browser build ships the baked files instead
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'audio')
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
-             'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect')
+             'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect', 'launch')
 # The chase track, and the chase with each district's layer over it
 MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout', 'tension')
 BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
@@ -109,6 +109,13 @@ class SoundManager:
         self.sounds['powerup'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*self._ev(n,r=0.2), 0.2)
         n = int(sr*0.1); t = np.linspace(0,0.1,n,False)
         self.sounds['double_jump'] = self._mk(np.sin(2*np.pi*600*t)*self._ev(n), 0.2)
+        # The launch pad: a thump you feel, with the air rushing up over it.  Longer
+        # and lower than the jump, because it throws you three times as far.
+        n = int(sr*0.45); t = np.linspace(0,0.45,n,False); f = np.linspace(180,1500,n)
+        air = np.convolve(np.random.uniform(-1,1,n), np.ones(30)/30, 'same')
+        self.sounds['launch'] = self._mk(
+            (np.sin(2*np.pi*np.cumsum(f/sr))*0.7 + air*np.linspace(0.6,0.05,n)
+             + np.sin(2*np.pi*70*t)*np.linspace(1.0,0.0,n)*0.8)*self._ev(n, a=0.004, r=0.3), 0.3)
         # Countdown beep sounds
         n = int(sr*0.15); t = np.linspace(0,0.15,n,False)
         self.sounds['beep_high'] = self._mk(np.sin(2*np.pi*880*t)*self._ev(n, a=0.005, r=0.08), 0.35)

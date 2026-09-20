@@ -147,6 +147,29 @@ def alpha_rect(width, height, rgba, border_radius=0):
     return surf
 
 
+BEAM_STEPS = 10                 # brightnesses a launch beam is cached at
+
+
+@functools.lru_cache(maxsize=16)
+def launch_beam(width, height, rgb, step):
+    """The shaft of light a launch pad throws upwards: brightest at the pad, fading out.
+
+    Blitted with BLEND_RGB_ADD, so it adds light instead of tinting what is behind
+    it -- laid over the dark city with ordinary blending it read as a stained
+    building rather than a beam.  That ignores a surface's own alpha, so each
+    brightness is its own surface, cached at BEAM_STEPS of them.
+    """
+    surf = d.surface((width, height), pygame.SRCALPHA)
+    strength = step / BEAM_STEPS
+    for y in range(0, height, 2):
+        up = y / height                 # 0 at the top of the beam, 1 at the pad
+        taper = int(width * (0.35 + 0.65 * up) / 2)
+        lit = up * up * strength
+        d.rect(surf, tuple(int(c * lit) for c in rgb) + (255,),
+               (width // 2 - taper, height - y - 2, taper * 2, 2))
+    return surf
+
+
 @functools.lru_cache(maxsize=24)
 def edge_glow(width, height, rgb, alpha):
     """A band fading inward from the left edge, built once per strength."""
@@ -194,7 +217,8 @@ def clear_caches():
     _SIZED_FONTS.clear()
     _CACHED_FONTS.clear()
     _DIM.clear()
-    for cached in (glow_circle, alpha_rect, edge_glow, alpha_ellipse, sun_glow, section_bar):
+    for cached in (glow_circle, alpha_rect, edge_glow, alpha_ellipse, sun_glow, section_bar,
+                   launch_beam):
         cached.cache_clear()
 
 

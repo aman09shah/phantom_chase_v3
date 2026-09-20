@@ -60,19 +60,23 @@ CLIP = 3.0
 # The player's recent past, as the chaser was trained to read it.
 EVENTS = ("jump", "dash", "shoot")
 WINDOW = 30                     # frames
-JUMP_VY = -5.0                  # a jump always ends its frame below this
-JUMP_DROP = 1.0                 # ...and at least this much lower than the frame before
+# A jump used to be inferred from the velocity: below -5 and at least 1 lower than the
+# frame before.  That misses a jump cancelled inside the same frame -- taken under a
+# ledge, where the head hits it and the velocity is back to zero before anything looks
+# -- and counts a launch pad, which the player did not jump.  The player counts its own
+# jumps now, the way a dash has always been read from its timer rather than guessed at.
 
 
 def body_state(player):
-    return (float(player.vy), int(player.dash_timer), int(player.fireball_cooldown))
+    return (float(player.vy), int(player.dash_timer), int(player.fireball_cooldown),
+            int(player.jump_count))
 
 
 def detect_events(before, after):
     """(jumped, dashed, shot) for one frame, from body state either side of it."""
-    vy0, dash0, cooldown0 = before
-    vy1, dash1, cooldown1 = after
-    return (vy1 < JUMP_VY and vy1 < vy0 - JUMP_DROP,
+    _, dash0, cooldown0, jumps0 = before
+    _, dash1, cooldown1, jumps1 = after
+    return (jumps1 > jumps0,
             dash0 == 0 and dash1 > 0,
             cooldown0 == 0 and cooldown1 > 0)
 

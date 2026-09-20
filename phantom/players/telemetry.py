@@ -49,8 +49,8 @@ _KEY_GROUPS = (
     (pg.K_f,),
 )
 
-JUMP_VY = -5.0      # a jump always ends its frame below this
-JUMP_DROP = 1.0     # and at least this much lower than the frame before
+# A jump was inferred from the velocity until it turned out to miss one cancelled
+# inside its own frame, and to count a launch pad as a jump; the player counts them.
 
 
 def keys_vector(keys):
@@ -59,17 +59,22 @@ def keys_vector(keys):
 
 
 def body_state(player):
-    return (float(player.vy), int(player.dash_timer), int(player.fireball_cooldown))
+    return (float(player.vy), int(player.dash_timer), int(player.fireball_cooldown),
+            int(player.jump_count))
 
 
 def detect_events(before, after):
-    """(jumped, dashed, shot) for one frame, from body state either side of it."""
-    vy0, dash0, cooldown0 = before
-    vy1, dash1, cooldown1 = after
-    jumped = vy1 < JUMP_VY and vy1 < vy0 - JUMP_DROP
-    dashed = dash0 == 0 and dash1 > 0
-    shot = cooldown0 == 0 and cooldown1 > 0
-    return (int(jumped), int(dashed), int(shot))
+    """(jumped, dashed, shot) for one frame, from body state either side of it.
+
+    The jump is counted by the player rather than read off the velocity.  A guess
+    from velocity misses one cancelled inside the same frame it was made -- jumping
+    under a ledge and hitting your head puts vy back to zero before anything looks
+    -- and reads a launch pad as a jump, which it is not.
+    """
+    _, dash0, cooldown0, jumps0 = before
+    _, dash1, cooldown1, jumps1 = after
+    return (int(jumps1 > jumps0), int(dash0 == 0 and dash1 > 0),
+            int(cooldown0 == 0 and cooldown1 > 0))
 
 
 class Recorder:

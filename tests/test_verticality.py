@@ -1,0 +1,212 @@
+"""The skyline: a tier of the level that only a launch pad reaches.
+
+Every platform used to be clamped within one safe jump of the last, which put the
+whole level in a 196px band of a 720px screen -- the run was flat because three
+quarters of the picture was scenery.  These hold the way up open and honest: the
+pad reaches the skyline, the skyline cannot be reached without it, the street
+underneath is unchanged, and the Phantom comes up after you.
+"""
+
+from itertools import pairwise
+
+import pytest
+
+from phantom.headless import game
+from phantom.nulls import Keys
+from phantom.runner import make_sim
+from phantom.seeding import set_seed
+
+SEEDS = range(12)
+pg = game.pygame
+
+
+def _world(seed, chunks=60):
+    set_seed(seed)
+    world = game.InfiniteWorldGenerator()
+    world.allowed_obstacle_types = ["barrier", "hazard"]
+    for chunk in range(chunks):
+        world.generate_chunk(chunk)
+    return world
+
+
+def _apex(power, start=None):
+    """Where a throw of *power* tops out, by the game's own physics."""
+    y = game.GROUND_Y if start is None else start
+    vy, top = power, y
+    while vy < 0:
+        vy += game.GRAVITY
+        y += vy
+        top = min(top, y)
+    return top
+
+
+# ---- the way up ----------------------------------------------------------------------
+
+def test_a_launch_reaches_the_skyline_and_a_jump_never_does():
+    """The pad is the only way up: that is what makes taking it a decision."""
+    assert _apex(game.LAUNCH_POWER) <= game.SKYLINE_TOP
+
+    # From the street, with everything the player can stack on top of a jump
+    jump = _apex(game.PLAYER_JUMP_POWER)
+    both = _apex(game.PLAYER_JUMP_POWER * game.DOUBLE_JUMP_MULT, start=jump)
+    assert both > game.SKYLINE_FLOOR, "a double jump off the street reaches the skyline"
+
+
+def test_the_skyline_is_a_tier_of_its_own_above_every_other_platform():
+    for seed in SEEDS:
+        world = _world(seed)
+        sky = [p for p in world.platforms if p.sky]
+        rest = [p for p in world.platforms if not p.sky]
+        assert sky, f"seed {seed} generated no skyline at all"
+        assert max(p.y for p in sky) <= game.SKYLINE_FLOOR
+        assert min(p.y for p in sky) >= game.SKYLINE_TOP
+        # Nothing else comes near it, so the two tiers can never be confused
+        assert min(p.y for p in rest) > game.SKYLINE_FLOOR
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_pad_has_somewhere_to_land(seed):
+    """A pad that throws you into empty air is a pad that looks broken."""
+    world = _world(seed)
+    sky = sorted((p for p in world.platforms if p.sky), key=lambda p: p.x)
+    for pad in world.pads:
+        ahead = [p for p in sky if p.x + p.width > pad.x]
+        assert ahead, f"pad at {pad.x} has no skyline ahead of it"
+        assert ahead[0].x - pad.x < 700, f"pad at {pad.x} throws you far short of {ahead[0].x}"
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_pad_stands_on_whole_ground_with_clear_air_over_it(seed):
+    world = _world(seed)
+    for pad in world.pads:
+        half = game.PAD_W // 2 + game._JUMP_CLEARANCE
+        assert any(p.height >= 100 and p.x <= pad.x - half and pad.x + half <= p.x + p.width
+                   for p in world.platforms), f"pad at {pad.x} is over a gap or a ledge edge"
+        assert not any(left - half < pad.x < right + half for left, right in world.gaps)
+        # and nothing to crack your head on as you go up
+        for p in world.platforms:
+            if p.sky or p.height >= 100:
+                continue
+            overlaps = p.x < pad.x + game.PAD_W and p.x + p.width > pad.x - game.PAD_W
+            assert not overlaps, f"ledge at {p.x},{p.y} stands in the column over the pad at {pad.x}"
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_nothing_blocks_the_run_onto_a_pad(seed):
+    """A wall flush against a pad would make the one safe thing in the level a trap."""
+    world = _world(seed)
+    for pad in world.pads:
+        for wall in world.obstacles:
+            if wall.y != game.GROUND_Y:
+                continue
+            r = wall.get_rect()
+            gap = max(pad.x - game.PAD_W // 2 - r.right, r.left - pad.x - game.PAD_W // 2)
+            assert gap >= game._JUMP_CLEARANCE, (pad.x, tuple(r))
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_skyline_runs_never_cross_each_other(seed):
+    """Runs overhang their chunk, so the next one can start inside the last."""
+    world = _world(seed)
+    sky = sorted((p for p in world.platforms if p.sky), key=lambda p: p.x)
+    for a, b in pairwise(sky):
+        assert b.x >= a.x + a.width, ((a.x, a.width), (b.x, b.width))
+
+
+# ---- what it is worth ------------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_high_road_pays_better_and_carries_no_walls(seed):
+    """Sonic's bargain: harder to reach and harder to hold, and worth more."""
+    world = _world(seed)
+    sky = [p for p in world.platforms if p.sky]
+    on_sky = [c for c in world.coins if c.kind == "sky"]
+    assert on_sky, f"seed {seed} put no coins on the skyline"
+    span = sum(p.width for p in sky)
+    assert len(on_sky) / span > 1 / game._COIN_SPACING_X * 2, "the skyline is no better paid than the street"
+    for wall in world.obstacles:
+        assert not any(p.x <= wall.x <= p.x + p.width and abs(p.y - wall.y) < 40 for p in sky), \
+            "a wall on the skyline: its risk is the height, not the traffic"
+
+
+# ---- the physics -----------------------------------------------------------------------
+
+def test_a_pad_throws_the_player_and_the_jump_key_cannot_cut_it():
+    """Not holding jump scales vy by 0.7 a frame; that turned a launch into a hop."""
+    player = game.Player()
+    player.launch()
+    assert player.vy == game.LAUNCH_POWER
+    assert not player.on_ground
+
+    sim = make_sim()
+    sim.reset()
+    sim.player.launch()
+    top = sim.player.y
+    for _ in range(40):
+        sim.step(1 / 60, Keys(set()))            # no keys at all: nothing is held
+        top = min(top, sim.player.y)
+    assert top < game.SKYLINE_FLOOR, f"the launch only reached {top:.0f}"
+
+
+def test_a_double_jump_is_never_spent_making_you_slower():
+    """It sets your speed rather than adding to it, so off a launch it used to brake."""
+    player = game.Player()
+    player.can_double_jump = True
+    player.launch()
+    before, spent = player.vy, player.jumps_left
+    player.jump_buffer = game.JUMP_BUFFER_FRAMES
+    player.update(Keys({pg.K_SPACE}), [], 0, 1 / 60, game.ParticleSystem(), _Silent())
+    assert player.vy <= before + game.GRAVITY + 0.01, "the double jump slowed the climb"
+    assert player.jumps_left == spent, "and it was spent doing so"
+
+
+class _Silent:
+    def play(self, name):
+        pass
+
+
+# ---- the chase still happens up there ---------------------------------------------------
+
+def test_the_phantom_comes_up_after_a_player_on_the_skyline():
+    """A height the chaser cannot follow to would simply end the chase."""
+    sim = make_sim()
+    sim.reset()
+    enemy = sim.enemy
+    enemy.grace = 0.0
+    start = enemy.y
+    sim.player.y = float(game.SKYLINE_TOP)
+    sim.player.world_x = enemy.world_x + 120
+    for _ in range(120):
+        sim.player.y = float(game.SKYLINE_TOP)       # hold them up there
+        sim.player.vy = 0.0
+        enemy.update(sim.player, sim.world.platforms, sim.particles, 0, 0.0, sim.world.obstacles)
+    assert enemy.aloft or enemy.y < start - 200, f"it stayed at {enemy.y:.0f}, from {start:.0f}"
+    assert enemy.y < game.SKYLINE_FLOOR, f"it only climbed to {enemy.y:.0f}"
+
+
+def test_the_phantom_settles_back_down_once_the_player_does():
+    sim = make_sim()
+    sim.reset()
+    enemy = sim.enemy
+    enemy.y = float(game.SKYLINE_TOP)
+    enemy.aloft = True
+    sim.player.y = float(game.GROUND_Y)
+    for _ in range(200):
+        enemy.update(sim.player, sim.world.platforms, sim.particles, 0, 0.0, sim.world.obstacles)
+    assert not enemy.aloft
+    assert enemy.y > game.SKYLINE_FLOOR, f"it hung at {enemy.y:.0f}"
+
+
+# ---- the street is untouched -------------------------------------------------------------
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_the_street_is_still_a_whole_route_on_its_own(seed):
+    """Going up is a choice.  Nobody is ever made to take a pad."""
+    world = _world(seed)
+    street = [p for p in world.platforms if p.height >= 100]
+    covered = 0
+    for chunk in range(4, 60):
+        cs = chunk * game.CHUNK_WIDTH
+        if any(p.x <= cs + game.CHUNK_WIDTH // 2 <= p.x + p.width for p in street):
+            covered += 1
+    assert covered > 50, f"only {covered} of 56 chunks have street at their middle"

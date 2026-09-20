@@ -163,6 +163,43 @@ ROOFTOP_CHANCE = 0.2           # a chunk's chance of a rooftop run...
 ROOFTOP_CHANCE_STACKS = 0.45    # ...in a district of rooftops
 ROOF_COIN_SPACING = 100         # coins along the rooftops, this far apart
 TRAIL_COIN_SPACING = 50         # coins tracing a jump's arc over a gap
+# ---- the way up -------------------------------------------------------------------------
+# A jump clears about 140 px, so every platform the generator makes has to sit within
+# ~98 px of the last one: the whole level lived in a 196 px band of a 720 px screen and
+# the run felt flat because three quarters of the picture was scenery.  Launch pads are
+# the way into the rest of it -- step on one and you are thrown to the rooftops.
+#
+# A launch rises LAUNCH_POWER**2 / (2 * GRAVITY) px: 26.5 gives ~439, enough to carry
+# the player from the street to the skyline tier with room to land.
+LAUNCH_POWER = -26.5
+LAUNCH_LOCK_FRAMES = 20         # the jump key does not cut a launch short this long
+PAD_FROM_CHUNK = 4              # no pads in the opening runway
+PAD_CHANCE = 0.42               # a chunk's chance of a launch pad on its street...
+PAD_CHANCE_STACKS = 0.7         # ...more where the district is built upwards
+PAD_W, PAD_H = 64, 14
+# The skyline: platforms only a launch can reach.  The top is kept clear of the HUD,
+# and the floor is far enough above a normal platform that a jump alone never gets there.
+SKYLINE_TOP = 210
+SKYLINE_FLOOR = 310
+SKYLINE_RUN = (2, 4)            # platforms in a skyline run
+SKYLINE_W = (120, 190)
+SKYLINE_GAP = (70, 110)
+SKYLINE_LEAD = (130, 240)       # the first platform sits this far past the pad it serves
+SKYLINE_COIN_SPACING = 90       # the high road pays better: coins this close together
+PAD_COLUMN = 64                 # a launch rises through this much air either side of the pad
+# The Phantom cannot use a pad -- it has no feet to speak of -- so if the skyline were
+# reachable only by launching, going up would simply end the chase.  It rises instead,
+# which is what a ghost would do and keeps the top of the screen as dangerous as the
+# bottom: height buys you coins and speed, never safety.
+PHANTOM_RISE_ABOVE = 130        # the player this far overhead and it starts to climb
+PHANTOM_RISE_SETTLE = 30        # ...and it stops once level with them
+# Fast enough that the climb takes about as long as the player's flight does.  At 3.4
+# the Phantom was still halfway up a building by the time they had landed again, so a
+# player who stayed on the skyline was not being chased while they were up there.
+# (It is not what makes a run longer: pads add about 8% either way, from the stretch
+# of street a launch carries you over, and the climb speed leaves that untouched.)
+PHANTOM_RISE_SPEED = 8.0        # px a frame, against a launch that leaves at 26.5
+
 POINTS_PER_M = 10
 COIN_POINTS = 25
 COMBO_STEP = 10                 # every 10 coins in a row raises what a coin is worth...

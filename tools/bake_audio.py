@@ -30,7 +30,7 @@ SAMPLE_RATE = 44100
 # Short clips are measured this way because loudness in LUFS needs 0.4 s or more.
 SFX_TARGET_DB = {
     'damage': -13, 'enemy_hit': -14, 'perfect': -13, 'explosion': -14, 'death': -13,
-    'jump': -18, 'double_jump': -18, 'dash': -17, 'shoot': -17, 'land': -24,
+    'jump': -18, 'double_jump': -18, 'dash': -17, 'shoot': -17, 'land': -24, 'launch': -15,
     'coin': -20, 'powerup': -17, 'level_up': -16,
     'phantom_tell': -16, 'stealth': -18, 'phantom_near': -19, 'heartbeat': -17,
     'click': -22, 'static_click': -26, 'beep_high': -17, 'beep_go': -15,

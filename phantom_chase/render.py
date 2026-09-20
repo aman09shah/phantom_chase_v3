@@ -5,6 +5,7 @@ from collections import OrderedDict
 
 import pygame
 
+from phantom_chase import draw as d
 from phantom_chase.screen import HEIGHT, WIDTH
 
 # ============================================================================
@@ -17,14 +18,24 @@ from phantom_chase.screen import HEIGHT, WIDTH
 # matters most. Cached surfaces are shared: never draw on, or set_alpha on, one
 # returned from here.
 
-_FONTS = {}
+_FONTS = OrderedDict()
+_FONTS_MAX = 96          # sizes that animate frame by frame would otherwise pile up
 
 
-def get_font(size):
-    """pygame.font.Font(None, size), built once per size."""
+def real_font(size):
+    """The pygame font for a size in the game's coordinates, built once per size.
+
+    It is built at the screen's scale, so its letters are drawn with every pixel
+    the screen has; what it renders is therefore bigger than the size asked for,
+    which is why nothing outside this module measures or draws with it directly.
+    """
     font = _FONTS.get(size)
     if font is None:
-        font = _FONTS[size] = pygame.font.Font(None, size)
+        font = _FONTS[size] = pygame.font.Font(None, d.font_size(size))
+        if len(_FONTS) > _FONTS_MAX:
+            _FONTS.popitem(last=False)          # least recently used
+    else:
+        _FONTS.move_to_end(size)
     return font
 
 
@@ -37,7 +48,7 @@ def text_surface(text, size, color, alpha=None):
     key = (text, size, color, alpha)
     surf = _TEXT_CACHE.get(key)
     if surf is None:
-        surf = get_font(size).render(text, True, color)
+        surf = d.wrap(real_font(size).render(text, True, color))
         if alpha is not None:
             surf.set_alpha(alpha)
         _TEXT_CACHE[key] = surf
@@ -49,26 +60,70 @@ def text_surface(text, size, color, alpha=None):
 
 
 class CachedFont:
-    """A stand-in for a default-font Font whose render() goes through text_surface.
+    """A font that renders and measures in the game's coordinates.
 
-    For antialiased text with no background, which is all the guide draws.
+    render() goes through the text cache (antialiased, no background, which is all
+    the game draws) and size() answers in the game's coordinates, whatever the
+    screen's scale is.  Everything in the game draws text through one of these.
     """
 
     def __init__(self, px):
         self.px = px
 
-    def render(self, text, antialias, color):
+    def render(self, text, antialias=True, color=(255, 255, 255)):
         return text_surface(text, self.px, color)
+
+    def size(self, text):
+        w, h = real_font(self.px).size(text)
+        return (round(w / d.scale), round(h / d.scale))
+
+    def get_height(self):
+        return round(real_font(self.px).get_height() / d.scale)
+
+
+class SysFont:
+    """A named system font that renders and measures in the game's coordinates.
+
+    The boot screen wants a monospaced face rather than the game's own; like
+    CachedFont it is built at the screen's scale and measures back down, so the
+    code above it goes on working in 1280x720.
+    """
+
+    def __init__(self, name, px, bold=False):
+        self.px, self.font = px, pygame.font.SysFont(name, d.font_size(px), bold=bold)
+
+    def render(self, text, antialias=True, color=(255, 255, 255), background=None):
+        args = (text, antialias, color) if background is None else (text, antialias, color, background)
+        return d.wrap(self.font.render(*args))
+
+    def size(self, text):
+        w, h = self.font.size(text)
+        return (round(w / d.scale), round(h / d.scale))
+
+    def get_height(self):
+        return round(self.font.get_height() / d.scale)
 
 
 _SIZED_FONTS = OrderedDict()
+
+
+def get_font(size):
+    """A font for a size in the game's coordinates, built once per size."""
+    font = _CACHED_FONTS.get(size)
+    if font is None:
+        font = _CACHED_FONTS[size] = CachedFont(size)
+    return font
+
+
+_CACHED_FONTS = OrderedDict()
+_FONTS_MAX = 96          # sizes that animate frame by frame would otherwise pile up
 
 
 def get_font_sized(size, keep=48):
     """Like get_font, for sizes that animate frame to frame: holds only the latest *keep*."""
     font = _SIZED_FONTS.get(size)
     if font is None:
-        font = _SIZED_FONTS[size] = pygame.font.Font(None, size)
+        font = _SIZED_FONTS[size] = CachedFont(size)
         if len(_SIZED_FONTS) > keep:
             _SIZED_FONTS.popitem(last=False)
     else:
@@ -79,53 +134,53 @@ def get_font_sized(size, keep=48):
 @functools.lru_cache(maxsize=512)
 def glow_circle(box, radius, rgba):
     """A transparent box x box surface with a filled RGBA circle at its centre."""
-    surf = pygame.Surface((box, box), pygame.SRCALPHA)
-    pygame.draw.circle(surf, rgba, (box // 2, box // 2), radius)
+    surf = d.surface((box, box), pygame.SRCALPHA)
+    d.circle(surf, rgba, (box / 2, box / 2), radius)
     return surf
 
 
 @functools.lru_cache(maxsize=256)
 def alpha_rect(width, height, rgba, border_radius=0):
     """A transparent surface filled with an RGBA (optionally rounded) rectangle."""
-    surf = pygame.Surface((width, height), pygame.SRCALPHA)
-    pygame.draw.rect(surf, rgba, (0, 0, width, height), border_radius=border_radius)
+    surf = d.surface((width, height), pygame.SRCALPHA)
+    d.rect(surf, rgba, (0, 0, width, height), border_radius=border_radius)
     return surf
 
 
 @functools.lru_cache(maxsize=24)
 def edge_glow(width, height, rgb, alpha):
     """A band fading inward from the left edge, built once per strength."""
-    surf = pygame.Surface((width, height), pygame.SRCALPHA)
+    surf = d.surface((width, height), pygame.SRCALPHA)
     for x in range(width):
         step = int(alpha * (1 - x / width) ** 2)
         if step > 0:
-            pygame.draw.line(surf, (*rgb, step), (x, 0), (x, height))
+            d.rect(surf, (*rgb, step), (x, 0, 1, height))
     return surf
 
 
 @functools.lru_cache(maxsize=64)
 def alpha_ellipse(width, height, rgba):
     """A transparent surface filled with an RGBA ellipse."""
-    surf = pygame.Surface((width, height), pygame.SRCALPHA)
-    pygame.draw.ellipse(surf, rgba, (0, 0, width, height))
+    surf = d.surface((width, height), pygame.SRCALPHA)
+    d.ellipse(surf, rgba, (0, 0, width, height))
     return surf
 
 
 @functools.lru_cache(maxsize=64)
 def sun_glow(sun_r, outer_alpha, inner_alpha):
     """The sun's two-ring halo."""
-    surf = pygame.Surface((sun_r * 4, sun_r * 4), pygame.SRCALPHA)
-    pygame.draw.circle(surf, (255, 220, 100, outer_alpha), (sun_r * 2, sun_r * 2), sun_r * 2)
-    pygame.draw.circle(surf, (255, 240, 150, inner_alpha), (sun_r * 2, sun_r * 2), sun_r)
+    surf = d.surface((sun_r * 4, sun_r * 4), pygame.SRCALPHA)
+    d.circle(surf, (255, 220, 100, outer_alpha), (sun_r * 2, sun_r * 2), sun_r * 2)
+    d.circle(surf, (255, 240, 150, inner_alpha), (sun_r * 2, sun_r * 2), sun_r)
     return surf
 
 
 @functools.lru_cache(maxsize=64)
 def section_bar(width, height, rgb):
     """The guide's tinted section header with its accent edge."""
-    surf = pygame.Surface((width, height), pygame.SRCALPHA)
-    pygame.draw.rect(surf, (*rgb, 25), (0, 0, width, height), border_radius=4)
-    pygame.draw.line(surf, (*rgb, 180), (0, 0), (0, height), 4)
+    surf = d.surface((width, height), pygame.SRCALPHA)
+    d.rect(surf, (*rgb, 25), (0, 0, width, height), border_radius=4)
+    d.rect(surf, (*rgb, 180), (0, 0, 4, height))
     return surf
 
 
@@ -136,6 +191,6 @@ def dim_overlay(alpha):
     """A shared black full-screen layer at *alpha*, instead of a new 1280x720 surface each frame."""
     surf = _DIM.get('surface')
     if surf is None:
-        surf = _DIM['surface'] = pygame.Surface((WIDTH, HEIGHT))
+        surf = _DIM['surface'] = d.surface((WIDTH, HEIGHT))
     surf.set_alpha(alpha)
     return surf

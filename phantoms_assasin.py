@@ -39,10 +39,10 @@ from phantom_chase.tuning import *  # noqa: E402,F403
 from phantom_chase.screen import FPS, HEIGHT, WEB, WIDTH  # noqa: E402
 from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
-from phantom_chase.render import (CachedFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
+from phantom_chase.render import (CachedFont, SysFont, alpha_ellipse, alpha_rect, dim_overlay,  # noqa: E402
                                   edge_glow, get_font, get_font_sized, glow_circle,
                                   section_bar, sun_glow, text_surface)
-from phantom_chase import districts, missions, pad
+from phantom_chase import districts, draw as gfx, missions, pad
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -58,20 +58,43 @@ from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAM
 
 
 WINDOW_SIZE = (1600, 900)        # the window opens this big where the screen has room
+SAVE_FILE = "phantom_chase_save.json"
 
 
 _display = None                 # (fullscreen, sharp) as the display is now set up
 _window = None                  # what SDL shows; the game draws on `screen` instead
-present_scale = 1               # `screen` is this many times smaller than `_window`
 
-# A 1920x1080 screen is one and a half times the game's own 1280x720.  Stretched
-# straight there, whole pixels cannot line up: nearest-neighbour doubles every
-# second row and column (uneven, and rough on text), and a linear stretch is soft.
-# So the frame goes through a buffer exactly twice the game's size -- doubling is
-# exact, every pixel the same -- and the graphics card scales that down to the
-# screen, which it does smoothly and for free.  A downscale keeps far more of the
-# detail than a stretch invents.
-PRESENT_SCALE = 2
+# The game is written on a 1280x720 screen and drawn at whatever the real screen
+# is: on a 1080p monitor every line, letter and sprite is built one and a half
+# times bigger, so fullscreen shows real detail instead of a 720p picture pulled
+# to fit.  Above twice the size there is nothing left to see and the frame costs
+# more than it is worth, so that is the ceiling.
+MAX_RENDER_SCALE = 2.0
+
+
+def choose_render_scale():
+    """How big to draw, from the screen the game will be shown on."""
+    override = os.environ.get('PHANTOM_RENDER_SCALE')
+    if override:
+        return max(1.0, min(MAX_RENDER_SCALE, float(override)))
+    if os.environ.get('SDL_VIDEODRIVER') == 'dummy' or WEB:
+        return 1.0                  # headless, and the browser build has none to spare
+    if not _saved_setting('full_resolution', True):
+        return 1.0                  # turned off by the player, for a computer it was too much for
+    try:
+        width, height = pygame.display.get_desktop_sizes()[0]
+    except (pygame.error, IndexError):
+        return 1.0
+    return max(1.0, min(MAX_RENDER_SCALE, width / WIDTH, height / HEIGHT))
+
+
+def _saved_setting(key, default):
+    """One setting, read from the save file before the game itself has loaded it."""
+    try:
+        with open(SAVE_FILE) as f:
+            return json.load(f).get('settings', {}).get(key, default)
+    except (OSError, ValueError):
+        return default
 
 
 def set_display_mode(fullscreen=False, sharp=True):
@@ -87,60 +110,82 @@ def set_display_mode(fullscreen=False, sharp=True):
     from fullscreen straight to windowed crashes pygame-ce 2.5.8 once any font
     exists.  A new scaling filter re-opens it in the mode it is already in.
     """
-    global screen, _display, _window, present_scale
+    global screen, _display, _window
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
         # Headless (tests, training workers): nothing to scale, and SCALED only
         # prints "no fast renderer available" from every process that imports this.
-        screen = pygame.display.set_mode((WIDTH, HEIGHT))
-        _window, present_scale = None, 1
+        gfx.set_scale(choose_render_scale())     # 1, unless asked for otherwise
+        pygame.display.set_mode((WIDTH, HEIGHT))
+        screen = gfx.surface((WIDTH, HEIGHT))
+        _window = None
         return screen
+    if _display is None:
+        gfx.set_scale(choose_render_scale())     # before anything is drawn or cached
     if _display is None or _display[1] != sharp:
         current = fullscreen if _display is None else _display[0]
-        # Whichever way round, the last step onto the screen is a smooth one
-        os.environ['SDL_RENDER_SCALE_QUALITY'] = 'linear'
-        scale = PRESENT_SCALE if sharp else 1
+        # The frame is already the size of the screen; a window smaller than that
+        # has it scaled down, which SDL does smoothly, or crisply if asked.
+        os.environ['SDL_RENDER_SCALE_QUALITY'] = 'linear' if sharp else 'nearest'
         flags = pygame.SCALED | (pygame.FULLSCREEN if current else pygame.RESIZABLE)
         try:
-            _window = pygame.display.set_mode((WIDTH * scale, HEIGHT * scale), flags)
+            _window = pygame.display.set_mode(gfx.sized((WIDTH, HEIGHT)), flags)
         except pygame.error:
-            _window, scale = pygame.display.set_mode((WIDTH, HEIGHT)), 1
-        present_scale = scale
+            gfx.set_scale(1.0)
+            _window = pygame.display.set_mode((WIDTH, HEIGHT))
         _display = (current, sharp)
+        _allow_small_window()
         if not current and sys.platform == 'win32':
             _size_window(*WINDOW_SIZE)
     if _display[0] != fullscreen:
         pygame.display.toggle_fullscreen()
         _display = (fullscreen, sharp)
         if not fullscreen and sys.platform == 'win32':
+            _allow_small_window()               # leaving fullscreen puts the limit back
             _size_window(*WINDOW_SIZE)
     _window = pygame.display.get_surface()
-    # The game always draws at its own size; presenting enlarges it
-    screen = pygame.Surface((WIDTH, HEIGHT)).convert() if present_scale != 1 else _window
+    # The game draws on its own surface: the same pixels as the window, measured
+    # in the 1280x720 the code is written in.
+    screen = gfx.surface((WIDTH, HEIGHT)).convert()
     return screen
 
 
 def present():
     """Put the frame the game just drew on the screen."""
     if _window is not None and screen is not _window:
-        pygame.transform.scale(screen, _window.get_size(), _window)
+        pygame.Surface.blit(_window, screen, (0, 0))
     pygame.display.flip()
 
 
 def mouse_pos(pos=None):
     """Where the mouse is in the game's own coordinates."""
     x, y = pygame.mouse.get_pos() if pos is None else pos
-    return (x // present_scale, y // present_scale) if present_scale != 1 else (x, y)
+    return (round(x / gfx.scale), round(y / gfx.scale)) if gfx.scale != 1 else (x, y)
 
 
 def logical_event(event):
     """The same event with its mouse position in the game's coordinates."""
-    if present_scale == 1 or not hasattr(event, 'pos'):
+    if gfx.scale == 1 or not hasattr(event, 'pos'):
         return event
     fields = dict(event.dict)
     fields['pos'] = mouse_pos(event.pos)
     if 'rel' in fields:
-        fields['rel'] = (fields['rel'][0] / present_scale, fields['rel'][1] / present_scale)
+        fields['rel'] = (fields['rel'][0] / gfx.scale, fields['rel'][1] / gfx.scale)
     return pygame.event.Event(event.type, fields)
+
+
+def _allow_small_window():
+    """Let the window be smaller than the frame.
+
+    SCALED will not let a window be smaller than the picture it shows, and the
+    picture is now the size of the whole screen: without this the window opens
+    filling it.  Only the smallest size is touched; setting the size through the
+    same object crashed the next switch out of fullscreen, so that still goes
+    through Windows itself.
+    """
+    try:
+        pygame.window.Window.from_display_module().minimum_size = (WIDTH // 2, HEIGHT // 2)
+    except (AttributeError, pygame.error):      # an older pygame, or no window yet
+        pass
 
 
 def _size_window(width, height):
@@ -202,12 +247,10 @@ STATE_CONTROLS = 11
 STATE_MODES = 12
 
 
-SAVE_FILE = "phantom_chase_save.json"
-
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': True, 'fullscreen': False, 'sharp_scaling': True,
-                    'debug_readouts': False,
+                    'debug_readouts': False, 'full_resolution': True,
                     'adaptive_difficulty': False, 'mode': 'rookie'}
 # Who is chasing: the scripted rules, the learned history chaser, or the scripted
 # rules with difficulty that follows the player.
@@ -229,7 +272,7 @@ MODE_INFO = {
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
                   'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SHARP SCALING',
-                  'debug_readouts': 'DEBUG READOUTS'}
+                  'debug_readouts': 'DEBUG READOUTS', 'full_resolution': 'FULL RESOLUTION'}
 # The Phase 05 flow band and skill model that adaptive difficulty runs on.
 DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
 # Shown beside the settings menu for the selected row (adaptive difficulty is
@@ -242,9 +285,11 @@ SETTING_HELP = {
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
     'controls_hint': "The key reminder along the bottom of the screen.",
     'fullscreen': "F11 also toggles it. In a window, drag an edge to resize.",
-    'sharp_scaling': "How the picture is fitted to your screen. ON: through a double-size buffer, sharpest. "
-                     "OFF: stretched straight there, softer and a little cheaper.",
+    'sharp_scaling': "How the picture is fitted to a window smaller than your screen. "
+                     "ON: smoothly. OFF: crisp edges, and a little uneven.",
     'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
+    'full_resolution': "Draw at your screen's own resolution: sharpest, and more work for your "
+                       "computer. Turn off if the game stutters. Takes effect next time you start it.",
     'controls': "Move jump, sprint, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
@@ -605,7 +650,7 @@ class ParticleSystem:
             col = tuple(max(0, min(255, int(c * a))) for c in p.color)
             sx = p.x - cam_x
             if -10 < sx < WIDTH + 10:
-                pygame.draw.circle(surface, col, (int(sx), int(p.y)), sz)
+                gfx.circle(surface, col, (int(sx), int(p.y)), sz)
 
     def clear(self):
         self.particles.clear()
@@ -633,26 +678,26 @@ class ParallaxBackground:
         ]
         for par, col, glow, base_y, minh, maxh, minw, maxw, ming, maxg in cfgs:
             lw = WIDTH * 3
-            surf = pygame.Surface((lw, HEIGHT), pygame.SRCALPHA)
+            surf = gfx.surface((lw, HEIGHT), pygame.SRCALPHA)
             x = 0
             while x < lw:
                 w = random.randint(minw, maxw)
                 h = random.randint(minh, maxh)
                 by = HEIGHT - base_y
-                pygame.draw.rect(surf, col, (x, by-h, w, h+base_y))
-                pygame.draw.line(surf, (col[0]+15, col[1]+10, col[2]+20),
+                gfx.rect(surf, col, (x, by-h, w, h+base_y))
+                gfx.line(surf, (col[0]+15, col[1]+10, col[2]+20),
                                 (x, by-h), (x+w, by-h), 2)
                 for wy in range(by-h+10, by, 16):
                     for wx in range(x+4, x+w-4, 12):
                         if random.random() > 0.4:
-                            pygame.draw.rect(surf, (*glow, 50), (wx, wy, 5, 7))
+                            gfx.rect(surf, (*glow, 50), (wx, wy, 5, 7))
                 x += w + random.randint(ming, maxg)
             # Only the band the buildings occupy is blitted each frame (a full
             # 720px-tall alpha layer was most of the gameplay draw time), in the
             # display's own pixel format.
             band = surf.get_bounding_rect()
             band = pygame.Rect(0, band.y, lw, band.height)
-            layer = surf.subsurface(band).copy()
+            layer = gfx.subsurface(surf, band).copy()
             if pygame.display.get_surface() is not None:
                 layer = layer.convert_alpha()
             # Run-length encoded, so a blit skips the empty sky between buildings
@@ -683,7 +728,7 @@ class ParallaxBackground:
             r = int(nr + (dr - nr) * blend)
             g = int(ng + (dg - ng) * blend)
             b = int(nb + (db - nb) * blend)
-            surface.fill((r, g, b), (0, y, WIDTH, 4))
+            gfx.fill(surface, (r, g, b), (0, y, WIDTH, 4))
 
         # Stars: fade out during day
         star_alpha = 1.0 - blend
@@ -692,39 +737,39 @@ class ParallaxBackground:
                 tw = 0.5 + 0.5 * abs(math.sin(t * 1.5 + phase))
                 c = int(min(255, 150 * tw * br * star_alpha))
                 if c > 5:
-                    pygame.draw.circle(surface, (c, c, min(255, c + 50)), (sx, sy), max(1, int(br)))
+                    gfx.circle(surface, (c, c, min(255, c + 50)), (sx, sy), max(1, int(br)))
 
         # Parallax building layers with day tint
         for surf, par, lw, top in self.layers:
             off = int(cam_x * par) % lw
-            surface.blit(surf, (-off, top))
+            gfx.blit(surface, surf, (-off, top))
             if lw - off < WIDTH:
-                surface.blit(surf, (lw - off, top))
+                gfx.blit(surface, surf, (lw - off, top))
         # The district's cast over the buildings: one surface-alpha fill, cheap in the browser
         tr, tg, tb, ta = districts.tint(world_x if world_x is not None else 0)
         if ta > 0:
             band_top = min(top for _, _, _, top in self.layers)
             cast = getattr(self, '_cast', None)
             if cast is None:
-                cast = self._cast = pygame.Surface((WIDTH, HEIGHT - band_top))
+                cast = self._cast = gfx.surface((WIDTH, HEIGHT - band_top))
             cast.fill((tr, tg, tb))
             cast.set_alpha(ta)
-            surface.blit(cast, (0, band_top))
+            gfx.blit(surface, cast, (0, band_top))
         if blend > 0.1:
             tint = getattr(self, '_tint', None)
             if tint is None:
-                tint = self._tint = pygame.Surface((WIDTH, HEIGHT))
+                tint = self._tint = gfx.surface((WIDTH, HEIGHT))
                 tint.fill((80, 100, 140))
             tint.set_alpha(int(blend * 40))
-            surface.blit(tint, (0, 0))
+            gfx.blit(surface, tint, (0, 0))
 
         # Sun during day
         if blend > 0.3:
             sun_y = int(80 + (1 - blend) * 100)
             sun_r = int(20 + blend * 15)
             gs = sun_glow(sun_r, int(40 * blend), int(80 * blend))
-            surface.blit(gs, (SUN_X - sun_r * 2, sun_y - sun_r * 2))
-            pygame.draw.circle(surface, (255, 230, 120), (SUN_X, sun_y), int(sun_r * 0.7))
+            gfx.blit(surface, gs, (SUN_X - sun_r * 2, sun_y - sun_r * 2))
+            gfx.circle(surface, (255, 230, 120), (SUN_X, sun_y), int(sun_r * 0.7))
 
 
 # ============================================================================
@@ -754,12 +799,12 @@ class Fireball:
                 a = (i+1)/len(self.trail) if self.trail else 0
                 sz = max(1, int(self.radius * a * 0.5))
                 col = NEON_ORANGE if self.is_player else NEON_RED
-                pygame.draw.circle(surface, tuple(int(c*a) for c in col),
+                gfx.circle(surface, tuple(int(c*a) for c in col),
                                   (int(tx - cam_x), int(ty)), sz)
             col = NEON_ORANGE if self.is_player else NEON_RED
-            pygame.draw.circle(surface, col, (int(sx), int(self.y)), self.radius)
-            pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), self.radius, 2)
-            pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), 3)
+            gfx.circle(surface, col, (int(sx), int(self.y)), self.radius)
+            gfx.circle(surface, WHITE, (int(sx), int(self.y)), self.radius, 2)
+            gfx.circle(surface, WHITE, (int(sx), int(self.y)), 3)
 
 
 # ============================================================================
@@ -793,11 +838,11 @@ class Platform:
                 col = (PLATFORM_SIDE[0]+glow, PLATFORM_SIDE[1], PLATFORM_SIDE[2]+glow)
             else:
                 col = PLATFORM_SIDE
-            pygame.draw.rect(surface, col, (sx, self.y, self.width, self.height))
-            pygame.draw.rect(surface, PLATFORM_TOP, (sx, self.y, self.width, 8))
-            pygame.draw.line(surface, self.edge, (sx, self.y), (sx+self.width, self.y), 2)
+            gfx.rect(surface, col, (sx, self.y, self.width, self.height))
+            gfx.rect(surface, PLATFORM_TOP, (sx, self.y, self.width, 8))
+            gfx.line(surface, self.edge, (sx, self.y), (sx+self.width, self.y), 2)
             for i in range(0, self.width, 80):
-                pygame.draw.circle(surface, self.accent, (int(sx+i+40), int(self.y+18)), 3)
+                gfx.circle(surface, self.accent, (int(sx+i+40), int(self.y+18)), 3)
 
 
 # ============================================================================
@@ -821,10 +866,10 @@ class Coin:
         if -30 < sx < WIDTH + 30:
             fy = self.y + math.sin(t*3+self.phase)*5
             gr = 12 + abs(math.sin(t*4+self.phase))*5
-            surface.blit(glow_circle(30, int(gr), (*NEON_YELLOW, 80)), (int(sx-15), int(fy-15)))
-            pygame.draw.circle(surface, NEON_YELLOW, (int(sx), int(fy)), 8)
-            pygame.draw.circle(surface, WHITE, (int(sx), int(fy)), 8, 2)
-            pygame.draw.circle(surface, NEON_RED, (int(sx), int(fy)), 4)
+            gfx.blit(surface, glow_circle(30, int(gr), (*NEON_YELLOW, 80)), (int(sx-15), int(fy-15)))
+            gfx.circle(surface, NEON_YELLOW, (int(sx), int(fy)), 8)
+            gfx.circle(surface, WHITE, (int(sx), int(fy)), 8, 2)
+            gfx.circle(surface, NEON_RED, (int(sx), int(fy)), 4)
 
 
 # ============================================================================
@@ -853,18 +898,18 @@ class PowerUp:
             fy = self.y + math.sin(t*2+self.phase)*8
             col = self.info['color']
             pulse = abs(math.sin(t*3+self.phase))*6
-            surface.blit(glow_circle(40, int(16+pulse), (*col, 60)), (int(sx-20), int(fy-20)))
+            gfx.blit(surface, glow_circle(40, int(16+pulse), (*col, 60)), (int(sx-20), int(fy-20)))
             if self.ptype == 'heal':
                 # Green cross/plus symbol for heal
                 cw, ch = 6, 14
-                pygame.draw.rect(surface, col, (int(sx - cw//2), int(fy - ch//2), cw, ch))
-                pygame.draw.rect(surface, col, (int(sx - ch//2), int(fy - cw//2), ch, cw))
-                pygame.draw.rect(surface, WHITE, (int(sx - cw//2), int(fy - ch//2), cw, ch), 1)
-                pygame.draw.rect(surface, WHITE, (int(sx - ch//2), int(fy - cw//2), ch, cw), 1)
+                gfx.rect(surface, col, (int(sx - cw//2), int(fy - ch//2), cw, ch))
+                gfx.rect(surface, col, (int(sx - ch//2), int(fy - cw//2), ch, cw))
+                gfx.rect(surface, WHITE, (int(sx - cw//2), int(fy - ch//2), cw, ch), 1)
+                gfx.rect(surface, WHITE, (int(sx - ch//2), int(fy - cw//2), ch, cw), 1)
             else:
                 pts = [(sx, fy-12), (sx+10, fy), (sx, fy+12), (sx-10, fy)]
-                pygame.draw.polygon(surface, col, [(int(p[0]),int(p[1])) for p in pts])
-                pygame.draw.polygon(surface, WHITE, [(int(p[0]),int(p[1])) for p in pts], 2)
+                gfx.polygon(surface, col, [(int(p[0]),int(p[1])) for p in pts])
+                gfx.polygon(surface, WHITE, [(int(p[0]),int(p[1])) for p in pts], 2)
 
 
 # ============================================================================
@@ -904,19 +949,19 @@ class Obstacle:
                 r = pygame.Rect(sx - self.width // 2, self.y - self.height,
                                 self.width, self.height)
                 # Body
-                pygame.draw.rect(surface, (20, 60, 80), r, border_radius=4)
-                pygame.draw.rect(surface, NEON_CYAN, r, 3, border_radius=4)
+                gfx.rect(surface, (20, 60, 80), r, border_radius=4)
+                gfx.rect(surface, NEON_CYAN, r, 3, border_radius=4)
                 # Cross-hatch pattern to show "solid wall"
                 for i in range(0, self.width, 10):
-                    pygame.draw.line(surface, (40, 120, 150),
+                    gfx.line(surface, (40, 120, 150),
                                     (int(r.x + i), int(r.y)),
                                     (int(r.x + i), int(r.y + self.height)), 1)
                 for j in range(0, self.height, 10):
-                    pygame.draw.line(surface, (40, 120, 150),
+                    gfx.line(surface, (40, 120, 150),
                                     (int(r.x), int(r.y + j)),
                                     (int(r.x + self.width), int(r.y + j)), 1)
                 # Top highlight
-                pygame.draw.line(surface, WHITE,
+                gfx.line(surface, WHITE,
                                 (int(r.x + 2), int(r.y + 2)),
                                 (int(r.x + self.width - 2), int(r.y + 2)), 2)
 
@@ -931,18 +976,18 @@ class Obstacle:
                     lx = int(sx - self.width // 2 + i * sw)
                     rx = int(lx + sw)
                     mx = int(lx + sw // 2)
-                    pygame.draw.polygon(surface, col, [
+                    gfx.polygon(surface, col, [
                         (lx, int(base_y)), (mx, int(tip_y + i * 5)), (rx, int(base_y))
                     ])
-                    pygame.draw.polygon(surface, (255, 120, 120), [
+                    gfx.polygon(surface, (255, 120, 120), [
                         (lx, int(base_y)), (mx, int(tip_y + i * 5)), (rx, int(base_y))
                     ], 2)
                 # Pulsing danger glow
                 pulse = abs(math.sin(t * 5 + self.phase)) * 6
                 glow_s = alpha_rect(self.width + 20, self.height + 20, (*NEON_RED, int(30 + pulse * 5)), 5)
-                surface.blit(glow_s, (int(sx - self.width // 2 - 10), int(tip_y - 10)))
+                gfx.blit(surface, glow_s, (int(sx - self.width // 2 - 10), int(tip_y - 10)))
                 # Skull warning icon
-                pygame.draw.circle(surface, NEON_YELLOW,
+                gfx.circle(surface, NEON_YELLOW,
                                    (int(sx), int(tip_y - 8)), int(4 + pulse // 2))
 
 
@@ -1194,13 +1239,13 @@ class Player:
 
             # ─── GROUND SHADOW ───
             if self.on_ground:
-                surface.blit(alpha_ellipse(dw + 12, 6, (0, 0, 0, 50)), (cx - (dw + 12) // 2, btm - 2))
+                gfx.blit(surface, alpha_ellipse(dw + 12, 6, (0, 0, 0, 50)), (cx - (dw + 12) // 2, btm - 2))
 
             # ─── DASH AFTERIMAGES ───
             if self.state == "dash":
                 for i in range(1, 5):
                     ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
-                    surface.blit(ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
+                    gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
 
             # ─── JET EXHAUST (when falling) ───
             if not self.on_ground and self.vy > 0:
@@ -1209,31 +1254,31 @@ class Player:
                     jy = btm + 1
                     flicker = VFX_RNG.uniform(0.5, 1.0)
                     jet_h = int(4 + flicker * 6 + abs(self.vy) * 0.3)
-                    jet_s = pygame.Surface((8, jet_h + 4), pygame.SRCALPHA)
+                    jet_s = gfx.surface((8, jet_h + 4), pygame.SRCALPHA)
                     for jj in range(jet_h):
                         ja = max(0, int(180 * (1 - jj / jet_h) * flicker))
                         jr = int(3 * (1 - jj / jet_h))
                         if jr > 0:
-                            pygame.draw.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
-                    surface.blit(jet_s, (jx - 4, jy))
+                            gfx.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
+                    gfx.blit(surface, jet_s, (jx - 4, jy))
 
             # ─── THE RUNNER: a pre-drawn neon figure, its pose from what it is doing ───
             pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
             frame = int(self.world_x / RUNNER_STRIDE_PX) % RUNNER_FRAMES if pose == 'run' else 0
-            surface.blit(runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
+            gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
             # a live glow on the visor, pulsing
             hx, hy = runner_joints(pose, frame)[2]
-            surface.blit(glow_circle(12, 4, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
+            gfx.blit(surface, glow_circle(12, 4, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
                          (cx + int(hx) + 3 - 6, btm + int(hy) - 1 - 6))
 
             # ─── SHIELD BUBBLE ───
             if self.shield_timer > 0:
                 rad = int(max(dw, dh) * 0.8)
-                ss = pygame.Surface((rad * 2 + 10, rad * 2 + 10), pygame.SRCALPHA)
+                ss = gfx.surface((rad * 2 + 10, rad * 2 + 10), pygame.SRCALPHA)
                 sc = rad + 5
                 p = abs(math.sin(gt * 3))
-                pygame.draw.circle(ss, (100, 200, 255, int(20 + p * 15)), (sc, sc), rad)
-                pygame.draw.circle(ss, (180, 240, 255, int(40 + p * 25)), (sc, sc), rad, 2)
+                gfx.circle(ss, (100, 200, 255, int(20 + p * 15)), (sc, sc), rad)
+                gfx.circle(ss, (180, 240, 255, int(40 + p * 25)), (sc, sc), rad, 2)
                 for a_i in range(6):
                     a1 = math.radians(a_i * 60 + gt * 40)
                     a2 = math.radians((a_i + 1) * 60 + gt * 40)
@@ -1241,8 +1286,8 @@ class Player:
                     y1 = int(sc + math.sin(a1) * rad * 0.85)
                     x2 = int(sc + math.cos(a2) * rad * 0.85)
                     y2 = int(sc + math.sin(a2) * rad * 0.85)
-                    pygame.draw.line(ss, (150, 220, 255, int(40 + p * 30)), (x1, y1), (x2, y2), 1)
-                surface.blit(ss, (int(sx - rad - 5), int(by + dh // 2 - rad - 5)))
+                    gfx.line(ss, (150, 220, 255, int(40 + p * 30)), (x1, y1), (x2, y2), 1)
+                gfx.blit(surface, ss, (int(sx - rad - 5), int(by + dh // 2 - rad - 5)))
 
             # ─── SPEED BOOST LINES ───
             if self.speed_boost_timer > 0:
@@ -1252,9 +1297,9 @@ class Player:
                     ly = int(by + VFX_RNG.randint(5, dh - 5))
                     ll = VFX_RNG.randint(8, 22)
                     la = VFX_RNG.randint(100, 200)
-                    line_s = pygame.Surface((ll, 2), pygame.SRCALPHA)
+                    line_s = gfx.surface((ll, 2), pygame.SRCALPHA)
                     line_s.fill((*NEON_YELLOW[:3], la))
-                    surface.blit(line_s, (lx - ll, ly))
+                    gfx.blit(surface, line_s, (lx - ll, ly))
 
         for fb in self.fireballs:
             fb.draw(surface, cam_x)
@@ -2053,13 +2098,13 @@ class ChaserEnemy:
             tell = 1 - self.telegraph_timer / PHANTOM_TELL_FRAMES if self.telegraph_timer > 0 else 0.0
             step = crouch_step(tell)
             if self.on_ground:
-                surface.blit(alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
+                gfx.blit(surface, alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
                              (feet[0] - (self.width + 16) // 2, feet[1] - 2))
             self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, step, 0, flip), flip)
             if tell:
                 gather = int(70 * (1 - tell)) + 20
                 body_h = self.height * crouch_scale(step)[1]
-                pygame.draw.circle(surface, (255, 190, 120), (feet[0], int(self.y - body_h // 2)), gather, 2)
+                gfx.circle(surface, (255, 190, 120), (feet[0], int(self.y - body_h // 2)), gather, 2)
 
             # Eyes — color varies by mode
             pulse = abs(math.sin(t * 3))
@@ -2078,18 +2123,18 @@ class ChaserEnemy:
                 for i in range(3):
                     star_x = sx + math.sin(t * 8 + i * 2.1) * 20
                     star_y = self.y - self.height - 15 + math.cos(t * 8 + i * 2.1) * 5
-                    pygame.draw.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 3)
+                    gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 3)
 
             # Ability indicator above head
             if self.current_ability and self.ability_timer > 0:
                 indicator_col = {'stealth': NEON_PURPLE, 'rage': NEON_RED,
                                 'teleport': NEON_PURPLE, 'shield_break': NEON_ORANGE,
                                 'phase_shift': NEON_BLUE}.get(self.current_ability, WHITE)
-                pygame.draw.circle(surface, indicator_col, (int(sx), int(self.y - self.height - 12)), 6)
-                pygame.draw.circle(surface, WHITE, (int(sx), int(self.y - self.height - 12)), 6, 2)
+                gfx.circle(surface, indicator_col, (int(sx), int(self.y - self.height - 12)), 6)
+                gfx.circle(surface, WHITE, (int(sx), int(self.y - self.height - 12)), 6, 2)
 
             if self.can_shoot:
-                pygame.draw.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
+                gfx.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
 
     # Pulsing colours are stepped, so the baked frames stay a small, fixed set.
     PULSE_STEPS = 6
@@ -2118,7 +2163,7 @@ class ChaserEnemy:
     @staticmethod
     def _blit_sprite(surface, feet, sprite, flip=False):
         anchor = SPRITE_W - ANCHOR_X if flip else ANCHOR_X
-        surface.blit(sprite, (feet[0] - anchor, feet[1] - ANCHOR_Y))
+        gfx.blit(surface, sprite, (feet[0] - anchor, feet[1] - ANCHOR_Y))
 
     @staticmethod
     def _draw_eyes(surface, feet, step, colour, radius, glow_alpha, flip=False):
@@ -2127,9 +2172,9 @@ class ChaserEnemy:
             x, y = feet[0] + (-ex if flip else ex), feet[1] + ey
             box = radius * 4
             glow_alpha = glow_alpha // 20 * 20          # stepped, so the glows stay cached
-            surface.blit(glow_circle(box, radius * 2, (*colour, glow_alpha)), (x - box // 2, y - box // 2))
-            pygame.draw.circle(surface, colour, (x, y), radius)
-            pygame.draw.circle(surface, WHITE, (x, y), max(1, radius // 2))
+            gfx.blit(surface, glow_circle(box, radius * 2, (*colour, glow_alpha)), (x - box // 2, y - box // 2))
+            gfx.circle(surface, colour, (x, y), radius)
+            gfx.circle(surface, WHITE, (x, y), max(1, radius // 2))
 
     def _draw_announcement(self, surface):
         """Full-width banner naming the ability the Phantom just used."""
@@ -2149,34 +2194,34 @@ class ChaserEnemy:
             # Full-width banner background
             banner_h = 70
             banner_y = 75
-            banner_s = pygame.Surface((WIDTH, banner_h), pygame.SRCALPHA)
+            banner_s = gfx.surface((WIDTH, banner_h), pygame.SRCALPHA)
             # Dark tinted background strip
-            pygame.draw.rect(banner_s, (0, 0, 0, min(255, int(180 * frac))),
+            gfx.rect(banner_s, (0, 0, 0, min(255, int(180 * frac))),
                              (0, 0, WIDTH, banner_h))
             # Colored accent lines top and bottom
             line_alpha = min(255, int(255 * frac))
-            pygame.draw.line(banner_s, (*ab_col, line_alpha), (0, 0), (WIDTH, 0), 3)
-            pygame.draw.line(banner_s, (*ab_col, line_alpha), (0, banner_h - 1), (WIDTH, banner_h - 1), 3)
+            gfx.line(banner_s, (*ab_col, line_alpha), (0, 0), (WIDTH, 0), 3)
+            gfx.line(banner_s, (*ab_col, line_alpha), (0, banner_h - 1), (WIDTH, banner_h - 1), 3)
             # Pulsing glow strip
             t_now = pygame.time.get_ticks() / 1000
             pulse = abs(math.sin(t_now * 6)) * 0.5 + 0.5
-            glow_strip = pygame.Surface((WIDTH, banner_h), pygame.SRCALPHA)
+            glow_strip = gfx.surface((WIDTH, banner_h), pygame.SRCALPHA)
             glow_strip.fill((*ab_col, int(15 * pulse * frac)))
-            banner_s.blit(glow_strip, (0, 0))
-            surface.blit(banner_s, (0, banner_y))
+            gfx.blit(banner_s, glow_strip, (0, 0))
+            gfx.blit(surface, banner_s, (0, banner_y))
 
             # Main announcement text — large and bold
             title_font = get_font(52)
             title_txt = title_font.render(f"!!  {self.ability_announce}  !!", True, ab_col)
             title_txt.set_alpha(alpha)
-            surface.blit(title_txt, (WIDTH // 2 - title_txt.get_width() // 2, banner_y + 8))
+            gfx.blit(surface, title_txt, (WIDTH // 2 - title_txt.get_width() // 2, banner_y + 8))
 
             # Description text below
             if ab_desc:
                 desc_font = get_font(28)
                 desc_txt = desc_font.render(ab_desc, True, WHITE)
                 desc_txt.set_alpha(min(255, int(alpha * 0.85)))
-                surface.blit(desc_txt, (WIDTH // 2 - desc_txt.get_width() // 2, banner_y + 44))
+                gfx.blit(surface, desc_txt, (WIDTH // 2 - desc_txt.get_width() // 2, banner_y + 44))
 
 
 # ============================================================================
@@ -2308,16 +2353,16 @@ class CyberGun:
 
         # Body glow
         glow_r = 45 + int(math.sin(self.body_pulse) * 8)
-        surface.blit(glow_circle(glow_r * 2, glow_r, (180, 0, 80, 25)), (gun_screen_x - glow_r + 15, gy - glow_r))
+        gfx.blit(surface, glow_circle(glow_r * 2, glow_r, (180, 0, 80, 25)), (gun_screen_x - glow_r + 15, gy - glow_r))
 
         # Main body
         body_w, body_h = 50, 55
         body_rect = pygame.Rect(gun_screen_x - 5, gy - body_h // 2, body_w, body_h)
-        pygame.draw.rect(surface, (25, 15, 35), body_rect, border_radius=6)
-        pygame.draw.rect(surface, (200, 0, 100), body_rect, 2, border_radius=6)
+        gfx.rect(surface, (25, 15, 35), body_rect, border_radius=6)
+        gfx.rect(surface, (200, 0, 100), body_rect, 2, border_radius=6)
         for offset in range(8, body_h - 8, 8):
             line_alpha = int(80 + math.sin(t * 3 + offset * 0.2) * 40)
-            pygame.draw.line(surface, (200, 0, min(255, 100 + line_alpha)),
+            gfx.line(surface, (200, 0, min(255, 100 + line_alpha)),
                              (body_rect.x + 6, body_rect.y + offset),
                              (body_rect.x + body_w - 6, body_rect.y + offset), 1)
 
@@ -2326,39 +2371,39 @@ class CyberGun:
         barrel_h = 10
         barrel_rect = pygame.Rect(gun_screen_x - barrel_len, gy - barrel_h // 2,
                                    barrel_len, barrel_h)
-        pygame.draw.rect(surface, (40, 20, 50), barrel_rect, border_radius=3)
-        pygame.draw.rect(surface, (220, 0, 120), barrel_rect, 2, border_radius=3)
+        gfx.rect(surface, (40, 20, 50), barrel_rect, border_radius=3)
+        gfx.rect(surface, (220, 0, 120), barrel_rect, 2, border_radius=3)
 
         # Barrel tip glow (charge indicator)
         if self.charge_timer > 0:
             charge_frac = self.charge_timer / self.charge_max
             glow_size = int(6 + charge_frac * 12)
             glow_alpha = int(60 + charge_frac * 180)
-            tip_s = pygame.Surface((glow_size * 2, glow_size * 2), pygame.SRCALPHA)
-            pygame.draw.circle(tip_s, (255, 50, 150, min(255, glow_alpha)),
+            tip_s = gfx.surface((glow_size * 2, glow_size * 2), pygame.SRCALPHA)
+            gfx.circle(tip_s, (255, 50, 150, min(255, glow_alpha)),
                                (glow_size, glow_size), glow_size)
-            pygame.draw.circle(tip_s, (255, 200, 220, min(255, int(glow_alpha * 0.6))),
+            gfx.circle(tip_s, (255, 200, 220, min(255, int(glow_alpha * 0.6))),
                                (glow_size, glow_size), max(1, glow_size // 2))
-            surface.blit(tip_s, (gun_screen_x - barrel_len - glow_size, gy - glow_size))
+            gfx.blit(surface, tip_s, (gun_screen_x - barrel_len - glow_size, gy - glow_size))
         else:
             idle_pulse = int(abs(math.sin(t * 2)) * 40)
-            pygame.draw.circle(surface, (180 + idle_pulse, 0, 80 + idle_pulse),
+            gfx.circle(surface, (180 + idle_pulse, 0, 80 + idle_pulse),
                                (gun_screen_x - barrel_len, gy), 4)
 
         # Eye / sensor
         eye_r = 6 + int(math.sin(t * 4) * 2)
         eye_x = gun_screen_x + 18
-        pygame.draw.circle(surface, (255, 0, 80), (eye_x, gy), eye_r)
-        pygame.draw.circle(surface, (255, 180, 200), (eye_x, gy), max(1, eye_r // 2))
-        pygame.draw.circle(surface, WHITE, (eye_x, gy), eye_r, 1)
+        gfx.circle(surface, (255, 0, 80), (eye_x, gy), eye_r)
+        gfx.circle(surface, (255, 180, 200), (eye_x, gy), max(1, eye_r // 2))
+        gfx.circle(surface, WHITE, (eye_x, gy), eye_r, 1)
 
         # Accent fins
         fin_col = (150, 0, 80)
-        pygame.draw.polygon(surface, fin_col, [
+        gfx.polygon(surface, fin_col, [
             (gun_screen_x + 5, gy - body_h // 2),
             (gun_screen_x + 25, gy - body_h // 2 - 12),
             (gun_screen_x + 40, gy - body_h // 2)])
-        pygame.draw.polygon(surface, fin_col, [
+        gfx.polygon(surface, fin_col, [
             (gun_screen_x + 5, gy + body_h // 2),
             (gun_screen_x + 25, gy + body_h // 2 + 12),
             (gun_screen_x + 40, gy + body_h // 2)])
@@ -2372,11 +2417,11 @@ class CyberGun:
                     a = (i + 1) / max(1, len(proj['trail']))
                     sz = max(1, int(6 * a))
                     col = (int(255 * a), 0, int(120 * a))
-                    pygame.draw.circle(surface, col, (int(tx), int(ty)), sz)
-                pygame.draw.circle(surface, (255, 30, 120), (px, py_proj), 8)
-                pygame.draw.circle(surface, (255, 200, 220), (px, py_proj), 4)
-                pygame.draw.circle(surface, WHITE, (px, py_proj), 8, 2)
-                surface.blit(glow_circle(36, 16, (255, 0, 100, 70)), (px - 18, py_proj - 18))
+                    gfx.circle(surface, col, (int(tx), int(ty)), sz)
+                gfx.circle(surface, (255, 30, 120), (px, py_proj), 8)
+                gfx.circle(surface, (255, 200, 220), (px, py_proj), 4)
+                gfx.circle(surface, WHITE, (px, py_proj), 8, 2)
+                gfx.blit(surface, glow_circle(36, 16, (255, 0, 100, 70)), (px - 18, py_proj - 18))
 
 
 # ============================================================================
@@ -2450,21 +2495,21 @@ class HeliBomb:
             tx, ty = int(self.target_x - cam_x), int(self.target_y)
             w, h = self.blast_radius * 2, self.blast_radius // 2
             if -w < tx < WIDTH + w:
-                marker = pygame.Surface((w + 4, h + 4), pygame.SRCALPHA)
-                pygame.draw.ellipse(marker, (*NEON_RED, int(30 + 50 * f)), (2, 2, w, h))
+                marker = gfx.surface((w + 4, h + 4), pygame.SRCALPHA)
+                gfx.ellipse(marker, (*NEON_RED, int(30 + 50 * f)), (2, 2, w, h))
                 pulse = abs(math.sin(t * (6 + 14 * f)))
-                pygame.draw.ellipse(marker, (*NEON_RED, int(120 + 135 * pulse)), (2, 2, w, h), 2)
+                gfx.ellipse(marker, (*NEON_RED, int(120 + 135 * pulse)), (2, 2, w, h), 2)
                 sw, sh = int(w * (0.25 + 0.75 * f)), max(2, int(h * (0.25 + 0.75 * f)))
-                pygame.draw.ellipse(marker, (0, 0, 0, int(110 * f)),
+                gfx.ellipse(marker, (0, 0, 0, int(110 * f)),
                                     ((w + 4 - sw) // 2, (h + 4 - sh) // 2, sw, sh))
-                surface.blit(marker, (tx - (w + 4) // 2, ty - (h + 4) // 2))
+                gfx.blit(surface, marker, (tx - (w + 4) // 2, ty - (h + 4) // 2))
             sx = self.world_x - cam_x
             if -50 < sx < WIDTH + 50:
                 bomb_w, bomb_h = 16, 20
                 body = (int(sx - bomb_w // 2), int(self.y - bomb_h), bomb_w, bomb_h)
-                pygame.draw.ellipse(surface, (80, 80, 80), body)
-                pygame.draw.ellipse(surface, NEON_ORANGE, body, 2)
-                pygame.draw.line(surface, NEON_YELLOW, (int(sx), int(self.y - bomb_h)),
+                gfx.ellipse(surface, (80, 80, 80), body)
+                gfx.ellipse(surface, NEON_ORANGE, body, 2)
+                gfx.line(surface, NEON_YELLOW, (int(sx), int(self.y - bomb_h)),
                                  (int(sx + 4), int(self.y - bomb_h - 6)), 2)
         else:
             sx = self.world_x - cam_x
@@ -2472,14 +2517,14 @@ class HeliBomb:
             ring_r = int(self.blast_radius * exp_frac)
             ring_alpha = int(200 * (1 - exp_frac))
             if ring_r > 0 and ring_alpha > 0 and -ring_r < sx < WIDTH + ring_r:
-                exp_s = pygame.Surface((ring_r * 2, ring_r * 2), pygame.SRCALPHA)
-                pygame.draw.circle(exp_s, (*NEON_ORANGE, ring_alpha), (ring_r, ring_r), ring_r)
-                pygame.draw.circle(exp_s, (*NEON_YELLOW, min(255, ring_alpha + 30)),
+                exp_s = gfx.surface((ring_r * 2, ring_r * 2), pygame.SRCALPHA)
+                gfx.circle(exp_s, (*NEON_ORANGE, ring_alpha), (ring_r, ring_r), ring_r)
+                gfx.circle(exp_s, (*NEON_YELLOW, min(255, ring_alpha + 30)),
                                    (ring_r, ring_r), max(1, ring_r // 2))
-                surface.blit(exp_s, (int(sx - ring_r), int(self.y - ring_r)))
+                gfx.blit(surface, exp_s, (int(sx - ring_r), int(self.y - ring_r)))
             core_r = int(20 * (1 - exp_frac))
             if core_r > 0:
-                pygame.draw.circle(surface, WHITE, (int(sx), int(self.y)), core_r)
+                gfx.circle(surface, WHITE, (int(sx), int(self.y)), core_r)
 
 
 class HeliBomber:
@@ -2581,7 +2626,7 @@ class HeliBomber:
             # === HELICOPTER BODY (larger) ===
             # Tail boom
             tail_len = 65
-            pygame.draw.line(surface, (50, 50, 60),
+            gfx.line(surface, (50, 50, 60),
                             (ix + 22, gy), (ix + 22 + tail_len, gy - 7), 5)
             # Tail rotor (small)
             tail_x = ix + 22 + tail_len
@@ -2592,47 +2637,47 @@ class HeliBomber:
             ty1 = tail_y + int(math.sin(math.radians(tr_angle)) * tr_len)
             tx2 = tail_x - int(math.cos(math.radians(tr_angle)) * tr_len)
             ty2 = tail_y - int(math.sin(math.radians(tr_angle)) * tr_len)
-            pygame.draw.line(surface, NEON_CYAN, (tx1, ty1), (tx2, ty2), 3)
+            gfx.line(surface, NEON_CYAN, (tx1, ty1), (tx2, ty2), 3)
             # Tail fin
-            pygame.draw.polygon(surface, (60, 60, 70), [
+            gfx.polygon(surface, (60, 60, 70), [
                 (tail_x, tail_y - 16), (tail_x + 12, tail_y), (tail_x, tail_y)])
 
             # Main body (rounded fuselage — bigger)
             body_w, body_h = 60, 32
             body_rect = pygame.Rect(ix - body_w // 2, gy - body_h // 2, body_w, body_h)
-            pygame.draw.rect(surface, (40, 40, 55), body_rect, border_radius=12)
-            pygame.draw.rect(surface, NEON_CYAN, body_rect, 2, border_radius=12)
+            gfx.rect(surface, (40, 40, 55), body_rect, border_radius=12)
+            gfx.rect(surface, NEON_CYAN, body_rect, 2, border_radius=12)
 
             # Cockpit window (bigger)
             window_w = 20
-            pygame.draw.rect(surface, (0, 180, 220),
+            gfx.rect(surface, (0, 180, 220),
                             (ix - body_w // 2 + 4, gy - 8, window_w, 14), border_radius=4)
-            pygame.draw.rect(surface, (0, 255, 255, 120),
+            gfx.rect(surface, (0, 255, 255, 120),
                             (ix - body_w // 2 + 4, gy - 8, window_w, 6), border_radius=3)
 
             # Accent stripes on body
             for i in range(4):
                 stripe_x = ix - 4 + i * 10
                 stripe_alpha = int(100 + math.sin(t * 3 + i) * 40)
-                pygame.draw.line(surface, (0, min(255, stripe_alpha + 80), min(255, stripe_alpha + 120)),
+                gfx.line(surface, (0, min(255, stripe_alpha + 80), min(255, stripe_alpha + 120)),
                                 (stripe_x, gy - body_h // 2 + 5),
                                 (stripe_x, gy + body_h // 2 - 5), 1)
 
             # Landing skids (wider)
             skid_y = gy + body_h // 2 + 3
-            pygame.draw.line(surface, (80, 80, 90), (ix - 24, gy + body_h // 2),
+            gfx.line(surface, (80, 80, 90), (ix - 24, gy + body_h // 2),
                             (ix - 24, skid_y + 5), 2)
-            pygame.draw.line(surface, (80, 80, 90), (ix + 18, gy + body_h // 2),
+            gfx.line(surface, (80, 80, 90), (ix + 18, gy + body_h // 2),
                             (ix + 18, skid_y + 5), 2)
-            pygame.draw.line(surface, (100, 100, 110),
+            gfx.line(surface, (100, 100, 110),
                             (ix - 30, skid_y + 5), (ix - 12, skid_y + 5), 3)
-            pygame.draw.line(surface, (100, 100, 110),
+            gfx.line(surface, (100, 100, 110),
                             (ix + 12, skid_y + 5), (ix + 26, skid_y + 5), 3)
 
             # === MAIN ROTOR (spinning blades — longer) ===
             rotor_y = gy - body_h // 2 - 5
             # Rotor mast
-            pygame.draw.line(surface, (70, 70, 80), (ix, gy - body_h // 2), (ix, rotor_y), 4)
+            gfx.line(surface, (70, 70, 80), (ix, gy - body_h // 2), (ix, rotor_y), 4)
             # Blades (2 blades rotating)
             blade_len = 55
             for offset in [0, 180]:
@@ -2641,23 +2686,23 @@ class HeliBomber:
                 by1 = rotor_y + int(math.sin(angle) * 4)  # Slight 3D tilt
                 bx2 = ix - int(math.cos(angle) * blade_len)
                 by2 = rotor_y - int(math.sin(angle) * 4)
-                pygame.draw.line(surface, (150, 150, 160), (bx1, by1), (bx2, by2), 4)
+                gfx.line(surface, (150, 150, 160), (bx1, by1), (bx2, by2), 4)
                 # Blade tip glow
-                pygame.draw.circle(surface, NEON_CYAN, (bx1, by1), 3)
-                pygame.draw.circle(surface, NEON_CYAN, (bx2, by2), 3)
+                gfx.circle(surface, NEON_CYAN, (bx1, by1), 3)
+                gfx.circle(surface, NEON_CYAN, (bx2, by2), 3)
             # Rotor hub
-            pygame.draw.circle(surface, (100, 100, 110), (ix, rotor_y), 5)
-            pygame.draw.circle(surface, NEON_CYAN, (ix, rotor_y), 5, 2)
+            gfx.circle(surface, (100, 100, 110), (ix, rotor_y), 5)
+            gfx.circle(surface, NEON_CYAN, (ix, rotor_y), 5, 2)
 
             # Rotor blur circle (when spinning fast)
-            surface.blit(glow_circle(blade_len * 2 + 10, blade_len, (100, 200, 255, 18)),
+            gfx.blit(surface, glow_circle(blade_len * 2 + 10, blade_len, (100, 200, 255, 18)),
                          (ix - blade_len - 5, rotor_y - blade_len - 5))
 
             # Warning light (red blink)
             if int(t * 6) % 2 == 0:
-                pygame.draw.circle(surface, NEON_RED, (ix, gy + body_h // 2 - 3), 4)
+                gfx.circle(surface, NEON_RED, (ix, gy + body_h // 2 - 3), 4)
             else:
-                pygame.draw.circle(surface, (80, 0, 0), (ix, gy + body_h // 2 - 3), 4)
+                gfx.circle(surface, (80, 0, 0), (ix, gy + body_h // 2 - 3), 4)
 
 
 
@@ -3148,9 +3193,9 @@ class MenuSystem:
     def __init__(self):
         self.buttons = {}
         self.selected = None   # keyboard focus: a button name
-        self.font_lg = pygame.font.Font(None, 74)
-        self.font_md = pygame.font.Font(None, 48)
-        self.font_sm = pygame.font.Font(None, 36)
+        self.font_lg = get_font(74)
+        self.font_md = get_font(48)
+        self.font_sm = get_font(36)
 
     def add_button(self, name, text, rect, callback, adjust=None):
         """*adjust*, if given, is called with -1 / +1 for LEFT / RIGHT while selected."""
@@ -3177,15 +3222,15 @@ class MenuSystem:
                 surface.fill(MENU_BG)
                 for x in range(0, WIDTH, 40):
                     off = int(math.sin(t + x * 0.01) * 10)
-                    pygame.draw.line(surface, DARK_GRID, (x, 0), (x + off, HEIGHT))
+                    gfx.line(surface, DARK_GRID, (x, 0), (x + off, HEIGHT))
                 for y in range(0, HEIGHT, 40):
                     off = int(math.cos(t + y * 0.01) * 10)
-                    pygame.draw.line(surface, DARK_GRID, (0, y), (WIDTH, y + off))
+                    gfx.line(surface, DARK_GRID, (0, y), (WIDTH, y + off))
             if title:
                 ts = self.font_lg.render(title, True, NEON_CYAN)
                 tsh = self.font_lg.render(title, True, NEON_PURPLE)
-                surface.blit(tsh, (WIDTH // 2 - ts.get_width() // 2 + 3, 83))
-                surface.blit(ts, (WIDTH // 2 - ts.get_width() // 2, 80))
+                gfx.blit(surface, tsh, (WIDTH // 2 - ts.get_width() // 2 + 3, 83))
+                gfx.blit(surface, ts, (WIDTH // 2 - ts.get_width() // 2, 80))
             self._draw_buttons(surface, t)
 
     def _draw_buttons(self, surface, t, glitch_amount=0.0):
@@ -3196,7 +3241,7 @@ class MenuSystem:
                 continue
             key = (btn['text'], btn['hover'], btn['rect'].size)
             if glitch_amount <= 0 and key in cache:
-                surface.blit(cache[key], (btn['rect'].x - 10, btn['rect'].y - 10))
+                gfx.blit(surface, cache[key], (btn['rect'].x - 10, btn['rect'].y - 10))
                 continue
             col = NEON_CYAN if btn['hover'] else WHITE
             bg = (30, 30, 60) if btn['hover'] else (20, 20, 40)
@@ -3215,15 +3260,15 @@ class MenuSystem:
             draw_rect.x += glitch_x
 
             # Button surface for alpha control
-            btn_surf = pygame.Surface((draw_rect.width + 20, draw_rect.height + 20), pygame.SRCALPHA)
+            btn_surf = gfx.surface((draw_rect.width + 20, draw_rect.height + 20), pygame.SRCALPHA)
             btn_inner = pygame.Rect(10, 10, draw_rect.width, draw_rect.height)
 
-            pygame.draw.rect(btn_surf, (*bg, glitch_alpha), btn_inner, border_radius=10)
-            pygame.draw.rect(btn_surf, (*col, glitch_alpha), btn_inner, 3, border_radius=10)
+            gfx.rect(btn_surf, (*bg, glitch_alpha), btn_inner, border_radius=10)
+            gfx.rect(btn_surf, (*col, glitch_alpha), btn_inner, 3, border_radius=10)
 
             # Hover glow
             if btn['hover']:
-                pygame.draw.rect(btn_surf, (*NEON_CYAN, min(255, int(20 * glitch_alpha / 255))),
+                gfx.rect(btn_surf, (*NEON_CYAN, min(255, int(20 * glitch_alpha / 255))),
                                 (5, 5, draw_rect.width + 10, draw_rect.height + 10), border_radius=12)
 
             # Glitch scanlines on button
@@ -3233,7 +3278,7 @@ class MenuSystem:
                     ly = random.randint(10, draw_rect.height + 8)
                     lw = random.randint(20, draw_rect.width)
                     lx = random.randint(10, max(11, draw_rect.width - lw + 10))
-                    pygame.draw.line(btn_surf, (*NEON_CYAN, int(60 * glitch_amount)),
+                    gfx.line(btn_surf, (*NEON_CYAN, int(60 * glitch_amount)),
                                     (lx, ly), (lx + lw, ly), 1)
 
             # RGB split text for glitch
@@ -3249,13 +3294,13 @@ class MenuSystem:
                 txt_r.set_alpha(int(glitch_alpha * 0.4))
                 txt_b = self.font_md.render(btn['text'], True, (50, 50, 255))
                 txt_b.set_alpha(int(glitch_alpha * 0.4))
-                btn_surf.blit(txt_r, (txt_rect.x - split, txt_rect.y))
-                btn_surf.blit(txt_b, (txt_rect.x + split, txt_rect.y))
+                gfx.blit(btn_surf, txt_r, (txt_rect.x - split, txt_rect.y))
+                gfx.blit(btn_surf, txt_b, (txt_rect.x + split, txt_rect.y))
 
-            btn_surf.blit(txt, txt_rect)
+            gfx.blit(btn_surf, txt, txt_rect)
             if glitch_amount <= 0:
                 cache[key] = btn_surf
-            surface.blit(btn_surf, (draw_rect.x - 10, draw_rect.y - 10))
+            gfx.blit(surface, btn_surf, (draw_rect.x - 10, draw_rect.y - 10))
 
     # The main menu used to rebuild its whole skyline, rain and title glow every
     # frame: about 6,400 line draws and 690 text renders, over the frame budget
@@ -3283,15 +3328,15 @@ class MenuSystem:
 
         # Building bodies and outlines, and each window's and sign's fixed
         # properties, drawn from the same per-building RNG in the same order.
-        city = pygame.Surface((WIDTH, grid_top + 5), pygame.SRCALPHA)
+        city = gfx.surface((WIDTH, grid_top + 5), pygame.SRCALPHA)
         buildings = []
         for bx, bh, bw in self.MENU_BUILDINGS:
             by = grid_top - bh
             for py_b in range(bh + 5):
                 shade = max(0, int(12 + (py_b / bh) * 6))
-                pygame.draw.line(city, (shade, shade - 2, shade + 10),
+                gfx.line(city, (shade, shade - 2, shade + 10),
                                  (bx, by + py_b), (bx + bw, by + py_b))
-            pygame.draw.rect(city, (25, 22, 50), (bx, by, bw, bh + 5), 1)
+            gfx.rect(city, (25, 22, 50), (bx, by, bw, bh + 5), 1)
             rng = random.Random(bx * 31 + bh * 17)
             windows = []
             for wy in range(by + 8, by + bh - 8, 12):
@@ -3314,17 +3359,17 @@ class MenuSystem:
             rng_col = random.Random(col_i * 7 + 13)
             rain.append((col_i, rng_col.uniform(30, 80), rng_col.randint(6, 18), rng_col.uniform(0, 500)))
 
-        scanlines = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        scanlines = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         for sl_y in range(0, HEIGHT, 3):
-            pygame.draw.line(scanlines, (0, 0, 0, 12), (0, sl_y), (WIDTH, sl_y))
-        vignette = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            gfx.line(scanlines, (0, 0, 0, 12), (0, sl_y), (WIDTH, sl_y))
+        vignette = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         for vig_r in range(3):
             vig_alpha = 30 - vig_r * 8
             if vig_alpha > 0:
-                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (0, 0, WIDTH, 40 - vig_r * 12))
-                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (0, HEIGHT - 40 + vig_r * 12, WIDTH, 40 - vig_r * 12))
-                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (0, 0, 50 - vig_r * 15, HEIGHT))
-                pygame.draw.rect(vignette, (0, 0, 0, vig_alpha), (WIDTH - 50 + vig_r * 15, 0, 50 - vig_r * 15, HEIGHT))
+                gfx.rect(vignette, (0, 0, 0, vig_alpha), (0, 0, WIDTH, 40 - vig_r * 12))
+                gfx.rect(vignette, (0, 0, 0, vig_alpha), (0, HEIGHT - 40 + vig_r * 12, WIDTH, 40 - vig_r * 12))
+                gfx.rect(vignette, (0, 0, 0, vig_alpha), (0, 0, 50 - vig_r * 15, HEIGHT))
+                gfx.rect(vignette, (0, 0, 0, vig_alpha), (WIDTH - 50 + vig_r * 15, 0, 50 - vig_r * 15, HEIGHT))
 
         # Blitted over the whole screen every frame and never drawn on again:
         # run-length encoded, their blits skip the transparent pixels (12-18x
@@ -3335,9 +3380,9 @@ class MenuSystem:
         cache = self._menu_cache_data = {
             'grid_top': grid_top, 'city': city, 'buildings': buildings, 'rain': rain,
             'scanlines': scanlines, 'vignette': vignette,
-            'window_glow': pygame.Surface((WIDTH, grid_top + 5), pygame.SRCALPHA),
-            'grid': pygame.Surface((WIDTH, HEIGHT - grid_top), pygame.SRCALPHA),
-            'beams': pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA),
+            'window_glow': gfx.surface((WIDTH, grid_top + 5), pygame.SRCALPHA),
+            'grid': gfx.surface((WIDTH, HEIGHT - grid_top), pygame.SRCALPHA),
+            'beams': gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA),
             'glyphs': {}, 'title_glow': {}, 'sweep': {},
         }
         return cache
@@ -3354,7 +3399,7 @@ class MenuSystem:
             r = int(3 + frac * 12 + math.sin(t * 0.3 + frac * 3) * 3)
             g = int(2 + frac * 8 + math.sin(t * 0.5 + frac * 5) * 4)
             b = int(12 + frac * 40 + math.sin(t * 0.2 + frac * 2) * 8)
-            pygame.draw.line(surface, (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))),
+            gfx.line(surface, (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))),
                              (0, y), (WIDTH, y))
 
         # ── DIGITAL RAIN (Matrix-style falling characters) ──
@@ -3383,7 +3428,7 @@ class MenuSystem:
                         if ch_s is None:
                             ch_s = glyphs[key] = rain_font.render(rain_chars[ch_idx], True, char_col)
                             ch_s.set_alpha(alpha)
-                        surface.blit(ch_s, (col_i, cy))
+                        gfx.blit(surface, ch_s, (col_i, cy))
 
         # ── NEON HOLOGRAPHIC GRID (perspective with pulse waves) ──
         grid_top = cache['grid_top']
@@ -3401,12 +3446,12 @@ class MenuSystem:
             base_alpha = int(25 + i * 6 + pulse_brightness * 120)
             cyan_val = min(255, 80 + int(math.sin(t * 1.5 + i * 0.4) * 30) + int(pulse_brightness * 150))
             col = (0, cyan_val, min(255, cyan_val + 40))
-            pygame.draw.line(grid_surf, (*col, min(255, base_alpha)), (0, gy), (WIDTH, gy), 1)
+            gfx.line(grid_surf, (*col, min(255, base_alpha)), (0, gy), (WIDTH, gy), 1)
             # Second pulse wave offset
             pulse2_dist = abs(depth - ((t * 0.25 + 0.5) % 1.0))
             if pulse2_dist < 0.1:
                 p2_alpha = int(80 * (1 - pulse2_dist * 10))
-                pygame.draw.line(grid_surf, (255, 0, 120, p2_alpha), (0, gy), (WIDTH, gy), 2)
+                gfx.line(grid_surf, (255, 0, 120, p2_alpha), (0, gy), (WIDTH, gy), 2)
 
         # Vertical converging lines with glow
         vanish_x = WIDTH // 2
@@ -3417,19 +3462,19 @@ class MenuSystem:
             sway = math.sin(t * 0.8 + i * 0.5) * 8
             end_x = vanish_x + (bx - vanish_x) // 4 + int(sway)
             cyan_v = min(255, 50 + int(math.sin(t * 1.2 + i * 0.7) * 25))
-            pygame.draw.line(grid_surf, (0, cyan_v, min(255, cyan_v + 30), 45),
+            gfx.line(grid_surf, (0, cyan_v, min(255, cyan_v + 30), 45),
                              (bx, HEIGHT - grid_top), (end_x, vanish_y), 1)
-        surface.blit(grid_surf, (0, grid_top))
+        gfx.blit(surface, grid_surf, (0, grid_top))
 
         # ── CYBERPUNK CITYSCAPE (detailed multi-layer) ──
-        surface.blit(cache['city'], (0, 0))
+        gfx.blit(surface, cache['city'], (0, 0))
         window_glow = cache['window_glow']
         window_glow.fill((0, 0, 0, 0))
         for bx, by, bw, windows, sign in cache['buildings']:
             # Rooftop neon edge
             roof_pulse = abs(math.sin(t * 1.5 + bx * 0.01)) * 0.5 + 0.5
             roof_col = (0, int(80 * roof_pulse), int(120 * roof_pulse))
-            pygame.draw.line(surface, roof_col, (bx, by), (bx + bw, by), 2)
+            gfx.line(surface, roof_col, (bx, by), (bx + bw, by), 2)
 
             # Animated windows — glowing, some flickering
             for wx, wy, w_type, rate, phase, blink_phase, can_black_out in windows:
@@ -3447,11 +3492,11 @@ class MenuSystem:
                 # Random blackout flickering (no clamp needed: every channel tops out at 255)
                 if can_black_out and math.sin(t * 12 + blink_phase) > 0.7:
                     wc = (5, 5, 10)  # Window goes dark
-                pygame.draw.rect(surface, wc, (wx, wy, 4, 6))
+                gfx.rect(surface, wc, (wx, wy, 4, 6))
                 # Tiny glow around bright windows, all blitted in one go below
                 if flicker > 0.7 and w_type < 2:
-                    pygame.draw.rect(window_glow, (*wc, 20), (wx - 3, wy - 3, 10, 12))
-        surface.blit(window_glow, (0, 0))
+                    gfx.rect(window_glow, (*wc, 20), (wx - 3, wy - 3, 10, 12))
+        gfx.blit(surface, window_glow, (0, 0))
 
         for bx, by, bw, windows, sign in cache['buildings']:
             # Neon signs on some buildings (vertical strips)
@@ -3464,11 +3509,11 @@ class MenuSystem:
                     sc = (0, int(255 * sign_pulse), int(200 * sign_pulse))
                 else:
                     sc = (int(255 * sign_pulse), int(180 * sign_pulse), 0)
-                pygame.draw.rect(surface, sc, (sign_x, sign_y, 3, sign_h))
+                gfx.rect(surface, sc, (sign_x, sign_y, 3, sign_h))
                 # Sign glow
-                sg = pygame.Surface((12, sign_h + 8), pygame.SRCALPHA)
-                pygame.draw.rect(sg, (*sc, 25), (0, 0, 12, sign_h + 8))
-                surface.blit(sg, (sign_x - 5, sign_y - 4))
+                sg = gfx.surface((12, sign_h + 8), pygame.SRCALPHA)
+                gfx.rect(sg, (*sc, 25), (0, 0, 12, sign_h + 8))
+                gfx.blit(surface, sg, (sign_x - 5, sign_y - 4))
 
         # ── VOLUMETRIC LIGHT BEAMS (scanning searchlights) ──
         beam_surf = cache['beams']
@@ -3482,7 +3527,7 @@ class MenuSystem:
             # Only the beam's own box is cleared and blitted: it stays within
             # 140px of its base (sway under 117px plus half its width).
             area = pygame.Rect(beam_base_x - 140, beam_y_base - beam_len, 281, beam_len + 1).clip(beam_surf.get_rect())
-            beam_surf.fill((0, 0, 0, 0), area)
+            gfx.fill(beam_surf, (0, 0, 0, 0), area)
             for seg in range(beam_len):
                 seg_frac = seg / beam_len
                 bx1 = beam_base_x + int(math.sin(beam_angle) * seg) - int(beam_w * seg_frac / 2)
@@ -3491,9 +3536,9 @@ class MenuSystem:
                 if 0 <= by_seg < HEIGHT:
                     seg_alpha = int(12 * (1 - seg_frac) * (0.5 + 0.5 * abs(math.sin(t * 2 + beam_i))))
                     if seg_alpha > 1:
-                        pygame.draw.line(beam_surf, (100, 180, 255, seg_alpha),
+                        gfx.line(beam_surf, (100, 180, 255, seg_alpha),
                                          (max(0, bx1), by_seg), (min(WIDTH, bx2), by_seg))
-            surface.blit(beam_surf, area.topleft, area)
+            gfx.blit(surface, beam_surf, area.topleft, area)
 
         # ── ENERGY ARCS (electrical discharges between buildings) ──
         if int(t * 4) % 7 < 2:  # Intermittent arcs
@@ -3511,13 +3556,13 @@ class MenuSystem:
                     nx = int(ax1 + (ax2 - ax1) * frac + random.randint(-15, 15))
                     ny = int(ay1 + (ay2 - ay1) * frac + random.randint(-15, 15))
                     arc_alpha = max(0, int(180 * (1 - frac * 0.5)))
-                    pygame.draw.line(surface, (min(255, 100 + arc_alpha), min(255, 200 + int(arc_alpha * 0.3)), 255),
+                    gfx.line(surface, (min(255, 100 + arc_alpha), min(255, 200 + int(arc_alpha * 0.3)), 255),
                                      (prev_x, prev_y), (nx, ny), 2)
                     # Glow around arc
-                    as_s = pygame.Surface((abs(nx - prev_x) + 20, abs(ny - prev_y) + 20), pygame.SRCALPHA)
-                    pygame.draw.line(as_s, (80, 160, 255, 30), (10, 10),
+                    as_s = gfx.surface((abs(nx - prev_x) + 20, abs(ny - prev_y) + 20), pygame.SRCALPHA)
+                    gfx.line(as_s, (80, 160, 255, 30), (10, 10),
                                      (abs(nx - prev_x) + 10, abs(ny - prev_y) + 10), 6)
-                    surface.blit(as_s, (min(prev_x, nx) - 10, min(prev_y, ny) - 10))
+                    gfx.blit(surface, as_s, (min(prev_x, nx) - 10, min(prev_y, ny) - 10))
                     prev_x, prev_y = nx, ny
 
         # ── ANIMATED RUNNER SILHOUETTE with holographic glow ──
@@ -3526,42 +3571,42 @@ class MenuSystem:
         leg_anim = math.sin(t * 12)
 
         # Runner glow aura
-        aura_s = pygame.Surface((60, 70), pygame.SRCALPHA)
+        aura_s = gfx.surface((60, 70), pygame.SRCALPHA)
         aura_pulse = abs(math.sin(t * 3)) * 0.4 + 0.6
-        pygame.draw.ellipse(aura_s, (0, int(200 * aura_pulse), int(255 * aura_pulse), 20), (0, 0, 60, 70))
-        surface.blit(aura_s, (runner_x - 30, runner_y - 55))
+        gfx.ellipse(aura_s, (0, int(200 * aura_pulse), int(255 * aura_pulse), 20), (0, 0, 60, 70))
+        gfx.blit(surface, aura_s, (runner_x - 30, runner_y - 55))
 
         # Body
-        pygame.draw.rect(surface, NEON_CYAN, (runner_x - 8, runner_y - 42, 16, 26), border_radius=5)
+        gfx.rect(surface, NEON_CYAN, (runner_x - 8, runner_y - 42, 16, 26), border_radius=5)
         # Body circuit lines
-        pygame.draw.line(surface, (0, 180, 200), (runner_x - 4, runner_y - 38), (runner_x - 4, runner_y - 20), 1)
-        pygame.draw.line(surface, (0, 180, 200), (runner_x + 4, runner_y - 35), (runner_x + 4, runner_y - 22), 1)
+        gfx.line(surface, (0, 180, 200), (runner_x - 4, runner_y - 38), (runner_x - 4, runner_y - 20), 1)
+        gfx.line(surface, (0, 180, 200), (runner_x + 4, runner_y - 35), (runner_x + 4, runner_y - 22), 1)
         # Head
-        pygame.draw.circle(surface, NEON_CYAN, (runner_x, runner_y - 50), 9)
+        gfx.circle(surface, NEON_CYAN, (runner_x, runner_y - 50), 9)
         # Visor (glowing)
         visor_glow = abs(math.sin(t * 4)) * 80 + 175
-        pygame.draw.rect(surface, (int(visor_glow), 0, int(visor_glow * 0.5)),
+        gfx.rect(surface, (int(visor_glow), 0, int(visor_glow * 0.5)),
                          (runner_x - 7, runner_y - 53, 14, 5), border_radius=2)
         # Visor glow
-        vg = pygame.Surface((24, 12), pygame.SRCALPHA)
-        pygame.draw.rect(vg, (255, 0, 128, 40), (0, 0, 24, 12), border_radius=4)
-        surface.blit(vg, (runner_x - 12, runner_y - 56))
+        vg = gfx.surface((24, 12), pygame.SRCALPHA)
+        gfx.rect(vg, (255, 0, 128, 40), (0, 0, 24, 12), border_radius=4)
+        gfx.blit(surface, vg, (runner_x - 12, runner_y - 56))
         # Legs with neon joints
         l1 = int(leg_anim * 10)
         l2 = int(-leg_anim * 10)
-        pygame.draw.line(surface, NEON_CYAN, (runner_x - 4, runner_y - 16), (runner_x - 4 + l1, runner_y), 3)
-        pygame.draw.line(surface, NEON_CYAN, (runner_x + 4, runner_y - 16), (runner_x + 4 + l2, runner_y), 3)
+        gfx.line(surface, NEON_CYAN, (runner_x - 4, runner_y - 16), (runner_x - 4 + l1, runner_y), 3)
+        gfx.line(surface, NEON_CYAN, (runner_x + 4, runner_y - 16), (runner_x + 4 + l2, runner_y), 3)
         # Knee glow
-        pygame.draw.circle(surface, (0, 255, 200), (runner_x - 4 + l1 // 2, runner_y - 8), 2)
-        pygame.draw.circle(surface, (0, 255, 200), (runner_x + 4 + l2 // 2, runner_y - 8), 2)
+        gfx.circle(surface, (0, 255, 200), (runner_x - 4 + l1 // 2, runner_y - 8), 2)
+        gfx.circle(surface, (0, 255, 200), (runner_x + 4 + l2 // 2, runner_y - 8), 2)
         # Speed trail with glow
         for i in range(6):
             trail_x = runner_x - 22 - i * 16
             ta = max(0, 100 - i * 18)
             trail_h = 26 - i * 2
-            ts_s = pygame.Surface((10, max(1, trail_h)), pygame.SRCALPHA)
+            ts_s = gfx.surface((10, max(1, trail_h)), pygame.SRCALPHA)
             ts_s.fill((*NEON_CYAN, ta))
-            surface.blit(ts_s, (trail_x, runner_y - 42 + i))
+            gfx.blit(surface, ts_s, (trail_x, runner_y - 42 + i))
 
         # ── PHANTOM SILHOUETTE (menacing, chasing) ──
         phantom_x = runner_x - 120 + int(math.sin(t * 0.8 + 0.5) * 25)
@@ -3569,30 +3614,30 @@ class MenuSystem:
         # Distortion/phase effect
         phase_off = int(math.sin(t * 8) * 2)
         # Ghostly body with gradient
-        ph_s = pygame.Surface((35, 50), pygame.SRCALPHA)
+        ph_s = gfx.surface((35, 50), pygame.SRCALPHA)
         for py_p in range(40):
             p_alpha = max(0, int(160 * (1 - py_p / 40)))
-            pygame.draw.line(ph_s, (255, 20, 60, p_alpha), (5, py_p), (28, py_p))
+            gfx.line(ph_s, (255, 20, 60, p_alpha), (5, py_p), (28, py_p))
         # Ragged bottom edge
         for rx in range(5, 28, 4):
             rh = random.Random(rx + int(t * 3)).randint(2, 8)
-            pygame.draw.line(ph_s, (255, 20, 60, 60), (rx, 35), (rx, 35 + rh))
-        pygame.draw.rect(ph_s, (255, 30, 80, 100), (5, 0, 23, 38), border_radius=8)
+            gfx.line(ph_s, (255, 20, 60, 60), (rx, 35), (rx, 35 + rh))
+        gfx.rect(ph_s, (255, 30, 80, 100), (5, 0, 23, 38), border_radius=8)
         # Eyes — menacing dual glow
         eye_pulse_v = int(abs(math.sin(t * 4)) * 100)
-        pygame.draw.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (12, 12), 5)
-        pygame.draw.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (23, 12), 5)
-        pygame.draw.circle(ph_s, (255, 255, 200), (12, 12), 2)
-        pygame.draw.circle(ph_s, (255, 255, 200), (23, 12), 2)
-        surface.blit(ph_s, (phantom_x - 17 + phase_off, phantom_y - 50))
+        gfx.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (12, 12), 5)
+        gfx.circle(ph_s, (255, min(255, 120 + eye_pulse_v), 0), (23, 12), 5)
+        gfx.circle(ph_s, (255, 255, 200), (12, 12), 2)
+        gfx.circle(ph_s, (255, 255, 200), (23, 12), 2)
+        gfx.blit(surface, ph_s, (phantom_x - 17 + phase_off, phantom_y - 50))
         # Red energy trail
         for i in range(5):
             tr_x = phantom_x - 28 - i * 14
             tr_a = max(0, 80 - i * 16)
             tr_h = 35 - i * 3
-            tr_s = pygame.Surface((8, max(1, tr_h)), pygame.SRCALPHA)
+            tr_s = gfx.surface((8, max(1, tr_h)), pygame.SRCALPHA)
             tr_s.fill((*NEON_RED, tr_a))
-            surface.blit(tr_s, (tr_x, phantom_y - 45 + i * 2))
+            gfx.blit(surface, tr_s, (tr_x, phantom_y - 45 + i * 2))
 
         # ── HOLOGRAPHIC TITLE with chromatic aberration & scanlines ──
         title_font = get_font(96)
@@ -3612,22 +3657,22 @@ class MenuSystem:
             gs = cache['title_glow'].get((title, glow_i))
             if gs is None:
                 glow_alpha = 20 + glow_i * 8
-                gs = pygame.Surface((tw + glow_i * 12, 80), pygame.SRCALPHA)
+                gs = gfx.surface((tw + glow_i * 12, 80), pygame.SRCALPHA)
                 gt = title_font.render(title, True, (0, 100, 120))
                 gt.set_alpha(glow_alpha)
-                gs.blit(gt, (glow_i * 6, 0))
+                gfx.blit(gs, gt, (glow_i * 6, 0))
                 cache['title_glow'][(title, glow_i)] = gs
-            surface.blit(gs, (tx - glow_i * 6, ty - 2))
+            gfx.blit(surface, gs, (tx - glow_i * 6, ty - 2))
 
         # RGB chromatic split — layered for depth
         split = 3 + abs(glitch)
         ts_r = text_surface(title, 96, (255, 0, 60), 90)
         ts_g = text_surface(title, 96, (0, 255, 120), 70)
         ts_b = text_surface(title, 96, (0, 80, 255), 90)
-        surface.blit(ts_r, (tx - split + glitch, ty + 1 + glitch_y))
-        surface.blit(ts_b, (tx + split - glitch, ty - 1 - glitch_y))
-        surface.blit(ts_g, (tx + glitch // 2, ty + glitch_y // 2))
-        surface.blit(ts_main, (tx, ty))
+        gfx.blit(surface, ts_r, (tx - split + glitch, ty + 1 + glitch_y))
+        gfx.blit(surface, ts_b, (tx + split - glitch, ty - 1 - glitch_y))
+        gfx.blit(surface, ts_g, (tx + glitch // 2, ty + glitch_y // 2))
+        gfx.blit(surface, ts_main, (tx, ty))
 
         # Glitch scanline slice through title
         if glitch_active:
@@ -3636,8 +3681,8 @@ class MenuSystem:
             slice_shift = random.randint(-20, 20)
             if 0 < slice_y < HEIGHT - slice_h:
                 try:
-                    strip = surface.subsurface((0, slice_y, WIDTH, slice_h)).copy()
-                    surface.blit(strip, (slice_shift, slice_y))
+                    strip = gfx.subsurface(surface, (0, slice_y, WIDTH, slice_h)).copy()
+                    gfx.blit(surface, strip, (slice_shift, slice_y))
                 except ValueError:
                     pass
 
@@ -3648,8 +3693,8 @@ class MenuSystem:
         sub_surf = text_surface(sub_text, 36, sub_col)
         # Subtitle glow
         sub_glow = text_surface(sub_text, 36, (0, int(60 + sub_pulse * 40), int(80 + sub_pulse * 40)), 60)
-        surface.blit(sub_glow, (WIDTH // 2 - sub_surf.get_width() // 2 + 1, ty + 73))
-        surface.blit(sub_surf, (WIDTH // 2 - sub_surf.get_width() // 2, ty + 72))
+        gfx.blit(surface, sub_glow, (WIDTH // 2 - sub_surf.get_width() // 2 + 1, ty + 73))
+        gfx.blit(surface, sub_surf, (WIDTH // 2 - sub_surf.get_width() // 2, ty + 72))
 
         # Decorative neon line under title with animated sweep, cached at
         # MENU_SWEEP_STEPS positions (a step is well under a pixel of colour)
@@ -3660,7 +3705,7 @@ class MenuSystem:
         sweep = cache['sweep'].get((line_w, step))
         if sweep is None:
             sweep_pos = step / self.MENU_SWEEP_STEPS
-            sweep = pygame.Surface((line_w, 6), pygame.SRCALPHA)
+            sweep = gfx.surface((line_w, 6), pygame.SRCALPHA)
             for i in range(line_w):
                 frac = i / line_w
                 base_intensity = abs(math.sin(frac * math.pi)) * 0.6
@@ -3669,7 +3714,7 @@ class MenuSystem:
                 sweep_add = max(0, 1 - sweep_dist * 4) * 0.8
                 intensity = min(1.0, base_intensity + sweep_add)
                 lc = (int(intensity * 80), int(intensity * 255), int(intensity * 255))
-                pygame.draw.line(sweep, lc, (i, 0), (i, 2))
+                gfx.line(sweep, lc, (i, 0), (i, 2))
             # Mirror glow line slightly below
             for i in range(line_w):
                 frac = i / line_w
@@ -3678,9 +3723,9 @@ class MenuSystem:
                 sweep_add = max(0, 1 - sweep_dist * 6) * 0.3
                 intensity = min(1.0, base_intensity + sweep_add)
                 lc = (int(intensity * 60), int(intensity * 180), int(intensity * 180))
-                pygame.draw.line(sweep, lc, (i, 4), (i, 5))
+                gfx.line(sweep, lc, (i, 4), (i, 5))
             cache['sweep'][(line_w, step)] = sweep
-        surface.blit(sweep, (line_x, line_y))
+        gfx.blit(surface, sweep, (line_x, line_y))
 
         # ── FLOATING DATA PARTICLES (holographic orbs) ──
         for i in range(25):
@@ -3705,17 +3750,17 @@ class MenuSystem:
                     pc = (min(255, 150 + int(math.sin(t + i) * 60)), min(255, 100 + int(math.sin(t + i) * 40)), 255)  # Violet
                 # Outer glow
                 glow_sz = ps + 3
-                p_glow = pygame.Surface((glow_sz * 2 + 4, glow_sz * 2 + 4), pygame.SRCALPHA)
-                pygame.draw.circle(p_glow, (*pc, int(pa * 0.3)), (glow_sz + 2, glow_sz + 2), glow_sz)
-                surface.blit(p_glow, (px - glow_sz - 2, py - glow_sz - 2))
+                p_glow = gfx.surface((glow_sz * 2 + 4, glow_sz * 2 + 4), pygame.SRCALPHA)
+                gfx.circle(p_glow, (*pc, int(pa * 0.3)), (glow_sz + 2, glow_sz + 2), glow_sz)
+                gfx.blit(surface, p_glow, (px - glow_sz - 2, py - glow_sz - 2))
                 # Core particle
-                p_surf = pygame.Surface((ps * 2 + 2, ps * 2 + 2), pygame.SRCALPHA)
-                pygame.draw.circle(p_surf, (*pc, pa), (ps + 1, ps + 1), ps)
-                surface.blit(p_surf, (px - ps - 1, py - ps - 1))
+                p_surf = gfx.surface((ps * 2 + 2, ps * 2 + 2), pygame.SRCALPHA)
+                gfx.circle(p_surf, (*pc, pa), (ps + 1, ps + 1), ps)
+                gfx.blit(surface, p_surf, (px - ps - 1, py - ps - 1))
 
         # ── HORIZONTAL SCANLINE OVERLAY (CRT effect) and VIGNETTE (dark corners) ──
-        surface.blit(cache['scanlines'], (0, 0))
-        surface.blit(cache['vignette'], (0, 0))
+        gfx.blit(surface, cache['scanlines'], (0, 0))
+        gfx.blit(surface, cache['vignette'], (0, 0))
 
         # === STATS BAR ===
         stats_y = HEIGHT - 42
@@ -3725,8 +3770,8 @@ class MenuSystem:
         stat_surf = text_surface(stats_text, 26, (80, 90, 120))
         # Subtle stat glow
         sg = text_surface(stats_text, 26, (0, 40, 60), 80)
-        surface.blit(sg, (WIDTH // 2 - stat_surf.get_width() // 2 + 1, stats_y + 1))
-        surface.blit(stat_surf, (WIDTH // 2 - stat_surf.get_width() // 2, stats_y))
+        gfx.blit(surface, sg, (WIDTH // 2 - stat_surf.get_width() // 2 + 1, stats_y + 1))
+        gfx.blit(surface, stat_surf, (WIDTH // 2 - stat_surf.get_width() // 2, stats_y))
 
         # === BUTTONS (custom styled) — appear after intro delay ===
         if menu_elapsed > self.BUTTONS_AT_S:
@@ -3811,9 +3856,9 @@ class BootScreen:
         self.phase = 0  # 0=boot/gap1, 1=corrupt/gap2, 2=RUN
 
         # Fonts
-        self.mono_font = pygame.font.SysFont('consolas', 22)
-        self.mono_sm = pygame.font.SysFont('consolas', 16)
-        self.run_font = pygame.font.SysFont('consolas', 120, bold=True)
+        self.mono_font = SysFont('consolas', 22)
+        self.mono_sm = SysFont('consolas', 16)
+        self.run_font = SysFont('consolas', 120, bold=True)
 
         # Phase 0: Boot text
         self.boot_lines = [
@@ -3848,13 +3893,13 @@ class BootScreen:
         self.next_flicker = 0.5
 
         # Render target
-        self.surf = pygame.Surface((WIDTH, HEIGHT))
+        self.surf = gfx.surface((WIDTH, HEIGHT))
 
         # Glitch map
         self.gmap = {'O': '0', 'E': '3', 'A': '4', 'S': '5', 'I': '1', 'T': '7'}
 
         # Pre-bake static noise
-        self.noise_surf = pygame.Surface((WIDTH, HEIGHT))
+        self.noise_surf = gfx.surface((WIDTH, HEIGHT))
         for _ in range(3000):
             nx = random.randint(0, WIDTH - 1)
             ny = random.randint(0, HEIGHT - 1)
@@ -3862,9 +3907,9 @@ class BootScreen:
             self.noise_surf.set_at((nx, ny), (g, g, g))
 
         # Pre-bake scanline overlay
-        self.scanline_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        self.scanline_surf = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         for y in range(0, HEIGHT, 3):
-            pygame.draw.line(self.scanline_surf, (0, 0, 0, 25), (0, y), (WIDTH, y))
+            gfx.line(self.scanline_surf, (0, 0, 0, 25), (0, y), (WIDTH, y))
 
         # ---- Sound effects ----
         self.sounds = {}
@@ -4089,29 +4134,29 @@ class BootScreen:
         elif self.phase == 2: self._draw_run(el)
 
         # Scanlines
-        self.surf.blit(self.scanline_surf, (0, 0))
+        gfx.blit(self.surf, self.scanline_surf, (0, 0))
 
         # Flicker
         if self.flicker_dur > 0:
-            fl = pygame.Surface((WIDTH, HEIGHT))
+            fl = gfx.surface((WIDTH, HEIGHT))
             fl.fill((0, 0, 0))
             fl.set_alpha(random.randint(40, 120))
-            self.surf.blit(fl, (0, 0))
+            gfx.blit(self.surf, fl, (0, 0))
             self.flicker_dur -= 1 / 60
 
         # Glitch displacement
         for gy, gh, gx in self.glitch_slices:
             if 0 < gy < HEIGHT - gh:
-                strip = self.surf.subsurface((0, gy, WIDTH, gh)).copy()
-                self.surf.blit(strip, (gx, gy))
+                strip = gfx.subsurface(self.surf, (0, gy, WIDTH, gh)).copy()
+                gfx.blit(self.surf, strip, (gx, gy))
 
         surface.fill((0, 0, 0))
-        surface.blit(self.surf, (self.shake_x, self.shake_y))
+        gfx.blit(surface, self.surf, (self.shake_x, self.shake_y))
 
     def _draw_boot(self, el):
         """Phase 0: Terminal boot text + gap with blinking cursor."""
         y = 150
-        pygame.draw.rect(self.surf, (0, 40, 0), (40, 100, WIDTH - 80, HEIGHT - 200), 1)
+        gfx.rect(self.surf, (0, 40, 0), (40, 100, WIDTH - 80, HEIGHT - 200), 1)
 
         last_col = (0, 255, 200)
         for _, (trigger, full) in enumerate(self.boot_lines):
@@ -4126,33 +4171,33 @@ class BootScreen:
                 else:                    col = (0, 255, 200)
                 last_col = col
                 ts = self.mono_font.render("> " + shown, True, col)
-                self.surf.blit(ts, (60, y))
+                gfx.blit(self.surf, ts, (60, y))
                 if len(shown) < len(full) or int(el * 4) % 2 == 0:
                     cx = 60 + ts.get_width() + 2
-                    pygame.draw.rect(self.surf, col, (cx, y, 12, 22))
+                    gfx.rect(self.surf, col, (cx, y, 12, 22))
             y += 35
 
         # Gap after boot text: show blinking cursor on empty line
         if el > self.BAR_END:
             if int(el * 3) % 2 == 0:
-                pygame.draw.rect(self.surf, last_col, (72, y, 12, 22))
+                gfx.rect(self.surf, last_col, (72, y, 12, 22))
 
         # Ambient glow
-        gs = pygame.Surface((WIDTH, 60), pygame.SRCALPHA)
+        gs = gfx.surface((WIDTH, 60), pygame.SRCALPHA)
         gs.fill((0, 80, 40, 30))
-        self.surf.blit(gs, (0, HEIGHT - 60))
+        gfx.blit(self.surf, gs, (0, HEIGHT - 60))
 
     def _draw_bar(self, y):
         bw, bh, bx = 400, 16, 80
-        pygame.draw.rect(self.surf, (0, 150, 100), (bx, y, bw, bh), 1)
+        gfx.rect(self.surf, (0, 150, 100), (bx, y, bw, bh), 1)
         fw = int(bw * self.loading_bar_progress)
         if fw > 0:
             for px in range(fw):
                 r = px / bw
-                pygame.draw.line(self.surf, (int(r * 50), int(200 + r * 55), int(100 - r * 50)),
+                gfx.line(self.surf, (int(r * 50), int(200 + r * 55), int(100 - r * 50)),
                                  (bx + 1 + px, y + 1), (bx + 1 + px, y + bh - 2))
         pct = int(self.loading_bar_progress * 100)
-        self.surf.blit(self.mono_sm.render(f"  [{pct}%]", True, (0, 255, 150)), (bx + bw + 10, y - 2))
+        gfx.blit(self.surf, self.mono_sm.render(f"  [{pct}%]", True, (0, 255, 150)), (bx + bw + 10, y - 2))
 
     def _draw_corrupt(self, el):
         """Phase 1: Corruption with glitchy text."""
@@ -4168,7 +4213,7 @@ class BootScreen:
             if c_val > 20:
                 ts = self.mono_font.render("> " + corrupted, True, col)
                 jx = random.randint(-int(ci * 5), int(ci * 5))
-                self.surf.blit(ts, (60 + jx, y))
+                gfx.blit(self.surf, ts, (60 + jx, y))
             y += 35
 
         # Corruption text
@@ -4184,32 +4229,32 @@ class BootScreen:
                 jx = random.randint(-int(ci * 10), int(ci * 10))
                 jy = random.randint(-int(ci * 4), int(ci * 4))
                 ts = self.mono_font.render("> " + corrupted, True, col)
-                self.surf.blit(ts, (60 + jx, y + jy))
+                gfx.blit(self.surf, ts, (60 + jx, y + jy))
                 if ci > 0.4 and random.random() < 0.5:
                     gc = (col[0] // 3, col[1] // 3, col[2] // 3)
                     gs = self.mono_font.render("> " + corrupted, True, gc)
-                    self.surf.blit(gs, (60 + jx + random.randint(-20, 20),
+                    gfx.blit(self.surf, gs, (60 + jx + random.randint(-20, 20),
                                         y + jy + random.randint(-5, 5)))
             y += 35
 
         # Gap after corruption text: screen darkens, text fades
         if el > self.PHASE2_START - self.FADE_S:
             fade_frac = min(1.0, (el - (self.PHASE2_START - self.FADE_S)) / self.FADE_S)
-            dark = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            dark = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             dark.fill((0, 0, 0, int(200 * fade_frac)))
-            self.surf.blit(dark, (0, 0))
+            gfx.blit(self.surf, dark, (0, 0))
 
         # Static noise
         if ci > 0.3:
             nc = self.noise_surf.copy()
             nc.set_alpha(int(ci * 60))
-            self.surf.blit(nc, (0, 0))
+            gfx.blit(self.surf, nc, (0, 0))
 
         # Red flash
         if ci > 0.8 and random.random() < 0.3:
-            fl = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            fl = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
             fl.fill((255, 0, 0, int(30 * ci)))
-            self.surf.blit(fl, (0, 0))
+            gfx.blit(self.surf, fl, (0, 0))
 
     def _draw_run(self, el):
         """Phase 2: Blackout then RUN. with glow."""
@@ -4218,8 +4263,8 @@ class BootScreen:
         # White flash
         if dt_black < 0.15:
             alpha = int(255 * (1 - dt_black / 0.15))
-            fl = pygame.Surface((WIDTH, HEIGHT)); fl.fill((255, 255, 255)); fl.set_alpha(alpha)
-            self.surf.blit(fl, (0, 0))
+            fl = gfx.surface((WIDTH, HEIGHT)); fl.fill((255, 255, 255)); fl.set_alpha(alpha)
+            gfx.blit(self.surf, fl, (0, 0))
             return
 
         dt_run = el - self.RUN_APPEAR
@@ -4235,7 +4280,7 @@ class BootScreen:
         patch.set_alpha(int(255 * pulse))
         jx = random.randint(-2, 2) if glitch else random.randint(-1, 1)
         jy = random.randint(-2, 2) if glitch else random.randint(-1, 1)
-        self.surf.blit(patch, patch.get_rect(center=(WIDTH // 2 + jx, HEIGHT // 2 + jy)))
+        gfx.blit(self.surf, patch, patch.get_rect(center=(WIDTH // 2 + jx, HEIGHT // 2 + jy)))
 
         # White highlight
         if pulse > 0.9:
@@ -4243,15 +4288,15 @@ class BootScreen:
             if ws is None:
                 ws = self._run_whites[text] = self.run_font.render(text, True, (255, 255, 255))
             ws.set_alpha(int((pulse - 0.9) * 10 * 80))
-            self.surf.blit(ws, ws.get_rect(center=(WIDTH // 2, HEIGHT // 2)))
+            gfx.blit(self.surf, ws, ws.get_rect(center=(WIDTH // 2, HEIGHT // 2)))
 
         # Glitch slice
         if glitch:
             sy = HEIGHT // 2 + random.randint(-30, 30)
             sh = random.randint(3, 12)
             if 0 < sy < HEIGHT - sh:
-                strip = self.surf.subsurface((0, sy, WIDTH, sh)).copy()
-                self.surf.blit(strip, (random.randint(-15, 15), sy))
+                strip = gfx.subsurface(self.surf, (0, sy, WIDTH, sh)).copy()
+                gfx.blit(self.surf, strip, (random.randint(-15, 15), sy))
 
 
     def _run_patch(self, text):
@@ -4260,13 +4305,13 @@ class BootScreen:
         if patch is None:
             margin = 10
             main = self.run_font.render(text, True, (0, 255, 255))
-            patch = pygame.Surface((main.get_width() + margin * 2, main.get_height() + margin * 2))
+            patch = gfx.surface((main.get_width() + margin * 2, main.get_height() + margin * 2))
             for glow_col, off in [((0, 60, 60), 8), ((0, 120, 120), 4), ((0, 200, 200), 2)]:
                 gs = self.run_font.render(text, True, glow_col)
                 for dx in range(-off, off + 1, max(1, off // 2)):
                     for dy in range(-off, off + 1, max(1, off // 2)):
-                        patch.blit(gs, (margin + dx, margin + dy))
-            patch.blit(main, (margin, margin))
+                        gfx.blit(patch, gs, (margin + dx, margin + dy))
+            gfx.blit(patch, main, (margin, margin))
             self._run_patches[text] = patch
         return patch
 
@@ -4706,9 +4751,9 @@ class Game:
         self.camera = Camera()
         self.particles = ParticleSystem()
         self.background = ParallaxBackground()
-        self.font = pygame.font.Font(None, 36)
-        self.font_big = pygame.font.Font(None, 74)
-        self.font_sm = pygame.font.Font(None, 24)
+        self.font = get_font(36)
+        self.font_big = get_font(74)
+        self.font_sm = get_font(24)
         self.menu = MenuSystem(); self.pause_menu = MenuSystem()
         self._setup_menus()
         # Load persistent save data
@@ -4781,11 +4826,12 @@ class Game:
         # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
             # "ADAPTIVE DIFFICULTY: OFF" is wider than the standard 300px button.
-            return pygame.Rect(WIDTH // 2 - 260, 138 + 44 * i, 520, 40)
+            return pygame.Rect(WIDTH // 2 - 260, 128 + 42 * i, 520, 38)
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen', 'sharp_scaling', 'debug_readouts')   # adaptive is a mode now
+                 'controls_hint', 'fullscreen', 'sharp_scaling', 'full_resolution',
+                 'debug_readouts')                                  # adaptive difficulty is a mode now
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
@@ -4794,9 +4840,9 @@ class Game:
             else:
                 self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                               lambda k=key: self.toggle_setting(k))
-        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(9), self.open_controls)
-        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(10), self._press_reset)
-        self.settings_menu.add_button('back', 'BACK', wide_row(11), self.close_settings)
+        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(10), self.open_controls)
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(11), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(12), self.close_settings)
         self.modes_menu = MenuSystem()
         self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 60, bw, 50), self.to_menu)
         self.controls_menu = MenuSystem()
@@ -5006,14 +5052,14 @@ class Game:
             beat = math.exp(-max(0.0, self.game_time - self._heartbeat_at) * 6)
             alpha = int(min(255, PROXIMITY_GLOW_ALPHA * pressure * (0.8 + 0.35 * beat))) // 16 * 16
             if alpha > 0:
-                screen.blit(edge_glow(PROXIMITY_GLOW_PX, HEIGHT, NEON_RED, alpha), (0, 0))
+                gfx.blit(screen, edge_glow(PROXIMITY_GLOW_PX, HEIGHT, NEON_RED, alpha), (0, 0))
         # Off the left edge, it still has to be somewhere -- unless it is stealthed,
         # where not knowing is the whole point of the ability.
         if self.enemy.world_x - cam_x < 0 and self.enemy.current_ability != 'stealth':
             at_y = int(max(70, min(HEIGHT - 70, self.enemy.y - 30)))
-            pygame.draw.polygon(screen, NEON_RED, ((12, at_y), (40, at_y - 15), (40, at_y + 15)))
+            gfx.polygon(screen, NEON_RED, ((12, at_y), (40, at_y - 15), (40, at_y + 15)))
             label = text_surface(f"{max(0, int(gap / PX_PER_M))} m", 26, NEON_RED)
-            screen.blit(label, (48, at_y - label.get_height() // 2))
+            gfx.blit(screen, label, (48, at_y - label.get_height() // 2))
 
     def _heartbeat(self):
         """A beat that quickens as the Phantom closes, and stops when it falls back."""
@@ -5130,10 +5176,10 @@ class Game:
         px = int(self.player.world_x - self.camera.get_x())
         x = max(10, min(WIDTH - width - 10, px - width // 2))
         y = max(10, int(self.player.y - self.player.height) - height - 24)
-        screen.blit(alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 10), (x, y))
-        pygame.draw.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)
-        screen.blit(key, (x + 19, y + 11))
-        screen.blit(label, (x + 20 + cap_w, y + (height - label.get_height()) // 2))
+        gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 10), (x, y))
+        gfx.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)
+        gfx.blit(screen, key, (x + 19, y + 11))
+        gfx.blit(screen, label, (x + 20 + cap_w, y + (height - label.get_height()) // 2))
 
     def _controls_hint_text(self):
         """The key hint along the bottom: only the moves this player has."""
@@ -5174,10 +5220,10 @@ class Game:
         width = max(s.get_width() for s in lines) + 60
         height = sum(s.get_height() for s in lines) + 32
         top = 200                      # below the Phantom's ability banner, above the action
-        screen.blit(alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 12), (WIDTH // 2 - width // 2, top))
+        gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 12), (WIDTH // 2 - width // 2, top))
         y = top + 12
         for s in lines:
-            screen.blit(s, (WIDTH // 2 - s.get_width() // 2, y))
+            gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, y))
             y += s.get_height() + 4
 
     def _move_unlocked(self, move):
@@ -5341,18 +5387,18 @@ class Game:
             reason = self.mode_unavailable(mode)
             chosen = mode == self._mode_choice and not reason
             card = rect.move(0, -8) if chosen else rect
-            screen.blit(alpha_rect(card.w, card.h, (12, 12, 30, 235), 14), card.topleft)
+            gfx.blit(screen, alpha_rect(card.w, card.h, (12, 12, 30, 235), 14), card.topleft)
             edge = colour if chosen else ((70, 70, 90) if reason else tuple(c // 2 for c in colour))
-            pygame.draw.rect(screen, edge, card, 4 if chosen else 2, border_radius=14)
+            gfx.rect(screen, edge, card, 4 if chosen else 2, border_radius=14)
             ink = (110, 110, 125) if reason else WHITE
             title = text_surface(name, 64, (90, 90, 105) if reason else colour)
-            screen.blit(title, (card.centerx - title.get_width() // 2, card.y + 26))
+            gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 26))
             sub = text_surface(tagline, 30, (150, 150, 165) if reason else (215, 215, 230))
-            screen.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 84))
+            gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 84))
             y = card.y + 134
             for line in lines:
                 surf = text_surface(line, 26, ink)
-                screen.blit(surf, (card.centerx - surf.get_width() // 2, y))
+                gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
                 y += 28
             if reason:
                 foot = text_surface(reason, 26, NEON_ORANGE)
@@ -5360,9 +5406,9 @@ class Game:
                 foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
             else:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
-            screen.blit(foot, (card.centerx - foot.get_width() // 2, card.bottom - 50))
+            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - 50))
         hint = text_surface("LEFT / RIGHT to choose   ENTER to run   ESC back", 26, (130, 130, 160))
-        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, 505))
+        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, 505))
         self._draw_missions_panel(530)
 
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
@@ -5597,7 +5643,7 @@ class Game:
             alpha = int(255 * min(1.0, age / 0.2, (self.MISSION_NEWS_S - age) / 0.5)) // 16 * 16
             if alpha > 0:
                 surf = text_surface(text, 30, colour, alpha)
-                screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, 118 + 34 * i))
+                gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 118 + 34 * i))
 
     def _draw_missions_panel(self, top, completed=()):
         """The account level with its XP bar, and the three missions with their progress."""
@@ -5605,17 +5651,17 @@ class Game:
         need = missions.xp_to_next(m['level'])
         head = text_surface(f"LEVEL {m['level']}", 30, NEON_YELLOW)
         cx = WIDTH // 2
-        screen.blit(head, (cx - 330, top))
+        gfx.blit(screen, head, (cx - 330, top))
         bar = pygame.Rect(cx - 220, top + 8, 300, 12)
-        pygame.draw.rect(screen, (40, 40, 60), bar, border_radius=6)
-        pygame.draw.rect(screen, NEON_YELLOW, (bar.x, bar.y, int(bar.w * m['xp'] / need), bar.h), border_radius=6)
+        gfx.rect(screen, (40, 40, 60), bar, border_radius=6)
+        gfx.rect(screen, NEON_YELLOW, (bar.x, bar.y, int(bar.w * m['xp'] / need), bar.h), border_radius=6)
         xp = text_surface(f"{m['xp']} / {need} XP", 24, (180, 180, 200))
-        screen.blit(xp, (bar.right + 12, top + 2))
+        gfx.blit(screen, xp, (bar.right + 12, top + 2))
         y = top + 34
         completed = list(completed)[-3:]
         for text in completed:
             line = text_surface(f"DONE  {text}", 26, NEON_GREEN)
-            screen.blit(line, (cx - 330, y))
+            gfx.blit(screen, line, (cx - 330, y))
             y += 28
         run = self.run_stats if self.state in (STATE_GAME_OVER, STATE_PLAYING) else {}
         for mission in m['active'][:max(1, 4 - len(completed))]:
@@ -5623,9 +5669,9 @@ class Game:
             goal = missions.target(m, key)
             now = min(goal, missions.progress(m, mission, run))
             line = text_surface(missions.text(m, key), 26, WHITE)
-            screen.blit(line, (cx - 330, y))
+            gfx.blit(screen, line, (cx - 330, y))
             count = text_surface(f"{now:,} / {goal:,}", 26, NEON_CYAN)
-            screen.blit(count, (cx + 330 - count.get_width(), y))
+            gfx.blit(screen, count, (cx + 330 - count.get_width(), y))
             y += 28
 
     def _ghost(self):
@@ -5658,10 +5704,10 @@ class Game:
             return
         ended = i >= len(ghost)
         w, h = self.player.width, self.player.height
-        screen.blit(alpha_rect(w, h, (220, 230, 255, 40 if ended else 70), 8), (sx - w // 2, gy - h))
-        pygame.draw.rect(screen, (200, 220, 255), (sx - w // 2, gy - h, w, h), 1, border_radius=8)
+        gfx.blit(screen, alpha_rect(w, h, (220, 230, 255, 40 if ended else 70), 8), (sx - w // 2, gy - h))
+        gfx.rect(screen, (200, 220, 255), (sx - w // 2, gy - h, w, h), 1, border_radius=8)
         tag = text_surface("BEST ENDED HERE" if ended else "BEST", 22, (200, 220, 255))
-        screen.blit(tag, (sx - tag.get_width() // 2, gy - h - 24))
+        gfx.blit(screen, tag, (sx - tag.get_width() // 2, gy - h - 24))
 
     def _draw_best_post(self, cam_x):
         """A post at the player's best distance in this mode, or today's best on the Daily Run."""
@@ -5676,9 +5722,9 @@ class Game:
         if not -60 < sx < WIDTH + 60:
             return
         for y in range(GROUND_Y - 220, GROUND_Y, 16):          # dashed, so it reads as a marker
-            pygame.draw.line(screen, colour, (sx, y), (sx, y + 9), 3)
+            gfx.line(screen, colour, (sx, y), (sx, y + 9), 3)
         tag = text_surface(f"BEST {best:,} m", 24, colour)
-        screen.blit(tag, (sx - tag.get_width() // 2, GROUND_Y - 248))
+        gfx.blit(screen, tag, (sx - tag.get_width() // 2, GROUND_Y - 248))
 
     def start_daily(self):
         self.start_game(ranked=True)
@@ -5732,13 +5778,13 @@ class Game:
         age = 1 - self._dying / DEATH_MOMENT_FRAMES          # 0 -> 1
         x, y = self._death_at
         sx = int(x - self.camera.get_x())
-        screen.blit(dim_overlay(int(90 * age)), (0, 0))
+        gfx.blit(screen, dim_overlay(int(90 * age)), (0, 0))
         radius = int(20 + age * 260)
-        pygame.draw.circle(screen, (255, 80, 110), (sx, int(y)), radius, max(1, int(6 * (1 - age))))
+        gfx.circle(screen, (255, 80, 110), (sx, int(y)), radius, max(1, int(6 * (1 - age))))
         alpha = int(255 * min(1.0, age * 3)) // 16 * 16
         if alpha:
             word = text_surface(self._death_word, 110, NEON_RED, alpha)
-            screen.blit(word, (WIDTH // 2 - word.get_width() // 2, int(HEIGHT * 0.32)))
+            gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, int(HEIGHT * 0.32)))
 
     def _earn_revive(self):
         """The run's revive token, for getting REVIVE_EARN_M in."""
@@ -5798,7 +5844,7 @@ class Game:
         # Reset button hover states to prevent visual artifacts
         self.menu.reset_hover()
         # Ensure no clip rect is leftover from shop
-        screen.set_clip(None)
+        gfx.set_clip(screen, None)
         self.sound.play_music('menu')
 
     def _delete_save(self):
@@ -5938,7 +5984,7 @@ class Game:
 
     def draw(self):
         # Safety: always clear clip rect before drawing
-        screen.set_clip(None)
+        gfx.set_clip(screen, None)
         if self.state == STATE_BOOT_SCREEN:
             self.boot_screen.draw(screen)
         elif self.state == STATE_MENU:
@@ -5949,14 +5995,14 @@ class Game:
 
         elif self.state == STATE_PAUSED:
             self._draw_game()
-            screen.blit(dim_overlay(150), (0, 0))
+            gfx.blit(screen, dim_overlay(150), (0, 0))
             self.pause_menu.draw(screen, "PAUSED", backdrop=False)
         elif self.state == STATE_SETTINGS:
             if self._reset_armed and self.settings_menu.selected != 'reset':
                 self._disarm_reset()
             if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
                 self._draw_game()
-                screen.blit(dim_overlay(170), (0, 0))
+                gfx.blit(screen, dim_overlay(170), (0, 0))
                 self.settings_menu.draw(screen, "SETTINGS", backdrop=False)
             else:
                 self.settings_menu.draw(screen, "SETTINGS")
@@ -6005,7 +6051,7 @@ class Game:
         if alpha <= 0:
             return
         cue = text_surface("CHASE!", 120, NEON_RED, alpha)
-        screen.blit(cue, (WIDTH // 2 - cue.get_width() // 2, int(HEIGHT * 0.3 - frac * 40)))
+        gfx.blit(screen, cue, (WIDTH // 2 - cue.get_width() // 2, int(HEIGHT * 0.3 - frac * 40)))
 
     def _draw_grid(self, cam_x):
         """The synthwave grid: there at night, gone by day, when dark lines on a bright sky looked harsh."""
@@ -6014,15 +6060,15 @@ class Game:
             return
         grid = getattr(self, '_grid', None)
         if grid is None:
-            grid = self._grid = pygame.Surface((WIDTH + 50, HEIGHT))
+            grid = self._grid = gfx.surface((WIDTH + 50, HEIGHT))
             grid.fill((0, 0, 0))
             grid.set_colorkey((0, 0, 0))
             for x in range(0, WIDTH + 50, 50):
-                pygame.draw.line(grid, DARK_GRID, (x, 0), (x, HEIGHT))
+                gfx.line(grid, DARK_GRID, (x, 0), (x, HEIGHT))
             for y in range(0, HEIGHT, 50):
-                pygame.draw.line(grid, DARK_GRID, (0, y), (WIDTH + 50, y))
+                gfx.line(grid, DARK_GRID, (0, y), (WIDTH + 50, y))
         grid.set_alpha(int(255 * night) // 16 * 16)
-        screen.blit(grid, (-int((cam_x * 0.3) % 50), 0))
+        gfx.blit(screen, grid, (-int((cam_x * 0.3) % 50), 0))
 
     def _draw_game(self, hide_player=False):
         if not self.world_ready: return
@@ -6043,9 +6089,9 @@ class Game:
         self._draw_phantom_pressure(cam_x)
         self._draw_hud(t)
         if self.damage_flash > 0 and self.settings['flash_effects']:
-            screen.blit(self._flash((255, 0, 0), int(self.damage_flash * 8)), (0, 0))
+            gfx.blit(screen, self._flash((255, 0, 0), int(self.damage_flash * 8)), (0, 0))
         if self.level_up_flash > 0 and self.settings['flash_effects']:
-            screen.blit(self._flash((0, 255, 255), int(self.level_up_flash * 3)), (0, 0))
+            gfx.blit(screen, self._flash((0, 255, 255), int(self.level_up_flash * 3)), (0, 0))
 
     def _flash(self, colour, alpha):
         """A full-screen tint: one plain surface per colour, faded with surface alpha.
@@ -6053,7 +6099,7 @@ class Game:
         flashes = self.__dict__.setdefault('_flashes', {})
         surf = flashes.get(colour)
         if surf is None:
-            surf = flashes[colour] = pygame.Surface((WIDTH, HEIGHT))
+            surf = flashes[colour] = gfx.surface((WIDTH, HEIGHT))
             surf.fill(colour)
         surf.set_alpha(min(255, alpha))
         return surf
@@ -6063,13 +6109,13 @@ class Game:
         t = pygame.time.get_ticks() / 1000
         glow = abs(math.sin(t * 3)) * 3
         # Outer glow
-        screen.blit(glow_circle(size * 3, int(size + glow), (*NEON_YELLOW, 60)),
+        gfx.blit(screen, glow_circle(size * 3, int(size + glow), (*NEON_YELLOW, 60)),
                     (x - size * 3 // 2 + size, y - size * 3 // 2 + size))
         # Coin body
-        pygame.draw.circle(screen, NEON_YELLOW, (x + size, y + size), size)
-        pygame.draw.circle(screen, WHITE, (x + size, y + size), size, 2)
+        gfx.circle(screen, NEON_YELLOW, (x + size, y + size), size)
+        gfx.circle(screen, WHITE, (x + size, y + size), size, 2)
         # Inner detail
-        pygame.draw.circle(screen, NEON_RED, (x + size, y + size), size // 2)
+        gfx.circle(screen, NEON_RED, (x + size, y + size), size // 2)
 
     PIP_W, PIP_H, PIP_GAP = 26, 14, 7
 
@@ -6079,13 +6125,13 @@ class Game:
         for i in range(pips):
             rect = pygame.Rect(20 + i * (self.PIP_W + self.PIP_GAP), 20, self.PIP_W, self.PIP_H)
             if i >= left:
-                pygame.draw.rect(screen, (50, 18, 26), rect, border_radius=3)
+                gfx.rect(screen, (50, 18, 26), rect, border_radius=3)
             elif left == 1:
                 pulse = abs(math.sin(t * 6))
-                pygame.draw.rect(screen, (255, int(60 + 80 * pulse), int(60 + 60 * pulse)), rect, border_radius=3)
+                gfx.rect(screen, (255, int(60 + 80 * pulse), int(60 + 60 * pulse)), rect, border_radius=3)
             else:
-                pygame.draw.rect(screen, NEON_GREEN if left > pips // 2 else NEON_YELLOW, rect, border_radius=3)
-            pygame.draw.rect(screen, WHITE, rect, 2, border_radius=3)
+                gfx.rect(screen, NEON_GREEN if left > pips // 2 else NEON_YELLOW, rect, border_radius=3)
+            gfx.rect(screen, WHITE, rect, 2, border_radius=3)
 
     def _draw_dash_meter(self):
         """Dash recharge under the pips: cyan when ready, amber while back-to-back dashes tire it."""
@@ -6094,13 +6140,13 @@ class Game:
             return
         width = int(p.max_health) * (self.PIP_W + self.PIP_GAP) - self.PIP_GAP
         rect = pygame.Rect(20, 20 + self.PIP_H + 5, width, 5)
-        pygame.draw.rect(screen, (30, 30, 50), rect, border_radius=2)
+        gfx.rect(screen, (30, 30, 50), rect, border_radius=2)
         if p.dash_cooldown <= 0 and p.dash_timer <= 0:
-            pygame.draw.rect(screen, NEON_CYAN, rect, border_radius=2)
+            gfx.rect(screen, NEON_CYAN, rect, border_radius=2)
             return
         done = 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)
         colour = NEON_ORANGE if p.dash_fatigue else (0, 150, 170)
-        pygame.draw.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
+        gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
 
     _SHADOWS: ClassVar[dict] = {}
 
@@ -6113,8 +6159,8 @@ class Game:
             if len(self._SHADOWS) > 256:
                 self._SHADOWS.clear()
             self._SHADOWS[id(surf)] = shadow
-        screen.blit(shadow[1], (pos[0] + 2, pos[1] + 2))
-        screen.blit(surf, pos)
+        gfx.blit(screen, shadow[1], (pos[0] + 2, pos[1] + 2))
+        gfx.blit(screen, surf, pos)
 
     def _draw_hud(self, t):
         self._draw_pips(t)
@@ -6125,16 +6171,16 @@ class Game:
         tag = text_surface(name, 26, colour)
         pips = int(self.player.max_health)
         tag_x = 20 + pips * (self.PIP_W + self.PIP_GAP) + 8
-        screen.blit(tag, (tag_x, 18))
+        gfx.blit(screen, tag, (tag_x, 18))
         gap = self.ghost_gap_m() if getattr(self, 'ranked', False) else None
         if gap is not None:
             vs = text_surface(f"{'+' if gap >= 0 else ''}{gap:.0f} m vs best", 22,
                               NEON_GREEN if gap >= 0 else NEON_ORANGE)
-            screen.blit(vs, (tag_x, 40))
+            gfx.blit(screen, vs, (tag_x, 40))
         if self.revives > 0:
             earned = 0 <= self.game_time - self._revive_at < 1.5
             revive = text_surface(f"REVIVE x{self.revives}", 22, WHITE if earned else NEON_GREEN)
-            screen.blit(revive, (tag_x, 40))
+            gfx.blit(screen, revive, (tag_x, 40))
         p = self.player
         # Centre: how far, big; the score beneath it
         dist = text_surface(f"{int(p.distance / PX_PER_M):,} m", 56, WHITE)
@@ -6155,8 +6201,8 @@ class Game:
             self._shadowed(label, (right - label.get_width(), y))
             if mult < COMBO_MAX_MULT:
                 frac = (combo % COMBO_STEP) / COMBO_STEP
-                pygame.draw.rect(screen, (70, 35, 0), (right - 150, y + 22, 150, 5), border_radius=2)
-                pygame.draw.rect(screen, NEON_ORANGE, (right - 150, y + 22, int(150 * frac), 5), border_radius=2)
+                gfx.rect(screen, (70, 35, 0), (right - 150, y + 22, 150, 5), border_radius=2)
+                gfx.rect(screen, NEON_ORANGE, (right - 150, y + 22, int(150 * frac), 5), border_radius=2)
             y += 34
 
         # Power-ups running, and what is about to hit you: a line each, right-aligned
@@ -6188,7 +6234,7 @@ class Game:
         if self.settings.get('debug_readouts'):
             debug = f"speed {p.scroll_speed:.1f}   difficulty {self.difficulty:.1f}   threat {self.sim.threat_difficulty:.1f}"
             surf = text_surface(debug, 22, (140, 140, 160))
-            screen.blit(surf, (20, HEIGHT - 50))
+            gfx.blit(screen, surf, (20, HEIGHT - 50))
         # Adaptive difficulty: what it is doing to the threats right now
         dda = self.sim.dda
         if dda is not None:
@@ -6202,13 +6248,13 @@ class Game:
             else:
                 text, colour = "Adaptive: steady", (150, 150, 150)
             surf = self.font_sm.render(text, True, colour)
-            screen.blit(surf, (WIDTH - 24 - surf.get_width(), max(y + 6, 150)))
+            gfx.blit(screen, surf, (WIDTH - 24 - surf.get_width(), max(y + 6, 150)))
 
         # Controls
         if not self.settings['controls_hint']:
             return
         hint = text_surface(self._controls_hint_text(), 22, (110, 110, 140))
-        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 24))
+        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 24))
 
     def _shop_rows(self):
         """Every shop row as it stands now: what the next purchase is, and its state.
@@ -6389,20 +6435,20 @@ class Game:
         # Animated grid background
         for x in range(0, WIDTH, 40):
             off = int(math.sin(t + x * 0.01) * 10)
-            pygame.draw.line(screen, DARK_GRID, (x, 0), (x + off, HEIGHT))
+            gfx.line(screen, DARK_GRID, (x, 0), (x + off, HEIGHT))
         for y_line in range(0, HEIGHT, 40):
             off = int(math.cos(t + y_line * 0.01) * 10)
-            pygame.draw.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line + off))
+            gfx.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line + off))
 
         # Title
         title = text_surface("GAME GUIDE", 74, NEON_CYAN)
         title_shadow = text_surface("GAME GUIDE", 74, NEON_PURPLE)
-        screen.blit(title_shadow, (WIDTH // 2 - title.get_width() // 2 + 3, 18))
-        screen.blit(title, (WIDTH // 2 - title.get_width() // 2, 15))
+        gfx.blit(screen, title_shadow, (WIDTH // 2 - title.get_width() // 2 + 3, 18))
+        gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 15))
 
         # Decorative line under title
         line_w = title.get_width() + 40
-        pygame.draw.line(screen, NEON_CYAN,
+        gfx.line(screen, NEON_CYAN,
                          (WIDTH // 2 - line_w // 2, 70), (WIDTH // 2 + line_w // 2, 70), 2)
 
         # Scrollable content area
@@ -6410,7 +6456,7 @@ class Game:
         content_top = 85
         content_bottom = HEIGHT - 75
         clip_rect = pygame.Rect(0, content_top, WIDTH, content_bottom - content_top)
-        screen.set_clip(clip_rect)
+        gfx.set_clip(screen, clip_rect)
 
         sections = self._get_guide_sections()
         section_font = CachedFont(34)       # renders go through the text cache
@@ -6422,10 +6468,10 @@ class Game:
             if y + 30 > content_top - 40 and y < content_bottom + 40:
                 # Accent bar
                 bar_rect = pygame.Rect(80, y, WIDTH - 160, 32)
-                screen.blit(section_bar(bar_rect.width, bar_rect.height, sec_color), (bar_rect.x, y))
+                gfx.blit(screen, section_bar(bar_rect.width, bar_rect.height, sec_color), (bar_rect.x, y))
 
                 sec_txt = section_font.render(sec_title, True, sec_color)
-                screen.blit(sec_txt, (95, y + 5))
+                gfx.blit(screen, sec_txt, (95, y + 5))
             y += 40
 
             # Content lines
@@ -6444,8 +6490,8 @@ class Game:
                         if len(parts) == 2:
                             key_txt = line_font.render(parts[0], True, WHITE)
                             val_txt = line_font.render("—" + parts[1], True, (160, 160, 180))
-                            screen.blit(key_txt, (100, y))
-                            screen.blit(val_txt, (100 + key_txt.get_width(), y))
+                            gfx.blit(screen, key_txt, (100, y))
+                            gfx.blit(screen, val_txt, (100 + key_txt.get_width(), y))
                             y += 22
                             continue
                         txt_col = WHITE
@@ -6455,7 +6501,7 @@ class Game:
                         indent = 100
 
                     lt = line_font.render(line, True, txt_col)
-                    screen.blit(lt, (indent, y))
+                    gfx.blit(screen, lt, (indent, y))
                 y += 22
 
             y += 15  # Gap between sections
@@ -6463,19 +6509,19 @@ class Game:
         # Track total content height for scrolling
         self._guide_total_h = y + scroll_y - content_top
 
-        screen.set_clip(None)
+        gfx.set_clip(screen, None)
 
         # Scroll indicators
         visible_h = content_bottom - content_top
         if self._guide_total_h > visible_h:
             if scroll_y > 0:
-                pygame.draw.polygon(screen, NEON_CYAN, [
+                gfx.polygon(screen, NEON_CYAN, [
                     (WIDTH // 2, content_top + 2),
                     (WIDTH // 2 - 10, content_top + 14),
                     (WIDTH // 2 + 10, content_top + 14)])
             max_scroll = max(0, self._guide_total_h - visible_h)
             if scroll_y < max_scroll:
-                pygame.draw.polygon(screen, NEON_CYAN, [
+                gfx.polygon(screen, NEON_CYAN, [
                     (WIDTH // 2, content_bottom - 2),
                     (WIDTH // 2 - 10, content_bottom - 14),
                     (WIDTH // 2 + 10, content_bottom - 14)])
@@ -6484,16 +6530,16 @@ class Game:
         mx, my = mouse_pos()
         back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 72, 300, 50)   # clear of the hint line
         back_hover = back_r.collidepoint(mx, my)
-        pygame.draw.rect(screen, (30, 30, 60) if back_hover else (20, 20, 40),
+        gfx.rect(screen, (30, 30, 60) if back_hover else (20, 20, 40),
                          back_r, border_radius=10)
-        pygame.draw.rect(screen, NEON_CYAN if back_hover else WHITE,
+        gfx.rect(screen, NEON_CYAN if back_hover else WHITE,
                          back_r, 3, border_radius=10)
         back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
-        screen.blit(back_txt, back_txt.get_rect(center=back_r.center))
+        gfx.blit(screen, back_txt, back_txt.get_rect(center=back_r.center))
 
         # Hint at bottom
         hint = self.font_sm.render("Scroll or UP / DOWN  |  ESC to go back", True, (80, 80, 100))
-        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 18))
+        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 18))
 
     def _handle_guide_click(self, pos):
         back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 72, 300, 50)   # clear of the hint line
@@ -6514,23 +6560,23 @@ class Game:
         # Animated grid background
         for x in range(0, WIDTH, 40):
             off = int(math.sin(t + x*0.01)*10)
-            pygame.draw.line(screen, DARK_GRID, (x, 0), (x+off, HEIGHT))
+            gfx.line(screen, DARK_GRID, (x, 0), (x+off, HEIGHT))
         for y_line in range(0, HEIGHT, 40):
             off = int(math.cos(t + y_line*0.01)*10)
-            pygame.draw.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line+off))
+            gfx.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line+off))
 
         title = self.font_big.render("UPGRADE SHOP", True, NEON_YELLOW)
-        screen.blit(title, (WIDTH//2 - title.get_width()//2, 20))
+        gfx.blit(screen, title, (WIDTH//2 - title.get_width()//2, 20))
         avail = self.total_coins + (self.player.coins if self.player else 0)
         # Draw coin icon next to available coins
         self._draw_coin_icon(WIDTH//2 - 120, 82, 8)
         ct = self.font.render(f"Available: {avail}", True, NEON_YELLOW)
-        screen.blit(ct, (WIDTH//2 - 95, 84))
+        gfx.blit(screen, ct, (WIDTH//2 - 95, 84))
 
         # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
         mx, my = mouse_pos()
         selected = getattr(self, '_shop_selected', None)
-        screen.set_clip(pygame.Rect(0, SHOP_LIST_TOP, WIDTH, SHOP_LIST_BOTTOM - SHOP_LIST_TOP))
+        gfx.set_clip(screen, pygame.Rect(0, SHOP_LIST_TOP, WIDTH, SHOP_LIST_BOTTOM - SHOP_LIST_TOP))
         for i, row in enumerate(self._shop_rows()):
             r = self._shop_row_rect(i)
             if r.bottom <= SHOP_LIST_TOP or r.top >= SHOP_LIST_BOTTOM:
@@ -6550,23 +6596,23 @@ class Game:
             else:
                 bg_col, status, status_col = (60, 25, 25), f"{price} coins", NEON_RED
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK}[row['category']]
-            pygame.draw.rect(screen, bg_col, r, border_radius=8)
-            pygame.draw.rect(screen, cat_col if focus else (100,100,120), r, 2, border_radius=8)
-            pygame.draw.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)
-            screen.blit(self.font_sm.render(row['label'], True, WHITE), (r.x + 15, r.y + 6))
-            screen.blit(self.font_sm.render(row['desc'], True, (180,180,200)), (r.x + 15, r.y + 30))
-            screen.blit(self.font.render(status, True, status_col), (r.x + 440, r.y + 12))
-        screen.set_clip(None)
+            gfx.rect(screen, bg_col, r, border_radius=8)
+            gfx.rect(screen, cat_col if focus else (100,100,120), r, 2, border_radius=8)
+            gfx.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)
+            gfx.blit(screen, self.font_sm.render(row['label'], True, WHITE), (r.x + 15, r.y + 6))
+            gfx.blit(screen, self.font_sm.render(row['desc'], True, (180,180,200)), (r.x + 15, r.y + 30))
+            gfx.blit(screen, self.font.render(status, True, status_col), (r.x + 440, r.y + 12))
+        gfx.set_clip(screen, None)
 
         # Scroll indicators, beside the list rather than on top of its first row
         if self._shop_scroll > 0:
-            pygame.draw.polygon(screen, NEON_CYAN, [
+            gfx.polygon(screen, NEON_CYAN, [
                 (WIDTH//2 + 335, SHOP_LIST_TOP + 2),
                 (WIDTH//2 + 325, SHOP_LIST_TOP + 14),
                 (WIDTH//2 + 345, SHOP_LIST_TOP + 14)
             ])
         if self._shop_scroll < self._shop_max_scroll():
-            pygame.draw.polygon(screen, NEON_CYAN, [
+            gfx.polygon(screen, NEON_CYAN, [
                 (WIDTH//2 + 335, SHOP_LIST_BOTTOM - 2),
                 (WIDTH//2 + 325, SHOP_LIST_BOTTOM - 14),
                 (WIDTH//2 + 345, SHOP_LIST_BOTTOM - 14)
@@ -6575,12 +6621,12 @@ class Game:
         # Back button
         back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
         back_hover = back_r.collidepoint(mx, my)
-        pygame.draw.rect(screen, (30,30,60) if back_hover else (20,20,40), back_r, border_radius=10)
-        pygame.draw.rect(screen, NEON_CYAN if back_hover else WHITE, back_r, 3, border_radius=10)
+        gfx.rect(screen, (30,30,60) if back_hover else (20,20,40), back_r, border_radius=10)
+        gfx.rect(screen, NEON_CYAN if back_hover else WHITE, back_r, 3, border_radius=10)
         back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
-        screen.blit(back_txt, back_txt.get_rect(center=back_r.center))
+        gfx.blit(screen, back_txt, back_txt.get_rect(center=back_r.center))
         hint = self.font_sm.render("UP / DOWN + ENTER to buy  |  ESC to go back", True, (80, 80, 100))
-        screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 20))
+        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 20))
 
     def _shop_row_rect(self, i):
         return pygame.Rect(WIDTH // 2 - 310, SHOP_LIST_TOP + i * SHOP_ROW_H - self._shop_scroll,
@@ -6668,7 +6714,7 @@ class Game:
         self._draw_game()
 
         # Dark overlay
-        screen.blit(dim_overlay(180), (0, 0))
+        gfx.blit(screen, dim_overlay(180), (0, 0))
 
         t = pygame.time.get_ticks() / 1000
         remaining = max(0.0, self.continue_timer)   # counted down, and expired, in update()
@@ -6680,8 +6726,8 @@ class Game:
         title_surf = title_font.render(title_text, True, NEON_CYAN)
         title_shadow = title_font.render(title_text, True, NEON_PURPLE)
         cx = WIDTH // 2
-        screen.blit(title_shadow, (cx - title_surf.get_width() // 2 + 3, 143))
-        screen.blit(title_surf, (cx - title_surf.get_width() // 2, 140))
+        gfx.blit(screen, title_shadow, (cx - title_surf.get_width() // 2 + 3, 143))
+        gfx.blit(screen, title_surf, (cx - title_surf.get_width() // 2, 140))
 
         # === Countdown Timer (big, dramatic) ===
         timer_int = int(math.ceil(remaining))
@@ -6696,11 +6742,11 @@ class Game:
         timer_surf = timer_font.render(str(timer_int), True, timer_col)
         # Pulsing glow ring behind the number
         glow_radius = 65 + int(math.sin(t * 6) * 8)
-        glow_surf = pygame.Surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
-        pygame.draw.circle(glow_surf, (*timer_col, 40), (glow_radius, glow_radius), glow_radius)
-        pygame.draw.circle(glow_surf, (*timer_col, 80), (glow_radius, glow_radius), glow_radius, 3)
-        screen.blit(glow_surf, (cx - glow_radius, HEIGHT // 2 - 60 - glow_radius + glow_radius))
-        screen.blit(timer_surf, (cx - timer_surf.get_width() // 2, HEIGHT // 2 - 55))
+        glow_surf = gfx.surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
+        gfx.circle(glow_surf, (*timer_col, 40), (glow_radius, glow_radius), glow_radius)
+        gfx.circle(glow_surf, (*timer_col, 80), (glow_radius, glow_radius), glow_radius, 3)
+        gfx.blit(screen, glow_surf, (cx - glow_radius, HEIGHT // 2 - 60 - glow_radius + glow_radius))
+        gfx.blit(screen, timer_surf, (cx - timer_surf.get_width() // 2, HEIGHT // 2 - 55))
 
         # === Timer bar ===
         bar_w = 400
@@ -6708,19 +6754,19 @@ class Game:
         bar_x = cx - bar_w // 2
         bar_y = HEIGHT // 2 + 70
         frac = remaining / CONTINUE_TIMER_SECONDS
-        pygame.draw.rect(screen, (40, 40, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
-        pygame.draw.rect(screen, timer_col, (bar_x, bar_y, int(bar_w * frac), bar_h), border_radius=5)
-        pygame.draw.rect(screen, WHITE, (bar_x, bar_y, bar_w, bar_h), 1, border_radius=5)
+        gfx.rect(screen, (40, 40, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
+        gfx.rect(screen, timer_col, (bar_x, bar_y, int(bar_w * frac), bar_h), border_radius=5)
+        gfx.rect(screen, WHITE, (bar_x, bar_y, bar_w, bar_h), 1, border_radius=5)
 
         # === Cost info ===
         cost_text = "Costs one revive token.  Your coins stay yours."
         cost_surf = self.font.render(cost_text, True, NEON_GREEN)
-        screen.blit(cost_surf, (cx - cost_surf.get_width() // 2, bar_y + 25))
+        gfx.blit(screen, cost_surf, (cx - cost_surf.get_width() // 2, bar_y + 25))
 
         # === Continues remaining ===
         rem_text = f"Revive tokens left after this: {self.revives - 1}"
         rem_surf = self.font_sm.render(rem_text, True, (150, 150, 170))
-        screen.blit(rem_surf, (cx - rem_surf.get_width() // 2, bar_y + 58))
+        gfx.blit(screen, rem_surf, (cx - rem_surf.get_width() // 2, bar_y + 58))
 
         # === YES / NO Buttons ===
         btn_w, btn_h = 200, 60
@@ -6733,29 +6779,29 @@ class Game:
         yes_hover = yes_rect.collidepoint(mx, my)
         yes_bg = (20, 80, 20) if yes_hover else (15, 50, 15)
         yes_border = NEON_GREEN if yes_hover else (80, 180, 80)
-        pygame.draw.rect(screen, yes_bg, yes_rect, border_radius=12)
-        pygame.draw.rect(screen, yes_border, yes_rect, 3, border_radius=12)
+        gfx.rect(screen, yes_bg, yes_rect, border_radius=12)
+        gfx.rect(screen, yes_border, yes_rect, 3, border_radius=12)
         # Glow effect on hover
         if yes_hover:
-            gs = pygame.Surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
-            pygame.draw.rect(gs, (*NEON_GREEN, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
-            screen.blit(gs, (yes_rect.x - 5, yes_rect.y - 5))
+            gs = gfx.surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
+            gfx.rect(gs, (*NEON_GREEN, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
+            gfx.blit(screen, gs, (yes_rect.x - 5, yes_rect.y - 5))
         yes_txt = self.font.render("YES  [Y]", True, NEON_GREEN if yes_hover else WHITE)
-        screen.blit(yes_txt, yes_txt.get_rect(center=yes_rect.center))
+        gfx.blit(screen, yes_txt, yes_txt.get_rect(center=yes_rect.center))
 
         # NO button
         no_rect = pygame.Rect(cx + gap // 2, btn_y, btn_w, btn_h)
         no_hover = no_rect.collidepoint(mx, my)
         no_bg = (80, 20, 20) if no_hover else (50, 15, 15)
         no_border = NEON_RED if no_hover else (180, 80, 80)
-        pygame.draw.rect(screen, no_bg, no_rect, border_radius=12)
-        pygame.draw.rect(screen, no_border, no_rect, 3, border_radius=12)
+        gfx.rect(screen, no_bg, no_rect, border_radius=12)
+        gfx.rect(screen, no_border, no_rect, 3, border_radius=12)
         if no_hover:
-            gs = pygame.Surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
-            pygame.draw.rect(gs, (*NEON_RED, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
-            screen.blit(gs, (no_rect.x - 5, no_rect.y - 5))
+            gs = gfx.surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
+            gfx.rect(gs, (*NEON_RED, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
+            gfx.blit(screen, gs, (no_rect.x - 5, no_rect.y - 5))
         no_txt = self.font.render("NO  [N]", True, NEON_RED if no_hover else WHITE)
-        screen.blit(no_txt, no_txt.get_rect(center=no_rect.center))
+        gfx.blit(screen, no_txt, no_txt.get_rect(center=no_rect.center))
 
         # Store rects for click handling
         self._continue_yes_rect = yes_rect
@@ -6778,7 +6824,7 @@ class Game:
         self._draw_game()
 
         # Semi-transparent overlay
-        screen.blit(dim_overlay(120), (0, 0))
+        gfx.blit(screen, dim_overlay(120), (0, 0))
 
         elapsed = time.time() - self._countdown_start
         t_tick = pygame.time.get_ticks() / 1000
@@ -6843,31 +6889,31 @@ class Game:
         # Glow ring behind the number
         glow_r = int(font_size * 0.6)
         if glow_r > 10:
-            glow_s = pygame.Surface((glow_r * 2, glow_r * 2), pygame.SRCALPHA)
+            glow_s = gfx.surface((glow_r * 2, glow_r * 2), pygame.SRCALPHA)
             glow_alpha = int(min(255, alpha * 0.3))
-            pygame.draw.circle(glow_s, (*col, glow_alpha), (glow_r, glow_r), glow_r)
-            pygame.draw.circle(glow_s, (*col, min(255, glow_alpha + 40)), (glow_r, glow_r), glow_r, 3)
-            screen.blit(glow_s, (cx - glow_r, cy - glow_r))
+            gfx.circle(glow_s, (*col, glow_alpha), (glow_r, glow_r), glow_r)
+            gfx.circle(glow_s, (*col, min(255, glow_alpha + 40)), (glow_r, glow_r), glow_r, 3)
+            gfx.blit(screen, glow_s, (cx - glow_r, cy - glow_r))
 
         # Shadow text
         shadow = countdown_font.render(num, True, (30, 30, 50))
         shadow.set_alpha(min(255, alpha))
         sr = shadow.get_rect(center=(cx + 4, cy + 4))
-        screen.blit(shadow, sr)
+        gfx.blit(screen, shadow, sr)
 
         # Main text
         main_txt = countdown_font.render(num, True, col)
         main_txt.set_alpha(alpha)
         mr = main_txt.get_rect(center=(cx, cy))
-        screen.blit(main_txt, mr)
+        gfx.blit(screen, main_txt, mr)
 
         # Top/bottom decorative lines that grow with each beat
         line_w = int(min(400, 100 + elapsed * 100))
         line_col = (*col, min(255, int(200 * (1 - abs(math.sin(t_tick * 4)) * 0.3))))
-        ls = pygame.Surface((line_w, 4), pygame.SRCALPHA)
+        ls = gfx.surface((line_w, 4), pygame.SRCALPHA)
         ls.fill(line_col)
-        screen.blit(ls, (cx - line_w // 2, cy - 80))
-        screen.blit(ls, (cx - line_w // 2, cy + 75))
+        gfx.blit(screen, ls, (cx - line_w // 2, cy - 80))
+        gfx.blit(screen, ls, (cx - line_w // 2, cy + 75))
 
         # Subtitle text
         if elapsed < 3.0:
@@ -6879,7 +6925,7 @@ class Game:
         sub_font = get_font(32)
         sub_txt = sub_font.render(sub, True, sub_col)
         sub_txt.set_alpha(min(255, alpha))
-        screen.blit(sub_txt, sub_txt.get_rect(center=(cx, cy + 110)))
+        gfx.blit(screen, sub_txt, sub_txt.get_rect(center=(cx, cy + 110)))
 
         # Particle-like sparks radiating from center on each beat transition
         if frac < 0.15:
@@ -6890,9 +6936,9 @@ class Game:
                 spark_x = cx + int(math.cos(angle) * dist)
                 spark_y = cy + int(math.sin(angle) * dist)
                 spark_a = max(0, int(255 * (1 - frac / 0.15)))
-                spark_s = pygame.Surface((8, 8), pygame.SRCALPHA)
-                pygame.draw.circle(spark_s, (*col, spark_a), (4, 4), 4)
-                screen.blit(spark_s, (spark_x - 4, spark_y - 4))
+                spark_s = gfx.surface((8, 8), pygame.SRCALPHA)
+                gfx.circle(spark_s, (*col, spark_a), (4, 4), 4)
+                gfx.blit(screen, spark_s, (spark_x - 4, spark_y - 4))
 
     def _draw_setting_help(self):
         """What the selected settings row does, in a panel to the right of the menu."""
@@ -6908,17 +6954,17 @@ class Game:
         rows = [(line, i) for i, text in enumerate(paragraphs)
                 for line in wrap_text(self.font_sm, text, width)]
         height = 22 * len(rows) + 8 * (len(paragraphs) - 1) + 24
-        panel = pygame.Surface((width + 24, height), pygame.SRCALPHA)
+        panel = gfx.surface((width + 24, height), pygame.SRCALPHA)
         panel.fill((10, 10, 25, 220))
-        pygame.draw.rect(panel, (*NEON_CYAN, 120), panel.get_rect(), 1, border_radius=8)
-        screen.blit(panel, (x - 12, 140))
+        gfx.rect(panel, (*NEON_CYAN, 120), panel.get_rect(), 1, border_radius=8)
+        gfx.blit(screen, panel, (x - 12, 140))
         y, paragraph = 152, 0
         for line, i in rows:
             if i != paragraph:
                 y += 8
                 paragraph = i
             warning = self.dda_error and key == 'adaptive_difficulty' and i == 0
-            screen.blit(self.font_sm.render(line, True, NEON_RED if warning else (200, 200, 215)), (x, y))
+            gfx.blit(screen, self.font_sm.render(line, True, NEON_RED if warning else (200, 200, 215)), (x, y))
             y += 22
 
     def _draw_controls(self):
@@ -6932,7 +6978,7 @@ class Game:
         y = HEIGHT - 60 - 28 * len(lines)
         for text, colour in lines:
             surf = self.font_sm.render(text, True, colour)
-            screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y))
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
             y += 28
 
     def _draw_pad_controls(self):
@@ -6942,7 +6988,7 @@ class Game:
         self._draw_pad_diagram(570, 150, family)
         heading = (f"{name}" if name else "No controller connected: an Xbox-style pad shown")
         surf = text_surface(heading[:60], 26, NEON_CYAN if name else (150, 150, 170))
-        screen.blit(surf, (570 + 340 - surf.get_width() // 2, 575))
+        gfx.blit(screen, surf, (570 + 340 - surf.get_width() // 2, 575))
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
         if self._pad_rebinding:
             lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
@@ -6951,7 +6997,7 @@ class Game:
         y = HEIGHT - 30 - 28 * len(lines)
         for text, colour in lines:
             surf = self.font_sm.render(text, True, colour)
-            screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y))
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
             y += 28
 
     FACE_COLOURS: ClassVar[dict] = {
@@ -6969,46 +7015,46 @@ class Game:
         for grow, colour in ((3, edge), (0, body)):      # an outline round the whole shape, then the body
             for s in shapes:
                 if s[0] == 'rect':
-                    pygame.draw.rect(screen, colour, s[1].inflate(grow * 2, grow * 2), border_radius=72)
+                    gfx.rect(screen, colour, s[1].inflate(grow * 2, grow * 2), border_radius=72)
                 else:
-                    pygame.draw.circle(screen, colour, s[1], s[2] + grow)
+                    gfx.circle(screen, colour, s[1], s[2] + grow)
         # shoulders and triggers
         for part, size in (('lt', (70, 22)), ('rt', (70, 22)), ('lb', (92, 16)), ('rb', (92, 16))):
             r = pygame.Rect(0, 0, *size)
             r.center = at(spots[part])
-            pygame.draw.rect(screen, (50, 50, 80), r, border_radius=8)
-            pygame.draw.rect(screen, edge, r, 2, border_radius=8)
+            gfx.rect(screen, (50, 50, 80), r, border_radius=8)
+            gfx.rect(screen, edge, r, 2, border_radius=8)
             tag = text_surface(pad.label(part, family), 18, WHITE)
-            screen.blit(tag, tag.get_rect(center=r.center))
+            gfx.blit(screen, tag, tag.get_rect(center=r.center))
         # sticks
         for part in ('ls', 'rs'):
             c = at(spots[part])
-            pygame.draw.circle(screen, (14, 14, 26), c, 26)
-            pygame.draw.circle(screen, edge, c, 26, 2)
-            pygame.draw.circle(screen, (60, 60, 95), c, 15)
+            gfx.circle(screen, (14, 14, 26), c, 26)
+            gfx.circle(screen, edge, c, 26, 2)
+            gfx.circle(screen, (60, 60, 95), c, 15)
         # D-pad
         cx, cy = at(spots['dpad'])
         for r in (pygame.Rect(cx - 10, cy - 28, 20, 56), pygame.Rect(cx - 28, cy - 10, 56, 20)):
-            pygame.draw.rect(screen, (60, 60, 95), r, border_radius=4)
-        pygame.draw.rect(screen, edge, (cx - 10, cy - 28, 20, 56), 1, border_radius=4)
-        pygame.draw.rect(screen, edge, (cx - 28, cy - 10, 56, 20), 1, border_radius=4)
+            gfx.rect(screen, (60, 60, 95), r, border_radius=4)
+        gfx.rect(screen, edge, (cx - 10, cy - 28, 20, 56), 1, border_radius=4)
+        gfx.rect(screen, edge, (cx - 28, cy - 10, 56, 20), 1, border_radius=4)
         # back and start
         for part in ('back', 'start'):
             r = pygame.Rect(0, 0, 22, 12)
             r.center = at(spots[part])
-            pygame.draw.ellipse(screen, (70, 70, 110), r)
+            gfx.ellipse(screen, (70, 70, 110), r)
         # face buttons
         fx, fy = at(spots['face'])
         colours = self.FACE_COLOURS['playstation' if family == 'playstation' else 'xbox']
         for part, (dx, dy) in pad.FACE_OFFSETS.items():
             c = (fx + dx, fy + dy)
-            pygame.draw.circle(screen, (14, 14, 26), c, 13)
-            pygame.draw.circle(screen, colours[part], c, 13, 2)
+            gfx.circle(screen, (14, 14, 26), c, 13)
+            gfx.circle(screen, colours[part], c, 13, 2)
             if family == 'playstation':
                 self._draw_ps_symbol(part, c, colours[part])
             else:
                 tag = text_surface(pad.label(part, family), 22, colours[part])
-                screen.blit(tag, tag.get_rect(center=c))
+                gfx.blit(screen, tag, tag.get_rect(center=c))
         # what each part does
         texts = pad.callouts(self.input.pad_bindings, family)
         points = {}
@@ -7033,23 +7079,23 @@ class Game:
                     surf = text_surface(row, 22, colour)
                     width = max(width, surf.get_width())
                     tx = anchor_x - surf.get_width() if align_right else anchor_x
-                    screen.blit(surf, (tx, y + 22 * i))
+                    gfx.blit(screen, surf, (tx, y + 22 * i))
                 end = (anchor_x + 6, y + height // 2) if align_right else (anchor_x - 6, y + height // 2)
-                pygame.draw.line(screen, (90, 90, 130), end, points[part], 1)
+                gfx.line(screen, (90, 90, 130), end, points[part], 1)
                 y += height + 8
 
     @staticmethod
     def _draw_ps_symbol(part, c, colour):
         x, y = c
         if part == 'a':          # cross
-            pygame.draw.line(screen, colour, (x - 6, y - 6), (x + 6, y + 6), 2)
-            pygame.draw.line(screen, colour, (x - 6, y + 6), (x + 6, y - 6), 2)
+            gfx.line(screen, colour, (x - 6, y - 6), (x + 6, y + 6), 2)
+            gfx.line(screen, colour, (x - 6, y + 6), (x + 6, y - 6), 2)
         elif part == 'b':        # circle
-            pygame.draw.circle(screen, colour, c, 6, 2)
+            gfx.circle(screen, colour, c, 6, 2)
         elif part == 'x':        # square
-            pygame.draw.rect(screen, colour, (x - 6, y - 6, 12, 12), 2)
+            gfx.rect(screen, colour, (x - 6, y - 6, 12, 12), 2)
         else:                    # triangle
-            pygame.draw.polygon(screen, colour, [(x, y - 7), (x - 7, y + 5), (x + 7, y + 5)], 2)
+            gfx.polygon(screen, colour, [(x, y - 7), (x - 7, y + 5), (x + 7, y + 5)], 2)
 
     def _draw_stats(self):
         self.stats_menu.draw(screen, "STATS")
@@ -7072,8 +7118,8 @@ class Game:
         for label, value in rows:
             ls = self.font.render(label, True, (170, 170, 190))
             vs = self.font.render(value, True, WHITE)
-            screen.blit(ls, (cx - 240, y))
-            screen.blit(vs, (cx + 240 - vs.get_width(), y))
+            gfx.blit(screen, ls, (cx - 240, y))
+            gfx.blit(screen, vs, (cx + 240 - vs.get_width(), y))
             y += 40
 
     DISTRICT_CARD_S = 3.0
@@ -7099,10 +7145,10 @@ class Game:
         head, how = self.SETPIECE_TEXT[(phase, kind)]
         colour = NEON_ORANGE if phase == 'warn' else NEON_RED
         surf = text_surface(head, 56 if phase == 'start' else 40, colour, alpha)
-        screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, 150))
+        gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 150))
         if how:
             sub = text_surface(how, 30, WHITE, alpha)
-            screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 205))
+            gfx.blit(screen, sub, (WIDTH // 2 - sub.get_width() // 2, 205))
 
     def _draw_perfect(self):
         """PERFECT DASH! rising over the runner for a moment."""
@@ -7115,7 +7161,7 @@ class Game:
         word = text_surface("PERFECT DASH!", 44, NEON_CYAN, alpha)
         x = int(self.player.world_x - self.camera.get_x()) - word.get_width() // 2
         y = int(self.player.y - self.player.height - 70 - age * 40)
-        screen.blit(word, (max(10, min(WIDTH - word.get_width() - 10, x)), y))
+        gfx.blit(screen, word, (max(10, min(WIDTH - word.get_width() - 10, x)), y))
 
     def _enter_district(self, n):
         d = districts.of_chunk(n * districts.DISTRICT_CHUNKS)
@@ -7146,7 +7192,7 @@ class Game:
                      (d.blurb, 32, WHITE, 100))
         for text, size, colour, dy in lines:
             surf = text_surface(text, size, colour, alpha)
-            screen.blit(surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
 
     def _hunter_lines(self):
         """The result card's lines after a Hunter run; empty after any other."""
@@ -7168,36 +7214,36 @@ class Game:
                     row = trial
             blocks.append(rows + [row])
         height = 66 + sum(26 * len(rows) + 16 for rows in blocks) + 44
-        screen.blit(alpha_rect(width, height, (40, 8, 20, 190), 12), (left, top))
-        pygame.draw.rect(screen, NEON_RED, (left, top, width, height), 2, border_radius=12)
+        gfx.blit(screen, alpha_rect(width, height, (40, 8, 20, 190), 12), (left, top))
+        gfx.rect(screen, NEON_RED, (left, top, width, height), 2, border_radius=12)
         head = text_surface("WHAT THE HUNTER READ", 34, NEON_RED)
-        screen.blit(head, (left + 22, top + 18))
+        gfx.blit(screen, head, (left + 22, top + 18))
         y = top + 66
         for rows in blocks:
             for row in rows:
-                screen.blit(text_surface(row, 30, WHITE), (left + 22, y))
+                gfx.blit(screen, text_surface(row, 30, WHITE), (left + 22, y))
                 y += 26
             y += 16
         note = text_surface("It watches when you last jumped, dashed and shot.", 24, (170, 150, 170))
-        screen.blit(note, (left + 22, top + height - 32))
+        gfx.blit(screen, note, (left + 22, top + height - 32))
 
     def _draw_game_over(self):
         self._draw_game()
-        screen.blit(dim_overlay(200), (0, 0))
+        gfx.blit(screen, dim_overlay(200), (0, 0))
         cx = WIDTH // 2
         hunter_lines = self._hunter_lines()
         title = text_surface("GAME OVER", 74, NEON_RED)
-        screen.blit(title, (cx - title.get_width() // 2, 100))
+        gfx.blit(screen, title, (cx - title.get_width() // 2, 100))
         if getattr(self, 'ranked', False):
             d = self.daily_today()
             best = "NEW BEST TODAY!  " if getattr(self, '_daily_new_best', False) else ""
             banner = text_surface(f"DAILY RUN   {best}Today's best {d['best_m']:,} m   "
                                   f"attempt {d['attempts']}   streak {d['streak']} day"
                                   + ("s" if d['streak'] != 1 else ""), 32, NEON_YELLOW)
-            screen.blit(banner, (cx - banner.get_width() // 2, 162))
+            gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
         elif getattr(self, '_new_high_score', False):
             banner = text_surface("NEW HIGH SCORE!", 36, NEON_YELLOW)
-            screen.blit(banner, (cx - banner.get_width() // 2, 162))
+            gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
         dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
         b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities)
         # Show the sum, so the final score is never a number with no explanation.
@@ -7215,12 +7261,12 @@ class Game:
         for label, value in rows:
             final = label == "Final score"
             if final:
-                pygame.draw.line(screen, (90, 90, 120), (col - 260, y - 6), (col + 260, y - 6), 1)
+                gfx.line(screen, (90, 90, 120), (col - 260, y - 6), (col + 260, y - 6), 1)
             colour = NEON_YELLOW if final else WHITE
             ls = text_surface(label, 36, colour if final else (170, 170, 190))
             vs = text_surface(value, 36, colour)
-            screen.blit(ls, (col - 260, y))
-            screen.blit(vs, (col + 260 - vs.get_width(), y))
+            gfx.blit(screen, ls, (col - 260, y))
+            gfx.blit(screen, vs, (col + 260 - vs.get_width(), y))
             y += 40
         if hunter_lines:
             self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
@@ -7230,10 +7276,10 @@ class Game:
         for i, (key, text) in enumerate((('again', 'PLAY AGAIN  [R]'), ('menu', 'MAIN MENU  [SPACE]'))):
             r = pygame.Rect(cx - 310 + i * 320, 490, 300, 56)
             hover = r.collidepoint(mx, my)
-            pygame.draw.rect(screen, (30, 30, 60) if hover else (20, 20, 40), r, border_radius=10)
-            pygame.draw.rect(screen, NEON_CYAN if hover else WHITE, r, 3, border_radius=10)
+            gfx.rect(screen, (30, 30, 60) if hover else (20, 20, 40), r, border_radius=10)
+            gfx.rect(screen, NEON_CYAN if hover else WHITE, r, 3, border_radius=10)
             txt = text_surface(text, 36, NEON_CYAN if hover else WHITE)
-            screen.blit(txt, txt.get_rect(center=r.center))
+            gfx.blit(screen, txt, txt.get_rect(center=r.center))
             self._gameover_buttons[key] = r
 
     def _handle_game_over_click(self, pos):

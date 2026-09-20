@@ -16,6 +16,8 @@ import math
 
 import pygame
 
+from phantom_chase import draw as d
+
 PHANTOM_FRAMES = 8                  # cloak ripple cycle
 PHANTOM_FPS = 10                    # ...played at this rate
 PHANTOM_CROUCH_STEPS = 5            # 0 = standing, last = fully wound up
@@ -91,12 +93,12 @@ def _arm(phase):
 
 def _shade(surf, top, bottom):
     """Multiply the sprite's colour from *top* at the head down to *bottom* at the hem."""
-    ramp = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+    ramp = d.surface(surf.get_size(), pygame.SRCALPHA)
     h = surf.get_height()
     for y in range(h):
         v = int(255 * (top + (bottom - top) * y / (h - 1)))
-        pygame.draw.line(ramp, (v, v, v, 255), (0, y), (surf.get_width(), y))
-    surf.blit(ramp, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        d.rect(ramp, (v, v, v, 255), (0, y, surf.get_width(), 1))
+    d.blit(surf, ramp, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
 
 
 @functools.lru_cache(maxsize=512)
@@ -114,14 +116,14 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
     def at(p):
         return (ANCHOR_X + p[0] * sx, ANCHOR_Y + p[1] * sy)
 
-    body = pygame.Surface((SPRITE_W, SPRITE_H), pygame.SRCALPHA)
+    body = d.surface((SPRITE_W, SPRITE_H), pygame.SRCALPHA)
     body_a = 28 if ghost else 255
     edge_a = ghost if ghost else 255
 
     # Wisps first, so the cloak covers their roots.
     for x, y, r, fade in _wisps(phase):
         a = int((60 if ghost else 150) * fade)
-        pygame.draw.circle(body, (*edge, a), at((x, y)), max(1, round(r * sy)))
+        d.circle(body, (*edge, a), at((x, y)), max(1, r * sy))
 
     outline = [at(p) for p in _outline(phase)]
     arm, _hand, claws = _arm(phase)
@@ -130,28 +132,28 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
         # A neon halo, so the silhouette reads against the night skyline in any mode.
         for width, a in ((9, 40), (5, 80)):
             for shape in (outline, arm):
-                pygame.draw.polygon(body, (*edge, a), shape, width)
-    pygame.draw.polygon(body, (*fill, body_a), outline)
-    pygame.draw.polygon(body, (*fill, body_a), arm)
+                d.polygon(body, (*edge, a), shape, width)
+    d.polygon(body, (*fill, body_a), outline)
+    d.polygon(body, (*fill, body_a), arm)
     if not ghost:
         _shade(body, 1.0, 0.6)              # darker toward the hem
 
     # The hood opening: a void the eyes burn out of.
     fw, fh = FACE_SIZE[0] * sx, FACE_SIZE[1] * sy
     fx, fy = at(FACE_CENTRE)
-    pygame.draw.ellipse(body, (*VOID, 200 if ghost else 255), (fx - fw / 2, fy - fh / 2, fw, fh))
+    d.ellipse(body, (*VOID, 200 if ghost else 255), (fx - fw / 2, fy - fh / 2, fw, fh))
 
     # Neon edge and claws, the look it shares with everything else in the city.
-    pygame.draw.polygon(body, (*edge, edge_a), outline, 2)
-    pygame.draw.polygon(body, (*edge, edge_a), arm, 2)
+    d.polygon(body, (*edge, edge_a), outline, 2)
+    d.polygon(body, (*edge, edge_a), arm, 2)
     for claw in claws:
-        pygame.draw.lines(body, (*edge, edge_a), False, [at(p) for p in claw], 2)
+        d.lines(body, (*edge, edge_a), False, [at(p) for p in claw], 2)
     if not ghost:
         for y in (-16, -10):                 # faint circuit ribs, like the runner's
-            pygame.draw.line(body, (*edge, 70), at((-13, y)), at((8, y)), 1)
+            d.line(body, (*edge, 70), at((-13, y)), at((8, y)), 1)
 
     if flip:
-        body = pygame.transform.flip(body, True, False)
+        body = d.wrap(pygame.transform.flip(body, True, False))
     # Static from here on: run-length encoding makes the blit much cheaper
     # in the browser build and changes no pixel.
     body.set_alpha(255, pygame.RLEACCEL)
@@ -397,7 +399,8 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
     arm = arm_parts(arms[0])
     group(arm, suit, edge, (arm[1][1], arm[1][1], 2.6))
 
-    surf = pygame.transform.smoothscale(big, (RUNNER_W, RUNNER_H))
+    surf = d.surface((RUNNER_W, RUNNER_H), pygame.SRCALPHA)
+    pygame.transform.smoothscale(big, pygame.Surface.get_size(surf), surf)
     surf.set_alpha(ghost or 255, pygame.RLEACCEL)
     return surf
 

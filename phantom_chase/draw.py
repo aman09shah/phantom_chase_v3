@@ -23,10 +23,27 @@ import pygame
 scale = 1.0
 
 
+_rebuilders = []
+
+
+def on_scale_change(clear):
+    """Register something that holds art built at the scale, to be thrown away if it changes."""
+    _rebuilders.append(clear)
+
+
 def set_scale(value):
-    """Set the render scale.  Call once at startup, before any surface is built."""
+    """Set the render scale.  Called once at startup, before any art is built.
+
+    Anything already built at the old scale is thrown away, because art of one
+    size laid out at another is the bug this guards against: the screen keeps its
+    1280x720 layout while every letter comes out half again too big.
+    """
     global scale
+    if float(value) == scale:
+        return
     scale = float(value)
+    for clear in _rebuilders:
+        clear()
 
 
 def px(v):

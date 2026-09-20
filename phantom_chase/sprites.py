@@ -405,6 +405,15 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
     return surf
 
 
+def clear_caches():
+    """Throw away the frames built at the old render scale."""
+    phantom_frame.cache_clear()
+    runner_frame.cache_clear()
+
+
+d.on_scale_change(clear_caches)
+
+
 def runner_pose(on_ground, vy, dashing, landing):
     """Which pose the runner is in."""
     if dashing:

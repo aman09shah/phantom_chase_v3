@@ -187,6 +187,20 @@ def section_bar(width, height, rgb):
 _DIM = {}
 
 
+def clear_caches():
+    """Throw away every font and surface built at the old render scale."""
+    _FONTS.clear()
+    _TEXT_CACHE.clear()
+    _SIZED_FONTS.clear()
+    _CACHED_FONTS.clear()
+    _DIM.clear()
+    for cached in (glow_circle, alpha_rect, edge_glow, alpha_ellipse, sun_glow, section_bar):
+        cached.cache_clear()
+
+
+d.on_scale_change(clear_caches)
+
+
 def dim_overlay(alpha):
     """A shared black full-screen layer at *alpha*, instead of a new 1280x720 surface each frame."""
     surf = _DIM.get('surface')

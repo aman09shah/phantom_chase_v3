@@ -22,16 +22,8 @@ def at_scale():
 
 
 def _clear():
-    render._FONTS.clear()
-    render._TEXT_CACHE.clear()
-    render._SIZED_FONTS.clear()
-    render._CACHED_FONTS.clear()
-    render._DIM.clear()
-    for module in (render, sprites):
-        for name in dir(module):
-            attr = getattr(module, name)
-            if hasattr(attr, 'cache_clear'):
-                attr.cache_clear()
+    render.clear_caches()
+    sprites.clear_caches()
 
 
 def test_a_surface_is_measured_in_the_games_coordinates(at_scale):
@@ -108,3 +100,43 @@ def test_the_scale_comes_from_the_screen_and_the_setting(monkeypatch):
     assert game.choose_render_scale() == game.MAX_RENDER_SCALE      # capped
     monkeypatch.delenv("PHANTOM_RENDER_SCALE")
     assert game.choose_render_scale() == 1.0                        # headless in tests
+
+
+def test_changing_the_scale_throws_away_art_built_at_the_old_one(at_scale):
+    """The bug this guards: a 1280x720 layout drawn in letters half again too big."""
+    at_scale(1.0)
+    render.text_surface("SCORE", 36, (255, 255, 255))            # into the cache at 1.0
+    sprites.runner_frame(game.NEON_CYAN, (18, 18, 30), game.NEON_PINK, "run", 0)
+    gfx.set_scale(1.5)                                           # no explicit clearing
+    assert pg.Surface.get_size(render.text_surface("SCORE", 36, (255, 255, 255)))[1] > 30
+    runner = sprites.runner_frame(game.NEON_CYAN, (18, 18, 30), game.NEON_PINK, "run", 0)
+    assert pg.Surface.get_size(runner)[0] == round(sprites.RUNNER_W * 1.5)
+    assert render.get_font(36).size("SCORE")[0] == pytest.approx(
+        render.real_font(36).size("SCORE")[0] / 1.5, abs=2)
+
+
+def test_a_frame_bigger_than_the_window_is_fitted_not_cropped(at_scale, monkeypatch):
+    """However the display turned out, the whole picture reaches it."""
+    at_scale(1.5)
+    frame = gfx.surface((game.WIDTH, game.HEIGHT))
+    gfx.fill(frame, (10, 20, 30))
+    gfx.rect(frame, (255, 0, 0), (game.WIDTH - 40, game.HEIGHT - 40, 30, 30))   # far corner
+    window = pg.Surface((game.WIDTH, game.HEIGHT))                              # a plain fallback window
+    monkeypatch.setattr(game, "screen", frame)
+    monkeypatch.setattr(game, "_window", window)
+    monkeypatch.setattr(pg.display, "flip", lambda: None)
+    game.present()
+    red, green, blue = window.get_at((game.WIDTH - 25, game.HEIGHT - 25))[:3]
+    assert red > 200 and green < 60 and blue < 60      # the far corner arrived, a little blended
+
+
+def test_only_fullscreen_switches_while_the_game_runs(monkeypatch, tmp_path):
+    """Re-opening the display mid-game is what broke; the scaling filter waits for a restart."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    shell = game.Game()
+    calls = []
+    monkeypatch.setattr(game, "set_display_mode", lambda *a: calls.append(a))
+    shell.toggle_setting('sharp_scaling')
+    assert calls == []
+    shell.toggle_setting('fullscreen')
+    assert calls and calls[-1][0] is True

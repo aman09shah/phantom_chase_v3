@@ -1,5 +1,7 @@
 """Drawing at the screen's resolution while the code keeps its 1280x720 coordinates."""
 
+import os
+
 import pytest
 
 from phantom.headless import game
@@ -144,3 +146,27 @@ def test_only_fullscreen_switches_while_the_game_runs(monkeypatch, tmp_path):
     assert calls == []
     shell.toggle_setting('fullscreen')
     assert calls and calls[-1][0] is True
+
+
+def test_the_headless_shim_hands_back_a_running_game(monkeypatch, tmp_path):
+    """Loading the shim mid-play must not start a second copy of the game.
+
+    The PLAY screen asks whether Adaptive mode can run, which loads the difficulty
+    controller, which comes through phantom.headless.  Importing the game again
+    from there ran its start-up a second time: SDL pointed at the dummy driver,
+    the window re-opened at 1280x720 and the render scale dropped to 1 under art
+    already built at 1.5.
+    """
+    import importlib
+    import sys
+    import types
+
+    running = types.ModuleType("__main__")
+    running.__file__ = str(tmp_path / "phantoms_assasin.py")
+    monkeypatch.setitem(sys.modules, "__main__", running)
+    monkeypatch.delitem(sys.modules, "phantom.headless", raising=False)
+    monkeypatch.delenv("SDL_VIDEODRIVER", raising=False)
+
+    shim = importlib.import_module("phantom.headless")
+    assert shim.game is running                          # the game that is already playing
+    assert "SDL_VIDEODRIVER" not in os.environ           # and its display left alone

@@ -10,14 +10,27 @@ Always import the game through here, never directly::
 
     from phantom.headless import game
     sim = game.SimCore(...)
+
+When the game is *running* -- started as a script, so it lives under ``__main__``
+-- that copy is handed back instead.  Importing the file again would load a
+second copy of it, whose own start-up would point SDL at the dummy driver and
+re-open the display: the player's window would be resized and the frame would
+come out laid out at one scale inside art of another.  Anything the game itself
+loads mid-play (the adaptive difficulty controller, telemetry) comes through
+here, so this is the common case, not a corner of it.
 """
 
 import os
+import sys
 
-os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
-os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
-os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+_running = sys.modules.get("__main__")
+if getattr(_running, "__file__", None) and os.path.basename(_running.__file__) == "phantoms_assasin.py":
+    game = _running                     # already running, with a real window: use it as it is
+else:
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
-import phantoms_assasin as game  # noqa: E402  (must follow the env setup)
+    import phantoms_assasin as game  # noqa: E402  (must follow the env setup)
 
 __all__ = ["game"]

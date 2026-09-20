@@ -118,9 +118,12 @@ def set_display_mode(fullscreen=False, sharp=None):
         sharp = _saved_setting('sharp_scaling', True)
     set_scaling(sharp)
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
-        # Headless (tests, training workers): nothing to present to.
-        gfx.set_scale(choose_render_scale())     # 1, unless asked for otherwise
-        pygame.display.set_mode((WIDTH, HEIGHT))
+        # Headless (tests, training workers): nothing to present to.  A real window
+        # that is already open belongs to a running game, and neither it nor the
+        # scale its art was built at is ours to disturb.
+        if pygame.display.get_surface() is None:
+            gfx.set_scale(choose_render_scale())     # 1, unless asked for otherwise
+            pygame.display.set_mode((WIDTH, HEIGHT))
         screen = gfx.surface((WIDTH, HEIGHT))
         _window = None
         return screen
@@ -140,6 +143,26 @@ def set_display_mode(fullscreen=False, sharp=None):
     _window = pygame.display.get_surface()
     # The game draws on its own surface, in the 1280x720 the code is written in
     screen = gfx.surface((WIDTH, HEIGHT)).convert()
+    _note_display(f"{'fullscreen' if fullscreen else 'windowed'}: scale {gfx.scale}, "
+                  f"frame {pygame.Surface.get_size(screen)}, window {pygame.Surface.get_size(_window)}, "
+                  f"sharp {sharp}, saved full_resolution {_saved_setting('full_resolution', 'unset')}")
+    return screen
+
+
+def frame_surface():
+    """The surface the game draws on, rebuilt if it no longer matches the render scale.
+
+    Drawing is in the game's 1280x720 and the frame holds however many real pixels
+    that is; if the two ever disagree -- a scale settled after the frame was made --
+    the picture comes out laid out at one size inside a frame of another, which is
+    the bug this forecloses.  Normally this compares two pairs of numbers and returns.
+    """
+    global screen
+    want = gfx.sized((WIDTH, HEIGHT))
+    if screen is None or pygame.Surface.get_size(screen) != want:
+        _note_display(f"frame rebuilt at {want} (was {pygame.Surface.get_size(screen) if screen else None})")
+        fresh = gfx.surface((WIDTH, HEIGHT))
+        screen = fresh.convert() if pygame.display.get_surface() is not None else fresh
     return screen
 
 
@@ -147,6 +170,18 @@ def set_scaling(sharp):
     """How a window smaller than the frame has it fitted: smoothly, or crisply."""
     global _sharp
     _sharp = bool(sharp)
+
+
+LOG_FILE = "phantom_chase_display.log"
+
+
+def _note_display(what):
+    """Write one line about the display, so a screen that came out wrong can be explained."""
+    try:
+        with open(LOG_FILE, 'a') as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}  {what}\n")
+    except OSError:                             # a read-only folder is no reason to stop
+        pass
 
 
 def present():
@@ -260,7 +295,7 @@ SETTING_HELP = {
     'screen_shake': "The camera jolt when you take a hit.",
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
     'controls_hint': "The key reminder along the bottom of the screen.",
-    'fullscreen': "F11 also toggles it. In a window, drag an edge to resize.",
+    'fullscreen': "Fills the screen, drawn at its own resolution. F11 also toggles it.",
     'sharp_scaling': "How the picture is fitted to the window when the window is smaller than it. "
                      "ON: smoothly. OFF: crisp edges, and a little uneven.",
     'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
@@ -5960,6 +5995,7 @@ class Game:
         if self.level_up_flash > 0: self.level_up_flash -= 1
 
     def draw(self):
+        frame_surface()                 # the frame the drawing below goes on, matched to the scale
         # Safety: always clear clip rect before drawing
         gfx.set_clip(screen, None)
         if self.state == STATE_BOOT_SCREEN:

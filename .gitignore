@@ -55,3 +55,4 @@ results/**/tasks/
 
 # The launcher's private environment (Play Phantom Chase.bat)
 .venv-play/
+phantom_chase_display.log

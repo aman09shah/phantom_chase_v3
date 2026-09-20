@@ -3755,15 +3755,16 @@ class MenuSystem:
     MENU_ROW_H = 46
     MENU_ROW_GAP = 9
     MENU_TOP = 262                  # the first row
-    MENU_SCROLL = 38.0              # px a second the city drifts past
+    MENU_SCROLL = 105.0             # px a second the city drifts past
     MENU_NIGHT = 80.0               # a game_time the day/night cycle is fully night at
     MENU_STREET = HEIGHT - 86       # where the runner's feet are
-    MENU_CHASE_X = 0.72             # ...and how far across, as a share of the width
-    MENU_GAP_PX = 250               # how far the Phantom trails the runner, at its closest
+    MENU_CHASE_X = 0.74             # ...and how far across, as a share of the width
+    MENU_GAP_PX = 200               # how far the Phantom trails the runner, at its closest
     # A run is played with the camera close, so the sprites are sized for that.  The
-    # menu is a wide shot of the same street: at their own size they read as litter
-    # along the bottom edge rather than as the two figures the game is about.
-    MENU_SPRITE = 1.8
+    # menu is a wider shot of the same street, so they are set a little larger than
+    # life -- but only a little: at 1.8x they filled the corner and the run cycle,
+    # ticked over by a scroll five times slower than the game's own, crawled.
+    MENU_SPRITE = 1.5
     # Which stretch of city is on show.  Skyway's cast is cool enough to leave the
     # runner's cyan alone and throw the Phantom's red forward.
     MENU_DISTRICT_X = 63 * CHUNK_WIDTH

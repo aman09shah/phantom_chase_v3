@@ -113,3 +113,34 @@ def test_the_key_hint_lists_only_moves_the_player_has(g):
     assert "Dash" not in g._controls_hint_text() and "Shoot" not in g._controls_hint_text()
     g.sim.player.can_dash = True
     assert "Dash" in g._controls_hint_text()
+
+
+def test_a_vent_asks_you_to_hold_the_key(g):
+    """A pad teaches itself; standing in a column doing nothing teaches nothing."""
+    g.player.lift, g.player.lifting = 1.0, False
+    assert _tick(g) == "vent"
+    g.player.lifting = True                 # riding it is doing it
+    _tick(g)
+    assert "vent" in g.tips_done
+    g.player.lifting = False
+    assert _tick(g) != "vent"               # and it never asks again
+
+
+def test_an_urgent_tip_cuts_in_front_of_a_settled_one(g):
+    """TIP_MIN_S stops prompts flickering; it must not hold back a more urgent one.
+
+    You are inside a vent for about a second, less than the minimum, so without
+    this the one prompt that has to arrive on time never could.
+    """
+    g._tip, g._tip_since = "sprint", g.game_time      # freshly shown, inside TIP_MIN_S
+    g.player.lift, g.player.lifting = 1.0, False
+    assert g.TIP_ORDER.index("vent") < g.TIP_ORDER.index("sprint")
+    assert _tick(g) == "vent"
+
+
+def test_a_settled_tip_is_not_replaced_by_a_less_urgent_one(g):
+    """The anti-flicker rule still holds in the direction it was written for."""
+    g._tip, g._tip_since = "vent", g.game_time
+    g.player.lift, g.player.lifting = 1.0, False
+    _phantom_behind(g, 100)                           # would otherwise ask for a sprint
+    assert _tick(g) == "vent"

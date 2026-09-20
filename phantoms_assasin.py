@@ -5529,9 +5529,10 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('jump', 'dash', 'shoot', 'sprint', 'double_jump', 'perfect')   # first that applies is shown
+    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'sprint', 'double_jump', 'perfect')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
+        'vent': ('jump', "HOLD TO RIDE IT UP"),
         'double_jump': ('jump', "AGAIN IN MID-AIR"),
         'dash': ('dash', "DASH THROUGH"),
         'shoot': ('shoot', "STUN IT"),
@@ -5567,17 +5568,34 @@ class Game:
             self._retire_tip('dash')
         if p.fireball_cooldown > cooldown_before:
             self._retire_tip('shoot')
+        if p.lifting:
+            self._retire_tip('vent')
         if len(self.tips_done) >= len(self.TIP_ORDER):
             return
-        if self._tip not in (None, *self.tips_done) and self.game_time - self._tip_since < self.TIP_MIN_S:
-            return
         wanted = next((t for t in self.TIP_ORDER if t not in self.tips_done and self._tip_applies(t)), None)
+        settled = (self._tip not in (None, *self.tips_done)
+                   and self.game_time - self._tip_since < self.TIP_MIN_S)
+        # TIP_MIN_S is there to stop prompts flickering, not to hold a less urgent one
+        # in front of a more urgent one.  A vent is the case that showed the
+        # difference: you are only inside the column for about a second, which is
+        # less than the minimum, so whatever happened to be up could never be
+        # replaced and the one prompt that has to arrive on time never did.
+        if settled and not self._outranks(wanted, self._tip):
+            return
         if wanted != self._tip:
             self._tip, self._tip_since = wanted, self.game_time
+
+    def _outranks(self, tip, showing):
+        """Does *tip* come before *showing* in TIP_ORDER?"""
+        if tip is None or showing is None:
+            return False
+        return self.TIP_ORDER.index(tip) < self.TIP_ORDER.index(showing)
 
     def _tip_applies(self, tip):
         p, enemy = self.player, self.enemy
         behind = p.world_x - enemy.world_x if enemy is not None and enemy.active else float('inf')
+        if tip == 'vent':
+            return bool(p.lift) and not p.lifting
         if tip == 'jump':
             return p.on_ground and self._hazard_ahead_px() < self.JUMP_TIP_PX
         if tip == 'sprint':
@@ -6803,6 +6821,27 @@ class Game:
                 "The game gets harder the further you run — speed increases,",
                 "  the enemy gets smarter, and new threats appear.",
                 "Continue twice a run (+1 per Revival Potion level): 100 coins, then 200, 400...",
+            ]),
+            ("THE HIGH ROAD  (LAUNCH PADS AND VENTS)", (0, 255, 170), [
+                "Nothing up here can hurt you. Both are ways off the street, and both are optional:",
+                "the road below always goes all the way through.",
+                "",
+                "LAUNCH PAD   A green pad with chevrons on it, under a shaft of light.",
+                "  Run over it and it throws you to the rooftops -- about three times a jump.",
+                "  You need no earned move for it: pads work from your first run.",
+                "",
+                "UPDRAFT VENT  A tall blue column with coins climbing it.",
+                "  HOLD JUMP inside it to rise, let go to drop out. The height is yours to pick,",
+                "  and the draught thins near the top, so you arrive rather than overshoot.",
+                "  Fall off the rooftops into one and it catches you.",
+                "",
+                "UP THERE the coins come thicker and there are no walls. The risk is the gaps",
+                "  between the rooftops: miss one and you land back on the street, and the coin",
+                "  line you were running breaks your combo.",
+                "",
+                "THE PHANTOM COMES UP AFTER YOU. It cannot use a pad, so it rises instead, and",
+                "  it will hang level with you for as long as you stay up. Height buys you coins",
+                "  and a clear road -- never safety.",
             ]),
             ("ENEMY AI  (THE PHANTOM)", NEON_RED, [
                 "The Phantom watches where you are and how you move, and picks",

@@ -61,35 +61,50 @@ WINDOW_SIZE = (1600, 900)        # the window opens this big where the screen ha
 
 
 _display = None                 # (fullscreen, sharp) as the display is now set up
+_window = None                  # what SDL shows; the game draws on `screen` instead
+present_scale = 1               # `screen` is this many times smaller than `_window`
+
+# A 1920x1080 screen is one and a half times the game's own 1280x720.  Stretched
+# straight there, whole pixels cannot line up: nearest-neighbour doubles every
+# second row and column (uneven, and rough on text), and a linear stretch is soft.
+# So the frame goes through a buffer exactly twice the game's size -- doubling is
+# exact, every pixel the same -- and the graphics card scales that down to the
+# screen, which it does smoothly and for free.  A downscale keeps far more of the
+# detail than a stretch invents.
+PRESENT_SCALE = 2
 
 
 def set_display_mode(fullscreen=False, sharp=True):
     """Open the window, or switch it to or from fullscreen, or change how it scales.
 
-    SCALED keeps the game's 1280x720 coordinates at any size, so the window can
+    SCALED keeps the game's own coordinates at any window size, so the window can
     be resized or made fullscreen and the mouse still lines up.  It needs a
     renderer, which SDL's headless driver lacks: fall back to a plain window.
-    *sharp* scales with nearest-neighbour (crisp edges), otherwise linearly
-    (smoother, a little soft).
+    *sharp* presents through the double-size buffer described above; otherwise the
+    game's own frame is stretched straight to the screen, softer and a little cheaper.
 
     Fullscreen is switched with toggle_fullscreen: re-opening a SCALED display
     from fullscreen straight to windowed crashes pygame-ce 2.5.8 once any font
     exists.  A new scaling filter re-opens it in the mode it is already in.
     """
-    global screen, _display
+    global screen, _display, _window, present_scale
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
         # Headless (tests, training workers): nothing to scale, and SCALED only
         # prints "no fast renderer available" from every process that imports this.
         screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        _window, present_scale = None, 1
         return screen
     if _display is None or _display[1] != sharp:
         current = fullscreen if _display is None else _display[0]
-        os.environ['SDL_RENDER_SCALE_QUALITY'] = 'nearest' if sharp else 'linear'
+        # Whichever way round, the last step onto the screen is a smooth one
+        os.environ['SDL_RENDER_SCALE_QUALITY'] = 'linear'
+        scale = PRESENT_SCALE if sharp else 1
         flags = pygame.SCALED | (pygame.FULLSCREEN if current else pygame.RESIZABLE)
         try:
-            screen = pygame.display.set_mode((WIDTH, HEIGHT), flags)
+            _window = pygame.display.set_mode((WIDTH * scale, HEIGHT * scale), flags)
         except pygame.error:
-            screen = pygame.display.set_mode((WIDTH, HEIGHT))
+            _window, scale = pygame.display.set_mode((WIDTH, HEIGHT)), 1
+        present_scale = scale
         _display = (current, sharp)
         if not current and sys.platform == 'win32':
             _size_window(*WINDOW_SIZE)
@@ -98,8 +113,34 @@ def set_display_mode(fullscreen=False, sharp=True):
         _display = (fullscreen, sharp)
         if not fullscreen and sys.platform == 'win32':
             _size_window(*WINDOW_SIZE)
-    screen = pygame.display.get_surface()
+    _window = pygame.display.get_surface()
+    # The game always draws at its own size; presenting enlarges it
+    screen = pygame.Surface((WIDTH, HEIGHT)).convert() if present_scale != 1 else _window
     return screen
+
+
+def present():
+    """Put the frame the game just drew on the screen."""
+    if _window is not None and screen is not _window:
+        pygame.transform.scale(screen, _window.get_size(), _window)
+    pygame.display.flip()
+
+
+def mouse_pos(pos=None):
+    """Where the mouse is in the game's own coordinates."""
+    x, y = pygame.mouse.get_pos() if pos is None else pos
+    return (x // present_scale, y // present_scale) if present_scale != 1 else (x, y)
+
+
+def logical_event(event):
+    """The same event with its mouse position in the game's coordinates."""
+    if present_scale == 1 or not hasattr(event, 'pos'):
+        return event
+    fields = dict(event.dict)
+    fields['pos'] = mouse_pos(event.pos)
+    if 'rel' in fields:
+        fields['rel'] = (fields['rel'][0] / present_scale, fields['rel'][1] / present_scale)
+    return pygame.event.Event(event.type, fields)
 
 
 def _size_window(width, height):
@@ -201,7 +242,8 @@ SETTING_HELP = {
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
     'controls_hint': "The key reminder along the bottom of the screen.",
     'fullscreen': "F11 also toggles it. In a window, drag an edge to resize.",
-    'sharp_scaling': "How the picture is stretched to your screen. ON: crisp edges. OFF: smoother, a little soft.",
+    'sharp_scaling': "How the picture is fitted to your screen. ON: through a double-size buffer, sharpest. "
+                     "OFF: stretched straight there, softer and a little cheaper.",
     'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
     'controls': "Move jump, sprint, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
@@ -5946,7 +5988,7 @@ class Game:
             self._draw_mission_news()
             self._draw_new_move_banner()
             self._draw_tip()
-        pygame.display.flip()
+        present()
 
     RUN_CUE_S = 0.9
 
@@ -6439,7 +6481,7 @@ class Game:
                     (WIDTH // 2 + 10, content_bottom - 14)])
 
         # Back button
-        mx, my = pygame.mouse.get_pos()
+        mx, my = mouse_pos()
         back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 72, 300, 50)   # clear of the hint line
         back_hover = back_r.collidepoint(mx, my)
         pygame.draw.rect(screen, (30, 30, 60) if back_hover else (20, 20, 40),
@@ -6486,7 +6528,7 @@ class Game:
         screen.blit(ct, (WIDTH//2 - 95, 84))
 
         # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
-        mx, my = pygame.mouse.get_pos()
+        mx, my = mouse_pos()
         selected = getattr(self, '_shop_selected', None)
         screen.set_clip(pygame.Rect(0, SHOP_LIST_TOP, WIDTH, SHOP_LIST_BOTTOM - SHOP_LIST_TOP))
         for i, row in enumerate(self._shop_rows()):
@@ -6687,7 +6729,7 @@ class Game:
 
         # YES button
         yes_rect = pygame.Rect(cx - btn_w - gap // 2, btn_y, btn_w, btn_h)
-        mx, my = pygame.mouse.get_pos()
+        mx, my = mouse_pos()
         yes_hover = yes_rect.collidepoint(mx, my)
         yes_bg = (20, 80, 20) if yes_hover else (15, 50, 15)
         yes_border = NEON_GREEN if yes_hover else (80, 180, 80)
@@ -7183,7 +7225,7 @@ class Game:
         if hunter_lines:
             self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
         self._draw_missions_panel(560, completed=self._run_completed)
-        mx, my = pygame.mouse.get_pos()
+        mx, my = mouse_pos()
         self._gameover_buttons = {}
         for i, (key, text) in enumerate((('again', 'PLAY AGAIN  [R]'), ('menu', 'MAIN MENU  [SPACE]'))):
             r = pygame.Rect(cx - 310 + i * 320, 490, 300, 56)
@@ -7239,6 +7281,7 @@ class Game:
     def handle_event(self, event):
         """React to one pygame event. Returns False once the window has been closed."""
         keep_running = event.type != pygame.QUIT
+        event = logical_event(event)            # a click lands where it looks like it does
         if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
             self.input.handle_device(event)
             return keep_running

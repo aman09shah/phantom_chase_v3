@@ -69,13 +69,16 @@ def test_sprites_are_built_at_the_scale(at_scale):
     assert pg.Surface.get_size(runner) == (round(sprites.RUNNER_W * 1.5), round(sprites.RUNNER_H * 1.5))
 
 
-def test_a_click_lands_where_it_looks_like_it_does(at_scale, monkeypatch):
+@pytest.mark.parametrize("window", [(1920, 1080), (1600, 900), (1280, 720)])
+def test_a_click_lands_where_it_looks_like_it_does(at_scale, monkeypatch, window):
+    """Whatever size the window ended up, a click maps back to the same spot in the game."""
     at_scale(1.5)
-    monkeypatch.setattr(game.gfx, "scale", 1.5, raising=False)
-    event = pg.event.Event(pg.MOUSEBUTTONDOWN, {"pos": (300, 150), "button": 1})
-    assert game.logical_event(event).pos == (200, 100)
-    monkeypatch.setattr(pg.mouse, "get_pos", lambda: (960, 540))
-    assert game.mouse_pos() == (640, 360)                # the middle stays the middle
+    monkeypatch.setattr(game, "_window", pg.Surface(window))
+    width, height = window
+    event = pg.event.Event(pg.MOUSEBUTTONDOWN, {"pos": (width // 4, height // 2), "button": 1})
+    assert game.logical_event(event).pos == (game.WIDTH // 4, game.HEIGHT // 2)
+    monkeypatch.setattr(pg.mouse, "get_pos", lambda: (width // 2, height // 2))
+    assert game.mouse_pos() == (game.WIDTH // 2, game.HEIGHT // 2)   # the middle stays the middle
 
 
 def test_the_whole_game_draws_at_scale(at_scale, monkeypatch, tmp_path):
@@ -121,9 +124,10 @@ def test_a_frame_bigger_than_the_window_is_fitted_not_cropped(at_scale, monkeypa
     frame = gfx.surface((game.WIDTH, game.HEIGHT))
     gfx.fill(frame, (10, 20, 30))
     gfx.rect(frame, (255, 0, 0), (game.WIDTH - 40, game.HEIGHT - 40, 30, 30))   # far corner
-    window = pg.Surface((game.WIDTH, game.HEIGHT))                              # a plain fallback window
+    window = pg.Surface((game.WIDTH, game.HEIGHT))                              # a smaller window
     monkeypatch.setattr(game, "screen", frame)
     monkeypatch.setattr(game, "_window", window)
+    monkeypatch.setattr(game, "_sharp", True)
     monkeypatch.setattr(pg.display, "flip", lambda: None)
     game.present()
     red, green, blue = window.get_at((game.WIDTH - 25, game.HEIGHT - 25))[:3]

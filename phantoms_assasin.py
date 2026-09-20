@@ -63,6 +63,7 @@ SAVE_FILE = "phantom_chase_save.json"
 
 _display = None                 # (fullscreen, sharp) as the display is now set up
 _window = None                  # what SDL shows; the game draws on `screen` instead
+_sharp = True                   # how a window smaller than the frame has it fitted
 
 # The game is written on a 1280x720 screen and drawn at whatever the real screen
 # is: on a 1080p monitor every line, letter and sprite is built one and a half
@@ -98,24 +99,26 @@ def _saved_setting(key, default):
 
 
 def set_display_mode(fullscreen=False, sharp=None):
-    """Open the window, or switch it to or from fullscreen, or change how it scales.
+    """Open the window, or switch it to or from fullscreen.
 
-    SCALED keeps the game's own coordinates at any window size, so the window can
-    be resized or made fullscreen and the mouse still lines up.  It needs a
-    renderer, which SDL's headless driver lacks: fall back to a plain window.
-    *sharp* chooses how a window smaller than the frame has it scaled down, and is
-    settled when the display is first opened: None reads the player's saved choice.
+    The game draws a frame the size of the screen (see choose_render_scale) onto
+    `screen`, and present() puts it on the window, fitting it if the window is
+    smaller.  The fitting is ours rather than SDL's: SDL's SCALED display will
+    not present into a window smaller than the picture -- it showed nothing at
+    all -- and re-opening a SCALED display mid-game crashes pygame-ce 2.5.8.  A
+    plain window has neither problem, and switching one in and out of fullscreen
+    is steady.
 
-    Fullscreen is switched with toggle_fullscreen: re-opening a SCALED display
-    from fullscreen straight to windowed crashes pygame-ce 2.5.8 once any font
-    exists.  A new scaling filter re-opens it in the mode it is already in.
+    *sharp* chooses how a window smaller than the frame has it fitted; None reads
+    the player's saved choice, because the display is opened before the game has
+    loaded it.
     """
     global screen, _display, _window
-    if sharp is None:               # the player's own choice, before the game has loaded it
+    if sharp is None:
         sharp = _saved_setting('sharp_scaling', True)
+    set_scaling(sharp)
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
-        # Headless (tests, training workers): nothing to scale, and SCALED only
-        # prints "no fast renderer available" from every process that imports this.
+        # Headless (tests, training workers): nothing to present to.
         gfx.set_scale(choose_render_scale())     # 1, unless asked for otherwise
         pygame.display.set_mode((WIDTH, HEIGHT))
         screen = gfx.surface((WIDTH, HEIGHT))
@@ -123,97 +126,62 @@ def set_display_mode(fullscreen=False, sharp=None):
         return screen
     if _display is None:
         gfx.set_scale(choose_render_scale())     # before anything is drawn or cached
-    if _display is None:
-        # The frame is the size of the screen; a window smaller than that has it
-        # scaled down, which SDL does smoothly, or crisply if asked.  The filter
-        # belongs to the renderer, so it is chosen here and left alone: re-opening
-        # a SCALED display mid-game is the one thing pygame-ce 2.5.8 will not
-        # survive, and a display that fell back to a plain window while fonts and
-        # sprites were already built at the scale drew a 1280x720 layout in
-        # letters half again too big.
-        os.environ['SDL_RENDER_SCALE_QUALITY'] = 'linear' if sharp else 'nearest'
-        flags = pygame.SCALED | (pygame.FULLSCREEN if fullscreen else pygame.RESIZABLE)
-        try:
-            _window = pygame.display.set_mode(gfx.sized((WIDTH, HEIGHT)), flags)
-        except pygame.error:                    # no renderer to scale with: a plain window,
-            _window = pygame.display.set_mode((WIDTH, HEIGHT))   # ...which present() fits to
-        _display = (fullscreen, sharp)
-        _allow_small_window()
-        if not fullscreen and sys.platform == 'win32':
-            _size_window(*WINDOW_SIZE)
-    if _display[0] != fullscreen:
-        pygame.display.toggle_fullscreen()
-        _display = (fullscreen, sharp)
-        if not fullscreen and sys.platform == 'win32':
-            _allow_small_window()               # leaving fullscreen puts the limit back
-            _size_window(*WINDOW_SIZE)
+    if _display is None or _display[0] != fullscreen:
+        if fullscreen:
+            # The desktop's own size: the frame was built for it, so it arrives pixel for pixel
+            try:
+                size = pygame.display.get_desktop_sizes()[0]
+            except (pygame.error, IndexError):
+                size = gfx.sized((WIDTH, HEIGHT))
+            _window = pygame.display.set_mode(size, pygame.FULLSCREEN)
+        else:
+            _window = pygame.display.set_mode(WINDOW_SIZE)
+    _display = (fullscreen, sharp)
     _window = pygame.display.get_surface()
-    # The game draws on its own surface: the same pixels as the window, measured
-    # in the 1280x720 the code is written in.
+    # The game draws on its own surface, in the 1280x720 the code is written in
     screen = gfx.surface((WIDTH, HEIGHT)).convert()
     return screen
 
 
+def set_scaling(sharp):
+    """How a window smaller than the frame has it fitted: smoothly, or crisply."""
+    global _sharp
+    _sharp = bool(sharp)
+
+
 def present():
-    """Put the frame the game just drew on the screen, fitted to it if it does not match."""
+    """Put the frame the game just drew on the screen, fitted to the window."""
     if _window is not None and screen is not _window:
-        if pygame.Surface.get_size(_window) == pygame.Surface.get_size(screen):
+        size = pygame.Surface.get_size(_window)
+        if size == pygame.Surface.get_size(screen):
             pygame.Surface.blit(_window, screen, (0, 0))
-        else:                                   # a display that could not take the frame's size
-            pygame.transform.smoothscale(screen, pygame.Surface.get_size(_window), _window)
+        elif _sharp:
+            pygame.transform.smoothscale(screen, size, _window)
+        else:
+            pygame.transform.scale(screen, size, _window)
     pygame.display.flip()
 
 
 def mouse_pos(pos=None):
-    """Where the mouse is in the game's own coordinates."""
+    """Where the mouse is in the game's own coordinates, whatever size the window is."""
     x, y = pygame.mouse.get_pos() if pos is None else pos
-    return (round(x / gfx.scale), round(y / gfx.scale)) if gfx.scale != 1 else (x, y)
+    if _window is None:
+        return (x, y)
+    width, height = pygame.Surface.get_size(_window)
+    return (round(x * WIDTH / width), round(y * HEIGHT / height))
 
 
 def logical_event(event):
     """The same event with its mouse position in the game's coordinates."""
-    if gfx.scale == 1 or not hasattr(event, 'pos'):
+    if _window is None or not hasattr(event, 'pos'):
         return event
+    width, _ = pygame.Surface.get_size(_window)
     fields = dict(event.dict)
     fields['pos'] = mouse_pos(event.pos)
     if 'rel' in fields:
-        fields['rel'] = (fields['rel'][0] / gfx.scale, fields['rel'][1] / gfx.scale)
+        across = WIDTH / width
+        fields['rel'] = (fields['rel'][0] * across, fields['rel'][1] * across)
     return pygame.event.Event(event.type, fields)
-
-
-def _allow_small_window():
-    """Let the window be smaller than the frame.
-
-    SCALED will not let a window be smaller than the picture it shows, and the
-    picture is now the size of the whole screen: without this the window opens
-    filling it.  Only the smallest size is touched; setting the size through the
-    same object crashed the next switch out of fullscreen, so that still goes
-    through Windows itself.
-    """
-    try:
-        pygame.window.Window.from_display_module().minimum_size = (WIDTH // 2, HEIGHT // 2)
-    except (AttributeError, pygame.error):      # an older pygame, or no window yet
-        pass
-
-
-def _size_window(width, height):
-    """At the real resolution 1280x720 is a small window on a 1080p screen: open it
-    bigger, centred, where there is room.  Through Windows itself: resizing through
-    pygame's Window object crashed the next switch out of fullscreen."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        user32 = ctypes.windll.user32
-        screen_w, screen_h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-        if screen_w < width + 100 or screen_h < height + 100:
-            return
-        hwnd = pygame.display.get_wm_info()['window']
-        rect = wintypes.RECT(0, 0, width, height)
-        user32.AdjustWindowRectEx(ctypes.byref(rect), user32.GetWindowLongW(hwnd, -16), False, 0)
-        w, h = rect.right - rect.left, rect.bottom - rect.top
-        user32.SetWindowPos(hwnd, 0, (screen_w - w) // 2, (screen_h - h) // 2, w, h, 0x0004)   # no z-order change
-    except Exception:  # noqa: BLE001, S110 - a window of the default size is fine
-        pass
 
 
 screen = set_display_mode()
@@ -293,8 +261,8 @@ SETTING_HELP = {
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
     'controls_hint': "The key reminder along the bottom of the screen.",
     'fullscreen': "F11 also toggles it. In a window, drag an edge to resize.",
-    'sharp_scaling': "How the picture is fitted to a window smaller than your screen. ON: smoothly. "
-                     "OFF: crisp edges, and a little uneven. Takes effect next time you start the game.",
+    'sharp_scaling': "How the picture is fitted to the window when the window is smaller than it. "
+                     "ON: smoothly. OFF: crisp edges, and a little uneven.",
     'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
     'full_resolution': "Draw at your screen's own resolution: sharpest, and more work for your "
                        "computer. Turn off if the game stutters. Takes effect next time you start it.",
@@ -5297,7 +5265,8 @@ class Game:
         for key, label in VOLUME_LABELS.items():
             self.settings_menu.buttons[key]['text'] = f"{label}: {self.settings[key]}%"
         display = (self.settings['fullscreen'], self.settings['sharp_scaling'])
-        if self._fullscreen_applied[0] != display[0]:    # scaling is settled at startup
+        set_scaling(display[1])
+        if self._fullscreen_applied[0] != display[0]:
             set_display_mode(*display)
         self._fullscreen_applied = display
         self._refresh_control_labels()

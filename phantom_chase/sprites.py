@@ -163,30 +163,31 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
 
 # ---- the runner ----------------------------------------------------------------------------
 #
-# The player rides a hoverboard.  This replaced a bipedal run cycle, and then a
-# one-wheeler, for the same reason both failed: a run cycle is the one animation
-# every viewer has ground truth for, and at 72x76 in thin neon line art it reads as
-# two scribbling sticks however correct the IK underneath it is -- while a rider
-# folded over a big wheel reads as sitting on it rather than riding it.
+# The player is a hovering droid core: one solid shape, one bright feature, no limbs.
 #
-# The board solves both.  The legs stop cycling and become a stance, which is the
-# thing that was cheap; the silhouette becomes a standing figure over one thin
-# horizontal bar, which is unmistakable at any size; and the rider keeps a free hand,
-# so the blaster has somewhere to come from.  Against the Phantom it still reads as
-# machine against ghost: the board holds a hard, level line, the cloak has none.
+# Three attempts at a body failed here -- a bipedal run cycle, a rider on a wheel, a
+# rider on a board -- and measuring them said why.  The last one drew 940 lit pixels
+# of which 57% were bright outline: a tangle of thin edges with no solid middle.  The
+# Phantom, beside it, draws 1642 with only 30% edge -- one mass, one rim, two hot
+# eyes -- which is exactly why it reads at speed and the player did not.  A figure
+# made of a head, a torso, two arms and two legs needs ten outlines to describe it,
+# and at this size ten outlines is a scribble.
 #
-# Three rules hold the drawing together:
-#   * there is always visible daylight under the board.  A board resting on the road
-#     is a skateboard; the gap, and the glow filling it, is the whole hover read.
-#   * the board bobs more than the rider does.  Knees eat most of the travel, which
-#     is what suspension looks like -- move the two together and it reads as the
-#     sprite being dragged up and down rather than as something being ridden.
-#   * the leading arm stays out front.  It is the shooting arm, and a held gesture
-#     reads as intent where a swinging arm reads as noise.
+# So the rules here are the ones that test would have caught from the start:
+#   * the silhouette has to read filled in one flat colour.  No detail rescues a
+#     shape that fails that, and everything below was checked against it.
+#   * mostly mass, not edge.  The interior carries a solid mid-tone instead of the
+#     near-black the rest of the art uses, so the player is a shape, not a ring.
+#   * one focal feature.  The Phantom has two burning eyes; this has a single visor
+#     band with a pupil that tracks along it.  Machine against ghost.
+#   * it is round, and the Phantom is a ragged wedge.  Shape language is doing real
+#     work: rounded forms read as the protagonist, angular ones as the threat.
 #
-# Coordinates are relative to the road under the board: x forward, y up negative.
-# Angles are degrees from straight down; the torso tilts on 180 - lean, so a bigger
-# lean puts the shoulders further AHEAD of the hips.
+# Having no limbs is what makes it animate well.  A solid shape can squash and
+# stretch, and squash and stretch reads at any size -- landing flattens it, a jump
+# draws it tall, a dash smears it into a streak.  A run cycle could never do that.
+#
+# Coordinates are relative to the road under the core: x forward, y up negative.
 
 RUNNER_FRAMES = 16              # one hover cycle
 _CYCLE_PX = 104                 # ground covered in a cycle
@@ -196,102 +197,99 @@ RUNNER_AX, RUNNER_AY = 36, 70   # where the road is
 RUNNER_POSES = ('run', 'jump', 'fall', 'dash', 'land')
 
 _SS = 4                         # drawn this many times larger, then scaled down
-_THIGH, _SHIN = 10, 10
-_UPPER_ARM, _FOREARM = 7.5, 7.5
-_TORSO = 12.5                   # hip to shoulder
-_NECK = 5.2                     # shoulder to the centre of the head
-_HEAD_R = 5.8
-_OUTLINE = 1.5
-_BOARD_BACK, _BOARD_FRONT = -18.0, 16.0     # the deck, before its kicked nose and tail
-_KNEE_ABSORB = 0.7              # how much of the board's travel the knees eat
+_CORE_W, _CORE_H = 17.5, 19.5   # the core at rest, as half-width and half-height
+_VISOR_Y = -0.34                # where the band sits, as a fraction of the core's height
+_VISOR_SPAN = 0.56              # ...and how far across it runs, so it stays inside the hull
 
-# Each pose: ride height, how high the hips sit above the deck, the lean, where the two
-# feet stand, where the leading hand is held, and the board's pitch (nose up positive).
-# Nothing here is a cycle -- every pose is one held shape, and the animation is the
-# hover, the jets and the secondary motion in _micro below.
+# Each pose: how wide, how tall, how far it leans, and how high it rides.  Width and
+# height trade against each other so the core keeps its mass -- squashing something
+# flat without spreading it reads as the sprite shrinking, not as weight landing.
 _POSES = {
-    #        hover  hip   lean  back foot  front foot  hand        pitch
-    'run':  (7.0,   15.0,  24,  -10.0,      9.0,       (17, 20),    2.0),
-    'jump': (8.5,   12.5,  14,   -8.0,      7.0,       (14, 27),  -11.0),   # board snapped nose-up
-    'fall': (7.0,   15.5,  28,  -11.0,     10.0,       (18, 16),    9.0),   # nose down, reaching
-    'dash': (5.5,   11.5,  52,   -9.5,      8.5,       (21, 13),    0.0),   # flat out, as low as it goes
-    'land': (4.5,    9.5,  30,   -9.0,      8.0,       (15, 15),    1.0),   # knees soaking the drop
+    #        wide  tall  lean  hover
+    'run':  (1.00, 1.00,   7,   9.0),
+    'jump': (0.86, 1.12,  13,   7.0),      # drawn tall, thrust hard
+    'fall': (1.06, 0.94,  -7,   8.5),      # heavy, nose tipped back
+    'dash': (1.20, 0.83,  21,   7.0),      # smeared into a streak
+    'land': (1.22, 0.79,   3,   4.5),      # flattened, riding low
 }
 
 
-def _limb(start, angle_deg, length):
-    a = math.radians(angle_deg)
-    return (start[0] + math.sin(a) * length, start[1] + math.cos(a) * length)
+# The profile, in units of the core's half-width and half-height, facing forward.  An
+# ellipse failed the silhouette test outright -- filled flat it was a potato, with no
+# front, no back and nothing to recognise.  What gives this one a face is the brow
+# jutting out over a notch: the eye reads that notch as the socket the visor sits in,
+# so the shape is looking somewhere.  The back is swept and tapered so it cannot be
+# mistaken for the front, and the chin narrows to the thruster.
+_PROFILE = (
+    (-0.44, -0.98), (0.48, -0.98),                  # a flat top: nothing grown reads like this
+    (0.92, -0.54),                                  # the front shoulder, cut hard
+    (0.92, 0.24),                                   # ...and a long straight face under it
+    (0.46, 0.80),
+    (0.06, 1.00),                                   # the nozzle it rides on
+    (-0.42, 0.76),
+    (-0.88, 0.24),
+    (-0.92, -0.52),
+)
+# One big swept fin off the back.  Earlier passes hung two small ones there and they
+# read as bumps; a single bold shape is what makes the back unmistakably the back.
+_FIN = ((-0.84, -0.86), (-1.52, -0.56), (-0.84, -0.22))
 
 
-def _bend(a, b, upper, lower, forward=True):
-    """Two-bone IK: the joint between a and b, bent toward the front or the back."""
-    vx, vy = b[0] - a[0], b[1] - a[1]
-    dist = min(math.hypot(vx, vy), upper + lower - 0.01) or 0.01
-    ux, uy = vx / dist, vy / dist
-    along = (upper ** 2 - lower ** 2 + dist * dist) / (2 * dist)
-    out = math.sqrt(max(0.0, upper ** 2 - along ** 2))
-    px, py = -uy, ux
-    if (px > 0) != forward:
-        px, py = -px, -py
-    return (a[0] + ux * along + px * out, a[1] + uy * along + py * out)
+def _shear(y, tall, lean):
+    """How far forward a point at height *y* is carried by the lean."""
+    return 0.17 * lean * (-y / (_CORE_H * tall))
 
 
-def _micro(frame):
-    """The secondary motion: everything that makes it look ridden rather than dragged.
-
-    All of it is periodic over the 16 baked frames, so it costs nothing at run time --
-    the frames are built once and blitted from then on.
-    """
-    tw = 2 * math.pi * (frame % RUNNER_FRAMES) / RUNNER_FRAMES
-    return {
-        'bob': math.sin(tw) * 1.6,                              # the board riding its cushion
-        'pitch': math.sin(tw + 1.0) * 2.2,                      # the nose hunting up and down
-        'sway': math.cos(tw) * 0.5,                             # weight shifting fore and aft
-        'lean': math.sin(2 * tw + 1.1) * 2.2,                   # the body answering the road
-        'visor': 0.3 + 0.5 * (0.5 + 0.5 * math.sin(3 * tw)),    # the visor sweeping the street
-        'jet_a': 0.45 + 0.55 * (0.5 + 0.5 * math.sin(2 * tw)),          # the two thrusters,
-        'jet_b': 0.45 + 0.55 * (0.5 + 0.5 * math.sin(2 * tw + 2.2)),    # ...beating out of step
-        'hand': math.sin(2 * tw + 0.6) * 1.1,                   # the leading hand riding the air
-        'trail': math.sin(tw + 2.4) * 4.0,                      # the trailing arm counterbalancing
-    }
+def _core_outline(wide, tall, lean):
+    """The silhouette, scaled and sheared: one closed shape, solid inside."""
+    out = []
+    for nx, ny in _PROFILE:
+        y = ny * _CORE_H * tall
+        out.append((nx * _CORE_W * wide + _shear(y, tall, lean), y))
+    return out
 
 
 RunnerRig = collections.namedtuple(
-    'RunnerRig', 'deck pitch hip shoulder head hand back_foot front_foot lean hover visor jets')
+    'RunnerRig', 'centre wide tall lean hover visor pupil thrust ring band eye')
 
 
-def _rotate(point, pivot, degrees):
-    a = math.radians(degrees)
-    dx, dy = point[0] - pivot[0], point[1] - pivot[1]
-    return (pivot[0] + dx * math.cos(a) - dy * math.sin(a),
-            pivot[1] + dx * math.sin(a) + dy * math.cos(a))
+def _micro(frame):
+    """The secondary motion, periodic over the 16 baked frames so it costs nothing live."""
+    tw = 2 * math.pi * (frame % RUNNER_FRAMES) / RUNNER_FRAMES
+    return {
+        'bob': math.sin(tw) * 1.7,                              # riding its own cushion
+        'lean': math.sin(2 * tw + 1.1) * 2.4,                   # nosing into the road
+        'breathe': 0.035 * math.sin(2 * tw),                    # the shell working
+        'pupil': math.sin(tw),                                  # the eye tracking the street
+        'visor': 0.45 + 0.55 * (0.5 + 0.5 * math.sin(3 * tw)),  # ...and burning as it goes
+        'thrust': 0.55 + 0.45 * (0.5 + 0.5 * math.sin(2 * tw)),
+        'ring': tw,                                             # the gyro ring turning
+    }
 
 
 def runner_joints(pose, frame=0):
-    """Where every part of the rider is, in coordinates relative to the road."""
-    hover, seat, lean0, back_x, front_x, hand, pitch0 = _POSES[pose]
+    """The core's shape and where its one feature is looking, relative to the road."""
+    wide, tall, lean0, hover = _POSES[pose]
     m = _micro(frame)
-    # The board moves by the full bob; the hips only by what the knees do not absorb.
     hover += m['bob']
-    deck = -(hover + 4.0)
-    pitch = pitch0 + m['pitch']
-    centre = (0.0, deck)
-
-    def on_deck(x):
-        return _rotate((x, deck), centre, pitch)
-
-    back_foot, front_foot = on_deck(back_x), on_deck(front_x)
-    # The hips follow only what the knees do not eat, so the board travels further
-    # than the rider does.  Move the two together and it reads as the whole sprite
-    # being hauled up and down rather than as something being ridden.
-    hip = (m['sway'] - 3, deck - seat + m['bob'] * _KNEE_ABSORB)
+    wide, tall = wide * (1 - m['breathe']), tall * (1 + m['breathe'])
     lean = lean0 + m['lean']
-    shoulder = _limb(hip, 180 - lean, _TORSO)
-    head = _limb(shoulder, 180 - lean * 0.45, _NECK)
-    return RunnerRig(deck, pitch, hip, shoulder, head,
-                     (hand[0] + m['hand'], deck - hand[1] + m['hand'] * 0.5),
-                     back_foot, front_foot, lean, hover, m['visor'], (m['jet_a'], m['jet_b']))
+    centre = (0.0, -(hover + _CORE_H * tall))
+    # Where the visor band runs, and where its pupil is on it -- both relative to the
+    # road, so the live glow the player draws over the sprite can find the eye without
+    # knowing anything about how the hull is built.
+    band_y = _CORE_H * tall * _VISOR_Y
+    half = _CORE_W * wide * _VISOR_SPAN
+    shear = _shear(band_y, tall, lean)
+    band = ((centre[0] - half + shear, centre[1] + band_y),
+            (centre[0] + half + shear, centre[1] + band_y))
+    eye = (centre[0] + shear + half * (0.3 + 0.5 * m['pupil']), centre[1] + band_y)
+    return RunnerRig(centre, wide, tall, lean, hover,
+                     m['visor'], m['pupil'], m['thrust'], m['ring'], band, eye)
+
+
+def _mix(a, b, t):
+    return tuple(int(x + (y - x) * t) for x, y in zip(a, b, strict=True))
 
 
 def _capsule(surf, colour, a, b, r):
@@ -306,109 +304,81 @@ def _capsule(surf, colour, a, b, r):
                                            (b[0] - ox, b[1] - oy), (a[0] - ox, a[1] - oy)])
 
 
-def _mix(a, b, t):
-    return tuple(int(x + (y - x) * t) for x, y in zip(a, b, strict=True))
-
-
 @functools.lru_cache(maxsize=384)
 def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
-    """The rider in one pose: solid shapes under a neon outline, the far side darker.
+    """The core in one pose: a solid shape, a bright rim, and one visor band.
 
-    Shared: do not draw on it.  edge: outline colour (the suit, or white while
-    invincible).  fill: the body.  accent: visor, deck stripe and thrusters.  ghost: 0
-    solid, else the alpha of a dash afterimage.
+    Shared: do not draw on it.  edge: the rim (the hull, or white while invincible).
+    fill: the shell.  accent: the visor and the thrust.  ghost: 0 solid, else the
+    alpha of a dash afterimage.
     """
     big = pygame.Surface((RUNNER_W * _SS, RUNNER_H * _SS), pygame.SRCALPHA)
     big.fill((*edge, 0))            # transparent, but edge-coloured, so the scaled edge doesn't darken
     rig = runner_joints(pose, frame)
-    suit = _mix(fill, edge, 0.28)
-    far_edge, far_fill = _mix(fill, edge, 0.3), _mix(fill, edge, 0.08)
-    o = _OUTLINE
-    centre = (0.0, rig.deck)
+    cx, cy = rig.centre
+    # A solid mid-tone, not the near-black the rest of the art fills with.  The player
+    # is the smallest thing that has to be found instantly, so it is a mass, not a ring.
+    shell = _mix(fill, edge, 0.42)
+    deep = _mix(fill, edge, 0.20)
 
     def at(p):
-        return ((RUNNER_AX + p[0]) * _SS, (RUNNER_AY + p[1]) * _SS)
+        return ((RUNNER_AX + cx + p[0]) * _SS, (RUNNER_AY + cy + p[1]) * _SS)
 
-    def on_deck(x, up=0.0):
-        return _rotate((x, rig.deck - up), centre, rig.pitch)
+    # --- the shell: one closed shape, drawn rim first then filled --------------------
+    shape = _core_outline(rig.wide, rig.tall, rig.lean)
+    pygame.draw.polygon(big, edge, [at(p) for p in shape])
+    inner = [(x * 0.90, y * 0.90) for x, y in _core_outline(rig.wide, rig.tall, rig.lean)]
+    pygame.draw.polygon(big, shell, [at(p) for p in inner])
+    # The gyro ring lives INSIDE the hull: a turning detail on the shell rather than
+    # something sticking out of the silhouette, where it read as a stalk on a fruit.
+    ring_r = _CORE_W * rig.wide * 0.52
+    ring = pygame.Rect(at((-ring_r, -ring_r - _CORE_H * rig.tall * 0.30)),
+                       (ring_r * 2 * _SS, ring_r * 2 * _SS))
+    for sweep, width, colour in ((2.3, 1.5, deep), (0.9, 1.5, _mix(accent, shell, 0.45))):
+        pygame.draw.arc(big, colour, ring, rig.ring, rig.ring + sweep, int(width * _SS))
 
-    def leg(foot, near):
-        c_e, c_f = (edge, suit) if near else (far_edge, far_fill)
-        knee = _bend(rig.hip, foot, _THIGH, _SHIN, forward=True)
-        for grow, colour in ((o if near else o * 0.75, c_e), (0, c_f)):
-            _capsule(big, colour, at(rig.hip), at(knee), (2.9 + grow) * _SS)
-            _capsule(big, colour, at(knee), at(foot), (2.3 + grow) * _SS)
-            _capsule(big, colour, at((foot[0] - 2.6, foot[1] - 0.4)),      # the boot, flat on the deck
-                     at((foot[0] + 2.4, foot[1] - 0.4)), (1.8 + grow) * _SS)
+    # --- the thrust, drawn AFTER the hull so it is not painted over ---------------------------------
+    for i, (dx, spread) in enumerate(((0.6, 1.15), (-5.0, 0.7))):
+        heat = rig.thrust * (1.0 if i == 0 else 0.7)
+        mouth = (dx + _shear(_CORE_H * rig.tall * 0.94, rig.tall, rig.lean),
+                 _CORE_H * rig.tall * 0.94)
+        for step in range(9, 0, -1):
+            k = step / 9
+            lit = (1 - k * 0.55) ** 1.6 * heat * 0.6
+            r = (4.0 - 2.4 * k) * spread * _SS
+            glow = pygame.Surface((int(r * 2) + 2, int(r * 2) + 2), pygame.SRCALPHA)
+            # Scaled RGB, not alpha: BLEND_RGB_ADD adds the colour and ignores alpha.
+            pygame.draw.circle(glow, tuple(int(c * lit) for c in accent) + (255,), (r, r), r)
+            spot = at((mouth[0] - k * 2.6, mouth[1] + k * (3.5 + 5.5 * heat)))
+            big.blit(glow, (spot[0] - r, spot[1] - r), special_flags=pygame.BLEND_RGB_ADD)
 
-    def arm(hand, near, forward=False):
-        c_e, c_f = (edge, suit) if near else (far_edge, far_fill)
-        elbow = _bend(rig.shoulder, hand, _UPPER_ARM, _FOREARM, forward=forward)
-        for grow, colour in ((o if near else o * 0.75, c_e), (0, c_f)):
-            _capsule(big, colour, at(rig.shoulder), at(elbow), (2.1 + grow) * _SS)
-            _capsule(big, colour, at(elbow), at(hand), (1.8 + grow) * _SS)
+    # --- the fin, mounted ON the back of the hull -------------------------------------
+    # Drawn after the hull, not under it: under it the hull painted over the fin's
+    # middle and all that survived were its two ends, which read as a pair of prongs.
+    fin = []
+    for nx, ny in _FIN:
+        y = ny * _CORE_H * rig.tall
+        fin.append((nx * _CORE_W * rig.wide + _shear(y, rig.tall, rig.lean), y))
+    pygame.draw.polygon(big, edge, [at(q) for q in fin])
+    centroid = (sum(q[0] for q in fin) / 3, sum(q[1] for q in fin) / 3)
+    pygame.draw.polygon(big, _mix(fill, edge, 0.34),
+                        [at((centroid[0] + (x - centroid[0]) * 0.72,
+                             centroid[1] + (y - centroid[1]) * 0.72)) for x, y in fin])
 
-    # --- the trailing arm, thrown back behind everything, counterbalancing the lean ---
-    trail = _micro(frame)['trail']
-    arm((rig.shoulder[0] - 10.5, rig.shoulder[1] + 9.5 + trail * 0.5), False, forward=True)
-    # --- the back leg, behind the board ---
-    leg(rig.back_foot, False)
-
-    nose, tail = on_deck(_BOARD_FRONT), on_deck(_BOARD_BACK)
-    tip = _rotate((_BOARD_FRONT + 4.6, rig.deck - 2.6), centre, rig.pitch)
-    heel = _rotate((_BOARD_BACK - 3.4, rig.deck - 1.8), centre, rig.pitch)
-    for grow, colour in ((o, edge), (0, suit)):
-        _capsule(big, colour, at(tail), at(nose), (2.2 + grow) * _SS)
-        _capsule(big, colour, at(nose), at(tip), (1.5 + grow) * _SS)        # the kicked nose
-        _capsule(big, colour, at(tail), at(heel), (1.4 + grow) * _SS)       # ...and a shorter tail
-    # one bright line along the deck, and the two vents it feeds
-    _capsule(big, accent, at(on_deck(_BOARD_BACK + 2, 1.6)), at(on_deck(_BOARD_FRONT - 1, 1.6)), 0.7 * _SS)
-    for x, heat in ((-9.5, rig.jets[0]), (7.0, rig.jets[1])):
-        _capsule(big, _mix(accent, (255, 255, 255), 0.3 * heat),
-                 at(on_deck(x - 2.2, -1.4)), at(on_deck(x + 2.2, -1.4)), 1.0 * _SS)
-
-    # --- the thrust, spilling down into the hover gap.  This is the whole reason the
-    # --- board is not just resting on the road, so it has to be visible under there.
-    for x, heat in ((-9.0, rig.jets[0]), (6.5, rig.jets[1])):
-        nozzle = on_deck(x, -2.6)
-        reach = 2.5 + 4.5 * heat
-        steps = 7
-        for step in range(steps, 0, -1):
-            k = step / steps
-            # Scaled RGB, not alpha: BLEND_RGB_ADD adds the colour and ignores the
-            # surface's alpha entirely, so dimming it there does nothing at all.
-            lit = (1 - k * 0.8) ** 1.5 * heat * 0.45
-            wide = (2.4 - 1.4 * k) * _SS
-            glow = pygame.Surface((int(wide * 2) + 2, int(wide * 2) + 2), pygame.SRCALPHA)
-            pygame.draw.circle(glow, tuple(int(c * lit) for c in accent) + (255,), (wide, wide), wide)
-            spot = at((nozzle[0], nozzle[1] + k * reach))
-            big.blit(glow, (spot[0] - wide, spot[1] - wide), special_flags=pygame.BLEND_RGB_ADD)
-
-    # --- the body, then the near leg and the leading arm in front of it ---
-    chest = _limb(rig.hip, 180 - rig.lean, 8)
-    for grow, colour in ((o + 0.2, edge), (0, suit)):
-        _capsule(big, colour, at(rig.hip), at(chest), (3.6 + grow) * _SS)
-        _capsule(big, colour, at(chest), at(rig.shoulder), (4.6 + grow) * _SS)
-        pygame.draw.circle(big, colour, at(rig.head), (_HEAD_R + grow) * _SS)
-    pygame.draw.line(big, accent, at(_limb(rig.hip, 180 - rig.lean, 10.5)),
-                     at(_limb(rig.hip, 180 - rig.lean, 3)), 2 * _SS)
-    # the visor, swept back along the lean, so the helmet points where it is going
-    tilt = rig.lean * 0.45
-    fx, fy = math.sin(math.radians(90 - tilt)), math.cos(math.radians(90 - tilt))
-    ux, uy = math.sin(math.radians(180 - tilt)), math.cos(math.radians(180 - tilt))
-
-    def face(forward, up):
-        return (rig.head[0] + fx * forward + ux * up, rig.head[1] + fy * forward + uy * up)
-
-    pygame.draw.polygon(big, accent, [at(face(-1.2, 2.4)), at(face(6.2, 1.9)),
-                                      at(face(5.9, -2.0)), at(face(-1.2, -2.0))])
-    pygame.draw.circle(big, _mix(accent, (255, 255, 255), rig.visor),
-                       at(face(3.2 + rig.visor * 1.5, 0.3)), 1.3 * _SS)
-    leg(rig.front_foot, True)
-    arm(rig.hand, True)
-    # the blaster hand: open, held out front, and lit -- where the shot comes from
-    pygame.draw.circle(big, edge, at(rig.hand), 2.1 * _SS)
-    pygame.draw.circle(big, _mix(accent, (255, 255, 255), 0.3), at(rig.hand), 1.3 * _SS)
+    # --- the visor: the one bright feature, with a pupil tracking along it -----------
+    left = (rig.band[0][0] - cx, rig.band[0][1] - cy)
+    right = (rig.band[1][0] - cx, rig.band[1][1] - cy)
+    _capsule(big, _mix(accent, fill, 0.55), at(left), at(right), 3.1 * _SS)
+    _capsule(big, accent, at(left), at(right), 2.1 * _SS)
+    pupil = (rig.eye[0] - cx, rig.eye[1] - cy)
+    glow_r = 3.0 * _SS
+    hot = pygame.Surface((int(glow_r * 2) + 2, int(glow_r * 2) + 2), pygame.SRCALPHA)
+    pygame.draw.circle(hot, tuple(int(c * 0.55 * rig.visor) for c in accent) + (255,),
+                       (glow_r, glow_r), glow_r)
+    spot = at(pupil)
+    big.blit(hot, (spot[0] - glow_r, spot[1] - glow_r), special_flags=pygame.BLEND_RGB_ADD)
+    pygame.draw.circle(big, _mix(accent, (255, 255, 255), 0.55 + 0.45 * rig.visor),
+                       at(pupil), 1.7 * _SS)
 
     surf = d.surface((RUNNER_W, RUNNER_H), pygame.SRCALPHA)
     pygame.transform.smoothscale(big, pygame.Surface.get_size(surf), surf)

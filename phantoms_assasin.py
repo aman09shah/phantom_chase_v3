@@ -1486,10 +1486,11 @@ class Player:
             pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
             frame = int(self.world_x / RUNNER_STRIDE_PX) % RUNNER_FRAMES
             gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
-            # a live glow on the visor, pulsing
-            hx, hy = runner_joints(pose, frame).head
-            gfx.blit(surface, glow_circle(12, 4, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
-                         (cx + int(hx) + 3 - 6, btm + int(hy) - 1 - 6))
+            # a live glow on the visor's eye, pulsing: the core's one focal feature,
+            # kept alive between the baked frames
+            hx, hy = runner_joints(pose, frame).eye
+            gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
+                     (cx + int(hx) - 8, btm + int(hy) - 8))
 
             # ─── SHIELD BUBBLE ───
             if self.shield_timer > 0:

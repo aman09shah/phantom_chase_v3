@@ -4146,20 +4146,33 @@ class MenuSystem:
 class BootScreen:
     """Cinematic boot sequence that plays before the menu."""
 
-    # ---- Timing constants (with gaps between phases) ----
-    # Phase 0 (boot):       0.0  - 3.2s
-    # Gap 1 (cursor blink): 3.2  - 4.8s
-    # Phase 1 (corruption): 4.8  - 8.0s
-    # Gap 2 (fade to dark): 8.0  - 9.2s
-    # Phase 2 (RUN):        9.2  - 11.8s, then the menu
-    PHASE1_START = 4.8
-    PHASE2_START = 9.2
-    BLACKOUT_TIME = 9.2
-    RUN_APPEAR = 9.8
-    TRANSITION = 11.8
-    BAR_START, BAR_END = 2.5, 3.2       # the loading bar fills in this window
-    FADE_S = 1.2                        # the corrupted text fades to black over this long
+    # ---- Timing ----
+    # Phase 0 (boot):        0.00 - 3.60s   a terminal comes up and reports a bad link
+    # Phase 1 (corruption):  3.60 - 7.40s   something is on the other end of it
+    # Phase 2 (RUN):         7.40 - 9.00s   a cut, a held black beat, then the city
+    #
+    # It used to run 11.8s, of which about three were dead: 1.6s of a blinking
+    # cursor doing nothing, and a 1.2s fade to black that drained the corruption
+    # away rather than ending it.  Both are gone.  The corruption now ramps on a
+    # curve that arrives at full exactly as the white flash lands, so act two is
+    # cut off at its loudest instead of running out of energy.
+    PHASE1_START = 3.6
+    PHASE2_START = 7.4
+    BLACKOUT_TIME = 7.4
+    RUN_APPEAR = 7.95                   # after a held black beat: the best beat it had
+    TRANSITION = 9.0
+    BAR_START, BAR_END = 2.2, 3.15      # the loading bar fills in this window
+    HINT_AT = 1.6                       # ...and you are told you can skip all of it
+    PHANTOM_AT = 4.9                    # it starts resolving out of the static here
+    CITY_IN = 0.75                      # the city fades up under RUN. over this long
+    CITY_ALPHA = 150                    # ...to here, well under RUN. so RUN. still reads
     RUN_GLITCHES = ("RUN.", "RUN_", "R#N.", "RUN!", "R0N.")
+
+    # The terminal panel: the old layout put four lines of small type in the top
+    # left corner and left 85% of a 1280x720 screen empty, which read as a window
+    # somebody forgot to close rather than as something taking over the machine.
+    PANEL = (110, 118, WIDTH - 220, 402)
+    TEXT_X, TEXT_Y, LINE_H = 156, 176, 42
 
     def __init__(self, audio_dir=AUDIO_DIR):
         self.start_time = None
@@ -4167,29 +4180,38 @@ class BootScreen:
         self.phase = 0  # 0=boot/gap1, 1=corrupt/gap2, 2=RUN
 
         # Fonts
-        self.mono_font = SysFont('consolas', 22)
-        self.mono_sm = SysFont('consolas', 16)
+        self.mono_font = SysFont('consolas', 26)
+        self.mono_sm = SysFont('consolas', 15)
+        self.voice_font = SysFont('consolas', 40, bold=True)
         self.run_font = SysFont('consolas', 120, bold=True)
 
         # Phase 0: Boot text
         self.boot_lines = [
             (0.0, "INITIALIZING SYSTEM..."),
-            (0.8, "LOADING CORE MODULES..."),
-            (1.6, "MEMORY CHECK: OK"),
-            (2.0, "SIGNAL LINK: UNSTABLE"),
+            (0.65, "LOADING CORE MODULES..."),
+            (1.30, "MEMORY CHECK: OK"),
+            (1.75, "SIGNAL LINK: UNSTABLE"),
             (self.BAR_START, ""),  # loading bar
         ]
-        # Phase 1: Corruption text (starts at PHASE1_START)
+        # Phase 1: what the terminal still manages to report.
         self.corrupt_lines = [
             (self.PHASE1_START + 0.0, "SIGNAL LOST..."),
-            (self.PHASE1_START + 0.6, "RECONNECTING..."),
-            (self.PHASE1_START + 1.2, "ERR0R_#91"),
+            (self.PHASE1_START + 0.5, "RECONNECTING..."),
+            (self.PHASE1_START + 1.0, "ERR0R_#91"),
+        ]
+        # ...and what is not the terminal talking.  These two lines are the moment
+        # the sequence stops being a computer and becomes a threat, so they are not
+        # log output: no prefix, twice the size, centred, and outside the panel the
+        # rest of it is confined to.
+        self.voice_lines = [
             (self.PHASE1_START + 1.9, "...they are watching..."),
-            (self.PHASE1_START + 2.6, "...don't stop..."),
+            (self.PHASE1_START + 2.9, "...don't stop..."),
         ]
 
         # Typewriter
         self.char_speed = 0.03
+        self._phantom_cache = {}
+        self._city_surf = None
         # RUN. with its glow, composed once per spelling rather than every frame
         self._run_patches = {}
         self._run_whites = {}
@@ -4388,6 +4410,11 @@ class BootScreen:
                 else:
                     self._play_once(f'corrupt_{i}', 'crackle')
 
+        # The voice gets the low pulsing tone, not a crackle: it has to land
+        for i, (trigger, _full) in enumerate(self.voice_lines):
+            if el >= trigger:
+                self._play_once(f'voice_{i}', 'warning')
+
         # Random crackle during corruption phase
         if self.phase == 1 and random.random() < 0.02:
             self._play('crackle')
@@ -4402,10 +4429,12 @@ class BootScreen:
         if self.BAR_START < el:
             self.loading_bar_progress = min(1.0, (el - self.BAR_START) / (self.BAR_END - self.BAR_START))
 
-        # Corruption ramp (within phase 1 window)
+        # Corruption ramp.  Squared rather than linear, so it is barely there while
+        # the terminal is still reporting and almost all of it arrives in the last
+        # second -- and it reaches exactly 1.0 as the white flash cuts it off.
         if self.phase == 1:
             phase1_dur = self.PHASE2_START - self.PHASE1_START
-            self.corruption_intensity = min(1.0, (el - self.PHASE1_START) / phase1_dur)
+            self.corruption_intensity = min(1.0, ((el - self.PHASE1_START) / phase1_dur) ** 2.2)
         elif self.phase == 0:
             self.corruption_intensity = 0.0
 
@@ -4424,17 +4453,24 @@ class BootScreen:
             self.shake_x = self.shake_y = 0
 
         # Glitch slices
-        if self.phase == 1 and random.random() < self.corruption_intensity * 0.6:
-            self.glitch_slices = [(random.randint(0, HEIGHT), random.randint(2, 15),
-                                   random.randint(-30, 30))
-                                  for _ in range(random.randint(1, 5))]
+        if self.phase == 1 and random.random() < self.corruption_intensity * 0.85:
+            ci = self.corruption_intensity
+            reach = int(20 + 70 * ci)
+            self.glitch_slices = [(random.randint(0, HEIGHT), random.randint(2, int(6 + 26 * ci)),
+                                   random.randint(-reach, reach))
+                                  for _ in range(random.randint(1, int(3 + 7 * ci)))]
         elif random.random() < 0.3:
             self.glitch_slices = []
 
         if el >= self.TRANSITION:
             self.finished = True
 
-    def draw(self, surface):
+    def elapsed(self):
+        return 0.0 if self.start_time is None else time.time() - self.start_time
+
+    def draw(self, surface, city=None):
+        """*city*, when given, is (scene, cam, game_time, world_x): the menu's own
+        city, which fades up under RUN. so the cut to the menu is continuous."""
         if self.start_time is None:
             return
         el = time.time() - self.start_time
@@ -4442,12 +4478,14 @@ class BootScreen:
 
         if self.phase == 0:   self._draw_boot(el)
         elif self.phase == 1: self._draw_corrupt(el)
-        elif self.phase == 2: self._draw_run(el)
+        elif self.phase == 2: self._draw_run(el, city)
 
         # Scanlines
         gfx.blit(self.surf, self.scanline_surf, (0, 0))
 
-        # Flicker
+        # Flicker — never over the cut, which is supposed to be white
+        if self.phase == 2 and el - self.BLACKOUT_TIME < 0.18:
+            self.flicker_dur = 0
         if self.flicker_dur > 0:
             fl = gfx.surface((WIDTH, HEIGHT))
             fl.fill((0, 0, 0))
@@ -4464,42 +4502,69 @@ class BootScreen:
         surface.fill((0, 0, 0))
         gfx.blit(surface, self.surf, (self.shake_x, self.shake_y))
 
-    def _draw_boot(self, el):
-        """Phase 0: Terminal boot text + gap with blinking cursor."""
-        y = 150
-        gfx.rect(self.surf, (0, 40, 0), (40, 100, WIDTH - 80, HEIGHT - 200), 1)
+    def _accent(self, el):
+        """The terminal's green, drifting towards the game's cyan as it comes up.
 
-        last_col = (0, 255, 200)
-        for _, (trigger, full) in enumerate(self.boot_lines):
+        RUN. is cyan and the city behind it is cyan, so the sequence should already
+        be heading there rather than arriving in a colour it has not used.
+        """
+        k = max(0.0, min(1.0, el / self.PHASE1_START))
+        return (0, 255, int(150 + 105 * k))
+
+    def _draw_panel(self, el, alpha=1.0):
+        """The terminal itself: a panel with weight, rather than a hairline round nothing."""
+        x, y, w, h = self.PANEL
+        r, g, b = self._accent(el)
+        gfx.rect(self.surf, (2, 9, 8), (x, y, w, h))
+        gfx.rect(self.surf, (int(r * .28 * alpha), int(g * .28 * alpha), int(b * .28 * alpha)),
+                 (x, y, w, h), 1)
+        for cx, cy, dx, dy in ((x, y, 1, 1), (x + w, y, -1, 1), (x, y + h, 1, -1), (x + w, y + h, -1, -1)):
+            tick = (int(r * .85 * alpha), int(g * .85 * alpha), int(b * .85 * alpha))
+            gfx.line(self.surf, tick, (cx, cy), (cx + 26 * dx, cy), 2)
+            gfx.line(self.surf, tick, (cx, cy), (cx, cy + 26 * dy), 2)
+        head = self.mono_sm.render("NEURAL LINK  //  SESSION 0001", True,
+                                   (int(r * .5), int(g * .5), int(b * .5)))
+        gfx.blit(self.surf, head, (x + 22, y - 24))
+
+    def _draw_boot(self, el):
+        """Phase 0: the terminal comes up and tells you the link is bad."""
+        self._draw_panel(el)
+        accent = self._accent(el)
+        y = self.TEXT_Y
+        last_col = accent
+        for trigger, full in self.boot_lines:
             if el < trigger: break
             if full == "":
-                self._draw_bar(y + 5)
-                y += 35; continue
+                self._draw_bar(y + 8)
+                y += self.LINE_H; continue
             shown = self._typewriter(full, trigger, el)
             if shown:
-                if "UNSTABLE" in full:   col = (255, 200, 0)
-                elif "OK" in full:       col = (0, 255, 100)
-                else:                    col = (0, 255, 200)
+                if "UNSTABLE" in full:   col = (255, 190, 0)
+                elif "OK" in full:       col = (0, 255, 120)
+                else:                    col = accent
                 last_col = col
                 ts = self.mono_font.render("> " + shown, True, col)
-                gfx.blit(self.surf, ts, (60, y))
+                gfx.blit(self.surf, ts, (self.TEXT_X, y))
                 if len(shown) < len(full) or int(el * 4) % 2 == 0:
-                    cx = 60 + ts.get_width() + 2
-                    gfx.rect(self.surf, col, (cx, y, 12, 22))
-            y += 35
+                    gfx.rect(self.surf, col, (self.TEXT_X + ts.get_width() + 3, y + 2, 13, 25))
+            y += self.LINE_H
 
-        # Gap after boot text: show blinking cursor on empty line
-        if el > self.BAR_END:
-            if int(el * 3) % 2 == 0:
-                gfx.rect(self.surf, last_col, (72, y, 12, 22))
+        if el > self.BAR_END and int(el * 3) % 2 == 0:
+            gfx.rect(self.surf, last_col, (self.TEXT_X + 14, y + 2, 13, 25))
+        self._draw_hint(el)
 
-        # Ambient glow
-        gs = gfx.surface((WIDTH, 60), pygame.SRCALPHA)
-        gs.fill((0, 80, 40, 30))
-        gfx.blit(self.surf, gs, (0, HEIGHT - 60))
+    def _draw_hint(self, el):
+        """You can skip this, and on the twentieth launch you will want to know that."""
+        if not self.HINT_AT < el < self.PHASE2_START - 0.6:
+            return
+        fade = min(1.0, (el - self.HINT_AT) / 0.5) * (0.45 + 0.25 * math.sin(el * 2.4))
+        c = int(150 * max(0.0, fade))
+        if c > 8:
+            hs = self.mono_sm.render("PRESS ANY KEY TO SKIP", True, (c, c, int(c * 1.15)))
+            gfx.blit(self.surf, hs, (WIDTH - hs.get_width() - 56, HEIGHT - 52))
 
     def _draw_bar(self, y):
-        bw, bh, bx = 400, 16, 80
+        bw, bh, bx = 540, 18, self.TEXT_X
         gfx.rect(self.surf, (0, 150, 100), (bx, y, bw, bh), 1)
         fw = int(bw * self.loading_bar_progress)
         if fw > 0:
@@ -4508,52 +4573,117 @@ class BootScreen:
                 gfx.line(self.surf, (int(r * 50), int(200 + r * 55), int(100 - r * 50)),
                                  (bx + 1 + px, y + 1), (bx + 1 + px, y + bh - 2))
         pct = int(self.loading_bar_progress * 100)
-        gfx.blit(self.surf, self.mono_sm.render(f"  [{pct}%]", True, (0, 255, 150)), (bx + bw + 10, y - 2))
+        gfx.blit(self.surf, self.mono_font.render(f"  [{pct}%]", True, (0, 255, 150)), (bx + bw + 12, y - 6))
+
+    def _phantom_big(self, frame, scale):
+        """The Phantom blown up to fill its half of the screen, built once per frame."""
+        key = (frame, scale)
+        big = self._phantom_cache.get(key)
+        if big is None:
+            sprite = phantom_frame((150, 30, 45), NEON_RED, frame, 0)
+            size = pygame.Surface.get_size(sprite)
+            # Nearest-neighbour, not smoothscale: this is coming down a broken link,
+            # and hard pixels read as degraded where a soft blow-up reads as blurry.
+            big = self._phantom_cache[key] = gfx.wrap(pygame.transform.scale(
+                sprite, (round(size[0] * scale), round(size[1] * scale))))
+        return big
+
+    def _draw_phantom(self, el, ci):
+        """It resolves out of the static: a shape first, then two eyes, then certainty.
+
+        The whole point of the corruption is that something is on the other end of
+        the link.  Saying so in red text is weaker than showing the thing, and the
+        thing already exists -- this is the same sprite the game and the menu draw.
+        """
+        k = (el - self.PHANTOM_AT) / max(0.01, self.PHASE2_START - self.PHANTOM_AT)
+        if k <= 0:
+            return
+        k = min(1.0, k)
+        scale = 4.2
+        frame = int(el * PHANTOM_FPS) % PHANTOM_FRAMES
+        big = self._phantom_big(frame, scale)
+        cx, cy = int(WIDTH * 0.70), 318
+        left = cx - ANCHOR_X * scale
+        top = cy - ANCHOR_Y * scale
+        jitter = int(ci * 9)
+        jx, jy = random.randint(-jitter, jitter), random.randint(-jitter, jitter)
+        big.set_alpha(int(14 + 104 * k ** 1.7))
+        gfx.blit(self.surf, big, (left + jx, top + jy))
+        # The eyes are drawn over it, as everywhere else in the game: baked in, the
+        # hood is two empty sockets and the figure reads as a smudge.
+        burn = int(70 + 150 * k) + int(abs(math.sin(el * 3.1)) * 30)
+        radius = max(2, int(3.4 * scale * (0.55 + 0.45 * k)))
+        for ex, ey in eye_positions(0):
+            x = left + jx + (ANCHOR_X + ex) * scale
+            y = top + jy + (ANCHOR_Y + ey) * scale
+            box = radius * 5
+            gfx.blit(self.surf, glow_circle(box, radius * 2, (255, 60, 60, min(255, burn))),
+                     (x - box // 2, y - box // 2))
+            gfx.circle(self.surf, (255, 90, 90), (x, y), radius)
+            if k > 0.55:
+                gfx.circle(self.surf, WHITE, (x, y), max(1, radius // 2))
+
+    def _draw_voice(self, el, ci):
+        """The two lines that are not the terminal talking."""
+        for i, (trigger, full) in enumerate(self.voice_lines):
+            if el < trigger:
+                break
+            shown = self._typewriter(full, trigger, el)
+            if not shown:
+                continue
+            y = 566 + i * 58
+            jx = random.randint(-int(2 + ci * 9), int(2 + ci * 9))
+            jy = random.randint(-int(ci * 4), int(ci * 4))
+            text = self._glitch_text(shown, ci * 0.22)
+            ts = self.voice_font.render(text, True, (255, 40, 110))
+            pos = (WIDTH // 2 - ts.get_width() // 2 + jx, y + jy)
+            if ci > 0.25:                      # a chromatic ghost, offset and dim
+                gs = self.voice_font.render(text, True, (90, 0, 60))
+                gfx.blit(self.surf, gs, (pos[0] + random.randint(-14, 14), pos[1] + random.randint(-4, 4)))
+            gfx.blit(self.surf, ts, pos)
 
     def _draw_corrupt(self, el):
-        """Phase 1: Corruption with glitchy text."""
+        """Phase 1: the link breaks, and something comes through it."""
         ci = self.corruption_intensity
 
-        # Fading boot text
-        y = 150
-        for _, (_, full) in enumerate(self.boot_lines):
-            if full == "": y += 35; continue
-            corrupted = self._glitch_text(full, ci * 0.5)
-            c_val = max(0, int(255 * (1 - ci)))
-            col = (0, c_val, max(0, int(200 * (1 - ci))))
+        # The panel loses its grip on the screen as this goes on
+        self._draw_panel(el, max(0.0, 1.0 - ci * 1.4))
+
+        # The boot text, still there but going
+        y = self.TEXT_Y
+        for _, full in self.boot_lines:
+            if full == "": y += self.LINE_H; continue
+            corrupted = self._glitch_text(full, ci * 0.55)
+            c_val = max(0, int(255 * (1 - ci * 1.25)))
+            col = (0, c_val, max(0, int(200 * (1 - ci * 1.25))))
             if c_val > 20:
                 ts = self.mono_font.render("> " + corrupted, True, col)
-                jx = random.randint(-int(ci * 5), int(ci * 5))
-                gfx.blit(self.surf, ts, (60 + jx, y))
-            y += 35
+                jx = random.randint(-int(ci * 6), int(ci * 6))
+                gfx.blit(self.surf, ts, (self.TEXT_X + jx, y))
+            y += self.LINE_H
 
-        # Corruption text
-        y = 340
-        for _, (trigger, full) in enumerate(self.corrupt_lines):
+        # What it still manages to report
+        y = self.TEXT_Y + self.LINE_H * 5 + 16
+        for trigger, full in self.corrupt_lines:
             if el < trigger: break
             shown = self._typewriter(full, trigger, el)
             if shown:
-                corrupted = self._glitch_text(shown, ci * 0.3)
-                if "ERR0R" in full:       col = (255, 50, 50)
-                elif "watching" in full or "don't stop" in full: col = (255, 0, 80)
-                else:                     col = (255, max(0, int(200 - ci * 200)), 0)
-                jx = random.randint(-int(ci * 10), int(ci * 10))
+                corrupted = self._glitch_text(shown, ci * 0.35)
+                col = (255, 50, 50) if "ERR0R" in full else (255, max(0, int(200 - ci * 200)), 0)
+                jx = random.randint(-int(ci * 11), int(ci * 11))
                 jy = random.randint(-int(ci * 4), int(ci * 4))
                 ts = self.mono_font.render("> " + corrupted, True, col)
-                gfx.blit(self.surf, ts, (60 + jx, y + jy))
-                if ci > 0.4 and random.random() < 0.5:
+                gfx.blit(self.surf, ts, (self.TEXT_X + jx, y + jy))
+                if ci > 0.35 and random.random() < 0.5:
                     gc = (col[0] // 3, col[1] // 3, col[2] // 3)
                     gs = self.mono_font.render("> " + corrupted, True, gc)
-                    gfx.blit(self.surf, gs, (60 + jx + random.randint(-20, 20),
-                                        y + jy + random.randint(-5, 5)))
-            y += 35
+                    gfx.blit(self.surf, gs, (self.TEXT_X + jx + random.randint(-22, 22),
+                                             y + jy + random.randint(-5, 5)))
+            y += self.LINE_H
 
-        # Gap after corruption text: screen darkens, text fades
-        if el > self.PHASE2_START - self.FADE_S:
-            fade_frac = min(1.0, (el - (self.PHASE2_START - self.FADE_S)) / self.FADE_S)
-            dark = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            dark.fill((0, 0, 0, int(200 * fade_frac)))
-            gfx.blit(self.surf, dark, (0, 0))
+        self._draw_phantom(el, ci)
+        self._draw_voice(el, ci)
+        self._draw_hint(el)
 
         # Static noise
         if ci > 0.3:
@@ -4561,19 +4691,25 @@ class BootScreen:
             nc.set_alpha(int(ci * 60))
             gfx.blit(self.surf, nc, (0, 0))
 
-        # Red flash
-        if ci > 0.8 and random.random() < 0.3:
+        # Red flash, harder as it goes: the last half second is meant to be unpleasant
+        if ci > 0.55 and random.random() < 0.15 + 0.4 * ci:
             fl = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            fl.fill((255, 0, 0, int(30 * ci)))
+            fl.fill((255, 0, 0, int(46 * ci)))
             gfx.blit(self.surf, fl, (0, 0))
 
-    def _draw_run(self, el):
-        """Phase 2: Blackout then RUN. with glow."""
+    def _draw_run(self, el, city=None):
+        """Phase 2: the cut, a held black beat, then RUN. over the city arriving.
+
+        The city is the menu's own, scrolled so that it reaches the menu's starting
+        position exactly as the sequence hands over -- so the boot screen does not
+        cut to the menu, it becomes it.
+        """
         dt_black = el - self.BLACKOUT_TIME
 
-        # White flash
-        if dt_black < 0.15:
-            alpha = int(255 * (1 - dt_black / 0.15))
+        # The cut.  Held at full white for a moment before it decays, because the
+        # flicker pass that runs after this used to knock it down to a grey smear.
+        if dt_black < 0.18:
+            alpha = 255 if dt_black < 0.05 else int(255 * (1 - (dt_black - 0.05) / 0.13))
             fl = gfx.surface((WIDTH, HEIGHT)); fl.fill((255, 255, 255)); fl.set_alpha(alpha)
             gfx.blit(self.surf, fl, (0, 0))
             return
@@ -4581,6 +4717,15 @@ class BootScreen:
         dt_run = el - self.RUN_APPEAR
         if dt_run < 0:
             return  # Tension beat — pure black
+
+        if city is not None:
+            scene, cam, night, world_x = city
+            board = self._city_surf
+            if board is None:
+                board = self._city_surf = gfx.surface((WIDTH, HEIGHT))
+            scene.draw(board, cam, el, game_time=night, world_x=world_x)
+            board.set_alpha(int(self.CITY_ALPHA * min(1.0, dt_run / self.CITY_IN)))
+            gfx.blit(self.surf, board, (0, 0))
 
         pulse = abs(math.sin(dt_run * 4)) * 0.3 + 0.7
         glitch = random.random() < 0.08
@@ -4611,17 +4756,26 @@ class BootScreen:
 
 
     def _run_patch(self, text):
-        """RUN. with its three glow layers, composed at full brightness on black."""
+        """RUN. with its three glow layers, composed at full brightness.
+
+        On transparency, not on black: the city now fades up behind it, and an
+        opaque patch drew a hard black box around the word.  The glow layers are
+        combined with RGBA_MAX so the overlapping copies take the brightest value
+        rather than accumulating into a solid slab.
+        """
         patch = self._run_patches.get(text)
         if patch is None:
             margin = 10
             main = self.run_font.render(text, True, (0, 255, 255))
-            patch = gfx.surface((main.get_width() + margin * 2, main.get_height() + margin * 2))
-            for glow_col, off in [((0, 60, 60), 8), ((0, 120, 120), 4), ((0, 200, 200), 2)]:
+            patch = gfx.surface((main.get_width() + margin * 2, main.get_height() + margin * 2),
+                                pygame.SRCALPHA)
+            for glow_col, off, a in [((0, 60, 60), 8, 130), ((0, 120, 120), 4, 180), ((0, 200, 200), 2, 220)]:
                 gs = self.run_font.render(text, True, glow_col)
+                gs.set_alpha(a)
                 for dx in range(-off, off + 1, max(1, off // 2)):
                     for dy in range(-off, off + 1, max(1, off // 2)):
-                        gfx.blit(patch, gs, (margin + dx, margin + dy))
+                        gfx.blit(patch, gs, (margin + dx, margin + dy),
+                                 special_flags=pygame.BLEND_RGBA_MAX)
             gfx.blit(patch, main, (margin, margin))
             self._run_patches[text] = patch
         return patch
@@ -6184,6 +6338,12 @@ class Game:
         self._save()
     def restart_game(self):
         self.start_game()
+    def _boot_city(self):
+        """The menu's city, scrolled to arrive exactly where the menu will start it."""
+        left = max(0.0, self.boot_screen.TRANSITION - self.boot_screen.elapsed())
+        menu = self.menu
+        return (menu._menu_scene(), -left * menu.MENU_SCROLL, menu.MENU_NIGHT, menu.MENU_DISTRICT_X)
+
     def _finish_intro(self):
         """Leave the boot sequence for the menu."""
         self.state = STATE_MENU
@@ -6342,7 +6502,9 @@ class Game:
         # Safety: always clear clip rect before drawing
         gfx.set_clip(screen, None)
         if self.state == STATE_BOOT_SCREEN:
-            self.boot_screen.draw(screen)
+            # The menu's city is built during the white flash, where a one-off build
+            # cost is invisible, and handed to the boot screen to fade up under RUN.
+            self.boot_screen.draw(screen, self._boot_city() if self.boot_screen.phase == 2 else None)
         elif self.state == STATE_MENU:
             menu_elapsed = time.time() - self._menu_enter_time
             self.menu.account_level = self.missions['level']

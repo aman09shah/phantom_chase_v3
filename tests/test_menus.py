@@ -7,6 +7,7 @@ numbers the screens got wrong, and symbols the font cannot draw.
 
 import json
 import unicodedata
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -78,7 +79,13 @@ def test_menus_work_from_the_keyboard(g):
     _key(g, g.menu, pg.K_RETURN)
     assert g.state == game.STATE_SHOP
     g.to_menu()
-    _key(g, g.menu, pg.K_UP)                       # wraps to the last button
+    # Coming back keeps the marker on the row that opened the screen, so the next
+    # key carries on from there.  It used to be cleared, and UP wrapped to EXIT.
+    assert g.menu.selected == "shop"
+    _key(g, g.menu, pg.K_UP)
+    assert g.menu.selected == "daily"
+    g.menu.reset_hover()
+    _key(g, g.menu, pg.K_UP)                       # with nothing chosen, still wraps
     assert g.menu.selected == "exit"
 
 
@@ -344,15 +351,92 @@ def test_every_character_the_game_draws_exists_in_its_font():
     assert not missing, ", ".join(f"{c} {unicodedata.name(c, '?')}" for c in sorted(missing))
 
 
+def _menus(g):
+    return {"main": g.menu, "pause": g.pause_menu, "settings": g.settings_menu,
+            "stats": g.stats_menu, "controls": g.controls_menu}
+
+
+def _labels(g, menu, key, btn):
+    if menu is g.settings_menu and key in game.SETTING_LABELS:
+        return [f"{game.SETTING_LABELS[key]}: {state}" for state in ("ON", "OFF")]
+    return [btn["text"]]
+
+
 def test_every_menu_label_fits_its_button(g):
-    """A label wider than its button is clipped at both edges, as Settings first was."""
-    menus = {"main": g.menu, "pause": g.pause_menu, "settings": g.settings_menu, "stats": g.stats_menu}
-    for name, menu in menus.items():
+    """A label that does not fit its button is clipped, as Settings twice was.
+
+    Width was already checked here.  Height was not, and that is the one that got
+    through: every button was lettered at 48 whatever box it was in, and the
+    settings rows are 34 tall against a face standing 33, so the words filled their
+    boxes edge to edge and read as bursting out of them.
+    """
+    for name, menu in _menus(g).items():
         for key, btn in menu.buttons.items():
-            texts = [btn["text"]]
-            if menu is g.settings_menu and key in game.SETTING_LABELS:
-                texts = [f"{game.SETTING_LABELS[key]}: {state}" for state in ("ON", "OFF")]
-            for text in texts:
-                width = menu.font_md.size(text)[0]
-                assert width <= btn["rect"].width - 24, (
-                    f"{name}/{key}: {text!r} is {width}px in a {btn['rect'].width}px button")
+            rect = btn["rect"]
+            for text in _labels(g, menu, key, btn):
+                font = game.button_font(rect.height, rect.width, text)
+                width, height = font.size(text)[0], font.get_height()
+                assert width <= rect.width - 24, (
+                    f"{name}/{key}: {text!r} is {width}px wide in a {rect.width}px button")
+                assert height <= rect.height - 6, (
+                    f"{name}/{key}: {text!r} stands {height}px in a {rect.height}px button")
+
+
+def test_no_menu_row_lands_on_another_one_or_on_its_title(g):
+    """The settings list used to open at y=128, inside a title that ends at 133.
+
+    Thirteen rows at a 42px step in a 38px box also left a 4px gutter, which read as
+    one slab rather than as a list.  Both are layout arithmetic, so both are checked
+    as arithmetic rather than by looking at it.
+    """
+    title_bottom = 80 + g.menu.font_lg.get_height()
+    for name, menu in _menus(g).items():
+        rows = sorted((b["rect"] for b in menu.buttons.values() if not b["hidden"]),
+                      key=lambda r: r.top)
+        if name != "main":                      # the main menu's title is beside its list
+            assert rows[0].top >= title_bottom, (name, rows[0].top, title_bottom)
+        for above, below in pairwise(rows):
+            assert below.top >= above.bottom + 5, (name, above, below)
+        assert rows[-1].bottom <= game.HEIGHT - 8, (name, rows[-1])
+
+
+def test_the_stats_list_clears_the_back_button(g):
+    """A save old enough to carry a legacy high score has twelve rows, and the
+    twelfth used to be drawn straight through BACK at a fixed 40px step."""
+    back = g.stats_menu.buttons["back"]["rect"]
+    for count in (11, 12, 13):
+        top, step = g._stats_layout(count)
+        assert step > 0
+        last = top + step * (count - 1) + g.font.get_height()
+        assert last <= back.top, (count, last, back.top)
+
+
+def test_the_menu_points_at_what_you_last_chose(g):
+    """Open a screen, come back, and the marker is still on the row that opened it.
+
+    Clearing it sent the next arrow key to the top of the list: choose SHOP, come
+    back, press down, and you were on DAILY RUN rather than on STATS.
+    """
+    g.menu.activate("stats")
+    assert g.state == game.STATE_STATS
+    g.to_menu()
+    assert g.state == game.STATE_MENU
+    assert g.menu.selected == "stats"
+    assert g.menu.buttons["stats"]["hover"]
+    assert not any(b["hover"] for key, b in g.menu.buttons.items() if key != "stats")
+    # ...and the next keypress carries on from there rather than from the top
+    _key(g, g.menu, pg.K_DOWN)
+    assert g.menu.selected == "guide"
+
+
+def test_a_last_choice_that_is_no_longer_there_just_clears(g):
+    g.menu.last_used = "exit"
+    g.menu.buttons["exit"]["hidden"] = True
+    try:
+        g.menu.restore()
+        assert g.menu.selected is None
+    finally:
+        g.menu.buttons["exit"]["hidden"] = game.WEB
+    g.menu.last_used = "no_such_button"
+    g.menu.restore()
+    assert g.menu.selected is None

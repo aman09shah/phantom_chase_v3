@@ -3688,10 +3688,28 @@ class InfiniteWorldGenerator:
 # MENU SYSTEM
 # ============================================================================
 
+@functools.lru_cache(maxsize=128)
+def button_font(height, width, text):
+    """The largest of the menu's sizes that fits a button this size.
+
+    Every button used to be lettered at 48 whatever box it was in.  That is right
+    for the pause menu, whose rows are 56 tall, and wrong for the settings list,
+    whose rows are half that: a face standing 33 pixels in a 34 pixel row filled it
+    edge to edge and read as bursting out of it.  Width matters too -- the longest
+    settings label has to clear the padding, not just the border.
+    """
+    for size in (48, 42, 36, 32, 28):
+        font = get_font(size)
+        if font.get_height() <= height - 8 and font.size(text)[0] <= width - 30:
+            return font
+    return get_font(26)
+
+
 class MenuSystem:
     def __init__(self):
         self.buttons = {}
         self.selected = None   # keyboard focus: a button name
+        self.last_used = None  # ...and what it was on when you left
         self.font_lg = get_font(74)
         self.font_md = get_font(48)
         self.font_sm = get_font(36)
@@ -3706,6 +3724,19 @@ class MenuSystem:
         self.selected = None
         for btn in self.buttons.values():
             btn['hover'] = False
+
+    def restore(self):
+        """Come back pointing at the row you left from.
+
+        Clearing the selection on the way back sent the next arrow key to the top of
+        the list again: choose SHOP, come back, press down, and you are on DAILY RUN
+        rather than on STATS.  This still clears every stale hover, which is what it
+        replaces -- it just leaves the marker on the one you actually chose.
+        """
+        if self.last_used in self.buttons and not self.buttons[self.last_used]['hidden']:
+            self.select(self.last_used)
+        else:
+            self.reset_hover()
 
     def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0,
              backdrop=True):
@@ -3782,16 +3813,17 @@ class MenuSystem:
 
             # RGB split text for glitch
             txt_col = (*col[:3], glitch_alpha) if glitch_amount > 0 else col
-            txt = self.font_md.render(btn['text'], True, col)
+            font = button_font(btn['rect'].height, btn['rect'].width, btn['text'])
+            txt = font.render(btn['text'], True, col)
             txt.set_alpha(glitch_alpha)
             txt_rect = txt.get_rect(center=(btn_inner.centerx, btn_inner.centery))
 
             if glitch_amount > 0.2:
                 # RGB split effect
                 split = int(glitch_amount * 4)
-                txt_r = self.font_md.render(btn['text'], True, (255, 50, 50))
+                txt_r = font.render(btn['text'], True, (255, 50, 50))
                 txt_r.set_alpha(int(glitch_alpha * 0.4))
-                txt_b = self.font_md.render(btn['text'], True, (50, 50, 255))
+                txt_b = font.render(btn['text'], True, (50, 50, 255))
                 txt_b.set_alpha(int(glitch_alpha * 0.4))
                 gfx.blit(btn_surf, txt_r, (txt_rect.x - split, txt_rect.y))
                 gfx.blit(btn_surf, txt_b, (txt_rect.x + split, txt_rect.y))
@@ -4134,6 +4166,7 @@ class MenuSystem:
 
     def activate(self, name, sound=None):
         if sound: sound.play('static_click')
+        self.last_used = name
         callback = self.buttons[name]['callback']
         if callback: callback()
         return name
@@ -5277,6 +5310,9 @@ class Game:
         self.reset_game()
         self.damage_flash = 0; self.level_up_flash = 0
 
+    SETTINGS_TOP = 150          # clear of the title, which ends at 133
+    SETTINGS_STEP = 41          # 34 tall, so a 7px gutter, and the last row clears HEIGHT-40
+
     def _setup_menus(self):
         bw, bh = 300, 56; sy = 196; sp = 66
         x = WIDTH // 2 - bw // 2
@@ -5305,8 +5341,13 @@ class Game:
         # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
         # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
-            # "ADAPTIVE DIFFICULTY: OFF" is wider than the standard 300px button.
-            return pygame.Rect(WIDTH // 2 - 260, 128 + 42 * i, 520, 38)
+            # Thirteen of these have to fit under the title and above the bottom of
+            # the screen.  They used to start at 128, which is inside the title --
+            # SETTINGS is lettered at 74 and stands 50 pixels tall from y=80 -- and
+            # ran at a 42px step with a 38px box, leaving a 4px gutter that read as
+            # one solid slab of buttons.  "ADAPTIVE DIFFICULTY: OFF" is why they are
+            # wider than the standard 300px button.
+            return pygame.Rect(WIDTH // 2 - 260, self.SETTINGS_TOP + self.SETTINGS_STEP * i, 520, 34)
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
@@ -6340,8 +6381,9 @@ class Game:
         # Skip the glitch intro when returning to menu (not first launch)
         self._menu_enter_time = time.time() - 10  # Pretend we entered 10s ago so buttons show instantly
         self._first_menu_visit = False
-        # Reset button hover states to prevent visual artifacts
-        self.menu.reset_hover()
+        # Clears stale hover states, and puts the marker back on whatever opened the
+        # screen you are returning from
+        self.menu.restore()
         # Ensure no clip rect is leftover from shop
         gfx.set_clip(screen, None)
         self.sound.play_music('menu')
@@ -7618,6 +7660,19 @@ class Game:
         else:                    # triangle
             gfx.polygon(screen, colour, [(x, y - 7), (x - 7, y + 5), (x + 7, y + 5)], 2)
 
+    STATS_TOP = 158
+
+    def _stats_layout(self, count):
+        """(first row, step) for the stats list, fitted to the gap above BACK.
+
+        A fixed 40px step was fine until the twelfth row: a save old enough to carry
+        a legacy high score got one more line than the screen had, and "Account
+        level" was drawn straight through the BACK button.  Laid into the space it
+        actually has, the list closes up instead of running off the end of it.
+        """
+        room = self.stats_menu.buttons['back']['rect'].top - 12 - self.STATS_TOP
+        return self.STATS_TOP, min(40, room // max(1, count))
+
     def _draw_stats(self):
         self.stats_menu.draw(screen, "STATS")
         s, cx = self.stats, WIDTH // 2
@@ -7635,13 +7690,13 @@ class Game:
                 ("Account level", f"{self.missions['level']}  ({self.missions['completed']} missions done)")]
         if self.legacy_high_score:
             rows.insert(1, ("High score (old scoring)", f"{self.legacy_high_score:,}"))
-        y = 160
+        y, step = self._stats_layout(len(rows))
         for label, value in rows:
             ls = self.font.render(label, True, (170, 170, 190))
             vs = self.font.render(value, True, WHITE)
             gfx.blit(screen, ls, (cx - 240, y))
             gfx.blit(screen, vs, (cx + 240 - vs.get_width(), y))
-            y += 40
+            y += step
 
     DISTRICT_CARD_S = 3.0
     PERFECT_S = 0.9

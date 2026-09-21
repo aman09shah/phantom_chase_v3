@@ -3805,6 +3805,12 @@ class MenuSystem:
     # life -- but only a little: at 1.8x they filled the corner, and the cycle,
     # ticked over by a scroll five times slower than the game's own, crawled.
     MENU_SPRITE = 1.5
+    # The droid is a smaller sprite than the Phantom -- 32 x 46 against 60 x 53 -- so
+    # at one shared scale the pursuer covered better than twice its area and the two
+    # did not read as a chase between equals.  Sized to match the Phantom's HEIGHT
+    # rather than its area: any larger and the player stands taller than the thing
+    # hunting it, which is the wrong story for a title screen.
+    MENU_PLAYER_SPRITE = 1.75
     # Which stretch of city is on show.  Skyway's cast is cool enough to leave the
     # runner's cyan alone and throw the Phantom's red forward.
     MENU_DISTRICT_X = 63 * CHUNK_WIDTH
@@ -3904,14 +3910,15 @@ class MenuSystem:
         big = pygame.transform.smoothscale(sprite, (round(size[0] * scale), round(size[1] * scale)))
         return gfx.wrap(big)
 
-    def _blit_menu_sprite(self, surface, sprite, feet, anchor_x, anchor_y):
-        scale = self.MENU_SPRITE
+    def _blit_menu_sprite(self, surface, sprite, feet, anchor_x, anchor_y, scale=None):
+        scale = self.MENU_SPRITE if scale is None else scale
         gfx.blit(surface, self._menu_sprite(sprite, scale),
                  (feet[0] - anchor_x * scale, feet[1] - anchor_y * scale))
 
     def _draw_menu_chase(self, surface, cam, t):
-        """The runner, and the Phantom closing on it: the game, in one picture."""
+        """The droid, and the Phantom closing on it: the game, in one picture."""
         y, scale = self.MENU_STREET, self.MENU_SPRITE
+        me = self.MENU_PLAYER_SPRITE
         rx = int(WIDTH * self.MENU_CHASE_X)
         # The Phantom breathes in and out of range rather than holding a fixed
         # distance, which is what the chase actually feels like to play.
@@ -3933,14 +3940,13 @@ class MenuSystem:
             gfx.circle(surface, (255, min(255, 150 + burn), 40), eye, int(3.4 * scale))
             gfx.circle(surface, (255, 255, 210), eye, int(1.5 * scale))
 
-        # Its wheel is tied to the scroll, so the tyre does not skate -- the same
-        # rule the run itself uses to keep the contact patch honest.
+        # Its hover is tied to the scroll, so the cycle keeps step with the street.
         step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
-        self._draw_menu_streaks(surface, t, rx - RUNNER_AX * scale + 10,
+        self._draw_menu_streaks(surface, t, rx - RUNNER_AX * me + 10,
                                 y - 92, y - 30, NEON_CYAN, 4)
-        gfx.blit(surface, alpha_ellipse(int(46 * scale), 8, (0, 0, 0, 65)), (rx - 23 * scale, y - 3))
+        gfx.blit(surface, alpha_ellipse(int(46 * me), 8, (0, 0, 0, 65)), (rx - 23 * me, y - 3))
         self._blit_menu_sprite(surface, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step),
-                               (rx, y), RUNNER_AX, RUNNER_AY)
+                               (rx, y), RUNNER_AX, RUNNER_AY, me)
 
     @staticmethod
     def _draw_menu_streaks(surface, t, back, top, bottom, colour, count):

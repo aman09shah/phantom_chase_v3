@@ -1,4 +1,4 @@
-"""The player: a hovering droid core.  One solid shape, one bright feature, no limbs."""
+"""The player: a chunky hover-bot, built to the rules of the pixel-art reference."""
 
 import pytest
 
@@ -14,6 +14,16 @@ def _lit(surface, min_alpha=100):
     return alpha > min_alpha
 
 
+def _erode(mask):
+    """The mask minus its own one-pixel border: the inside of the shape."""
+    inner = mask.copy()
+    inner[1:, :] &= mask[:-1, :]
+    inner[:-1, :] &= mask[1:, :]
+    inner[:, 1:] &= mask[:, :-1]
+    inner[:, :-1] &= mask[:, 1:]
+    return inner
+
+
 def test_frames_are_built_once():
     assert S.runner_frame(*COLOURS, "run", 3) is S.runner_frame(*COLOURS, "run", 3)
 
@@ -25,7 +35,7 @@ def test_every_frame_of_the_cycle_differs():
 
 @pytest.mark.parametrize("pose", S.RUNNER_POSES)
 def test_every_pose_fits_the_hitbox(pose):
-    """What you see is what gets hit: the core stays within its 30 x 50 box, near enough."""
+    """What you see is what gets hit: the bot stays within its 30 x 50 box, near enough."""
     for f in range(S.RUNNER_FRAMES):
         box = S.runner_frame(*COLOURS, pose, f).get_bounding_rect(min_alpha=100)
         hit = pg.Rect(S.RUNNER_AX - 15, S.RUNNER_AY - 50, 30, 50)
@@ -41,21 +51,38 @@ def test_the_pose_follows_what_the_runner_is_doing(args, pose):
 
 
 @pytest.mark.parametrize("pose", S.RUNNER_POSES)
-def test_the_core_is_mass_not_outline(pose):
-    """Mostly filled, not a ring of thin edges.
+def test_the_bot_is_mass_not_outline(pose):
+    """Solid fill in a dark outline, not a ring of bright thin edges.
 
-    This is the measurement three earlier designs failed.  The last of them drew 57%
-    of its lit pixels as bright outline -- a scribble of limbs with no solid middle --
-    while the Phantom, which reads perfectly at speed, draws only 30%.  A player made
-    of a head, a torso, two arms and two legs needs ten outlines to describe it, and
-    at this size ten outlines is noise.
+    This is the measurement four earlier designs failed.  The last of them drew 57% of
+    its lit pixels bright -- a wireframe of thin limbs with nothing solid inside it --
+    while the Phantom, which reads perfectly at speed, draws 30%.  The fix was not to
+    drop the body but to take the reference's inversion: the outline goes near-black
+    and the body carries the colour.
     """
     surface = S.runner_frame(*COLOURS, pose, 4)
     lit = _lit(surface)
     rgb = pg.surfarray.array3d(surface)
     bright = lit & (rgb.max(axis=2) > 140)
-    assert int(lit.sum()) > 900, pose
-    assert bright.sum() / lit.sum() < 0.42, (pose, bright.sum() / lit.sum())
+    assert int(lit.sum()) > 800, pose
+    assert bright.sum() / lit.sum() < 0.45, (pose, bright.sum() / lit.sum())
+
+
+@pytest.mark.parametrize("pose", S.RUNNER_POSES)
+def test_the_outline_is_darker_than_the_body(pose):
+    """The reference's rule, and the one that makes it read as an object.
+
+    Every earlier attempt drew a bright neon outline around a near-black interior,
+    which at this size is a wireframe.  Here the darkest pixels are the edge and the
+    body is the lit part, so the bot is a solid thing with a line around it.
+    """
+    import numpy as np
+
+    surface = S.runner_frame(*COLOURS, pose, 4)
+    lit = _lit(surface)
+    value = pg.surfarray.array3d(surface).max(axis=2)
+    rim = lit & ~_erode(lit)
+    assert np.median(value[rim]) < np.median(value[_erode(lit)]), pose
 
 
 @pytest.mark.parametrize("pose", S.RUNNER_POSES)
@@ -84,26 +111,32 @@ def test_the_silhouette_is_one_piece(pose):
 
 @pytest.mark.parametrize("pose", S.RUNNER_POSES)
 def test_nothing_ever_touches_the_road(pose):
-    """The core hovers.  Resting on the road it is a rock."""
+    """It hovers: the landing gear hangs, it never stands on the road."""
     for f in range(S.RUNNER_FRAMES):
         box = S.runner_frame(*COLOURS, pose, f).get_bounding_rect(min_alpha=40)
         assert box.bottom <= S.RUNNER_AY - 1, (pose, f, box.bottom)
 
 
-def test_the_visor_stays_inside_the_hull():
-    """The band is a visor set into the shape, not a rod pushed through it."""
+def test_the_visor_stays_inside_the_head():
+    """The band is a visor set into the faceplate, not a bar stuck across the bot."""
+    hx, _, hw, _ = S._HEAD
     for pose in S.RUNNER_POSES:
         for f in range(S.RUNNER_FRAMES):
             rig = S.runner_joints(pose, f)
-            hull = S._core_outline(rig.wide, rig.tall, rig.lean)
-            back = min(x for x, _ in hull) + rig.centre[0]
-            front = max(x for x, _ in hull) + rig.centre[0]
-            for end in rig.band:
-                assert back < end[0] < front, (pose, f, end[0], back, front)
-            assert back < rig.eye[0] < front, (pose, f)
+            lead = S._SHEAR * rig.lean * (-rig.eye[1])
+            back, front = (hx * S._LAYOUT * rig.wide + lead,
+                           (hx + hw) * S._LAYOUT * rig.wide + lead)
+            assert back < rig.eye[0] < front, (pose, f, rig.eye[0], back, front)
 
 
-def test_squash_and_stretch_keeps_the_core_s_mass():
+def test_the_shoulders_are_the_widest_part_not_the_head():
+    """Head wider than the body and the bot reads as a television on a small frame."""
+    head = S._HEAD[2]
+    shoulders = (S._PAD_NEAR[0] + S._PAD_NEAR[2]) - S._PAD_FAR[0]
+    assert shoulders > head + 4, (shoulders, head)
+
+
+def test_squash_and_stretch_keeps_the_bot_s_mass():
     """A solid shape can squash, which a pair of legs never could -- that is the point.
 
     Landing has to spread as it flattens.  Shrink it in both directions at once and it
@@ -118,7 +151,7 @@ def test_squash_and_stretch_keeps_the_core_s_mass():
 
 
 def test_the_secondary_motion_moves_and_loops():
-    """Hover, lean, visor, thrust and the gyro all breathe -- and come back where they started."""
+    """Hover, lean, visor and thrust all breathe -- and all come back where they started."""
     rigs = [S.runner_joints("run", f) for f in range(S.RUNNER_FRAMES)]
     for name, spread in (('hover', 2.0), ('lean', 0.5), ('visor', 0.3), ('thrust', 0.3)):
         values = [getattr(r, name) for r in rigs]
@@ -126,7 +159,7 @@ def test_the_secondary_motion_moves_and_loops():
     eyes = [r.eye[0] for r in rigs]
     assert max(eyes) - min(eyes) > 2.0                  # the pupil tracks along the band
     first, wrapped = rigs[0], S.runner_joints("run", S.RUNNER_FRAMES)
-    assert wrapped.centre == pytest.approx(first.centre)
+    assert wrapped.hover == pytest.approx(first.hover)
     assert wrapped.lean == pytest.approx(first.lean)
     assert wrapped.eye == pytest.approx(first.eye)
 

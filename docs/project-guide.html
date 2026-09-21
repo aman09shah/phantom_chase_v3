@@ -228,7 +228,8 @@
       <span class="d">Every weak point, stated before anyone else can state it for you.</span></li>
   </ol>
   <p class="note" style="margin-top:6mm;">Then: <strong>Appendix A</strong> glossary ·
-  <strong>Appendix B</strong> every command · <strong>Appendix C</strong> all 29 claims.</p>
+  <strong>Appendix B</strong> every command · <strong>Appendix C</strong> all 29 claims ·
+  <strong>Appendix D</strong> thirty questions you will be asked, with answers.</p>
 </section>
 
 <!-- ===================== LEVEL 1 ===================== -->
@@ -1230,6 +1231,330 @@ assert a["digest"] == b["digest"]</code></pre>
   better: the player survived less long. For a player (C06-3, C06-5), positive is better.
   For the DDA rows the number is a ratio of spreads against the controller being off, so
   below 1.0 is narrower and an interval containing 1.0 is no effect.</p>
+</section>
+
+<!-- ===================== APPENDIX D ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Appendix D</span>
+    <h2>Questions you will be asked</h2>
+    <div class="lede">Thirty questions, grouped by the kind of thing they are, with an
+      answer you can actually say out loud. Level 7 covers the weak points; this covers
+      the range.</div>
+  </div>
+
+  <div class="key">
+    <span class="label">Three rules for answering</span>
+    <p><strong>Answer the question asked, then stop.</strong> Volunteering three more
+    facts invites three more questions, and the fourth one is always the one you cannot
+    answer. <strong>If you do not know, say so and say what you would do to find out</strong>
+    — "I'd look in <code>phantom/stats.py</code>" is a complete answer.
+    <strong>Never defend a number you have not checked.</strong> Every figure in this
+    guide came out of the repository, so you can always say "let me show you where that
+    comes from" and mean it.</p>
+  </div>
+
+  <h3>The opening minute</h3>
+
+  <div class="ask">
+    <div class="q">1 · "Tell me about your project."</div>
+    <p>"It's an endless runner where something chases you, and an experiment that uses
+    the game as a laboratory. The question is whether telling the chaser what the player
+    is about to do makes it a better chaser. I found that three cheap numbers — how long
+    ago you last jumped, dashed and shot — made a large difference, and that a trained
+    model predicting your next move on top of that added nothing measurable. The game
+    ships with that trained chaser in it, so you can play against the thing that was
+    evaluated."</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">2 · "Why this project?"</div>
+    <p>The game already existed and advertised a learning enemy. It did not have one: the
+    learning was thrown away on every death, the policy's action was overwritten a few
+    lines later, and nothing was measured. The project is that false claim turned into a
+    measured one. The roadmap opens with seven named defects and their line numbers.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">3 · "What is the actual contribution? Games have used ML for years."</div>
+    <p>Not "a game with machine learning in it" — the contribution is the <em>ablation</em>.
+    Three chasers identical but for their input, so the only thing that changes is what
+    they are told about the player. That isolates the question everyone assumes the answer
+    to. And the comparison that answers it was written down before it ran, which is why a
+    null result could be reported instead of quietly replaced by a flattering one.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">4 · "What is the single most important decision you made?"</div>
+    <p>Separating the world simulation from the renderer. It took the project from one
+    60-second episode per real minute to 41,371 steps a second — 690×. Nothing else in
+    the project is possible without it, which is why the roadmap names it the critical
+    path. It also means the game and the experiments are literally the same physics, so
+    they cannot drift apart.</p>
+  </div>
+
+  <h3>"Show me"</h3>
+
+  <div class="ask">
+    <div class="q">5 · "Show me where the learning actually happens."</div>
+    <p><code>phantom/agents/dqn.py</code>. The update is about ten lines: compute the
+    target, take a <strong>Huber (smooth L1) loss</strong> against the predicted Q-value,
+    <code>backward()</code>, optional gradient-norm clipping, <strong>Adam</strong> step,
+    and sync the target network every 250 updates. <code>phantom/train.py</code> is what
+    drives it, and it keeps training and evaluation separate on purpose — reporting a
+    number produced while the agent was still exploring measures something nobody would
+    ever play against.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">6 · "Show me the agent making a decision, in the running game."</div>
+    <p>Hunter mode. <code>phantom_chase/hunter.py</code> reads the exported weights and
+    does the forward pass in plain Python: 27 inputs → 128 → 128 → 6 action values, take
+    the highest, hold it for four frames. No PyTorch, no NumPy. The weights are the actual
+    <code>dqn_history</code> policy from the evaluation — seed 1 of five, the one whose
+    survival is closest to the median — and a test holds the pure-Python version to the
+    original's outputs.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">7 · "Where does a number in your report come from?"</div>
+    <p>Follow it live. Every row of <code>results/master_table.md</code> has a
+    <code>Tests and sources</code> block naming the exact JSON file and key it was read
+    from. <code>phantom/claims.py</code> turns that into a verdict by a rule fixed in
+    advance. Then <code>python -m phantom.reproduce --check</code> rebuilds every table
+    from the logs and fails if any committed table is not exactly what the logs produce.
+    It takes about a minute and it is a good thing to run in front of someone.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">8 · "Show me a test that would catch a real mistake."</div>
+    <p><code>tests/test_determinism.py</code> —
+    <code>test_visual_effects_rng_cannot_perturb_the_world</code>. If drawing could take
+    numbers out of the world's random stream, a rendered run and a headless run of the
+    same seed would build different levels, and every experiment would be comparing
+    things that were never the same. That bug <em>did</em> exist, in two places, and the
+    report says so.</p>
+  </div>
+
+  <h3>Technical probes</h3>
+
+  <div class="ask">
+    <div class="q">9 · "Explain Q-learning to me as if I did not know it."</div>
+    <p>For every situation and every action, keep a number: how much total future reward
+    you expect if you take that action here. Act by taking the highest. Learn by noticing
+    that your estimate should equal the reward you actually got plus the best estimate
+    from wherever you landed — and nudging it towards that. Tabular Q-learning keeps those
+    numbers in a table, which needs the situation chopped into buckets. Deep Q-learning
+    replaces the table with a network, so the situation can stay continuous.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">10 · "What is your loss function, and why that one?"</div>
+    <p>Huber — <code>smooth_l1_loss</code> — between the predicted Q-value and the
+    bootstrapped target, optimised with Adam. Huber rather than mean squared error because
+    it is quadratic near zero and linear far from it, so the occasional enormous temporal-
+    difference error does not dominate the gradient. In a bootstrapped method a single
+    wild target can otherwise propagate.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">11 · "What is Double DQN doing, in one sentence?"</div>
+    <p>The online network <em>picks</em> the best next action and the target network
+    <em>scores</em> it, instead of one network doing both. Doing both with one network
+    biases the estimate upward, and in a bootstrapped method that bias compounds. Worth
+    noting: <strong>here it lost.</strong> Vanilla DQN beat it by 1.47 s (C03-3). Say that
+    before they ask.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">12 · "Why DQN and not PPO?"</div>
+    <p>The chaser's action space is six discrete actions, which is exactly what value-based
+    methods are for, and experience replay makes them sample-efficient — which matters when
+    you are training five seeds per condition across several conditions. PPO <em>is</em> in
+    the project: it is used in Phase 6.2, where the agent is the <em>player</em> and the
+    goal is to shape a policy towards human-likeness with a KL penalty towards the clone.
+    Different job, different tool.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">13 · "Why does the agent hold its action for four frames?"</div>
+    <p>Two reasons. It makes 15 decisions a second instead of 60, which cuts the training
+    compute fourfold. And it stops the agent exploiting frame-perfect control that no human
+    opponent could match — an agent that wins by reacting in 16 milliseconds has not
+    learned anything transferable.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">14 · "Why macro-F1 rather than accuracy?"</div>
+    <p>The labels are 73% "no action", 21% jump, 3% dash, 2% shoot. A model that predicts
+    "no action" forever scores 73% accuracy and is worthless. Macro-F1 averages over
+    classes equally, so the rare actions — which are the interesting ones — count as much
+    as the common one.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">15 · "Why is survival time your primary metric?"</div>
+    <p>Because it is always defined. The obvious alternative, time to first contact, is
+    <em>missing</em> exactly when a chaser never catches anyone — that is, exactly when it
+    failed. Dropping those episodes would bias the comparison towards the thing that
+    performed worst. This was chosen and written down before any result existed.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">16 · "How do you know you are not overfitting?"</div>
+    <p>Four separate guards. <strong>Three disjoint seed pools</strong> — training 0–999,
+    monitoring 2,000,000+, evaluation 1,000,000+, and the evaluation pool is touched once.
+    <strong>The player split is by player, not by frame</strong>, so no player appears in
+    both training and test. <strong>An entire play-style family is held out</strong> —
+    all 40 panickers — chosen before any model was trained. And <strong>model selection
+    ran on validation players</strong>: gradient boosting was chosen over the GRU before
+    any chaser was trained with it.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">17 · "What is a bootstrap confidence interval, in your own words?"</div>
+    <p>Take your measurements, resample them with replacement to make a fake dataset the
+    same size, compute the statistic, and do that 10,000 times. The middle 95% of those
+    answers is the interval. It needs no assumption that anything is normally distributed,
+    which matters here because survival times are capped and skewed. For the player-model
+    and difficulty results the resampling is over <em>players</em>, not rows, because rows
+    from one player are correlated.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">18 · "Why gradient boosting for the player model and not deep learning?"</div>
+    <p>It was not an assumption, it was a comparison, and it is one of the reported
+    results. A GRU on the raw frame sequence scored 0.485 macro-F1; gradient boosting on
+    112 window features scored 0.575. The deep sequence model lost to the tree ensemble
+    (C04-2, reported as opposite). Tabular features with a few hundred thousand examples
+    is exactly where boosting is strong.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">19 · "How did you make it fast enough to train at all?"</div>
+    <p>Beyond the headless simulation: the chaser queries the player model 15 times a
+    second during training, and calling scikit-learn that often was the bottleneck. The
+    1,200 trees are walked together in NumPy instead, with the outputs tested equal to
+    scikit-learn's. A decision went from <strong>6.8 ms to 0.7 ms</strong>. That one
+    change is the difference between the ablation being affordable and not.</p>
+  </div>
+
+  <h3>Sceptical questions</h3>
+
+  <div class="ask">
+    <div class="q">20 · "Couldn't you get the same result with simpler methods?"</div>
+    <p>Partly yes, and it is in the results rather than hidden: <strong>tabular Q-learning
+    beat Double DQN</strong> by 1.15 s (C03-2), and Double DQN did not beat the hand-written
+    rules at all (C03-1). The deep method only pulls clear when it is given the player's
+    history — which is the project's point. A result that says "the simple thing won" is
+    one nobody writes unless it happened.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">21 · "How do I know you did not just tune until it worked?"</div>
+    <p>Each phase's design and pass criterion were committed before it ran. The verdicts
+    are assigned by a fixed rule in <code>phantom/claims.py</code>, not typed. There was
+    <em>no hyperparameter search at all</em>, for the learners or the baselines — stated as
+    limitation 4. And the single change made after seeing results is labelled as such in
+    the report and checked three ways. The strongest evidence is simply that 12 of 29
+    claims went against the hypothesis.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">22 · "What result would change your conclusion?"</div>
+    <p>Three concrete ones. <strong>Players whose next move depends on context rather than
+    rhythm</strong> — my archetypes jump to personal rhythms, which history captures well,
+    so a model may have had nothing left to add. <strong>Re-scoring the held-out comparison
+    with a 120-second cap</strong> — that comparison is currently bunched at the 60-second
+    cap and reported as inconclusive. And <strong>humans</strong>.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">23 · "What is the weakest part of this?"</div>
+    <p>Say it immediately and without hedging: <em>everything is measured against scripted
+    players I wrote myself, so how much structure a history model can find in them is a
+    design choice I made.</em> The recording pipeline for real people exists and is the
+    first item in future work. Then stop talking — a weakness stated plainly and briefly
+    reads as judgement; a weakness explained for two minutes reads as anxiety.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">24 · "Your git history is only about two weeks."</div>
+    <p>True and explainable. The repository's history begins at roadmap task 0.1, which was
+    "install git" — the game predates it and was being edited as a zip with no version
+    control, which is itself one of the things the project fixed. The history covers the
+    research work, not the game's whole life.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">25 · "How much of this is yours? Did you use AI tools?"</div>
+    <p>Answer this one straight — a hedge here costs more than the truth does, and the
+    commit history is a factual record either way. What is defensible is the part that is
+    genuinely yours: which question to ask, what would count as an answer, what to reject,
+    and whether you can explain any line on the screen when asked. The last of those is
+    what the rest of this appendix is for. If there is something in the repository you
+    cannot explain, either learn it before the demo or be ready to say you did not write
+    that part.</p>
+  </div>
+
+  <h3>About the game</h3>
+
+  <div class="ask">
+    <div class="q">26 · "Why build a whole game for this?"</div>
+    <p>Because the experiment needs an environment you fully control, can instrument
+    frame by frame, and can run thousands of times a minute with no graphics — and one
+    where a player model has something real to model. Buying that off the shelf means
+    inheriting someone else's physics and telemetry. It also happens to be the thing that
+    was broken, so fixing it <em>was</em> the project.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">27 · "How are the levels generated?"</div>
+    <p>In chunks of 800 pixels, each drawing gaps, obstacles, ledges and coins from a
+    distribution that the current district multiplies — Skyway more gaps, The Foundry more
+    spikes, Blackout more walls. The important part is that it is <em>constrained</em>:
+    350 of the tests are property tests on the generator, checking that no level it can
+    produce is impossible. A jump over a wall never comes down in a pit; the landing zone
+    grows with speed; nothing solid touches a coin.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">28 · "Why are there no image files in the repository?"</div>
+    <p>Everything visual is drawn from code — sprites are baked once at startup into
+    surfaces, the city is drawn every frame, the particles are maths. The audio is
+    synthesised with NumPy and baked to Ogg so the game starts instantly; delete
+    <code>assets/audio</code> and it regenerates. It keeps the repository small and means
+    every visual in it is reproducible rather than found.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">29 · "Is it actually fun? Has anyone else played it?"</div>
+    <p>Answer honestly about who has played it — there is a one-click build for handing
+    out (<code>tools/package_testers.py</code>), and whatever feedback you have is what you
+    have. What you can say with evidence is that the <em>difficulty</em> is measured rather
+    than guessed: the flow band of 8.02–10.68 hits per minute came from the interquartile
+    range of real session data, and <code>tools/sim_careers.py</code> simulates a player's
+    first hour to check the progression curve. Be careful not to dress a proxy up as
+    enjoyment — the report lists measuring enjoyment properly as future work.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">30 · "What did you learn?"</div>
+    <p>Pick one real thing rather than a list. The strongest honest answer:
+    <em>that the interesting result was the one I was not hoping for.</em> The flattering
+    number was there — the model-fed chaser beats the plain one by 6.2 seconds — and it
+    was almost entirely the history, not the model. Without a comparison fixed in advance
+    I would have reported the flattering number and believed it.</p>
+  </div>
+
+  <div class="key">
+    <span class="label">If you blank</span>
+    <p>Three sentences that are always true and always relevant. <em>"The question is
+    whether a model of the player beats just knowing their recent history."</em>
+    <em>"The answer was no — minus 0.64 seconds, and the interval crosses zero."</em>
+    <em>"Everything is reproducible from the logs with one command."</em> Say any of them
+    and the next question will come to you.</p>
+  </div>
 </section>
 
 </div>

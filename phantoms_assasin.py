@@ -1442,16 +1442,22 @@ class Player:
             if self.on_ground:
                 gfx.blit(surface, alpha_ellipse(dw + 12, 6, (0, 0, 0, 50)), (cx - (dw + 12) // 2, btm - 2))
 
-            # ─── CONTACT PATCH ───
-            # The one thing a wheel needs that a pair of feet did not: somewhere the
-            # tyre is visibly touching the road.  Live rather than baked, so it still
-            # flickers while the courier is held still on the countdown.
+            # ─── HOVER WASH ───
+            # Thrust hitting the road: the board's half of the gap it is holding open.
+            # Live rather than baked, so it keeps breathing while the rider is held
+            # still on the countdown, and it widens as the board settles closer.
             if self.on_ground:
-                heat = 0.55 + 0.45 * abs(math.sin(gt * 11))
-                patch = gfx.surface((18, 6), pygame.SRCALPHA)
-                gfx.ellipse(patch, (*accent[:3], int(26 * heat)), (0, 0, 18, 6))
-                gfx.ellipse(patch, (*accent[:3], int(60 * heat)), (6, 2, 6, 2))
-                gfx.blit(surface, patch, (cx - 9, btm - 3), special_flags=pygame.BLEND_RGB_ADD)
+                heat = 0.6 + 0.4 * math.sin(gt * 7)
+                # Scaled RGB, not alpha: BLEND_RGB_ADD ignores a surface's alpha, so
+                # the brightness has to live in the colour (as launch_beam does).
+                def lit(k):
+                    return tuple(int(c * k) for c in accent[:3]) + (255,)
+
+                wash = gfx.surface((44, 8), pygame.SRCALPHA)
+                gfx.ellipse(wash, lit(0.055 + 0.035 * heat), (0, 0, 44, 8))
+                for side in (-11, 8):
+                    gfx.ellipse(wash, lit(0.11 + 0.07 * heat), (22 + side - 5, 2, 11, 4))
+                gfx.blit(surface, wash, (cx - 22, btm - 5), special_flags=pygame.BLEND_RGB_ADD)
 
             # ─── DASH AFTERIMAGES ───
             if self.state == "dash":

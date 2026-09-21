@@ -83,3 +83,76 @@ def test_the_hud_names_the_mode(g):
         g.settings["mode"] = mode
         g.start_game()
         g._draw_hud(0.0)
+
+
+# ---- the drop-in ------------------------------------------------------------------------
+
+def _frames(g, n):
+    for _ in range(n):
+        g.advance(game.Game.STEP)
+
+
+def test_choosing_a_mode_opens_with_the_drop_in_and_a_retry_does_not(g):
+    """Starting from the menu is an arrival; starting again after a death is not."""
+    g.play_mode("rookie")
+    assert g.state == game.STATE_PLAYING and g._runin == game.Game.RUNIN_FRAMES
+    g.start_game()                                   # the retry path
+    assert g._runin == 0
+
+
+def test_the_world_holds_still_while_the_droid_drops_in(g):
+    """No distance, no clock, and the body never leaves the spot the run starts from:
+    only the drawing travels, so nothing can reach it and nothing is scored."""
+    g.play_mode("rookie")
+    x, y, clock = g.player.world_x, g.player.y, g.game_time
+    _frames(g, game.Game.RUNIN_FRAMES - 1)
+    assert (g.player.world_x, g.player.y, g.game_time) == (x, y, clock)
+    _frames(g, 30)
+    assert g.game_time > clock and g.player.world_x > x      # and then it is a run
+
+
+def test_it_falls_from_above_and_behind_and_lands_exactly_where_the_run_starts(g):
+    g.play_mode("rookie")
+    first = g._runin_offset()
+    assert first[0] < -100 and first[1] < -300               # up and to the left
+    heights = []
+    for _ in range(game.Game.RUNIN_FALL):
+        heights.append(g._runin_offset()[1])
+        _frames(g, 1)
+    assert heights == sorted(heights)                        # only ever coming down
+    assert g._runin_offset() == (0.0, 0.0)                   # landed, on the spot
+
+
+def test_you_arrive_then_it_arrives_then_chase(g):
+    """With the Phantom already standing there you saw the threat before yourself,
+    and CHASE! sat over the whole drop because the clock it runs on was held."""
+    g.play_mode("rookie")
+    shown = []
+    real = game.text_surface
+
+    def spy(text, *a, **k):
+        shown.append(text)
+        return real(text, *a, **k)
+
+    game.text_surface = spy
+    try:
+        _frames(g, game.Game.RUNIN_PHANTOM - 2)
+        assert g._phantom_hidden()
+        g.draw()
+        assert "CHASE!" not in shown
+        _frames(g, 4)
+        assert not g._phantom_hidden()                       # it has come for you
+        shown.clear(); g.draw()
+        assert "CHASE!" not in shown                         # ...but the world has not started
+        _frames(g, g._runin + 10)                            # the drop ends, the world starts
+        shown.clear(); g.draw()
+        assert "CHASE!" in shown
+    finally:
+        game.text_surface = real
+
+
+def test_every_frame_of_the_drop_in_draws(g):
+    g.play_mode("rookie")
+    for _ in range(game.Game.RUNIN_FRAMES + 2):
+        g.draw()
+        _frames(g, 1)

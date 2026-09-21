@@ -5482,6 +5482,7 @@ class Game:
         self._run_completed = []        # missions finished this run, for the result screen
         self._ghost_trace = []          # [x, y] every GHOST_EVERY frames, for a Daily Run's ghost
         self._hitstop = 0               # frames the world holds still: something just landed
+        self._runin = 0                 # frames left of the drop-in that opens a run from the menu
         self._dying = 0                 # frames left of the death moment
         self._death_word = ""
         self.continue_timer = 0
@@ -5498,7 +5499,73 @@ class Game:
     def _init_world(self):
         self.sim.init_world()
 
-    def start_game(self, ranked=None):
+    # ---- the drop-in ---------------------------------------------------------------------
+    # Choosing a mode used to cut straight to a running game, which read as the menu
+    # vanishing rather than as a run beginning.  So a run started from the menu opens
+    # the way Jetpack Joyride's does: the world holds still, the droid comes down out
+    # of the sky onto the street with its thrusters lit, lands hard, and only then
+    # does the chase start moving.  The world is frozen for all of it -- no distance
+    # counts, nothing can reach you, and the hitbox never leaves the spot the run
+    # starts from; only the drawing travels.  A retry skips it on purpose: getting
+    # straight back in is the loop a runner lives on.
+    RUNIN_FRAMES = 84               # 1.4s in all
+    RUNIN_FALL = 50                 # ...of which this much is the drop
+    RUNIN_PHANTOM = 62              # ...and the Phantom tears in behind you here, after you land
+    # The order is the point.  With the Phantom already standing there you saw the
+    # threat before you saw yourself, and CHASE! -- timed on game time, which does
+    # not move while the world is held -- sat over the whole drop.  Now: you arrive,
+    # it arrives, and the word lands as the world starts.
+    RUNIN_FROM = (-230.0, -560.0)   # where it starts, relative to where it lands: above and behind
+
+    def _phantom_hidden(self):
+        """Still dropping in, and it has not come for you yet."""
+        return self._runin > 0 and self.RUNIN_FRAMES - self._runin < self.RUNIN_PHANTOM
+
+    def _runin_offset(self):
+        """How far the drawn droid still is from the spot the run starts from."""
+        into = self.RUNIN_FRAMES - self._runin
+        if self._runin <= 0 or into >= self.RUNIN_FALL:
+            return 0.0, 0.0
+        k = into / self.RUNIN_FALL
+        # Falling, so it accelerates down (k squared) while it drifts forward evenly
+        return self.RUNIN_FROM[0] * (1 - k), self.RUNIN_FROM[1] * (1 - k * k)
+
+    def _step_runin(self):
+        """One frame of the drop-in: the world stays put, the droid and its effects do not."""
+        self._runin -= 1
+        into = self.RUNIN_FRAMES - self._runin
+        p = self.player
+        if into < self.RUNIN_FALL:
+            dx, dy = self._runin_offset()
+            self.particles.emit_trail(p.world_x + dx, p.y + dy - 8, NEON_CYAN, 2, 4)
+            if into % 3 == 0:
+                self.particles.emit_trail(p.world_x + dx - 10, p.y + dy - 30, (120, 240, 255), 1, 3)
+        elif into == self.RUNIN_FALL:
+            # Touchdown: weight arriving, not a sprite appearing
+            p.land_squash = 8
+            self.camera.add_shake(10)
+            self.particles.emit(p.world_x, p.y - 4, 26, (150, 225, 255), speed=(2, 7), life=(14, 30),
+                                size=(2, 5), gravity=0.25, angles=(190, 350))
+            self.particles.emit(p.world_x, p.y - 2, 10, NEON_CYAN, speed=(4, 9), life=(8, 16),
+                                size=(2, 3), gravity=0.0, angles=(170, 190))
+            self.sound.play('land')
+        elif p.land_squash > 0:
+            p.land_squash -= 1
+        if into == self.RUNIN_PHANTOM and self.enemy is not None:
+            e = self.enemy
+            cy = e.y - e.height / 2
+            self.particles.emit(e.world_x, cy, 34, NEON_RED, speed=(2, 8), life=(12, 26),
+                                size=(2, 6), gravity=0.0)
+            self.particles.emit(e.world_x, cy, 14, (255, 150, 170), speed=(1, 3), life=(18, 34),
+                                size=(3, 7), gravity=-0.05)
+            self.camera.add_shake(6)
+            self.sound.play('phantom_tell')
+        self.camera.shake *= 0.84           # nothing else is stepping the camera while this plays
+        self.particles.update()
+        if self._runin == 0:
+            self.sound.play('beep_go')      # and now it is yours
+
+    def start_game(self, ranked=None, intro=False):
         """Straight into a new run: the same kind as the last unless *ranked* says.
 
         Retrying is the loop a runner lives on, so a new run has no countdown: the
@@ -5525,7 +5592,10 @@ class Game:
             self._district_card = ('daily', None, 0.0)
         self._tip = None; self._sprint_frames = 0
         self.state = STATE_PLAYING
-        self.sound.play('beep_go')
+        if intro:
+            self._runin = self.RUNIN_FRAMES     # beep_go waits for the landing
+        else:
+            self.sound.play('beep_go')
         self.sound.play_music('game')
 
     LEGACY_MOVE_PRICES: ClassVar[dict] = {'shoot': 30, 'dash': 100, 'double_jump': 150}   # level 1, when moves were bought
@@ -5565,6 +5635,8 @@ class Game:
 
     def _draw_phantom_pressure(self, cam_x):
         """The edge burning red as it closes, and where it is while it is off-screen."""
+        if self._phantom_hidden():
+            return                      # nothing is closing on you before it has arrived
         gap, pressure = self._phantom_pressure()
         if gap is None:
             return
@@ -5889,7 +5961,7 @@ class Game:
             return
         self.set_mode(mode)
         self._save(bank_coins=False)
-        self.start_game(ranked=False)
+        self.start_game(ranked=False, intro=True)
 
     def _mode_cards(self):
         w, h, gap = 360, 330, 30
@@ -6267,7 +6339,7 @@ class Game:
         gfx.blit(screen, tag, (sx - tag.get_width() // 2, GROUND_Y - 248))
 
     def start_daily(self):
-        self.start_game(ranked=True)
+        self.start_game(ranked=True, intro=True)
 
     def daily_today(self):
         """Today's record: best distance and score, attempts, and the streak of days played."""
@@ -6588,6 +6660,8 @@ class Game:
         elapsed = self.game_time
         if not 0 <= elapsed < self.RUN_CUE_S or self.state != STATE_PLAYING or not self.world_ready:
             return
+        if self._runin > 0:
+            return                      # it belongs to the moment the world starts, not the drop
         frac = elapsed / self.RUN_CUE_S
         alpha = int(255 * (1 - frac ** 2)) // 16 * 16     # a few cached steps, not one a frame
         if alpha <= 0:
@@ -6621,12 +6695,22 @@ class Game:
         self.world.draw(screen, cam_x, t)
         self._draw_best_post(cam_x)
         self._draw_ghost(cam_x)
-        if self.enemy: self.enemy.draw(screen, cam_x, t)
+        if self.enemy and not self._phantom_hidden(): self.enemy.draw(screen, cam_x, t)
         if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
         if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
         if self.heli_bomber: self.heli_bomber.draw(screen, cam_x, t)
         if not hide_player:
-            self.player.draw(screen, cam_x, t)
+            dx, dy = self._runin_offset()
+            if dx or dy:
+                # Drawn where the drop has got to; the body itself never moved
+                y = self.player.y
+                self.player.y = y + dy
+                try:
+                    self.player.draw(screen, cam_x - dx, t)
+                finally:
+                    self.player.y = y
+            else:
+                self.player.draw(screen, cam_x, t)
         self.particles.draw(screen, cam_x)
         self._draw_phantom_pressure(cam_x)
         self._draw_hud(t)
@@ -7888,7 +7972,9 @@ class Game:
         lag = min(lag, self.STEP * self.MAX_STEPS_PER_FRAME)
         steps = 0
         while lag >= self.STEP - 1e-9:
-            if self._hitstop > 0 and self.state == STATE_PLAYING:
+            if self._runin > 0 and self.state == STATE_PLAYING:
+                self._step_runin()                  # the droid is still dropping in
+            elif self._hitstop > 0 and self.state == STATE_PLAYING:
                 self._hitstop -= 1                  # the world holds still for a beat
             elif self._dying > 0:
                 self._dying -= 1                    # the death moment: only its particles move

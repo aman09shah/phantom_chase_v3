@@ -198,7 +198,7 @@
   <div class="bar"></div>
   <dl>
     <dt>Repository</dt><dd>capstone_ai · branch <code>game</code></dd>
-    <dt>Scale</dt><dd>27,228 lines of Python · 848 tests across 59 files</dd>
+    <dt>Scale</dt><dd>27,789 lines of Python · 874 tests across 59 files</dd>
     <dt>Research</dt><dd>8 phases · 29 pre-registered claims · frozen at tag <code>v1.0-capstone</code></dd>
     <dt>Built with</dt><dd>Python 3.13 · pygame-ce · NumPy · PyTorch · scikit-learn</dd>
     <dt>How to read</dt><dd>Each level repeats the last one in more detail. Stop when it stops being useful; come back when it does again.</dd>
@@ -293,7 +293,7 @@
 
   <div class="stats">
     <div class="stat"><div class="n">4,189</div><div class="l">lines at the start, of which about 114 were machine learning</div></div>
-    <div class="stat"><div class="n">27,228</div><div class="l">lines of Python now</div></div>
+    <div class="stat"><div class="n">27,789</div><div class="l">lines of Python now</div></div>
     <div class="stat"><div class="n">690×</div><div class="l">faster to simulate than to play</div></div>
     <div class="stat"><div class="n">29</div><div class="l">claims, each with a verdict decided by a fixed rule</div></div>
   </div>
@@ -338,10 +338,23 @@
 
   <h3>Starting it</h3>
   <pre><code>python phantoms_assasin.py</code></pre>
-  <p>A boot screen plays — a fake terminal starting up, glitching, and failing — then the
-  main menu. The menu is not a static picture: it is the game itself running behind a
-  terminal overlay, with the same city, the same droid and the same Phantom you play with,
-  drifting past at a slower scroll.</p>
+  <p>A boot sequence plays: a terminal comes up, checks itself, and does not like what it
+  finds. It runs 11.7 seconds, and any key skips it.</p>
+  <p>Worth knowing how it is built, because it is the first thing anyone sees and none of
+  it is accidental. <strong>Nothing in it waits; everything in it develops.</strong> The
+  loading bar stops at 97% and hangs there, two seconds before any line admits there is a
+  problem. Two checks pause before answering, and their beeps land on the answer rather
+  than on the question. One flicker at 3.35&nbsp;s corrupts every printed glyph for 0.18 of
+  a second — placed just after <code>MEMORY CHECK: OK</code> has landed clean, so you
+  half-miss it. The corruption then climbs as a <em>staircase</em> rather than a ramp:
+  each line that lands makes it worse, then it settles, so the next step reads as a step.
+  It drops almost to nothing right before the voice speaks, because a line lands harder
+  out of silence than out of noise. It reaches full exactly as a white flash cuts it off,
+  and then the screen holds pure black for 0.57 of a second — the longest the sequence
+  stops moving, and the reason <code>RUN.</code> lands at all.</p>
+  <p>Then the main menu, which is not a static picture either: it is the game itself
+  running behind a terminal overlay, with the same city, the same droid and the same
+  Phantom you play with, drifting past at a slower scroll.</p>
 
   <h3>Three ways to be chased</h3>
   <p><strong>PLAY</strong> does not start a run straight away. It asks who is chasing you.
@@ -375,6 +388,13 @@
   </div>
 
   <h3>The run</h3>
+  <p>A run started from the menu opens with an arrival rather than a cut. The world holds
+  still; the droid drops out of the sky onto an empty street, trailing its thrusters, and
+  lands hard. A beat later the Phantom tears in behind it in a burst of red, and only then
+  does <code>CHASE!</code> come up and the world start moving — 1.4 seconds, borrowed from
+  Jetpack Joyride's opening. Nothing is scored and nothing can hit you while it plays: the
+  droid's body never leaves the starting spot, only its drawing travels. A retry skips it,
+  because getting straight back in is the loop a runner lives on.</p>
   <p><strong>You start with nothing but a jump.</strong> The moves arrive as you run, every
   run, whatever you own:</p>
   <table class="tight">
@@ -556,7 +576,7 @@
   <ul>
     <li><code>results/</code> — every experiment's logs, plus the tables and figures built from them.</li>
     <li><code>docs/</code> — the report, the evaluation protocol, the demo, and this guide.</li>
-    <li><code>tests/</code> — 848 tests in 59 files.</li>
+    <li><code>tests/</code> — 874 tests in 59 files.</li>
     <li><code>ROADMAP.md</code> — the plan the whole thing was built against, written first.</li>
   </ul>
 </section>
@@ -923,13 +943,13 @@ JSON  -&gt;  27 inputs (24 chase features + 3 history) -&gt; 128 -&gt; 128 -&gt;
   prefer a surface-alpha fill to a per-pixel-alpha blit.</p>
 
   <h3>The test suite</h3>
-  <p>848 tests, 59 files, about 80 seconds. Four groups:</p>
+  <p>874 tests, 59 files, about 80 seconds. Four groups:</p>
   <table class="tight">
     <thead><tr><th class="num" style="width:16mm">Tests</th><th>Group</th></tr></thead>
     <tbody>
       <tr><td class="num">350</td><td><strong>World, levels and playability.</strong> Property tests on the generator: no level it can produce is impossible. A jump over a wall never comes down in a pit; nothing solid touches a coin; the landing zone grows with speed; the chase stays winnable but pressuring.</td></tr>
       <tr><td class="num">214</td><td><strong>Research harness and determinism.</strong> Same seed reproduces the whole trajectory; visual effects cannot perturb the world; the simulation never reads the wall clock; the committed results give the reported verdicts.</td></tr>
-      <tr><td class="num">191</td><td><strong>The shell.</strong> Menus, shop, stats, missions, daily run, ghosts, gamepad, boot screen.</td></tr>
+      <tr><td class="num">217</td><td><strong>The shell.</strong> Menus, shop, stats, missions, daily run, ghosts, gamepad, boot screen.</td></tr>
       <tr><td class="num">93</td><td><strong>Art, sound and rendering.</strong> These measure pictures: what fraction of a sprite's lit pixels are outline, whether its silhouette is one connected piece by flood fill, whether any music track contains clipped samples.</td></tr>
     </tbody>
   </table>
@@ -1128,7 +1148,7 @@ python phantoms_assasin.py --dda DIR           <span class="c"># adaptive diffic
 python -m phantom.reproduce --check            <span class="c"># rebuild every table; fail on any mismatch (~1 min)</span>
 python -m phantom.reproduce --list             <span class="c"># every experiment in order, with its recorded wall time</span>
 python -m phantom.reproduce --full --jobs 12   <span class="c"># rerun every experiment first: many hours</span>
-pytest                                         <span class="c"># 848 tests, ~80 s</span></code></pre>
+pytest                                         <span class="c"># 874 tests, ~80 s</span></code></pre>
 
   <h4>The harness</h4>
   <pre><code>python -m phantom.runner                       <span class="c"># one episode, print a summary</span>

@@ -1,20 +1,23 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
-Welcome to **Phantom Chase: Neural Hunter**, a fast-paced, high-energy endless runner game built in Python using Pygame. The game features an engaging neon cyber-aesthetic, adaptive AI enemies, and dynamic procedurally generated environments and music.
+Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio and no image files at all. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
 
 ## Features
 
-- **Infinite Procedural World:** Dash through an endlessly generated cityscape with platforms, hazards, and dynamic backgrounds.
-- **Learning Chase AI:** The `ChaserEnemy` is driven by a controller that picks one of six distinct actions — advance, sprint, hold, retreat, jump, ability. The game ships with a scripted controller; a policy trained with `phantom.train` can be loaded in its place. The other hazards — `HeliBomber`, `CyberGun` — are scripted, not learned. See [ROADMAP.md](ROADMAP.md) for the capstone plan and what has landed so far.
-- **Dynamic Moveset:** Master the double jump, air dashes, and various combat mechanics (like shooting fireballs) to survive the infinite run.
-- **Powerups & Loot:** Collect coins and powerful upgrades like shields, speed boosts, magnets, and healing items to push your high score further.
-- **Procedural Soundtrack:** A fully procedural, zero-asset soundtrack generating both ambient menu synthwave and intense chase music dynamically using NumPy arrays. No pre-recorded `.mp3` or `.wav` files needed!
-- **Day/Night Cycle & Parallax Backgrounds:** Immerse yourself in a visually stunning world that changes as you progress.
-- **Persistent Progression:** High scores, currency, and upgrades are automatically saved between sessions.
+- **Infinite Procedural World:** an endlessly generated cityscape of platforms, hazards and coins. Launch pads throw you to the rooftops and updraft vents let you climb at your own pace, so the run uses the whole screen rather than one band across the middle.
+- **Five Districts:** the city changes every ~300 m. Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, horizon, hazard mix, platform neon and music, and each opens with a clear stretch of street while the colours blend across and its name comes up. You see the next district coming: its landmarks rise over the horizon before the road reaches it.
+- **Three Ways to Be Chased:** *Rookie* is the Phantom you can learn, following a fixed set of rules. *Hunter* is a network trained to catch players, reading when you jump, dash and shoot, and telling you what it read after the run. *Adaptive* keeps the scripted rules but moves the threats towards the Phase 05 flow band. Only the Phantom is learned — the `HeliBomber` and `CyberGun` are scripted. See [ROADMAP.md](ROADMAP.md) for the capstone plan and what has landed so far.
+- **Moves Earned in the Run:** the double jump arrives at 120 m, the Phase Dash at 250 m and the Neural Blaster at 300 m, every run, whatever you own. The shop sells their later levels, not the moves themselves.
+- **Six Integrity Pips:** every hit costs one, whatever landed it. Reinforced Armor adds pips; Revival Potion buys tokens to continue where you fell.
+- **Procedural Soundtrack:** menu synthwave, a chase track and one per district, plus every sound effect, synthesised from NumPy arrays and baked to Ogg by `tools/bake_audio.py`. Nothing here was recorded; delete `assets/audio` and the game synthesises it all again on the way up.
+- **Daily Run, Ghosts and Missions:** one seeded level a day, the same moves for everyone and one life; your best run replayed beside you as a ghost; three missions at a time and an account level that climbs.
+- **Persistent Progression:** high scores, coins, upgrades and skins are saved between sessions.
 
 ## Project Structure
 
 - `phantoms_assasin.py`: The game. All engine systems, AI agents, particle effects, world generation and audio synthesis, plus `SimCore` — the renderer-free simulation step that both the game and the research harness drive.
+- `phantom_chase/`: The game's own package — resolution-independent drawing, render caches, baked sprites, tuning constants, procedural audio, the districts and the landmarks on their horizons, the learned hunter's policy, missions and gamepad handling.
+- `tools/`: Development tooling — draw benchmarks and per-section profiling, golden frames, a filmstrip of consecutive gameplay frames, career simulation, audio baking and the playtester package.
 - `phantom/`: Headless experiment harness — seeding, configuration, null output devices, the episode runner, agents and experiments.
 - `phantom/dda/`: Phase 05 dynamic difficulty — the skill signal, skill regressor, flow band, controller and A/B harness.
 - `phantom/players/`: Phase 04 player modelling — telemetry, scripted player archetypes, player models and the player context fed to the chaser — and Phase 06 behavioural cloning (`clone.py`) and PPO fine-tuning of players (`finetune.py`).
@@ -41,14 +44,16 @@ pip install -r requirements.txt
    python phantoms_assasin.py
    ```
 2. Navigate the boot screens and main menu.
-3. Master your jumps, dashes, and attacks to outrun and outsmart the Neural Hunter.
-4. Collect coins to purchase upgrades in the shop and push for new high scores!
+3. **PLAY** asks who is chasing you: Rookie, Hunter or Adaptive.
+4. Master your jumps, dashes and attacks to outrun and outsmart the Neural Hunter.
+5. Collect coins to purchase upgrades in the shop and push for new high scores!
 
 ## Controls
 - **Sprint:** `Right Arrow` or `D`
-- **Jump:** `Space`, `W` or `Up Arrow` (hold for a higher jump; press again in mid-air to double jump with Anti-Grav Boots)
-- **Dash:** `Shift` (needs Phase Dash; its level 2, Aero Dash, holds your height in mid-air)
-- **Shoot backwards:** `F` (needs the Neural Blaster, or unlocks free at 3,000 m)
+- **Jump:** `Space`, `W` or `Up Arrow` (hold for a higher jump; press again in mid-air once the double jump is earned, at 120 m)
+- **Dash:** `Shift` (earned at 250 m; its level 2, Aero Dash, holds your height in mid-air)
+- **Shoot backwards:** `F` (earned at 300 m)
+- **The way up:** run over a launch pad and it throws you to the rooftops — no earned move needed. Inside an updraft vent, **hold jump** to rise and let go to drop out; the draught thins near the top, so you arrive rather than overshoot.
 - **Pause:** `Escape` or `P`
 - **Sound:** `M`
 - **Fullscreen:** `F11`, or Settings. The window can also be resized.
@@ -61,7 +66,9 @@ pip install -r requirements.txt
 - **Speed** rises towards 1.9× the starting speed and levels off. Pressure keeps growing after that: the Heli Bomber drops more often, and spikes, which appear after the first minute, make up a growing share of obstacles.
 - **Threats:** the Cyber Gun charges a shot at players who go a while without being hit. Heli Bomber bombs land where you will be in a second, under a red marker.
 - **Shop:** abilities and upgrades have levels at rising prices. Each continue in a run costs double the last: 100, 200, then 400 coins.
-- **Adaptive difficulty** (Settings, off by default): watches how often you are hit and aims for the Phase 05 flow band. Hit too often and the Phantom, Cyber Gun and Heli Bomber ease off; too rarely and they push harder; in between it changes nothing. It starts 30 s into a run, never changes your speed, the level or scoring, and shows what it is doing under the difficulty readout.
+- **Districts** change the run every ~300 m: The Stacks adds ledges, The Foundry more spikes, Skyway more gaps in the road, Blackout more walls in the dark. Once per district the Phantom does something it never otherwise does — an ambush from ahead, or a split in two.
+- **Adaptive mode** (chosen on PLAY, not in Settings): watches how often you are hit and aims for the Phase 05 flow band. Hit too often and the Phantom, Cyber Gun and Heli Bomber ease off; too rarely and they push harder; in between it changes nothing. It starts 30 s into a run, never changes your speed, the level or scoring, and shows what it is doing under the difficulty readout.
+- **Missions and the account level:** three missions are active at a time — a goal for one run, or a running total. Finishing one pays XP and coins, and the next of that kind asks for more.
 
 ## Training and playing against a learned policy
 
@@ -464,8 +471,17 @@ and after it is drawn.
 
 ![demo: learned chaser beside the scripted chaser](docs/demo.gif)
 
+The recording is of `v1.0-capstone`, the tag the results were logged at, and it
+looks like that build: the game has had dozens of commits of art and level work
+since, and the rules it is played under have changed with them. That is the
+check working rather than a stale file. Replaying the episode under today's
+rules ends it after a different number of steps, so `phantom.demo` refuses to
+draw it and says why — which is the point of checking before and after. To
+regenerate it, do so from the tag rather than from the branch you are on:
+
 ```bash
 python -m phantom.demo                     # play it in a window
+git switch --detach v1.0-capstone
 python -m phantom.demo --out docs/demo.gif --every 2
 ```
 

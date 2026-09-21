@@ -56,3 +56,6 @@ results/**/tasks/
 # The launcher's private environment (Play Phantom Chase.bat)
 .venv-play/
 phantom_chase_display.log
+
+# The pixel-art reference the droid was designed from, not part of the game
+image.png

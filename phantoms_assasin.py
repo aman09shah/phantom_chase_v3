@@ -4163,16 +4163,15 @@ class BootScreen:
     TRANSITION = 9.0
     BAR_START, BAR_END = 2.2, 3.15      # the loading bar fills in this window
     HINT_AT = 1.6                       # ...and you are told you can skip all of it
-    PHANTOM_AT = 4.9                    # it starts resolving out of the static here
-    CITY_IN = 0.75                      # the city fades up under RUN. over this long
-    CITY_ALPHA = 150                    # ...to here, well under RUN. so RUN. still reads
     RUN_GLITCHES = ("RUN.", "RUN_", "R#N.", "RUN!", "R0N.")
 
-    # The terminal panel: the old layout put four lines of small type in the top
+    # The terminal panel.  The old layout put four lines of small type in the top
     # left corner and left 85% of a 1280x720 screen empty, which read as a window
     # somebody forgot to close rather than as something taking over the machine.
-    PANEL = (110, 118, WIDTH - 220, 402)
-    TEXT_X, TEXT_Y, LINE_H = 156, 176, 42
+    # Sized to what it holds rather than to the screen: a panel stretched to both
+    # edges would have kept the same empty right-hand half, only framed.
+    PANEL = (248, 118, 784, 402)
+    TEXT_X, TEXT_Y, LINE_H = 294, 176, 42
 
     def __init__(self, audio_dir=AUDIO_DIR):
         self.start_time = None
@@ -4210,8 +4209,6 @@ class BootScreen:
 
         # Typewriter
         self.char_speed = 0.03
-        self._phantom_cache = {}
-        self._city_surf = None
         # RUN. with its glow, composed once per spelling rather than every frame
         self._run_patches = {}
         self._run_whites = {}
@@ -4468,9 +4465,7 @@ class BootScreen:
     def elapsed(self):
         return 0.0 if self.start_time is None else time.time() - self.start_time
 
-    def draw(self, surface, city=None):
-        """*city*, when given, is (scene, cam, game_time, world_x): the menu's own
-        city, which fades up under RUN. so the cut to the menu is continuous."""
+    def draw(self, surface):
         if self.start_time is None:
             return
         el = time.time() - self.start_time
@@ -4478,7 +4473,7 @@ class BootScreen:
 
         if self.phase == 0:   self._draw_boot(el)
         elif self.phase == 1: self._draw_corrupt(el)
-        elif self.phase == 2: self._draw_run(el, city)
+        elif self.phase == 2: self._draw_run(el)
 
         # Scanlines
         gfx.blit(self.surf, self.scanline_surf, (0, 0))
@@ -4575,54 +4570,6 @@ class BootScreen:
         pct = int(self.loading_bar_progress * 100)
         gfx.blit(self.surf, self.mono_font.render(f"  [{pct}%]", True, (0, 255, 150)), (bx + bw + 12, y - 6))
 
-    def _phantom_big(self, frame, scale):
-        """The Phantom blown up to fill its half of the screen, built once per frame."""
-        key = (frame, scale)
-        big = self._phantom_cache.get(key)
-        if big is None:
-            sprite = phantom_frame((150, 30, 45), NEON_RED, frame, 0)
-            size = pygame.Surface.get_size(sprite)
-            # Nearest-neighbour, not smoothscale: this is coming down a broken link,
-            # and hard pixels read as degraded where a soft blow-up reads as blurry.
-            big = self._phantom_cache[key] = gfx.wrap(pygame.transform.scale(
-                sprite, (round(size[0] * scale), round(size[1] * scale))))
-        return big
-
-    def _draw_phantom(self, el, ci):
-        """It resolves out of the static: a shape first, then two eyes, then certainty.
-
-        The whole point of the corruption is that something is on the other end of
-        the link.  Saying so in red text is weaker than showing the thing, and the
-        thing already exists -- this is the same sprite the game and the menu draw.
-        """
-        k = (el - self.PHANTOM_AT) / max(0.01, self.PHASE2_START - self.PHANTOM_AT)
-        if k <= 0:
-            return
-        k = min(1.0, k)
-        scale = 4.2
-        frame = int(el * PHANTOM_FPS) % PHANTOM_FRAMES
-        big = self._phantom_big(frame, scale)
-        cx, cy = int(WIDTH * 0.70), 318
-        left = cx - ANCHOR_X * scale
-        top = cy - ANCHOR_Y * scale
-        jitter = int(ci * 9)
-        jx, jy = random.randint(-jitter, jitter), random.randint(-jitter, jitter)
-        big.set_alpha(int(14 + 104 * k ** 1.7))
-        gfx.blit(self.surf, big, (left + jx, top + jy))
-        # The eyes are drawn over it, as everywhere else in the game: baked in, the
-        # hood is two empty sockets and the figure reads as a smudge.
-        burn = int(70 + 150 * k) + int(abs(math.sin(el * 3.1)) * 30)
-        radius = max(2, int(3.4 * scale * (0.55 + 0.45 * k)))
-        for ex, ey in eye_positions(0):
-            x = left + jx + (ANCHOR_X + ex) * scale
-            y = top + jy + (ANCHOR_Y + ey) * scale
-            box = radius * 5
-            gfx.blit(self.surf, glow_circle(box, radius * 2, (255, 60, 60, min(255, burn))),
-                     (x - box // 2, y - box // 2))
-            gfx.circle(self.surf, (255, 90, 90), (x, y), radius)
-            if k > 0.55:
-                gfx.circle(self.surf, WHITE, (x, y), max(1, radius // 2))
-
     def _draw_voice(self, el, ci):
         """The two lines that are not the terminal talking."""
         for i, (trigger, full) in enumerate(self.voice_lines):
@@ -4681,7 +4628,6 @@ class BootScreen:
                                              y + jy + random.randint(-5, 5)))
             y += self.LINE_H
 
-        self._draw_phantom(el, ci)
         self._draw_voice(el, ci)
         self._draw_hint(el)
 
@@ -4697,13 +4643,8 @@ class BootScreen:
             fl.fill((255, 0, 0, int(46 * ci)))
             gfx.blit(self.surf, fl, (0, 0))
 
-    def _draw_run(self, el, city=None):
-        """Phase 2: the cut, a held black beat, then RUN. over the city arriving.
-
-        The city is the menu's own, scrolled so that it reaches the menu's starting
-        position exactly as the sequence hands over -- so the boot screen does not
-        cut to the menu, it becomes it.
-        """
+    def _draw_run(self, el):
+        """Phase 2: the cut, a held black beat, then RUN."""
         dt_black = el - self.BLACKOUT_TIME
 
         # The cut.  Held at full white for a moment before it decays, because the
@@ -4717,15 +4658,6 @@ class BootScreen:
         dt_run = el - self.RUN_APPEAR
         if dt_run < 0:
             return  # Tension beat — pure black
-
-        if city is not None:
-            scene, cam, night, world_x = city
-            board = self._city_surf
-            if board is None:
-                board = self._city_surf = gfx.surface((WIDTH, HEIGHT))
-            scene.draw(board, cam, el, game_time=night, world_x=world_x)
-            board.set_alpha(int(self.CITY_ALPHA * min(1.0, dt_run / self.CITY_IN)))
-            gfx.blit(self.surf, board, (0, 0))
 
         pulse = abs(math.sin(dt_run * 4)) * 0.3 + 0.7
         glitch = random.random() < 0.08
@@ -4758,10 +4690,10 @@ class BootScreen:
     def _run_patch(self, text):
         """RUN. with its three glow layers, composed at full brightness.
 
-        On transparency, not on black: the city now fades up behind it, and an
-        opaque patch drew a hard black box around the word.  The glow layers are
-        combined with RGBA_MAX so the overlapping copies take the brightest value
-        rather than accumulating into a solid slab.
+        On transparency rather than on black, so whatever it is drawn over cannot
+        show as a box around the word.  The glow layers are combined with RGBA_MAX
+        so the overlapping copies take the brightest value rather than accumulating
+        into a solid slab.
         """
         patch = self._run_patches.get(text)
         if patch is None:
@@ -6338,12 +6270,6 @@ class Game:
         self._save()
     def restart_game(self):
         self.start_game()
-    def _boot_city(self):
-        """The menu's city, scrolled to arrive exactly where the menu will start it."""
-        left = max(0.0, self.boot_screen.TRANSITION - self.boot_screen.elapsed())
-        menu = self.menu
-        return (menu._menu_scene(), -left * menu.MENU_SCROLL, menu.MENU_NIGHT, menu.MENU_DISTRICT_X)
-
     def _finish_intro(self):
         """Leave the boot sequence for the menu."""
         self.state = STATE_MENU
@@ -6502,9 +6428,7 @@ class Game:
         # Safety: always clear clip rect before drawing
         gfx.set_clip(screen, None)
         if self.state == STATE_BOOT_SCREEN:
-            # The menu's city is built during the white flash, where a one-off build
-            # cost is invisible, and handed to the boot screen to fade up under RUN.
-            self.boot_screen.draw(screen, self._boot_city() if self.boot_screen.phase == 2 else None)
+            self.boot_screen.draw(screen)
         elif self.state == STATE_MENU:
             menu_elapsed = time.time() - self._menu_enter_time
             self.menu.account_level = self.missions['level']

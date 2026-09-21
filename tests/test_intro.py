@@ -83,6 +83,16 @@ def test_the_corruption_arrives_at_full_exactly_as_the_flash_cuts_it(fresh):
     assert seen == sorted(seen)
 
 
+def test_the_panel_is_sized_to_what_it_holds(fresh):
+    """A panel stretched to both edges keeps the empty half it was drawn to fix."""
+    boot = fresh.boot_screen
+    px, _, pw, _ = boot.PANEL
+    widest = max(boot.mono_font.size("> " + full)[0] for _, full in boot.boot_lines)
+    assert px + pw // 2 == pytest.approx(game.WIDTH // 2, abs=8)     # centred on the screen
+    assert boot.TEXT_X + widest < px + pw                            # and it fits
+    assert pw < game.WIDTH * 0.7
+
+
 def test_the_voice_is_not_log_output(fresh):
     """The two lines that are not the terminal talking are kept apart from the ones that are."""
     boot = fresh.boot_screen
@@ -91,19 +101,6 @@ def test_the_voice_is_not_log_output(fresh):
     assert boot.voice_font.get_height() > boot.mono_font.get_height() * 1.3
     spoken = [at for at, _ in boot.voice_lines]
     assert boot.PHASE1_START < spoken[0] < spoken[1] < boot.PHASE2_START
-
-
-def test_the_city_arrives_where_the_menu_will_start_it(fresh):
-    """RUN. plays over the menu's own city, scrolled so the hand-over is not a cut."""
-    fresh.update(1 / 60)
-    boot = fresh.boot_screen
-    boot.start_time = time.time() - boot.RUN_APPEAR
-    scene, cam_early, night, world_x = fresh._boot_city()
-    boot.start_time = time.time() - boot.TRANSITION
-    scene_late, cam_late, _, _ = fresh._boot_city()
-    assert scene is scene_late is fresh.menu._menu_scene()   # the very same city, built once
-    assert cam_early < cam_late == pytest.approx(0.0)        # ...arriving at the menu's own start
-    assert (night, world_x) == (fresh.menu.MENU_NIGHT, fresh.menu.MENU_DISTRICT_X)
 
 
 def test_you_are_told_you_can_skip_it_but_not_over_the_ending(fresh, monkeypatch):

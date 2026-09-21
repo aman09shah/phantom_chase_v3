@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from phantom.headless import game
+from phantom.players.archetypes import make_player
+from phantom.seeding import set_seed
 
 pg = game.pygame
 
@@ -45,11 +47,32 @@ class _Spy:
         return self.font.size(text)
 
 
-def _play(g):
+def _play(g, seed=None):
+    """Start a run.  Given a *seed*, the same one every time.
+
+    An unranked run draws its level from the global random stream, so without a seed
+    a test plays whatever level the tests that ran before it happened to leave the
+    stream pointing at.
+    """
+    if seed is not None:
+        set_seed(seed)
     g.start_game()
     g._countdown_start -= 10
     g.update(1 / 60)
     assert g.state == game.STATE_PLAYING
+
+
+def _drive(g, monkeypatch, style="cautious", seed=3):
+    """Hand the controls to a scripted player; returns the frame counter it reads.
+
+    A player that presses nothing runs straight into the first pit, and a pit kills
+    whatever a test does to the health bar.  These are the same archetypes the
+    research harness drives, and their randomness is their own, so they cannot shift
+    the level out from under the seed above.
+    """
+    policy, clock = make_player(style, seed), [0]
+    monkeypatch.setattr(g.input, "game_keys", lambda raw: policy(g.sim, clock[0]))
+    return clock
 
 
 def test_it_is_off_by_default(g):
@@ -96,14 +119,28 @@ def test_the_command_line_switch_uses_the_same_controller(g):
     assert g.sim.dda.predictor is not None
 
 
-def test_an_overmatched_player_gets_easier_threats(g):
+def test_an_overmatched_player_gets_easier_threats(g, monkeypatch):
+    """Thirty hits a minute is three times the band: the threats have to back off.
+
+    The controller needs a full thirty-second window before it measures anything, so
+    the run has to last.  This used to be played by nobody -- no key was ever pressed
+    -- and about one level in thirteen dropped that idle player into a pit inside
+    thirty seconds.  The run ended, the window never closed, the offset stayed at
+    zero, and the test failed for a reason that had nothing to do with difficulty.
+    Hence both the seed and the scripted player, and hence the first assertion below,
+    which says so out loud if it ever happens again.
+    """
     g.set_mode("adaptive")
-    _play(g)
+    _play(g, seed=0)
+    clock = _drive(g, monkeypatch)
     player = g.sim.player
     for frame in range(60 * 36):                     # hit every two seconds: ~30 a minute
+        clock[0] = frame
         player.health = player.max_health - (1 if frame % 120 == 0 else 0)   # one pip
         player.invincible = 0
         g.update(1 / 60)
+    assert g.state == game.STATE_PLAYING, "the run ended early, so the window never closed"
+    assert g.sim.dda.tracker.frames >= g.sim.dda.window_frames
     assert g.sim.dda_offset < 0
     assert g.sim.threat_difficulty <= g.sim.difficulty
 

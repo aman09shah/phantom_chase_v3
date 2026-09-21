@@ -3,25 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Phantom Chase — Project Guide</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
+  /* A single dark world, committed to: the PDF and the page are the same document,
+     and the guide is for a neon cyberpunk game read on a screen at night.  Every
+     colour is stated outright and the root carries the background, which is what
+     paints a printed page edge to edge instead of leaving white margins. */
   :root{
-    --ink:#15161c;
-    --ink-2:#4a4d59;
-    --ink-3:#787c8a;
-    --paper:#ffffff;
-    --wash:#f5f6f9;
-    --wash-2:#eceef4;
-    --rule:#dcdee6;
-    --cyan:#0a6f80;
-    --cyan-deep:#084e5b;
-    --magenta:#9c1f66;
-    --amber:#8a5a08;
-    --good:#1d6b3f;
-    --bad:#9a2b2b;
+    --paper:#12141b;
+    --wash:#1a1d26;
+    --wash-2:#222735;
+    --code-bg:#0d0f15;
+    --warn-bg:#241d12;
+    --rule:#262b38;
+    --rule-strong:#4d5468;
+    --ink:#dde2ec;
+    --ink-2:#a8b0c2;
+    --ink-3:#7d8598;
+    --cyan:#4ee0e8;
+    --cyan-deep:#8fecf1;
+    --magenta:#f47cc2;
+    --amber:#e3ab52;
+    --good:#5fd68d;
+    --bad:#ff8585;
     --display:'Archivo','Segoe UI',Helvetica,Arial,sans-serif;
     --body:'Source Serif 4',Georgia,'Times New Roman',serif;
     --mono:'JetBrains Mono',Consolas,'Courier New',monospace;
@@ -30,7 +38,10 @@
   @page{ size:A4; margin:18mm 16mm 16mm; }
 
   *{ box-sizing:border-box; }
-  html{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  html{
+    -webkit-print-color-adjust:exact; print-color-adjust:exact;
+    background:var(--paper);          /* propagates to the page canvas when printed */
+  }
   body{
     margin:0; background:var(--paper); color:var(--ink);
     font-family:var(--body); font-size:10.6pt; line-height:1.62;
@@ -39,13 +50,13 @@
   .sheet{ max-width:172mm; margin:0 auto; padding:0 6mm; }
 
   p{ margin:0 0 .72em; }
-  strong{ font-weight:600; }
+  strong{ font-weight:600; color:#f0f3f8; }
   em{ font-style:italic; }
-  a{ color:var(--cyan-deep); text-decoration:none; border-bottom:.5px solid var(--rule); }
-  code{ font-family:var(--mono); font-size:.86em; background:var(--wash); padding:.08em .32em;
+  a{ color:var(--cyan-deep); text-decoration:none; border-bottom:.5px solid var(--rule-strong); }
+  code{ font-family:var(--mono); font-size:.86em; background:var(--wash-2); padding:.08em .32em;
         border-radius:3px; color:var(--cyan-deep); }
   h1,h2,h3,h4{ font-family:var(--display); font-weight:700; line-height:1.18;
-               text-wrap:balance; margin:0; }
+               text-wrap:balance; margin:0; color:#f2f5fa; }
 
   /* ---------- cover ---------- */
   .cover{ height:245mm; display:flex; flex-direction:column; justify-content:center;
@@ -65,7 +76,7 @@
 
   /* ---------- level openers ---------- */
   .level{ page-break-before:always; }
-  .level-head{ border-top:3px solid var(--ink); padding-top:5mm; margin-bottom:8mm; }
+  .level-head{ border-top:3px solid var(--rule-strong); padding-top:5mm; margin-bottom:8mm; }
   .level-head .n{ font-family:var(--display); font-size:8.5pt; font-weight:700;
                   letter-spacing:.22em; text-transform:uppercase; color:var(--cyan);
                   display:block; margin-bottom:3mm; }
@@ -84,7 +95,8 @@
   li{ margin-bottom:.34em; }
   li::marker{ color:var(--ink-3); }
   dl.terms{ margin:0 0 1em; }
-  dl.terms dt{ font-family:var(--display); font-weight:700; font-size:9.6pt; margin-top:3.4mm; }
+  dl.terms dt{ font-family:var(--display); font-weight:700; font-size:9.6pt; margin-top:3.4mm;
+               color:#eef1f7; }
   dl.terms dd{ margin:.15em 0 0; color:var(--ink-2); }
 
   /* ---------- callouts ---------- */
@@ -95,24 +107,24 @@
                display:block; margin-bottom:1.8mm; }
   .key p:last-child{ margin-bottom:0; }
 
-  .warn{ background:#fdf6ec; border-left:3px solid var(--amber); padding:4mm 5mm;
+  .warn{ background:var(--warn-bg); border-left:3px solid var(--amber); padding:4mm 5mm;
          margin:5mm 0; page-break-inside:avoid; }
   .warn .label{ font-family:var(--display); font-size:7.6pt; font-weight:700;
                 letter-spacing:.18em; text-transform:uppercase; color:var(--amber);
                 display:block; margin-bottom:1.8mm; }
   .warn p:last-child{ margin-bottom:0; }
 
-  .ask{ border:1px solid var(--rule); border-radius:4px; padding:4mm 5mm; margin:4mm 0;
-        page-break-inside:avoid; }
+  .ask{ border:1px solid var(--rule); background:var(--wash); border-radius:4px;
+        padding:4mm 5mm; margin:4mm 0; page-break-inside:avoid; }
   .ask .q{ font-family:var(--display); font-weight:700; font-size:10pt; color:var(--magenta);
            margin-bottom:1.6mm; }
   .ask p:last-child{ margin-bottom:0; }
 
-  pre{ font-family:var(--mono); font-size:8.4pt; line-height:1.5; background:var(--wash);
+  pre{ font-family:var(--mono); font-size:8.4pt; line-height:1.5; background:var(--code-bg);
        border:1px solid var(--rule); border-radius:4px; padding:3.5mm 4mm; margin:3.5mm 0;
-       overflow-x:auto; white-space:pre-wrap; page-break-inside:avoid; color:var(--ink); }
+       overflow-x:auto; white-space:pre-wrap; page-break-inside:avoid; color:#cfd6e4; }
   pre code{ background:none; padding:0; color:inherit; font-size:inherit; }
-  pre .c{ color:var(--ink-3); }
+  pre .c{ color:#6f7789; }
 
   /* ---------- tables ---------- */
   table{ width:100%; border-collapse:collapse; margin:4mm 0; font-size:8.8pt;
@@ -122,9 +134,10 @@
            padding-bottom:2mm; }
   th{ font-family:var(--display); font-weight:700; font-size:7.8pt; letter-spacing:.06em;
       text-transform:uppercase; color:var(--ink-3); text-align:left;
-      border-bottom:1.5px solid var(--ink); padding:1.6mm 2.6mm 1.6mm 0; vertical-align:bottom; }
+      border-bottom:1.5px solid var(--rule-strong); padding:1.6mm 2.6mm 1.6mm 0;
+      vertical-align:bottom; }
   td{ padding:1.7mm 2.6mm 1.7mm 0; border-bottom:.5px solid var(--rule); vertical-align:top; }
-  tbody tr:last-child td{ border-bottom:1.5px solid var(--ink); }
+  tbody tr:last-child td{ border-bottom:1.5px solid var(--rule-strong); }
   td.num{ font-family:var(--mono); font-size:8.1pt; white-space:nowrap; }
   td.id{ font-family:var(--mono); font-size:8.1pt; color:var(--ink-3); white-space:nowrap; }
   .v{ font-family:var(--display); font-size:7.4pt; font-weight:700; letter-spacing:.06em;
@@ -141,13 +154,13 @@
                   gap:0 5mm; align-items:baseline; }
   .toc .lv{ font-family:var(--display); font-size:8pt; font-weight:700; letter-spacing:.14em;
             text-transform:uppercase; color:var(--cyan); }
-  .toc .t{ font-family:var(--display); font-size:12pt; font-weight:700; }
+  .toc .t{ font-family:var(--display); font-size:12pt; font-weight:700; color:#f2f5fa; }
   .toc .d{ grid-column:2; font-size:9.4pt; color:var(--ink-2); margin-top:.9mm; }
 
   .stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:4mm; margin:6mm 0; }
-  .stat{ border-top:2px solid var(--ink); padding-top:2.5mm; }
+  .stat{ border-top:2px solid var(--rule-strong); padding-top:2.5mm; }
   .stat .n{ font-family:var(--display); font-size:18pt; font-weight:800; letter-spacing:-.02em;
-            line-height:1; }
+            line-height:1; color:var(--cyan); }
   .stat .l{ font-size:8.4pt; color:var(--ink-2); margin-top:1.5mm; line-height:1.35; }
 
   .two{ display:grid; grid-template-columns:1fr 1fr; gap:0 7mm; }
@@ -157,14 +170,15 @@
   .avoid{ page-break-inside:avoid; }
 
   @media screen{
-    body{ background:#e9eaef; }
+    body{ background:#0a0b0f; }
     .sheet{ background:var(--paper); max-width:186mm; margin:8mm auto;
-            padding:14mm 14mm; box-shadow:0 2px 18px rgba(20,22,30,.13); }
+            padding:14mm 14mm; box-shadow:0 2px 26px rgba(0,0,0,.55);
+            border:1px solid var(--rule); border-radius:4px; }
     .cover{ height:auto; padding:14mm 0 20mm; }
   }
   @media screen and (max-width:640px){
-    body{ font-size:11pt; }
-    .sheet{ margin:0; padding:16px; box-shadow:none; }
+    body{ font-size:11pt; background:var(--paper); }
+    .sheet{ margin:0; padding:16px; box-shadow:none; border:0; border-radius:0; }
     .stats{ grid-template-columns:1fr 1fr; }
     .two{ grid-template-columns:1fr; }
     .cover h1{ font-size:30pt; }

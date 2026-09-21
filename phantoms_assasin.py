@@ -1463,9 +1463,9 @@ class Player:
                 gfx.blit(surface, alpha_ellipse(dw - 6, 5, (0, 0, 0, 90)), (cx - (dw - 6) // 2, btm - 3))
 
             # ─── HOVER WASH ───
-            # Thrust hitting the road: the board's half of the gap it is holding open.
-            # Live rather than baked, so it keeps breathing while the rider is held
-            # still on the countdown, and it widens as the board settles closer.
+            # Thrust hitting the road: the droid's half of the gap it is holding open.
+            # Live rather than baked, so it keeps breathing while the droid is held
+            # still on the countdown.
             if self.on_ground:
                 heat = 0.6 + 0.4 * math.sin(gt * 7)
                 # Scaled RGB, not alpha: BLEND_RGB_ADD ignores a surface's alpha, so
@@ -1500,9 +1500,9 @@ class Player:
                             gfx.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
                     gfx.blit(surface, jet_s, (jx - 4, jy))
 
-            # ─── THE COURIER: a pre-drawn neon figure, its pose from what it is doing ───
-            # The frame comes from distance travelled in every pose, not just 'run':
-            # the wheel keeps turning through a jump and a dash, because it would.
+            # ─── THE DROID: a pre-drawn figure, its pose from what it is doing ───
+            # The frame comes from distance travelled in every pose, not just 'run',
+            # so the hover keeps breathing through a jump and a dash.
             pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
             frame = int(self.world_x / RUNNER_STRIDE_PX) % RUNNER_FRAMES
             gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
@@ -3797,12 +3797,12 @@ class MenuSystem:
     MENU_TOP = 262                  # the first row
     MENU_SCROLL = 105.0             # px a second the city drifts past
     MENU_NIGHT = 80.0               # a game_time the day/night cycle is fully night at
-    MENU_STREET = HEIGHT - 86       # where the courier's wheel meets the road
+    MENU_STREET = HEIGHT - 86       # the road the two of them run along
     MENU_CHASE_X = 0.74             # ...and how far across, as a share of the width
-    MENU_GAP_PX = 200               # how far the Phantom trails the runner, at its closest
+    MENU_GAP_PX = 200               # how far the Phantom trails the droid, at its closest
     # A run is played with the camera close, so the sprites are sized for that.  The
     # menu is a wider shot of the same street, so they are set a little larger than
-    # life -- but only a little: at 1.8x they filled the corner and the run cycle,
+    # life -- but only a little: at 1.8x they filled the corner, and the cycle,
     # ticked over by a scroll five times slower than the game's own, crawled.
     MENU_SPRITE = 1.5
     # Which stretch of city is on show.  Skyway's cast is cool enough to leave the
@@ -6665,7 +6665,7 @@ class Game:
                 "                    Remap it, and see what every button does, in Settings > Controls.",
             ]),
             ("GAMEPLAY", NEON_GREEN, [
-                "You are a droid running through an infinite cyberpunk city.",
+                "You are a droid on a hover rig, tearing through an infinite cyberpunk city.",
                 "The Phantom (red enemy) chases you from behind — don't let it catch you!",
                 "Collect coins to buy abilities and skins from the Shop.",
                 "Your integrity pips are at the top-left. Every hit costs one; lose them all and you die.",

@@ -7,7 +7,8 @@ each new district are a breather: no walls, spikes or gaps while the colours
 blend across and its name comes up.
 
 Neon Row keeps the game's original hazard mix.  Daytime skies are muted, so the
-neon reads against them.
+neon reads against them.  Each also names the landmarks that stand on its horizon;
+:mod:`phantom_chase.skyline` draws them.
 """
 
 from dataclasses import dataclass
@@ -34,28 +35,29 @@ class District:
     walls: int = 0              # extra ground obstacles a chunk may have
     music: str = 'game'
     setpiece: str = 'ambush'    # once per district: 'ambush' from ahead, or 'split' in two
+    skyline: str = 'signs'      # which landmarks stand on its horizon (phantom_chase.skyline)
 
 
 DISTRICTS = (
     District('neon_row', "NEON ROW", "where it starts",
              night=((8, 5, 25), (16, 17, 55)), day=((64, 104, 150), (118, 146, 148)),
-             tint=(0, 0, 0, 0), edge=(0, 255, 255), accent=(180, 0, 255)),
+             tint=(0, 0, 0, 0), edge=(0, 255, 255), accent=(180, 0, 255), skyline='signs'),
     District('stacks', "THE STACKS", "rooftops and ledges",
              night=((22, 4, 30), (48, 10, 60)), day=((126, 92, 150), (186, 140, 156)),
              tint=(120, 20, 110, 45), edge=(255, 60, 200), accent=(255, 200, 80),
-             ledges=1, music='game_stacks', setpiece='split'),
+             ledges=1, music='game_stacks', setpiece='split', skyline='roofs'),
     District('foundry', "THE FOUNDRY", "spikes underfoot",
              night=((28, 8, 4), (70, 24, 8)), day=((168, 108, 76), (196, 152, 104)),
              tint=(160, 60, 0, 55), edge=(255, 140, 0), accent=(255, 60, 60),
-             spike_mult=1.6, music='game_foundry'),
+             spike_mult=1.6, music='game_foundry', skyline='chimneys'),
     District('skyway', "SKYWAY", "gaps in the road",
              night=((2, 14, 30), (8, 40, 70)), day=((72, 140, 178), (150, 190, 196)),
              tint=(0, 90, 130, 45), edge=(120, 255, 200), accent=(0, 160, 255),
-             gap_mult=1.8, music='game_skyway', setpiece='split'),
+             gap_mult=1.8, music='game_skyway', setpiece='split', skyline='pylons'),
     District('blackout', "BLACKOUT", "walls in the dark",
              night=((2, 2, 4), (8, 10, 12)), day=((40, 50, 60), (70, 80, 90)),
              tint=(0, 0, 0, 110), edge=(80, 255, 80), accent=(80, 255, 80),
-             walls=2, music='game_blackout'),
+             walls=2, music='game_blackout', skyline='derelict'),
 )
 
 

@@ -42,7 +42,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_N
 from phantom_chase.render import (BEAM_STEPS, CachedFont, SysFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, missions, pad
+from phantom_chase import districts, draw as gfx, missions, pad, skyline
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -674,6 +674,13 @@ SUN_X = int(WIDTH * 0.7)          # clear of the HUD in the top-right corner
 
 
 class ParallaxBackground:
+    # The district's cast fades in over this many bands above the buildings, one
+    # cached strip blitted at rising alpha, rather than as a gradient surface: a
+    # per-pixel-alpha blit this wide is exactly what the layers below avoid.  Fine
+    # bands, because the sky behind them is a smooth gradient: six were enough to
+    # cover the landmarks and drew six visible mach bands across the Foundry's sky.
+    HAZE_STEPS, HAZE_STEP = 14, 8
+
     def __init__(self):
         self.stars = [(random.randint(0, WIDTH), random.randint(0, int(HEIGHT*0.6)),
                        random.uniform(0.5, 2.0), random.uniform(0, 6.28))
@@ -731,7 +738,8 @@ class ParallaxBackground:
         self.day = blend                # 0 night .. 1 day, for what is drawn over the sky
 
         # Sky gradient: blend between night and day, in the district's colours
-        (ntop, nbot), (dtop, dbot) = districts.sky(world_x if world_x is not None else 0)
+        wx = world_x if world_x is not None else 0
+        (ntop, nbot), (dtop, dbot) = districts.sky(wx)
         for y in range(0, HEIGHT, 4):
             frac = y / HEIGHT
             nr, ng, nb = (int(a + (z - a) * frac) for a, z in zip(ntop, nbot))
@@ -751,13 +759,17 @@ class ParallaxBackground:
                     gfx.circle(surface, (c, c, min(255, c + 50)), (sx, sy), max(1, int(br)))
 
         # Parallax building layers with day tint
-        for surf, par, lw, top in self.layers:
+        for i, (surf, par, lw, top) in enumerate(self.layers):
+            if i == len(self.layers) - 1:
+                # The district's own landmarks stand between the middle distance and
+                # the near buildings, which are drawn next and hide their feet.
+                skyline.draw(surface, cam_x, wx, t)
             off = int(cam_x * par) % lw
             gfx.blit(surface, surf, (-off, top))
             if lw - off < WIDTH:
                 gfx.blit(surface, surf, (lw - off, top))
         # The district's cast over the buildings: one surface-alpha fill, cheap in the browser
-        tr, tg, tb, ta = districts.tint(world_x if world_x is not None else 0)
+        tr, tg, tb, ta = districts.tint(wx)
         if ta > 0:
             band_top = min(top for _, _, _, top in self.layers)
             cast = getattr(self, '_cast', None)
@@ -766,6 +778,17 @@ class ParallaxBackground:
             cast.fill((tr, tg, tb))
             cast.set_alpha(ta)
             gfx.blit(surface, cast, (0, band_top))
+            # The landmarks stand above the buildings, and the cast has to reach them
+            # or a chimney in clear sky is the only thing in the district not wearing
+            # its colour.  Squaring it off at their ceiling drew a hard line across
+            # open sky, so it thickens into the band instead, the way smog does.
+            haze = getattr(self, '_haze', None)
+            if haze is None:
+                haze = self._haze = gfx.surface((WIDTH, self.HAZE_STEP))
+            haze.fill((tr, tg, tb))
+            for step in range(self.HAZE_STEPS):
+                haze.set_alpha(ta * (step + 1) // (self.HAZE_STEPS + 1))
+                gfx.blit(surface, haze, (0, band_top - (self.HAZE_STEPS - step) * self.HAZE_STEP))
         if blend > 0.1:
             tint = getattr(self, '_tint', None)
             if tint is None:

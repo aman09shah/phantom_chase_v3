@@ -1442,6 +1442,17 @@ class Player:
             if self.on_ground:
                 gfx.blit(surface, alpha_ellipse(dw + 12, 6, (0, 0, 0, 50)), (cx - (dw + 12) // 2, btm - 2))
 
+            # ─── CONTACT PATCH ───
+            # The one thing a wheel needs that a pair of feet did not: somewhere the
+            # tyre is visibly touching the road.  Live rather than baked, so it still
+            # flickers while the courier is held still on the countdown.
+            if self.on_ground:
+                heat = 0.55 + 0.45 * abs(math.sin(gt * 11))
+                patch = gfx.surface((18, 6), pygame.SRCALPHA)
+                gfx.ellipse(patch, (*accent[:3], int(26 * heat)), (0, 0, 18, 6))
+                gfx.ellipse(patch, (*accent[:3], int(60 * heat)), (6, 2, 6, 2))
+                gfx.blit(surface, patch, (cx - 9, btm - 3), special_flags=pygame.BLEND_RGB_ADD)
+
             # ─── DASH AFTERIMAGES ───
             if self.state == "dash":
                 for i in range(1, 5):
@@ -1463,12 +1474,14 @@ class Player:
                             gfx.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
                     gfx.blit(surface, jet_s, (jx - 4, jy))
 
-            # ─── THE RUNNER: a pre-drawn neon figure, its pose from what it is doing ───
+            # ─── THE COURIER: a pre-drawn neon figure, its pose from what it is doing ───
+            # The frame comes from distance travelled in every pose, not just 'run':
+            # the wheel keeps turning through a jump and a dash, because it would.
             pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
-            frame = int(self.world_x / RUNNER_STRIDE_PX) % RUNNER_FRAMES if pose == 'run' else 0
+            frame = int(self.world_x / RUNNER_STRIDE_PX) % RUNNER_FRAMES
             gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
             # a live glow on the visor, pulsing
-            hx, hy = runner_joints(pose, frame)[2]
+            hx, hy = runner_joints(pose, frame).head
             gfx.blit(surface, glow_circle(12, 4, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
                          (cx + int(hx) + 3 - 6, btm + int(hy) - 1 - 6))
 
@@ -3757,7 +3770,7 @@ class MenuSystem:
     MENU_TOP = 262                  # the first row
     MENU_SCROLL = 105.0             # px a second the city drifts past
     MENU_NIGHT = 80.0               # a game_time the day/night cycle is fully night at
-    MENU_STREET = HEIGHT - 86       # where the runner's feet are
+    MENU_STREET = HEIGHT - 86       # where the courier's wheel meets the road
     MENU_CHASE_X = 0.74             # ...and how far across, as a share of the width
     MENU_GAP_PX = 200               # how far the Phantom trails the runner, at its closest
     # A run is played with the camera close, so the sprites are sized for that.  The
@@ -3893,8 +3906,8 @@ class MenuSystem:
             gfx.circle(surface, (255, min(255, 150 + burn), 40), eye, int(3.4 * scale))
             gfx.circle(surface, (255, 255, 210), eye, int(1.5 * scale))
 
-        # Its stride is tied to the scroll, so the feet do not skate -- the same
-        # rule the run itself uses to keep a planted foot on the ground.
+        # Its wheel is tied to the scroll, so the tyre does not skate -- the same
+        # rule the run itself uses to keep the contact patch honest.
         step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
         self._draw_menu_streaks(surface, t, rx - RUNNER_AX * scale + 10,
                                 y - 92, y - 30, NEON_CYAN, 4)

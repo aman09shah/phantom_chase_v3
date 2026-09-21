@@ -11,6 +11,7 @@ negative.  The hitbox is 40 x 45 around that point and the body fills most of
 it, so what you see is what catches you.
 """
 
+import collections
 import functools
 import math
 
@@ -162,58 +163,52 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
 
 # ---- the runner ----------------------------------------------------------------------------
 #
-# A figure made of solid, rounded shapes under one outline, so it reads as a person
-# even filled in black -- the silhouette test character artists use -- and drawn at
-# 4x then scaled down smoothly, so its edges are clean rather than stepped.
+# The player is a courier on a single wheel.  This is a deliberate replacement for the
+# bipedal run cycle that used to live here: a run cycle is the one animation every
+# viewer has ground truth for, and at 72x76 in thin neon line art it reads as two
+# scribbling sticks no matter how correct the IK is.  The Phantom works because its
+# locomotion IS its design -- a floating hem has no ground truth to fail against -- so
+# the player gets the same treatment from the other direction: a machine whose motion
+# is one spinning circle.  Machine against ghost, wheel against float.
 #
-# The run is built the way games plant feet: each foot follows a path -- flat on the
-# ground and sliding back exactly as fast as the ground does, then lifting, kicking
-# up behind, driving the knee forward and reaching for the next step -- and the knee
-# is solved from where the hip and foot are (two-bone IK).  So the planted foot never
-# skates.  Over that: the animator's beats of contact, down, passing and up -- the
-# body lowest just after a foot lands and highest in the flight between steps, both
-# feet off the ground there -- arms swinging against the legs, and a lean into it.
-# Angles are degrees from straight down, positive forward.
+# Three rules hold the drawing together:
+#   * the wheel rolls without slipping, exactly as the planted foot used to: one full
+#     turn per cycle, and the cycle is the wheel's own circumference,
+#   * ONE asymmetric mark on the tyre, because a symmetric pattern tells the eye
+#     nothing about which way it is turning (the trick BB-8's panels exist for), and
+#   * the wheel is drawn BETWEEN the legs -- far leg, wheel, near leg -- so the rider
+#     straddles it instead of being pasted on top of it.
+#
+# Coordinates are relative to the wheel's contact patch: x forward, y up negative.
+# Angles are degrees from straight down; the torso tilts on 180 - lean, so a bigger
+# lean puts the shoulders further AHEAD of the hips.
 
-RUNNER_FRAMES = 16              # one full cycle: a step with each leg
-_CYCLE_PX = 104                 # ground covered in a cycle: two steps, each about the runner's height
-RUNNER_STRIDE_PX = _CYCLE_PX / RUNNER_FRAMES    # a frame per this many pixels run
+RUNNER_FRAMES = 16              # one full turn of the wheel
+_WHEEL_R = 16                   # ...which is this big
+_CYCLE_PX = 2 * math.pi * _WHEEL_R          # so the tyre never skates on the road
+RUNNER_STRIDE_PX = _CYCLE_PX / RUNNER_FRAMES    # a frame per this many pixels travelled
 RUNNER_W, RUNNER_H = 72, 76
-RUNNER_AX, RUNNER_AY = 36, 70   # where the feet sit on the sprite
+RUNNER_AX, RUNNER_AY = 36, 70   # where the wheel touches the road
 RUNNER_POSES = ('run', 'jump', 'fall', 'dash', 'land')
 
 _SS = 4                         # drawn this many times larger, then scaled down
-_THIGH, _SHIN = 11, 11
-_UPPER_ARM, _FOREARM = 8, 8
-_TORSO = 13                     # hip to shoulder
-_NECK = 5                       # shoulder to the centre of the head
-_HEAD_R = 7
+_THIGH, _SHIN = 10, 10
+_UPPER_ARM, _FOREARM = 7.5, 7.5
+_TORSO = 12                     # hip to shoulder
+_NECK = 4.2                     # shoulder to the centre of the head
+_HEAD_R = 6.4
 _OUTLINE = 1.5
-_FOOT = 5                       # ankle to toe
-_SOLE = 2.4 + _OUTLINE          # the shoe's thickness under the ankle
 
-# One leg's cycle, as a fraction p of it.  The foot is on the ground for the first
-# _CONTACT of it, sliding from _PLANT_X ahead of the hip to _PLANT_X behind: that
-# distance at ground speed, so it stays put in the world.  The rest is its swing,
-# through these ankle positions (x forward of the hip, y up negative): toe-off, heel
-# rising behind, heel kicked up, passing under the hip with the knee driven forward,
-# knee high with the shin unfolding, reaching, and down onto the ground again.
-_PLANT_X = 11
-_CONTACT = 2 * _PLANT_X / _CYCLE_PX
-_ANKLE_Y = -_SOLE                                    # an ankle on the ground
-_SWING = ((_CONTACT, (-_PLANT_X, _ANKLE_Y)), (0.32, (-17, -10)), (0.45, (-12, -19)),
-          (0.62, (2, -16)), (0.78, (13, -12)), (0.92, (14, -7)), (1.0, (_PLANT_X, _ANKLE_Y)))
-_HIP_Y = -21.5                  # hip height through a stride...
-_BOB = 1.8                      # ...lower by this just after each landing, higher in the flight
-_ARM_SWING = 50                 # how far each upper arm swings either way
-
-# Held poses: near leg, far leg, near arm, far arm (upper, lower), lean, and whether
-# the pose is in the air (0) or has its feet on the ground (None)
+# Each pose: how high the seat rides above the axle, the lean, where the two foot pegs
+# sit relative to the axle, and where the bars are.  Nothing here is a cycle -- every
+# pose is one held shape, and the animation is the wheel plus the secondary motion below.
 _POSES = {
-    'jump': ((70, -25), (15, -75), (115, 150), (-60, -15), 12, 0),        # knee driven up, arm thrown forward
-    'fall': ((30, 10), (-20, -55), (110, 140), (-75, -40), 6, 0),         # reaching for the ground, arms out
-    'dash': ((55, 20), (-60, -75), (-110, -85), (-95, -70), 34, 0),       # flat out, arms swept back
-    'land': ((75, -45), (40, -80), (60, 110), (20, 80), 24, None),        # knees soaking the drop
+    # seat, lean, near peg, far peg, bar (forward, up)
+    'run':  (13, 42, (10, -5), (7, -7), (14, 10)),      # knees up in front, folded over the bars
+    'jump': (11, 30, (7, -10), (5, -12), (13, 13)),     # knees snapped up, body pulled upright
+    'fall': (13, 36, (12, -2), (9, -4), (14, 10)),      # legs reaching out for the road again
+    'dash': (10, 58, (9, -7), (6, -9), (16, 7)),        # flat over the bars, as low as it goes
+    'land': (9, 34, (8, -9), (5, -11), (13, 11)),       # suspension bottomed out, knees soaking it
 }
 
 
@@ -222,89 +217,56 @@ def _limb(start, angle_deg, length):
     return (start[0] + math.sin(a) * length, start[1] + math.cos(a) * length)
 
 
-def _reach(leg):
-    """How far below the hip this leg's foot reaches, sole and toe included."""
-    upper, lower = leg[:2]
-    ankle = _THIGH * math.cos(math.radians(upper)) + _SHIN * math.cos(math.radians(lower))
-    toe = ankle + _FOOT * math.cos(math.radians(lower + 90))
-    return max(ankle, toe) + _SOLE
+def _bend(a, b, upper, lower, forward=True):
+    """Two-bone IK: the joint between a and b, bent toward the front or the back."""
+    vx, vy = b[0] - a[0], b[1] - a[1]
+    dist = min(math.hypot(vx, vy), upper + lower - 0.01) or 0.01
+    ux, uy = vx / dist, vy / dist
+    along = (upper ** 2 - lower ** 2 + dist * dist) / (2 * dist)
+    out = math.sqrt(max(0.0, upper ** 2 - along ** 2))
+    px, py = -uy, ux
+    if (px > 0) != forward:
+        px, py = -px, -py
+    return (a[0] + ux * along + px * out, a[1] + uy * along + py * out)
 
 
-def _catmull(p0, p1, p2, p3, t):
-    return tuple(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)
-                 for a, b, c, d in zip(p0, p1, p2, p3, strict=True))
+def _micro(frame):
+    """The secondary motion: everything that makes it look alive rather than dragged.
+
+    All of it is periodic over the 16 baked frames, so it costs nothing at run time --
+    the frames are built once and blitted from then on, exactly as the old cycle was.
+    """
+    tw = 2 * math.pi * (frame % RUNNER_FRAMES) / RUNNER_FRAMES
+    return {
+        'spin': tw,                                             # the wheel itself
+        'squat': math.sin(2 * tw) * 0.9,                        # suspension, twice a turn
+        'sway': math.cos(tw) * 0.6,                             # weight rocking fore and aft
+        'lean': math.sin(2 * tw + 1.1) * 2.6,                   # the body answering the road
+        'visor': 0.3 + 0.5 * (0.5 + 0.5 * math.sin(3 * tw)),    # the visor sweeping the street
+        'glow': 0.5 + 0.5 * (0.5 + 0.5 * math.sin(2 * tw)),     # the hub motor pulsing
+        'grip': math.sin(2 * tw + 0.6) * 1.3,                   # hands working the bars
+        'peg': math.sin(2 * tw + 2.0) * 0.8,                    # pegs riding the bumps
+    }
 
 
-def _ankle_at(p):
-    """Where one ankle is, relative to the hip's x and the ground, a fraction p into its cycle."""
-    p %= 1.0
-    if p < _CONTACT:                                    # planted: moving back with the ground
-        return (_PLANT_X - 2 * _PLANT_X * p / _CONTACT, _ANKLE_Y), True
-    keys = _SWING
-    for i in range(len(keys) - 1):
-        (p1, a), (p2, b) = keys[i], keys[i + 1]
-        if p <= p2:
-            before = keys[i - 1][1] if i > 0 else (-_PLANT_X - 4, _ANKLE_Y)
-            after = keys[i + 2][1] if i + 2 < len(keys) else (_PLANT_X - 4, _ANKLE_Y)
-            return _catmull(before, a, b, after, (p - p1) / (p2 - p1)), False
-    return (_PLANT_X, _ANKLE_Y), True
+RunnerRig = collections.namedtuple(
+    'RunnerRig', 'hub hip shoulder head grip peg_near peg_far lean spin glow visor')
 
 
-def _solve_leg(hip, ankle):
-    """Two-bone IK: the thigh and shin angles that put this ankle there, the knee bending forward."""
-    vx, vy = ankle[0] - hip[0], ankle[1] - hip[1]
-    d = min(math.hypot(vx, vy), _THIGH + _SHIN - 0.01)
-    ux, uy = vx / d, vy / d
-    along = (_THIGH ** 2 - _SHIN ** 2 + d * d) / (2 * d)
-    out = math.sqrt(max(0.0, _THIGH ** 2 - along ** 2))
-    px, py = (-uy, ux) if -uy > uy else (uy, -ux)       # the perpendicular pointing forward
-    knee = (hip[0] + ux * along + px * out, hip[1] + uy * along + py * out)
-    upper = math.degrees(math.atan2(knee[0] - hip[0], knee[1] - hip[1]))
-    lower = math.degrees(math.atan2(ankle[0] - knee[0], ankle[1] - knee[1]))
-    return upper, lower
-
-
-def _run_joints(frame):
-    p = (frame % RUNNER_FRAMES) / RUNNER_FRAMES
-    # lowest a little after each foot lands (the down), highest in the flight between
-    sink = math.cos(4 * math.pi * (p - _CONTACT * 0.6))
-    hip = (0, _HIP_Y + _BOB * sink)
-    legs = []
-    for phase in (p, p + 0.5):                          # the far leg half a cycle behind
-        ankle, planted = _ankle_at(phase)
-        upper, lower = _solve_leg(hip, ankle)
-        foot = 90 if planted else lower + 90            # flat on the ground, else square to the shin...
-        if not planted and ankle[1] + _FOOT * math.cos(math.radians(foot)) > _ANKLE_Y:
-            # ...but never through the ground: pushing off, the heel lifts and the toe pivots
-            foot = math.degrees(math.acos(max(-1.0, min(1.0, (_ANKLE_Y - ankle[1]) / _FOOT))))
-        legs.append((upper, lower, foot))
-    # arms against the legs: the near arm furthest back as the near foot reaches forward,
-    # swinging further back than forward, the hand coming up to the chest, not the face
-    arms = []
-    for phase in (p, p + 0.5):
-        swing = -math.cos(2 * math.pi * (phase + 0.05))
-        upper = swing * (_ARM_SWING * 0.8 if swing > 0 else _ARM_SWING * 1.1)
-        arms.append((upper, upper + 85))
-    lean = 14 + 1.5 * sink                              # leaning in hardest as the foot pushes
-    return hip, legs, arms, lean
-
-
-def runner_joints(pose, frame):
-    """Hips, shoulders, head, and each limb's (upper, lower) angles, degrees from straight down."""
-    if pose == 'run':
-        hip, legs, arms, lean = _run_joints(frame)
-        shoulder = _limb(hip, 180 + lean, _TORSO)
-        head = _limb(shoulder, 180 + lean * 0.6, _NECK)
-        return hip, shoulder, head, legs, arms, lean
-    near, far, arm_near, arm_far, lean, air = _POSES[pose]
-    legs, arms = [near, far], [arm_near, arm_far]
-    if air is None:                         # the lower foot on the ground
-        hip = (0, -(max(_reach(leg) for leg in legs) + (air or 0)))
-    else:                                   # in the air: legs tucked under a hip at running height
-        hip = (0, -22)
-    shoulder = _limb(hip, 180 + lean, _TORSO)
-    head = _limb(shoulder, 180 + lean * 0.6, _NECK)
-    return hip, shoulder, head, legs, arms, lean
+def runner_joints(pose, frame=0):
+    """Where every part of the courier is, in coordinates relative to the contact patch."""
+    seat, lean0, pn, pf, (bar_f, bar_u) = _POSES[pose]
+    m = _micro(frame)
+    hub = (0.0, -_WHEEL_R - 1 + m['squat'] * 0.35)
+    hip = (m['sway'] - 4, hub[1] - seat + m['squat'])
+    lean = lean0 + m['lean']
+    shoulder = _limb(hip, 180 - lean, _TORSO)
+    head = _limb(shoulder, 180 - lean * 0.45, _NECK)
+    grip = (hub[0] + bar_f, hub[1] - bar_u + m['squat'] + m['grip'])
+    return RunnerRig(hub, hip, shoulder, head, grip,
+                     (hub[0] + pn[0], hub[1] + pn[1] + m['peg']),
+                     (hub[0] + pf[0], hub[1] + pf[1] - m['peg']),
+                     lean, m['spin'], m['glow'], m['visor'])
 
 
 def _capsule(surf, colour, a, b, r):
@@ -323,81 +285,87 @@ def _mix(a, b, t):
     return tuple(int(x + (y - x) * t) for x, y in zip(a, b, strict=True))
 
 
-@functools.lru_cache(maxsize=256)
+@functools.lru_cache(maxsize=384)
 def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
-    """The runner in one pose: solid shapes under a neon outline, the far limbs darker.
+    """The courier in one pose: solid shapes under a neon outline, the far side darker.
 
-    Shared: do not draw on it.  edge: outline colour (the skin, or white while
-    invincible).  fill: the suit.  accent: visor and scarf.  ghost: 0 solid, else
-    the alpha of a dash afterimage.
+    Shared: do not draw on it.  edge: outline colour (the paint, or white while
+    invincible).  fill: the body.  accent: visor, hub and the tyre's mark.  ghost: 0
+    solid, else the alpha of a dash afterimage.
     """
     big = pygame.Surface((RUNNER_W * _SS, RUNNER_H * _SS), pygame.SRCALPHA)
     big.fill((*edge, 0))            # transparent, but edge-coloured, so the scaled edge doesn't darken
-    hip, shoulder, head, legs, arms, lean = runner_joints(pose, frame)
+    rig = runner_joints(pose, frame)
+    suit = _mix(fill, edge, 0.28)
+    far_edge, far_fill = _mix(fill, edge, 0.26), _mix(fill, edge, 0.05)
+    o = _OUTLINE
 
     def at(p):
         return ((RUNNER_AX + p[0]) * _SS, (RUNNER_AY + p[1]) * _SS)
 
-    suit = _mix(fill, edge, 0.28)           # a mid-tone, so the figure is a solid shape
-    suit_far = _mix(fill, edge, 0.12)
-    edge_far = _mix(fill, edge, 0.55)
-    o = _OUTLINE
+    def leg(peg, near):
+        c_e, c_f = (edge, suit) if near else (far_edge, far_fill)
+        knee = _bend(rig.hip, peg, _THIGH, _SHIN, forward=True)
+        for grow, colour in ((o if near else o * 0.75, c_e), (0, c_f)):
+            _capsule(big, colour, at(rig.hip), at(knee), (2.9 + grow) * _SS)
+            _capsule(big, colour, at(knee), at(peg), (2.3 + grow) * _SS)
+            if near:                                # only the near boot gets a sole
+                _capsule(big, colour, at((peg[0] - 3.4, peg[1] + 0.8)),
+                         at((peg[0] + 1.8, peg[1] + 0.8)), (1.7 + grow) * _SS)
 
-    def leg_parts(angles, near):
-        knee = _limb(hip, angles[0], _THIGH)
-        ankle = _limb(knee, angles[1], _SHIN)
-        foot = angles[2] if len(angles) > 2 else angles[1] + 90
-        toe = _limb(ankle, foot, _FOOT)                # the foot points forward
-        return [(hip, knee, 3.6), (knee, ankle, 3.0), (ankle, toe, 2.4 if near else 2.2)]
+    def arm(near):
+        c_e, c_f = (edge, suit) if near else (far_edge, far_fill)
+        grip = rig.grip if near else (rig.grip[0] - 3.5, rig.grip[1] + 1.5)
+        elbow = _bend(rig.shoulder, grip, _UPPER_ARM, _FOREARM, forward=False)
+        for grow, colour in ((o if near else o * 0.75, c_e), (0, c_f)):
+            _capsule(big, colour, at(rig.shoulder), at(elbow), (2.4 + grow) * _SS)
+            _capsule(big, colour, at(elbow), at(grip), (2.1 + grow) * _SS)
 
-    def arm_parts(angles):
-        elbow = _limb(shoulder, angles[0], _UPPER_ARM)
-        hand = _limb(elbow, angles[1], _FOREARM)
-        return [(shoulder, elbow, 2.6), (elbow, hand, 2.3)]
+    # --- behind the wheel: the far leg, and nothing else.  A second arm back there is
+    # --- pure noise at this size; one arm on the bars is enough to read as holding on.
+    leg(rig.peg_far, False)
 
-    def group(parts, fill_c, edge_c, tip=None):
-        """Draw some parts as one shape: every outline first, then every fill."""
-        for grow, colour in ((o, edge_c), (0, fill_c)):
-            for a, b, r in parts:
-                _capsule(big, colour, at(a), at(b), (r + grow) * _SS)
-        if tip:                                     # a bright shoe or glove at the end of a limb
-            a, b, r = tip
-            _capsule(big, edge_c, at(a), at(b), r * _SS * 0.8)
+    # --- the wheel: a bright rim, a hole you can see the city through, and one mark ---
+    pygame.draw.circle(big, edge, at(rig.hub), (_WHEEL_R + 1.4) * _SS)
+    pygame.draw.circle(big, _mix(fill, edge, 0.10), at(rig.hub), _WHEEL_R * _SS)
+    pygame.draw.circle(big, (6, 6, 14), at(rig.hub), (_WHEEL_R - 3.4) * _SS)
+    for k, (length, width, colour) in enumerate(((_WHEEL_R - 1.2, 2.1, accent),
+                                                 (_WHEEL_R - 5.5, 1.3, _mix(accent, fill, 0.55)))):
+        ang = rig.spin + k * 2.3        # the two marks unequal and out of step, on purpose
+        tip = (rig.hub[0] + math.sin(ang) * length, rig.hub[1] + math.cos(ang) * length)
+        _capsule(big, colour, at(rig.hub), at(tip), width * _SS)
 
-    # The scarf, streaming back from the neck: the one thing that trails, so motion reads
-    wave = math.sin(2 * math.pi * frame / RUNNER_FRAMES) * 2
-    neck = _limb(shoulder, 180 + lean, 1)
-    tail1 = (neck[0] - 9, neck[1] + 1 + wave * 0.5)
-    tail2 = (neck[0] - 16, neck[1] + 3 - wave)
-    for grow, colour in ((o * 0.8, _mix(accent, fill, 0.35)), (0, accent)):
-        _capsule(big, colour, at(neck), at(tail1), (1.8 + grow) * _SS)
-        _capsule(big, colour, at(tail1), at(tail2), (1.2 + grow) * _SS)
-
-    # far side, darker, behind the body
-    far_leg = leg_parts(legs[1], False)
-    group(far_leg, suit_far, edge_far, far_leg[2])
-    group(arm_parts(arms[1]), suit_far, edge_far)
-
-    # the body: torso, a tapered shape broader at the chest, then the helmet
-    chest = _limb(hip, 180 + lean, _TORSO * 0.62)
-    torso = [(hip, chest, 4.2), (chest, shoulder, 5.0)]
+    # --- the frame hung off the axle: a seat post and a stem out to the bars ---
     for grow, colour in ((o, edge), (0, suit)):
-        for a, b, r in torso:
-            _capsule(big, colour, at(a), at(b), (r + grow) * _SS)
-        pygame.draw.circle(big, colour, at(head), (_HEAD_R + grow) * _SS)
-    # a neon seam down the chest and a visor across the face, looking forward
-    seam_top, seam_bottom = _limb(hip, 180 + lean, _TORSO - 2), _limb(hip, 180 + lean, 3)
-    pygame.draw.line(big, accent, at((seam_top[0] + 2, seam_top[1])), at((seam_bottom[0] + 1, seam_bottom[1])), 2 * _SS)
-    visor = [at((head[0] - 1, head[1] - 3)), at((head[0] + _HEAD_R + 0.5, head[1] - 3)),
-             at((head[0] + _HEAD_R, head[1] + 1.5)), at((head[0] - 1, head[1] + 1.5))]
-    pygame.draw.polygon(big, accent, visor)
-    pygame.draw.circle(big, _mix(accent, (255, 255, 255), 0.6), at((head[0] + 4, head[1] - 1.5)), 1 * _SS)
+        _capsule(big, colour, at((rig.hub[0] - 1.5, rig.hub[1] + 1)),
+                 at((rig.hip[0], rig.hip[1] + 2)), (2.1 + grow) * _SS)
+        _capsule(big, colour, at((rig.hub[0] + 2, rig.hub[1] - 1)), at(rig.grip), (1.7 + grow) * _SS)
+    pygame.draw.circle(big, edge, at(rig.hub), 3.6 * _SS)
+    pygame.draw.circle(big, suit, at(rig.hub), 2.2 * _SS)
+    pygame.draw.circle(big, _mix(accent, suit, 1 - rig.glow), at(rig.hub), 1.1 * _SS)
 
-    # near side, in front
-    near_leg = leg_parts(legs[0], True)
-    group(near_leg, suit, edge, near_leg[2])
-    arm = arm_parts(arms[0])
-    group(arm, suit, edge, (arm[1][1], arm[1][1], 2.6))
+    # --- in front of the wheel: the body, then the near leg and the near arm over it ---
+    chest = _limb(rig.hip, 180 - rig.lean, 8)
+    for grow, colour in ((o + 0.2, edge), (0, suit)):
+        _capsule(big, colour, at(rig.hip), at(chest), (3.6 + grow) * _SS)
+        _capsule(big, colour, at(chest), at(rig.shoulder), (5.4 + grow) * _SS)
+        pygame.draw.circle(big, colour, at(rig.head), (_HEAD_R + grow) * _SS)
+    pygame.draw.line(big, accent, at(_limb(rig.hip, 180 - rig.lean, 10.5)),
+                     at(_limb(rig.hip, 180 - rig.lean, 3)), 2 * _SS)
+    # the visor, swept back along the lean, so the helmet points where it is going
+    fx, fy = math.sin(math.radians(90 - rig.lean)), math.cos(math.radians(90 - rig.lean))
+    ux, uy = math.sin(math.radians(180 - rig.lean)), math.cos(math.radians(180 - rig.lean))
+
+    def face(forward, up):
+        return (rig.head[0] + fx * forward + ux * up, rig.head[1] + fy * forward + uy * up)
+
+    pygame.draw.polygon(big, accent, [at(face(-1.4, 2.8)), at(face(6.8, 2.2)),
+                                      at(face(6.4, -2.2)), at(face(-1.4, -2.2))])
+    pygame.draw.circle(big, _mix(accent, (255, 255, 255), rig.visor),
+                       at(face(3.2 + rig.visor * 1.5, 0.3)), 1.3 * _SS)
+    leg(rig.peg_near, True)
+    arm(True)
+    pygame.draw.circle(big, accent, at(rig.grip), 1.7 * _SS)
 
     surf = d.surface((RUNNER_W, RUNNER_H), pygame.SRCALPHA)
     pygame.transform.smoothscale(big, pygame.Surface.get_size(surf), surf)

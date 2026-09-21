@@ -129,6 +129,17 @@ def bake(out_dir, ffmpeg, quality=6):
     clips.update({f"music/{name}": sounds.music[name] for name in g.MUSIC_NAMES})
     clips.update({f"boot/{name}": boot.sounds[name] for name in g.BOOT_SOUND_NAMES})
 
+    # Nothing gets baked flat-topped.  Clipping is what made the music burst: a run of
+    # samples pinned at the rails is a square wave, and a track that plays under the
+    # whole game was doing it 210 times a loop.  Catch it here rather than by ear.
+    for rel, sound in clips.items():
+        mono = pg.sndarray.array(sound)[:, 0].astype(float) / 32768
+        pinned = np.abs(mono) >= 0.999
+        runs = int(np.sum(pinned[2:] & pinned[1:-1] & pinned[:-2]))
+        if runs:
+            raise SystemExit(f"{rel}: clipped -- {runs} samples sit in a flat top at full scale. "
+                             f"Give it headroom in the synthesis instead of clamping it.")
+
     out = Path(out_dir)
     total = 0
     with tempfile.TemporaryDirectory() as tmp:

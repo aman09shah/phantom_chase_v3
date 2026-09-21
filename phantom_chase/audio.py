@@ -14,6 +14,32 @@ except ImportError:         # the browser build ships the baked files instead
 # SOUND MANAGER
 # ============================================================================
 
+# How loud a music track is allowed to get, as a peak.  Both sit well below full
+# scale on purpose: a track, the tension layer and a sound effect all play at once,
+# and the mixer sums them before it clamps.  Without this headroom the sum clips --
+# and worse, the tracks were being clipped on their own way in, np.clip flat-topping
+# the mix at full scale.  That is what made the music burst rather than play: the
+# chase track had 210 runs of samples pinned at the rails, the longest 83 samples
+# long -- nearly two milliseconds of square wave, over and over, under everything.
+MUSIC_PEAK = 0.40           # -8 dBFS
+TENSION_PEAK = 0.25         # -12 dBFS, since it lays on top of a track
+
+
+def _level(wave, ceiling, gain=None):
+    """A track scaled to *ceiling* (or by a shared *gain*), never clipped to it.
+
+    Turning a mix down keeps its shape; clipping it squares off every peak.  Pass
+    *gain* to level several tracks together, so the quiet ones stay quieter.
+    """
+    import numpy as np
+    if gain is None:
+        gain = ceiling / (float(np.abs(wave).max()) or 1.0)
+    out = wave * gain
+    peak = float(np.abs(out).max())
+    if peak > 0.95:                     # a shared gain can still overshoot: never clip
+        out *= 0.95 / peak
+    return (out * 32767).astype(np.int16)
+
 # Audio baked from the synthesis below by tools/bake_audio.py. Loading the files is
 # faster than synthesising at start-up, and needs no numpy, which the browser build
 # cannot count on. If any file is missing the game synthesises instead.
@@ -245,8 +271,7 @@ class SoundManager:
         fade = int(sr * 0.15)
         mix[:fade] *= np.linspace(0, 1, fade)
         mix[-fade:] *= np.linspace(1, 0, fade)
-        mix = np.clip(mix, -1, 1)
-        s = (mix * 32767 * 1.0).astype(np.int16)
+        s = _level(mix, MUSIC_PEAK)
         self.menu_music = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
     def _generate_game_music(self):
@@ -385,8 +410,11 @@ class SoundManager:
         mix[:fade] *= np.linspace(0, 1, fade)
         mix[-fade:] *= np.linspace(1, 0, fade)
 
-        mix = np.clip(mix, -1, 1)
-        s = (mix * 32767 * 1.0).astype(np.int16)
+        # One gain for the chase and every district track built from it, so a district
+        # layer reads as something laid ON the chase rather than the whole track being
+        # re-levelled around it -- which would flatten the difference between them.
+        self._music_gain = MUSIC_PEAK / (float(np.abs(mix).max()) or 1.0)
+        s = _level(mix, MUSIC_PEAK, self._music_gain)
         self.game_music = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
     def _generate_district_music(self):
@@ -470,7 +498,7 @@ class SoundManager:
         edge = int(sr * 0.1)
         tension[:edge] *= np.linspace(0, 1, edge)
         tension[-edge:] *= np.linspace(1, 0, edge)
-        s = (np.clip(tension, -1, 1) * 32767).astype(np.int16)
+        s = _level(tension, TENSION_PEAK)
         self.music['tension'] = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
         fade = int(sr * 0.1)
@@ -479,7 +507,7 @@ class SoundManager:
             mix = self._chase * 0.9 + layer
             mix[:fade] *= np.linspace(0, 1, fade)
             mix[-fade:] *= np.linspace(1, 0, fade)
-            s = (np.clip(mix, -1, 1) * 32767).astype(np.int16)
+            s = _level(mix, MUSIC_PEAK, self._music_gain)
             self.music[name] = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
     def play_music(self, track='menu', fade_ms=0):

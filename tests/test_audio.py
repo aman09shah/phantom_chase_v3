@@ -49,3 +49,37 @@ def test_every_effect_is_baked_at_its_loudness():
         level = bake.loudest_rms_db(mono[:, 0].astype(float) / 32768)
         assert abs(level - target) < 1.5, (name, level, target)
     assert np.isfinite(level)
+
+
+def test_no_music_track_is_clipped():
+    """A clipped track is a square wave under the whole game: that was the bursting.
+
+    np.clip used to flat-top every music mix at full scale -- the chase track alone
+    had 210 runs of pinned samples.  The tracks are levelled down now instead, which
+    also leaves the mixer room to sum a track, the tension layer and an effect
+    without clamping the result.
+    """
+    import numpy as np
+
+    sounds = game.SoundManager()
+    assert sounds.source == "baked"
+    for name in game.MUSIC_NAMES:
+        mono = game.pygame.sndarray.array(sounds.music[name])[:, 0].astype(float) / 32768
+        pinned = np.abs(mono) >= 0.999
+        assert not (pinned[2:] & pinned[1:-1] & pinned[:-2]).any(), name
+        assert np.abs(mono).max() <= 0.55, (name, np.abs(mono).max())
+
+
+def test_a_track_the_tension_layer_and_an_effect_fit_together():
+    """The three things that play at once have to sum below full scale, or the mixer clamps."""
+    import numpy as np
+
+    sounds = game.SoundManager()
+
+    def peak(sound):
+        return float(np.abs(game.pygame.sndarray.array(sound)[:, 0]).max()) / 32768
+
+    loudest_effect = max(peak(sounds.sounds[n]) for n in game.SFX_NAMES)
+    for name in game.MUSIC_NAMES:
+        if name.startswith("game"):
+            assert peak(sounds.music[name]) + peak(sounds.music["tension"]) + loudest_effect < 1.2, name

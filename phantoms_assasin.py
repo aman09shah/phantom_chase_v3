@@ -4147,22 +4147,40 @@ class BootScreen:
     """Cinematic boot sequence that plays before the menu."""
 
     # ---- Timing ----
-    # Phase 0 (boot):        0.00 - 3.60s   a terminal comes up and reports a bad link
-    # Phase 1 (corruption):  3.60 - 7.40s   something is on the other end of it
-    # Phase 2 (RUN):         7.40 - 9.00s   a cut, a held black beat, then the city
+    # Phase 0 (boot):        0.00 -  4.60s   the machine works, and is already wrong
+    # Phase 1 (corruption):  4.60 -  9.60s   it gets worse in steps, then speaks
+    # Phase 2 (RUN):         9.60 - 11.50s   a cut, a long dark, then RUN.
     #
-    # It used to run 11.8s, of which about three were dead: 1.6s of a blinking
-    # cursor doing nothing, and a 1.2s fade to black that drained the corruption
-    # away rather than ending it.  Both are gone.  The corruption now ramps on a
-    # curve that arrives at full exactly as the white flash lands, so act two is
-    # cut off at its loudest instead of running out of energy.
-    PHASE1_START = 3.6
-    PHASE2_START = 7.4
-    BLACKOUT_TIME = 7.4
-    RUN_APPEAR = 7.95                   # after a held black beat: the best beat it had
-    TRANSITION = 9.0
-    BAR_START, BAR_END = 2.2, 3.15      # the loading bar fills in this window
+    # Two different problems have been fixed here and they pull opposite ways.  The
+    # original 11.8s had about three dead seconds in it -- a cursor blinking at
+    # nothing and a fade that drained the corruption away rather than ending it --
+    # and cutting those to 9.0s left no room to build.  So the length is back, but
+    # none of it is spent waiting: the loading bar stalls short of full, a check
+    # pauses before it answers, one glyph goes wrong before anything admits it, the
+    # corruption climbs in steps with a false calm between them, and the screen goes
+    # quiet right before the voice.  Tension is a thing developing, not a thing
+    # taking a while.
+    PHASE1_START = 4.85                 # UNSTABLE lands at 4.19 and gets a beat to sit
+    PHASE2_START = 9.85
+    BLACKOUT_TIME = 9.85
+    RUN_APPEAR = 10.60                  # 0.18s of flash, then 0.57s of nothing at all
+    TRANSITION = 11.75
+    BAR_START, BAR_END = 1.75, 3.5      # the loading bar fills in this window
+    BAR_STALL = 0.97                    # ...and stops here, and hangs
     HINT_AT = 1.6                       # ...and you are told you can skip all of it
+    # Placed after MEMORY CHECK answers OK and while SIGNAL LINK is sitting there
+    # waiting: the reassurance lands clean, you settle, and then one frame is wrong.
+    GLITCH_AT, GLITCH_S = 3.35, 0.18
+    VOICE_SPEED = 0.075                 # the voice is spelled out, not printed
+
+    # (seconds into phase 1, intensity).  A staircase rather than a curve: each line
+    # that lands makes it worse, then it settles just enough that the next step is
+    # felt as a step.  The dip at 2.55 is the important one -- the screen goes quiet
+    # before the voice, because a line lands harder out of silence than out of noise.
+    CORRUPT_CURVE = ((0.00, 0.00), (0.30, 0.22), (0.75, 0.12), (1.10, 0.14),
+                     (1.60, 0.16), (1.95, 0.40), (2.25, 0.26), (2.55, 0.05),
+                     (2.75, 0.04), (3.20, 0.12), (3.55, 0.20), (4.10, 0.38),
+                     (4.55, 0.68), (5.00, 1.00))
     RUN_GLITCHES = ("RUN.", "RUN_", "R#N.", "RUN!", "R0N.")
 
     # The terminal panel.  The old layout put four lines of small type in the top
@@ -4184,27 +4202,33 @@ class BootScreen:
         self.voice_font = SysFont('consolas', 40, bold=True)
         self.run_font = SysFont('consolas', 120, bold=True)
 
-        # Phase 0: Boot text
+        # Phase 0: boot text.  (trigger, text, hold) -- hold is (character, seconds):
+        # where the line stops and waits.  A check that prints its own answer at
+        # typing speed is a status line; one that stops and thinks is a moment.
         self.boot_lines = [
-            (0.0, "INITIALIZING SYSTEM..."),
-            (0.65, "LOADING CORE MODULES..."),
-            (1.30, "MEMORY CHECK: OK"),
-            (1.75, "SIGNAL LINK: UNSTABLE"),
-            (self.BAR_START, ""),  # loading bar
+            (0.25, "INITIALIZING SYSTEM...", None),
+            (1.00, "LOADING CORE MODULES...", None),
+            # The bar belongs under the line it is the progress of, and it has to be
+            # on screen while it fills: further down the list it only appeared once
+            # the line below it did, by which point it was already at 97% and the
+            # stall had nothing to betray.
+            (self.BAR_START, "", None),
+            (1.95, "MEMORY CHECK: OK", (13, 0.55)),
+            (3.00, "SIGNAL LINK: UNSTABLE", (13, 0.80)),
         ]
         # Phase 1: what the terminal still manages to report.
         self.corrupt_lines = [
-            (self.PHASE1_START + 0.0, "SIGNAL LOST..."),
-            (self.PHASE1_START + 0.5, "RECONNECTING..."),
-            (self.PHASE1_START + 1.0, "ERR0R_#91"),
+            (self.PHASE1_START + 0.00, "SIGNAL LOST..."),
+            (self.PHASE1_START + 0.80, "RECONNECTING..."),
+            (self.PHASE1_START + 1.60, "ERR0R_#91"),
         ]
         # ...and what is not the terminal talking.  These two lines are the moment
         # the sequence stops being a computer and becomes a threat, so they are not
         # log output: no prefix, twice the size, centred, and outside the panel the
         # rest of it is confined to.
         self.voice_lines = [
-            (self.PHASE1_START + 1.9, "...they are watching..."),
-            (self.PHASE1_START + 2.9, "...don't stop..."),
+            (self.PHASE1_START + 2.70, "...they are watching..."),
+            (self.PHASE1_START + 3.60, "...don't stop..."),
         ]
 
         # Typewriter
@@ -4348,6 +4372,16 @@ class BootScreen:
     def start(self):
         self.start_time = time.time()
 
+    def _corruption_at(self, into):
+        """The staircase, interpolated between its keyframes."""
+        curve = self.CORRUPT_CURVE
+        if into <= curve[0][0]:
+            return curve[0][1]
+        for (t0, v0), (t1, v1) in pairwise(curve):
+            if into <= t1:
+                return v0 + (v1 - v0) * (into - t0) / (t1 - t0)
+        return curve[-1][1]
+
     def _glitch_text(self, text, intensity):
         out = list(text)
         for i in range(len(out)):
@@ -4359,11 +4393,21 @@ class BootScreen:
                     out[i] = random.choice('!@#$%^&*<>?/|\\{}')
         return ''.join(out)
 
-    def _typewriter(self, full, trigger, elapsed):
+    def _typewriter(self, full, trigger, elapsed, speed=None, hold=None):
+        """Characters appearing one at a time; *hold* is (character, seconds) to wait."""
+        speed = self.char_speed if speed is None else speed
         dt = elapsed - trigger
         if dt < 0: return ""
-        n = int(dt / self.char_speed)
+        if hold is not None:
+            reached = hold[0] * speed
+            if dt > reached:
+                dt = reached + max(0.0, dt - reached - hold[1])
+        n = int(dt / speed)
         return full[:min(n, len(full))]
+
+    def _answer_at(self, trigger, hold):
+        """When a held line finishes waiting -- which is when its beep should land."""
+        return trigger if hold is None else trigger + hold[0] * self.char_speed + hold[1]
 
     def update(self, dt):
         if self.start_time is None:
@@ -4382,16 +4426,20 @@ class BootScreen:
         # Phase 0: hum starts at boot
         self._play_once('hum', 'hum')
 
-        # Boot line beeps
-        for i, (trigger, full) in enumerate(self.boot_lines):
+        # Boot line beeps.  A held line beeps when its answer arrives, not when it starts
+        for i, (trigger, full, hold) in enumerate(self.boot_lines):
             if full == "": continue
-            if el >= trigger:
+            if el >= self._answer_at(trigger, hold):
                 if "OK" in full:
                     self._play_once(f'boot_{i}', 'ok_beep')
                 elif "UNSTABLE" in full:
                     self._play_once(f'boot_{i}', 'warning')
                 else:
                     self._play_once(f'boot_{i}', 'boot_beep')
+
+        # Something is wrong before anything says so
+        if el >= self.GLITCH_AT:
+            self._play_once('first_wrong', 'crackle')
 
         # Phase 1 transition: glitch burst
         if el >= self.PHASE1_START:
@@ -4412,8 +4460,9 @@ class BootScreen:
             if el >= trigger:
                 self._play_once(f'voice_{i}', 'warning')
 
-        # Random crackle during corruption phase
-        if self.phase == 1 and random.random() < 0.02:
+        # Random crackle, following the intensity -- so the quiet before the voice
+        # is actually quiet rather than merely less bright
+        if self.phase == 1 and random.random() < 0.045 * self.corruption_intensity:
             self._play('crackle')
 
         # Phase 2 transition: flash hit + RUN impact
@@ -4422,16 +4471,15 @@ class BootScreen:
         if el >= self.RUN_APPEAR:
             self._play_once('run_slam', 'run_impact')
 
-        # Loading bar
+        # Loading bar.  It stops just short of full and hangs there: a bar that fills
+        # smoothly to 100% says the machine is fine, and this one is not.
         if self.BAR_START < el:
-            self.loading_bar_progress = min(1.0, (el - self.BAR_START) / (self.BAR_END - self.BAR_START))
+            raw = (el - self.BAR_START) / (self.BAR_END - self.BAR_START)
+            self.loading_bar_progress = min(self.BAR_STALL, raw * self.BAR_STALL)
 
-        # Corruption ramp.  Squared rather than linear, so it is barely there while
-        # the terminal is still reporting and almost all of it arrives in the last
-        # second -- and it reaches exactly 1.0 as the white flash cuts it off.
+        # Corruption: read off CORRUPT_CURVE, which is shaped rather than computed
         if self.phase == 1:
-            phase1_dur = self.PHASE2_START - self.PHASE1_START
-            self.corruption_intensity = min(1.0, ((el - self.PHASE1_START) / phase1_dur) ** 2.2)
+            self.corruption_intensity = self._corruption_at(el - self.PHASE1_START)
         elif self.phase == 0:
             self.corruption_intensity = 0.0
 
@@ -4522,26 +4570,34 @@ class BootScreen:
         gfx.blit(self.surf, head, (x + 22, y - 24))
 
     def _draw_boot(self, el):
-        """Phase 0: the terminal comes up and tells you the link is bad."""
+        """Phase 0: the terminal comes up, and is already wrong."""
         self._draw_panel(el)
         accent = self._accent(el)
+        # One flicker, and every printed line briefly goes wrong, a good second and a
+        # half before anything reports a problem.  You are meant to half-miss it.
+        wrong = self.GLITCH_AT <= el < self.GLITCH_AT + self.GLITCH_S
+        if wrong:
+            self.flicker_dur = max(self.flicker_dur, 0.05)
+        nudge = random.randint(-3, 3) if wrong else 0
         y = self.TEXT_Y
         last_col = accent
-        for trigger, full in self.boot_lines:
+        for trigger, full, hold in self.boot_lines:
             if el < trigger: break
             if full == "":
                 self._draw_bar(y + 8)
                 y += self.LINE_H; continue
-            shown = self._typewriter(full, trigger, el)
+            shown = self._typewriter(full, trigger, el, hold=hold)
+            if wrong:
+                shown = self._glitch_text(shown, 0.28)
             if shown:
                 if "UNSTABLE" in full:   col = (255, 190, 0)
                 elif "OK" in full:       col = (0, 255, 120)
                 else:                    col = accent
                 last_col = col
                 ts = self.mono_font.render("> " + shown, True, col)
-                gfx.blit(self.surf, ts, (self.TEXT_X, y))
+                gfx.blit(self.surf, ts, (self.TEXT_X + nudge, y))
                 if len(shown) < len(full) or int(el * 4) % 2 == 0:
-                    gfx.rect(self.surf, col, (self.TEXT_X + ts.get_width() + 3, y + 2, 13, 25))
+                    gfx.rect(self.surf, col, (self.TEXT_X + nudge + ts.get_width() + 3, y + 2, 13, 25))
             y += self.LINE_H
 
         if el > self.BAR_END and int(el * 3) % 2 == 0:
@@ -4575,7 +4631,7 @@ class BootScreen:
         for i, (trigger, full) in enumerate(self.voice_lines):
             if el < trigger:
                 break
-            shown = self._typewriter(full, trigger, el)
+            shown = self._typewriter(full, trigger, el, speed=self.VOICE_SPEED)
             if not shown:
                 continue
             y = 566 + i * 58
@@ -4598,7 +4654,7 @@ class BootScreen:
 
         # The boot text, still there but going
         y = self.TEXT_Y
-        for _, full in self.boot_lines:
+        for _, full, _hold in self.boot_lines:
             if full == "": y += self.LINE_H; continue
             corrupted = self._glitch_text(full, ci * 0.55)
             c_val = max(0, int(255 * (1 - ci * 1.25)))
@@ -4649,6 +4705,8 @@ class BootScreen:
 
         # The cut.  Held at full white for a moment before it decays, because the
         # flicker pass that runs after this used to knock it down to a grey smear.
+        # What follows it is over half a second of nothing at all: the longest the
+        # sequence holds still, and the reason RUN. lands.
         if dt_black < 0.18:
             alpha = 255 if dt_black < 0.05 else int(255 * (1 - (dt_black - 0.05) / 0.13))
             fl = gfx.surface((WIDTH, HEIGHT)); fl.fill((255, 255, 255)); fl.set_alpha(alpha)

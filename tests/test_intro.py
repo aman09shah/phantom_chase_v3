@@ -55,7 +55,8 @@ def test_every_launch_plays_it(fresh):
     assert again.state == game.STATE_BOOT_SCREEN
 
 
-@pytest.mark.parametrize("seconds", [0.0, 1.0, 2.5, 3.3, 4.0, 5.2, 6.5, 7.2, 7.45, 7.8, 8.2, 8.9])
+@pytest.mark.parametrize("seconds", [0.0, 1.0, 2.4, 2.9, 3.6, 4.3, 4.9, 6.2, 7.3,
+                                     8.2, 9.4, 9.65, 10.0, 10.5, 11.4])
 def test_every_moment_of_the_boot_draws(fresh, seconds):
     fresh.update(1 / 60)
     fresh.boot_screen.start_time -= seconds
@@ -63,31 +64,94 @@ def test_every_moment_of_the_boot_draws(fresh, seconds):
     fresh.draw()
 
 
-def test_it_is_short_enough_to_sit_through_every_launch():
-    """It used to run 11.8s, of which about three were a cursor blinking and a fade."""
-    assert game.BootScreen.TRANSITION <= 9.5
+def test_it_is_long_enough_to_build_and_short_enough_to_sit_through():
+    """It has run at both extremes.  11.8s with three dead seconds in it was long;
+    9.0s with those cut left nothing to build with.  This is the middle, and every
+    second of it has something developing in it."""
+    assert 10.0 <= game.BootScreen.TRANSITION <= 12.5
 
 
-def test_the_corruption_arrives_at_full_exactly_as_the_flash_cuts_it(fresh):
-    """Act two ends on its peak, not by draining away -- so the ramp must finish on time."""
+def test_the_loading_bar_never_finishes(fresh):
+    """It stops short of full and hangs there, which says the machine is not fine
+    a good two seconds before any line admits it."""
     boot = fresh.boot_screen
     fresh.update(1 / 60)
-    seen = []
-    for at in (boot.PHASE1_START + 0.2, boot.PHASE1_START + 1.9, boot.PHASE2_START - 0.02):
-        boot.start_time = time.time() - at
-        boot.update(1 / 60)
-        seen.append(boot.corruption_intensity)
-    assert seen[0] < 0.05                      # barely there while the terminal still reports
-    assert seen[1] < 0.35                      # and still building when the voice speaks
-    assert seen[2] > 0.95                      # then almost all of it in the last moment
-    assert seen == sorted(seen)
+    boot.start_time = time.time() - (boot.BAR_END + 1.0)
+    boot.update(1 / 60)
+    assert 0.9 < boot.loading_bar_progress < 1.0
+    assert boot.loading_bar_progress == pytest.approx(boot.BAR_STALL)
+
+
+def test_a_check_waits_before_it_answers(fresh):
+    """MEMORY CHECK: and SIGNAL LINK: stop before their answer.
+
+    The pause is the drama.  A line that prints its own bad news at typing speed is
+    a status line; one that stops and thinks about it for most of a second is a beat.
+    """
+    boot = fresh.boot_screen
+    held = [(trig, full, hold) for trig, full, hold in boot.boot_lines if hold]
+    assert len(held) == 2
+    for trig, full, (idx, pause) in held:
+        assert pause >= 0.4
+        waiting = boot._typewriter(full, trig, trig + idx * boot.char_speed + pause * 0.5,
+                                   hold=(idx, pause))
+        answered = boot._typewriter(full, trig, trig + idx * boot.char_speed + pause + 0.3,
+                                    hold=(idx, pause))
+        assert waiting == full[:idx]          # stopped, mid-line
+        assert len(answered) > idx            # and then it answers
+
+
+def test_the_beep_lands_with_the_answer_not_with_the_question(fresh):
+    boot = fresh.boot_screen
+    for trig, full, hold in boot.boot_lines:
+        if hold:
+            assert boot._answer_at(trig, hold) > trig + hold[1] * 0.9
+
+
+def test_something_is_wrong_before_anything_says_so(fresh):
+    """One flicker and a few bad glyphs while the terminal still reads clean."""
+    boot = fresh.boot_screen
+    assert boot.GLITCH_AT < boot.PHASE1_START - 1.0
+    assert boot.GLITCH_S < 0.3                      # you are meant to half-miss it
+
+
+def test_the_corruption_climbs_in_steps_and_goes_quiet_before_the_voice(fresh):
+    """A staircase, not a ramp.
+
+    Each line that lands makes it worse and then it settles, so the next step is
+    felt as a step; and it drops almost to nothing right before the voice, because
+    a line lands harder out of silence than out of noise.
+    """
+    boot = fresh.boot_screen
+    spoke_at = boot.voice_lines[0][0] - boot.PHASE1_START
+    hit = boot._corruption_at(0.30)
+    calm = boot._corruption_at(0.90)
+    error = boot._corruption_at(1.95)
+    quiet = boot._corruption_at(spoke_at)
+    peak = boot._corruption_at(boot.PHASE2_START - boot.PHASE1_START)
+    assert calm < hit                               # it steadies after the first hit
+    assert error > hit                              # the next step is worse than the first
+    assert quiet < calm * 0.6                       # and then the floor drops out
+    assert peak > 0.99                              # everything, exactly at the cut
+
+
+def test_the_voice_is_spelled_out_rather_than_printed(fresh):
+    boot = fresh.boot_screen
+    assert boot.VOICE_SPEED > boot.char_speed * 2
+
+
+def test_the_dark_before_run_is_long_enough_to_be_felt(fresh):
+    """The longest the sequence holds still, and the reason RUN. lands at all."""
+    boot = game.BootScreen
+    flash = 0.18
+    assert boot.RUN_APPEAR - boot.BLACKOUT_TIME - flash > 0.45
 
 
 def test_the_panel_is_sized_to_what_it_holds(fresh):
     """A panel stretched to both edges keeps the empty half it was drawn to fix."""
     boot = fresh.boot_screen
     px, _, pw, _ = boot.PANEL
-    widest = max(boot.mono_font.size("> " + full)[0] for _, full in boot.boot_lines)
+    widest = max(boot.mono_font.size("> " + full)[0] for _, full, _h in boot.boot_lines)
     assert px + pw // 2 == pytest.approx(game.WIDTH // 2, abs=8)     # centred on the screen
     assert boot.TEXT_X + widest < px + pw                            # and it fits
     assert pw < game.WIDTH * 0.7
@@ -108,7 +172,7 @@ def test_you_are_told_you_can_skip_it_but_not_over_the_ending(fresh, monkeypatch
     boot = fresh.boot_screen
     real = boot.mono_sm.render
     monkeypatch.setattr(boot.mono_sm, "render", lambda s, *a: shown.append(s) or real(s, *a))
-    for at, want in ((0.4, False), (2.6, True), (6.0, True), (8.2, False)):
+    for at, want in ((0.4, False), (2.6, True), (7.5, True), (10.4, False)):
         shown.clear()
         boot.start_time = time.time() - at
         boot.update(1 / 60)

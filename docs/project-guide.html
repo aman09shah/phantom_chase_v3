@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phantom Chase — Project Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  :root{
+    --ink:#15161c;
+    --ink-2:#4a4d59;
+    --ink-3:#787c8a;
+    --paper:#ffffff;
+    --wash:#f5f6f9;
+    --wash-2:#eceef4;
+    --rule:#dcdee6;
+    --cyan:#0a6f80;
+    --cyan-deep:#084e5b;
+    --magenta:#9c1f66;
+    --amber:#8a5a08;
+    --good:#1d6b3f;
+    --bad:#9a2b2b;
+    --display:'Archivo','Segoe UI',Helvetica,Arial,sans-serif;
+    --body:'Source Serif 4',Georgia,'Times New Roman',serif;
+    --mono:'JetBrains Mono',Consolas,'Courier New',monospace;
+  }
+
+  @page{ size:A4; margin:18mm 16mm 16mm; }
+
+  *{ box-sizing:border-box; }
+  html{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:var(--body); font-size:10.6pt; line-height:1.62;
+    font-variant-numeric:tabular-nums lining-nums;
+  }
+  .sheet{ max-width:172mm; margin:0 auto; padding:0 6mm; }
+
+  p{ margin:0 0 .72em; }
+  strong{ font-weight:600; }
+  em{ font-style:italic; }
+  a{ color:var(--cyan-deep); text-decoration:none; border-bottom:.5px solid var(--rule); }
+  code{ font-family:var(--mono); font-size:.86em; background:var(--wash); padding:.08em .32em;
+        border-radius:3px; color:var(--cyan-deep); }
+  h1,h2,h3,h4{ font-family:var(--display); font-weight:700; line-height:1.18;
+               text-wrap:balance; margin:0; }
+
+  /* ---------- cover ---------- */
+  .cover{ height:245mm; display:flex; flex-direction:column; justify-content:center;
+          page-break-after:always; }
+  .cover .kicker{ font-family:var(--display); font-size:8.5pt; font-weight:700;
+                  letter-spacing:.24em; text-transform:uppercase; color:var(--cyan);
+                  margin-bottom:10mm; }
+  .cover h1{ font-size:40pt; font-weight:800; letter-spacing:-.022em; margin-bottom:5mm; }
+  .cover .sub{ font-family:var(--display); font-size:14pt; font-weight:500; color:var(--ink-2);
+               line-height:1.4; max-width:130mm; }
+  .cover .bar{ height:5px; width:46mm; background:var(--cyan); margin:9mm 0; }
+  .cover dl{ margin:0; display:grid; grid-template-columns:34mm 1fr; gap:2mm 6mm;
+             font-size:9.6pt; max-width:130mm; }
+  .cover dt{ font-family:var(--display); font-weight:600; font-size:8pt;
+             letter-spacing:.1em; text-transform:uppercase; color:var(--ink-3); padding-top:.28em; }
+  .cover dd{ margin:0; color:var(--ink-2); }
+
+  /* ---------- level openers ---------- */
+  .level{ page-break-before:always; }
+  .level-head{ border-top:3px solid var(--ink); padding-top:5mm; margin-bottom:8mm; }
+  .level-head .n{ font-family:var(--display); font-size:8.5pt; font-weight:700;
+                  letter-spacing:.22em; text-transform:uppercase; color:var(--cyan);
+                  display:block; margin-bottom:3mm; }
+  .level-head h2{ font-size:25pt; font-weight:800; letter-spacing:-.018em; }
+  .level-head .lede{ font-family:var(--display); font-weight:500; font-size:11.5pt;
+                     color:var(--ink-2); margin-top:3.5mm; line-height:1.45; max-width:145mm; }
+  .level-head .who{ font-family:var(--mono); font-size:8pt; color:var(--ink-3);
+                    margin-top:4mm; letter-spacing:.02em; }
+
+  h3{ font-size:14pt; margin:9mm 0 3mm; letter-spacing:-.01em; page-break-after:avoid; }
+  h4{ font-size:10.5pt; margin:6mm 0 2mm; letter-spacing:.01em;
+      font-family:var(--display); font-weight:700; page-break-after:avoid; }
+  h3+p,h4+p{ margin-top:0; }
+
+  ul,ol{ margin:0 0 .8em; padding-left:1.15em; }
+  li{ margin-bottom:.34em; }
+  li::marker{ color:var(--ink-3); }
+  dl.terms{ margin:0 0 1em; }
+  dl.terms dt{ font-family:var(--display); font-weight:700; font-size:9.6pt; margin-top:3.4mm; }
+  dl.terms dd{ margin:.15em 0 0; color:var(--ink-2); }
+
+  /* ---------- callouts ---------- */
+  .key{ background:var(--wash); border-left:3px solid var(--cyan); padding:4mm 5mm;
+        margin:5mm 0; page-break-inside:avoid; }
+  .key .label{ font-family:var(--display); font-size:7.6pt; font-weight:700;
+               letter-spacing:.18em; text-transform:uppercase; color:var(--cyan);
+               display:block; margin-bottom:1.8mm; }
+  .key p:last-child{ margin-bottom:0; }
+
+  .warn{ background:#fdf6ec; border-left:3px solid var(--amber); padding:4mm 5mm;
+         margin:5mm 0; page-break-inside:avoid; }
+  .warn .label{ font-family:var(--display); font-size:7.6pt; font-weight:700;
+                letter-spacing:.18em; text-transform:uppercase; color:var(--amber);
+                display:block; margin-bottom:1.8mm; }
+  .warn p:last-child{ margin-bottom:0; }
+
+  .ask{ border:1px solid var(--rule); border-radius:4px; padding:4mm 5mm; margin:4mm 0;
+        page-break-inside:avoid; }
+  .ask .q{ font-family:var(--display); font-weight:700; font-size:10pt; color:var(--magenta);
+           margin-bottom:1.6mm; }
+  .ask p:last-child{ margin-bottom:0; }
+
+  pre{ font-family:var(--mono); font-size:8.4pt; line-height:1.5; background:var(--wash);
+       border:1px solid var(--rule); border-radius:4px; padding:3.5mm 4mm; margin:3.5mm 0;
+       overflow-x:auto; white-space:pre-wrap; page-break-inside:avoid; color:var(--ink); }
+  pre code{ background:none; padding:0; color:inherit; font-size:inherit; }
+  pre .c{ color:var(--ink-3); }
+
+  /* ---------- tables ---------- */
+  table{ width:100%; border-collapse:collapse; margin:4mm 0; font-size:8.8pt;
+         page-break-inside:avoid; }
+  caption{ caption-side:top; text-align:left; font-family:var(--display); font-weight:700;
+           font-size:8pt; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-3);
+           padding-bottom:2mm; }
+  th{ font-family:var(--display); font-weight:700; font-size:7.8pt; letter-spacing:.06em;
+      text-transform:uppercase; color:var(--ink-3); text-align:left;
+      border-bottom:1.5px solid var(--ink); padding:1.6mm 2.6mm 1.6mm 0; vertical-align:bottom; }
+  td{ padding:1.7mm 2.6mm 1.7mm 0; border-bottom:.5px solid var(--rule); vertical-align:top; }
+  tbody tr:last-child td{ border-bottom:1.5px solid var(--ink); }
+  td.num{ font-family:var(--mono); font-size:8.1pt; white-space:nowrap; }
+  td.id{ font-family:var(--mono); font-size:8.1pt; color:var(--ink-3); white-space:nowrap; }
+  .v{ font-family:var(--display); font-size:7.4pt; font-weight:700; letter-spacing:.06em;
+      text-transform:uppercase; white-space:nowrap; }
+  .v.yes{ color:var(--good); } .v.no{ color:var(--ink-3); }
+  .v.opp{ color:var(--bad); } .v.inc{ color:var(--amber); } .v.desc{ color:var(--ink-3); }
+  table.tight td,table.tight th{ padding-right:2mm; }
+
+  /* ---------- contents ---------- */
+  .toc{ page-break-after:always; }
+  .toc ol{ list-style:none; padding:0; margin:6mm 0 0; counter-reset:lv; }
+  .toc > ol > li{ counter-increment:lv; border-bottom:.5px solid var(--rule);
+                  padding:3.2mm 0; display:grid; grid-template-columns:16mm 1fr;
+                  gap:0 5mm; align-items:baseline; }
+  .toc .lv{ font-family:var(--display); font-size:8pt; font-weight:700; letter-spacing:.14em;
+            text-transform:uppercase; color:var(--cyan); }
+  .toc .t{ font-family:var(--display); font-size:12pt; font-weight:700; }
+  .toc .d{ grid-column:2; font-size:9.4pt; color:var(--ink-2); margin-top:.9mm; }
+
+  .stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:4mm; margin:6mm 0; }
+  .stat{ border-top:2px solid var(--ink); padding-top:2.5mm; }
+  .stat .n{ font-family:var(--display); font-size:18pt; font-weight:800; letter-spacing:-.02em;
+            line-height:1; }
+  .stat .l{ font-size:8.4pt; color:var(--ink-2); margin-top:1.5mm; line-height:1.35; }
+
+  .two{ display:grid; grid-template-columns:1fr 1fr; gap:0 7mm; }
+  .note{ font-size:9pt; color:var(--ink-2); }
+  .tag{ font-family:var(--mono); font-size:8.2pt; color:var(--ink-3); }
+  hr{ border:0; border-top:.5px solid var(--rule); margin:7mm 0; }
+  .avoid{ page-break-inside:avoid; }
+
+  @media screen{
+    body{ background:#e9eaef; }
+    .sheet{ background:var(--paper); max-width:186mm; margin:8mm auto;
+            padding:14mm 14mm; box-shadow:0 2px 18px rgba(20,22,30,.13); }
+    .cover{ height:auto; padding:14mm 0 20mm; }
+  }
+  @media screen and (max-width:640px){
+    body{ font-size:11pt; }
+    .sheet{ margin:0; padding:16px; box-shadow:none; }
+    .stats{ grid-template-columns:1fr 1fr; }
+    .two{ grid-template-columns:1fr; }
+    .cover h1{ font-size:30pt; }
+    table{ font-size:8.4pt; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+<!-- ===================== COVER ===================== -->
+<header class="cover">
+  <div class="kicker">Project guide · read in levels</div>
+  <h1>Phantom Chase</h1>
+  <div class="sub">An endless runner, and the experiment that asks whether
+    knowing what a player is about to do makes a better pursuer.</div>
+  <div class="bar"></div>
+  <dl>
+    <dt>Repository</dt><dd>capstone_ai · branch <code>game</code></dd>
+    <dt>Scale</dt><dd>27,228 lines of Python · 848 tests across 59 files</dd>
+    <dt>Research</dt><dd>8 phases · 29 pre-registered claims · frozen at tag <code>v1.0-capstone</code></dd>
+    <dt>Built with</dt><dd>Python 3.13 · pygame-ce · NumPy · PyTorch · scikit-learn</dd>
+    <dt>How to read</dt><dd>Each level repeats the last one in more detail. Stop when it stops being useful; come back when it does again.</dd>
+  </dl>
+</header>
+
+<!-- ===================== CONTENTS ===================== -->
+<section class="toc">
+  <h2 style="font-size:20pt;">Contents</h2>
+  <p class="note" style="margin-top:3mm;">Seven levels. Level 1 assumes you have never
+  seen a line of code. Level 7 assumes you have read the other six. Nothing in a later
+  level contradicts an earlier one — it only adds the detail the earlier one left out.</p>
+  <ol>
+    <li><span class="lv">Level 1</span><span class="t">The idea, in plain words</span>
+      <span class="d">What you built, what you asked, what you found. No jargon at all.</span></li>
+    <li><span class="lv">Level 2</span><span class="t">Playing it</span>
+      <span class="d">The game as a player meets it: modes, moves, districts, progression.</span></li>
+    <li><span class="lv">Level 3</span><span class="t">The map of the code</span>
+      <span class="d">Four pieces, one idea that holds them together, and where to look for what.</span></li>
+    <li><span class="lv">Level 4</span><span class="t">The research, phase by phase</span>
+      <span class="d">Where it started, the eight phases, and what each one actually answered.</span></li>
+    <li><span class="lv">Level 5</span><span class="t">The algorithms, properly</span>
+      <span class="d">Observation spaces, reward, network shapes, hyperparameters, statistics.</span></li>
+    <li><span class="lv">Level 6</span><span class="t">The engineering underneath</span>
+      <span class="d">Determinism, reproducibility, rendering, audio, performance, testing.</span></li>
+    <li><span class="lv">Level 7</span><span class="t">The hard questions</span>
+      <span class="d">Every weak point, stated before anyone else can state it for you.</span></li>
+  </ol>
+  <p class="note" style="margin-top:6mm;">Then: <strong>Appendix A</strong> glossary ·
+  <strong>Appendix B</strong> every command · <strong>Appendix C</strong> all 29 claims.</p>
+</section>
+
+<!-- ===================== LEVEL 1 ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Level 1</span>
+    <h2>The idea, in plain words</h2>
+    <div class="lede">If someone stops you in a corridor and gives you ninety seconds,
+      this is what you say.</div>
+    <div class="who">Assumes: nothing.</div>
+  </div>
+
+  <h3>There are two things in this repository</h3>
+  <p><strong>The first is a game.</strong> You play a small droid on a hover rig running
+  through an endless neon city. Something called the Phantom chases you. You jump gaps,
+  dodge spikes, collect coins, and see how far you get before it catches you. It never
+  ends — the city is generated as you run, so nobody, including you, knows what is coming.</p>
+
+  <p><strong>The second is a science experiment that uses the game as its laboratory.</strong>
+  The question it asks is simple to state: <em>if you tell the chaser what the player is
+  probably about to do, does it catch them faster?</em></p>
+
+  <p>That question matters beyond this game. It is the question behind every enemy in
+  every game that claims to "adapt to you", and behind a lot of work on making software
+  behave sensibly around people. Most games answer it by assertion. This project answers
+  it with an experiment, a number, and an error bar.</p>
+
+  <div class="key">
+    <span class="label">The one-sentence answer</span>
+    <p>Telling the chaser <em>how long ago the player last jumped, dashed and shot</em>
+    made it much better — players survived 5.6 seconds less. Adding a trained model that
+    predicts the player's <em>next</em> move on top of that added nothing measurable.
+    The history mattered. The model did not.</p>
+  </div>
+
+  <h3>Why that is a good result and not a failure</h3>
+  <p>It would have been easy to report the flattering version: "we added a machine-learning
+  player model and the chaser got better." That is even true — the model-fed chaser beats
+  the plain one by 6.2 seconds. But it beats it for the wrong reason. The comparison that
+  answers the actual question is model-fed chaser against history-fed chaser, and there the
+  difference is −0.64 seconds with a confidence interval of −1.99 to +0.71 — an interval
+  that comfortably contains zero, which means "we cannot tell these apart."</p>
+
+  <p>So the honest finding is: <strong>the expensive model was not earning its place.
+  Three cheap numbers were doing the work.</strong> That comparison was written down
+  before the experiment was run, precisely so that it could not be quietly dropped
+  afterwards.</p>
+
+  <h3>Where the project started</h3>
+  <p>The game already existed, and it advertised a learning enemy. It did not have one in
+  any meaningful sense. The learning was thrown away every time the player died. The
+  enemy's chosen action was overwritten a few lines later by a rule that forced it towards
+  the player anyway. Two of its five possible actions did nothing at all. And there was
+  no evaluation of any kind — no measurement, no baseline, no way to tell whether any of
+  it worked.</p>
+
+  <p>The project's real work was turning that into something whose claims can be checked:
+  a simulation that runs without graphics so experiments are fast, an enemy that genuinely
+  controls itself, a population of artificial players to test against, and a rule written
+  in advance for what would count as success.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="n">4,189</div><div class="l">lines at the start, of which about 114 were machine learning</div></div>
+    <div class="stat"><div class="n">27,228</div><div class="l">lines of Python now</div></div>
+    <div class="stat"><div class="n">690×</div><div class="l">faster to simulate than to play</div></div>
+    <div class="stat"><div class="n">29</div><div class="l">claims, each with a verdict decided by a fixed rule</div></div>
+  </div>
+
+  <h3>The words you will need</h3>
+  <dl class="terms">
+    <dt>Endless runner</dt>
+    <dd>A game where you run forward forever and the level is invented as you go.
+      Subway Surfers, Temple Run, Jetpack Joyride.</dd>
+    <dt>Agent</dt>
+    <dd>A piece of software that looks at a situation and chooses an action. Here, the
+      Phantom is the agent: it looks at where you are and picks one of six things to do.</dd>
+    <dt>Reinforcement learning</dt>
+    <dd>Teaching an agent by reward rather than by example. You do not tell it what to do;
+      you score it, and it works out what scores well. It is how you would train a dog,
+      not how you would teach a class.</dd>
+    <dt>Neural network</dt>
+    <dd>A stack of numbers that turns a list of inputs into a list of outputs, where the
+      numbers are adjusted by training until the outputs are useful. Here it turns
+      27 facts about the chase into 6 scores, one per action, and the agent takes the
+      highest.</dd>
+    <dt>Baseline</dt>
+    <dd>The thing you have to beat for a result to mean anything. If a clever method
+      cannot beat a stupid method, you have learned something important about the clever
+      method.</dd>
+    <dt>Confidence interval</dt>
+    <dd>A range the true answer is probably inside. If the range includes zero, you cannot
+      claim a difference. This project reports one for every claim, which is why several
+      claims are reported as not supported.</dd>
+  </dl>
+</section>
+
+<!-- ===================== LEVEL 2 ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Level 2</span>
+    <h2>Playing it</h2>
+    <div class="lede">The game as a player actually meets it. If a teacher sits down at
+      your laptop, this is the order they will discover things in.</div>
+    <div class="who">Assumes: Level 1.</div>
+  </div>
+
+  <h3>Starting it</h3>
+  <pre><code>python phantoms_assasin.py</code></pre>
+  <p>A boot screen plays — a fake terminal starting up, glitching, and failing — then the
+  main menu. The menu is not a static picture: it is the game itself running behind a
+  terminal overlay, with the same city, the same droid and the same Phantom you play with,
+  drifting past at a slower scroll.</p>
+
+  <h3>Three ways to be chased</h3>
+  <p><strong>PLAY</strong> does not start a run straight away. It asks who is chasing you.
+  This is the point where the research and the game meet, and it is worth demonstrating.</p>
+
+  <table>
+    <thead><tr><th style="width:22mm">Mode</th><th>What drives the Phantom</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Rookie</strong></td>
+        <td>Hand-written rules. Sprint when far behind, climb when the player is above,
+          use the ability in range, jump barriers, otherwise advance. Predictable, and
+          the one you can learn to beat. This is also the experiment's baseline chaser.</td></tr>
+      <tr><td><strong>Hunter</strong></td>
+        <td>The trained neural network from the capstone — literally the same weights
+          the experiments were run with, exported to a file the game reads. It is told how
+          long ago you last jumped, dashed and shot. After the run it tells you what it
+          read in your play.</td></tr>
+      <tr><td><strong>Adaptive</strong></td>
+        <td>The scripted rules, plus the Phase 05 difficulty controller. It counts how
+          often you are being hit and moves the threats up or down to keep you in a band
+          measured from real play. It never changes your speed or the level.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="key">
+    <span class="label">The demo moment</span>
+    <p>Play Rookie for thirty seconds, then Hunter. Hunter closes gaps you thought were
+    safe, because it knows your dash is on cooldown. Then show the result card, which
+    names the pattern it exploited. That single comparison is your whole project in
+    ninety seconds of play.</p>
+  </div>
+
+  <h3>The run</h3>
+  <p><strong>You start with nothing but a jump.</strong> The moves arrive as you run, every
+  run, whatever you own:</p>
+  <table class="tight">
+    <thead><tr><th style="width:26mm">Distance</th><th style="width:44mm">Move</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td class="num">120 m</td><td><strong>Anti-Grav Boots</strong></td><td>A second jump in mid-air.</td></tr>
+      <tr><td class="num">250 m</td><td><strong>Phase Dash</strong></td><td>A burst of speed, invincible while it lasts. Dashing through a Phantom attack at the right moment is a "perfect dash" and stuns it.</td></tr>
+      <tr><td class="num">300 m</td><td><strong>Neural Blaster</strong></td><td>Fireballs backwards, which stun the Phantom.</td></tr>
+    </tbody>
+  </table>
+  <p>This is a deliberate design decision, not an accident: it means every run has an arc
+  — bare, then capable — and it means a new player and a player with 10,000 coins have the
+  same first two minutes. The shop sells <em>levels</em> of these moves (faster recharge,
+  a mid-air dash that holds its height), never the moves themselves.</p>
+
+  <h4>Health is six pips</h4>
+  <p>Not a health bar with hundreds of points. Six discrete pips, and everything that hits
+  you costs exactly one — the Phantom, a spike, a bomb. You can count your remaining
+  mistakes at a glance, which is the whole point. Reinforced Armor buys extra pips.</p>
+
+  <h4>The city changes every 300 metres</h4>
+  <p>Five districts in a fixed cycle. Each has its own sky, its own landmarks on the
+  horizon, its own hazard mix, its own platform neon and its own music track. Each opens
+  with a clear stretch of street while the colours blend across and its name comes up.</p>
+  <table class="tight">
+    <thead><tr><th style="width:30mm">District</th><th style="width:40mm">Leans on</th><th>Horizon</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Neon Row</strong></td><td>The original mix</td><td>Billboards on lattice sign towers</td></tr>
+      <tr><td><strong>The Stacks</strong></td><td>Rooftops and ledges</td><td>Water tanks and aerials on stepped roofs</td></tr>
+      <tr><td><strong>The Foundry</strong></td><td>Spikes underfoot</td><td>Smoking chimneys</td></tr>
+      <tr><td><strong>Skyway</strong></td><td>Gaps in the road</td><td>Suspension pylons with cables strung between them</td></tr>
+      <tr><td><strong>Blackout</strong></td><td>Walls in the dark</td><td>Leaning ruins, one window still flickering</td></tr>
+    </tbody>
+  </table>
+  <p>Once per district the Phantom does something it never otherwise does: an ambush from
+  ahead, or a split into two.</p>
+
+  <h4>The way up</h4>
+  <p>A jump clears about 140 px on a 720 px screen, so for a long time the whole game
+  lived in a narrow band across the middle. Two things open the top half:
+  <strong>launch pads</strong> throw you to the rooftops on contact, needing no earned
+  move; <strong>updraft vents</strong> are tall columns you climb by holding jump, letting
+  go when you like. Up there the coins come thicker and there are no walls — the risk is
+  the gaps between rooftops.</p>
+
+  <h4>Other threats</h4>
+  <ul>
+    <li><strong>Cyber Gun</strong> — charges a shot at players who have gone a while
+      without being hit. It exists to challenge people who are cruising.</li>
+    <li><strong>Heli Bomber</strong> — drops bombs where you <em>will</em> be in a second,
+      under a red marker. It keeps pressing after your speed levels off.</li>
+  </ul>
+
+  <h3>Progression, and what persists</h3>
+  <ul>
+    <li><strong>Score</strong> — 10 per metre, 25 per coin. Ten coins in a row doubles what
+      each is worth; twenty triples it; missing one resets the combo.</li>
+    <li><strong>Shop</strong> — move levels, armour pips, revive tokens, a coin magnet, a
+      score multiplier, and six skins.</li>
+    <li><strong>Daily Run</strong> — one seeded level a day, the same moves for everyone,
+      one life, no score upgrades. Everyone gets the same city.</li>
+    <li><strong>Ghosts</strong> — your best run replayed beside you.</li>
+    <li><strong>Missions</strong> — three active at a time, one-run goals or running
+      totals; finishing one pays XP and coins and raises the next one's bar.</li>
+  </ul>
+
+  <h3>Everything you see and hear is generated</h3>
+  <p>The repository contains <strong>no image files at all</strong>. Every sprite, every
+  particle, every building is drawn from code at runtime. The audio is synthesised with
+  NumPy — menu synthwave, a chase track, one track per district, and every sound effect —
+  then baked to Ogg files so the game starts instantly. Delete <code>assets/audio</code>
+  and the game synthesises it all again on the way up.</p>
+</section>
+
+<!-- ===================== LEVEL 3 ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Level 3</span>
+    <h2>The map of the code</h2>
+    <div class="lede">Four pieces, and one architectural idea that makes the whole project
+      possible. If you remember one thing from this level, remember the idea.</div>
+    <div class="who">Assumes: Levels 1–2. Some programming vocabulary.</div>
+  </div>
+
+  <h3>The idea: the simulation has no eyes</h3>
+  <p>A normal game loop does everything at once — move the world, then draw it, sixty times
+  a second, locked to a clock. That is fine for playing and hopeless for research, because
+  an experiment that needs ten thousand games would take a week of real time.</p>
+
+  <p>So the world simulation was pulled out into a class called <code>SimCore</code>. It
+  advances the world one frame at a time and knows nothing about pixels, windows or clocks.
+  <strong>Two very different things drive it:</strong></p>
+
+  <table>
+    <thead><tr><th style="width:38mm">Driver</th><th>What it adds</th><th style="width:30mm">Speed</th></tr></thead>
+    <tbody>
+      <tr><td><code>Game</code> (the game)</td><td>Rendering, sound, menus, input, a 60 fps clock</td><td class="num">60 steps/s</td></tr>
+      <tr><td><code>ChaseEnv</code> (the harness)</td><td>Nothing. It runs flat out.</td><td class="num">41,371 steps/s</td></tr>
+    </tbody>
+  </table>
+
+  <div class="key">
+    <span class="label">Why this is the highest-leverage decision in the project</span>
+    <p>690× faster. It is the difference between one 60-second episode per real minute and
+    thousands per minute. Every experiment in the project depends on it, and the roadmap
+    names it as the critical path for exactly that reason. It also means the game and the
+    experiments can never drift apart: they are literally the same physics.</p>
+  </div>
+
+  <h3>The four pieces</h3>
+
+  <h4>1 · <code>phantoms_assasin.py</code> — the game <span class="tag">7,854 lines</span></h4>
+  <p>One large file, deliberately. It holds every game system and, at the bottom, the two
+  classes that matter most:</p>
+  <ul>
+    <li><code>SimCore</code> — the renderer-free world step. Physics, collisions, the
+      chaser, hazards, coins, districts, scoring.</li>
+    <li><code>Game</code> — the shell around it: menus, HUD, shop, stats, guide, boot
+      screen, save file, input, sound, and the draw call.</li>
+  </ul>
+  <p class="note">Other notable classes: <code>Player</code>, <code>ChaserEnemy</code>,
+  <code>CyberGun</code>, <code>HeliBomber</code>, <code>InfiniteWorldGenerator</code>,
+  <code>ParallaxBackground</code>, <code>LaunchPad</code>, <code>Updraft</code>,
+  <code>MenuSystem</code>, <code>BootScreen</code>, and <code>ChaseObs</code> — the
+  observation object handed to whatever is driving the Phantom.</p>
+
+  <h4>2 · <code>phantom_chase/</code> — the game's own library <span class="tag">2,700 lines</span></h4>
+  <table class="tight">
+    <thead><tr><th style="width:34mm">Module</th><th>Holds</th></tr></thead>
+    <tbody>
+      <tr><td><code>draw.py</code></td><td>Resolution independence. Game code is written in 1280×720; this draws at whatever the screen really is.</td></tr>
+      <tr><td><code>render.py</code></td><td>Caches — fonts, text, glow surfaces — built once and shared.</td></tr>
+      <tr><td><code>sprites.py</code></td><td>Every sprite, baked once at startup: the droid's 16-frame cycle in five poses, the Phantom.</td></tr>
+      <tr><td><code>skyline.py</code></td><td>The landmarks on each district's horizon.</td></tr>
+      <tr><td><code>districts.py</code></td><td>The five districts as pure data: skies, tints, neon, hazard multipliers, music, setpieces.</td></tr>
+      <tr><td><code>tuning.py</code></td><td>Every balance constant in the game, in one file with the reasoning beside it.</td></tr>
+      <tr><td><code>audio.py</code></td><td>Synthesis and playback, with headroom management.</td></tr>
+      <tr><td><code>hunter.py</code></td><td><strong>The trained network, in pure Python.</strong> See Level 5.</td></tr>
+      <tr><td><code>reading.py</code></td><td>Turns a run's jumps, dashes and shots into the lines Hunter mode shows afterwards.</td></tr>
+      <tr><td><code>missions.py</code>, <code>pad.py</code>, <code>screen.py</code></td><td>Missions and account level, gamepad handling, screen constants.</td></tr>
+    </tbody>
+  </table>
+
+  <h4>3 · <code>phantom/</code> — the research harness <span class="tag">8,052 lines</span></h4>
+  <table class="tight">
+    <thead><tr><th style="width:34mm">Module</th><th>Holds</th></tr></thead>
+    <tbody>
+      <tr><td><code>envs/chase_env.py</code></td><td>The Gym-style wrapper: <code>reset()</code>, <code>step(action)</code>.</td></tr>
+      <tr><td><code>agents/</code></td><td>The chasers — <code>tabular.py</code>, <code>dqn.py</code>, <code>features.py</code>, <code>baselines.py</code>.</td></tr>
+      <tr><td><code>players/</code></td><td>The artificial players — <code>archetypes.py</code>, <code>telemetry.py</code>, <code>perception.py</code>, <code>models.py</code>, <code>context.py</code>, <code>clone.py</code>, <code>finetune.py</code>.</td></tr>
+      <tr><td><code>dda/</code></td><td>Dynamic difficulty — <code>signals.py</code>, <code>skill.py</code>, <code>controller.py</code>, <code>evaluate.py</code>.</td></tr>
+      <tr><td><code>experiment.py</code></td><td>Runs a condition: trains policies, evaluates them, logs everything.</td></tr>
+      <tr><td><code>stats.py</code></td><td>Bootstrap intervals, permutation tests, Cliff's delta.</td></tr>
+      <tr><td><code>claims.py</code></td><td><strong>Turns logged results into verdicts by a fixed rule.</strong></td></tr>
+      <tr><td><code>reproduce.py</code></td><td>One command that rebuilds every table and figure from the logs.</td></tr>
+      <tr><td><code>demo.py</code></td><td>The learned chaser and the scripted one side by side, on the same level.</td></tr>
+      <tr><td><code>seeding.py</code></td><td>One place that seeds everything the simulation draws from.</td></tr>
+      <tr><td><code>nulls.py</code></td><td>Stand-ins for sound and input, so the simulation can run with neither.</td></tr>
+    </tbody>
+  </table>
+
+  <h4>4 · <code>tools/</code> — development tooling</h4>
+  <p>Not part of the game or the experiments; the instruments used to build them.</p>
+  <table class="tight">
+    <thead><tr><th style="width:44mm">Tool</th><th>Answers</th></tr></thead>
+    <tbody>
+      <tr><td><code>bench_draw.py</code></td><td>How long does each screen take to draw, against the 16.7 ms budget?</td></tr>
+      <tr><td><code>draw_sections.py</code></td><td>Which part of a frame is expensive?</td></tr>
+      <tr><td><code>golden_frames.py</code></td><td>Did this change alter what the game looks like? (capture / compare)</td></tr>
+      <tr><td><code>filmstrip.py</code></td><td>Consecutive frames of a real run, labelled with the physics. How does it <em>animate</em>?</td></tr>
+      <tr><td><code>sim_careers.py</code></td><td>What does a player's first hour feel like, simulated many times?</td></tr>
+      <tr><td><code>bake_audio.py</code></td><td>Synthesise the audio and write the Ogg files.</td></tr>
+      <tr><td><code>export_hunter.py</code></td><td>Turn a PyTorch checkpoint into the JSON the game reads.</td></tr>
+      <tr><td><code>package_testers.py</code></td><td>Build the zip you hand to a playtester.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>The rest of the tree</h3>
+  <ul>
+    <li><code>results/</code> — every experiment's logs, plus the tables and figures built from them.</li>
+    <li><code>docs/</code> — the report, the evaluation protocol, the demo, and this guide.</li>
+    <li><code>tests/</code> — 848 tests in 59 files.</li>
+    <li><code>ROADMAP.md</code> — the plan the whole thing was built against, written first.</li>
+  </ul>
+</section>
+
+<!-- ===================== LEVEL 4 ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Level 4</span>
+    <h2>The research, phase by phase</h2>
+    <div class="lede">Eight phases, each with a question it was written to answer and a
+      criterion for success written down before it ran.</div>
+    <div class="who">Assumes: Levels 1–3.</div>
+  </div>
+
+  <h3>The starting point, stated honestly</h3>
+  <p>The roadmap opens by listing seven specific defects in the original "learning" enemy,
+  with line numbers. Learning destroyed on every death. The policy's action overwritten by
+  catch-up logic. Two of five actions no-ops. Reward dominated by the world's auto-scroll
+  rather than the agent's behaviour. No exploration decay. A memoryless state, which makes
+  "adapts to your play style" unreachable <em>by construction</em>. And a README claiming
+  a second enemy used Q-learning when it did not.</p>
+  <p>Starting a capstone by cataloguing your own project's failures is unusual and it is
+  the right move. It sets up everything after it as a fix with a measurement attached.</p>
+
+  <h3>Phase 00 — Foundation and honest claims</h3>
+  <p>Git, pinned dependencies, a corrected README, the monolith split so the simulation can
+  be imported without the renderer, pytest, one central <code>set_seed</code>, and a config
+  module that serialises hyperparameters next to each run's results.</p>
+
+  <h3>Phase 01 — Give the agent real control</h3>
+  <p>The headless simulation (the 690× change). A Gym-style environment. The velocity
+  override and recovery bypass deleted, so staying close to the player became something
+  the policy is <em>scored on</em> rather than a correction applied to it. A redesigned
+  six-action space. Reward rewritten in the player's frame of reference. Exploration decay.
+  Policies saved with the config that produced them.</p>
+  <div class="warn">
+    <span class="label">A lesson worth telling</span>
+    <p>In the first Phase 02 run the scripted baseline won. The cause was not the learner
+    but the action space: the chaser's sprint could not out-pace a player holding forward,
+    so once the opening grace period opened a gap, <em>no action could recover it</em>.
+    A near-absorbing state looks exactly like a failure to learn. Finding that is a better
+    story than a clean win.</p>
+  </div>
+
+  <h3>Phase 02 — Measurement and baselines</h3>
+  <p>The first honest numbers. Tabular Q-learning beats the scripted rules by 1.98 s and a
+  random chaser by 14.57 s. Both supported.</p>
+
+  <h3>Phase 03 — Deep reinforcement learning</h3>
+  <p>A Double DQN on the same observations. Two reversed results, reported as reversed:
+  Double DQN does <strong>not</strong> beat the scripted rules (−0.82 s, interval crosses
+  zero), and <strong>tabular Q-learning beats Double DQN</strong> by 1.15 s. Double
+  Q-learning also loses to vanilla DQN by 1.47 s.</p>
+  <p class="note">Three tables that say "the simpler method won" are worth more to a marker
+  than three that say "the deep method won", because nobody writes the first kind unless
+  they are reporting what happened.</p>
+
+  <h3>Phase 04 — Player modelling · the headline</h3>
+  <p>This is the contribution. Four steps:</p>
+  <ol>
+    <li><strong>Players.</strong> Five families — hopper, dasher, gunner, cautious,
+      panicker — each defining distributions over hidden traits: reaction delay, lookahead,
+      jump rhythm, how close the chaser must get before they dash or fire. Each player
+      draws its traits once and keeps them. <em>A trait never appears in a single frame,
+      so it can only be learned from that player's history.</em> That property is the whole
+      experiment.</li>
+    <li><strong>Data.</strong> 40 players per family, three sessions each: 600 sessions,
+      2.05 million frames.</li>
+    <li><strong>Model.</strong> From the last 30 frames, predict the first action the
+      player starts in the next 15: none, jump, dash or shoot. Gradient boosting scores
+      0.575 macro-F1 against a best baseline of 0.211, and still beats the baselines on
+      the entirely held-out panicker family (0.369 against 0.223).</li>
+    <li><strong>The ablation.</strong> Three DQN chasers, identical but for their input.</li>
+  </ol>
+  <table>
+    <thead><tr><th style="width:30mm">Chaser</th><th>Input</th><th style="width:36mm">vs plain DQN</th></tr></thead>
+    <tbody>
+      <tr><td><code>dqn</code></td><td>24 features about the chase</td><td class="num">—</td></tr>
+      <tr><td><code>dqn_history</code></td><td>+ frames since the player last jumped, dashed, shot</td><td class="num">−5.58 s</td></tr>
+      <tr><td><code>dqn_pm</code></td><td>+ the player model's four next-action probabilities</td><td class="num">−6.22 s</td></tr>
+    </tbody>
+  </table>
+  <div class="key">
+    <span class="label">The comparison that answers the question</span>
+    <p><code>dqn_pm</code> against <code>dqn_history</code>: <strong>−0.64 s, 95% CI
+    [−1.99, +0.71]</strong>. Not supported. A model built from the history is only worth
+    something if it tells the chaser more than the history does — and it did not.</p>
+  </div>
+  <p>For scale: the history chaser beats the scripted rules by 24.39 s. Test players
+  survive 32.4 s against it and 56.8 s against the rules.</p>
+
+  <h3>Phase 05 — Dynamic difficulty</h3>
+  <p>A controller that tries to hold every player in the same band of experience.</p>
+  <ul>
+    <li><strong>The signal was chosen from data, not intuition.</strong> Candidates were
+      scored by ICC(1) — how much of a measure's variation is between players rather than
+      between one player's own sessions. Coins per minute scored highest (0.82) and was
+      <em>rejected</em>: it measures how someone routes through a level, not how hard the
+      game is pressing them. Hits per minute (0.56) was chosen as the most repeatable
+      signal that is actually about difficulty.</li>
+    <li><strong>The band</strong> is the interquartile range of session hit rates among the
+      middle third of players on the shipped game: 8.02–10.68 hits per minute.</li>
+    <li><strong>The result splits.</strong> Predictive DDA narrows the spread of hit rates
+      across players (0.71, supported) but not the spread of survival time, which is what
+      the roadmap actually asked for (0.85, interval crosses 1.0, not supported).</li>
+  </ul>
+
+  <h3>Phase 06 — Stretch contributions</h3>
+  <ul>
+    <li><strong>6.1 Behavioural cloning.</strong> Clones predict held-out players' decisions
+      well (0.502 vs 0.407) but <em>do not play like them</em> — 11 of 20 checks, against a
+      bar of 16 set in advance.</li>
+    <li><strong>6.2 Fine-tuning.</strong> Starting reinforcement learning from a clone beats
+      starting from scratch (+3.57 s) <em>and</em> keeps a human-like style. This is the
+      cleanest positive result in Phase 06.</li>
+    <li><strong>6.3 Skill-conditioned levels.</strong> Pointing the controller at the level
+      generator instead of the threats does not narrow outcomes (0.97).</li>
+    <li><strong>6.4 Population and self-play.</strong> Training against a wider population
+      makes the chaser <strong>worse</strong> against an unseen style (+9.72 s — the player
+      survives nearly ten seconds longer). Self-play makes no measurable difference.</li>
+  </ul>
+
+  <h3>Phase 07 — Deliverables</h3>
+  <p>One command rebuilds every table and figure from the committed logs. The master
+  ablation table lists all 29 claims. The report covers problem, related work, method,
+  setup, results, limitations and future work. The demo replays one evaluation episode with
+  both chasers side by side, checked against its logged result before and after drawing.</p>
+
+  <div class="key">
+    <span class="label">The scoreboard</span>
+    <p><strong>29 claims:</strong> 14 supported · 8 not supported · 4 opposite ·
+    1 inconclusive · 2 descriptive. Twelve of twenty-nine went against the hypothesis.
+    A project where everything works is a project that was not really tested.</p>
+  </div>
+</section>
+
+<!-- ===================== LEVEL 5 ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Level 5</span>
+    <h2>The algorithms, properly</h2>
+    <div class="lede">Every number a follow-up question could reach for.</div>
+    <div class="who">Assumes: Levels 1–4, and comfort with machine-learning vocabulary.</div>
+  </div>
+
+  <h3>The environment</h3>
+  <p><code>ChaseEnv</code> wraps <code>SimCore</code> in <code>reset()</code> /
+  <code>step(action)</code>. The chaser picks one of <strong>six actions</strong> —
+  advance, sprint, hold, retreat, jump, ability — and <strong>holds it for four
+  frames</strong>, so it makes 15 decisions a second rather than 60. That is both a
+  performance decision and a realism one: it stops the agent exploiting frame-perfect
+  control a human could not match.</p>
+
+  <h4>Reward, per decision</h4>
+  <pre><code>+ clip(gap closed / player displacement, -1, 1)   <span class="c"># measured in the player's frame</span>
++ 5 x contacts
+- 2 x barrier collisions
+- 2 x stuns taken
+- 1 if the gap exceeds 400 px</code></pre>
+  <p>The first term is the important one. Measuring closure <em>relative to the player's
+  own displacement</em> is what stops the world's auto-scroll dominating the signal — which
+  was defect 4 in the original code.</p>
+
+  <h4>Observation — 24 features</h4>
+  <p><strong>14 continuous:</strong> relative position (dx, dy), both bodies' velocities,
+  relative velocity, closure, player speed, distance to the next barrier, ability cooldown,
+  stun timer, grace period, player health fraction. Each is divided by a scale that brings
+  it into roughly [−1, 1], then clipped.</p>
+  <p><strong>10 flags:</strong> ground ahead at three ranges, barrier ahead, on ground,
+  ability ready, ability active, player shielded, player invincible, player dashing.</p>
+
+  <h3>The chasers</h3>
+  <dl class="terms">
+    <dt>Scripted</dt><dd>The original rules, expressed in the shared six-action space.</dd>
+    <dt>Random</dt><dd>Uniform over the six actions. The floor.</dd>
+    <dt>Tabular Q-learning</dt><dd>On a discretised state: distance, height difference and
+      closure bucketed, plus ground ahead, barrier ahead, on ground, ability ready.</dd>
+    <dt>DQN</dt><dd>Two hidden layers of 128 units. Experience replay of 100,000
+      transitions, target network synced every 250 updates, learning rate 10⁻³, batch 64,
+      γ = 0.99. Double Q-learning on; <code>dqn_vanilla</code> switches it off. Exploration
+      decays linearly from ε = 1.0 to 0.05 over 200,000 steps.
+      <strong>No hyperparameters were searched</strong> — stated as a limitation.</dd>
+  </dl>
+
+  <h3>The player model</h3>
+  <dl class="terms">
+    <dt>Task</dt><dd>From the last 30 frames (0.5 s) of 20 perception fields, predict the
+      first action the player starts in the next 15 frames: none, jump, dash, shoot.</dd>
+    <dt>Labels</dt><dd>73% none, 21% jump, 3% dash, 2% shoot — badly imbalanced, which is
+      why the headline metric is <strong>macro-F1</strong> rather than accuracy.</dd>
+    <dt>Actions are read from state, not keys</dt><dd>A jump starting, the dash timer
+      starting, the fireball cooldown starting. Keys are never an input, because the chaser
+      cannot see keys.</dd>
+    <dt>Split</dt><dd>By player, stratified by family: 104 train, 24 validation, 32 test.
+      The entire panicker family (40 players) is held out, chosen <em>before</em> any model
+      was trained.</dd>
+    <dt>Models compared</dt><dd>Majority class; one-step Markov; lift-based Markov;
+      <code>HistGradientBoosting</code> on 112 window features, 300 iterations; and a GRU on
+      the raw frame sequence. The <em>validation</em> players chose which model fed the
+      chaser — gradient boosting — before any chaser trained with it.</dd>
+    <dt>A reversal worth knowing</dt><dd>The GRU on raw frames scored 0.485 against gradient
+      boosting's 0.575. The deep sequence model lost to the feature-engineered tree
+      ensemble.</dd>
+  </dl>
+
+  <div class="key">
+    <span class="label">One engineering detail that made the experiment affordable</span>
+    <p>The chaser queries the model 15 times a second during training. Calling scikit-learn
+    that often was the bottleneck, so the 1,200 trees are walked together in NumPy, with
+    outputs tested equal to scikit-learn's. A decision went from <strong>6.8 ms to
+    0.7 ms</strong> — a 10× speed-up that turned an impractical experiment into a practical
+    one. This is the kind of detail worth volunteering.</p>
+  </div>
+
+  <h3>The difficulty controller</h3>
+  <p>Once a second, after the first 30 s, if the measured hit rate over a 30-second window
+  lies outside the band, the threat offset moves by <strong>0.02 per hit-per-minute of
+  distance to the nearest edge of the band</strong>, clamped to ±4.</p>
+  <p>Two details are deliberate. <strong>The error is measured to the nearest edge, not the
+  middle</strong>, so a player already inside the band is left alone — a controller that is
+  always adjusting chases its own noise. And <strong>the offset drives only the threats</strong>
+  — the Phantom, the Cyber Gun, the Heli Bomber — never the player's speed, the level or
+  the scoring.</p>
+  <p><code>predictive</code> adds one extra correction at 30 s, from a gradient-boosting
+  regressor that forecasts the rest of the run's hit rate from its first 30 seconds, with
+  gain 0.3. Its bar is <em>persistence</em> — assuming the early rate simply continues — and
+  it beats it by 0.29 MAE.</p>
+
+  <h3>Phase 06 in detail</h3>
+  <dl class="terms">
+    <dt>Behavioural cloning</dt><dd>An MLP maps 112 window features, the player's own last
+      8 decisions and a family one-hot to 12 actions every 4 frames: sprint held or not ×
+      jump held or not × a tap of none, dash or shoot. Cross-entropy, early stopping on
+      validation log-loss.</dd>
+    <dt>Fine-tuning</dt><dd>Here <em>the player</em> is the agent: +1 per second survived,
+      −0.5 per hit, −5 on death. The opponent is the frozen 4.10 <code>dqn_history</code>
+      chaser with a 120 s cap. PPO with clip 0.2, GAE λ = 0.95, γ = 0.99, 1,000 episodes per
+      policy, 5 seeds. <code>bc_rl</code> starts from the clone with a KL penalty of
+      β = 0.1 towards it; <code>rl_scratch</code> starts from a random network.</dd>
+  </dl>
+
+  <h3>How every result was measured</h3>
+  <ul>
+    <li><strong>Three disjoint seed pools.</strong> Training 0–999. Monitoring (for learning
+      curves) 2,000,000+. Evaluation 1,000,000+, <em>touched once</em>. Every condition is
+      scored on identical evaluation seeds.</li>
+    <li><strong>Five independently trained policies per learned condition</strong>, 1,000
+      training episodes each, 100 evaluation episodes per policy, frozen and greedy, 60 s
+      cap unless stated.</li>
+    <li><strong>Primary metric: player survival time</strong>, lower being a better chaser.
+      Chosen because it is always defined — unlike time-to-first-contact, which goes missing
+      exactly when a chaser fails, biasing the result towards the thing that failed.</li>
+    <li><strong>Statistics.</strong> 95% percentile bootstrap CIs from 10,000 resamples;
+      two-sided permutation test on the difference of means; Cliff's δ for effect size; and
+      the count of how many of the five policies beat the reference. Player-model and DDA
+      intervals resample <em>players</em>, not rows, because rows from one player are
+      correlated.</li>
+    <li><strong>Pre-registration.</strong> Each phase's design and pass criterion were
+      committed before it ran. Changes made after the code existed are logged under their
+      item with the reason, before results. The single change made after results is
+      labelled as such.</li>
+  </ul>
+
+  <h3>The network that ships in the game</h3>
+  <p>Hunter mode is not a re-implementation or an approximation. It is the exact
+  <code>dqn_history</code> policy from <code>results/phase04_chase</code> — seed 1 of five,
+  chosen because its survival is closest to the five's median.</p>
+  <pre><code><span class="c"># tools/export_hunter.py</span>
+PyTorch checkpoint  -&gt;  weights as little-endian float32, base64, in JSON
+                        + feature order + action names
+
+<span class="c"># phantom_chase/hunter.py</span>
+JSON  -&gt;  27 inputs (24 chase features + 3 history) -&gt; 128 -&gt; 128 -&gt; 6 action values
+          run with the standard library: no PyTorch, no NumPy</code></pre>
+  <p>Why go to that trouble? So Hunter mode has no heavy dependencies and works in the
+  browser build. <code>tests/test_hunter.py</code> holds the pure-Python implementation to
+  the original's outputs, so the thing players face is provably the thing that was
+  evaluated.</p>
+</section>
+
+<!-- ===================== LEVEL 6 ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Level 6</span>
+    <h2>The engineering underneath</h2>
+    <div class="lede">The parts nobody asks about until they ask, and then it is the only
+      thing they ask about.</div>
+    <div class="who">Assumes: Levels 1–5.</div>
+  </div>
+
+  <h3>Determinism, and why it is load-bearing</h3>
+  <p>Every result in the project rests on one property: <strong>the same seed produces the
+  same run, byte for byte.</strong> If that is not true, nothing is reproducible and no
+  comparison is fair.</p>
+  <p>Holding it takes more care than it sounds:</p>
+  <ul>
+    <li><code>phantom/seeding.py</code> is the single place that seeds <code>random</code>
+      and <code>numpy.random</code>.</li>
+    <li>Visual effects draw from a <em>separate</em> random stream, so rendering cannot
+      change the world. A rendered run and a headless run of the same seed must agree.</li>
+    <li>The simulation never reads the wall clock — there is a test for it.</li>
+    <li>Scripted players draw from their own generators, never the world's, so swapping
+      players cannot shift level generation.</li>
+  </ul>
+  <div class="warn">
+    <span class="label">This was found broken, and the finding is in the report</span>
+    <p>Building the demo revealed that the player's draw code still drew from the world's
+    stream in two places — the jet flicker and the speed lines — so a rendered run could
+    drift from a headless one. It was fixed, a test was added, and the report says so.
+    No experiment was affected, because headless runs never draw. Reporting a bug you found
+    in your own foundations is stronger than not having had one.</p>
+  </div>
+
+  <h3>Reproducibility as a command</h3>
+  <pre><code>python -m phantom.reproduce --check    <span class="c"># about a minute</span></code></pre>
+  <p>Rebuilds every table and figure from the committed logs and <strong>fails if any
+  committed table is not exactly what the committed logs produce.</strong> It currently
+  reports "all 6 tables match the committed files".</p>
+  <p>Above it sits <code>phantom/claims.py</code>, which reads each result and assigns a
+  verdict by a rule fixed in advance:</p>
+  <table class="tight">
+    <thead><tr><th style="width:32mm">Verdict</th><th>Rule</th></tr></thead>
+    <tbody>
+      <tr><td><span class="v yes">supported</span></td><td>the 95% CI excludes no effect, in the claimed direction</td></tr>
+      <tr><td><span class="v no">not supported</span></td><td>the 95% CI includes no effect</td></tr>
+      <tr><td><span class="v opp">opposite</span></td><td>the CI excludes no effect, in the <em>other</em> direction</td></tr>
+      <tr><td><span class="v inc">inconclusive</span></td><td>the CI excludes no effect, but over half the episodes hit the cap</td></tr>
+      <tr><td><span class="v desc">descriptive</span></td><td>a measurement, not a test</td></tr>
+    </tbody>
+  </table>
+  <p>No verdict in the report is typed by hand. <strong>A claim without a row is not
+  made.</strong></p>
+
+  <h3>Resolution independence</h3>
+  <p>All game code is written in a fixed 1280×720 coordinate system. Every drawing call
+  goes through <code>phantom_chase/draw.py</code>, which multiplies by the real screen scale
+  at the last moment. Nothing in the game calls pygame's drawing functions directly.
+  That means the game is pixel-sharp at any window size without a single layout number
+  changing.</p>
+
+  <h3>Procedural audio, and a bug worth telling</h3>
+  <p>Every sound is synthesised with NumPy and baked to Ogg. For a long time the music
+  "burst" rather than played. The cause was using <code>np.clip</code> as a level control:
+  the chase track had <strong>210 runs of samples pinned flat at full scale, the longest 83
+  samples long</strong> — hard clipping, which is audible as distortion.</p>
+  <p>The fix was headroom: music peaks at 0.40 and the tension layer at 0.25, because a
+  track, a tension layer and a sound effect all play at once and the mixer sums them before
+  it clamps. The baking tool now refuses to write a file containing three consecutive
+  samples at full scale, so it cannot come back silently.</p>
+
+  <h3>Performance</h3>
+  <p>The frame budget at 60 fps is 16.7 ms. Measured headless with a fixed seed:</p>
+  <table class="tight">
+    <thead><tr><th>Screen</th><th class="num">mean</th><th class="num">p95</th></tr></thead>
+    <tbody>
+      <tr><td>Main menu</td><td class="num">4.3 ms</td><td class="num">5.0 ms</td></tr>
+      <tr><td>Gameplay at 65 s</td><td class="num">4.5 ms</td><td class="num">5.2 ms</td></tr>
+      <tr><td>Pause</td><td class="num">6.3 ms</td><td class="num">6.9 ms</td></tr>
+    </tbody>
+  </table>
+  <p>Roughly a third of the budget. The techniques: build once and reuse (fonts, text,
+  sprites, glow surfaces); run-length encode static layers so a blit skips transparent
+  pixels; blit only the band a layer occupies rather than a full-screen alpha surface; and
+  prefer a surface-alpha fill to a per-pixel-alpha blit.</p>
+
+  <h3>The test suite</h3>
+  <p>848 tests, 59 files, about 80 seconds. Four groups:</p>
+  <table class="tight">
+    <thead><tr><th class="num" style="width:16mm">Tests</th><th>Group</th></tr></thead>
+    <tbody>
+      <tr><td class="num">350</td><td><strong>World, levels and playability.</strong> Property tests on the generator: no level it can produce is impossible. A jump over a wall never comes down in a pit; nothing solid touches a coin; the landing zone grows with speed; the chase stays winnable but pressuring.</td></tr>
+      <tr><td class="num">214</td><td><strong>Research harness and determinism.</strong> Same seed reproduces the whole trajectory; visual effects cannot perturb the world; the simulation never reads the wall clock; the committed results give the reported verdicts.</td></tr>
+      <tr><td class="num">191</td><td><strong>The shell.</strong> Menus, shop, stats, missions, daily run, ghosts, gamepad, boot screen.</td></tr>
+      <tr><td class="num">93</td><td><strong>Art, sound and rendering.</strong> These measure pictures: what fraction of a sprite's lit pixels are outline, whether its silhouette is one connected piece by flood fill, whether any music track contains clipped samples.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ===================== LEVEL 7 ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Level 7</span>
+    <h2>The hard questions</h2>
+    <div class="lede">Every weak point in the project, stated plainly. Say these before
+      anyone else does — a limitation you raise is rigour; the same limitation raised for
+      you is a gap.</div>
+    <div class="who">Assumes: all of the above.</div>
+  </div>
+
+  <div class="ask">
+    <div class="q">"So what is actually learned here, and what is just rules?"</div>
+    <p><strong>Learned:</strong> the Phantom in Hunter mode (a DQN), the player model
+    (gradient boosting), the behavioural clones (an MLP), the fine-tuned players (PPO), and
+    the difficulty regressor (gradient boosting). <strong>Scripted:</strong> the Cyber Gun,
+    the Heli Bomber, the Phantom in Rookie and Adaptive mode, the level generator, and all
+    200 artificial players. The report says this explicitly — the original README's false
+    claim that a second enemy used Q-learning is listed as defect 7 in the roadmap.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">"Your headline result is negative. Isn't that a failed project?"</div>
+    <p>The project's question was <em>whether</em> a player model helps, not <em>how much</em>.
+    A pre-registered comparison that comes back null is an answer. What would have been a
+    failure is reporting <code>dqn_pm</code> beating plain <code>dqn</code> by 6.2 s and
+    stopping there — that number is real and it is misleading, because almost all of it is
+    the history, not the model. 12 of 29 claims went against the hypothesis.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">"You tested against robots, not people."</div>
+    <p>The most important limitation, and it is limitation 1 in the report. Every result is
+    measured against scripted archetypes written for this project, so <em>how much structure
+    a history model can find in them is itself a design choice I made</em>. The recording
+    pipeline for humans exists (<code>--record</code>) and is the single most valuable next
+    step. Nothing here establishes external validity, and the report says so in those words.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">"Five seeds is not many."</div>
+    <p>Correct, and it is the roadmap's stated minimum. That is why every pooled test is
+    reported beside the count of how many of the five policies beat the reference — so you
+    can see whether a result is one lucky seed or five consistent ones. Episodes within one
+    policy are also not independent: the pooled test answers "is this policy better on these
+    levels", and the per-seed count is closer to "is this training procedure better".</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">"Why does the demo GIF look like a different game?"</div>
+    <p>Because it is a different build, on purpose. The research is frozen at tag
+    <code>v1.0-capstone</code>; the game has moved dozens of commits past it. Replaying the
+    logged episode under today's rules ends it after a different number of steps, so
+    <code>phantom.demo</code> <strong>refuses to draw it</strong> and says why. That refusal
+    is the check working. Regenerating the GIF against the current game would have produced
+    a prettier picture of numbers it no longer matched.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">"Did results change when you changed the game?"</div>
+    <p>Yes, and it is limitation 8. The rebalance moved several Phase 02–05 findings,
+    including Double DQN's win over the scripted chaser and feedback-only DDA's effect.
+    Every phase from 02 to 05 was re-run on the new game, all reported numbers are from the
+    current game, and the earlier numbers remain reproducible from commit
+    <code>0e1f018</code>.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">"You pre-registered against yourself. Is that worth anything?"</div>
+    <p>Limitation 12 concedes exactly this: pre-registration by the same author who wrote
+    the code and ran the experiments guards against re-scoping <em>after</em> results, not
+    against design choices made with earlier phases in view. It is a real guard against a
+    real failure mode, and it is not independent review.</p>
+  </div>
+
+  <div class="ask">
+    <div class="q">"Your tests — do they actually catch anything?"</div>
+    <p>They catch a lot, and they have a blind spot worth admitting. The player was being
+    reported airborne on every other frame while running along flat ground, which flipped
+    its animation pose about thirty times a second and made every character design look
+    cheap. 800 tests did not notice, because nothing was looking at <em>consecutive</em>
+    frames. There is now a test that fails without the fix, and a tool
+    (<code>tools/filmstrip.py</code>) that makes it visible in one command.</p>
+  </div>
+
+  <h3>The remaining limitations, briefly</h3>
+  <ol>
+    <li>No hyperparameter search, for learners or baselines — a better-written rule set
+      might beat the learners.</li>
+    <li>The player data was recorded against the <em>scripted</em> chaser, so the model runs
+      on a distribution it was not trained on.</li>
+    <li>The held-out 4.10 comparison is bunched at the 60 s cap and is reported as
+      inconclusive rather than as a result.</li>
+    <li>The DDA controller is untuned, and its survival-spread result depends on which 100
+      players are drawn.</li>
+    <li>One post-results correction (the 6.2 style distance), logged and checked three ways.</li>
+    <li>Simulated players are not the players: clones pass 11 of 20 checks, and fine-tuned
+      players outlive real test players by about 21 s.</li>
+    <li>The learned chasers were not playable in the shipped game at the time the report was
+      written. <em>They are now</em> — Hunter mode is the game work that closed that gap
+      after the tag.</li>
+  </ol>
+
+  <div class="key">
+    <span class="label">If you remember five numbers</span>
+    <p><strong>690×</strong> faster headless · <strong>−5.58 s</strong> history vs plain DQN
+    · <strong>−0.64 s [−1.99, +0.71]</strong> model vs history, the thesis, not supported ·
+    <strong>0.575 vs 0.211</strong> macro-F1 against the best baseline ·
+    <strong>29 claims, 12 against the hypothesis</strong>.</p>
+  </div>
+</section>
+
+<!-- ===================== APPENDIX A ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Appendix A</span>
+    <h2>Glossary</h2>
+    <div class="lede">Every term in this guide that is not ordinary English.</div>
+  </div>
+  <div class="two">
+  <dl class="terms">
+    <dt>Ablation</dt><dd>Removing one component to see what it was contributing. The three
+      DQN chasers differ only in their input; that is an ablation.</dd>
+    <dt>Behavioural cloning</dt><dd>Learning to imitate by supervised learning on recorded
+      decisions, rather than by reward.</dd>
+    <dt>Bootstrap CI</dt><dd>A confidence interval built by resampling your data with
+      replacement thousands of times and looking at the spread of the answer. Used here with
+      10,000 resamples.</dd>
+    <dt>Cliff's δ</dt><dd>A non-parametric effect size: how often one group beats the other,
+      independent of scale.</dd>
+    <dt>DQN</dt><dd>Deep Q-Network. A neural network that estimates the value of each action
+      in a state; the agent takes the highest.</dd>
+    <dt>Double Q-learning</dt><dd>Using one network to choose the best next action and
+      another to score it, to reduce over-estimation. Here it <em>lost</em> to vanilla DQN.</dd>
+    <dt>Epsilon (ε) decay</dt><dd>Starting an agent taking random actions and gradually
+      shifting it to its own choices. Here 1.0 → 0.05 over 200,000 steps.</dd>
+    <dt>Experience replay</dt><dd>Storing past transitions and training on random samples of
+      them rather than only the newest, which decorrelates the data.</dd>
+    <dt>GAE</dt><dd>Generalised Advantage Estimation. A way of estimating how much better an
+      action was than average, trading bias against variance. λ = 0.95 here.</dd>
+    <dt>Gamma (γ)</dt><dd>The discount factor: how much future reward is worth against
+      immediate reward. 0.99 here.</dd>
+    <dt>Gradient boosting</dt><dd>Many small decision trees, each correcting the errors of
+      the ones before. Strong on tabular features; used for the player model.</dd>
+    <dt>GRU</dt><dd>Gated Recurrent Unit. A recurrent network for sequences. Tried on raw
+      frames; lost to gradient boosting on window features.</dd>
+  </dl>
+  <dl class="terms">
+    <dt>Gym-style API</dt><dd>The reinforcement-learning convention of
+      <code>reset()</code> and <code>step(action)</code> returning observation, reward, done
+      and info.</dd>
+    <dt>Held-out</dt><dd>Data deliberately never used in training, kept to test whether a
+      result generalises. Here an entire play-style family.</dd>
+    <dt>ICC(1)</dt><dd>Intraclass correlation. What share of a measure's variation lies
+      between people rather than between one person's own sessions — that is, how much it is
+      a property of the player.</dd>
+    <dt>KL penalty</dt><dd>A term that punishes a policy for drifting too far from a
+      reference policy. Used at β = 0.1 to keep fine-tuned players human-like.</dd>
+    <dt>Macro-F1</dt><dd>F1 score averaged equally over classes, so a rare class counts as
+      much as a common one. Used because 73% of labels are "no action".</dd>
+    <dt>MLP</dt><dd>Multi-layer perceptron. A plain feed-forward neural network.</dd>
+    <dt>Permutation test</dt><dd>Shuffling group labels many times to see how often a
+      difference as large as the observed one appears by chance.</dd>
+    <dt>Pre-registration</dt><dd>Writing down the design and the success criterion before
+      running the experiment, so the hypothesis cannot be edited to fit the result.</dd>
+    <dt>PPO</dt><dd>Proximal Policy Optimization. A policy-gradient method that limits how
+      far a policy may move in one update. Clip 0.2 here.</dd>
+    <dt>Q-learning</dt><dd>Learning the value of taking an action in a state.
+      <em>Tabular</em> stores those values in a table, which needs the state to be
+      discretised; <em>deep</em> replaces the table with a network.</dd>
+    <dt>Target network</dt><dd>A frozen copy of the network used to compute training targets,
+      synced periodically, so the target does not move every step. Every 250 updates here.</dd>
+  </dl>
+  </div>
+</section>
+
+<!-- ===================== APPENDIX B ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Appendix B</span>
+    <h2>Every command</h2>
+    <div class="lede">What to type, and what it proves.</div>
+  </div>
+
+  <h4>Play</h4>
+  <pre><code>python phantoms_assasin.py                     <span class="c"># the game</span>
+python phantoms_assasin.py --dda DIR           <span class="c"># adaptive difficulty from a given results dir</span></code></pre>
+
+  <h4>The claims, and rebuilding them</h4>
+  <pre><code>pip install -r requirements.txt
+python -m phantom.reproduce --check            <span class="c"># rebuild every table; fail on any mismatch (~1 min)</span>
+python -m phantom.reproduce --list             <span class="c"># every experiment in order, with its recorded wall time</span>
+python -m phantom.reproduce --full --jobs 12   <span class="c"># rerun every experiment first: many hours</span>
+pytest                                         <span class="c"># 848 tests, ~80 s</span></code></pre>
+
+  <h4>The harness</h4>
+  <pre><code>python -m phantom.runner                       <span class="c"># one episode, print a summary</span>
+python -m phantom.runner --policy sprinter     <span class="c"># with a scripted player</span>
+python -m phantom.runner --bench 30            <span class="c"># measure throughput (the 690x number)</span></code></pre>
+
+  <h4>The demo</h4>
+  <pre><code>python -m phantom.demo                         <span class="c"># learned vs scripted, side by side, in a window</span>
+git switch --detach v1.0-capstone              <span class="c"># regenerate ONLY from the tag</span>
+python -m phantom.demo --out docs/demo.gif --every 2</code></pre>
+
+  <h4>Development tools</h4>
+  <pre><code>python tools/bench_draw.py                     <span class="c"># draw cost per screen vs the 16.7 ms budget</span>
+python tools/draw_sections.py                  <span class="c"># where a frame's time goes</span>
+python tools/golden_frames.py capture DIR      <span class="c"># did this change what the game looks like?</span>
+python tools/golden_frames.py compare A B
+python tools/filmstrip.py out.png              <span class="c"># consecutive frames, labelled with the physics</span>
+python tools/sim_careers.py                    <span class="c"># simulate players' first hours</span>
+python tools/bake_audio.py                     <span class="c"># synthesise and write assets/audio</span>
+python tools/export_hunter.py                  <span class="c"># PyTorch checkpoint -> the game's JSON</span>
+python tools/package_testers.py                <span class="c"># dist/PhantomChase-&lt;date&gt;-&lt;commit&gt;.zip</span></code></pre>
+
+  <h4>Proving determinism in three lines</h4>
+  <pre><code>from phantom.config import SimConfig
+from phantom.runner import run_episode, sprinter_policy
+
+a = run_episode(sprinter_policy, SimConfig(seed=42))
+b = run_episode(sprinter_policy, SimConfig(seed=42))
+assert a["digest"] == b["digest"]</code></pre>
+</section>
+
+<!-- ===================== APPENDIX C ===================== -->
+<section class="level">
+  <div class="level-head">
+    <span class="n">Appendix C</span>
+    <h2>All 29 claims</h2>
+    <div class="lede">Generated by <code>python -m phantom.claims</code> from
+      <code>results/</code>. Seconds are player survival: for a chaser, less is better.</div>
+  </div>
+
+  <table class="tight">
+    <caption>Harness and Phase 02–03</caption>
+    <thead><tr><th style="width:15mm">ID</th><th>Claim</th><th style="width:34mm">Estimate [95% CI]</th><th style="width:24mm">Verdict</th></tr></thead>
+    <tbody>
+      <tr><td class="id">H-1</td><td>Headless runs hundreds of times faster than rendered play</td><td class="num">690×</td><td><span class="v desc">descriptive</span></td></tr>
+      <tr><td class="id">C02-1</td><td>Tabular Q beats the scripted rules it replaced</td><td class="num">−1.98 [−2.84, −1.17]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C02-2</td><td>Tabular Q beats a random chaser</td><td class="num">−14.57 [−15.27, −13.86]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C03-1</td><td>Double DQN beats the scripted rules</td><td class="num">−0.82 [−1.72, +0.01]</td><td><span class="v no">not supported</span></td></tr>
+      <tr><td class="id">C03-2</td><td>Double DQN beats tabular Q-learning</td><td class="num">+1.15 [+0.67, +1.64]</td><td><span class="v opp">opposite</span></td></tr>
+      <tr><td class="id">C03-3</td><td>Double Q-learning improves on vanilla DQN</td><td class="num">+1.47 [+0.96, +1.97]</td><td><span class="v opp">opposite</span></td></tr>
+    </tbody>
+  </table>
+
+  <table class="tight">
+    <caption>Phase 04 — player modelling</caption>
+    <thead><tr><th style="width:15mm">ID</th><th>Claim</th><th style="width:34mm">Estimate [95% CI]</th><th style="width:24mm">Verdict</th></tr></thead>
+    <tbody>
+      <tr><td class="id">C04-1</td><td>Gradient boosting predicts a held-out player's next action better than every trivial baseline</td><td class="num">0.575 [0.529, 0.618]<br><span class="tag">best baseline 0.211</span></td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C04-2</td><td>A GRU on raw frames beats gradient boosting on window features</td><td class="num">0.485 [0.441, 0.528]</td><td><span class="v opp">opposite</span></td></tr>
+      <tr><td class="id">C04-3</td><td>The player model still beats the baselines on a play style it never saw</td><td class="num">0.369 [0.362, 0.376]<br><span class="tag">best baseline 0.223</span></td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C04-4</td><td>Player history makes a better chaser than plain DQN</td><td class="num">−5.58 [−7.07, −4.13]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C04-5</td><td>Player-model predictions make a better chaser than plain DQN</td><td class="num">−6.22 [−7.84, −4.62]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C04-6</td><td><strong>Player-model predictions beat player history alone</strong> <span class="tag">the thesis</span></td><td class="num">−0.64 [−1.99, +0.71]</td><td><span class="v no">not supported</span></td></tr>
+      <tr><td class="id">C04-7</td><td>…and against a play style neither saw in training</td><td class="num">−2.01 [−3.05, −0.96]</td><td><span class="v inc">inconclusive</span></td></tr>
+      <tr><td class="id">C04-8</td><td>A history-aware DQN beats the scripted rules</td><td class="num">−24.39 [−25.85, −22.82]</td><td><span class="v yes">supported</span></td></tr>
+    </tbody>
+  </table>
+
+  <table class="tight">
+    <caption>Phase 05 — dynamic difficulty</caption>
+    <thead><tr><th style="width:15mm">ID</th><th>Claim</th><th style="width:34mm">Estimate [95% CI]</th><th style="width:24mm">Verdict</th></tr></thead>
+    <tbody>
+      <tr><td class="id">C05-1</td><td>Hits per minute is a repeatable, player-level signal</td><td class="num">ICC 0.56</td><td><span class="v desc">descriptive</span></td></tr>
+      <tr><td class="id">C05-2</td><td>The first 30 s predict the rest of a run's hit rate better than persistence</td><td class="num">+0.29 [+0.05, +0.54]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C05-3</td><td>Feedback DDA narrows the spread of hit rates</td><td class="num">0.98 [0.89, 1.06]</td><td><span class="v no">not supported</span></td></tr>
+      <tr><td class="id">C05-4</td><td>Predictive DDA narrows the spread of hit rates</td><td class="num">0.71 [0.62, 0.82]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C05-5</td><td>Predictive DDA narrows the spread of <em>survival time</em> <span class="tag">roadmap criterion</span></td><td class="num">0.85 [0.66, 1.07]</td><td><span class="v no">not supported</span></td></tr>
+    </tbody>
+  </table>
+
+  <table class="tight">
+    <caption>Phase 06 — stretch contributions</caption>
+    <thead><tr><th style="width:15mm">ID</th><th>Claim</th><th style="width:34mm">Estimate [95% CI]</th><th style="width:24mm">Verdict</th></tr></thead>
+    <tbody>
+      <tr><td class="id">C06-1</td><td>A behavioural clone predicts held-out players' decisions better than both baselines</td><td class="num">0.502 [0.456, 0.529]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C06-2</td><td>Clones play like the players they copy <span class="tag">bar: 16 of 20</span></td><td class="num">11 of 20</td><td><span class="v no">not supported</span></td></tr>
+      <tr><td class="id">C06-3</td><td>RL from the clone survives longer than RL from scratch</td><td class="num">+3.57 [+1.68, +5.42]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C06-4</td><td>Fine-tuning from the clone plays more like real players than RL from scratch</td><td class="num">−11.19 [−11.50, −10.89]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C06-5</td><td>Fine-tuning makes the clone survive longer</td><td class="num">+23.75 [+21.73, +25.73]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C06-6</td><td>Skill-conditioned levels narrow the spread of survival time</td><td class="num">0.97 [0.88, 1.06]</td><td><span class="v no">not supported</span></td></tr>
+      <tr><td class="id">C06-7</td><td>Predictive threat DDA narrows survival spread, on 100 new players <span class="tag">replication</span></td><td class="num">0.76 [0.57, 0.98]</td><td><span class="v yes">supported</span></td></tr>
+      <tr><td class="id">C06-8</td><td>Population training makes a better chaser against an unseen style</td><td class="num">+9.72 [+7.03, +12.53]</td><td><span class="v opp">opposite</span></td></tr>
+      <tr><td class="id">C06-9</td><td>Self-play training makes a better chaser against an unseen style</td><td class="num">−1.27 [−4.00, +1.48]</td><td><span class="v no">not supported</span></td></tr>
+      <tr><td class="id">C06-10</td><td>No new training regime costs more than 2 s against the test players</td><td class="num">+5.42 [+3.95, +6.88]</td><td><span class="v no">not supported</span></td></tr>
+    </tbody>
+  </table>
+
+  <hr>
+  <p class="note"><strong>Reading the table.</strong> For a chaser, a negative number is
+  better: the player survived less long. For a player (C06-3, C06-5), positive is better.
+  For the DDA rows the number is a ratio of spreads against the controller being off, so
+  below 1.0 is narrower and an interval containing 1.0 is no effect.</p>
+</section>
+
+</div>
+</body>
+</html>

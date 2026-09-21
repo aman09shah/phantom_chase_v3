@@ -1,5 +1,7 @@
 """Feel: the world holds for a beat when something lands, and a death is a moment, not a cut."""
 
+import itertools
+
 import pytest
 
 from phantom.headless import game
@@ -83,3 +85,30 @@ def test_the_word_says_how(g, cause, word):
     g.player.health = 0
     g.update(STEP)
     assert g._death_word == word
+
+
+def test_standing_on_the_ground_reads_as_standing_on_the_ground(g):
+    """Cruising along flat ground, the player is grounded every frame, not every other one.
+
+    get_rect truncates y to a whole pixel and a frame of gravity is 0.8 of one, so a
+    resting frame used to move the player down without moving its rect: nothing
+    overlapped, on_ground was left False, and the next frame accumulated enough to land
+    all over again.  The player vibrated a pixel and flipped grounded about fifty times
+    a second, which strobed the sprite's pose between 'run' and 'fall' at thirty.  It
+    made every character design the game has had look cheap, and it looked like an art
+    problem rather than a physics one.
+    """
+    from phantom_chase.sprites import runner_pose
+
+    poses, airborne = [], 0
+    for _ in range(600):
+        g.advance(STEP)
+        p = g.player
+        if p.health <= 0:
+            break
+        if not p.on_ground:
+            airborne += 1
+        poses.append(runner_pose(p.on_ground, p.vy, p.dash_timer > 0, p.land_squash > 0))
+    changes = sum(1 for a, b in itertools.pairwise(poses) if a != b)
+    assert changes < len(poses) / 10, f"pose changed {changes} times in {len(poses)} frames"
+    assert airborne < len(poses) / 4, f"airborne on {airborne} of {len(poses)} frames"

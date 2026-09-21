@@ -1394,6 +1394,23 @@ class Player:
                     # Refresh rect after correction
                     pr = self.get_rect()
 
+        # Standing still, but not reported as standing on anything.  get_rect truncates
+        # y to a whole pixel and a frame of gravity is 0.8 of one, so a resting frame
+        # moves the player down without moving its rect: nothing overlaps, on_ground is
+        # left False, and the frame after that accumulates enough to land all over
+        # again.  The player vibrated a pixel and flipped grounded about fifty times a
+        # second, which strobed the sprite between its ground and air poses at thirty --
+        # every character design this game has had looked cheap for this reason.
+        # Probe a little way down and settle onto whatever is holding it up.
+        if not self.on_ground and self.vy >= 0:
+            probe = self.get_rect()
+            probe.height += GROUND_SNAP
+            for plat in platforms:
+                plr = plat.get_rect()
+                if probe.colliderect(plr) and plr.top >= self.y - 1:
+                    self.y = plr.top; self.vy = 0; self.on_ground = True
+                    break
+
         self.distance = self.world_x - SPAWN_X
 
         if self.on_ground and not was_on_ground and not self.prev_on_ground:
@@ -1439,8 +1456,11 @@ class Player:
             pulse = abs(math.sin(gt * 3))
 
             # ─── GROUND SHADOW ───
+            # Tight and dark, directly under the bot.  A wide soft smear let it drift
+            # free of the road; a small hard one nails it to a spot on the ground.
             if self.on_ground:
-                gfx.blit(surface, alpha_ellipse(dw + 12, 6, (0, 0, 0, 50)), (cx - (dw + 12) // 2, btm - 2))
+                gfx.blit(surface, alpha_ellipse(dw + 10, 7, (0, 0, 0, 55)), (cx - (dw + 10) // 2, btm - 4))
+                gfx.blit(surface, alpha_ellipse(dw - 6, 5, (0, 0, 0, 90)), (cx - (dw - 6) // 2, btm - 3))
 
             # ─── HOVER WASH ───
             # Thrust hitting the road: the board's half of the gap it is holding open.

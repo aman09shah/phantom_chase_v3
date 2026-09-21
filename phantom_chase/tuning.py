@@ -14,6 +14,8 @@ directly.
 # ---- world and speed ------------------------------------------------------------------
 CHUNK_WIDTH = 800
 GRAVITY = 0.8
+GROUND_SNAP = 2         # how far below the feet still counts as standing on something
+
 BASE_SCROLL_SPEED = 3.5
 DIFFICULTY_STEP_PX = 3000.0     # distance per difficulty level
 SPEED_RAMP_MAX = 0.9            # never faster than 1.9x the starting speed

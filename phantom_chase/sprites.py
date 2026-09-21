@@ -186,7 +186,7 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
 # Coordinates are relative to the road: x forward, y up negative.
 
 RUNNER_FRAMES = 16              # one hover cycle
-_CYCLE_PX = 104                 # ground covered in a cycle
+_CYCLE_PX = 190                 # ground covered in a cycle: a slow breath, not a twitch
 RUNNER_STRIDE_PX = _CYCLE_PX / RUNNER_FRAMES
 RUNNER_W, RUNNER_H = 72, 76
 RUNNER_AX, RUNNER_AY = 36, 70   # where the road is
@@ -216,11 +216,11 @@ _ANTENNA = ((-7, -44), (-12, -52))
 # getting smaller rather than as weight arriving.
 _POSES = {
     #        wide  tall  lean  hover
-    'run':  (1.00, 1.00,   4,   4.5),
-    'jump': (0.91, 1.05,   9,   3.0),
+    'run':  (1.00, 1.00,  10,   4.0),
+    'jump': (0.91, 1.02,   9,   2.5),
     'fall': (1.05, 0.96,  -5,   4.0),
     'dash': (1.12, 0.90,  16,   3.5),
-    'land': (1.14, 0.86,   2,   2.0),
+    'land': (1.14, 0.86,   2,   3.2),
 }
 
 
@@ -228,9 +228,11 @@ def _micro(frame):
     """The secondary motion, periodic over the 16 baked frames so it costs nothing live."""
     tw = 2 * math.pi * (frame % RUNNER_FRAMES) / RUNNER_FRAMES
     return {
-        'bob': math.sin(tw) * 1.5,                              # riding its own cushion
-        'lean': math.sin(2 * tw + 1.1) * 1.8,
-        'legs': math.sin(tw + 2.4) * 0.9,                       # the gear swinging under it
+        'bob': math.sin(tw) * 2.3,                              # riding its own cushion
+        'lean': math.sin(2 * tw + 1.1) * 3.0,
+        'legs': -math.sin(tw - 0.7) * 1.1,                      # the gear trailing the bob
+        'arm': math.sin(tw + 0.9) * 1.6,                        # ...and the arms with it
+        'head': math.sin(2 * tw + 0.4) * 0.8,                   # the head settling on the neck
         'visor': 0.5 + 0.5 * (0.5 + 0.5 * math.sin(3 * tw)),
         'pupil': math.sin(tw),                                  # the eye tracking the street
         'thrust': 0.55 + 0.45 * (0.5 + 0.5 * math.sin(2 * tw)),
@@ -238,7 +240,7 @@ def _micro(frame):
 
 
 RunnerRig = collections.namedtuple(
-    'RunnerRig', 'wide tall lean hover visor pupil thrust legs eye')
+    'RunnerRig', 'wide tall lean hover visor pupil thrust legs arm head eye')
 
 
 def runner_joints(pose, frame=0):
@@ -249,10 +251,10 @@ def runner_joints(pose, frame=0):
     lean = lean0 + m['lean']
     # the pupil, in world terms, so the live glow can find it without knowing the layout
     vx, vy, vw, vh = _VISOR
-    ey = (vy + vh / 2) * _LAYOUT * tall - hover
+    ey = (vy + vh / 2 + m['head']) * _LAYOUT * tall - hover
     ex = (vx + vw * (0.5 + 0.34 * m['pupil'])) * _LAYOUT * wide + _SHEAR * lean * (-ey)
     return RunnerRig(wide, tall, lean, hover, m['visor'], m['pupil'],
-                     m['thrust'], m['legs'], (ex, ey))
+                     m['thrust'], m['legs'], m['arm'], m['head'], (ex, ey))
 
 
 def _mix(a, b, t):
@@ -306,8 +308,8 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
 
     # --- the far side, sunk back so the near side reads in front of it ----------------
     slab(_PAD_FAR, (far_body, far_light), 3)
-    slab(shift(_ARM_FAR, rig.legs * 0.6), (far_body, far_light), 3)
-    slab(shift(_LEG_FAR, rig.legs), (far_body, far_light), 3)
+    slab(shift(_ARM_FAR, rig.arm * 0.7), (far_body, far_light), 3)
+    slab(shift(_LEG_FAR, rig.legs * 0.8), (far_body, far_light), 3)
 
     # --- the antenna, behind the head -------------------------------------------------
     (ax, ay), (bx, by) = _ANTENNA
@@ -319,20 +321,20 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
     pygame.draw.circle(big, accent, b, int(1.5 * _SS))
 
     # --- the near side and the body ---------------------------------------------------
-    slab(shift(_LEG_NEAR, -rig.legs), (body, light), 3)
+    slab(shift(_LEG_NEAR, rig.legs), (body, light), 3)
     slab(_NECK, (shade, shade), 2, lit=False)
     slab(_TORSO, (body, light), 4)
     # a plate line across the chest, the one piece of surface detail the size allows
     chest = place((-8, -24, 17, 2))
     pygame.draw.rect(big, shade, chest, border_radius=int(1.2 * _SS))
     slab(_PAD_NEAR, (body, light), 3)
-    slab(shift(_ARM_NEAR, -rig.legs * 0.6), (body, light), 3)
+    slab(shift(_ARM_NEAR, -rig.arm), (body, light), 3)
 
     # --- the head, its dark faceplate, and the visor that is the whole point ----------
-    slab(_HEAD, (body, light), 4)
-    face = place(_FACE)
+    slab(shift(_HEAD, rig.head), (body, light), 4)
+    face = place(shift(_FACE, rig.head))
     pygame.draw.rect(big, outline, face, border_radius=int(2.4 * _SS))
-    visor = place(_VISOR)
+    visor = place(shift(_VISOR, rig.head))
     glow_box = visor.inflate(int(3.5 * _SS), int(3.5 * _SS))
     glow = pygame.Surface(glow_box.size, pygame.SRCALPHA)
     pygame.draw.rect(glow, tuple(int(c * 0.35 * rig.visor) for c in accent) + (255,),
@@ -347,15 +349,15 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
                      border_radius=int(1.2 * _SS))
 
     # --- the thrust, last, so the landing gear is not drawn over it ------------------------------
-    for dx, spread in ((-4.0, 0.9), (5.0, 1.0)):
+    for dx, spread in ((-6.0, 1.0), (6.5, 1.15)):
         for step in range(7, 0, -1):
             k = step / 7
             # Scaled RGB, not alpha: BLEND_RGB_ADD adds the colour and ignores alpha.
-            lit = (1 - k * 0.6) ** 1.5 * rig.thrust * 0.5
-            r = (3.0 - 1.8 * k) * spread * _SS
+            lit = (1 - k * 0.55) ** 1.4 * rig.thrust * 0.85
+            r = (3.6 - 2.1 * k) * spread * _SS
             glow = pygame.Surface((int(r * 2) + 2, int(r * 2) + 2), pygame.SRCALPHA)
             pygame.draw.circle(glow, tuple(int(c * lit) for c in accent) + (255,), (r, r), r)
-            spot = place((dx, 0.5 + k * (1.5 + 3.0 * rig.thrust), 1, 1))
+            spot = place((dx, 0.5 + k * (2.0 + 4.0 * rig.thrust), 1, 1))
             big.blit(glow, (spot.centerx - r, spot.centery - r), special_flags=pygame.BLEND_RGB_ADD)
 
     surf = d.surface((RUNNER_W, RUNNER_H), pygame.SRCALPHA)

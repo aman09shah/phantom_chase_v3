@@ -436,7 +436,7 @@ def test_a_last_choice_that_is_no_longer_there_just_clears(g):
         g.menu.restore()
         assert g.menu.selected is None
     finally:
-        g.menu.buttons["exit"]["hidden"] = game.WEB
+        g.menu.buttons["exit"]["hidden"] = False
     g.menu.last_used = "no_such_button"
     g.menu.restore()
     assert g.menu.selected is None

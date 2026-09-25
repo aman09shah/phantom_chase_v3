@@ -6,7 +6,7 @@
 Reads a ``dqn_history`` checkpoint (PyTorch) and writes its weights, feature
 order and action names to JSON, as little-endian float32 in base64.  The game
 reads that with the standard library alone (phantom_chase/hunter.py), so Hunter
-mode needs neither PyTorch nor numpy, and runs in the browser build.
+mode needs neither PyTorch nor numpy.
 """
 
 import argparse

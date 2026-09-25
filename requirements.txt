@@ -2,13 +2,12 @@
 # Verified on Python 3.13.1 / Windows 11.
 
 # ---- the game ----------------------------------------------------------------
-# pygame-ce, the maintained fork. `import pygame` works unchanged, and it is what
-# pygbag runs in the browser. Remove plain `pygame` first: both install as `pygame`.
+# pygame-ce, the maintained fork. `import pygame` works unchanged.
+# Remove plain `pygame` first: both install as `pygame`.
 pygame-ce==2.5.8
 numpy==2.4.2            # procedural audio, until it is baked into OGG files
 
 # ---- building and authoring ----------------------------------------------------
-pygbag==0.9.3           # the browser (WebAssembly) build
 pedalboard==0.9.25      # music rendered through synths and effects
 pyfxr==0.3.0            # sfxr-style sound effects
 pyloudnorm==0.2.0       # consistent loudness across sounds

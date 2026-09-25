@@ -6,7 +6,7 @@ import pygame
 
 try:
     import numpy as np  # only to synthesise audio when the baked files are missing
-except ImportError:         # the browser build ships the baked files instead
+except ImportError:         # a build without numpy plays the baked files instead
     np = None
 
 
@@ -41,8 +41,8 @@ def _level(wave, ceiling, gain=None):
     return (out * 32767).astype(np.int16)
 
 # Audio baked from the synthesis below by tools/bake_audio.py. Loading the files is
-# faster than synthesising at start-up, and needs no numpy, which the browser build
-# cannot count on. If any file is missing the game synthesises instead.
+# faster than synthesising at start-up, and needs no numpy. If any file is missing
+# the game synthesises instead.
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'audio')
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',

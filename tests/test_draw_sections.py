@@ -1,6 +1,5 @@
 """tools/draw_sections.py: the per-section draw timer finds the sections and puts the game back."""
 
-import asyncio
 import importlib.util
 from pathlib import Path
 
@@ -21,7 +20,7 @@ def test_it_times_menu_sections_and_gameplay_statements_then_restores_the_method
     tool = _tool()
     menu_draw, game_draw = game.MenuSystem._draw_main_menu, game.Game._draw_game
     results = {}
-    asyncio.run(tool.run(game, game.Game(), results.__setitem__, menu_frames=3, play_frames=3))
+    tool.run(game, game.Game(), results.__setitem__, menu_frames=3, play_frames=3)
 
     menu = results["main menu"]["sections_ms"]
     assert any("THE CITY" in label for label in menu)
@@ -31,6 +30,3 @@ def test_it_times_menu_sections_and_gameplay_statements_then_restores_the_method
     assert game.MenuSystem._draw_main_menu is menu_draw
     assert game.Game._draw_game is game_draw
 
-
-def test_it_stays_ascii_so_the_browser_route_can_copy_it():
-    (ROOT / "tools" / "draw_sections.py").read_bytes().decode("ascii")

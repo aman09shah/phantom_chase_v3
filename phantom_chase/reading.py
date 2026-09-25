@@ -17,8 +17,7 @@ PX_PER_M = 50
 
 
 def _median(values):
-    # Not statistics.median: pygbag mistakes `statistics` for a PyPI package and
-    # stalls the browser build installing it.
+    # Three values, sorted in place: importing statistics for this is not worth it.
     ordered = sorted(values)
     mid = len(ordered) // 2
     return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2

@@ -3,9 +3,9 @@
     python tools/bench_draw.py                 # a table of mean and p95 ms per screen
     python tools/bench_draw.py --json out.json
 
-The frame budget at 60 fps is 16.7 ms. The browser build runs Python compiled to
-WebAssembly, which is slower than native, so treat these desktop numbers as a
-floor and keep plenty of headroom under the budget.
+The frame budget at 60 fps is 16.7 ms. This machine is faster than the slowest one
+the game should run on, so treat these numbers as a floor and keep plenty of
+headroom under the budget.
 
 A fixed seed, player and loadout, so two runs draw the same frames and the
 numbers compare across changes.

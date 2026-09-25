@@ -13,10 +13,9 @@ from phantom_chase.screen import HEIGHT, WIDTH
 # ============================================================================
 # Draw code runs 60 times a second. Building a font reads its file from disk and
 # every new surface allocates memory, so anything that looks the same from one
-# frame to the next is built once and reused. The browser build runs Python
-# compiled to WebAssembly, several times slower than native, which is where this
-# matters most. Cached surfaces are shared: never draw on, or set_alpha on, one
-# returned from here.
+# frame to the next is built once and reused. This is what keeps the frame budget
+# on a slow machine. Cached surfaces are shared: never draw on, or set_alpha on,
+# one returned from here.
 
 _FONTS = OrderedDict()
 _FONTS_MAX = 96          # sizes that animate frame by frame would otherwise pile up

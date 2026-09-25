@@ -3,7 +3,7 @@
     python tools/bake_audio.py                 # writes assets/audio/{sfx,music,boot}/*.ogg
 
 The game loads these at start-up instead of synthesising with numpy, which costs
-start-up time and is not something the browser build can count on. Synthesis
+start-up time and pulls in a dependency a packaged build would rather not. Synthesis
 stays in the game as the fallback when any file is missing: change a sound
 there, then run this again. Seeded, so baking twice produces the same audio.
 Needs ffmpeg with libvorbis on PATH (or pass --ffmpeg).

@@ -63,12 +63,6 @@ def test_an_unavailable_mode_is_shown_but_cannot_be_chosen(g, tmp_path):
     g.draw()
 
 
-def test_the_browser_build_says_why(g, monkeypatch, tmp_path):
-    monkeypatch.setattr(game, "WEB", True)
-    g.dda_dir = str(tmp_path / "absent")
-    assert g.mode_unavailable("adaptive") == "Not in the browser version yet"
-
-
 def test_each_mode_keeps_its_own_best(g):
     for mode, metres in (("rookie", 300), ("hunter", 180), ("rookie", 250)):
         g.set_mode(mode)

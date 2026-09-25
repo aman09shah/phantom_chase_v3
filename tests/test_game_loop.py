@@ -1,6 +1,4 @@
-"""The main loop: fixed simulation steps whatever the frame rate, and a loop the browser can run."""
-
-import asyncio
+"""The main loop: fixed simulation steps whatever the frame rate."""
 
 import pytest
 
@@ -50,11 +48,11 @@ def test_only_closing_the_window_ends_the_loop(g):
     assert g.handle_event(pg.event.Event(pg.QUIT)) is False
 
 
-def test_the_async_loop_the_browser_runs_saves_and_stops_on_quit(g, monkeypatch):
+def test_the_loop_saves_and_stops_on_quit(g, monkeypatch):
     saved = []
     monkeypatch.setattr(g, "_save", lambda *args, **kwargs: saved.append(True))
     monkeypatch.setattr(game.pygame, "quit", lambda: None)
     pg.event.clear()
     pg.event.post(pg.event.Event(pg.QUIT))
-    asyncio.run(g.run_async())
+    g.run()
     assert saved == [True]

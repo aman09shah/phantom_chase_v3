@@ -2,13 +2,12 @@
 # PHANTOM CHASE: Neural Hunter — INFINITE RUNNER EDITION
 # ============================================================================
 
-import asyncio
 import datetime
 import zlib
 import pygame
 try:
     import numpy as np      # only to synthesise audio when the baked files are missing
-except ImportError:         # the browser build ships the baked files instead
+except ImportError:         # a build without numpy plays the baked files instead
     np = None
 import random
 import math
@@ -36,7 +35,7 @@ pygame.init()
 
 # Every gameplay number worth balancing lives in phantom_chase/tuning.py.
 from phantom_chase.tuning import *  # noqa: E402,F403
-from phantom_chase.screen import FPS, HEIGHT, WEB, WIDTH  # noqa: E402
+from phantom_chase.screen import FPS, HEIGHT, WIDTH  # noqa: E402
 from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (BEAM_STEPS, CachedFont, SysFont, alpha_ellipse, alpha_rect,  # noqa: E402
@@ -78,8 +77,8 @@ def choose_render_scale():
     override = os.environ.get('PHANTOM_RENDER_SCALE')
     if override:
         return max(1.0, min(MAX_RENDER_SCALE, float(override)))
-    if os.environ.get('SDL_VIDEODRIVER') == 'dummy' or WEB:
-        return 1.0                  # headless, and the browser build has none to spare
+    if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
+        return 1.0                  # headless: nothing is shown, so draw at 1x
     if not _saved_setting('full_resolution', True):
         return 1.0                  # turned off by the player, for a computer it was too much for
     try:
@@ -719,8 +718,8 @@ class ParallaxBackground:
             if pygame.display.get_surface() is not None:
                 layer = layer.convert_alpha()
             # Run-length encoded, so a blit skips the empty sky between buildings
-            # and copies solid walls outright.  In the browser, where alpha
-            # blending has no SIMD, each layer blit became about 12x faster.
+            # and copies solid walls outright.  Where alpha blending has no SIMD
+            # each layer blit became about 12x faster.
             layer.set_alpha(255, pygame.RLEACCEL)
             self.layers.append((layer, par, lw, band.y))
 
@@ -768,7 +767,7 @@ class ParallaxBackground:
             gfx.blit(surface, surf, (-off, top))
             if lw - off < WIDTH:
                 gfx.blit(surface, surf, (lw - off, top))
-        # The district's cast over the buildings: one surface-alpha fill, cheap in the browser
+        # The district's cast over the buildings: one surface-alpha fill, cheap anywhere
         tr, tg, tb, ta = districts.tint(wx)
         if ta > 0:
             band_top = min(top for _, _, _, top in self.layers)
@@ -5333,7 +5332,6 @@ class Game:
         self.menu.add_button('guide', 'GAME GUIDE', menu_row(4), self.open_guide)
         self.menu.add_button('settings', 'SETTINGS', menu_row(5), lambda: self.open_settings(STATE_MENU))
         self.menu.add_button('exit', 'EXIT', menu_row(6), self.exit_game)
-        self.menu.buttons['exit']['hidden'] = WEB    # a browser tab cannot close itself
         self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
         self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)
         self.pause_menu.add_button('settings', 'SETTINGS', row(2), lambda: self.open_settings(STATE_PAUSED))
@@ -5937,13 +5935,12 @@ class Game:
             return ""
         checked = getattr(self, '_adaptive_checked', None)
         if checked is None or checked[0] != self.dda_dir:
-            try:        # the skill model is scikit-learn, which the browser build lacks
+            try:        # the skill model needs scikit-learn and its saved results
                 from phantom.dda.controller import FlowController
                 FlowController.from_results(self.dda_dir, predictive=True)
                 reason = ""
             except Exception:       # noqa: BLE001 - whatever stops it loading, the mode cannot run here
-                reason = ("Not in the browser version yet" if WEB
-                          else "Needs the adaptive difficulty results")
+                reason = "Needs the adaptive difficulty results"
             self._adaptive_checked = checked = (self.dda_dir, reason)
         return checked[1]
 
@@ -6721,7 +6718,7 @@ class Game:
 
     def _flash(self, colour, alpha):
         """A full-screen tint: one plain surface per colour, faded with surface alpha.
-        A fresh per-pixel alpha layer every frame cost 10-30 ms in the browser."""
+        A fresh per-pixel alpha layer every frame cost 10-30 ms without SIMD."""
         flashes = self.__dict__.setdefault('_flashes', {})
         surf = flashes.get(colour)
         if surf is None:
@@ -7954,7 +7951,7 @@ class Game:
     # ---- main loop ------------------------------------------------------------
     # The world always advances in fixed 1/60 s steps, whatever the display does.
     # Movement is measured per step, so tying steps to drawn frames made a slow
-    # machine (or a browser tab) play in slow motion and let game time drift from
+    # machine play in slow motion and let game time drift from
     # the simulation. Now a slow frame runs extra steps, a fast display repeats a
     # state, and a long stall is dropped instead of fast-forwarded.
     STEP = 1 / FPS
@@ -8066,8 +8063,8 @@ class Game:
                     self._handle_shop_scroll(event)
         return keep_running
 
-    async def run_async(self):
-        """The main loop. It yields every frame, which the browser build (pygbag) requires."""
+    def run(self):
+        """The main loop, until the window closes."""
         print("PHANTOM CHASE: Infinite Runner Edition")
         running = True
         last = time.perf_counter()
@@ -8080,12 +8077,7 @@ class Game:
             last = now
             self.draw()
             clock.tick(FPS)
-            await asyncio.sleep(0)
         self._save(); pygame.quit()
-
-    def run(self):
-        """Desktop entry point: the same loop as the browser build."""
-        asyncio.run(self.run_async())
 
 # ============================================================================
 # ENTRY POINT

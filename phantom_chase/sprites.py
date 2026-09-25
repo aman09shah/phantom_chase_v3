@@ -2,8 +2,8 @@
 
 The Phantom is a hooded, hunched thing with a tattered cloak, a clawed arm
 reaching for the player and wisps trailing behind it.  Its outline is drawn
-point by point, which is too slow to repeat 60 times a second in the browser
-build, so each look (colour, animation frame, crouch) is drawn once, kept, and
+point by point, which is too slow to repeat 60 times a second, so each look
+(colour, animation frame, crouch) is drawn once, kept, and
 blitted from then on.  Everything that pulses every frame, the eyes, stays live.
 
 Coordinates below are relative to the feet: x forward (toward the player), y up
@@ -156,7 +156,7 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False):
     if flip:
         body = d.wrap(pygame.transform.flip(body, True, False))
     # Static from here on: run-length encoding makes the blit much cheaper
-    # in the browser build and changes no pixel.
+    # and changes no pixel.
     body.set_alpha(255, pygame.RLEACCEL)
     return body
 

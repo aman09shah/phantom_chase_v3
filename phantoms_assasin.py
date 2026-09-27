@@ -6959,6 +6959,28 @@ class Game:
     def _get_guide_sections(self):
         """Return guide content as a list of (section_title, color, lines) tuples."""
         return [
+            # The boot sequence already sets this up -- the link drops, a voice says
+            # they are watching and not to stop -- and nothing else in the game ever
+            # picked the thread up.  This continues it rather than starting another.
+            ("THE SETUP", NEON_PURPLE, [
+                "Your signal link went down and you came up on your own. Nothing in this city is",
+                "supposed to be running unsupervised, and it noticed the moment you were.",
+                "",
+                "The Phantom is what it sent after you. It does not have to stop you cleanly.",
+                "It has to reach you once.",
+                "",
+                "ROOKIE    Standard pursuit protocol. Fixed rules, the same every run.",
+                "          Learn them and you can stay ahead of them.",
+                "HUNTER    Trained on runners. It reads when you jump, dash and shoot,",
+                "          and it tells you what it read once it has you.",
+                "ADAPTIVE  Not trying to end the run. It holds the pressure where you are",
+                "          working hardest, and watches what you do there.",
+                "",
+                "The districts are not a route you picked. The city opens what it wants you in",
+                "and closes the rest.",
+                "",
+                "There is no way out of it. There is only further than last time.",
+            ]),
             ("CONTROLS", NEON_CYAN, [
                 "SPACE / W / UP  —  Jump  (hold for higher jump)",
                 "RIGHT / D       —  Sprint  (1.5x speed)",

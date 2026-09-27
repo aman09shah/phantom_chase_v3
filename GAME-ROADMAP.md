@@ -44,7 +44,7 @@ research it. What's below is what's left.
 
 ## What's actually missing or thin
 
-### 1. The Phantom is introduced, but nothing else has a "why"
+### 1. The Phantom is introduced, but nothing else has a "why" — DONE (2026-09-27)
 
 The chaser has a name, a look, and three modes (Rookie/Hunter/Adaptive) with mechanical
 identity. Everything else in the world — five districts, the Cyber Gun, the Heli Bomber — is
@@ -54,10 +54,22 @@ cop is after you"); it's doing almost no simulation work and a lot of hook work.
 has a much better premise sitting right there (a droid, a hunting AI, a collapsing city) and
 currently spends none of it outside flavour text.
 
-**Cheap, high-value:** two or three lines of loading-screen or boot-sequence text establishing
-*why* the Phantom hunts and *why* the districts are falling apart, reused as flavour on the
-mode-select and district-transition screens. This is writing, not engineering — a weekend, not
-a sprint.
+**Done (2026-09-27), and the premise turned out to be already written.** The boot sequence
+establishes it: the signal link drops, `SIGNAL LINK: UNSTABLE`, `ERR0R_#91`, and a voice spells
+out *"...they are watching..."* and *"...don't stop..."* before `RUN.` Nothing else in the game
+ever picked that thread up — the guide was mechanical from top to bottom.
+
+So the fix was to continue it rather than invent a second premise: a new **THE SETUP** section,
+first in the Game Guide, saying that you came up unsupervised and the city noticed, that the
+Phantom only has to reach you once, and that the districts are not a route you chose. It also
+gives each of the three modes a reason to exist in fiction rather than only in mechanics —
+Adaptive in particular reads much better as *"not trying to end the run; it holds the pressure
+where you are working hardest and watches what you do there"* than as a difficulty setting.
+
+It is plain strings in `_get_guide_sections`, so it is easy to rewrite — and it should be
+rewritten in Aman's voice rather than kept as drafted. One rendering note: the guide's text
+renderer treats an em dash as a label/description separator and dims everything after it, so
+lines meant to read uniformly must not contain one.
 
 ### 2. The difficulty curve freezes about a kilometre in — PARTLY DONE (2026-09-27)
 
@@ -243,7 +255,7 @@ things matter more than a rebuild:
    replacement (remember it across launches) is a taste call for Aman, not a defect.
 4. ~~**Pip bar half-health cue** (item 4)~~ — withdrawn; pip *count* already carries the
    information, in luminance and motion, not colour.
-5. **A few lines of "why"** (item 1) — writing, reused across screens that already exist.
+5. ~~**A few lines of "why"** (item 1)~~ — done 2026-09-27; drafted, and wants Aman's voice over it.
 6. **Threat-calendar pacing pass** (item 2) — the late-game freeze is half fixed (gaps now keep
    climbing to ~4 km); the rest needs new elements per district lap, not bigger constants.
 7. **One skin with a real mechanical trait** (item 3) — a prototype to test whether build

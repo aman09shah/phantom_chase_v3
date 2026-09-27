@@ -87,6 +87,30 @@ def test_the_word_says_how(g, cause, word):
     assert g._death_word == word
 
 
+@pytest.mark.parametrize("cause, phrase", [("phantom", "Caught by the Phantom"),
+                                           ("cyber_gun", "Shot down by the Cyber Gun"),
+                                           ("pit", "Fell into the gap"),
+                                           (None, "The run ended")])
+def test_the_card_says_what_ended_the_run(g, cause, phrase):
+    # The word is gone by the time the card is up, so the card carries the cause itself,
+    # with where the run ended and how long it lasted.
+    g.player.last_hurt_by = cause
+    g.player.health = 0
+    g.update(STEP)
+    assert g._death_line.startswith(phrase)
+    assert "NEON ROW" in g._death_line              # it never got out of the first district
+    assert g._death_line.endswith(f"{int(g.game_time)} s")
+
+
+def test_a_new_run_forgets_how_the_last_one_ended(g):
+    g.player.last_hurt_by = "spikes"
+    g.player.health = 0
+    g.update(STEP)
+    assert g._death_line
+    g.reset_game()
+    assert g._death_line == ""
+
+
 def test_standing_on_the_ground_reads_as_standing_on_the_ground(g):
     """Cruising along flat ground, the player is grounded every frame, not every other one.
 

@@ -5483,6 +5483,7 @@ class Game:
         self._runin = 0                 # frames left of the drop-in that opens a run from the menu
         self._dying = 0                 # frames left of the death moment
         self._death_word = ""
+        self._death_line = ""           # what ended the run, for the result card
         self.continue_timer = 0
         self.continue_start_time = 0
         self._countdown_start = 0.0  # time.time() when countdown began
@@ -6366,6 +6367,20 @@ class Game:
 
     DEATH_WORDS: ClassVar[dict] = {'phantom': "CAUGHT", 'pit': "FELL", 'spikes': "SPIKED", 'bomb': "BOMBED",
                                    'cyber_gun': "SHOT", 'phantom_shot': "SHOT"}
+    # The same causes in full, for the result card: the word is gone by the time it is up.
+    DEATH_CAUSES: ClassVar[dict] = {'phantom': "Caught by the Phantom",
+                                    'phantom_shot': "Shot down by the Phantom",
+                                    'cyber_gun': "Shot down by the Cyber Gun",
+                                    'bomb': "Caught in a bomb blast",
+                                    'spikes': "Impaled on spikes",
+                                    'pit': "Fell into the gap"}
+
+    def _death_summary(self):
+        """One line for the result card: what ended the run, where, and how long it lasted."""
+        p = self.player
+        cause = self.DEATH_CAUSES.get(p.last_hurt_by, "The run ended")
+        where = districts.of_chunk(districts.chunk_at(p.world_x)).name
+        return f"{cause}  \u2014  {where}, {int(self.game_time)} s"
 
     def _begin_death_moment(self):
         """The runner bursts apart and the world holds, before the result card or the continue prompt."""
@@ -6375,6 +6390,7 @@ class Game:
         if hasattr(self.sound, 'set_tension'):
             self.sound.set_tension(0.0)         # the chase is over: the pulse stops with it
         self._death_word = self.DEATH_WORDS.get(p.last_hurt_by, "DOWN")
+        self._death_line = self._death_summary()
         self._death_at = (p.world_x, min(p.y, GROUND_Y) - p.height // 2)
         x, y = self._death_at
         self.particles.emit(x, y, 26, NEON_CYAN, speed=(2, 7), life=(20, 40), size=(2, 5))
@@ -7911,8 +7927,7 @@ class Game:
             rows.append(("Score Multiplier", f"x{b['multiplier']}"))
         rows += [("Final score", f"{self.score:,}"),
                  ("Best score", f"{self.high_score:,}"),
-                 ("Best distance", f"{self.stats['best_distance_m']:,} m"),
-                 ("Time", f"{int(self.game_time)} s")]
+                 ("Best distance", f"{self.stats['best_distance_m']:,} m")]
         y = 196
         col = cx - 290 if hunter_lines else cx      # the score moves left for the Hunter's card
         for label, value in rows:
@@ -7925,6 +7940,9 @@ class Game:
             gfx.blit(screen, ls, (col - 260, y))
             gfx.blit(screen, vs, (col + 260 - vs.get_width(), y))
             y += 40
+        if self._death_line:        # under the score, clear of the Hunter's card
+            summary = text_surface(self._death_line, 26, (170, 170, 190))
+            gfx.blit(screen, summary, (col - summary.get_width() // 2, 444))
         if hunter_lines:
             self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
         self._draw_missions_panel(560, completed=self._run_completed)

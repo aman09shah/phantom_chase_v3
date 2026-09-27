@@ -1,0 +1,189 @@
+# Phantom Chase — Game Roadmap
+
+A professional look at where the game stands against the endless-runner genre, and what
+would move it from "a solid runner" to "a runner people can't put down." Written 2026-09-27,
+after the capstone closed. This supersedes nothing about the design already decided (see
+`git log` for those calls) — it audits the shipped game and proposes what's next.
+
+## How this was built
+
+Two passes, kept separate on purpose:
+
+1. **Genre research** — what independent analyses of Subway Surfers, Temple Run 2, Alto's
+   Odyssey, Crossy Road and the wider runner/hypercasual literature say drives retention:
+   game feel ("juice"), first-time user experience, flow and near-miss psychology, death and
+   retry design, procedural-vs-authored content, and accessibility.
+2. **A code audit**, not a guess — every claim below about what the game already does or
+   doesn't do is grep-checked against `phantoms_assasin.py` and `phantom_chase/`, not
+   inferred from the README or from `tools/sim_careers.py` (that tool models an empty save
+   and non-learning scripts; see the `sim-careers-is-not-players` note — it is unfit for
+   design judgement and nothing here relies on it).
+
+## The honest starting point: this is already an unusually well-built runner
+
+Before listing gaps, the things that would normally *be* the gaps in a first pass at this
+genre are already done, and done to a standard above most of the games this was compared
+against:
+
+| Standard genre gap | Status here |
+|---|---|
+| Forgiving input (coyote time, jump buffering) | Done — `COYOTE_FRAMES`, `JUMP_BUFFER_FRAMES` |
+| Game feel / juice (hit-stop, screen shake, particles) | Done — `HITSTOP_HURT/STUN/PERFECT`, `Camera.add_shake`, `ParticleSystem` |
+| A skill-expression combo system | Done — coin combo with a multiplier, breaks on a miss |
+| A "near miss" skill moment | Done, and it's the game's best idea — the perfect dash: land a dash right as the Phantom lunges and it stuns, with its own hit-stop and camera beat |
+| Contextual, non-intrusive tutorial | Done — `TIP_ORDER` teaches one verb at a time, only when it applies, and retires itself |
+| Transparent scoring (no black-box number) | Done — the game-over screen itemises distance, coins, multiplier, sums to the final score |
+| Instant retry, no punishment screen | Done — `R` on the game-over screen, no ad gate, no load |
+| A reason to return beyond "beat your score" | Done — Daily Run with a seed everyone shares, a ghost of your best, streaks, three rotating missions, an account level |
+| Procedural content that still teaches specific skills | Done — `InfiniteWorldGenerator` plus the daily seed's fixed layout |
+| A meta-progression that isn't just numbers going up | Partly — moves earned by distance (not bought) is a genuinely good idea; the *rest* of the shop is closer to the generic tier |
+
+That list is why this roadmap doesn't propose "add a combo system" or "add screen shake" —
+those arguments were already had and won, apparently without anyone needing to tell an AI to
+research it. What's below is what's left.
+
+## What's actually missing or thin
+
+### 1. The Phantom is introduced, but nothing else has a "why"
+
+The chaser has a name, a look, and three modes (Rookie/Hunter/Adaptive) with mechanical
+identity. Everything else in the world — five districts, the Cyber Gun, the Heli Bomber — is
+introduced by title card and hazard type, with no in-fiction reason to care. Subway Surfers'
+entire cast-and-cosmetics business is built on a wisp of narrative ("you tagged a train, a
+cop is after you"); it's doing almost no simulation work and a lot of hook work. This game
+has a much better premise sitting right there (a droid, a hunting AI, a collapsing city) and
+currently spends none of it outside flavour text.
+
+**Cheap, high-value:** two or three lines of loading-screen or boot-sequence text establishing
+*why* the Phantom hunts and *why* the districts are falling apart, reused as flavour on the
+mode-select and district-transition screens. This is writing, not engineering — a weekend, not
+a sprint.
+
+### 2. The threat calendar arrives before most runs are half over
+
+This is a fact about `phantom_chase/tuning.py`, not about simulated players — these are
+absolute game-time constants, not distance or skill dependent:
+
+| Threat | Arrives at |
+|---|---|
+| Walls | 10–20 s (randomised) |
+| Cyber Gun | 30 s |
+| Spikes | 26 s |
+| Heli Bomber | 34 s |
+
+Every hazard in the game is on-screen by 34 seconds of game time, regardless of who's
+playing. What separates a new player from an expert is only how well they dodge an already-
+complete roster, never *discovering more of the game*. Genre research on procedural runners
+is unanimous that difficulty should ramp by introducing new *elements*, not just more of the
+same ones, for as long as the design can afford to stagger them.
+
+**Proposal:** stretch the threat calendar out — push Heli Bomber and the Cyber Gun's charge
+threshold later, or gate them by district instead of raw seconds, so a competent player is
+still meeting something new in district two and three. This is a `tuning.py` constant change
+plus a design pass, testable in isolation with `tools/sim_careers.py --set` for the mechanical
+side (it can still measure *when a threat first appears*, even though it can't judge *whether
+a change feels good* — that's a you-playtest question, not a sim one).
+
+### 3. Skins are cosmetic-only, and that's a missed opportunity, not a bug
+
+Confirmed in code: `skin_color` only changes the player's colour (`phantoms_assasin.py:1466`).
+Alto's Odyssey's whole cast-selection hook is that each character *plays* slightly differently
+(higher jump, better wall-ride) — cosmetic choice becomes a playstyle choice, which is a far
+stronger reason to unlock the next one than colour alone. This doesn't need six characters;
+even one alternate "build" — say, a skin that trades max integrity for a faster dash recharge —
+would validate whether build variety is worth investing in further.
+
+**This is a bigger swing than the others here** — it touches balance, the shop, and possibly
+the mission pool — so it's a "prove it small" item, not a first sprint.
+
+### 4. Colour-vision check: mostly fine, one real spot, checked and corrected
+
+First pass at this flagged `NEON_GREEN` heal pickups against `NEON_RED` hazards as a red-green
+colour-blindness risk (the pair that fails for deuteranopia and protanopia, ~1 in 12 men). Went
+back and read the actual draw code rather than stop at the colour constants, and that specific
+worry doesn't hold up: the heal pickup draws as a floating pulsing cross, hazards draw as
+ground-mounted spike triangles with a skull icon, and barriers are a cross-hatched cyan box —
+three different silhouettes in three different contexts, readable with colour removed entirely.
+The Adaptive-difficulty HUD line pairs colour with its own text ("easing off" / "pushing
+harder"), so that's covered too. **Retracting that finding rather than leave it standing.**
+
+One real spot remains, lower stakes: the integrity pip bar (`_draw_pips`) uses colour alone to
+mark "more than half health" (green) versus "half or under" (yellow) — same shape, no icon, no
+text. Green/yellow isn't the pair that typically fails, so this is a minor polish item, not a
+ship-blocker: worth a quick pass (a subtle notch or fill-pattern change at the halfway pip)
+rather than urgent work.
+
+### 5. No death cause on the result card — DONE (2026-09-27)
+
+The game-over screen is genuinely good — the itemised score breakdown is the "textual feedback"
+research explicitly calls out as a retention lever, and the Hunter card explaining what it read
+about you is a standout idea unique to this game.
+
+*Correction to the first draft of this item:* it claimed the game never says how you died. It
+does — `_begin_death_moment` shouts a word over the freeze-frame (CAUGHT / FELL / SPIKED /
+BOMBED / SHOT). What was actually missing is that the word is **gone by the time the result card
+is up**, so the screen you sit and read carries no trace of what ended the run.
+
+Fixed: `DEATH_CAUSES` phrases each cause in full, and the card now carries one muted line under
+the score — *"Shot down by the Cyber Gun  —  THE STACKS, 77 s"*. The separate "Time" row was
+folded into it rather than stacked on top, so the card gained information without gaining
+height. Verified by rendering both the plain card and the crowded one (score-multiplier row plus
+the Hunter card beside it) and checking the line clears both.
+
+### 6. First thirty seconds, cold
+
+FTUE research is unambiguous that the first session decides whether someone plays a second one,
+and that the first thing shown should be the game's best hook, fast. Right now the fixed 11.75s
+boot sequence plays for a brand-new player exactly like it does for the hundredth run. That
+boot sequence is a genuine piece of craft (the corruption staircase, the pacing) — it shouldn't
+be cut, but it's a cost paid on every single launch, including the one where someone is deciding
+in the first ten seconds whether this game is worth their time. `M` already skips it on a
+keypress; the FTUE literature would suggest a first-ever-launch also skips straight past it
+into the drop-in and a first run, saving the full sequence (with its now-earned weight) for
+every launch after.
+
+### 7. Nothing marks "you are about to beat this" — the near-miss is real but invisible on the scoreboard
+
+The perfect-dash mechanic *is* the near-miss effect the psychology research describes — it's
+there, it's already excellent design. What's missing is surfacing it as a *stat you're chasing*
+outside the run itself: best combo and best distance are tracked and shown; best perfect-dash
+streak in a single run isn't surfaced anywhere a player would see it between runs (it's logged
+as `perfect_dashes` in `stats`, feeding a mission, but has no visible "best" the way distance
+and combo do). Small, and it directly rewards the game's single best skill move by name.
+
+### 8. What this roadmap deliberately does not recommend
+
+Respecting decisions already made, not oversights:
+
+- **No leaderboards, no server-backed social competition.** [[competitiveness-personal-best]]
+  chose local-only (missions, Daily Run, ghosts) on purpose. The genre-research finding that
+  "leaderboards and social features increase retention" is true for free-to-play mobile titles
+  with backend infrastructure; it does not apply to a downloadable desktop game with no server,
+  and building one to chase this would be the single biggest architecture change on this list
+  for a benefit the design has already opted out of.
+- **No battle pass / seasonal live-ops content.** That entire model exists to monetise a F2P
+  pipeline with a backend pushing new content on a schedule. This is a paid or free download
+  with no live-ops infrastructure; a "season" here would be unshippable busywork, not a hook.
+- **No push notifications.** Same reason — there's no backend to schedule them from, and
+  desktop games don't have the OS-level notification channel mobile does.
+
+## Proposed order
+
+Roughly cheapest-and-highest-signal first, since the game is close enough to right that small
+things matter more than a rebuild:
+
+1. ~~**Death-cause line on game over** (item 5)~~ — done 2026-09-27.
+2. **Perfect-dash best streak, surfaced** (item 7) — a stats-panel addition, no new mechanic.
+3. **First-launch boot skip** (item 6) — one conditional around an existing skip path.
+4. **Pip bar half-health cue** (item 4) — a minor polish pass, not urgent.
+5. **A few lines of "why"** (item 1) — writing, reused across screens that already exist.
+6. **Threat-calendar pacing pass** (item 2) — a `tuning.py` change plus real playtesting; use
+   `sim_careers.py` only to confirm *when* things now arrive, never to judge *how it feels*.
+7. **One skin with a real mechanical trait** (item 3) — a prototype to test whether build
+   variety is worth building out further, before committing the shop and balance work that a
+   full roster would need.
+
+Items 1–4 are days, not weeks, and every one of them ships before the next mode (the
+Zombotron-style explorable mode discussed separately) is worth starting — that mode inherits
+whatever the runner's hooks currently are, so tightening them first raises the floor of
+everything built after.

@@ -59,7 +59,52 @@ currently spends none of it outside flavour text.
 mode-select and district-transition screens. This is writing, not engineering — a weekend, not
 a sprint.
 
-### 2. The threat calendar arrives before most runs are half over
+### 2. The difficulty curve freezes about a kilometre in — PARTLY DONE (2026-09-27)
+
+**This item was rewritten once the real numbers turned up.** It originally argued from threat
+*arrival times*. Aman's own save says the arrival times are not the problem:
+
+| | `sim_careers` claimed | Aman's save |
+|---|---|---|
+| Mean run | 38 s | **186 s** |
+| Mean distance | ~290 m | **1,859 m** |
+| Best | ~600 m | **6,300 m** (Hunter) |
+
+The sim was out by roughly 7x, which is the second time it has misled this analysis. What the
+constants actually say is that **every difficulty dial saturates long before a real run ends**:
+
+| System | Stops changing at |
+|---|---|
+| Cyber Gun charge threshold | ~480 m |
+| Level generator difficulty (`get_difficulty` clamped to 8.0) | ~1,024 m |
+| Speed ramp (1.78 of a 1.90 asymptote) | ~1,200 m |
+| District variety (the four-district cycle repeats) | ~1,200 m |
+| Heli Bomber drop interval (6 s floor) | ~1,440 m |
+
+So the game stops changing around 1.4 km, and an average run goes 400 m past that while the best
+run goes **4,850 m past it — 77% of it spent on a frozen curve.**
+
+**Done:** `get_difficulty` no longer stops at 8. Past that knee it keeps climbing at a quarter
+speed to `LEVEL_DIFFICULTY_MAX` (14) around 4 km, and `GAP_CHANCE_MAX` rises with it. Measured
+over 60 seeds per stretch: gaps per 19-chunk stretch go 9.00 at the old ceiling, 11.28 at 2.2 km,
+11.75 at 4.7 km — about **a third more holes in the road** deep into a run. Nothing below the
+knee moves at all, so the early game is untouched.
+
+**Tried and put back**, which is the more useful finding: raising the spike-share and
+ground-obstacle ceilings as well. A district says what it is by *adding to the base* — Blackout
++2 walls, Foundry x1.6 spikes — so lifting the base for everyone eats the margin that makes it
+recognisable. Blackout's obstacle edge over Neon Row fell from 1.50x to 1.14x and a district
+test caught it. Gaps are safe only because `gap_mult` multiplies the cap rather than being
+clamped against it, so Skyway keeps its full 1.8x.
+
+**Still open, and the real answer:** the remaining dials cannot be pushed much further without
+either unfairness or the dilution above — a bomb every four seconds and 80% spike chunks are
+ceilings for good reasons. Past about 2 km the game needs *new elements*, not larger numbers,
+which is exactly what the genre research says. The most promising shape is escalating the
+district cycle per lap: the second time through The Foundry is harder than the first and says
+so, reusing art and music that already exist.
+
+### 2b. The original framing: the threat calendar arrives before most runs are half over
 
 This is a fact about `phantom_chase/tuning.py`, not about simulated players — these are
 absolute game-time constants, not distance or skill dependent:
@@ -199,8 +244,8 @@ things matter more than a rebuild:
 4. ~~**Pip bar half-health cue** (item 4)~~ — withdrawn; pip *count* already carries the
    information, in luminance and motion, not colour.
 5. **A few lines of "why"** (item 1) — writing, reused across screens that already exist.
-6. **Threat-calendar pacing pass** (item 2) — a `tuning.py` change plus real playtesting; use
-   `sim_careers.py` only to confirm *when* things now arrive, never to judge *how it feels*.
+6. **Threat-calendar pacing pass** (item 2) — the late-game freeze is half fixed (gaps now keep
+   climbing to ~4 km); the rest needs new elements per district lap, not bigger constants.
 7. **One skin with a real mechanical trait** (item 3) — a prototype to test whether build
    variety is worth building out further, before committing the shop and balance work that a
    full roster would need.

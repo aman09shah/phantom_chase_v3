@@ -18,6 +18,21 @@ GROUND_SNAP = 2         # how far below the feet still counts as standing on som
 
 BASE_SCROLL_SPEED = 3.5
 DIFFICULTY_STEP_PX = 3000.0     # distance per difficulty level
+
+# ---- how long the level keeps getting harder ----------------------------------------------
+# A chunk's difficulty used to stop climbing at 8, which a run reaches about 1 km in, and
+# every chunk past that was generated from identical odds however far the run went.  Real
+# runs go much further than that ceiling was built for, so past the knee it keeps climbing,
+# a quarter as fast, until LEVEL_DIFFICULTY_MAX around 4 km.  Nothing below the knee moves.
+LEVEL_DIFFICULTY_KNEE = 8.0
+LEVEL_DIFFICULTY_LATE = 0.25
+LEVEL_DIFFICULTY_MAX = 14.0
+# Only the gap ceiling rises with it.  Spike share and ground-obstacle count were tried too
+# and put back: a district says what it is by adding to the base (Blackout +2 walls, Foundry
+# x1.6 spikes), so lifting the base for everyone eats the margin that makes it recognisable.
+# Blackout's edge over Neon Row fell from 1.50x to 1.14x that way.  Gaps are safe because
+# gap_mult multiplies the cap instead of being clamped against it, so Skyway keeps its 1.8x.
+GAP_CHANCE_MAX = 0.45           # was 0.35, and never reached under the old difficulty ceiling
 SPEED_RAMP_MAX = 0.9            # never faster than 1.9x the starting speed
 SPEED_RAMP_SCALE = 10.0         # difficulty by which ~63% of that increase has happened
 

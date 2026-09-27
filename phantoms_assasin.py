@@ -3120,8 +3120,13 @@ class InfiniteWorldGenerator:
 
     def get_difficulty(self, chunk_id):
         # Distance sets a chunk's difficulty; a level controller (roadmap 6.3)
-        # can shift it for this player, within the same 0-8 range.
-        return min(max(0.0, chunk_id / 8.0 + self.difficulty_offset), 8.0)
+        # can shift it for this player.  Past the knee it goes on climbing at a
+        # quarter speed rather than stopping, so a long run is not generated from
+        # the same frozen odds as the kilometre mark.
+        raw = max(0.0, chunk_id / 8.0 + self.difficulty_offset)
+        if raw > LEVEL_DIFFICULTY_KNEE:
+            raw = LEVEL_DIFFICULTY_KNEE + (raw - LEVEL_DIFFICULTY_KNEE) * LEVEL_DIFFICULTY_LATE
+        return min(raw, LEVEL_DIFFICULTY_MAX)
 
     def _jumpable_y(self, from_y):
         """Return a Y position reachable from from_y based on actual jump physics.
@@ -3169,7 +3174,7 @@ class InfiniteWorldGenerator:
         breather = districts.in_breather(chunk_id)      # a new district opens on clear street
 
         # === GROUND — always present for first 3 chunks, then occasional gaps ===
-        gap_chance = min(0.35, diff * 0.04) * district.gap_mult
+        gap_chance = min(GAP_CHANCE_MAX, diff * 0.04) * district.gap_mult
         has_full_ground = chunk_id < 3 or breather or random.random() > gap_chance
         gap_span = None
         if not has_full_ground:

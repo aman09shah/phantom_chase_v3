@@ -1,5 +1,10 @@
 # Phantom Chase — Game Roadmap
 
+> **Parked, and left here as a record rather than a plan.** The game stopped being
+> developed on 2026-09-27. Items 1, 2, 3, 5 and 7 below were built; 4 and 6 were withdrawn
+> with reasons given. The rest was never started and now will not be. Read this as an
+> audit of the shipped game, not as work outstanding.
+
 A professional look at where the game stands against the endless-runner genre, and what
 would move it from "a solid runner" to "a runner people can't put down." Written 2026-09-27,
 after the capstone closed. This supersedes nothing about the design already decided (see

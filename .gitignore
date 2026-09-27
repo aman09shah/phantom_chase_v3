@@ -59,3 +59,9 @@ phantom_chase_display.log
 
 # The pixel-art reference the droid was designed from, not part of the game
 image.png
+
+# Local working documents, not part of the game.
+# The 13 MB source PDF stays out of history; the handoff is a stale scratch note from
+# when this was still being developed and is safe to delete.
+project-guide-light-mode.pdf
+CONTEXT-HANDOFF.md

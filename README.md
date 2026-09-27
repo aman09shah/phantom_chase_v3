@@ -1,5 +1,11 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
+> **This game is parked.** Development stopped on 2026-09-27 with the game complete and
+> playable: 892 tests passing, every feature below working. It is finished as far as it
+> goes, and it is not being added to. Active work moved to a physics-driven run-and-gun
+> built in Godot, which is a different game in a different engine rather than a successor
+> to this one. Nothing here is broken — clone it, run it, play it.
+
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio and no image files at all. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
 
 ## Features

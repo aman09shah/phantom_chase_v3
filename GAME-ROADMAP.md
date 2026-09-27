@@ -107,11 +107,13 @@ three different silhouettes in three different contexts, readable with colour re
 The Adaptive-difficulty HUD line pairs colour with its own text ("easing off" / "pushing
 harder"), so that's covered too. **Retracting that finding rather than leave it standing.**
 
-One real spot remains, lower stakes: the integrity pip bar (`_draw_pips`) uses colour alone to
-mark "more than half health" (green) versus "half or under" (yellow) — same shape, no icon, no
-text. Green/yellow isn't the pair that typically fails, so this is a minor polish item, not a
-ship-blocker: worth a quick pass (a subtle notch or fill-pattern change at the halfway pip)
-rather than urgent work.
+One spot was flagged as remaining: the integrity pip bar (`_draw_pips`) uses colour alone to
+mark "more than half health" (green) versus "half or under" (yellow). On a second look that
+doesn't survive either. **The information a player needs from the bar is how many pips are
+left, and that is carried by the count** — filled pips are bright, spent ones are near-black
+(`50, 18, 26`), which is a luminance difference that survives any colour vision. The last pip
+pulses, which is motion. The green/yellow threshold is decorative emphasis on top of
+information already conveyed three other ways. **Nothing to fix here; item withdrawn.**
 
 ### 5. No death cause on the result card — DONE (2026-09-27)
 
@@ -130,17 +132,29 @@ folded into it rather than stacked on top, so the card gained information withou
 height. Verified by rendering both the plain card and the crowded one (score-multiplier row plus
 the Hunter card beside it) and checking the line clears both.
 
-### 6. First thirty seconds, cold
+### 6. The boot sequence is a toll on every launch — but the first draft of this item was backwards
 
-FTUE research is unambiguous that the first session decides whether someone plays a second one,
-and that the first thing shown should be the game's best hook, fast. Right now the fixed 11.75s
-boot sequence plays for a brand-new player exactly like it does for the hundredth run. That
-boot sequence is a genuine piece of craft (the corruption staircase, the pacing) — it shouldn't
-be cut, but it's a cost paid on every single launch, including the one where someone is deciding
-in the first ten seconds whether this game is worth their time. `M` already skips it on a
-keypress; the FTUE literature would suggest a first-ever-launch also skips straight past it
-into the drop-in and a first run, saving the full sequence (with its now-earned weight) for
-every launch after.
+The original version of this item said a *first-ever* launch should skip the 11.75s boot
+sequence, on the FTUE principle that the first thirty seconds decide whether someone comes back.
+Reading the code changed my mind, and it's worth recording why rather than quietly swapping it.
+
+What the code does: `Game.__init__` always starts in `STATE_BOOT_SCREEN`, the full sequence runs
+every launch, "PRESS ANY KEY TO SKIP" appears at 1.6s, and **nothing is written to the save about
+having seen it**. There is no first-launch case and no returning-player case — every launch is
+identical.
+
+Why the first draft was wrong: the first launch is when the sequence is *worth the most*. It's
+novel, it sets the tone, and the player just chose to install and open a game — they have intent
+and they are not one tap from a store page. The FTUE research is drawn largely from free-to-play
+mobile, where a user with no investment bails in seconds; it transfers badly to a download
+someone sought out. The launch where the sequence is a pure tax is the *fiftieth*, and that's
+also the one where the player must press a key to get past it, every single time.
+
+So the change worth considering is the opposite one: **remember that the sequence has been seen,
+and on later launches either shorten it or let it pass on its own.** That is a taste call about
+a piece of the game built deliberately and recently, not a defect — so it is left here as a
+decision for Aman, not something to implement unasked. Doing nothing is a perfectly defensible
+answer; the sequence is good, and it is already skippable.
 
 ### 7. The near-miss is real but invisible on the scoreboard — DONE (2026-09-27)
 
@@ -180,8 +194,10 @@ things matter more than a rebuild:
 
 1. ~~**Death-cause line on game over** (item 5)~~ — done 2026-09-27.
 2. ~~**Perfect-dash best streak, surfaced** (item 7)~~ — done 2026-09-27.
-3. **First-launch boot skip** (item 6) — one conditional around an existing skip path.
-4. **Pip bar half-health cue** (item 4) — a minor polish pass, not urgent.
+3. ~~**First-launch boot skip** (item 6)~~ — withdrawn; the reasoning was backwards, and the
+   replacement (remember it across launches) is a taste call for Aman, not a defect.
+4. ~~**Pip bar half-health cue** (item 4)~~ — withdrawn; pip *count* already carries the
+   information, in luminance and motion, not colour.
 5. **A few lines of "why"** (item 1) — writing, reused across screens that already exist.
 6. **Threat-calendar pacing pass** (item 2) — a `tuning.py` change plus real playtesting; use
    `sim_careers.py` only to confirm *when* things now arrive, never to judge *how it feels*.

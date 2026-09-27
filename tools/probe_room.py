@@ -182,11 +182,16 @@ class Walker:
         if self.facing >= 0:
             self.sprite.draw(surface, cam_x, t)
             return
-        scratch = gfx.surface((g.WIDTH, g.HEIGHT), pygame.SRCALPHA)
-        sx = self.x - cam_x
+        # Mirroring has to happen in real pixels, not game coordinates: on a screen
+        # bigger than 1280x720 the frame is drawn at a scale, and a flip is about
+        # where the pixels actually are.
+        real = pygame.Surface.get_size(surface)
+        scratch = pygame.Surface(real, pygame.SRCALPHA)
         self.sprite.draw(scratch, cam_x, t)
         flipped = pygame.transform.flip(scratch, True, False)
-        surface.blit(flipped, (int(2 * sx - g.WIDTH + self.sprite.width), 0))
+        sx = (self.x - cam_x) * gfx.scale
+        back = int(2 * sx + self.sprite.width * gfx.scale - real[0])
+        pygame.Surface.blit(surface, flipped, (back, 0))
 
 
 class Stalker:
@@ -340,8 +345,8 @@ def main(frames=None, auto=False):
                 "Does moving both ways feel right?  Is being hunted in here tense, or just annoying?")):
             gfx.blit(screen, small.render(line, True, (150, 150, 175)), (20, g.HEIGHT - 52 + i * 24))
 
-        pygame.display.flip()
-        if frames is None:
+        g.present()             # not display.flip(): the game draws on its own surface,
+        if frames is None:      # and present() is what puts that surface on the window
             clock.tick(60)
         frame += 1
         if frames is not None and frame >= frames:

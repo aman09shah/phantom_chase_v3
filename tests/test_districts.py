@@ -112,3 +112,25 @@ def test_entering_a_district_names_it_and_changes_the_music(monkeypatch, tmp_pat
     g.draw()
     g.game_time += g.DISTRICT_CARD_S
     g.draw()                                         # and gone
+
+def test_the_lap_counts_whole_passes_through_the_cycle():
+    assert D.lap(0) == 0                       # Neon Row opens the run and never comes back
+    assert D.lap(4 * C) == 0                   # ...through Blackout is still the first pass
+    assert D.lap(5 * C) == 1                   # coming back round to The Stacks is the second
+    assert D.lap(9 * C) == 2
+
+
+def test_a_district_alternates_its_set_piece_on_later_passes():
+    # A long run used to get the same trick from the same district every time it
+    # came round: the second Stacks split in two exactly as the first one had.
+    first, second, third = 1 * C, 5 * C, 9 * C
+    assert D.of_chunk(first).key == D.of_chunk(second).key == D.of_chunk(third).key
+    assert D.setpiece_at(first) == D.of_chunk(first).setpiece == "split"
+    assert D.setpiece_at(second) == "ambush"
+    assert D.setpiece_at(third) == "split"
+
+
+def test_every_district_still_gets_one_of_the_two_tricks():
+    kinds = {D.setpiece_at(n * C) for n in range(13)}
+    assert kinds == {"ambush", "split"}
+

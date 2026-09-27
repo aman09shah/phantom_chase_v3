@@ -109,12 +109,15 @@ recognisable. Blackout's obstacle edge over Neon Row fell from 1.50x to 1.14x an
 test caught it. Gaps are safe only because `gap_mult` multiplies the cap rather than being
 clamped against it, so Skyway keeps its full 1.8x.
 
-**Still open, and the real answer:** the remaining dials cannot be pushed much further without
-either unfairness or the dilution above — a bomb every four seconds and 80% spike chunks are
-ceilings for good reasons. Past about 2 km the game needs *new elements*, not larger numbers,
-which is exactly what the genre research says. The most promising shape is escalating the
-district cycle per lap: the second time through The Foundry is harder than the first and says
-so, reusing art and music that already exist.
+**Also done — the district cycle now escalates per lap.** The remaining dials could not be
+pushed further without unfairness or the dilution above, so the answer was a new element rather
+than a larger number, exactly as the genre research says. Districts kept their set piece for the
+whole run, so a second pass through The Stacks split in two exactly as the first had.
+`districts.lap()` counts whole passes through the cycle and `districts.setpiece_at()` hands back
+the district's own trick on even laps and **its opposite on odd ones** — so The Stacks splits at
+300 m and ambushes at 1,500 m. Both set pieces already existed, so this costs no new art, no new
+code paths and no new balance surface. The district card names the pass (`DISTRICT 6    PASS 2`)
+so the escalation is legible rather than merely felt.
 
 ### 2b. The original framing: the threat calendar arrives before most runs are half over
 
@@ -141,7 +144,7 @@ plus a design pass, testable in isolation with `tools/sim_careers.py --set` for 
 side (it can still measure *when a threat first appears*, even though it can't judge *whether
 a change feels good* — that's a you-playtest question, not a sim one).
 
-### 3. Skins are cosmetic-only, and that's a missed opportunity, not a bug
+### 3. Skins are cosmetic-only — ONE PROTOTYPE SHIPPED (2026-09-27)
 
 Confirmed in code: `skin_color` only changes the player's colour (`phantoms_assasin.py:1466`).
 Alto's Odyssey's whole cast-selection hook is that each character *plays* slightly differently
@@ -150,8 +153,19 @@ stronger reason to unlock the next one than colour alone. This doesn't need six 
 even one alternate "build" — say, a skin that trades max integrity for a faster dash recharge —
 would validate whether build variety is worth investing in further.
 
-**This is a bigger swing than the others here** — it touches balance, the shop, and possibly
-the mission pool — so it's a "prove it small" item, not a first sprint.
+**Done as one prototype, deliberately not a roster.** `SKIN_TRAITS` is a table beside `SKINS`
+holding exactly one entry, and **Overclock** (600 coins) is the test case: **one less integrity
+pip, and perfect dashes stun for twice as long.** It is a trade rather than an upgrade, and it
+points at the move the game is proudest of, so buying it is a statement about how you intend to
+play rather than a straight power increase.
+
+Two things fell out nicely. Existing skins were left alone on purpose — adding a trait to
+Shadow Purple would silently change the game for anyone already wearing it. And the Daily Run
+needed no special case at all: a ranked run swaps the whole loadout for `DAILY_LOADOUT`, which
+carries no skin, so a trait can never reach it and the shared seed stays fair. There is a test
+pinning that, because it is the kind of thing a later trait could quietly break.
+
+Whether to build a roster on top of this is the open question, and it wants play, not analysis.
 
 ### 4. Colour-vision check: mostly fine, one real spot, checked and corrected
 
@@ -256,11 +270,10 @@ things matter more than a rebuild:
 4. ~~**Pip bar half-health cue** (item 4)~~ — withdrawn; pip *count* already carries the
    information, in luminance and motion, not colour.
 5. ~~**A few lines of "why"** (item 1)~~ — done 2026-09-27; drafted, and wants Aman's voice over it.
-6. **Threat-calendar pacing pass** (item 2) — the late-game freeze is half fixed (gaps now keep
-   climbing to ~4 km); the rest needs new elements per district lap, not bigger constants.
-7. **One skin with a real mechanical trait** (item 3) — a prototype to test whether build
-   variety is worth building out further, before committing the shop and balance work that a
-   full roster would need.
+6. ~~**Threat-calendar pacing pass** (item 2)~~ — done 2026-09-27; gaps keep climbing to ~4 km,
+   and each further pass through the district cycle flips every set piece.
+7. ~~**One skin with a real mechanical trait** (item 3)~~ — done 2026-09-27; Overclock ships as
+   the single prototype. Whether a roster follows is a question for play, not analysis.
 
 Items 1–4 are days, not weeks, and every one of them ships before the next mode (the
 Zombotron-style explorable mode discussed separately) is worth starting — that mode inherits

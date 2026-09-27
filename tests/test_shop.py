@@ -182,3 +182,43 @@ def test_a_continue_never_touches_banked_coins(g):
     assert g.total_coins == 1000 and g.continues_used == 2 and g.revives == 0
     g._continue_revive()                                    # no token: nothing happens
     assert g.continues_used == 2
+
+# ---- skins that change how you play -------------------------------------------------
+
+def _run_with(shell, abilities, ranked=False):
+    shell.owned_abilities = dict(abilities)
+    shell.start_game(ranked=ranked)
+    return int(shell.player.max_health), shell.sim.perfect_stun_mult
+
+
+def test_overclock_trades_a_pip_for_a_longer_perfect_stun(shell):
+    plain_pips, plain_stun = _run_with(shell, {"armor_level": 2})
+    over_pips, over_stun = _run_with(shell, {"armor_level": 2, "skin": "overclock"})
+    assert over_pips == plain_pips - 1
+    assert over_stun == plain_stun * 2.0
+
+
+def test_a_colour_skin_changes_nothing_but_the_colour(shell):
+    plain = _run_with(shell, {"armor_level": 2})
+    assert _run_with(shell, {"armor_level": 2, "skin": "shadow"}) == plain
+
+
+def test_a_trait_never_reaches_the_daily_run(shell):
+    # A ranked run swaps the whole loadout for DAILY_LOADOUT, which carries no skin,
+    # so the shared seed stays fair without the daily needing to know about traits.
+    ranked_plain = _run_with(shell, {"armor_level": 4}, ranked=True)
+    ranked_over = _run_with(shell, {"armor_level": 4, "skin": "overclock"}, ranked=True)
+    assert ranked_over == ranked_plain
+    shell.start_game(ranked=False)
+
+
+def test_a_trait_can_never_leave_a_runner_with_no_pips(shell):
+    pips, _ = _run_with(shell, {"skin": "overclock", "armor_level": 0})
+    assert pips >= 1
+
+
+def test_the_traits_table_and_the_shop_agree(shell):
+    sold = {key for key, _name, _desc, _price in game.SKINS}
+    assert set(game.SKIN_TRAITS) <= sold          # no trait for a skin nobody can buy
+    assert set(game.SKIN_TRAITS) == {"overclock"}  # everything else is still colour
+

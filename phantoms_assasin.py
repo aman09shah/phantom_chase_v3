@@ -1465,7 +1465,8 @@ class Player:
             by = self.y - dh
             color = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
                      'gold': (255, 200, 50), 'crimson': (200, 30, 30),
-                     'ice': (130, 200, 255), 'shadow': (140, 50, 200)}.get(self.skin_color, NEON_CYAN)
+                     'ice': (130, 200, 255), 'shadow': (140, 50, 200),
+                     'overclock': (255, 120, 40)}.get(self.skin_color, NEON_CYAN)
             accent = NEON_PINK
             body_fill = (18, 18, 30)
             if self.shield_timer > 0: color = (100, 200, 255); accent = (180, 230, 255)
@@ -4910,6 +4911,9 @@ class SimCore:
         if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
         if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
         self.player.max_health += self.owned_abilities.get('armor_level', 0) * ARMOR_PIPS_PER_LEVEL
+        trait = SKIN_TRAITS.get(self.owned_abilities.get('skin'), {})
+        self.player.max_health = max(1, self.player.max_health + trait.get('pips', 0))
+        self.perfect_stun_mult = trait.get('perfect_stun_mult', 1.0)
         self.player.health = self.player.max_health
         # Apply skin color
         self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
@@ -4942,7 +4946,7 @@ class SimCore:
                 or e.stunned > 0 or self.echo is not None):
             return
         self.setpieces_done.add(n)
-        kind = districts.of_chunk(chunk).setpiece
+        kind = districts.setpiece_at(chunk)
         self.setpiece = [kind, SETPIECE_WARN_FRAMES]
         events['setpiece'] = ('warn', kind)
         self.sound.play('phantom_tell')
@@ -4981,7 +4985,7 @@ class SimCore:
         reading = bool(e.telegraph) and 0 < behind < PERFECT_TELL_PX
         if not (lunging or reading):
             return False
-        e.stunned = PERFECT_DASH_STUN
+        e.stunned = int(PERFECT_DASH_STUN * getattr(self, 'perfect_stun_mult', 1.0))
         e.stun_count += 1                       # a stun like any other, to whoever counts them
         e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
         # Timing, not spamming: a perfect dash never tires
@@ -7102,7 +7106,8 @@ class Game:
                 f"{name}  ({' / '.join(str(price) if price else 'earned' for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
                 for key, name, _, levels in SHOP_ITEMS
             ] + [
-                f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  cosmetic colour changes",
+                (f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  colour, "
+                 "except Overclock, which trades a pip for longer perfect-dash stuns"),
             ]),
             ("TIPS & TRICKS", (255, 200, 50), [
                 "1. Sprint (hold RIGHT) to stay ahead of the Phantom.",
@@ -7890,7 +7895,9 @@ class Game:
                      ("Same level all day. Same moves for everyone. One life."
                       + (f"  Today's best: {best:,} m" if best else ""), 30, WHITE, 100))
         else:
-            lines = ((f"DISTRICT {n + 1}", 30, (200, 200, 220), 0), (d.name, 84, d.accent, 30),
+            lap = districts.lap(n * districts.DISTRICT_CHUNKS)
+            head = f"DISTRICT {n + 1}" + (f"    PASS {lap + 1}" if lap else "")
+            lines = ((head, 30, (200, 200, 220), 0), (d.name, 84, d.accent, 30),
                      (d.blurb, 32, WHITE, 100))
         for text, size, colour, dy in lines:
             surf = text_surface(text, size, colour, alpha)

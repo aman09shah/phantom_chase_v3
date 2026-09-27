@@ -295,6 +295,15 @@ SHOP_ITEMS = (
     ('score_mult', 'Score Multiplier', 'ability', (
         (200, 'Doubles your score (not in the Daily Run)'),)),
 )
+# One skin that changes how you play rather than only how you look, to find out whether
+# build variety is worth building out before a whole roster is priced and balanced.  It is
+# a trade, not an upgrade: everyone who buys it gives something up.  A skin's trait never
+# reaches the Daily Run, because a ranked run swaps the whole loadout for DAILY_LOADOUT,
+# which carries no skin -- so the shared seed stays fair without needing a special case.
+SKIN_TRAITS = {
+    'overclock': {'pips': -1, 'perfect_stun_mult': 2.0},
+}
+
 SKINS = (  # (skin, name, description, price)
     ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300),
     ('green', 'Toxic Green', 'Radioactive green glow', 300),
@@ -302,4 +311,5 @@ SKINS = (  # (skin, name, description, price)
     ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 400),
     ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 400),
     ('shadow', 'Shadow Purple', 'Dark void energy', 500),
+    ('overclock', 'Overclock', 'One less pip. Perfect dashes stun twice as long', 600),
 )

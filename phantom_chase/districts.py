@@ -72,6 +72,30 @@ def of_chunk(chunk_id):
     return DISTRICTS[0] if n == 0 else DISTRICTS[1 + (n - 1) % (len(DISTRICTS) - 1)]
 
 
+def lap(chunk_id):
+    """How many whole passes through the cycle this district is on; 0 the first time.
+
+    A long run comes back round to The Stacks having already seen it, and from the
+    second pass on the city has nothing left to introduce.  The lap is what the run
+    has left to escalate with.
+    """
+    n = number(chunk_id)
+    return 0 if n == 0 else (n - 1) // (len(DISTRICTS) - 1)
+
+
+def setpiece_at(chunk_id):
+    """The Phantom's one trick here: the district's own, or its opposite on odd laps.
+
+    Districts kept their set piece for the whole run, so a second pass through The
+    Stacks split in two exactly as the first one had.  Alternating costs nothing --
+    both already exist -- and makes coming back round mean something.
+    """
+    kind = of_chunk(chunk_id).setpiece
+    if lap(chunk_id) % 2 == 0:
+        return kind
+    return 'split' if kind == 'ambush' else 'ambush'
+
+
 def in_breather(chunk_id):
     """The clear opening stretch of every district after the first."""
     return number(chunk_id) > 0 and chunk_id % DISTRICT_CHUNKS < BREATHER_CHUNKS

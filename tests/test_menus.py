@@ -440,3 +440,28 @@ def test_a_last_choice_that_is_no_longer_there_just_clears(g):
     g.menu.last_used = "no_such_button"
     g.menu.restore()
     assert g.menu.selected is None
+
+def test_the_best_perfect_dash_run_is_kept_and_only_beaten_upwards(g):
+    # The game's hardest move was a lifetime tally shown nowhere; a per-run best
+    # gives it something to chase, like the coin combo already has.
+    g.start_game()
+    g.run_stats['perfect'] = 4
+    g._record_run()
+    assert g.stats['best_perfect_run'] == 4
+    g.start_game()
+    g.run_stats['perfect'] = 2
+    g._record_run()
+    assert g.stats['best_perfect_run'] == 4          # a worse run does not lower it
+    g.start_game()
+    g.run_stats['perfect'] = 7
+    g._record_run()
+    assert g.stats['best_perfect_run'] == 7
+
+
+def test_a_save_from_before_the_perfect_dash_best_still_opens(g, tmp_path):
+    # Old saves have no 'best_perfect_run' key; the stats screen must not KeyError.
+    del g.stats['best_perfect_run']
+    g.stats = {**game.DEFAULT_STATS, **g.stats}
+    g.open_stats()
+    g.draw()
+    assert g.stats['best_perfect_run'] == 0

@@ -308,7 +308,7 @@ VOLUME_STEP = 25
 # Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
 DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_collected': 0,
                  'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0, 'best_combo': 0,
-                 'perfect_dashes': 0}
+                 'perfect_dashes': 0, 'best_perfect_run': 0}
 
 # ---- scoring ------------------------------------------------------------------
 # Distance is the score; coins add to it, and more when collected in a row.
@@ -6438,6 +6438,7 @@ class Game:
         s['longest_run_s'] = max(s['longest_run_s'], int(self.game_time))
         s['continues_used'] += self.continues_used
         s['best_combo'] = max(s['best_combo'], p.best_combo)
+        s['best_perfect_run'] = max(s['best_perfect_run'], self.run_stats['perfect'])
 
     def _game_over(self):
         """End the run: keep the score breakdown, then high score, stats and save."""
@@ -7784,6 +7785,7 @@ class Game:
                 ("Time played", f"{minutes} min {seconds} s"),
                 ("Continues used", f"{s['continues_used']:,}"),
                 ("Best coin combo", f"{s['best_combo']:,}"),
+                ("Perfect dashes", f"{s['perfect_dashes']:,}  (best {s['best_perfect_run']} in a run)"),
                 ("Account level", f"{self.missions['level']}  ({self.missions['completed']} missions done)")]
         if self.legacy_high_score:
             rows.insert(1, ("High score (old scoring)", f"{self.legacy_high_score:,}"))

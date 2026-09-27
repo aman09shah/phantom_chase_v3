@@ -142,7 +142,7 @@ keypress; the FTUE literature would suggest a first-ever-launch also skips strai
 into the drop-in and a first run, saving the full sequence (with its now-earned weight) for
 every launch after.
 
-### 7. Nothing marks "you are about to beat this" — the near-miss is real but invisible on the scoreboard
+### 7. The near-miss is real but invisible on the scoreboard — DONE (2026-09-27)
 
 The perfect-dash mechanic *is* the near-miss effect the psychology research describes — it's
 there, it's already excellent design. What's missing is surfacing it as a *stat you're chasing*
@@ -150,6 +150,12 @@ outside the run itself: best combo and best distance are tracked and shown; best
 streak in a single run isn't surfaced anywhere a player would see it between runs (it's logged
 as `perfect_dashes` in `stats`, feeding a mission, but has no visible "best" the way distance
 and combo do). Small, and it directly rewards the game's single best skill move by name.
+
+Fixed: `best_perfect_run` joins the lifetime stats, updated in `_record_run` alongside the other
+bests, and the Stats screen carries one row for both numbers — *"Perfect dashes  12  (best 4 in
+a run)"*. The lifetime tally was being kept and shown nowhere either, so both are now visible.
+Old saves pick the key up from `DEFAULT_STATS` on load, and `_stats_layout` closed the list up
+to fit the extra row without touching BACK.
 
 ### 8. What this roadmap deliberately does not recommend
 
@@ -173,7 +179,7 @@ Roughly cheapest-and-highest-signal first, since the game is close enough to rig
 things matter more than a rebuild:
 
 1. ~~**Death-cause line on game over** (item 5)~~ — done 2026-09-27.
-2. **Perfect-dash best streak, surfaced** (item 7) — a stats-panel addition, no new mechanic.
+2. ~~**Perfect-dash best streak, surfaced** (item 7)~~ — done 2026-09-27.
 3. **First-launch boot skip** (item 6) — one conditional around an existing skip path.
 4. **Pip bar half-health cue** (item 4) — a minor polish pass, not urgent.
 5. **A few lines of "why"** (item 1) — writing, reused across screens that already exist.

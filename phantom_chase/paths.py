@@ -1,0 +1,134 @@
+"""Where the game keeps the things it writes.
+
+The save, the display log and the run history used to be bare relative names:
+they landed wherever the game happened to be started from.  That works for a
+checkout you run with ``python phantoms_assasin.py`` and fails for an installed
+application in two ways at once -- the install folder is not writable, so a
+run of the game earns nothing and says nothing about it, and starting the game
+from two different folders gives the player two different saves.
+
+So the writable files live in the per-user data folder the platform sets aside
+for exactly this, and the install folder holds only the things that ship with
+the game.  An existing save beside the script is carried across once (see
+:func:`migrate`), because that file is someone's hours and the one thing here
+that cannot be rebuilt.
+
+Nothing in this module may raise.  A home folder that cannot be written is a
+reason to fall back to the old behaviour, not a reason the game does not start.
+"""
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+APP = "PhantomChase"
+ENV = "PHANTOM_CHASE_DATA"       # set this to put the save anywhere you like
+
+_dir = None                      # resolved once; None until first asked
+
+
+def install_dir():
+    """The folder the game itself was installed to -- read-only once packaged."""
+    if getattr(sys, "frozen", False):                 # PyInstaller
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def resource_dir():
+    """The folder holding the files that ship with the game: art, audio, the policy.
+
+    PyInstaller unpacks those beside the executable rather than into it, and
+    says where through ``sys._MEIPASS``; from a checkout it is simply the
+    project folder.
+    """
+    base = getattr(sys, "_MEIPASS", None)
+    return Path(base) if base else install_dir()
+
+
+def resource(*parts):
+    """One file that ships with the game, as a string path."""
+    return str(resource_dir().joinpath(*parts))
+
+
+def _platform_dir():
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+        return Path(base) / APP if base else Path.home() / "AppData" / "Local" / APP
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP
+    base = os.environ.get("XDG_DATA_HOME")
+    return (Path(base) if base else Path.home() / ".local" / "share") / APP
+
+
+def data_dir():
+    """The folder for everything the game writes, made if it is not there yet.
+
+    Falls back to the current folder -- the game's old behaviour -- if the
+    per-user folder cannot be created, so there is always somewhere to write.
+    """
+    global _dir
+    if _dir is not None:
+        return _dir
+    override = os.environ.get(ENV)
+    want = Path(override) if override else _platform_dir()
+    try:
+        want.mkdir(parents=True, exist_ok=True)
+        _dir = want
+    except OSError:
+        _dir = Path.cwd()
+    return _dir
+
+
+def reset():
+    """Forget the resolved folder, so a changed environment is read again (tests)."""
+    global _dir
+    _dir = None
+
+
+def resolve(name):
+    """The full path of one file the game writes, as a string."""
+    return str(data_dir() / name)
+
+
+def legacy_dirs():
+    """Where a save written by an older build could be: beside the game, or where it was started."""
+    seen, out = set(), []
+    for d in (install_dir(), Path.cwd()):
+        try:
+            key = d.resolve()
+        except OSError:
+            continue
+        if key not in seen:
+            seen.add(key)
+            out.append(d)
+    return out
+
+
+def migrate(names):
+    """Bring files written by an older build into the data folder, once.
+
+    Copies rather than moves: the file is the player's progress, and leaving the
+    original where it was means an older build keeps working and nothing is lost
+    if this one is uninstalled.  A file already in the data folder is never
+    overwritten -- that one is the live save and the one beside the game is the
+    older copy.
+
+    Returns the names actually brought across, for the display log.
+    """
+    brought = []
+    target = data_dir()
+    for name in names:
+        dest = target / name
+        if dest.exists():
+            continue
+        for d in legacy_dirs():
+            src = d / name
+            try:
+                if src.is_file() and src.resolve() != dest.resolve():
+                    shutil.copy2(src, dest)
+                    brought.append(name)
+                    break
+            except OSError:
+                continue
+    return brought

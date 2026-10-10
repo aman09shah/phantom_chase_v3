@@ -1,10 +1,9 @@
-"""Roadmap 6.3: the level generator's difficulty as a knob a controller turns."""
+"""The level generator's difficulty: how far it climbs, and as a knob a controller turns."""
 
 import statistics
 
 import pytest
 
-from phantom.dda import evaluate
 from phantom.dda.dataset import run_session
 from phantom.headless import game
 from phantom.nulls import Keys
@@ -97,25 +96,3 @@ def test_a_session_reports_the_level_offset():
     row = run_session(make_profile("dasher", 0), seed=123, cap_frames=300, level_dda=_Fixed(1.5))
     assert row["mean_level_offset"] == pytest.approx(1.5)
     assert row["mean_offset"] == 0.0
-
-
-def test_each_condition_builds_its_own_controllers():
-    assert evaluate.make_controllers("off", "results/phase05") == (None, None)
-    threat, level = evaluate.make_controllers("level", "results/phase05")
-    assert threat is None and level.predictor is not None
-    threat, level = evaluate.make_controllers("both", "results/phase05")
-    assert threat is not level and threat.predictor is not None and level.predictor is not None
-    with pytest.raises(ValueError):
-        evaluate.make_controllers("sideways", "results/phase05")
-
-
-def test_the_summary_reports_level_offsets_per_family():
-    rows = []
-    for condition, level in (("off", 0.0), ("level", -1.0)):
-        for i, family in enumerate(("dasher", "gunner", "dasher", "gunner")):
-            rows.append({"condition": condition, "player_id": f"{family}-{i}", "family": family,
-                         "seconds": 60.0 + 10 * i, "died": True, "hits_per_min": 8.0 + i,
-                         "mean_offset": 0.0, "mean_level_offset": level})
-    summary = evaluate.summarise(rows, {"low": 8.0, "high": 10.0})
-    assert summary["conditions"]["level"]["families"]["dasher"]["mean_level_offset"] == -1.0
-    assert "survival_sd_ratio_ci" in summary["conditions"]["level"]

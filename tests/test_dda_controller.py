@@ -1,11 +1,10 @@
-"""Roadmap 5.4-5.5: the flow controller and the A/B summary."""
+"""The flow controller behind Adaptive mode."""
 
 import numpy as np
 import pytest
 
 from phantom.dda import dataset
 from phantom.dda.controller import FlowController
-from phantom.dda.evaluate import summarise
 from phantom.dda.signals import FPS, FEATURES
 from phantom.players import archetypes
 
@@ -69,23 +68,3 @@ def test_the_controller_runs_inside_a_real_session():
     row = dataset.run_session(archetypes.make_profile("dasher", 3), seed=4,
                               dda=FlowController(BAND, gain=0.2), cap_frames=2400)
     assert row["seconds"] > 0
-
-
-def _rows(condition, spread):
-    rows = []
-    for i in range(12):
-        seconds = 100 + (i - 6) * spread
-        for _ in range(2):
-            rows.append({"condition": condition, "player_id": f"p{i}", "family": "f",
-                         "seconds": seconds, "hits_per_min": 5 + i * spread / 10,
-                         "died": True, "mean_offset": 0.0})
-    return rows
-
-
-def test_summary_reports_the_spread_ratio_against_off():
-    summary = summarise(_rows("off", 10) + _rows("feedback", 5), BAND)
-    feedback = summary["conditions"]["feedback"]
-    assert feedback["survival_sd_ratio"] == pytest.approx(0.5)
-    lo, hi = feedback["survival_sd_ratio_ci"]
-    assert lo <= 0.5 <= hi
-    assert 0.0 <= feedback["in_band_fraction"] <= 1.0

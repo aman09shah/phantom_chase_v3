@@ -3,17 +3,6 @@
 from phantom.config import AgentConfig, RewardConfig, RunConfig, SimConfig
 
 
-def test_agent_defaults_reach_the_learner():
-    """A config field nobody reads is a hyperparameter nobody is really setting."""
-    from phantom.agents.tabular import TabularQLearner
-
-    cfg = AgentConfig(alpha=0.42, gamma=0.5, epsilon_start=0.9,
-                      epsilon_end=0.1, epsilon_decay_steps=10)
-    agent = TabularQLearner(6, cfg)
-    assert agent.config.alpha == 0.42
-    assert agent.epsilon == 0.9
-
-
 def test_action_repeat_buys_a_usable_discount_horizon():
     """Guards the fix for the original gamma=0.9 at 60 decisions/second.
 

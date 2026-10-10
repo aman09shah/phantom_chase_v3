@@ -1,4 +1,4 @@
-"""Dynamic difficulty adjustment (roadmap Phase 05).
+"""Dynamic difficulty adjustment: the engine behind Adaptive mode.
 
 ``signals``     what a controller may observe about a run, and why hits per minute
 ``dataset``     early-run features and later-run pressure, for the skill regressor

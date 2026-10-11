@@ -20,7 +20,10 @@ hypothesis==6.168.0
 ruff==0.16.7
 py-spy==0.4.2           # profile the running game without changing it
 
-# ---- adaptive difficulty -----------------------------------------------------------
-# Adaptive mode loads results/phase05/skill_model.pkl, which was saved with this
-# exact version of scikit-learn.
+# ---- capstone research (phantom/) -------------------------------------------------
+# Not needed to play. The capstone is frozen at tag v1.0-capstone; this code stays
+# useful to the game as simulated playtesters, the learned chaser and adaptive
+# difficulty.
+matplotlib==3.11.2
+torch==2.14.0
 scikit-learn==1.9.1

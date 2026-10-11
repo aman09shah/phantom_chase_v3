@@ -1,0 +1,15 @@
+{
+  "out_dir": "results\\phase04_chase",
+  "wall_seconds": 2117.9,
+  "eval_episodes_total": 2100,
+  "holdout_episodes_total": 2100,
+  "curve_points": 315,
+  "primary_metric": "sim_seconds",
+  "conditions": [
+    "dqn",
+    "dqn_history",
+    "dqn_pm",
+    "random",
+    "scripted"
+  ]
+}

@@ -24,9 +24,11 @@ class SimConfig:
 class RewardConfig:
     """Weights for the chaser's reward.
 
-    Kept because :class:`RunConfig` composes it and the adaptive-difficulty
-    model was fitted under these settings; the training environment that read
-    them is not part of this repository.
+    The reward is a sum of these terms, and the docstring on
+    :meth:`phantom.envs.chase_env.ChaseEnv.step` states the same formula the
+    code applies — the previous agent's docstring promised ``+1`` per frame for
+    closing distance while the code awarded ``0.01``, which is the kind of drift
+    that makes a written-up result wrong rather than merely imprecise.
 
     ``closure`` is measured in the player's reference frame: gap closed per unit
     of player movement.  Raw pixel closure is dominated by the world's

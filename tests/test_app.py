@@ -175,6 +175,68 @@ def test_a_window_is_opened_the_size_of_the_frame(monkeypatch):
     assert scale == pytest.approx(min(room[0] / game.WIDTH, room[1] / game.HEIGHT))
 
 
+# ---- vsync is asked for once, and only once ----------------------------------
+
+def _record_opens(monkeypatch):
+    """Stand in for SDL, and write down how each window was asked for."""
+    asked = []
+
+    def set_mode(size, flags=0, depth=0, display=0, vsync=0):
+        asked.append(vsync)
+        return pg.Surface(size)
+
+    monkeypatch.setattr(game, "_vsync_spent", False)
+    monkeypatch.setattr(pg.display, "set_mode", set_mode)
+    return asked
+
+
+def test_the_second_window_does_not_ask_for_vsync_again(monkeypatch):
+    """A vsync display re-opened asking for vsync comes back alive and blank.
+
+    pygame-ce 2.5.8 raises nothing and reports the size that was asked for, so
+    the only defence is never making the second request.  This shipped: a save
+    with fullscreen on opened a window, then re-opened it, and the game was a
+    black rectangle that responded to nothing.
+    """
+    asked = _record_opens(monkeypatch)
+    game._open_display((1280, 720))
+    game._open_display((1920, 1080), pg.FULLSCREEN)
+    game._open_display((1280, 720))
+    assert asked == [1, 0, 0]
+
+
+def test_a_refused_vsync_is_not_asked_for_a_second_time(monkeypatch):
+    """Refusal spends the one request too; what follows must still be drawable."""
+    asked = []
+
+    def set_mode(size, flags=0, depth=0, display=0, vsync=0):
+        asked.append(vsync)
+        if vsync:
+            raise pg.error("vsync not available")
+        return pg.Surface(size)
+
+    monkeypatch.setattr(game, "_vsync_spent", False)
+    monkeypatch.setattr(pg.display, "set_mode", set_mode)
+    assert game._open_display((1280, 720)) is not None
+    assert game._open_display((1280, 720)) is not None
+    assert asked == [1, 0, 0]
+
+
+def test_the_window_the_game_starts_in_is_the_one_it_was_left_in(monkeypatch):
+    """Opening windowed and switching a moment later is the second open to avoid.
+
+    It also chose the render scale for a window the game never used: a fullscreen
+    player drew 1600x900 and had it stretched to 1920x1080 every frame.
+    """
+    monkeypatch.delenv("PHANTOM_RENDER_SCALE", raising=False)
+    monkeypatch.delenv("SDL_VIDEODRIVER", raising=False)
+    monkeypatch.setattr(game, "saved_quality", lambda: "sharp")
+    monkeypatch.setattr(pg.display, "get_desktop_sizes", lambda: [(1920, 1080)])
+    monkeypatch.setattr(game, "work_area", lambda: (1600, 900))
+    assert game.choose_render_scale(fullscreen=True) == pytest.approx(1.5)
+    assert game.choose_render_scale(fullscreen=False) == pytest.approx(1.25)
+
+
 # ---- a crash says where it went ----------------------------------------------
 
 def test_a_crash_is_written_down_and_not_swallowed(data_dir, monkeypatch, capsys):

@@ -75,6 +75,7 @@ _MIGRATED = [] if os.environ.get('SDL_VIDEODRIVER') == 'dummy' else paths.migrat
 _display = None                 # (fullscreen, sharp) as the display is now set up
 _window = None                  # what SDL shows; the game draws on `screen` instead
 _sharp = True                   # how a window smaller than the frame has it fitted
+_vsync_spent = False            # whether this process has already opened a vsync display
 
 # The game is written on a 1280x720 screen and drawn at whatever the real screen
 # is: on a 1080p monitor every line, letter and sprite is built one and a half
@@ -156,11 +157,28 @@ def choose_render_scale(fullscreen=None):
 
 
 def _open_display(size, flags=0):
-    """Open the display, asking for vsync and settling for none where it is refused."""
-    try:
-        return pygame.display.set_mode(size, flags, vsync=1)
-    except pygame.error:
-        return pygame.display.set_mode(size, flags)
+    """Open the display, asking for vsync once and never a second time.
+
+    On pygame-ce 2.5.8 / SDL 2.32.10, a display that was opened with vsync and is
+    then opened again asking for vsync comes back alive but blank: the window
+    responds, the loop runs, flip() returns, and nothing it draws ever reaches the
+    screen.  It is not raised as an error and the surface still reports the size
+    that was asked for, so there is nothing to catch and nothing to notice --
+    which is exactly how it shipped.  Laundering the handle through a window with
+    no vsync in between does not clear it either; once a process has had one, the
+    second request is fatal however it is spelled.  So the first window gets
+    vsync and every window after it goes without, which costs tearing on a
+    display mode the player changed by hand and keeps the game visible.
+    """
+    global _vsync_spent
+    if not _vsync_spent:
+        try:
+            surface = pygame.display.set_mode(size, flags, vsync=1)
+            _vsync_spent = True
+            return surface
+        except pygame.error:
+            _vsync_spent = True                 # refused, but never ask twice
+    return pygame.display.set_mode(size, flags)
 
 
 def _saved_setting(key, default):
@@ -350,7 +368,11 @@ def set_window_icon():
 
 
 set_window_icon()
-screen = set_display_mode()
+# In the mode the player left it in, rather than windowed and then switched a
+# moment later: re-opening the display is what the vsync bug above is about, and
+# the render scale is chosen once, for the window that is actually going to be
+# used.  Opening windowed first picked a scale for a window the game never had.
+screen = set_display_mode(bool(_saved_setting('fullscreen', False)))
 # What the game is actually drawing at, as against what the settings now say: the
 # render scale is fixed before any art is built and cannot be changed under a
 # running game, so a changed quality is marked as waiting for a restart.
@@ -5453,7 +5475,9 @@ class Game:
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
         self._reset_armed = False
-        self._fullscreen_applied = (False, True)   # the window opens windowed and sharp at import
+        # How the window was actually opened at import, so applying the settings
+        # that opened it does not close and re-open it for no change.
+        self._fullscreen_applied = _display or (False, True)
         self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
         self.dda_error = ""                # why adaptive difficulty could not start, if it could not
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)

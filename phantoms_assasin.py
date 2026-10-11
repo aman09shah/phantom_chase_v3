@@ -41,7 +41,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_N
 from phantom_chase.render import (BEAM_STEPS, CachedFont, SysFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, history, missions, pad, paths, skyline
+from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, skyline
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -511,6 +511,13 @@ def score_breakdown(player, owned_abilities):
 # True, which reads as level 1.  Every ability and upgrade used to cost 795
 # coins in all -- about five runs -- and did not help anyone survive longer.
 SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 120, 58, HEIGHT - 90
+# The list sits to the left so the preview can have the other half.  Its width is
+# unchanged: the row text is written to fit 620 and the status column starts 440 in.
+SHOP_LIST_X, SHOP_LIST_W = 40, 620
+SHOP_PANEL_X, SHOP_PANEL_W = 700, 540
+# What the preview figure does, and for how long: the moves a trait changes are worth
+# seeing rather than reading, and a skin standing still is not what it looks like.
+PREVIEW_POSES = (('run', 1.7), ('jump', 0.65), ('dash', 0.65))
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
     'shoot': 'shoot at the Phantom, then faster recharge, then a longer stun',
     'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
@@ -7387,6 +7394,40 @@ class Game:
                          'price': price, 'state': state})
         return rows
 
+    def _row_loadout(self, row):
+        """What you would be carrying if you bought this row, or None if it changes nothing."""
+        owned = dict(self.owned_abilities)
+        key, category = row['key'], row['category']
+        if category == 'consumable':
+            slot, amount = next(c[4] for c in CONSUMABLES if c[0] == key)
+            return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
+        if category == 'skin':
+            return None if owned.get('skin') == key else {**owned, 'skin': key}
+        if row['state'] != 'buy':
+            return None
+        return {**owned, key: int(owned.get(key, 0) or 0) + 1}
+
+    def _shop_preview(self, row):
+        """The panel beside the list: what this row looks like, and what it would change.
+
+        Measured against what the player is carrying rather than against a bare loadout,
+        because "+2 pips" means nothing without the nine you already have, and a skin is
+        measured against the one being worn -- only one can be, so that is the choice.
+        """
+        after = self._row_loadout(row)
+        changes = loadout.compare(self.owned_abilities, after) if after else []
+        worn = self.owned_abilities.get('skin')
+        against = ""
+        if row['category'] == 'skin' and after:
+            against = next((f"vs {n} (worn)" for k, n, _, _ in SKINS if k == worn), "")
+        elif row['category'] == 'consumable':
+            against = "for one run"
+        price = row['price'] if row['state'] == 'buy' else None
+        return {'title': row['label'].split('   ')[0].upper(), 'against': against,
+                'skin': row['key'] if row['category'] == 'skin' else worn,
+                'changes': changes, 'price': price,
+                'left': None if price is None else self.total_coins - price}
+
     def _buy(self, row):
         """Buy the next level of a row, or equip a skin.  True if anything changed."""
         avail = self.total_coins + (self.player.coins if self.player else 0)
@@ -7759,19 +7800,20 @@ class Game:
             gfx.blit(screen, self.font.render(status, True, status_col), (r.x + 440, r.y + 12))
         gfx.set_clip(screen, None)
 
+        rows = self._shop_rows()
+        if rows:
+            self._draw_shop_preview(rows[selected if selected is not None else 0])
+
         # Scroll indicators, beside the list rather than on top of its first row
+        arrow = SHOP_LIST_X + SHOP_LIST_W + 20
         if self._shop_scroll > 0:
             gfx.polygon(screen, NEON_CYAN, [
-                (WIDTH//2 + 335, SHOP_LIST_TOP + 2),
-                (WIDTH//2 + 325, SHOP_LIST_TOP + 14),
-                (WIDTH//2 + 345, SHOP_LIST_TOP + 14)
-            ])
+                (arrow, SHOP_LIST_TOP + 2), (arrow - 10, SHOP_LIST_TOP + 14),
+                (arrow + 10, SHOP_LIST_TOP + 14)])
         if self._shop_scroll < self._shop_max_scroll():
             gfx.polygon(screen, NEON_CYAN, [
-                (WIDTH//2 + 335, SHOP_LIST_BOTTOM - 2),
-                (WIDTH//2 + 325, SHOP_LIST_BOTTOM - 14),
-                (WIDTH//2 + 345, SHOP_LIST_BOTTOM - 14)
-            ])
+                (arrow, SHOP_LIST_BOTTOM - 2), (arrow - 10, SHOP_LIST_BOTTOM - 14),
+                (arrow + 10, SHOP_LIST_BOTTOM - 14)])
 
         # Back button
         back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
@@ -7783,9 +7825,68 @@ class Game:
         hint = self.font_sm.render("UP / DOWN + ENTER to buy  |  ESC to go back", True, (80, 80, 100))
         gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 20))
 
+    @staticmethod
+    def _preview_pose(seconds):
+        """Which pose the figure holds now, cycling so a trait's moves are seen."""
+        whole = sum(hold for _, hold in PREVIEW_POSES)
+        at = seconds % whole
+        for pose, hold in PREVIEW_POSES:
+            if at < hold:
+                return pose
+            at -= hold
+        return PREVIEW_POSES[0][0]
+
+    def _draw_shop_preview(self, row):
+        """Beside the list: this row, worn and running, and every number it moves."""
+        panel = pygame.Rect(SHOP_PANEL_X, SHOP_LIST_TOP, SHOP_PANEL_W,
+                            SHOP_LIST_BOTTOM - SHOP_LIST_TOP)
+        gfx.blit(screen, alpha_rect(panel.w, panel.h, (16, 16, 34, 205), 10), panel.topleft)
+        gfx.rect(screen, (70, 70, 100), panel, 2, border_radius=10)
+        view = self._shop_preview(row)
+
+        head = text_surface(view['title'][:26], 30, NEON_YELLOW)
+        gfx.blit(screen, head, (panel.x + 20, panel.y + 16))
+        if view['against']:
+            gfx.blit(screen, text_surface(view['against'], 22, (150, 150, 180)),
+                     (panel.x + 20, panel.y + 48))
+
+        t = pygame.time.get_ticks() / 1000
+        pose = self._preview_pose(t)
+        colour = SKIN_COLOURS.get(view['skin'], NEON_CYAN)
+        sprite = runner_frame(colour, (18, 18, 30), NEON_PINK, pose,
+                              int(t * 12) % RUNNER_FRAMES)
+        feet, scale = (panel.centerx, panel.y + 212), 3.0
+        gfx.blit(screen, alpha_ellipse(76, 12, (0, 0, 0, 70)), (feet[0] - 38, feet[1] - 5))
+        big = MenuSystem._menu_sprite(sprite, scale)
+        gfx.blit(screen, big, (feet[0] - RUNNER_AX * scale, feet[1] - RUNNER_AY * scale))
+
+        y = panel.y + 240
+        if not view['changes']:
+            gfx.blit(screen, text_surface("Nothing changes" if row['state'] != 'buy'
+                                          else "No change to your loadout", 22, (130, 130, 160)),
+                     (panel.x + 20, y))
+        for label, was, now, direction in view['changes'][:7]:
+            colour = NEON_GREEN if direction > 0 else NEON_RED
+            gfx.blit(screen, text_surface(label, 21, (185, 185, 205)), (panel.x + 20, y))
+            gfx.blit(screen, text_surface(was, 22, (140, 140, 165)), (panel.x + 300, y))
+            gfx.blit(screen, text_surface("->", 22, (110, 110, 140)), (panel.x + 378, y))
+            gfx.blit(screen, text_surface(now, 22, colour), (panel.x + 412, y))
+            gfx.blit(screen, text_surface("+" if direction > 0 else "-", 22, colour),
+                     (panel.x + 505, y))
+            y += 27
+
+        if view['price'] is not None:
+            short = view['left'] < 0
+            gfx.blit(screen, text_surface(f"{view['price']:,} coins", 26,
+                                          NEON_RED if short else NEON_YELLOW),
+                     (panel.x + 20, panel.bottom - 44))
+            left = (f"{abs(view['left']):,} short" if short else f"{view['left']:,} left after")
+            gfx.blit(screen, text_surface(left, 22, (150, 150, 180)),
+                     (panel.x + 200, panel.bottom - 41))
+
     def _shop_row_rect(self, i):
-        return pygame.Rect(WIDTH // 2 - 310, SHOP_LIST_TOP + i * SHOP_ROW_H - self._shop_scroll,
-                           620, SHOP_ROW_H - 4)
+        return pygame.Rect(SHOP_LIST_X, SHOP_LIST_TOP + i * SHOP_ROW_H - self._shop_scroll,
+                           SHOP_LIST_W, SHOP_ROW_H - 4)
 
     def _shop_max_scroll(self):
         return max(0, len(self._shop_rows()) * SHOP_ROW_H - (SHOP_LIST_BOTTOM - SHOP_LIST_TOP))

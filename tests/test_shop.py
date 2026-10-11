@@ -111,6 +111,57 @@ def test_every_shop_text_fits_its_row(g):
     assert g.font.size("800 coins")[0] <= 170
 
 
+# ---- the preview panel -------------------------------------------------------------------
+
+def test_every_row_can_be_previewed(g):
+    """Including the ones that cannot be bought, which still have to draw something."""
+    g.total_coins = 5_000
+    for i, row in enumerate(g._shop_rows()):
+        g._shop_selected = i
+        g._shop_preview(row)
+        g.draw()
+
+
+def test_the_preview_measures_against_what_you_are_carrying(g):
+    """'+2 pips' means nothing without the nine you already have."""
+    g.owned_abilities.update({"armor_level": 4, "double_jump": 1, "skin": "overclock"})
+    view = g._shop_preview(_row(g, "ironclad"))
+    assert view["against"] == "vs Overclock (worn)"
+    assert ("INTEGRITY PIPS", "9", "12", 1) in view["changes"]
+
+
+def test_a_colour_skin_still_shows_what_leaving_the_worn_one_costs(g):
+    """Overclock trades a pip for perfect-dash stun, so walking away from it is a change."""
+    g.owned_abilities.update({"armor_level": 4, "skin": "overclock"})
+    moved = dict((c[0], c[3]) for c in g._shop_preview(_row(g, "acid"))["changes"])
+    assert moved["INTEGRITY PIPS"] == 1 and moved["PERFECT DASH STUN"] == -1
+
+
+def test_a_maxed_row_promises_nothing(g):
+    g.owned_abilities["score_mult"] = 1
+    view = g._shop_preview(_row(g, "score_mult"))
+    assert view["changes"] == [] and view["price"] is None
+
+
+def test_a_consumable_says_it_is_for_one_run(g):
+    g.owned_abilities["armor_level"] = 4
+    view = g._shop_preview(_row(g, "spare_pip"))
+    assert view["against"] == "for one run"
+    assert ("INTEGRITY PIPS", "10", "11", 1) in view["changes"]
+
+
+def test_the_preview_counts_what_is_left_and_what_is_short(g):
+    g.total_coins = 1_000
+    assert g._shop_preview(_row(g, "spare_pip"))["left"] == 750
+    g.total_coins = 100
+    assert g._shop_preview(_row(g, "spare_pip"))["left"] == -150
+
+
+def test_the_figure_moves_through_its_poses(g):
+    seen = {g._preview_pose(t / 4) for t in range(int(sum(h for _, h in game.PREVIEW_POSES) * 4))}
+    assert seen == {pose for pose, _ in game.PREVIEW_POSES}
+
+
 # ---- consumables -----------------------------------------------------------------------
 
 def test_a_consumable_can_be_bought_again_and_again(g):

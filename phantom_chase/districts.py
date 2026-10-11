@@ -38,39 +38,24 @@ class District:
     skyline: str = 'signs'      # which landmarks stand on its horizon (phantom_chase.skyline)
 
 
-# Half of every run came out as neon against a light sky.  The day skies below
-# were authored as real daylight, and cyan platform edges, a cyan droid and a
-# pink Phantom have nothing to sit on at that value -- The Stacks at noon washed
-# out to a light mauve with the district's pink tint over it.  The authored
-# colours are kept as what noon would be, and DAY_DIM pulls them down to the
-# dusk the game is actually lit for.  One number, tuned in one place; night is
-# untouched, and the cycle still runs.
-DAY_DIM = 0.38
-
-
-def dusk(day):
-    """An authored daylight sky, at the value the rest of the art was drawn against."""
-    return tuple(tuple(round(c * DAY_DIM) for c in colour) for colour in day)
-
-
 DISTRICTS = (
     District('neon_row', "NEON ROW", "where it starts",
-             night=((8, 5, 25), (16, 17, 55)), day=dusk(((64, 104, 150), (118, 146, 148))),
+             night=((8, 5, 25), (16, 17, 55)), day=((64, 104, 150), (118, 146, 148)),
              tint=(0, 0, 0, 0), edge=(0, 255, 255), accent=(180, 0, 255), skyline='signs'),
     District('stacks', "THE STACKS", "rooftops and ledges",
-             night=((22, 4, 30), (48, 10, 60)), day=dusk(((126, 92, 150), (186, 140, 156))),
+             night=((22, 4, 30), (48, 10, 60)), day=((126, 92, 150), (186, 140, 156)),
              tint=(120, 20, 110, 45), edge=(255, 60, 200), accent=(255, 200, 80),
              ledges=1, music='game_stacks', setpiece='split', skyline='roofs'),
     District('foundry', "THE FOUNDRY", "spikes underfoot",
-             night=((28, 8, 4), (70, 24, 8)), day=dusk(((168, 108, 76), (196, 152, 104))),
+             night=((28, 8, 4), (70, 24, 8)), day=((168, 108, 76), (196, 152, 104)),
              tint=(160, 60, 0, 55), edge=(255, 140, 0), accent=(255, 60, 60),
              spike_mult=1.6, music='game_foundry', skyline='chimneys'),
     District('skyway', "SKYWAY", "gaps in the road",
-             night=((2, 14, 30), (8, 40, 70)), day=dusk(((72, 140, 178), (150, 190, 196))),
+             night=((2, 14, 30), (8, 40, 70)), day=((72, 140, 178), (150, 190, 196)),
              tint=(0, 90, 130, 45), edge=(120, 255, 200), accent=(0, 160, 255),
              gap_mult=1.8, music='game_skyway', setpiece='split', skyline='pylons'),
     District('blackout', "BLACKOUT", "walls in the dark",
-             night=((2, 2, 4), (8, 10, 12)), day=dusk(((40, 50, 60), (70, 80, 90))),
+             night=((2, 2, 4), (8, 10, 12)), day=((40, 50, 60), (70, 80, 90)),
              tint=(0, 0, 0, 110), edge=(80, 255, 80), accent=(80, 255, 80),
              walls=2, music='game_blackout', skyline='derelict'),
 )

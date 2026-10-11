@@ -65,16 +65,6 @@ def _mix(a, b, t):
 Palette = collections.namedtuple('Palette', 'body rim lamp dark smoke')
 
 
-# A landmark is scenery on the horizon, and it used to be lit in the district's
-# neon at full strength -- the very same cyan as the platform edges and the
-# droid.  The droid is about a twenty-fifth of the screen high, and in a busy
-# frame the sign-masts out-contrasted it badly enough that the player was hard to
-# find.  So the lit parts are pulled back toward the stone: still plainly the
-# district's colour, no longer the brightest thing in the picture.
-LANDMARK_LIT = 0.52         # how much of the district's neon a landmark's lamps keep
-LANDMARK_RIM = 0.18         # and how much its stonework catches
-
-
 @functools.lru_cache(maxsize=16)
 def _palette(district):
     """Stone, its lit edge, the neon, a hole and smoke, for one district.
@@ -85,8 +75,7 @@ def _palette(district):
     and is what actually colours the city.
     """
     body = (38, 30, 58)
-    return Palette(body, _mix(body, district.edge, LANDMARK_RIM),
-                   _mix(body, district.edge, LANDMARK_LIT),
+    return Palette(body, _mix(body, district.edge, 0.28), district.edge,
                    (18, 14, 32), _mix(body, (170, 175, 195), 0.5))
 
 

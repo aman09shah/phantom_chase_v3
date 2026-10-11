@@ -23,6 +23,29 @@ from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, COIN_PICKUP_RADIUS,
 FPS = 60
 
 Stat = collections.namedtuple('Stat', 'label value text better_up')
+Change = collections.namedtuple('Change', 'label was now direction was_part now_part')
+
+# What counts as a full bar for each stat, so a number can be drawn as a length.  These
+# are the top of the range the game can reach, not the top of what one loadout has.
+FULL = {
+    'INTEGRITY PIPS': PLAYER_PIPS + 4 * ARMOR_PIPS_PER_LEVEL + 2,
+    'BLASTER RECHARGE': FIREBALL_COOLDOWN_MAX,
+    'BLASTER STUN': FIREBALL_STUN_LONG,
+    'DASH RECHARGE': DASH_COOLDOWN,
+    'AERO DASH': 1, 'DOUBLE JUMP': 1,
+    'PERFECT DASH STUN': 2.0,
+    'REVIVE TOKENS': 4,
+    'COIN PICKUP': COIN_PICKUP_RADIUS_UPGRADED,
+    'COIN MAGNET': MAGNET_PULL_RADIUS_UPGRADED,
+    'SCORE': 2,
+}
+
+
+def fraction(stat):
+    """How full this stat's bar is, 0 to 1, with better always meaning fuller."""
+    full = FULL.get(stat.label) or 1
+    part = max(0.0, min(1.0, float(stat.value) / float(full)))
+    return part if stat.better_up else 1.0 - part * 0.75
 
 
 def _seconds(frames):
@@ -74,7 +97,7 @@ def stats(abilities):
 
 
 def compare(before, after):
-    """[(label, before text, after text, direction)] for every stat that moves.
+    """Every stat that moves, as :class:`Change`.
 
     direction is +1 where the change is an improvement and -1 where it costs something,
     which is what makes a trade legible: a skin that buys two pips with the double jump
@@ -88,8 +111,9 @@ def compare(before, after):
         if old is None or old.value == new.value:
             continue
         better = new.value > old.value if new.better_up else new.value < old.value
-        moved.append((label, old.text, new.text, 1 if better else -1))
+        moved.append(Change(label, old.text, new.text, 1 if better else -1,
+                            fraction(old), fraction(new)))
     for label, old in was.items():
         if label not in now:                       # a move the new loadout cannot make
-            moved.append((label, old.text, "-", -1))
+            moved.append(Change(label, old.text, "-", -1, fraction(old), 0.0))
     return moved

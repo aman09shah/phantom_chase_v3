@@ -127,7 +127,8 @@ def test_the_preview_measures_against_what_you_are_carrying(g):
     g.owned_abilities.update({"armor_level": 4, "double_jump": 1, "skin": "overclock"})
     view = g._shop_preview(_row(g, "ironclad"))
     assert view["against"] == "vs Overclock (worn)"
-    assert ("INTEGRITY PIPS", "9", "12", 1) in view["changes"]
+    pips = next(c for c in view["changes"] if c.label == "INTEGRITY PIPS")
+    assert (pips.was, pips.now, pips.direction) == ("9", "12", 1)
 
 
 def test_a_colour_skin_still_shows_what_leaving_the_worn_one_costs(g):
@@ -147,7 +148,8 @@ def test_a_consumable_says_it_is_for_one_run(g):
     g.owned_abilities["armor_level"] = 4
     view = g._shop_preview(_row(g, "spare_pip"))
     assert view["against"] == "for one run"
-    assert ("INTEGRITY PIPS", "10", "11", 1) in view["changes"]
+    pips = next(c for c in view["changes"] if c.label == "INTEGRITY PIPS")
+    assert (pips.was, pips.now, pips.direction) == ("10", "11", 1)
 
 
 def test_the_preview_counts_what_is_left_and_what_is_short(g):
@@ -158,8 +160,19 @@ def test_the_preview_counts_what_is_left_and_what_is_short(g):
 
 
 def test_the_figure_moves_through_its_poses(g):
-    seen = {g._preview_pose(t / 4) for t in range(int(sum(h for _, h in game.PREVIEW_POSES) * 4))}
+    whole = sum(hold for _, hold in game.PREVIEW_POSES)
+    seen = {g._preview_pose(t / 20)[0] for t in range(int(whole * 20))}
     assert seen == {pose for pose, _ in game.PREVIEW_POSES}
+
+
+def test_the_pose_phase_runs_from_the_start_of_each_pose_to_its_end(g):
+    """A pose held still reads as a shrug; the phase is what lets the jump leave the ground."""
+    whole = sum(hold for _, hold in game.PREVIEW_POSES)
+    for t in (0.0, 0.9, 1.9, 2.6, whole - 0.01):
+        pose, phase = g._preview_pose(t)
+        assert 0.0 <= phase < 1.0, (t, pose, phase)
+    assert g._preview_pose(0.0) == (game.PREVIEW_POSES[0][0], 0.0)
+    assert g._preview_pose(whole * 3)[0] == game.PREVIEW_POSES[0][0]   # it loops
 
 
 # ---- consumables -----------------------------------------------------------------------

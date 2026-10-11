@@ -51,21 +51,41 @@ def test_a_move_you_do_not_own_is_not_described():
     assert "BLASTER RECHARGE" not in labels and "DASH RECHARGE" not in labels
 
 
+def _moved(before, after):
+    return {c.label: c for c in loadout.compare(before, after)}
+
+
 def test_buying_a_level_moves_exactly_what_it_says():
-    before = {"shoot": 1}
-    assert loadout.compare(before, {"shoot": 2}) == [
-        ("BLASTER RECHARGE", "2.5 s", "1.7 s", 1)]
-    assert loadout.compare({"shoot": 2}, {"shoot": 3}) == [
-        ("BLASTER STUN", "1.5 s", "2.5 s", 1)]
+    recharge = _moved({"shoot": 1}, {"shoot": 2})["BLASTER RECHARGE"]
+    assert (recharge.was, recharge.now, recharge.direction) == ("2.5 s", "1.7 s", 1)
+    stun = _moved({"shoot": 2}, {"shoot": 3})["BLASTER STUN"]
+    assert (stun.was, stun.now, stun.direction) == ("1.5 s", "2.5 s", 1)
 
 
 def test_a_trade_shows_both_halves():
     """A skin that buys pips with the double jump has one of each, and says so."""
     worn = {"armor_level": 4, "double_jump": 1, "skin": "overclock"}
-    moved = dict((label, direction) for label, _, _, direction in
-                 loadout.compare(worn, {**worn, "skin": "ironclad"}))
-    assert moved["INTEGRITY PIPS"] == 1
-    assert moved["DOUBLE JUMP"] == -1 and moved["PERFECT DASH STUN"] == -1
+    moved = _moved(worn, {**worn, "skin": "ironclad"})
+    assert moved["INTEGRITY PIPS"].direction == 1
+    assert moved["DOUBLE JUMP"].direction == -1
+    assert moved["PERFECT DASH STUN"].direction == -1
+
+
+def test_a_bar_is_fuller_when_the_stat_is_better():
+    """Lower is better for a cooldown, so its bar has to fill the other way."""
+    quick = _moved({"dash": 2}, {"dash": 3})["DASH RECHARGE"]
+    assert quick.now_part > quick.was_part and quick.direction == 1
+    pips = _moved({"armor_level": 1}, {"armor_level": 2})["INTEGRITY PIPS"]
+    assert pips.now_part > pips.was_part
+    for change in (quick, pips):
+        assert 0.0 <= change.was_part <= 1.0 and 0.0 <= change.now_part <= 1.0
+
+
+def test_every_stat_has_a_length_it_can_be_drawn_at():
+    """A bar with no scale would be drawn empty, and silently."""
+    for abilities in LOADOUTS:
+        for stat in loadout.stats(abilities):
+            assert stat.label in loadout.FULL, stat.label
 
 
 def test_a_cooldown_that_only_looks_the_same_still_counts_as_a_change():
@@ -91,6 +111,5 @@ def test_the_shop_prose_agrees_with_the_constants():
         desc = dict((k, levels) for k, _n, _c, levels in game.SHOP_ITEMS)[key][index][1]
         moved = loadout.compare({key: index}, {key: index + 1})
         assert len(moved) == 1, desc
-        _, shown_was, shown_now, _ = moved[0]
-        assert shown_was.replace(".0 s", " s") == was, (desc, shown_was)
-        assert shown_now == now, (desc, shown_now)
+        assert moved[0].was.replace(".0 s", " s") == was, (desc, moved[0].was)
+        assert moved[0].now == now, (desc, moved[0].now)

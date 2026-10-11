@@ -45,8 +45,8 @@ from phantom_chase import districts, draw as gfx, history, loadout, missions, pa
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
-from phantom_chase.sprites import (RUNNER_AX, RUNNER_AY, RUNNER_FRAMES, RUNNER_STRIDE_PX, runner_joints,
-                                   runner_frame, runner_pose)
+from phantom_chase.sprites import (RUNNER_AX, RUNNER_AY, RUNNER_FRAMES, RUNNER_H, RUNNER_STRIDE_PX,
+                                   RUNNER_W, runner_joints, runner_frame, runner_pose)
 from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES, SPRITE_W,
                                    crouch_scale, crouch_step, eye_positions, phantom_frame)
 
@@ -7827,62 +7827,184 @@ class Game:
 
     @staticmethod
     def _preview_pose(seconds):
-        """Which pose the figure holds now, cycling so a trait's moves are seen."""
+        """(pose, how far through it): the figure's cycle, so a skin is seen moving.
+
+        The poses differ in proportion rather than position, so held still they read as
+        a shrug.  The phase is what lets the jump actually leave the ground.
+        """
         whole = sum(hold for _, hold in PREVIEW_POSES)
         at = seconds % whole
         for pose, hold in PREVIEW_POSES:
             if at < hold:
-                return pose
+                return pose, at / hold
             at -= hold
-        return PREVIEW_POSES[0][0]
+        return PREVIEW_POSES[0][0], 0.0
+
+    PREVIEW_SCALE = 2.0            # the figure is drawn at this size, not blown up to it
+
+    def _preview_runner(self, at, colour, pose, frame, ghost=0, scale=None):
+        """The bot, drawn for the panel at the size it is shown, so it is not a thumbnail
+        stretched to fit.  *at* is where its feet go."""
+        scale = self.PREVIEW_SCALE if scale is None else scale
+        out = (int(RUNNER_W * scale), int(RUNNER_H * scale))
+        sprite = runner_frame(colour, (18, 18, 30), NEON_PINK, pose, frame, ghost, out)
+        gfx.blit(screen, sprite, (at[0] - RUNNER_AX * scale, at[1] - RUNNER_AY * scale))
+
+    def _preview_pips(self, area, now, added, t):
+        """A row of integrity pips, with the one being bought arriving lit."""
+        total = now + added
+        width = total * (self.PIP_W + self.PIP_GAP) - self.PIP_GAP
+        x, y = area.centerx - width // 2, area.centery - self.PIP_H // 2
+        pulse = abs(math.sin(t * 3))
+        for i in range(total):
+            rect = pygame.Rect(x + i * (self.PIP_W + self.PIP_GAP), y, self.PIP_W, self.PIP_H)
+            if i < now:
+                gfx.rect(screen, NEON_GREEN, rect, border_radius=3)
+                gfx.rect(screen, WHITE, rect, 2, border_radius=3)
+            else:
+                gfx.rect(screen, (int(40 + 120 * pulse), int(90 + 140 * pulse), 60), rect, border_radius=3)
+                gfx.rect(screen, NEON_YELLOW, rect, 2, border_radius=3)
+
+    def _draw_preview_scene(self, area, row, colour, t):
+        """The ability happening, rather than described: what the shop is selling, in motion.
+
+        Everything is clipped to *area*, because a figure that leaps has to be allowed to
+        leap without landing in the heading.
+        """
+        # Each scene keeps its own period.  Wrapping them all in one outer loop snapped
+        # the dash and the jump part-way through, every time the two did not divide.
+        key, ground = row['key'], area.bottom - 10
+        mid = area.centerx
+        frame = int(t * 12) % RUNNER_FRAMES
+        gfx.set_clip(screen, area)
+
+        def shadow(x, w=60):
+            gfx.blit(screen, alpha_ellipse(w, 10, (0, 0, 0, 70)), (int(x) - w // 2, ground - 4))
+
+        if key == 'shoot':
+            # A fireball leaves backwards, which is the way the blaster fires.
+            shadow(mid + 70)
+            self._preview_runner((mid + 70, ground), colour, 'run', frame, scale=2.0)
+            travel = (t % 1.2) / 1.2
+            bx, by = mid + 24 - travel * (area.w * 0.46), ground - 62
+            for i in range(6):
+                gfx.circle(screen, (255, max(60, 170 - i * 20), 40), (int(bx + i * 10), by), max(2, 8 - i))
+            gfx.circle(screen, NEON_YELLOW, (int(bx), by), 9)
+            gfx.circle(screen, WHITE, (int(bx), by), 4)
+        elif key == 'dash':
+            travel = (t % 1.6) / 1.6
+            x = area.x + 100 + travel * (area.w - 230)
+            shadow(x)
+            for i, alpha in enumerate((70, 130)):      # the afterimages it leaves
+                self._preview_runner((x - (2 - i) * 58, ground), colour, 'dash', frame, alpha, 1.8)
+            self._preview_runner((x, ground), colour, 'dash', frame, scale=1.8)
+        elif key == 'double_jump':
+            # Up, and up again: the second jump is the one being sold.
+            hop = t % 2.0
+            first = math.sin(math.pi * min(1.0, hop / 0.85)) if hop < 0.85 else 0.0
+            second = math.sin(math.pi * min(1.0, (hop - 0.6) / 1.0)) if 0.6 < hop < 1.6 else 0.0
+            lift = 32 * first + 50 * second
+            shadow(mid, max(26, int(60 - lift * 0.5)))
+            self._preview_runner((mid, ground - lift), colour,
+                                 'jump' if hop < 1.55 else 'land', frame, scale=1.7)
+            if 0.58 < hop < 0.78:                      # the kick that starts the second one
+                ring = int(30 * (hop - 0.58) / 0.2)
+                gfx.circle(screen, NEON_CYAN, (mid, int(ground - lift)), max(2, ring), 2)
+        elif key == 'magnet_upgrade':
+            # Coins coming in from ahead, from the range this would reach.
+            rx = mid - 60
+            shadow(rx)
+            self._preview_runner((rx, ground), colour, 'run', frame, scale=2.0)
+            # They come in from ahead and arrive, rather than fading out in mid-air:
+            # three lanes, so the stream never lines up into a row standing still.
+            for i, lane in enumerate((16, 40, 64)):
+                phase = (t / 1.3 + i / 3.0) % 1.0
+                cx = rx + 24 + (1 - phase) * (area.right - rx - 60)
+                cy = ground - 48 - lane * (0.4 + 0.6 * phase)
+                if phase < 0.94:
+                    self._draw_coin_icon(int(cx), int(cy), 7)
+        elif key in ('armor_level', 'spare_pip'):
+            have = int(loadout.stats(self.owned_abilities)[0].value)
+            self._preview_pips(area, have, 1, t)
+        elif key in ('revival_potion', 'spare_revive'):
+            have = int(self.owned_abilities.get('revival_potion', 0) or 0)
+            width = (have + 1) * 54 - 16
+            for i in range(have + 1):
+                x = area.centerx - width // 2 + i * 54
+                fresh = i == have
+                gfx.circle(screen, NEON_GREEN if not fresh else NEON_YELLOW, (x + 19, area.centery), 17,
+                           0 if not fresh else 3)
+                if fresh:
+                    pulse = abs(math.sin(t * 3))
+                    gfx.circle(screen, (int(60 + 120 * pulse), int(200 * pulse), 90), (x + 19, area.centery), 12)
+        elif key == 'score_mult':
+            shadow(mid - 70)
+            self._preview_runner((mid - 70, ground), colour, 'run', frame, scale=2.0)
+            rise = (t % 1.2) / 1.2
+            tag = text_surface("x2", 46, NEON_YELLOW)
+            tag.set_alpha(int(255 * (1 - rise)))
+            gfx.blit(screen, tag, (mid + 40, ground - 70 - rise * 46))
+        else:
+            pose, phase = self._preview_pose(t)
+            lift = 34 * math.sin(math.pi * phase) if pose == 'jump' else 0
+            drift = 54 * (phase - 0.5) if pose == 'dash' else 0
+            shadow(mid + drift, max(30, int(60 - lift)))
+            self._preview_runner((mid + drift, ground - lift), colour, pose, frame, scale=2.0)
+        gfx.set_clip(screen, None)
+
+    def _draw_preview_bar(self, x, y, width, change):
+        """One stat as a length: what it is now, and the piece this purchase adds or takes.
+
+        A yes-or-no has no length to draw.  Giving it the full bar said "all of this is
+        gone" in a stripe the size of the whole panel, which reads as a magnitude beside
+        stats that are one, and the words already say it exactly.
+        """
+        if loadout.FULL.get(change.label) == 1:
+            return
+        gfx.rect(screen, (34, 34, 54), (x, y, width, 7), border_radius=3)
+        lo, hi = sorted((change.was_part, change.now_part))
+        gfx.rect(screen, (95, 100, 130), (x, y, int(width * lo), 7), border_radius=3)
+        if hi > lo:
+            gfx.rect(screen, NEON_GREEN if change.direction > 0 else NEON_RED,
+                     (x + int(width * lo), y, max(2, int(width * (hi - lo))), 7), border_radius=3)
 
     def _draw_shop_preview(self, row):
-        """Beside the list: this row, worn and running, and every number it moves."""
+        """Beside the list: the thing happening, and every number it moves."""
         panel = pygame.Rect(SHOP_PANEL_X, SHOP_LIST_TOP, SHOP_PANEL_W,
                             SHOP_LIST_BOTTOM - SHOP_LIST_TOP)
         gfx.blit(screen, alpha_rect(panel.w, panel.h, (16, 16, 34, 205), 10), panel.topleft)
         gfx.rect(screen, (70, 70, 100), panel, 2, border_radius=10)
         view = self._shop_preview(row)
 
-        head = text_surface(view['title'][:26], 30, NEON_YELLOW)
-        gfx.blit(screen, head, (panel.x + 20, panel.y + 16))
+        gfx.blit(screen, text_surface(view['title'][:26], 30, NEON_YELLOW), (panel.x + 20, panel.y + 14))
         if view['against']:
-            gfx.blit(screen, text_surface(view['against'], 22, (150, 150, 180)),
-                     (panel.x + 20, panel.y + 48))
+            gfx.blit(screen, text_surface(view['against'], 21, (150, 150, 180)),
+                     (panel.x + 20, panel.y + 46))
 
         t = pygame.time.get_ticks() / 1000
-        pose = self._preview_pose(t)
-        colour = SKIN_COLOURS.get(view['skin'], NEON_CYAN)
-        sprite = runner_frame(colour, (18, 18, 30), NEON_PINK, pose,
-                              int(t * 12) % RUNNER_FRAMES)
-        feet, scale = (panel.centerx, panel.y + 212), 3.0
-        gfx.blit(screen, alpha_ellipse(76, 12, (0, 0, 0, 70)), (feet[0] - 38, feet[1] - 5))
-        big = MenuSystem._menu_sprite(sprite, scale)
-        gfx.blit(screen, big, (feet[0] - RUNNER_AX * scale, feet[1] - RUNNER_AY * scale))
+        stage = pygame.Rect(panel.x + 12, panel.y + 74, panel.w - 24, 170)
+        self._draw_preview_scene(stage, row, SKIN_COLOURS.get(view['skin'], NEON_CYAN), t)
 
-        y = panel.y + 240
+        y = stage.bottom + 14
         if not view['changes']:
-            gfx.blit(screen, text_surface("Nothing changes" if row['state'] != 'buy'
-                                          else "No change to your loadout", 22, (130, 130, 160)),
+            gfx.blit(screen, text_surface("Nothing it would change", 22, (130, 130, 160)),
                      (panel.x + 20, y))
-        for label, was, now, direction in view['changes'][:7]:
-            colour = NEON_GREEN if direction > 0 else NEON_RED
-            gfx.blit(screen, text_surface(label, 21, (185, 185, 205)), (panel.x + 20, y))
-            gfx.blit(screen, text_surface(was, 22, (140, 140, 165)), (panel.x + 300, y))
-            gfx.blit(screen, text_surface("->", 22, (110, 110, 140)), (panel.x + 378, y))
-            gfx.blit(screen, text_surface(now, 22, colour), (panel.x + 412, y))
-            gfx.blit(screen, text_surface("+" if direction > 0 else "-", 22, colour),
-                     (panel.x + 505, y))
-            y += 27
+        for change in view['changes'][:6]:
+            colour = NEON_GREEN if change.direction > 0 else NEON_RED
+            gfx.blit(screen, text_surface(change.label, 20, (185, 185, 205)), (panel.x + 20, y))
+            gfx.blit(screen, text_surface(f"{change.was}  ->", 20, (140, 140, 165)), (panel.x + 300, y))
+            gfx.blit(screen, text_surface(change.now, 20, colour), (panel.x + 418, y))
+            self._draw_preview_bar(panel.x + 20, y + 24, panel.w - 40, change)
+            y += 42
 
         if view['price'] is not None:
             short = view['left'] < 0
             gfx.blit(screen, text_surface(f"{view['price']:,} coins", 26,
                                           NEON_RED if short else NEON_YELLOW),
-                     (panel.x + 20, panel.bottom - 44))
+                     (panel.x + 20, panel.bottom - 42))
             left = (f"{abs(view['left']):,} short" if short else f"{view['left']:,} left after")
-            gfx.blit(screen, text_surface(left, 22, (150, 150, 180)),
-                     (panel.x + 200, panel.bottom - 41))
+            gfx.blit(screen, text_surface(left, 21, (150, 150, 180)),
+                     (panel.x + 210, panel.bottom - 39))
 
     def _shop_row_rect(self, i):
         return pygame.Rect(SHOP_LIST_X, SHOP_LIST_TOP + i * SHOP_ROW_H - self._shop_scroll,

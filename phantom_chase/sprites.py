@@ -262,12 +262,17 @@ def _mix(a, b, t):
 
 
 @functools.lru_cache(maxsize=384)
-def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
+def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None):
     """The bot in one pose: solid slabs in a dark outline, and one bright visor.
 
     Shared: do not draw on it.  edge: the hull colour (or white while invincible).
     fill: the dark it is mixed against.  accent: the visor.  ghost: 0 solid, else the
     alpha of a dash afterimage.
+
+    *out* asks for a size other than the one the run is played at.  The bot is drawn
+    four times over size whatever is asked for and scaled down to it, so a caller that
+    wants it big says so here and gets it drawn big: blowing the 72x76 one up instead
+    is scaling a thumbnail, and looks it.  Anything up to RUNNER_W * _SS is sharp.
     """
     big = pygame.Surface((RUNNER_W * _SS, RUNNER_H * _SS), pygame.SRCALPHA)
     rig = runner_joints(pose, frame)
@@ -360,7 +365,7 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0):
             spot = place((dx, 0.5 + k * (2.0 + 4.0 * rig.thrust), 1, 1))
             big.blit(glow, (spot.centerx - r, spot.centery - r), special_flags=pygame.BLEND_RGB_ADD)
 
-    surf = d.surface((RUNNER_W, RUNNER_H), pygame.SRCALPHA)
+    surf = d.surface(out or (RUNNER_W, RUNNER_H), pygame.SRCALPHA)
     pygame.transform.smoothscale(big, pygame.Surface.get_size(surf), surf)
     surf.set_alpha(ghost or 255, pygame.RLEACCEL)
     return surf

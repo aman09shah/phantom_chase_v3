@@ -44,22 +44,9 @@ def instrument(module, cls, name, laps, per_statement=False):
     """Swap cls.name for a copy that calls laps() at each section; returns the original."""
     original = getattr(cls, name)
     lines = textwrap.dedent(inspect.getsource(original)).split("\n")
-    out, begun, inside = [lines[0]], False, ""
+    out, begun = [lines[0]], False
     for line in lines[1:]:
         text = line.strip()
-        # A docstring is not a statement to time, and a timer inserted into the
-        # middle of one is a syntax error rather than a measurement.
-        if inside:
-            out.append(line)
-            if text.endswith(inside):
-                inside = ""
-            continue
-        opener = next((q for q in ('"""', "'''") if text.startswith(q)), "")
-        if opener:
-            out.append(line)
-            if not (text.endswith(opener) and len(text) > 3):
-                inside = opener
-            continue
         if not begun and text and not text.startswith("#"):
             out.append("    _laps.begin('setup')")
             begun = True

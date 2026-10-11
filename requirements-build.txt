@@ -1,2 +1,0 @@
-# Building the application (tools/build_app.py); not needed to play or develop.
-pyinstaller>=6.11

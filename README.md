@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **This game is parked.** Development stopped on 2026-09-27 with the game complete and
-> playable: 764 tests passing, every feature below working. It is finished as far as it
+> playable: 892 tests passing, every feature below working. It is finished as far as it
 > goes, and it is not being added to. Active work moved to a physics-driven run-and-gun
 > built in Godot, which is a different game in a different engine rather than a successor
 > to this one. Nothing here is broken — clone it, run it, play it.
@@ -28,23 +28,6 @@ pip install -r requirements.txt
 ```
 
 To play only, `requirements-play.txt` is enough (pygame-ce, NumPy and scikit-learn). On Windows, `Play Phantom Chase.bat` sets that up in a private environment and starts the game.
-
-### Building the application
-
-A player should not have to install Python. `tools/build_app.py` turns the checkout into
-a folder with an executable in it, through PyInstaller and (optionally) Inno Setup:
-
-```bash
-pip install -r requirements-build.txt
-python tools/build_app.py                 # dist/PhantomChase/PhantomChase.exe
-python tools/build_app.py --installer     # and dist/PhantomChase-1.0.0-setup.exe
-python tools/build_app.py --no-adaptive   # without scikit-learn, for a much smaller build
-```
-
-It draws `assets/icon.ico` from the runner sprite (`tools/make_icon.py`), writes the
-version resource Windows shows in the file's properties, and builds one folder rather
-than one file — a one-file build unpacks itself on every launch and trips virus
-scanners. The version number lives in `phantom_chase/__init__.py` and nowhere else.
 
 ## How to Play
 
@@ -85,28 +68,12 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 
 - `phantoms_assasin.py`: The game. The engine, menus and screens (`Game`), world generation, the scripted threats, and `SimCore` — the renderer-free simulation step that both the game and the headless tools drive.
 - `phantom_chase/`: The game's own package — resolution-independent drawing, render caches, baked sprites, tuning constants, procedural audio, the districts and the landmarks on their horizons, the learned Hunter's policy (`hunter.py`, weights in `hunter_policy.json`), missions and gamepad handling.
-- `assets/`: The baked audio, and the window/taskbar icon drawn from the runner sprite.
-- `packaging/`: The PyInstaller spec and the Inno Setup script the installer is built from.
+- `assets/`: The baked audio.
 - `tools/`: Development tooling — draw benchmarks and per-section profiling, golden frames, a filmstrip of consecutive gameplay frames, simulated careers for balance, audio baking, the Hunter exporter and the playtester package.
 - `tests/`: The pytest suite — the simulation, level generation, the moves, the menus and screens, drawing, audio, the chasers and the determinism guards.
-- `phantom/`: The headless simulation: running the game without a display or the 60 fps clock, scripted player archetypes that act as automated playtesters, and Adaptive's signals, skill model and controller. The tests and the tools in `tools/` drive the game through it.
-- `results/phase05/`: The fitted skill model and flow band that Adaptive mode loads.
-### Where the game keeps what it writes
-
-Not beside itself: an installed copy sits somewhere read-only, and a relative name
-follows whatever folder the game was started from, so two shortcuts meant two saves.
-Everything writable lives in the per-user data folder instead — `%LOCALAPPDATA%\PhantomChase`
-on Windows, `~/.local/share/PhantomChase` on Linux, `~/Library/Application Support/PhantomChase`
-on macOS — and `PHANTOM_CHASE_DATA` overrides it. A save written by an earlier build is
-copied across on first launch. See `phantom_chase/paths.py`.
-
-- `phantom_chase_save.json`: the player's progress, purchases and high scores, written
-  atomically. The save it replaces is kept as `.bak`, and a save that will not load falls
-  back to it rather than silently starting the player over.
-- `phantom_chase_runs.jsonl`: one line per finished run (see below).
-- `phantom_chase_display.log`: what the display did, for a screen that came out wrong.
-- `phantom_chase_crash.log`: any unhandled error, with the traceback. A windowed build has
-  no console to print one to, so the game writes it down and says where in a dialog.
+- `phantom/`: The headless simulation and the code behind the learned modes: running the game without a display or the 60 fps clock, scripted player archetypes that act as automated playtesters, the training environment for the chaser, and Adaptive's signals, skill model and controller.
+- `results/`: What the game reads from earlier training. `phase05/` holds the fitted skill model that Adaptive mode loads, and `phase04_chase/policies/` the trained networks Hunter was exported from. The capstone experiments and write-up are frozen at the `v1.0-capstone` tag and are no longer maintained.
+- `phantom_chase_save.json`: Auto-generated save file containing the player's progress and high scores (ignored in version control).
 
 ## Development
 
@@ -117,18 +84,7 @@ python tools/bench_draw.py               # how long each screen takes to draw
 python tools/golden_frames.py capture DIR   # frames for before/after visual checks
 python tools/bake_audio.py               # rebuild assets/audio
 python tools/package_testers.py          # build the playtester zip in dist/
-python tools/run_history.py              # what is ending your runs, from the run history
-python tools/build_app.py                # the installable application
-python tools/make_icon.py                # redraw assets/icon.png and .ico from the sprite
 ```
-
-**Every finished run is recorded.** The game appends one line per run to
-`phantom_chase_runs.jsonl` — time, distance, score, what ended it, which threats took
-each pip, perfect dashes, the loadout it was played with and the district it ended in.
-The save file keeps lifetime totals, which answer "how much"; the history answers "what
-is actually happening", which is the question balance turns on. `tools/run_history.py`
-summarises it; `phantom_chase/history.py` reads it back as plain dicts. A write that
-fails is swallowed on purpose: a missing line costs one run of data, never the run.
 
 **Determinism is a rule.** A run is reproducible from its seed alone, which is what daily runs, ghosts and bug reports rely on. Drawing code never touches the world's random stream: visual effects use their own, so whether anything was rendered cannot change the simulated world. `tests/test_determinism.py` and `tests/test_render_rng.py` guard this.
 

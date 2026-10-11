@@ -26,8 +26,12 @@ share/python-wheels/
 *.egg
 MANIFEST
 
-# Game Save Data
+# Game Save Data.  These now live in the player's own data folder
+# (phantom_chase/paths.py); the names stay here for saves left by older builds.
 phantom_chase_save.json
+phantom_chase_save.json.bak
+phantom_chase_runs.jsonl
+phantom_chase_crash.log
 *.sav
 *.dat
 
@@ -37,15 +41,6 @@ env/
 ENV/
 env.bak/
 venv.bak/
-
-# Experiment output
-runs/
-
-# Telemetry (per-frame player recordings) -- regenerated, and large
-data/
-
-# Resume checkpoints from phantom.experiment (episodes.jsonl holds the same data)
-results/**/tasks/
 
 # Browser automation screenshots and console logs
 .playwright-mcp/
@@ -57,11 +52,13 @@ results/**/tasks/
 .venv-play/
 phantom_chase_display.log
 
+# Written by tools/build_app.py from phantom_chase/__init__.py at build time.
+# (assets/icon.png and .ico are committed: the game loads the icon when it runs.)
+packaging/version_info.txt
+
 # The pixel-art reference the droid was designed from, not part of the game
 image.png
 
-# Local working documents, not part of the game.
-# The 13 MB source PDF stays out of history; the handoff is a stale scratch note from
-# when this was still being developed and is safe to delete.
+# A local working document, not part of the game: the 13 MB source PDF the
+# project guide was rendered from stays out of history.
 project-guide-light-mode.pdf
-CONTEXT-HANDOFF.md

@@ -41,7 +41,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_N
 from phantom_chase.render import (BEAM_STEPS, CachedFont, SysFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, missions, pad, skyline
+from phantom_chase import districts, draw as gfx, history, missions, pad, paths, skyline
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -56,13 +56,26 @@ from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAM
 
 
 
-WINDOW_SIZE = (1600, 900)        # the window opens this big where the screen has room
-SAVE_FILE = "phantom_chase_save.json"
+WINDOW_SIZE = (1600, 900)        # the window the game asks for, where the screen has room
+
+# Everything the game writes lives in the per-user data folder, not next to the
+# game: an installed copy sits somewhere read-only, and a relative name follows
+# whatever folder the game was started from.  See phantom_chase/paths.py.
+SAVE_FILE = paths.resolve("phantom_chase_save.json")
+RUNS_FILE = paths.resolve(history.FILE)   # one line per finished run, for reading play back
+LOG_FILE = paths.resolve("phantom_chase_display.log")
+BACKUP_SUFFIX = ".bak"                    # the save before this one, if this one will not load
+
+# A save written by an earlier build is beside the game; bring it across before
+# anything reads a setting out of it, which the display does on the next page.
+_MIGRATED = [] if os.environ.get('SDL_VIDEODRIVER') == 'dummy' else paths.migrate(
+    ["phantom_chase_save.json", history.FILE])
 
 
 _display = None                 # (fullscreen, sharp) as the display is now set up
 _window = None                  # what SDL shows; the game draws on `screen` instead
 _sharp = True                   # how a window smaller than the frame has it fitted
+_vsync_spent = False            # whether this process has already opened a vsync display
 
 # The game is written on a 1280x720 screen and drawn at whatever the real screen
 # is: on a 1080p monitor every line, letter and sprite is built one and a half
@@ -71,21 +84,101 @@ _sharp = True                   # how a window smaller than the frame has it fit
 # more than it is worth, so that is the ceiling.
 MAX_RENDER_SCALE = 2.0
 
+# Drawing at twice the size measured 46-50 fps where one and a half times holds
+# 60, so the sharpest setting is the wrong default and the choice is the
+# player's.  Each is a ceiling on the render scale, not the scale itself: a
+# small screen still draws at what it has.
+RENDER_QUALITY = {'performance': 1.0, 'balanced': 1.5, 'sharp': MAX_RENDER_SCALE}
+QUALITY_ORDER = ('performance', 'balanced', 'sharp')
 
-def choose_render_scale():
-    """How big to draw, from the screen the game will be shown on."""
+
+def work_area():
+    """How big a window the desktop has room for, with the taskbar out of the way."""
+    try:
+        screen_w, screen_h = pygame.display.get_desktop_sizes()[0]
+    except (pygame.error, IndexError):
+        return WINDOW_SIZE
+    width, height = screen_w, round(screen_h * 0.92)   # room for a title bar and a taskbar
+    if os.name == 'nt':
+        try:
+            import ctypes
+            import ctypes.wintypes
+            box = ctypes.wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(box), 0):
+                width, height = box.right - box.left, box.bottom - box.top
+        except Exception:                   # any platform that is not the one above
+            pass
+    # Windows answers that question in whatever units the process is aware of,
+    # which is not always the units SDL reports the screen in; a window larger
+    # than the screen is the failure that guards against.
+    return (min(width, screen_w), min(height, screen_h))
+
+
+def window_room():
+    """The largest window the game would like, that the desktop has room for."""
+    width, height = work_area()
+    return (min(WINDOW_SIZE[0], width), min(WINDOW_SIZE[1], height))
+
+
+def saved_quality():
+    """The quality setting, read before the game itself has loaded it."""
+    quality = _saved_setting('render_quality', None)
+    if quality in RENDER_QUALITY:
+        return quality
+    # Before there were three of these there was one switch, and off meant 1x.
+    return 'balanced' if _saved_setting('full_resolution', True) else 'performance'
+
+
+def choose_render_scale(fullscreen=None):
+    """How big to draw: the player's quality setting, against where it will be shown.
+
+    The window is then opened the size of the frame (see set_display_mode), so
+    the finished picture reaches the screen without being resampled -- the
+    default used to draw 1920x1080 and smoothscale it into a 1600x900 window,
+    which cost 3.5ms of a 16.7ms frame and came out softer than drawing 1600x900
+    in the first place.  Fullscreen is the exception the player asked for: the
+    window is the whole desktop, and a quality ceiling below it buys back the
+    drawing time at the price of one stretch.
+    """
     override = os.environ.get('PHANTOM_RENDER_SCALE')
     if override:
         return max(1.0, min(MAX_RENDER_SCALE, float(override)))
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
         return 1.0                  # headless: nothing is shown, so draw at 1x
-    if not _saved_setting('full_resolution', True):
-        return 1.0                  # turned off by the player, for a computer it was too much for
+    cap = RENDER_QUALITY[saved_quality()]
+    if fullscreen is None:
+        fullscreen = bool(_saved_setting('fullscreen', False))
     try:
-        width, height = pygame.display.get_desktop_sizes()[0]
+        desktop = pygame.display.get_desktop_sizes()[0]
     except (pygame.error, IndexError):
         return 1.0
-    return max(1.0, min(MAX_RENDER_SCALE, width / WIDTH, height / HEIGHT))
+    width, height = desktop if fullscreen else window_room()
+    return max(1.0, min(cap, width / WIDTH, height / HEIGHT))
+
+
+def _open_display(size, flags=0):
+    """Open the display, asking for vsync once and never a second time.
+
+    On pygame-ce 2.5.8 / SDL 2.32.10, a display that was opened with vsync and is
+    then opened again asking for vsync comes back alive but blank: the window
+    responds, the loop runs, flip() returns, and nothing it draws ever reaches the
+    screen.  It is not raised as an error and the surface still reports the size
+    that was asked for, so there is nothing to catch and nothing to notice --
+    which is exactly how it shipped.  Laundering the handle through a window with
+    no vsync in between does not clear it either; once a process has had one, the
+    second request is fatal however it is spelled.  So the first window gets
+    vsync and every window after it goes without, which costs tearing on a
+    display mode the player changed by hand and keeps the game visible.
+    """
+    global _vsync_spent
+    if not _vsync_spent:
+        try:
+            surface = pygame.display.set_mode(size, flags, vsync=1)
+            _vsync_spent = True
+            return surface
+        except pygame.error:
+            _vsync_spent = True                 # refused, but never ask twice
+    return pygame.display.set_mode(size, flags)
 
 
 def _saved_setting(key, default):
@@ -127,7 +220,11 @@ def set_display_mode(fullscreen=False, sharp=None):
         _window = None
         return screen
     if _display is None:
-        gfx.set_scale(choose_render_scale())     # before anything is drawn or cached
+        # Once, before anything is drawn or cached, and for the mode the game is
+        # starting in: art built at one scale cannot be re-made at another while
+        # a run is going (the parallax, the grid and the glitch layers all hold
+        # surfaces of real pixels), so F11 moves the window and leaves the scale.
+        gfx.set_scale(choose_render_scale(fullscreen))
     if _display is None or _display[0] != fullscreen:
         if fullscreen:
             # The desktop's own size: the frame was built for it, so it arrives pixel for pixel
@@ -135,16 +232,17 @@ def set_display_mode(fullscreen=False, sharp=None):
                 size = pygame.display.get_desktop_sizes()[0]
             except (pygame.error, IndexError):
                 size = gfx.sized((WIDTH, HEIGHT))
-            _window = pygame.display.set_mode(size, pygame.FULLSCREEN)
+            _window = _open_display(size, pygame.FULLSCREEN)
         else:
-            _window = pygame.display.set_mode(WINDOW_SIZE)
+            # The frame's own size, so present() blits instead of resampling
+            _window = _open_display(gfx.sized((WIDTH, HEIGHT)))
     _display = (fullscreen, sharp)
     _window = pygame.display.get_surface()
     # The game draws on its own surface, in the 1280x720 the code is written in
     screen = gfx.surface((WIDTH, HEIGHT)).convert()
     _note_display(f"{'fullscreen' if fullscreen else 'windowed'}: scale {gfx.scale}, "
                   f"frame {pygame.Surface.get_size(screen)}, window {pygame.Surface.get_size(_window)}, "
-                  f"sharp {sharp}, saved full_resolution {_saved_setting('full_resolution', 'unset')}")
+                  f"sharp {sharp}, quality {saved_quality()}")
     return screen
 
 
@@ -171,9 +269,6 @@ def set_scaling(sharp):
     _sharp = bool(sharp)
 
 
-LOG_FILE = "phantom_chase_display.log"
-
-
 def _note_display(what):
     """Write one line about the display, so a screen that came out wrong can be explained."""
     try:
@@ -181,6 +276,46 @@ def _note_display(what):
             f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}  {what}\n")
     except OSError:                             # a read-only folder is no reason to stop
         pass
+
+
+CRASH_FILE = paths.resolve("phantom_chase_crash.log")
+
+
+def report_crash(exc_type, exc, tb):
+    """Write a crash down, and tell the player where it went.
+
+    A windowed build has no console: an unhandled error closed the window with
+    nothing said and nothing kept, which is both the worst thing a player can be
+    shown and the only bug report there was ever going to be.  So the traceback
+    goes to a file beside the save, and the player is told in a dialog -- after
+    the display is torn down, because a fullscreen window sits on top of one.
+    """
+    import traceback
+    text = "".join(traceback.format_exception(exc_type, exc, tb))
+    stamp = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}"
+    try:
+        with open(CRASH_FILE, "a", encoding="utf-8") as f:
+            f.write(f"\n==== {stamp}  Phantom Chase ====\n{text}")
+    except OSError:
+        pass
+    sys.stderr.write(text)
+    try:                                    # so a dialog is not behind a fullscreen window
+        pygame.display.quit()
+    except Exception:
+        pass
+    line = f"{exc_type.__name__}: {exc}"
+    message = ("Phantom Chase has stopped.\n\n"
+               f"{line}\n\n"
+               "Your progress up to the last save is safe.\n\n"
+               f"Details were written to:\n{CRASH_FILE}")
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, message, "Phantom Chase", 0x10)
+            return
+        except Exception:
+            pass
+    print(message, file=sys.stderr)
 
 
 def present():
@@ -218,8 +353,31 @@ def logical_event(event):
     return pygame.event.Event(event.type, fields)
 
 
-screen = set_display_mode()
-pygame.display.set_caption("∞ PHANTOM CHASE: Infinite Runner")
+def set_window_icon():
+    """The window, taskbar and alt-tab icon: the game's own droid, not pygame's snake.
+
+    Before the display is opened, which is where SDL takes it for every window.
+    tools/make_icon.py draws assets/icon.png from the runner sprite.
+    """
+    if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
+        return
+    try:
+        pygame.display.set_icon(pygame.image.load(paths.resource('assets', 'icon.png')))
+    except (pygame.error, OSError) as exc:
+        _note_display(f"no window icon: {exc}")
+
+
+set_window_icon()
+# In the mode the player left it in, rather than windowed and then switched a
+# moment later: re-opening the display is what the vsync bug above is about, and
+# the render scale is chosen once, for the window that is actually going to be
+# used.  Opening windowed first picked a scale for a window the game never had.
+screen = set_display_mode(bool(_saved_setting('fullscreen', False)))
+# What the game is actually drawing at, as against what the settings now say: the
+# render scale is fixed before any art is built and cannot be changed under a
+# running game, so a changed quality is marked as waiting for a restart.
+RUNNING_QUALITY = saved_quality()
+pygame.display.set_caption("Phantom Chase: Neural Hunter")
 clock = pygame.time.Clock()
 
 VOID = (8, 8, 18)
@@ -260,7 +418,7 @@ STATE_MODES = 12
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': True, 'fullscreen': False, 'sharp_scaling': True,
-                    'debug_readouts': False, 'full_resolution': True,
+                    'debug_readouts': False, 'render_quality': 'balanced',
                     'adaptive_difficulty': False, 'mode': 'rookie'}
 # Who is chasing: the scripted rules, the learned history chaser, or the scripted
 # rules with difficulty that follows the player.
@@ -282,7 +440,10 @@ MODE_INFO = {
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
                   'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SHARP SCALING',
-                  'debug_readouts': 'DEBUG READOUTS', 'full_resolution': 'FULL RESOLUTION'}
+                  'debug_readouts': 'DEBUG READOUTS'}
+# Settings that are a choice from a list rather than on or off.
+CHOICE_LABELS = {'render_quality': 'QUALITY'}
+CHOICE_VALUES = {'render_quality': QUALITY_ORDER}
 # The Phase 05 flow band and skill model that adaptive difficulty runs on.
 DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
 # Shown beside the settings menu for the selected row (adaptive difficulty is
@@ -298,8 +459,10 @@ SETTING_HELP = {
     'sharp_scaling': "How the picture is fitted to the window when the window is smaller than it. "
                      "ON: smoothly. OFF: crisp edges, and a little uneven.",
     'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
-    'full_resolution': "Draw at your screen's own resolution: sharpest, and more work for your "
-                       "computer. Turn off if the game stutters. Takes effect next time you start it.",
+    'render_quality': "How many pixels the game draws. SHARP is your screen's own resolution and "
+                      "the most work; BALANCED holds 60 frames a second on most computers; "
+                      "PERFORMANCE draws least and opens a smaller window. Takes effect next "
+                      "time you start the game.",
     'controls': "Move jump, sprint, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
@@ -2478,9 +2641,11 @@ class ChaserEnemy:
             gfx.circle(surface, colour, (x, y), radius)
             gfx.circle(surface, WHITE, (x, y), max(1, radius // 2))
 
+    show_announcement = True        # the Game clears this when another banner has the slot
+
     def _draw_announcement(self, surface):
         """Full-width banner naming the ability the Phantom just used."""
-        if self.announce_timer > 0:
+        if self.announce_timer > 0 and self.show_announcement:
             frac = self.announce_timer / 90.0  # 1.0 at start, 0 at end
             alpha = min(255, int(frac * 400))  # quick fade-in, slow fade-out
 
@@ -5287,6 +5452,12 @@ class Game:
         saved = self.save_data.get('settings', {})
         if 'mode' not in saved and saved.get('adaptive_difficulty'):
             self.settings['mode'] = 'adaptive'
+        if 'render_quality' not in saved:
+            # One switch became three settings; off meant draw at 1x.
+            self.settings['render_quality'] = 'balanced' if saved.get('full_resolution', True) else 'performance'
+        self.settings.pop('full_resolution', None)
+        if self.settings['render_quality'] not in RENDER_QUALITY:
+            self.settings['render_quality'] = 'balanced'
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
         self.missions = missions.clean(self.save_data.get('missions'))
@@ -5304,7 +5475,9 @@ class Game:
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
         self._reset_armed = False
-        self._fullscreen_applied = (False, True)   # the window opens windowed and sharp at import
+        # How the window was actually opened at import, so applying the settings
+        # that opened it does not close and re-open it for no change.
+        self._fullscreen_applied = _display or (False, True)
         self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
         self.dda_error = ""                # why adaptive difficulty could not start, if it could not
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
@@ -5317,6 +5490,11 @@ class Game:
             self.sound.play_music('menu')
         self.reset_game()
         self.damage_flash = 0; self.level_up_flash = 0
+
+    # Set when a save could not be written, and shown on every screen until one
+    # can be: a run that earned nothing and said nothing about it is the worst way
+    # for a full disk or a read-only folder to tell the player.
+    save_error = None
 
     SETTINGS_TOP = 150          # clear of the title, which ends at 133
     SETTINGS_STEP = 41          # 34 tall, so a 7px gutter, and the last row clears HEIGHT-40
@@ -5358,13 +5536,17 @@ class Game:
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen', 'sharp_scaling', 'full_resolution',
+                 'controls_hint', 'fullscreen', 'sharp_scaling', 'render_quality',
                  'debug_readouts')                                  # adaptive difficulty is a mode now
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
                                               lambda k=key: self.change_volume(k, 1, wrap=True),
                                               adjust=lambda step, k=key: self.change_volume(k, step))
+            elif key in CHOICE_LABELS:
+                self.settings_menu.add_button(key, CHOICE_LABELS[key], wide_row(i),
+                                              lambda k=key: self.cycle_setting(k, 1),
+                                              adjust=lambda step, k=key: self.cycle_setting(k, step))
             else:
                 self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                               lambda k=key: self.toggle_setting(k))
@@ -5409,72 +5591,7 @@ class Game:
     score = _sim_proxy('score')
     world_ready = _sim_proxy('world_ready')
 
-    def set_chaser_policy(self, path):
-        """Drive the chaser with a trained policy instead of the scripted rules.
-
-        Play uses a frozen, greedy policy — an agent that is still exploring is
-        not the agent anyone would be playing against, and reporting one as the
-        other is how an evaluation number ends up describing nothing that ran.
-        Training lives in ``phantom.train``; this is the play side of that split.
-        """
-        from phantom.agents.baselines import LearnedController
-
-        actions = ChaserEnemy.ACTIONS
-        self._chaser_policy_path = str(path)
-        probe = LearnedController.from_file(path, actions)   # fail now, not mid-run
-        self.sim.controller_factory = lambda: LearnedController.from_file(path, actions)
-        if self.sim.enemy is not None:
-            self.sim.enemy.controller = self.sim.controller_factory()
-        return probe.learner
-
-    # ---- telemetry (roadmap 4.1) ---------------------------------------------
-
-    def enable_recording(self, out_dir, player_name):
-        """Record every life played into ``out_dir`` for the player-model dataset.
-
-        One session per life.  A death, a restart or quitting ends a session; a
-        continue starts a new one, because the revive teleports the chaser and
-        the frames either side of it are not one continuous chase.  Paused and
-        countdown frames are never recorded.
-        """
-        from pathlib import Path
-        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in player_name)
-        self._recording = {"dir": Path(out_dir), "player": safe or "player",
-                           "count": 0, "stamp": time.strftime("%Y%m%d-%H%M%S")}
-        self._recorder = None
-
-    def _live_recorder(self):
-        recording = getattr(self, "_recording", None)
-        if recording is None:
-            return None
-        if self._recorder is None:
-            from phantom.players.telemetry import Recorder
-            recording["count"] += 1
-            session_id = f"{recording['player']}-{recording['stamp']}-{recording['count']:02d}"
-            self._recorder = Recorder(
-                session_id, recording["player"], "human", fps=FPS,
-                opponent=getattr(self, "_chaser_policy_path", None) or "scripted",
-                adaptive_difficulty=self.sim.dda is not None,
-                owned_abilities=dict(self.owned_abilities))
-        return self._recorder
-
-    def stop_recording(self, reason="quit"):
-        """Save the session in progress, if it has any frames.  Returns its path."""
-        recorder = getattr(self, "_recorder", None)
-        recording = getattr(self, "_recording", None)
-        self._recorder = None
-        if recorder is None or recording is None or not len(recorder):
-            return None
-        from phantom.players.telemetry import index_row
-        recorder.meta.update(died=(reason == "died"), end_reason=reason)
-        rel = f"{recording['player']}/{recorder.meta['session_id']}.npz"
-        recorder.save(recording["dir"] / rel)
-        with open(recording["dir"] / "index.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(index_row(recorder, rel)) + "\n")
-        return rel
-
     def reset_game(self):
-        self.stop_recording("reset")
         self.sim.reset_world_state()
         self.continues_used = 0
         # Revive tokens: one from each Revival Potion level, one more earned in the run
@@ -5484,6 +5601,13 @@ class Game:
         # This run, as the missions read it
         self.run_stats = {'distance': 0, 'coins': 0, 'combo': 0, 'stuns': 0, 'perfect': 0, 'district': 1,
                           'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0}
+        # For the run history: what hit you and how often, what you earned on the way,
+        # and where adaptive difficulty sat.  Missions read run_stats by key, so the
+        # extra entries here are ignored by everything that does not ask for them.
+        self._run_hits = {}             # cause -> times it took a pip
+        self._run_moves = []            # moves earned during this run
+        self._dda_sum = 0.0             # mean threat offset, over the frames it ran
+        self._dda_frames = 0
         self._ambush_watch = None       # (catches when it began, game time) while an ambush is on
         self._mission_news = []         # [(text, colour, game time)] shown over the run
         self._run_completed = []        # missions finished this run, for the result screen
@@ -5503,6 +5627,8 @@ class Game:
         self._district_card = None      # (number, District, game time it came up)
         self._perfect_at = -99.0        # when the last perfect dash landed
         self._setpiece_banner = None    # (phase, kind, game time) of the last set piece news
+        self._banner_now = None         # which banner owns the middle of the screen
+        self._banner_held = {}          # name -> seconds it has been waiting for the slot
 
     def _init_world(self):
         self.sim.init_world()
@@ -5780,9 +5906,18 @@ class Game:
                 return d
         return nearest
 
+    def _perfect_showing(self):
+        """Is PERFECT DASH! up? It and the tips share the space over the runner."""
+        return 0 <= self.game_time - self._perfect_at < self.PERFECT_S and self.world_ready
+
     def _draw_tip(self):
         tip = self._tip
         if tip is None or self.state != STATE_PLAYING or not self.world_ready:
+            return
+        if self._perfect_showing():
+            # Both of these are drawn over the runner's head, and they landed on
+            # top of each other.  What you just did well comes before what to
+            # press next; the tip is still there a moment later.
             return
         alpha = min(255, int(255 * (self.game_time - self._tip_since) / 0.15)) // 32 * 32
         if alpha <= 0:
@@ -5821,10 +5956,9 @@ class Game:
 
     def _draw_new_move_banner(self):
         """NEW MOVE, its name and how to use it, for a few seconds after it is earned."""
-        new = getattr(self, '_new_move', None)
-        if new is None or self.state != STATE_PLAYING:
+        if self._banner_now != 'new_move' or self.state != STATE_PLAYING:
             return
-        move, at = new
+        move, at = self._new_move
         age = self.game_time - at
         if not 0 <= age < self.NEW_MOVE_S:
             return
@@ -5887,6 +6021,20 @@ class Game:
         self._apply_settings()
         self._save(bank_coins=False)
 
+    def cycle_setting(self, key, step=1):
+        """Step a setting that is a choice from a list, stopping at each end.
+
+        Not wrapping, because the ends are the two a player goes looking for.
+        """
+        values = CHOICE_VALUES[key]
+        try:
+            at = values.index(self.settings.get(key))
+        except ValueError:
+            at = 0
+        self.settings[key] = values[max(0, min(len(values) - 1, at + step))]
+        self._apply_settings()
+        self._save(bank_coins=False)
+
     def change_volume(self, key, step, wrap=False):
         """LEFT / RIGHT step a volume by VOLUME_STEP; ENTER steps up, wrapping past 100%."""
         value = self.settings[key] + step * VOLUME_STEP
@@ -5907,6 +6055,10 @@ class Game:
             self.settings_menu.buttons[key]['text'] = f"{label}: {'ON' if self.settings[key] else 'OFF'}"
         for key, label in VOLUME_LABELS.items():
             self.settings_menu.buttons[key]['text'] = f"{label}: {self.settings[key]}%"
+        for key, label in CHOICE_LABELS.items():
+            shown = str(self.settings.get(key, CHOICE_VALUES[key][0])).upper()
+            pending = '' if key != 'render_quality' or shown.lower() == RUNNING_QUALITY else '  (RESTART)'
+            self.settings_menu.buttons[key]['text'] = f"{label}: {shown}{pending}"
         display = (self.settings['fullscreen'], self.settings['sharp_scaling'])
         set_scaling(display[1])
         if self._fullscreen_applied[0] != display[0]:
@@ -6235,6 +6387,9 @@ class Game:
             elif self.enemy.world_x < p.world_x - 60:
                 r['ambush_clean'] += 1                      # past it, untouched
                 self._ambush_watch = None
+        if self.sim.dda is not None:
+            self._dda_sum += self.sim.dda_offset
+            self._dda_frames += 1
         if self.sim.frame % 15 == 0:
             self._pay_missions()
 
@@ -6254,15 +6409,25 @@ class Game:
     MISSION_NEWS_S = 3.0
 
     def _draw_mission_news(self):
-        """A mission finished mid-run: a line under the HUD for a few seconds, one after another."""
-        news = [n for n in self._mission_news if self.game_time - n[2] < self.MISSION_NEWS_S]
-        self._mission_news = news
-        for i, (text, colour, since) in enumerate(news[:3]):
-            age = self.game_time - since
-            alpha = int(255 * min(1.0, age / 0.2, (self.MISSION_NEWS_S - age) / 0.5)) // 16 * 16
-            if alpha > 0:
-                surf = text_surface(text, 30, colour, alpha)
-                gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 118 + 34 * i))
+        """A mission finished mid-run: one line under the HUD, then the next.
+
+        Three stacked at once used to land on top of the Phantom's ability
+        banner.  They queue instead: the one being shown keeps its place and the
+        rest wait, which is also how they read -- one thing finished, then another.
+        """
+        self._mission_news = [n for n in self._mission_news
+                              if self.game_time - n[2] < self.MISSION_NEWS_S]
+        if self._banner_now != 'mission' or not self._mission_news:
+            return
+        text, colour, since = self._mission_news[0]
+        age = self.game_time - since
+        alpha = int(255 * min(1.0, age / 0.2, (self.MISSION_NEWS_S - age) / 0.5)) // 16 * 16
+        if alpha > 0:
+            surf = text_surface(text, 30, colour, alpha)
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 118))
+        # whatever is behind it in the queue waits rather than expiring unseen
+        now = self.game_time
+        self._mission_news[1:] = [(t, c, now) for t, c, _ in self._mission_news[1:]]
 
     def _draw_missions_panel(self, top, completed=()):
         """The account level with its XP bar, and the three missions with their progress."""
@@ -6328,8 +6493,12 @@ class Game:
         tag = text_surface("BEST ENDED HERE" if ended else "BEST", 22, (200, 220, 255))
         gfx.blit(screen, tag, (sx - tag.get_width() // 2, gy - h - 24))
 
-    def _draw_best_post(self, cam_x):
-        """A post at the player's best distance in this mode, or today's best on the Daily Run."""
+    def _draw_best_post(self, cam_x, label=True):
+        """A post at the player's best distance in this mode, or today's best on the Daily Run.
+
+        The post is scenery and stays under the result card; its *label* is not,
+        and used to land across the card's own "Best score" row.
+        """
         if getattr(self, 'ranked', False):
             best, colour = self.daily_today()['best_m'], NEON_YELLOW
         else:
@@ -6342,8 +6511,9 @@ class Game:
             return
         for y in range(GROUND_Y - 220, GROUND_Y, 16):          # dashed, so it reads as a marker
             gfx.line(screen, colour, (sx, y), (sx, y + 9), 3)
-        tag = text_surface(f"BEST {best:,} m", 24, colour)
-        gfx.blit(screen, tag, (sx - tag.get_width() // 2, GROUND_Y - 248))
+        if label:
+            tag = text_surface(f"BEST {best:,} m", 24, colour)
+            gfx.blit(screen, tag, (sx - tag.get_width() // 2, GROUND_Y - 248))
 
     def start_daily(self):
         self.start_game(ranked=True, intro=True)
@@ -6448,6 +6618,48 @@ class Game:
         s['continues_used'] += self.continues_used
         s['best_combo'] = max(s['best_combo'], p.best_combo)
         s['best_perfect_run'] = max(s['best_perfect_run'], self.run_stats['perfect'])
+        self._record_history()
+
+    def _record_history(self):
+        """Append this run to the run history (phantom_chase/history.py).
+
+        Everything here is read off the finished run rather than recomputed, and
+        the write can fail without the player ever knowing: a missing line in the
+        history is a cost worth paying to never end a run in a traceback.
+        """
+        p, r = self.player, self.run_stats
+        moves = [m for m, _ in MOVE_UNLOCKS_M]
+        record = {
+            'v': history.VERSION,
+            'at': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
+            'mode': 'daily' if getattr(self, 'ranked', False) else self.settings['mode'],
+            'ranked': bool(getattr(self, 'ranked', False)),
+            'seconds': round(self.game_time, 1),
+            'distance_m': int(p.distance / PX_PER_M),
+            'score': self.score,
+            'cause': p.last_hurt_by,
+            'cause_text': self.DEATH_CAUSES.get(p.last_hurt_by, "The run ended"),
+            'district': r['district'],
+            'district_name': districts.of_chunk(districts.chunk_at(p.world_x)).name,
+            'coins': p.coins_collected,
+            'best_combo': p.best_combo,
+            'perfect': r['perfect'],
+            'stuns': r['stuns'],
+            'hits': dict(self._run_hits),
+            'hits_total': sum(self._run_hits.values()),
+            'pips_max': p.max_health,
+            'continues': self.continues_used,
+            'moves_at_start': [m for m in moves if m in self.sim.owned_abilities],
+            'moves_earned': list(self._run_moves),
+            'abilities': dict(self.sim.owned_abilities),
+            'skin': self.owned_abilities.get('skin'),
+            'seed': self.sim.world_seed,          # the Daily Run's shared level; None otherwise
+            'dda': (round(self._dda_sum / self._dda_frames, 3) if self._dda_frames else None),
+            'new_high_score': bool(getattr(self, '_new_high_score', False)),
+            'missions_done': len(getattr(self, '_run_completed', ())),
+            'level': self.missions['level'],
+        }
+        history.append(record, RUNS_FILE)
 
     def _game_over(self):
         """End the run: keep the score breakdown, then high score, stats and save."""
@@ -6484,20 +6696,34 @@ class Game:
         self.sound.play_music('menu')
 
     def _delete_save(self):
-        """Delete the save file (only used for corruption recovery)."""
-        try:
-            if os.path.exists(SAVE_FILE):
-                os.remove(SAVE_FILE)
-        except Exception: pass
+        """Delete the save file (reset progress, and corruption recovery)."""
+        for path in (SAVE_FILE, SAVE_FILE + BACKUP_SUFFIX):
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except Exception: pass
 
     def _load_save(self):
-        """Load persistent save data from file."""
-        try:
-            if os.path.exists(SAVE_FILE):
-                with open(SAVE_FILE, 'r') as f:
-                    return json.load(f)
-        except Exception:
-            pass
+        """Load persistent progress, falling back to the previous save if this one will not.
+
+        The save is written atomically, so the file is never half a save -- but a
+        disk that lied about writing it, an antivirus that quarantined it or a
+        hand edit all leave a file that loads as nothing, and loading as nothing
+        silently wipes every coin and purchase.  The copy from before the last
+        write is one run old, which is a great deal better than empty.
+        """
+        for path in (SAVE_FILE, SAVE_FILE + BACKUP_SUFFIX):
+            try:
+                if not os.path.exists(path):
+                    continue
+                with open(path, 'r') as f:
+                    data = json.load(f)
+                if isinstance(data, dict) and data:
+                    if path != SAVE_FILE:
+                        _note_display(f"save unreadable; loaded the backup {path}")
+                    return data
+            except Exception:
+                continue
         return {}
 
     def _save(self, bank_coins=True):
@@ -6534,8 +6760,21 @@ class Game:
             tmp = SAVE_FILE + '.tmp'
             with open(tmp, 'w') as f:
                 json.dump(data, f)
+            # The save that is being replaced becomes the backup, so there are
+            # always two: this run's, and the one before it.  Both the move and
+            # the swap are renames within one folder, so neither can half-happen.
+            if os.path.exists(SAVE_FILE):
+                try:
+                    os.replace(SAVE_FILE, SAVE_FILE + BACKUP_SUFFIX)
+                except OSError:
+                    pass
             os.replace(tmp, SAVE_FILE)
-        except Exception: pass
+            self.save_error = None
+            return True
+        except Exception as exc:
+            self.save_error = f"{type(exc).__name__}: {exc}"
+            _note_display(f"could not write {SAVE_FILE}: {self.save_error}")
+            return False
 
     def update(self, dt):
         if self.state == STATE_CONTROLS and self._pad_rebinding:
@@ -6562,9 +6801,6 @@ class Game:
 
         # Bindings and gamepads, answered as the fixed keys the simulation reads
         keys = self.input.game_keys(pygame.key.get_pressed())
-        recorder = self._live_recorder()
-        if recorder is not None:
-            recorder.before_step(self.sim, keys)
         health_before = self.player.health
         stuns_before = self.enemy.stun_count
         tips_before = self._tip_snapshot()
@@ -6574,16 +6810,17 @@ class Game:
         self.reading.frame(self.game_time, hunter_events(body_before, hunter_body_state(self.player)),
                            self.player.world_x - self.enemy.world_x,
                            self.enemy.contact_count > catches_before, self.player.has_move('dash'))
-        if recorder is not None:
-            recorder.after_step(self.sim)
         self._update_tips(tips_before, keys)
         self._heartbeat()
         self._update_tension()
         if self.player.health < health_before:
             self.damage_flash = 12   # declared from the start, never set: hits had no feedback
+            cause = self.player.last_hurt_by or 'unknown'
+            self._run_hits[cause] = self._run_hits.get(cause, 0) + 1
 
         for move in events['unlocked']:
             self._move_unlocked(move)
+            self._run_moves.append(move)
         self._earn_revive()
         if events['district'] is not None:
             self._enter_district(events['district'])
@@ -6605,7 +6842,6 @@ class Game:
 
         if events['died']:
             self.sound.play('death')
-            self.stop_recording("died")
             self._begin_death_moment()
             if self.revives > 0 and self.revive_allowed():
                 # Show continue prompt
@@ -6671,52 +6907,177 @@ class Game:
             self._draw_mission_news()
             self._draw_new_move_banner()
             self._draw_tip()
+        self._draw_save_warning()
         present()
 
+    def _draw_save_warning(self):
+        """A strip along the top whenever progress is not being saved.
+
+        Every screen, because there is no screen on which it does not matter, and
+        with somewhere to look named: the folder is the thing the player can
+        actually act on.
+        """
+        if not self.save_error:
+            return
+        bar = gfx.surface((WIDTH, 26), pygame.SRCALPHA)
+        gfx.fill(bar, (120, 20, 30, 225))
+        gfx.line(bar, (255, 90, 110), (0, 25), (WIDTH, 25), 1)
+        text = text_surface(f"PROGRESS IS NOT BEING SAVED  -  {paths.data_dir()}", 15,
+                            (255, 225, 230))
+        gfx.blit(bar, text, ((WIDTH - text.get_width()) // 2, 5))
+        gfx.blit(screen, bar, (0, 0))
+
     RUN_CUE_S = 0.9
+
+    # The middle of the screen carries one banner at a time, highest priority
+    # first.  Four at once was the record -- a set-piece warning, the Phantom's
+    # ability, PERFECT DASH and a mission line, two of them full-width straight
+    # across the play area -- and a player reading any of them is not reading the
+    # level.  Some of these are about this moment and are dropped if they cannot
+    # have it; the rest are worth saying late, and wait their turn.
+    BANNER_ORDER: ClassVar[tuple] = ('setpiece', 'phantom', 'new_move', 'cue', 'district', 'mission')
+    BANNER_WAITS: ClassVar[frozenset] = frozenset({'new_move', 'district', 'mission'})
+    BANNER_MAX_WAIT_S = 6.0         # past this, a waiting banner has missed its moment
+    _new_move = None                # (move, game time) of the last move earned mid-run
+
+    def _banner_wanted(self, name):
+        """Has this banner something to say right now, slot or no slot?"""
+        now = self.game_time
+        if name == 'setpiece':
+            if not self._setpiece_banner or not self.world_ready:
+                return False
+            phase, _, since = self._setpiece_banner
+            span = SETPIECE_WARN_FRAMES / 60 if phase == 'warn' else 2.5
+            return 0 <= now - since < span
+        if name == 'phantom':
+            return self.enemy is not None and self.enemy.announce_timer > 0
+        if name == 'new_move':
+            return bool(self._new_move) and 0 <= now - self._new_move[1] < self.NEW_MOVE_S
+        if name == 'cue':
+            return (self.world_ready and self._runin <= 0 and self.state == STATE_PLAYING
+                    and 0 <= now < self.RUN_CUE_S)
+        if name == 'district':
+            return bool(self._district_card) and 0 <= now - self._district_card[2] < self.DISTRICT_CARD_S
+        if name == 'mission':
+            return any(now - since < self.MISSION_NEWS_S for _, _, since in self._mission_news)
+        return False
+
+    def _hold_banner(self, name):
+        """Put a banner back to the start of its turn, so it plays once the slot is free.
+
+        It is the start time that moves, not a separate queue: every one of these
+        is already drawn from an anchor in game time, so pushing the anchor along
+        is the whole of waiting.  A banner that has waited out BANNER_MAX_WAIT_S
+        has missed what it was about and is left to expire.
+        """
+        waited = self._banner_held.get(name, 0.0) + self.STEP
+        if waited > self.BANNER_MAX_WAIT_S:
+            self._drop_banner(name)     # dropped outright, rather than shown half faded
+            return
+        self._banner_held[name] = waited
+        now = self.game_time
+        if name == 'new_move' and self._new_move:
+            self._new_move = (self._new_move[0], now)
+        elif name == 'district' and self._district_card:
+            n, d, _ = self._district_card
+            self._district_card = (n, d, now)
+        elif name == 'mission':
+            self._mission_news = [(text, colour, now) for text, colour, _ in self._mission_news]
+
+    def _drop_banner(self, name):
+        """Give up on a banner that has waited out its moment.
+
+        Letting it simply stop waiting would hand it back to its own timer
+        part-used, so it would appear already half faded.  Nothing is lost that
+        matters: the move is earned, the mission is paid, the district is drawn
+        all around the player -- only the notice goes.
+        """
+        self._banner_held.pop(name, None)
+        if name == 'new_move':
+            self._new_move = None
+        elif name == 'district':
+            self._district_card = None
+        elif name == 'mission':
+            self._mission_news = []
+
+    def _resolve_banner(self):
+        """Decide which banner owns the middle of the screen this frame, and hold the rest."""
+        winner = next((name for name in self.BANNER_ORDER if self._banner_wanted(name)), None)
+        for name in self.BANNER_WAITS:
+            if name != winner and self._banner_wanted(name):
+                self._hold_banner(name)
+        if winner is not None:
+            self._banner_held.pop(winner, None)
+        self._banner_now = winner
+        if self.enemy is not None:
+            self.enemy.show_announcement = winner == 'phantom'
+        return winner
 
     def _draw_run_start_cue(self):
         """CHASE! rising and fading over a run's first moments, in place of a countdown.
 
         Timed on game time, so a pause holds it and a stalled frame cannot skip it.
         """
-        elapsed = self.game_time
-        if not 0 <= elapsed < self.RUN_CUE_S or self.state != STATE_PLAYING or not self.world_ready:
+        if self._banner_now != 'cue':
             return
-        if self._runin > 0:
-            return                      # it belongs to the moment the world starts, not the drop
-        frac = elapsed / self.RUN_CUE_S
+        frac = self.game_time / self.RUN_CUE_S
         alpha = int(255 * (1 - frac ** 2)) // 16 * 16     # a few cached steps, not one a frame
         if alpha <= 0:
             return
         cue = text_surface("CHASE!", 120, NEON_RED, alpha)
         gfx.blit(screen, cue, (WIDTH // 2 - cue.get_width() // 2, int(HEIGHT * 0.3 - frac * 40)))
 
+    GRID_STEP = 50              # the spacing of the synthwave grid, in the game's coordinates
+
     def _draw_grid(self, cam_x):
-        """The synthwave grid: there at night, gone by day, when dark lines on a bright sky looked harsh."""
+        """The synthwave grid: there at night, gone by day, when dark lines on a bright sky looked harsh.
+
+        Forty-one hairlines, drawn as forty-one thin strips rather than one
+        screen-sized surface blitted over everything.  The picture is the same;
+        the work is not.  Blending a whole screen to show a grid that covers
+        about a fortieth of it cost 2.4ms of a 16.7ms frame at 1.5x -- a seventh
+        of the budget -- against 0.2ms for the strips, and the gap widens with
+        the render scale rather than closing.
+        """
         night = 1 - getattr(self.background, 'day', 0.0)
         if night <= 0.05:
             return
-        grid = getattr(self, '_grid', None)
-        if grid is None:
-            grid = self._grid = gfx.surface((WIDTH + 50, HEIGHT))
-            grid.fill((0, 0, 0))
-            grid.set_colorkey((0, 0, 0))
-            for x in range(0, WIDTH + 50, 50):
-                gfx.line(grid, DARK_GRID, (x, 0), (x, HEIGHT))
-            for y in range(0, HEIGHT, 50):
-                gfx.line(grid, DARK_GRID, (0, y), (WIDTH + 50, y))
-        grid.set_alpha(int(255 * night) // 16 * 16)
-        gfx.blit(screen, grid, (-int((cam_x * 0.3) % 50), 0))
+        strips = getattr(self, '_grid', None)
+        if strips is None:
+            column = gfx.surface((1, HEIGHT)); gfx.fill(column, DARK_GRID)
+            row = gfx.surface((WIDTH, 1)); gfx.fill(row, DARK_GRID)
+            strips = self._grid = (column, row)
+        column, row = strips
+        alpha = int(255 * night) // 16 * 16        # steps, so the blitter can reuse its work
+        column.set_alpha(alpha)
+        row.set_alpha(alpha)
+        offset = -int((cam_x * 0.3) % self.GRID_STEP)
+        for x in range(0, WIDTH + self.GRID_STEP, self.GRID_STEP):
+            gfx.blit(screen, column, (x + offset, 0))
+        for y in range(0, HEIGHT, self.GRID_STEP):
+            gfx.blit(screen, row, (0, y))
 
-    def _draw_game(self, hide_player=False):
+    def _draw_game(self, hide_player=False, live=True):
+        """The world. *live* is False for the screens drawn over a finished run.
+
+        A result card used to have the running HUD under it -- pips, the distance
+        still counting, and a threat warning counting down on a run that was
+        already over.  The world stays as the backdrop; what belongs to a run in
+        progress does not.
+        """
         if not self.world_ready: return
         t = pygame.time.get_ticks() / 1000
         cam_x = self.camera.get_x()
+        if live:
+            self._resolve_banner()      # before the Phantom draws its own announcement
+        else:
+            self._banner_now = None
+            if self.enemy is not None:
+                self.enemy.show_announcement = False
         self.background.draw(screen, cam_x, t, self.game_time, world_x=cam_x + WIDTH / 2)
         self._draw_grid(cam_x)
         self.world.draw(screen, cam_x, t)
-        self._draw_best_post(cam_x)
+        self._draw_best_post(cam_x, label=live)
         self._draw_ghost(cam_x)
         if self.enemy and not self._phantom_hidden(): self.enemy.draw(screen, cam_x, t)
         if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
@@ -6736,7 +7097,8 @@ class Game:
                 self.player.draw(screen, cam_x, t)
         self.particles.draw(screen, cam_x)
         self._draw_phantom_pressure(cam_x)
-        self._draw_hud(t)
+        if live:
+            self._draw_hud(t)
         if self.damage_flash > 0 and self.settings['flash_effects']:
             gfx.blit(screen, self._flash((255, 0, 0), int(self.damage_flash * 8)), (0, 0))
         if self.level_up_flash > 0 and self.settings['flash_effects']:
@@ -7403,8 +7765,8 @@ class Game:
 
     def _draw_continue_screen(self):
         """Draw the continue prompt with countdown timer."""
-        # Draw the frozen game underneath
-        self._draw_game()
+        # The frozen world underneath, without the HUD: the run is not running
+        self._draw_game(live=False)
 
         # Dark overlay
         gfx.blit(screen, dim_overlay(180), (0, 0))
@@ -7839,7 +8201,7 @@ class Game:
     }
 
     def _draw_setpiece_banner(self):
-        if not self._setpiece_banner or not self.world_ready:
+        if self._banner_now != 'setpiece':
             return
         phase, kind, since = self._setpiece_banner
         age = self.game_time - since
@@ -7859,9 +8221,9 @@ class Game:
 
     def _draw_perfect(self):
         """PERFECT DASH! rising over the runner for a moment."""
-        age = self.game_time - self._perfect_at
-        if not 0 <= age < self.PERFECT_S or not self.world_ready:
+        if not self._perfect_showing():
             return
+        age = self.game_time - self._perfect_at
         alpha = int(255 * min(1.0, (self.PERFECT_S - age) / 0.4)) // 16 * 16
         if alpha <= 0:
             return
@@ -7877,7 +8239,7 @@ class Game:
 
     def _draw_district_card(self):
         """The new district's name as you enter it: in, hold, out, over three seconds."""
-        if not self._district_card:
+        if self._banner_now != 'district':
             return
         n, d, since = self._district_card
         age = self.game_time - since
@@ -7937,7 +8299,7 @@ class Game:
         gfx.blit(screen, note, (left + 22, top + height - 32))
 
     def _draw_game_over(self):
-        self._draw_game()
+        self._draw_game(live=False)
         gfx.blit(screen, dim_overlay(200), (0, 0))
         cx = WIDTH // 2
         hunter_lines = self._hunter_lines()
@@ -8141,13 +8503,6 @@ def main(argv=None):
     import argparse
 
     ap = argparse.ArgumentParser(description="Phantom Chase: Neural Hunter")
-    ap.add_argument("--policy", metavar="PATH",
-                    help="drive the chaser with a trained policy "
-                         "(default: the scripted rules)")
-    ap.add_argument("--record", metavar="DIR",
-                    help="record telemetry of every life played, for player modelling")
-    ap.add_argument("--player", default="player",
-                    help="who is playing; recordings are split by this name")
     ap.add_argument("--mode", choices=MODES,
                     help="who chases you: rookie (scripted), hunter (the learned chaser), "
                          "adaptive (difficulty that follows you); default: the last one played")
@@ -8160,16 +8515,6 @@ def main(argv=None):
     if args.mode:
         game.set_mode(args.mode)
     print(f"mode: {game.settings['mode']}")
-    if args.policy:
-        learner = game.set_chaser_policy(args.policy)
-        print(f"chaser policy: {args.policy} "
-              f"({learner.episodes} episodes, {learner.steps} updates, "
-              f"{len(learner.q_table)} states)")
-    else:
-        print("chaser policy: scripted baseline")
-    if args.record:
-        game.enable_recording(args.record, args.player)
-        print(f"recording telemetry to {args.record} as player {args.player!r}")
     if args.dda and not game.enable_adaptive_difficulty(args.dda):
         raise SystemExit(f"--dda {args.dda}: {game.dda_error}")
     if game.sim.dda is not None:
@@ -8177,10 +8522,15 @@ def main(argv=None):
               f"{game.sim.dda.high:.1f} hits/min")
     else:
         print("adaptive difficulty: off (choose Adaptive on PLAY)")
+    sys.excepthook = report_crash           # for anything outside the loop below
     try:
         game.run()
-    finally:
-        game.stop_recording("quit")
+    except SystemExit:
+        raise
+    except BaseException:
+        report_crash(*sys.exc_info())
+        return 1
+    return 0
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

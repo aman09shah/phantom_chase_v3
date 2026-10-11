@@ -80,6 +80,87 @@ def test_it_is_off_by_default(g):
     assert g.sim.dda is None
 
 
+# ---- the band, and which way it can move -------------------------------------------------
+
+def test_the_game_steers_to_its_own_band_not_the_study_s(g):
+    """The study fitted its band on simulated players; this game is played with armour."""
+    g.play_mode("adaptive")
+    assert (g.sim.dda.low, g.sim.dda.high) == (game.DDA_BAND["low"], game.DDA_BAND["high"])
+    fitted = json.loads((Path(game.DDA_RESULTS_DIR) / "skill.json").read_text())["flow_band"]
+    assert g.sim.dda.high < fitted["low"]           # the whole shipped band sits under it
+
+
+def test_a_real_run_that_ended_in_death_no_longer_reads_as_too_easy(g):
+    # 11 pips in 114 seconds, the run the Phantom caught and killed.  The study's band
+    # called that "too few hits, push harder" and drove the offset to its ceiling.
+    rate = 11 / (114 / 60)
+    g.play_mode("adaptive")
+    assert g.sim.dda.low <= rate <= g.sim.dda.high
+
+
+def test_easing_is_quicker_than_hardening(g):
+    """A bored player has time; an overwhelmed one is dying while the correction creeps in."""
+    g.play_mode("adaptive")
+    assert g.sim.dda.ease_gain > g.sim.dda.gain
+
+
+def test_too_many_hits_now_eases_before_a_player_could_die_of_them(g):
+    g.play_mode("adaptive")
+    dda = g.sim.dda
+    dda.seed(4.0)
+    over = dda.high + 2.0                            # being hit a little too often
+    seconds = 0
+    while dda.value > 0 and seconds < 600:
+        dda._correct(over, dda.gain, dda.ease_gain)
+        seconds += 1
+    pips, life = 10, 10 / over * 60
+    assert seconds < life, f"{seconds}s to ease, {life:.0f}s of life at {over:.1f} hits/min"
+
+
+# ---- what one run tells the next ----------------------------------------------------------
+
+def test_a_run_that_ended_early_leaves_the_next_one_easier(g):
+    g.play_mode("adaptive")
+    g.dda_skill = 0.0
+    g.sim.dda.seed(0.0)
+    g.game_time = game.DDA_SHORT_RUN_S - 1
+    g._carry_dda_skill()
+    assert g.dda_skill == -game.DDA_DEATH_NUDGE
+
+
+def test_a_long_run_carries_part_of_what_it_learned(g):
+    g.play_mode("adaptive")
+    g.sim.dda.seed(4.0)
+    g.game_time = game.DDA_SHORT_RUN_S + 120
+    g._carry_dda_skill()
+    assert g.dda_skill == pytest.approx(game.DDA_CARRY * 4.0)
+
+
+def test_the_next_run_starts_from_it_instead_of_zero(g):
+    """reset() clears the run, which is right, and the player with it, which is not."""
+    g.play_mode("adaptive")
+    g.dda_skill = -2.0
+    _play(g)
+    assert g.sim.dda.value == -2.0 and g.sim.dda_offset == -2.0
+
+
+def test_a_daily_run_teaches_nothing_because_it_is_the_same_for_everyone(g):
+    g.play_mode("adaptive")
+    g.dda_skill = 1.5
+    g.ranked = True
+    g.game_time = 1.0
+    g._carry_dda_skill()
+    assert g.dda_skill == 1.5
+    g.ranked = False
+
+
+def test_what_the_runs_taught_survives_the_save(g):
+    g.play_mode("adaptive")
+    g.dda_skill = -1.75
+    g._save(bank_coins=False)
+    assert json.loads(Path(game.SAVE_FILE).read_text())["dda_skill"] == -1.75
+
+
 def test_adaptive_mode_attaches_the_predictive_controller_and_is_saved(g):
     g.open_modes()
     g.play_mode("adaptive")

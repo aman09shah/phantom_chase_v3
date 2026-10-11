@@ -5493,6 +5493,9 @@ class Game:
         self._fullscreen_applied = _display or (False, True)
         self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
         self.dda_error = ""                # why adaptive difficulty could not start, if it could not
+        # What the last runs worked out about this player, so a run does not start over
+        # knowing nothing.  Negative is "this one is having a hard time".
+        self.dda_skill = float(self.save_data.get('dda_skill', 0.0) or 0.0)
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
         self._migrate_to_earned_moves()
         self._apply_settings()
@@ -5738,6 +5741,11 @@ class Game:
             self.sim.owned_abilities = self.loadout
             self._apply_settings()
         self.reset_game(); self._init_world()
+        if self.sim.dda is not None:
+            # reset() cleared the run, which is right, and the player with it, which is
+            # not: what the last runs learned goes back in before this one starts.
+            self.sim.dda.seed(self.dda_skill)
+            self.sim.dda_offset = self.dda_skill
         for name in spent:
             self._mission_news.append((f"{name.upper()} SPENT", NEON_YELLOW, self.game_time))
         if getattr(self, 'ranked', False):
@@ -6238,7 +6246,10 @@ class Game:
         if want and self.sim.dda is None:
             try:
                 from phantom.dda.controller import FlowController
-                self.sim.dda = FlowController.from_results(self.dda_dir, predictive=True)
+                self.sim.dda = FlowController.from_results(
+                    self.dda_dir, predictive=True, band=DDA_BAND,
+                    gain=DDA_GAIN, ease_gain=DDA_EASE_GAIN)
+                self.sim.dda.seed(self.dda_skill)
                 self.dda_error = ""
             except Exception as error:     # results missing, fitted with another scikit-learn,
                 self.settings['adaptive_difficulty'] = False     # or a build without it
@@ -6717,11 +6728,29 @@ class Game:
         # which is why "NEW HIGH SCORE" could never appear.
         self._new_high_score = self.score > self.high_score
         self._record_run()
+        self._carry_dda_skill()
         if getattr(self, 'ranked', False):
             self._record_daily()
         self._pay_missions()
         missions.bank(self.missions, self.run_stats)
         self._save()
+
+    def _carry_dda_skill(self):
+        """What this run tells the next one about the player.
+
+        A ranked run is the same for everyone and says nothing about anybody, so it is
+        not read.  Otherwise the next run starts from part of where this one finished,
+        and a run that ended early is read as the game having been too hard -- which is
+        the judgement the hit rate alone could never make, because dying is not a hit.
+        """
+        if self.sim.dda is None or getattr(self, 'ranked', False):
+            return
+        carried = DDA_CARRY * float(self.sim.dda.value)
+        if self.game_time < DDA_SHORT_RUN_S:
+            carried -= DDA_DEATH_NUDGE
+        low, high = self.sim.dda.limits
+        self.dda_skill = max(low, min(high, carried))
+
     def restart_game(self):
         self.start_game()
     def _finish_intro(self):
@@ -6801,6 +6830,7 @@ class Game:
                 'daily_history': getattr(self, 'daily_history', {}),
                 'moves_earned': True,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
+                'dda_skill': round(float(getattr(self, 'dda_skill', 0.0)), 3),
             }
             # Write a temporary file and swap it in.  Writing in place meant a
             # crash mid-write left a truncated file, which loads as {} and

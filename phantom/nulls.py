@@ -45,7 +45,7 @@ class NullSound:
     def play_music(self, track="menu"):
         pass
 
-    def stop_music(self):
+    def stop_music(self, forget=True):
         pass
 
     def toggle(self):

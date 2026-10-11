@@ -13,6 +13,48 @@ def test_every_sound_and_both_music_loops_load_from_the_baked_files():
     assert 12.5 < sounds.game_music.get_length() < 13.1
 
 
+def test_muting_and_unmuting_brings_the_same_track_back():
+    sounds = game.SoundManager()
+    sounds.play_music("game_stacks")
+    sounds.toggle()                                  # M, off
+    assert not sounds.enabled and sounds.music_channel is None
+    sounds.toggle()                                  # M, on again
+    assert sounds.enabled and sounds._current_track == "game_stacks"
+
+
+def test_a_game_started_with_the_sound_off_can_still_turn_it_on():
+    """The track asked for while muted is what unmuting plays; there used to be none."""
+    sounds = game.SoundManager()
+    sounds.toggle()
+    assert not sounds.enabled
+    sounds.play_music("menu")                        # the menu opens, silently
+    sounds.toggle()
+    assert sounds.enabled and sounds._current_track == "menu"
+    assert sounds.music_channel is not None
+
+
+def test_stopping_the_music_still_forgets_it():
+    """Muting means come back; stopping does not, and must not resume on the next unmute."""
+    sounds = game.SoundManager()
+    sounds.play_music("game")
+    sounds.stop_music()
+    assert sounds._current_track is None
+
+
+def test_the_m_key_turns_the_music_back_on(monkeypatch, tmp_path):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = game.Game()
+    g.settings["sound"] = False                      # a save with the sound off
+    g._apply_settings()
+    g.sound.play_music("menu")
+    assert not g.sound.enabled
+    g.toggle_setting("sound")
+    assert g.settings["sound"] and g.sound.enabled
+    assert g.sound.music_channel is not None
+    g.toggle_setting("sound")
+    assert not g.settings["sound"] and g.sound.music_channel is None
+
+
 def test_the_boot_screen_loads_its_baked_sounds():
     assert set(game.BootScreen().sounds) == set(game.BOOT_SOUND_NAMES)
 

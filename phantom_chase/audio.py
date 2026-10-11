@@ -511,7 +511,13 @@ class SoundManager:
             self.music[name] = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
     def play_music(self, track='menu', fade_ms=0):
-        """Start looping a track from MUSIC_NAMES; with *fade_ms*, crossfade from the last one."""
+        """Start looping a track from MUSIC_NAMES; with *fade_ms*, crossfade from the last one.
+
+        The track asked for is remembered even while the sound is off, because that is
+        what unmuting has to play.  A game started with the sound off had never been
+        told one, so M turned the music off and could never turn it back on.
+        """
+        self._current_track = track
         if not self.enabled: return
         snd = self.music.get(track) or (self.menu_music if track == 'menu' else self.game_music)
         if not snd:
@@ -520,9 +526,8 @@ class SoundManager:
             self.music_channel.fadeout(fade_ms)
             self.music_channel = None
         else:
-            self.stop_music()
+            self.stop_music(forget=False)
         self.music_channel = snd.play(loops=-1, fade_ms=fade_ms)
-        self._current_track = track
         # The tension layer starts with every chase track, in step with it
         if self.tension_channel:
             self.tension_channel.stop()
@@ -533,15 +538,20 @@ class SoundManager:
             if self.tension_channel:
                 self.tension_channel.set_volume(self.tension)
 
-    def stop_music(self):
-        """Stop background music."""
+    def stop_music(self, forget=True):
+        """Stop background music.
+
+        *forget* drops the track unmuting would come back to, which is what stopping
+        means.  Changing track and muting both pass False: they are on their way back.
+        """
         if self.music_channel:
             self.music_channel.stop()
             self.music_channel = None
         if self.tension_channel:
             self.tension_channel.stop()
             self.tension_channel = None
-        self._current_track = None
+        if forget:
+            self._current_track = None
 
     def set_tension(self, level):
         """How loud the tension layer plays, 0 to 1 (the music volume applies on top)."""
@@ -564,6 +574,6 @@ class SoundManager:
     def toggle(self):
         self.enabled = not self.enabled
         if not self.enabled:
-            self.stop_music()
+            self.stop_music(forget=False)      # muting means come back to this track
         elif self._current_track:
             self.play_music(self._current_track)

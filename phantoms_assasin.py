@@ -392,6 +392,14 @@ NEON_BLUE = (0, 120, 255)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 DARK_GRID = (18, 18, 35)
+# The colour each skin draws the runner in.  It was a dict literal inside the drawing
+# code, where a skin added to the roster fell back to cyan with nothing saying so.
+SKIN_COLOURS = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
+                'gold': (255, 200, 50), 'crimson': (200, 30, 30),
+                'ice': (130, 200, 255), 'shadow': (140, 50, 200),
+                'overclock': (255, 120, 40), 'acid': (190, 255, 60),
+                'cobalt': (70, 130, 255), 'chrome': (205, 220, 240),
+                'featherweight': (180, 255, 225), 'ironclad': (120, 135, 165)}
 PLATFORM_TOP = (90, 90, 110)
 PLATFORM_SIDE = (55, 55, 75)
 MENU_BG = (12, 12, 25)
@@ -1626,10 +1634,7 @@ class Player:
                 dw = int(self.width * (1 + 0.2 * s)); dh = int(self.height * (1 - 0.15 * s))
 
             by = self.y - dh
-            color = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
-                     'gold': (255, 200, 50), 'crimson': (200, 30, 30),
-                     'ice': (130, 200, 255), 'shadow': (140, 50, 200),
-                     'overclock': (255, 120, 40)}.get(self.skin_color, NEON_CYAN)
+            color = SKIN_COLOURS.get(self.skin_color, NEON_CYAN)
             accent = NEON_PINK
             body_fill = (18, 18, 30)
             if self.shield_timer > 0: color = (100, 200, 255); accent = (180, 230, 255)
@@ -5079,6 +5084,11 @@ class SimCore:
         trait = SKIN_TRAITS.get(self.owned_abilities.get('skin'), {})
         self.player.max_health = max(1, self.player.max_health + trait.get('pips', 0))
         self.perfect_stun_mult = trait.get('perfect_stun_mult', 1.0)
+        if trait.get('no_double_jump'):
+            self.player.can_double_jump = False
+        if 'dash_cooldown_mult' in trait:
+            self.player.dash_cooldown_max = max(1, int(self.player.dash_cooldown_max
+                                                       * trait['dash_cooldown_mult']))
         self.player.health = self.player.max_health
         # Apply skin color
         self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
@@ -5448,6 +5458,9 @@ class Game:
             self.legacy_high_score = self.save_data.get('legacy_high_score', 0)
         self.total_coins = self.save_data.get('total_coins', 0)
         self.owned_abilities = self.save_data.get('abilities', {})
+        # What this run plays with: what you own, plus any consumable it spent.  A
+        # consumable must never reach owned_abilities, or one run's pip would be kept.
+        self.loadout = self.owned_abilities
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
         saved = self.save_data.get('settings', {})
         if 'mode' not in saved and saved.get('adaptive_difficulty'):
@@ -5595,7 +5608,7 @@ class Game:
         self.sim.reset_world_state()
         self.continues_used = 0
         # Revive tokens: one from each Revival Potion level, one more earned in the run
-        self.revives = self.owned_abilities.get('revival_potion', 0) if self.revive_allowed() else 0
+        self.revives = self.loadout.get('revival_potion', 0) if self.revive_allowed() else 0
         self._revive_earned = False
         self._revive_at = -99.0
         # This run, as the missions read it
@@ -5708,20 +5721,25 @@ class Game:
         """
         if ranked is not None:
             self.ranked = ranked
+        spent = ()
         if getattr(self, 'ranked', False):
             # Ranked rules: today's level, the same moves for everyone, the scripted
             # Phantom, no score upgrades, no adaptive difficulty, one life
             seed = daily_seed()
             self.sim.world_seed = seed
-            self.sim.owned_abilities = dict(DAILY_LOADOUT)
+            self.loadout = dict(DAILY_LOADOUT)
+            self.sim.owned_abilities = self.loadout
             self.sim.controller_factory = None
             self.sim.dda = None
             random.seed(seed)
         else:
             self.sim.world_seed = None
-            self.sim.owned_abilities = self.owned_abilities
+            self.loadout, spent = self._spend_consumables()
+            self.sim.owned_abilities = self.loadout
             self._apply_settings()
         self.reset_game(); self._init_world()
+        for name in spent:
+            self._mission_news.append((f"{name.upper()} SPENT", NEON_YELLOW, self.game_time))
         if getattr(self, 'ranked', False):
             self._district_card = ('daily', None, 0.0)
         self._tip = None; self._sprint_frames = 0
@@ -5731,6 +5749,31 @@ class Game:
         else:
             self.sound.play('beep_go')
         self.sound.play_music('game')
+
+    def stock(self, key):
+        """How many of a consumable are on the shelf, waiting for a run."""
+        return int(dict(self.owned_abilities.get('consumables') or {}).get(key, 0))
+
+    def _spend_consumables(self):
+        """(the loadout this run plays with, the names it spent).
+
+        One of each kind in stock goes into this run, and the stock it came out
+        of is written down before the run rather than after, so a run that ends
+        in a crash cannot hand the same pip back.
+        """
+        loadout, spent = dict(self.owned_abilities), []
+        held = dict(loadout.get('consumables') or {})
+        for key, name, _, _, (slot, amount) in CONSUMABLES:
+            if held.get(key, 0) < 1:
+                continue
+            held[key] -= 1
+            loadout[slot] = loadout.get(slot, 0) + amount
+            spent.append(name)
+        if spent:
+            self.owned_abilities['consumables'] = {k: v for k, v in held.items() if v > 0}
+            loadout.pop('consumables', None)
+            self._save(bank_coins=False)
+        return loadout, spent
 
     LEGACY_MOVE_PRICES: ClassVar[dict] = {'shoot': 30, 'dash': 100, 'double_jump': 150}   # level 1, when moves were bought
 
@@ -6537,6 +6580,11 @@ class Game:
         ghost = self.daily.get('ghost') if self.daily.get('date') == today else None
         if self._daily_new_best:
             ghost = list(self._ghost_trace)                   # the run to beat, from now on
+        # The streak pays on the day it is kept, and only on the first run of that day:
+        # later attempts are for the leaderboard, not for the coins.
+        self._daily_streak_reward = (DAILY_STREAK_COINS * min(streak, DAILY_STREAK_CAP_DAYS)
+                                     if d['last_day'] != today else 0)
+        self.total_coins += self._daily_streak_reward
         self.daily = {'date': today, 'best_m': max(d['best_m'], metres), 'best_score': max(d['best_score'], self.score),
                       'attempts': d['attempts'] + 1, 'streak': streak, 'last_day': today, 'ghost': ghost}
         history = dict(self.daily_history)
@@ -7275,6 +7323,14 @@ class Game:
         not worn) or 'equipped'.
         """
         rows = []
+        # The shelf goes first: for a player who has bought everything else, it is
+        # the only part of this screen with anything left to do.
+        for key, name, desc, price, _ in CONSUMABLES:
+            held = self.stock(key)
+            full = held >= CONSUMABLE_MAX_STOCK
+            rows.append({'key': key, 'category': 'consumable', 'state': 'max' if full else 'buy',
+                         'label': f"{name}   x{held} ready" if held else name,
+                         'desc': desc, 'price': None if full else price})
         earned_at = dict(MOVE_UNLOCKS_M)
         for key, name, category, levels in SHOP_ITEMS:
             level = min(int(self.owned_abilities.get(key, 0)), len(levels))
@@ -7312,6 +7368,10 @@ class Game:
             if row['category'] == 'skin':
                 self.owned_abilities.setdefault('owned_skins', []).append(row['key'])
                 self.owned_abilities['skin'] = row['key']
+            elif row['category'] == 'consumable':
+                held = dict(self.owned_abilities.get('consumables') or {})
+                held[row['key']] = held.get(row['key'], 0) + 1
+                self.owned_abilities['consumables'] = held
             else:
                 self.owned_abilities[row['key']] = int(self.owned_abilities.get(row['key'], 0)) + 1
             self.sound.play('powerup')
@@ -7429,7 +7489,9 @@ class Game:
                 "DAILY RUN (main menu): one level a day, the same on every attempt.",
                 "  Everyone runs with the same moves: no armor, no upgrades, no Score Multiplier, one life.",
                 "  Your best attempt today runs beside you as a ghost marked BEST.",
-                "  Play on consecutive days to build a streak.",
+                f"  Play on consecutive days to build a streak: the first run of each day pays",
+                f"  {DAILY_STREAK_COINS} coins per day kept, up to {DAILY_STREAK_COINS * DAILY_STREAK_CAP_DAYS}"
+                f" for a streak of {DAILY_STREAK_CAP_DAYS} days or more.",
                 "",
                 "MISSIONS: three at a time, shown on the PLAY screen. They pay XP and coins the moment",
                 "  they are done, and the next of the same kind asks for more. XP raises your level.",
@@ -7468,8 +7530,15 @@ class Game:
                 f"{name}  ({' / '.join(str(price) if price else 'earned' for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
                 for key, name, _, levels in SHOP_ITEMS
             ] + [
-                (f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  colour, "
-                 "except Overclock, which trades a pip for longer perfect-dash stuns"),
+                (f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  colour only, "
+                 f"except {', '.join(n for k, n, _, _ in SKINS if k in SKIN_TRAITS)}:"),
+                "  each of those is a trade, never an upgrade, and none of them reach the Daily Run.",
+            ] + [
+                f"{name}  ({price})  —  {desc.lower()}; buy it again for the next one"
+                for _, name, desc, price, _ in CONSUMABLES
+            ] + [
+                f"  Consumables are spent by the run that follows, up to {CONSUMABLE_MAX_STOCK} of each"
+                " on the shelf, and none of them reach the Daily Run.",
             ]),
             ("TIPS & TRICKS", (255, 200, 50), [
                 "1. Sprint (hold RIGHT) to stay ahead of the Phantom.",
@@ -7650,7 +7719,8 @@ class Game:
                 bg_col, status, status_col = (60, 60, 130) if focus else (40, 40, 90), f"{price} coins", NEON_YELLOW
             else:
                 bg_col, status, status_col = (60, 25, 25), f"{price} coins", NEON_RED
-            cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK}[row['category']]
+            cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
+                       'consumable': NEON_YELLOW}[row['category']]
             gfx.rect(screen, bg_col, r, border_radius=8)
             gfx.rect(screen, cat_col if focus else (100,100,120), r, 2, border_radius=8)
             gfx.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)
@@ -8308,9 +8378,11 @@ class Game:
         if getattr(self, 'ranked', False):
             d = self.daily_today()
             best = "NEW BEST TODAY!  " if getattr(self, '_daily_new_best', False) else ""
+            paid = getattr(self, '_daily_streak_reward', 0)
             banner = text_surface(f"DAILY RUN   {best}Today's best {d['best_m']:,} m   "
                                   f"attempt {d['attempts']}   streak {d['streak']} day"
-                                  + ("s" if d['streak'] != 1 else ""), 32, NEON_YELLOW)
+                                  + ("s" if d['streak'] != 1 else "")
+                                  + (f"   +{paid} coins" if paid else ""), 32, NEON_YELLOW)
             gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
         elif getattr(self, '_new_high_score', False):
             banner = text_surface("NEW HIGH SCORE!", 36, NEON_YELLOW)

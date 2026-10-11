@@ -108,6 +108,34 @@ def test_todays_record_keeps_the_best_and_counts_attempts(g):
     g.draw()
 
 
+def test_a_kept_streak_pays_once_a_day_and_climbs_to_a_cap(g, monkeypatch):
+    """The streak was counted and shown and paid nothing at all."""
+    day = "2026-09-18"
+    monkeypatch.setattr(game, "daily_date", lambda: day)
+    bank = g.total_coins
+    _finish(g, 50)
+    assert g.total_coins == bank + game.DAILY_STREAK_COINS      # day one
+    bank = g.total_coins
+    _finish(g, 60)
+    assert g.total_coins == bank                               # a second run today pays nothing
+    g.draw()
+
+
+def test_the_streak_payout_stops_climbing_after_the_cap(g, monkeypatch):
+    import datetime
+    start = datetime.date.fromisoformat("2026-09-18")
+    paid = []
+    for i in range(game.DAILY_STREAK_CAP_DAYS + 2):
+        day = (start + datetime.timedelta(days=i)).isoformat()
+        monkeypatch.setattr(game, "daily_date", lambda day=day: day)
+        bank = g.total_coins
+        _finish(g, 50)
+        paid.append(g.total_coins - bank)
+    cap = game.DAILY_STREAK_COINS * game.DAILY_STREAK_CAP_DAYS
+    assert paid[0] == game.DAILY_STREAK_COINS and paid == sorted(paid)
+    assert paid[-1] == paid[-2] == cap
+
+
 def test_a_streak_grows_day_after_day_and_resets_after_a_gap(g, monkeypatch):
     import datetime
     days = iter(["2026-09-18", "2026-09-19", "2026-09-21"])

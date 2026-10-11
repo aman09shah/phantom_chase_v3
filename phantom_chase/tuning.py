@@ -256,6 +256,12 @@ DAILY_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1}
 DAILY_WALLS_FROM_CHUNK = 6       # a seeded level unlocks hazards by distance, not time...
 DAILY_SPIKES_FROM_CHUNK = 11     # ...(about where 13 s and 26 s fall in an ordinary run)
 DAILY_HISTORY_DAYS = 14
+# The streak was counted and shown and paid nothing, so the only reason to come back the
+# next day was the number itself.  It pays per day kept, which is worth coming back for now
+# that there is a shelf to spend it on, and stops climbing after a week so a broken streak
+# costs a day's coins rather than a fortnight's.  Paid once, on the first run of a new day.
+DAILY_STREAK_COINS = 100
+DAILY_STREAK_CAP_DAYS = 7
 # Feel: the world holds still for a few frames when something lands
 TENSION_RISE = 0.04               # the tension layer swells this much a frame towards its level...
 TENSION_FALL = 0.012              # ...and ebbs away slower, so it lingers after an escape
@@ -295,13 +301,15 @@ SHOP_ITEMS = (
     ('score_mult', 'Score Multiplier', 'ability', (
         (200, 'Doubles your score (not in the Daily Run)'),)),
 )
-# One skin that changes how you play rather than only how you look, to find out whether
-# build variety is worth building out before a whole roster is priced and balanced.  It is
-# a trade, not an upgrade: everyone who buys it gives something up.  A skin's trait never
-# reaches the Daily Run, because a ranked run swaps the whole loadout for DAILY_LOADOUT,
-# which carries no skin -- so the shared seed stays fair without needing a special case.
+# Skins that change how you play rather than only how you look.  Each is a trade, not an
+# upgrade: everyone who buys one gives something up, so a roster of them is a choice of build
+# and never a ladder of power.  A skin's trait never reaches the Daily Run, because a ranked
+# run swaps the whole loadout for DAILY_LOADOUT, which carries no skin -- so the shared seed
+# stays fair without needing a special case.
 SKIN_TRAITS = {
     'overclock': {'pips': -1, 'perfect_stun_mult': 2.0},
+    'featherweight': {'pips': -1, 'dash_cooldown_mult': 0.6},
+    'ironclad': {'pips': 2, 'no_double_jump': True},
 }
 
 SKINS = (  # (skin, name, description, price)
@@ -312,4 +320,26 @@ SKINS = (  # (skin, name, description, price)
     ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 400),
     ('shadow', 'Shadow Purple', 'Dark void energy', 500),
     ('overclock', 'Overclock', 'One less pip. Perfect dashes stun twice as long', 600),
+    ('acid', 'Acid Lime', 'Corrosive lime burn', 900),
+    ('cobalt', 'Cobalt Surge', 'Deep electric blue', 1100),
+    ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 1400),
+    ('featherweight', 'Featherweight', 'One less pip. Phase Dash recharges far faster', 1200),
+    ('ironclad', 'Ironclad', 'Two more pips. No double jump', 1500),
+)
+
+# ---- the shelf that never empties ---------------------------------------------------------
+# Everything above is bought once and owned for good, so the shop closes behind a player who
+# keeps at it: all of it comes to about 6,300 coins, against 320 a run and what the missions
+# pay on top.  Coins drive the combo and the combo drives the score, so the scoring verb was
+# left with nowhere to spend.  A consumable is bought again for every run, which is the only
+# shape of spend that cannot run out.
+#
+# Each is more of something the game already has, for one run only, and is carried in the
+# run's loadout -- so the pips and the tokens are read by the code that already reads them
+# and nothing downstream can tell a consumable from a purchase.  None of them reach the Daily
+# Run, which swaps the whole loadout for DAILY_LOADOUT.
+CONSUMABLE_MAX_STOCK = 3   # hoarding 65 runs' worth of pips is not spending, it is shopping once
+CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it adds))
+    ('spare_pip', 'Spare Pip', 'One more integrity pip, for one run', 250, ('armor_level', 1)),
+    ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 350, ('revival_potion', 1)),
 )

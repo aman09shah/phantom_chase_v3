@@ -85,11 +85,15 @@ def test_the_shop_works_from_the_keyboard(g):
     g.owned_abilities["shoot"] = 1
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == 0
-    g._handle_shop_key(pg.K_RETURN)
-    assert g.owned_abilities["shoot"] == 2 and g.total_coins == 10
     g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
     assert g._shop_selected == len(g._shop_rows()) - 1
     assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view
+    blaster = next(i for i, r in enumerate(g._shop_rows()) if r["key"] == "shoot")
+    g._shop_selected = blaster - 1
+    g._handle_shop_key(pg.K_DOWN)
+    assert g._shop_selected == blaster
+    g._handle_shop_key(pg.K_RETURN)
+    assert g.owned_abilities["shoot"] == 2 and g.total_coins == 10
     g.draw()
 
 
@@ -100,9 +104,59 @@ def test_every_shop_text_fits_its_row(g):
         texts += [f"Lv {i + 1}: {desc}" for i, (_, desc) in enumerate(levels)] + [levels[0][1]]
     texts += [desc for _, _, desc, _ in game.SKINS]
     texts += [f"Earned by reaching {metres} m in a run" for _, metres in game.MOVE_UNLOCKS_M]
+    for _, name, desc, _, _ in game.CONSUMABLES:
+        texts += [desc, f"{name}   x{game.CONSUMABLE_MAX_STOCK} ready"]
     for text in texts:
         assert g.font_sm.size(text)[0] <= 420, text     # the status column starts 440px in
     assert g.font.size("800 coins")[0] <= 170
+
+
+# ---- consumables -----------------------------------------------------------------------
+
+def test_a_consumable_can_be_bought_again_and_again(g):
+    """The shelf is the only spend that cannot run out, so buying is never the end of it."""
+    g.total_coins = 10_000
+    row = _row(g, "spare_pip")
+    price, spent = row["price"], 0
+    for _ in range(game.CONSUMABLE_MAX_STOCK):
+        assert g._buy(_row(g, "spare_pip"))
+        spent += price
+    assert g.stock("spare_pip") == game.CONSUMABLE_MAX_STOCK
+    assert g.total_coins == 10_000 - spent
+    assert _row(g, "spare_pip")["state"] == "max"       # ...up to what the shelf holds
+    assert not g._buy(_row(g, "spare_pip"))
+
+
+def test_a_run_spends_one_of_each_and_gives_the_pip_back_after(g):
+    g.owned_abilities["consumables"] = {"spare_pip": 2, "spare_revive": 1}
+    plain = g.player.max_health if g.player else 0
+    g.start_game()
+    assert g.stock("spare_pip") == 1 and g.stock("spare_revive") == 0
+    assert g.loadout["armor_level"] == 1 and g.loadout["revival_potion"] == 1
+    assert "armor_level" not in g.owned_abilities      # one run's pip is never kept
+    assert g.player.max_health > plain
+    g.start_game()                                     # the next run spends the last pip
+    assert g.stock("spare_pip") == 0
+    assert g.loadout["armor_level"] == 1 and "revival_potion" not in g.loadout
+    g.start_game()                                     # ...and then the shelf is empty
+    assert g.loadout == g.owned_abilities
+
+
+def test_a_spare_revive_is_a_token_for_that_run(g):
+    g.owned_abilities["consumables"] = {"spare_revive": 1}
+    g.start_game()
+    assert g.revives == 1
+    g.start_game()
+    assert g.revives == 0
+
+
+def test_nothing_from_the_shelf_reaches_the_daily_run(g):
+    g.owned_abilities["consumables"] = {"spare_pip": 1, "spare_revive": 1}
+    g.start_game(ranked=True)
+    assert g.loadout == dict(game.DAILY_LOADOUT)
+    assert g.stock("spare_pip") == 1 and g.stock("spare_revive") == 1
+    assert g.revives == 0                              # a ranked run has one life
+    g.start_game(ranked=False)
 
 
 # ---- what the levels do ----------------------------------------------------------------
@@ -217,8 +271,35 @@ def test_a_trait_can_never_leave_a_runner_with_no_pips(shell):
     assert pips >= 1
 
 
+def test_featherweight_trades_a_pip_for_a_faster_dash(shell):
+    plain_pips, _ = _run_with(shell, {"armor_level": 2, "dash": 1})
+    plain_cooldown = shell.player.dash_cooldown_max
+    light_pips, _ = _run_with(shell, {"armor_level": 2, "dash": 1, "skin": "featherweight"})
+    assert light_pips == plain_pips - 1
+    assert shell.player.dash_cooldown_max < plain_cooldown
+
+
+def test_ironclad_trades_the_double_jump_for_two_pips(shell):
+    plain_pips, _ = _run_with(shell, {"armor_level": 2, "double_jump": 1})
+    assert shell.player.can_double_jump
+    clad_pips, _ = _run_with(shell, {"armor_level": 2, "double_jump": 1, "skin": "ironclad"})
+    assert clad_pips == plain_pips + 2
+    assert not shell.player.can_double_jump
+
+
+def test_every_skin_on_sale_is_drawn_in_a_colour_of_its_own():
+    """A skin with no colour of its own used to draw cyan, and nothing said so."""
+    sold = [key for key, _name, _desc, _price in game.SKINS]
+    missing = [key for key in sold if key not in game.SKIN_COLOURS]
+    assert not missing, missing
+    assert len({game.SKIN_COLOURS[key] for key in sold}) == len(sold)
+
+
 def test_the_traits_table_and_the_shop_agree(shell):
     sold = {key for key, _name, _desc, _price in game.SKINS}
     assert set(game.SKIN_TRAITS) <= sold          # no trait for a skin nobody can buy
-    assert set(game.SKIN_TRAITS) == {"overclock"}  # everything else is still colour
+    # A trait nothing reads is a trait that does nothing, which is worse than no trait.
+    reads = {"pips", "perfect_stun_mult", "dash_cooldown_mult", "no_double_jump"}
+    for skin, trait in game.SKIN_TRAITS.items():
+        assert set(trait) <= reads, skin
 

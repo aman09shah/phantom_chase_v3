@@ -111,6 +111,53 @@ def test_the_panels_draw(g):
     g.draw()
 
 
+def test_targets_keep_climbing_past_the_authored_table():
+    state = M.fresh()
+    steps = M.POOL["distance"][2]
+    state["tiers"]["distance"] = len(steps)
+    step = steps[-1] - steps[-2]
+    assert M.target(state, "distance") == steps[-1] + step
+    state["tiers"]["distance"] = len(steps) + 3
+    assert M.target(state, "distance") == steps[-1] + step * 4
+
+
+def test_the_reward_climbs_with_the_target_instead_of_freezing():
+    state = M.fresh()
+    state["tiers"]["coins"] = len(M.POOL["coins"][2]) + 2
+    t = M.tier(state, "coins")
+    assert t == len(M.POOL["coins"][2]) + 2
+    assert M.xp_for(t) > M.xp_for(len(M.POOL["coins"][2]) - 1)
+
+
+def test_a_goal_is_never_further_out_than_one_step_past_your_best():
+    """Nothing leaves the active list unfinished, so an impossible goal parks a slot."""
+    state = M.fresh()
+    steps = M.POOL["combo"][2]
+    state["tiers"]["combo"] = len(steps) + 3
+    runaway = M.target(state, "combo")
+    held = M.target(state, "combo", {"best_combo": steps[-1] + 1})
+    assert held < runaway
+    assert held == steps[-1] + 1 + (steps[-1] - steps[-2])
+
+
+def test_a_personal_best_never_drops_a_goal_below_the_table():
+    state = M.fresh()
+    steps = M.POOL["perfect"][2]
+    state["tiers"]["perfect"] = len(steps) + 2
+    assert M.target(state, "perfect", {"best_perfect_run": 1}) == steps[-1]
+
+
+def test_what_is_shown_is_what_is_checked():
+    state = M.fresh()
+    state["tiers"]["combo"] = len(M.POOL["combo"][2]) + 3
+    state["active"] = [{"key": "combo", "progress": 0}]
+    bests = {"best_combo": 80}
+    goal = M.target(state, "combo", bests)
+    assert M.check(state, {"combo": goal - 1}, bests) == ([], [])
+    done, _ = M.check(state, {"combo": goal}, bests)
+    assert done and f"{goal:,}" in done[0][0]
+
+
 def test_one_is_singular():
     state = M.fresh()
     assert M.text(state, "perfect") == "Land 1 perfect dash in one run"

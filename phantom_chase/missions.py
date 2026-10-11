@@ -27,6 +27,13 @@ POOL = {
 ACTIVE = 3
 FIRST = ('distance', 'coins', 'stuns')   # a new player's first three: all doable in a first run
 
+# A mission leaves the active list by being finished and no other way, so one
+# that is out of reach parks the slot it sits in for good.  Past the table, the
+# kinds the save knows a personal best for are held to one step beyond it: the
+# authored slope assumes a player who keeps improving at everything, and a goal
+# further out than anything they have ever managed is not a goal.
+BESTS = {'distance': 'best_distance_m', 'combo': 'best_combo', 'perfect': 'best_perfect_run'}
+
 
 def xp_for(tier):
     return 100 + 50 * tier
@@ -71,15 +78,36 @@ def clean(saved):
 
 
 def tier(state, key):
-    return min(state['tiers'].get(key, 0), len(POOL[key][2]) - 1)
+    return state['tiers'].get(key, 0)
 
 
-def target(state, key):
-    return POOL[key][2][tier(state, key)]
+def target(state, key, bests=None):
+    """What the next mission of this kind asks for; *bests* is the save's stats.
+
+    The table is the first five, tuned by hand.  Past it the kind's own last
+    step repeats, because the tier used to clamp to the table's end: a player
+    who had finished five of a kind was asked for the same thing forever, and
+    paid the same for it.  "Run 1,200 m" is not a goal for someone whose
+    average run is longer than that.  Each kind keeps its own slope, so none of
+    them needed a second number tuning.
+
+    The slope is then held to one step past a personal best where the save keeps
+    one (BESTS), and never drops below what the table already asked.
+    """
+    steps = POOL[key][2]
+    t = tier(state, key)
+    if t < len(steps):
+        return steps[t]
+    step = steps[-1] - steps[-2]
+    ask = steps[-1] + step * (t - len(steps) + 1)
+    best = (bests or {}).get(BESTS.get(key, ''))
+    if best:
+        ask = min(ask, max(steps[-1], int(best) + step))
+    return ask
 
 
-def text(state, key):
-    n = target(state, key)
+def text(state, key, bests=None):
+    n = target(state, key, bests)
     return POOL[key][0].format(n=f"{n:,}", s="" if n == 1 else "s", es="" if n == 1 else "es")
 
 
@@ -101,16 +129,16 @@ def progress(state, mission, run):
     return mission['progress'] + value if POOL[key][3] else value
 
 
-def check(state, run):
+def check(state, run, bests=None):
     """Missions this run has finished so far: paid, replaced, and returned as
     [(text, xp, coins)], plus the levels gained [(level, coins)]."""
     done, levels = [], []
     for mission in list(state['active']):
         key = mission['key']
-        if progress(state, mission, run) < target(state, key):
+        if progress(state, mission, run) < target(state, key, bests):
             continue
         t = tier(state, key)
-        done.append((text(state, key), xp_for(t), coins_for(t)))
+        done.append((text(state, key, bests), xp_for(t), coins_for(t)))
         state['active'].remove(mission)
         state['tiers'][key] = state['tiers'].get(key, 0) + 1
         state['completed'] += 1

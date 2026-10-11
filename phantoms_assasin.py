@@ -6394,7 +6394,7 @@ class Game:
             self._pay_missions()
 
     def _pay_missions(self):
-        done, levels = missions.check(self.missions, self.run_stats)
+        done, levels = missions.check(self.missions, self.run_stats, self.stats)
         for text, xp, coins in done:
             self.total_coins += coins
             self._mission_news.append((f"MISSION COMPLETE: {text}   +{xp} XP  +{coins} coins",
@@ -6450,9 +6450,9 @@ class Game:
         run = self.run_stats if self.state in (STATE_GAME_OVER, STATE_PLAYING) else {}
         for mission in m['active'][:max(1, 4 - len(completed))]:
             key = mission['key']
-            goal = missions.target(m, key)
+            goal = missions.target(m, key, self.stats)
             now = min(goal, missions.progress(m, mission, run))
-            line = text_surface(missions.text(m, key), 26, WHITE)
+            line = text_surface(missions.text(m, key, self.stats), 26, WHITE)
             gfx.blit(screen, line, (cx - 330, y))
             count = text_surface(f"{now:,} / {goal:,}", 26, NEON_CYAN)
             gfx.blit(screen, count, (cx + 330 - count.get_width(), y))

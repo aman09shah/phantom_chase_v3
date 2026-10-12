@@ -41,7 +41,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_N
 from phantom_chase.render import (BEAM_STEPS, CachedFont, SysFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, skyline
+from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, shatter, skyline
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -5182,6 +5182,7 @@ class SimCore:
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
         self.bulkheads_broken = 0
+        self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.dda_offset = 0.0
         if getattr(self, "dda", None) is not None:
             self.dda.reset()
@@ -5323,25 +5324,51 @@ class SimCore:
         return self.frame / FPS
 
     def _shatter_bulkhead(self, group):
-        """Every piece of one bulkhead goes at once: half a staircase left standing is a trap."""
+        """Every piece of one bulkhead goes at once: half a staircase left standing is a trap.
+
+        It shatters into shards that land in the street (phantom_chase/shatter.py), and
+        those are what stop the Phantom: it trips on them when it gets there.  It used to
+        be staggered on the spot if it happened to be close behind, by debris nobody saw.
+        """
+        spans = []
         for piece in self.world.obstacles:
             if piece.active and piece.group == group:
                 piece.active = False
                 r = piece.get_rect()
+                spans.append((r.left, r.right))
                 self.particles.emit(r.centerx, r.centery, 10, NEON_ORANGE,
                                     speed=(3, 8), life=(15, 30), size=(3, 7))
+        if spans:
+            left, right = min(a for a, _ in spans), max(b for _, b in spans)
+            self.rubble.append(shatter.Rubble.from_wall(left, right, seed=self.bulkheads_broken))
+            self.particles.emit((left + right) / 2, GROUND_Y - 120, 24, (255, 190, 90),
+                                speed=(4, 11), life=(10, 22), size=(1, 3), angles=(-80, 20), gravity=0.25)
         self.bulkheads_broken += 1
         self.camera.add_shake(10)
         self.sound.play('damage')
-        # The debris goes back the way you came: a Phantom close behind takes it.
-        p, e = self.player, self.enemy
-        if e is not None and e.active and e.stunned <= 0 and 0 < p.world_x - e.world_x < BULKHEAD_STAGGER_PX:
-            e.stunned = BULKHEAD_STAGGER
-            e.stun_count += 1
-            e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
-            self.sound.play('perfect')
-            self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_ORANGE,
-                                speed=(3, 7), life=(12, 24), size=(2, 5))
+
+    def _trip_on_rubble(self, e):
+        """A Phantom running through a field of shards trips and goes down: once per field."""
+        if e is None or not e.active or e.stunned > 0 or e.y < GROUND_Y - 6:
+            return
+        for field in self.rubble:
+            if field.armed and field.covers(e.world_x):
+                field.armed, field.kicked_at = False, field.age
+                e.stunned = BULKHEAD_STAGGER
+                e.stun_count += 1
+                e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+                self.sound.play('perfect')
+                self.particles.emit(e.world_x, GROUND_Y - 6, 18, (255, 160, 70),
+                                    speed=(2, 7), life=(12, 26), size=(2, 5), angles=(-160, -20))
+                return
+
+    def _update_rubble(self):
+        for field in self.rubble:
+            field.age += 1
+        self._trip_on_rubble(self.enemy)
+        self._trip_on_rubble(self.echo)
+        behind = self.camera.get_x() - WIDTH
+        self.rubble = [f for f in self.rubble if f.right > behind]
 
     def step(self, dt, keys):
         """Advance the world by one tick.
@@ -5585,6 +5612,7 @@ class SimCore:
         # with proper sub-step physics to prevent tunneling at high speed
 
         self.camera.update(self.player.world_x, self.player.scroll_speed)
+        self._update_rubble()
         self.particles.update()
 
         self.score = score_breakdown(self.player, self.owned_abilities)['total']
@@ -7332,6 +7360,8 @@ class Game:
         self.background.draw(screen, cam_x, t, self.game_time, world_x=cam_x + WIDTH / 2)
         self._draw_grid(cam_x)
         self.world.draw(screen, cam_x, t)
+        for field in self.sim.rubble:
+            shatter.draw_rubble(screen, cam_x, field)
         self._draw_best_post(cam_x, label=live)
         self._draw_ghost(cam_x)
         if self.enemy and not self._phantom_hidden(): self.enemy.draw(screen, cam_x, t)

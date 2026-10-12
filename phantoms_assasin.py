@@ -1020,15 +1020,35 @@ class Fireball:
         self.x += self.vx; self.life -= 1
         if self.life <= 0: self.active = False
 
+    # The tail's colour at the ball and at its far end: the shop preview's comet
+    TAIL = {True: ((255, 170, 40), (255, 60, 40)), False: ((255, 70, 110), (170, 0, 50))}
+    TAIL_SPACING = 4
+
+    def _draw_tail(self, surface, cam_x):
+        """A comet behind the ball, as the shop's Neural Blaster preview draws it.
+
+        The trail is the ball's last positions, a whole move (14 px) apart, and it was
+        drawn as dots there at most 4 px across: you saw the ball, not a shot.  Filled
+        in between, tapering and cooling away from the ball.
+        """
+        points = list(self.trail) + [(self.x, self.y)]
+        if len(points) < 2:
+            return
+        hot, cold = self.TAIL[self.is_player]
+        samples = []
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            n = max(1, int(math.hypot(x1 - x0, y1 - y0) / self.TAIL_SPACING))
+            samples += [(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n) for k in range(n)]
+        last = len(samples) - 1
+        for i, (tx, ty) in enumerate(samples):          # far end first, so the hot end lies on top
+            f = i / last if last else 1.0               # 0 at the far end, 1 at the ball
+            colour = tuple(int(c + (h - c) * f) for h, c in zip(hot, cold))
+            gfx.circle(surface, colour, (int(tx - cam_x), int(ty)), max(2, round(2 + (self.radius - 2) * f)))
+
     def draw(self, surface, cam_x):
         sx = self.x - cam_x
         if -50 < sx < WIDTH + 50:
-            for i, (tx, ty) in enumerate(self.trail):
-                a = (i+1)/len(self.trail) if self.trail else 0
-                sz = max(1, int(self.radius * a * 0.5))
-                col = NEON_ORANGE if self.is_player else NEON_RED
-                gfx.circle(surface, tuple(int(c*a) for c in col),
-                                  (int(tx - cam_x), int(ty)), sz)
+            self._draw_tail(surface, cam_x)
             col = NEON_ORANGE if self.is_player else NEON_RED
             gfx.circle(surface, col, (int(sx), int(self.y)), self.radius)
             gfx.circle(surface, WHITE, (int(sx), int(self.y)), self.radius, 2)

@@ -357,3 +357,131 @@ def test_the_tutorial_never_offers_a_continue(shell):
     g.input.game_keys = lambda pressed: Keys(set())
     g.update(1 / 60)
     assert g.state == game.STATE_PLAYING and g.player.health == g.player.max_health
+
+
+# ---- what the player sees: prompts, section cards, the pause menu, the end card --
+
+def _running(g):
+    g.start_tutorial()
+    g._runin = 0
+    g.input.game_keys = lambda pressed: Keys(set())
+    g.update(1 / 60)
+    return g
+
+
+def test_the_tutorial_prompt_is_drawn_over_the_runner(shell, monkeypatch):
+    g = _running(shell)
+    drawn = []
+    monkeypatch.setattr(g, "_draw_prompt", lambda action, words, alpha=255: drawn.append((action, words)))
+    g._prompt_since -= 1                       # past its fade-in
+    g.draw()
+    assert drawn == [tut.COURSE[0].prompts[0][1:]]
+
+
+def test_a_retry_prompt_says_again(shell, monkeypatch):
+    g = _running(shell)
+    g.sim.retrying = True
+    g.update(1 / 60)
+    g._prompt_since -= 1                       # a changed prompt fades in afresh; past that
+    drawn = []
+    monkeypatch.setattr(g, "_draw_prompt", lambda action, words, alpha=255: drawn.append(words))
+    g.draw()
+    assert drawn and drawn[0].startswith("AGAIN: ")
+
+
+def test_each_section_is_named_as_you_reach_it(shell):
+    g = _running(shell)
+    assert g._tutorial_card[:2] == (0, 'start')
+    assert g._banner_wanted('tutorial') and not g._banner_wanted('cue')     # no CHASE! here
+    g.sim.player.world_x = tut.section_start(1) + 1
+    g.sim.world.open_gate(0)
+    g.update(1 / 60)
+    assert g._tutorial_card[:2] == (1, 'start')
+    g.sim.player.health = 0
+    g.update(1 / 60)
+    assert g._tutorial_card[:2] == (1, 'respawn')
+    g.draw()
+
+
+def test_the_pause_menu_in_the_tutorial_offers_the_section_options(shell):
+    g = _running(shell)
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE, mod=0, unicode="", scancode=0))
+    assert g.state == game.STATE_PAUSED and g._pause_menu_now() is g.tutorial_pause_menu
+    assert list(g.tutorial_pause_menu.buttons) == ['resume', 'restart', 'skip', 'leave']
+    g.draw()
+    g.leave_tutorial('menu')
+    g.start_game()
+    g.state = game.STATE_PAUSED
+    assert g._pause_menu_now() is g.pause_menu                 # an ordinary run's pause is as it was
+
+
+def test_skip_section_from_the_pause_menu(shell):
+    g = _running(shell)
+    g.state = game.STATE_PAUSED
+    g.tutorial_pause_menu.activate('skip')
+    assert g.sim.section == 1 and g.state == game.STATE_COUNTDOWN
+
+
+def test_restart_section_from_the_pause_menu(shell):
+    g = _running(shell)
+    for _ in range(60):
+        g.update(1 / 60)
+    g.state = game.STATE_PAUSED
+    g.tutorial_pause_menu.activate('restart')
+    assert g.sim.player.world_x == tut.section_start(0) + g.sim.RESPAWN_AT
+
+
+def test_leave_tutorial_from_the_pause_menu_goes_to_the_main_menu(shell):
+    g = _running(shell)
+    g.state = game.STATE_PAUSED
+    g.tutorial_pause_menu.activate('leave')
+    assert g.state == game.STATE_MENU and not g.tutorial and not g.tutorial_done
+
+
+def _to_the_end(g):
+    _running(g)
+    g.state = game.STATE_PAUSED
+    while g.state != game.STATE_TUTORIAL_END:
+        g.tutorial_pause_menu.activate('skip')
+        g.state = game.STATE_PAUSED if g.state != game.STATE_TUTORIAL_END else g.state
+    return g
+
+
+@pytest.mark.parametrize("button, state", [('play', game.STATE_MODES), ('shop', game.STATE_SHOP),
+                                           ('menu', game.STATE_MENU)])
+def test_the_end_card_leads_to_play_shop_and_menu(shell, button, state):
+    g = _to_the_end(shell)
+    assert g.tutorial_done
+    g.draw()
+    g.tutorial_end_menu.activate(button)
+    assert g.state == state and not g.tutorial
+
+
+def test_escape_on_the_end_card_goes_to_the_main_menu(shell):
+    g = _to_the_end(shell)
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE, mod=0, unicode="", scancode=0))
+    assert g.state == game.STATE_MENU and not g.tutorial
+
+
+def test_every_tutorial_screen_draws_at_scale(shell, monkeypatch):
+    from phantom_chase import render, sprites
+    render.clear_caches(); sprites.clear_caches()
+    game.gfx.set_scale(1.5)
+    monkeypatch.setattr(game, "screen", game.gfx.surface((game.WIDTH, game.HEIGHT)))
+    try:
+        g = _running(shell)
+        g.draw()
+        g.state = game.STATE_PAUSED
+        g.draw()
+        _to_the_end(g).draw()
+    finally:
+        render.clear_caches(); sprites.clear_caches()
+        game.gfx.set_scale(1.0)
+
+
+def test_the_hud_names_the_tutorial_not_a_mode(shell):
+    g = _running(shell)
+    assert g._mode_tag()[0] == "TUTORIAL"
+    g.leave_tutorial('menu')
+    g.start_game()
+    assert g._mode_tag()[0] == game.MODE_INFO[g.settings['mode']][0]

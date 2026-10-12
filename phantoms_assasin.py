@@ -5821,6 +5821,15 @@ class Game:
         self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)
         self.pause_menu.add_button('settings', 'SETTINGS', row(2), lambda: self.open_settings(STATE_PAUSED))
         self.pause_menu.add_button('menu', 'MAIN MENU', row(3), self.to_menu)
+        self.tutorial_pause_menu = MenuSystem()
+        self.tutorial_pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
+        self.tutorial_pause_menu.add_button('restart', 'RESTART SECTION', row(1), self._tutorial_restart)
+        self.tutorial_pause_menu.add_button('skip', 'SKIP SECTION', row(2), self._tutorial_skip)
+        self.tutorial_pause_menu.add_button('leave', 'LEAVE TUTORIAL', row(3), lambda: self.leave_tutorial('menu'))
+        self.tutorial_end_menu = MenuSystem()
+        self.tutorial_end_menu.add_button('play', 'PLAY', row(0), lambda: self.leave_tutorial('modes'))
+        self.tutorial_end_menu.add_button('shop', 'SHOP', row(1), lambda: self.leave_tutorial('shop'))
+        self.tutorial_end_menu.add_button('menu', 'MAIN MENU', row(2), lambda: self.leave_tutorial('menu'))
         # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
         # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
@@ -6055,9 +6064,72 @@ class Game:
         self.reset_game(); self._init_world()
         self.revives = 0
         self._tip = None
+        self._prompt_shown, self._prompt_since = None, 0.0
+        self._tutorial_card = (0, 'start', self.game_time)
         self.state = STATE_PLAYING
         self._runin = self.RUNIN_FRAMES
         self.sound.play_music('game')
+
+    TUTORIAL_CARD_S = 1.8
+
+    def _tutorial_restart(self):
+        self.sim.restart_section()
+        self._tutorial_card = (self.sim.section, 'start', self.game_time)
+        self.resume_game()
+
+    def _tutorial_skip(self):
+        self.sim.skip_section()
+        if self.sim.finished:
+            self._finish_tutorial()
+            return
+        self._tutorial_card = (self.sim.section, 'start', self.game_time)
+        self.resume_game()
+
+    def _finish_tutorial(self):
+        self.tutorial_done = True
+        self._save(bank_coins=False)
+        self.state = STATE_TUTORIAL_END
+        self.sound.play('level_up')
+
+    def _draw_tutorial_card(self):
+        """The section's number and name as you reach it; TRY THAT AGAIN when you are sent back."""
+        if self._banner_now != 'tutorial':
+            return
+        i, kind, since = self._tutorial_card
+        age = self.game_time - since
+        fade = min(1.0, age / 0.3, (self.TUTORIAL_CARD_S - age) / 0.5)
+        alpha = int(255 * max(0.0, fade)) // 16 * 16
+        if alpha <= 0 or i >= len(tut.COURSE):
+            return
+        y = int(HEIGHT * 0.2)
+        lines = [(f"{i + 1} / {len(tut.COURSE)}", 30, (200, 200, 220), 0),
+                 (tut.COURSE[i].title, 64, NEON_CYAN, 30)]
+        if kind == 'retry':
+            lines.append(("TRY THAT AGAIN", 30, NEON_YELLOW, 100))
+        for text, size, colour, dy in lines:
+            surf = text_surface(text, size, colour, alpha)
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
+
+    TUTORIAL_END_LINES = (
+        "Revive tokens bring a run back once it ends: buy them in the shop, or earn one as you go.",
+        "The city changes district as you run, and each one has its own streets.",
+        "Three missions wait on the PLAY screen: finish them to level up.",
+    )
+
+    def _draw_tutorial_end(self):
+        self._draw_game(live=False)
+        gfx.blit(screen, dim_overlay(170), (0, 0))
+        self.tutorial_end_menu.draw(screen, "THAT'S EVERYTHING", backdrop=False)
+        sub_line = text_surface("Now run.", 36, NEON_GREEN)
+        gfx.blit(screen, sub_line, (WIDTH // 2 - sub_line.get_width() // 2, 140))
+        y = 420
+        for line in self.TUTORIAL_END_LINES:
+            surf = text_surface(line, 26, (205, 205, 220))
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
+            y += 34
+
+    def _pause_menu_now(self):
+        return self.tutorial_pause_menu if self.tutorial else self.pause_menu
 
     def leave_tutorial(self, to='menu'):
         """Back to the run's own sim, then to the main menu, the mode screen or the shop."""
@@ -6074,9 +6146,18 @@ class Game:
     def _update_tutorial(self, dt):
         keys = self.input.game_keys(pygame.key.get_pressed())
         health_before, stuns_before = self.player.health, self.enemy.stun_count
+        section_before = self.sim.section
         events = self.sim.step(dt, keys)
         self._heartbeat()
         self._update_tension()
+        news = events['tutorial']
+        if news in ('respawn', 'retry'):
+            self._tutorial_card = (self.sim.section, news, self.game_time)
+        elif self.sim.section != section_before:
+            self._tutorial_card = (self.sim.section, 'start', self.game_time)
+        shown = self.sim.prompt()
+        if shown != self._prompt_shown:
+            self._prompt_shown, self._prompt_since = shown, self.game_time
         if 0 < self.player.health < health_before:
             self.damage_flash = 12
             self._hitstop = max(self._hitstop, HITSTOP_HURT)
@@ -6085,10 +6166,8 @@ class Game:
         if events['perfect']:
             self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
             self._perfect_at = self.game_time
-        if events['tutorial'] == 'finished':
-            self.tutorial_done = True
-            self._save(bank_coins=False)
-            self.state = STATE_TUTORIAL_END
+        if news == 'finished':
+            self._finish_tutorial()
         if self.damage_flash > 0: self.damage_flash -= 1
         if self.level_up_flash > 0: self.level_up_flash -= 1
 
@@ -6311,28 +6390,41 @@ class Game:
         return 0 <= self.game_time - self._perfect_at < self.PERFECT_S and self.world_ready
 
     def _draw_tip(self):
-        tip = self._tip
-        if tip is None or self.state != STATE_PLAYING or not self.world_ready:
+        if self.state != STATE_PLAYING or not self.world_ready:
+            return
+        if self.tutorial:
+            shown, since = self.sim.prompt(), self._prompt_since
+        else:
+            shown = self.TIP_TEXT[self._tip] if self._tip is not None else None
+            since = self._tip_since
+        if shown is None:
             return
         if self._perfect_showing():
             # Both of these are drawn over the runner's head, and they landed on
             # top of each other.  What you just did well comes before what to
             # press next; the tip is still there a moment later.
             return
-        alpha = min(255, int(255 * (self.game_time - self._tip_since) / 0.15)) // 32 * 32
+        alpha = min(255, int(255 * (self.game_time - since) / 0.15)) // 32 * 32
         if alpha <= 0:
             return
-        action, words = self.TIP_TEXT[tip]
-        key = text_surface(self.action_label(action), 26, WHITE, alpha)
+        self._draw_prompt(*shown, alpha)
+
+    def _draw_prompt(self, action, words, alpha=255):
+        """A key and a few words over the runner's head; words alone when no key is meant."""
         label = text_surface(words, 26, NEON_CYAN, alpha)
-        cap_w, cap_h = key.get_width() + 18, key.get_height() + 10
+        if action is None:
+            key, cap_w, cap_h = None, -10, label.get_height() + 10
+        else:
+            key = text_surface(self.action_label(action), 26, WHITE, alpha)
+            cap_w, cap_h = key.get_width() + 18, key.get_height() + 10
         width, height = cap_w + label.get_width() + 40, cap_h + 12
         px = int(self.player.world_x - self.camera.get_x())
         x = max(10, min(WIDTH - width - 10, px - width // 2))
         y = max(10, int(self.player.y - self.player.height) - height - 24)
         gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 10), (x, y))
-        gfx.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)
-        gfx.blit(screen, key, (x + 19, y + 11))
+        if key is not None:
+            gfx.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)
+            gfx.blit(screen, key, (x + 19, y + 11))
         gfx.blit(screen, label, (x + 20 + cap_w, y + (height - label.get_height()) // 2))
 
     def _controls_hint_text(self):
@@ -7351,7 +7443,7 @@ class Game:
         elif self.state == STATE_PAUSED:
             self._draw_game()
             gfx.blit(screen, dim_overlay(150), (0, 0))
-            self.pause_menu.draw(screen, "PAUSED", backdrop=False)
+            self._pause_menu_now().draw(screen, "PAUSED", backdrop=False)
         elif self.state == STATE_SETTINGS:
             if self._reset_armed and self.settings_menu.selected != 'reset':
                 self._disarm_reset()
@@ -7380,10 +7472,13 @@ class Game:
             self._draw_game_over()
         elif self.state == STATE_COUNTDOWN:
             self._draw_countdown()
+        elif self.state == STATE_TUTORIAL_END:
+            self._draw_tutorial_end()
         else:
             self._draw_game()
             self._draw_run_start_cue()
             self._draw_district_card()
+            self._draw_tutorial_card()
             self._draw_setpiece_banner()
             self._draw_perfect()
             self._draw_mission_news()
@@ -7417,7 +7512,7 @@ class Game:
     # across the play area -- and a player reading any of them is not reading the
     # level.  Some of these are about this moment and are dropped if they cannot
     # have it; the rest are worth saying late, and wait their turn.
-    BANNER_ORDER: ClassVar[tuple] = ('setpiece', 'phantom', 'new_move', 'cue', 'district', 'mission')
+    BANNER_ORDER: ClassVar[tuple] = ('setpiece', 'phantom', 'new_move', 'tutorial', 'cue', 'district', 'mission')
     BANNER_WAITS: ClassVar[frozenset] = frozenset({'new_move', 'district', 'mission'})
     BANNER_MAX_WAIT_S = 6.0         # past this, a waiting banner has missed its moment
     _new_move = None                # (move, game time) of the last move earned mid-run
@@ -7437,7 +7532,10 @@ class Game:
             return bool(self._new_move) and 0 <= now - self._new_move[1] < self.NEW_MOVE_S
         if name == 'cue':
             return (self.world_ready and self._runin <= 0 and self.state == STATE_PLAYING
-                    and 0 <= now < self.RUN_CUE_S)
+                    and 0 <= now < self.RUN_CUE_S and not self.tutorial)
+        if name == 'tutorial':
+            card = getattr(self, '_tutorial_card', None)
+            return self.tutorial and card is not None and 0 <= now - card[2] < self.TUTORIAL_CARD_S
         if name == 'district':
             return bool(self._district_card) and 0 <= now - self._district_card[2] < self.DISTRICT_CARD_S
         if name == 'mission':
@@ -7655,12 +7753,19 @@ class Game:
         gfx.blit(screen, shadow[1], (pos[0] + 2, pos[1] + 2))
         gfx.blit(screen, surf, pos)
 
+    def _mode_tag(self):
+        """What the HUD calls this run, and in what colour, beside the pips."""
+        if self.tutorial:
+            return "TUTORIAL", NEON_GREEN
+        if getattr(self, 'ranked', False):
+            return "DAILY", NEON_YELLOW
+        name, colour, *_ = MODE_INFO[self.settings['mode']]
+        return name, colour
+
     def _draw_hud(self, t):
         self._draw_pips(t)
         self._draw_dash_meter()
-        name, colour, *_ = MODE_INFO[self.settings['mode']]
-        if getattr(self, 'ranked', False):
-            name, colour = "DAILY", NEON_YELLOW
+        name, colour = self._mode_tag()
         tag = text_surface(name, 26, colour)
         pips = int(self.player.max_health)
         tag_x = 20 + pips * (self.PIP_W + self.PIP_GAP) + 8
@@ -9185,6 +9290,7 @@ class Game:
                     elif self.state == STATE_SETTINGS: self.close_settings()
                     elif self.state == STATE_CONTINUE: self._continue_decline()
                     elif self.state == STATE_GAME_OVER: self.to_menu()
+                    elif self.state == STATE_TUTORIAL_END: self.leave_tutorial('menu')
             if event.key == pygame.K_m: self.toggle_setting('sound')
             if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
             if self.state == STATE_GAME_OVER:
@@ -9196,7 +9302,8 @@ class Game:
         if self.state == STATE_MENU:
             menu_el = time.time() - self._menu_enter_time
             self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
-        elif self.state == STATE_PAUSED: self.pause_menu.handle_event(event, self.sound)
+        elif self.state == STATE_PAUSED: self._pause_menu_now().handle_event(event, self.sound)
+        elif self.state == STATE_TUTORIAL_END: self.tutorial_end_menu.handle_event(event, self.sound)
         elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
         elif self.state == STATE_CONTROLS: self._controls_menu_now().handle_event(event, self.sound)
         elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)

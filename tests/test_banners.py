@@ -38,7 +38,7 @@ def test_only_one_banner_owns_the_middle_of_the_screen(shell):
     _everything_at_once(shell)
     assert shell._resolve_banner() == 'setpiece'          # the most urgent wins
     assert shell.enemy.show_announcement is False         # including the Phantom's own banner
-    losers = [n for n in shell.BANNER_ORDER if n not in ('setpiece', 'cue')]
+    losers = [n for n in shell.BANNER_ORDER if n not in ('setpiece', 'cue', 'tutorial')]   # tutorial: its own course only
     assert all(shell._banner_wanted(n) for n in losers)   # the rest still have things to say
 
 

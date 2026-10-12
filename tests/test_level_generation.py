@@ -47,8 +47,8 @@ def test_coins_sit_on_one_uniform_grid(seed):
         if x in xs or x < game.SPAWN_X + 50:
             continue
         # the only empty slots are ones a power-up already occupies, or a rooftop
-        # run's or a gap's trail replaces
-        routed = any(a <= x <= b for a, b in world.routes + world.trails)
+        # run's, a gap's trail or a bulkhead's ledge replaces
+        routed = any(a <= x <= b for a, b in world.routes + world.trails + world.lures)
         assert routed or any(abs(p.x - x) < 40 for p in world.powerups), f"no coin at x={x}"
 
 

@@ -4189,6 +4189,71 @@ def button_font(height, width, text):
     return get_font(26)
 
 
+@functools.lru_cache(maxsize=16)
+def rain_streak(near, level):
+    """One drop of the menu's rain: *near* 0-2 for its depth, *level* 0-4 for how strong."""
+    length = (10, 16, 26)[near]
+    slant = 0.18 * length
+    colour = ((120, 160, 230), (150, 190, 245), (190, 220, 255))[near]
+    alpha = (70, 95, 120)[near] * (0.22 + 0.78 * level / 4)
+    surf = gfx.surface((slant + 3, length), pygame.SRCALPHA)
+    gfx.line(surf, (*colour, int(alpha)), (slant + 1, 0), (1, length), 1 + (near == 2))
+    return surf
+
+
+@functools.lru_cache(maxsize=8)
+def rain_splash(step):
+    """A drop landing on the wet road, *step* 0-5 of the ring spreading and fading."""
+    k = step / 5
+    surf = gfx.surface((22, 7), pygame.SRCALPHA)
+    w, h = 4 + 14 * k, 3 + 2 * k
+    gfx.ellipse(surf, (180, 220, 255, int(110 * (1 - k))), (11 - w / 2, 1, w, h), 1)
+    return surf
+
+
+@functools.lru_cache(maxsize=16)
+def sky_craft(near, rightward, trail):
+    """A flying car seen from a long way off: a dark hull, a headlight, a smeared trail of light."""
+    size = (1.0, 1.5, 2.2)[near]
+    body_w, body_h, tail = 14 * size, 4 * size, 70 * size
+    w, h = int(body_w + tail + 8), int(body_h * 3 + 6)
+    surf = gfx.surface((w, h), pygame.SRCALPHA)
+    cy = h / 2
+    # The trail first, behind the hull and fading away from it
+    for i in range(int(tail)):
+        k = 1 - i / tail
+        x = (w - body_w - 4 - i) if rightward else (body_w + 4 + i)
+        gfx.rect(surf, (*trail, int(185 * k ** 2)), (x, cy - 0.5 * size, 1, max(1, size)))
+    hull = pygame.Rect(0, 0, body_w, body_h)
+    hull.center = ((w - body_w / 2 - 4) if rightward else (body_w / 2 + 4), cy)
+    gfx.rect(surf, (28, 30, 48, 255), hull, border_radius=int(2 * size))
+    gfx.line(surf, (90, 100, 140, 255), (hull.x + 2, hull.y), (hull.right - 2, hull.y), 1)
+    nose = (hull.right, cy) if rightward else (hull.x, cy)
+    gfx.blit(surf, glow_circle(int(10 * size), 4 * size, (220, 240, 255, 90)),
+             (nose[0] - 5 * size, nose[1] - 5 * size))
+    gfx.circle(surf, (255, 255, 255, 255), nose, max(1, size * 0.9))
+    back = (hull.x, cy) if rightward else (hull.right, cy)
+    gfx.circle(surf, (*trail, 255), back, max(1, size * 0.8))
+    return surf
+
+
+@functools.lru_cache(maxsize=16)
+def ground_pool(width, height, rgb):
+    """Light thrown on the road: brightest under its source, fading to nothing at its edge.
+
+    Black where it is dark, so it is added rather than blended.
+    """
+    surf = gfx.surface((width, height))
+    steps = 14
+    for i in range(steps):              # nested ellipses, each adding a little: brightest inside them all
+        k = 1 - i / steps
+        w, h = width * k, height * k
+        layer = gfx.surface((width, height))
+        gfx.ellipse(layer, tuple(int(c / steps) for c in rgb), ((width - w) / 2, (height - h) / 2, w, h))
+        gfx.blit(surf, layer, special_flags=pygame.BLEND_RGB_ADD)
+    return surf
+
+
 class MenuSystem:
     def __init__(self):
         self.buttons = {}
@@ -4357,6 +4422,15 @@ class MenuSystem:
     TEASER_AT_S = 2.0
     BUTTONS_AT_S = 2.5
     BUTTON_GLITCH_S = 1.5
+    # The street is wet.  What is lit above it shows in it, upside down, squashed, rippling
+    # and fainter the further down it goes: the neon twice over, never dimmed.
+    MENU_REFLECT_SRC = 150          # px of the scene above the street that it mirrors
+    MENU_REFLECT_GAIN = 0.55        # how much of that light comes back at the street's edge
+    MENU_RAIN = 150                 # drops in flight, over three depths
+    MENU_LEAN_PX = 26               # how far the city leans toward the mouse, at the window's edge
+    SELECTOR_RATE = 18.0            # how quickly the highlight closes on the row it is moving to (per s)
+    SHINE_EVERY_S = 7.0             # a light runs across the title this often...
+    SHINE_S = 0.7                   # ...taking this long
 
     def _menu_cache(self):
         """Everything about the main menu that does not change, built once."""
@@ -4409,12 +4483,17 @@ class MenuSystem:
         cache = self._menu_cache()
         cam = t * self.MENU_SCROLL
         # === THE CITY ===
-        # Held at night: the neon is the point, and it reads against nothing else
-        self._menu_scene().draw(surface, cam, t, game_time=self.MENU_NIGHT,
+        # Held at night: the neon is the point, and it reads against nothing else.  It
+        # leans a little toward the mouse, the near buildings more than the far ones.
+        self._menu_scene().draw(surface, cam + self._mouse_lean(t), t, game_time=self.MENU_NIGHT,
                                 world_x=self.MENU_DISTRICT_X)
-        # === THE STREET AND THE CHASE ===
+        self._draw_menu_traffic(surface, t)
+        self._draw_menu_haze(surface, cache)
+        # === THE STREET AND THE CHASE, AND THE CITY AGAIN IN THE WET ROAD ===
         self._draw_menu_street(surface, cam)
         self._draw_menu_chase(surface, cam, t)
+        self._draw_menu_reflection(surface, t)
+        self._draw_menu_rain(surface, cache, t, cam)
         # === SCRIM AND TITLE ===
         gfx.blit(surface, cache['scrim'], (0, 0))
         self._draw_menu_title(surface, title, t, cache)
@@ -4431,6 +4510,147 @@ class MenuSystem:
         # === SCANLINES AND VIGNETTE ===
         gfx.blit(surface, cache['scanlines'], (0, 0))
         gfx.blit(surface, cache['vignette'], (0, 0))
+
+    def _mouse_lean(self, t):
+        """How far the city leans toward the mouse, eased: nothing while it is elsewhere."""
+        last = getattr(self, '_lean_t', None)
+        self._lean_t = t
+        target = 0.0
+        if pygame.mouse.get_focused():
+            target = (mouse_pos()[0] / WIDTH - 0.5) * 2 * self.MENU_LEAN_PX
+        lean = getattr(self, '_lean', 0.0)
+        if last is None or not pygame.mouse.get_focused():
+            lean = target if last is None else lean + (target - lean) * min(1.0, 4.0 * max(0.0, t - last))
+        else:
+            lean += (target - lean) * min(1.0, 4.0 * max(0.0, t - last))
+        self._lean = lean
+        return lean
+
+    # The sky lanes over the city: (height, px a second -- the sign is the way it flies --,
+    # where along its loop it starts, how near it is, and the colour its lights trail).
+    # Few and small, and up where the sky was empty: life over the city, not traffic
+    # to read.
+    MENU_SKY_FROM = 560             # left of this the sky belongs to the title
+    MENU_TRAFFIC = ((132, -58, 0, 0, (255, 60, 90)), (150, 44, 700, 0, (0, 220, 255)),
+                    (176, -86, 300, 1, (255, 60, 90)), (198, 70, 1100, 1, (255, 200, 80)),
+                    (226, -120, 900, 2, (255, 60, 90)), (118, 36, 1500, 0, (0, 220, 255)))
+
+    def _draw_menu_traffic(self, surface, t):
+        """Craft crossing the sky lanes, with their lights trailing behind them."""
+        loop = WIDTH + 600
+        for lane_y, speed, start, near, trail in self.MENU_TRAFFIC:
+            x = (start + t * speed) % loop - 300
+            if speed < 0:
+                x = WIDTH - x
+            # Into the haze over the title column, so nothing flies through the name
+            clear = max(0.0, min(1.0, (x - self.MENU_SKY_FROM) / 220))
+            if clear <= 0:
+                continue
+            craft = sky_craft(near, speed > 0, trail)
+            if clear < 1:
+                craft = craft.copy()            # the cached one is shared: fade a copy
+                craft.set_alpha(int(255 * clear))
+            w, h = craft.get_size()
+            bob = math.sin(t * 1.3 + start) * (1 + near)
+            gfx.blit(surface, craft, (x - w / 2, lane_y + bob - h / 2))
+            if int(t * 2 + start) % 2 == 0:            # the nav light, once a second
+                tip = x + (w / 2 - 4 if speed > 0 else -w / 2 + 4)
+                gfx.circle(surface, (255, 70, 70), (tip, lane_y + bob - 2 - near), 1 + (near == 2))
+
+    def _draw_menu_haze(self, surface, cache):
+        """Neon light hanging in the air over the street: added, never a shade laid over."""
+        haze = cache.get('haze')
+        if haze is None:
+            h = 170
+            haze = cache['haze'] = gfx.surface((WIDTH, h))
+            for y in range(0, h, 2):
+                k = (y / h) ** 2.2
+                gfx.rect(haze, (int(46 * k), int(10 * k), int(58 * k)), (0, y, WIDTH, 2))
+        gfx.blit(surface, haze, (0, self.MENU_STREET - pygame.Surface.get_height(haze) / gfx.scale),
+                 special_flags=pygame.BLEND_RGB_ADD)
+
+    def _draw_menu_reflection(self, surface, t):
+        """The scene above the street, mirrored in it: squashed, rippling, fading with depth.
+
+        Added on rather than laid over, so only what is lit comes back -- the neon, the
+        windows, the two of them -- and the dark stays the street's own.
+        """
+        s = gfx.scale
+        y = self.MENU_STREET
+        depth = HEIGHT - y
+        w = pygame.Surface.get_width(surface)
+        top, rows = round((y - self.MENU_REFLECT_SRC) * s), round(self.MENU_REFLECT_SRC * s)
+        out_h, street = round(depth * s), round(y * s)
+        source = pygame.Surface.subsurface(surface, (0, top, w, rows))
+        mirror = pygame.transform.smoothscale(pygame.transform.flip(source, False, True), (w, out_h))
+        mirror.blit(self._reflection_falloff(w, out_h), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        band = max(1, round(2 * s))
+        for row in range(0, out_h, band):
+            # Ripples: each band of it pushed sideways, more the further from the edge
+            sway = math.sin(t * 2.6 + row * 0.35 / s) * (0.5 + 2.5 * row / out_h) * s
+            pygame.Surface.blit(surface, mirror, (round(sway), street + row), (0, row, w, band),
+                                special_flags=pygame.BLEND_RGB_ADD)
+
+    @functools.lru_cache(maxsize=4)
+    def _reflection_falloff(self, w, h):
+        """How much of the light comes back at each depth of the street: most at its edge."""
+        ramp = pygame.Surface((w, h))
+        for row in range(h):
+            k = self.MENU_REFLECT_GAIN * (1 - row / h) ** 1.6
+            ramp.fill((int(255 * k), int(255 * k), int(255 * k * 1.08) if k < 0.9 else 255), (0, row, w, 1))
+        return ramp
+
+    def _menu_rain(self, cache):
+        drops = cache.get('rain')
+        if drops is None:
+            rng = random.Random(1906)
+            drops = cache['rain'] = []
+            for i in range(self.MENU_RAIN):
+                near = i % 3                            # 0 far, 1 middle, 2 near
+                drops.append((rng.uniform(0, WIDTH + 200), rng.uniform(0, 1000), near,
+                              (520, 760, 1050)[near] * rng.uniform(0.9, 1.1)))
+        return drops
+
+    def _draw_menu_rain(self, surface, cache, t, cam):
+        """Thin rain at three depths, slanting as the street runs past under it.
+
+        Each drop is a small streak drawn once and blitted, thinner over the list so it
+        never stands between a player and a label.  A full-screen layer cleared and
+        laid down every frame cost 2.5 ms of it.
+        """
+        floor = self.MENU_STREET
+        for x0, y0, near, speed in self._menu_rain(cache):
+            length = (10, 16, 26)[near]
+            fall = (y0 + t * speed) % (floor + 60) - 60
+            drift = (0.25, 0.5, 0.9)[near] * cam + 0.18 * t * speed
+            x = (x0 - drift) % (WIDTH + 200) - 100
+            thin = 0.22 + 0.78 * max(0.0, min(1.0, (x - 470) / 300))
+            streak = rain_streak(near, round(thin * 4))
+            visible = min(length, floor - fall)
+            if visible > 0:
+                w = streak.get_width()
+                gfx.blit(surface, streak, (x - w, fall), (0, 0, w, visible))
+            if near and floor - 4 < fall + length < floor + 18:     # it lands: a splash on the road
+                k = (fall + length - floor + 4) / 22
+                splash = rain_splash(min(5, int(k * 6)))
+                gfx.blit(surface, splash, (x - splash.get_width() / 2, floor + 1))
+
+    def _ease_selector(self, t):
+        """Move the highlight toward the row that is chosen, closing most of the gap fast."""
+        chosen = self.buttons.get(self.selected)
+        if chosen is None or chosen['hidden']:
+            return None
+        target = chosen['rect'].y
+        last = getattr(self, '_selector_t', None)
+        y = getattr(self, '_selector_y', None)
+        if y is None or last is None or t - last > 0.5:
+            y = target                                  # first sight of it: no glide in from nowhere
+        else:
+            y += (target - y) * (1 - math.exp(-self.SELECTOR_RATE * max(0.0, t - last)))
+            if abs(target - y) < 0.5:
+                y = target
+        self._selector_y, self._selector_t = y, t
+        return y
 
     def _draw_menu_street(self, surface, cam):
         """The road they are running on, drawn exactly as a platform in the run is."""
@@ -4465,6 +4685,9 @@ class MenuSystem:
         frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
         self._draw_menu_streaks(surface, t, px - ANCHOR_X * scale + 14,
                                 y - 100, y - 26, NEON_RED, 5)
+        # Each throws its own colour on the wet road beneath it
+        pool = ground_pool(int(170 * scale), 30, (150, 12, 40))
+        gfx.blit(surface, pool, (px - 85 * scale, y - 15), special_flags=pygame.BLEND_RGB_ADD)
         gfx.blit(surface, alpha_ellipse(int(56 * scale), 8, (0, 0, 0, 70)), (px - 28 * scale, y - 3))
         self._blit_menu_sprite(surface, phantom_frame((150, 30, 45), NEON_RED, frame, 0),
                                (px, y), ANCHOR_X, ANCHOR_Y)
@@ -4483,6 +4706,8 @@ class MenuSystem:
         step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
         self._draw_menu_streaks(surface, t, rx - RUNNER_AX * me + 10,
                                 y - 92, y - 30, NEON_CYAN, 4)
+        pool = ground_pool(int(130 * me), 26, (0, 95, 110))
+        gfx.blit(surface, pool, (rx - 65 * me, y - 13), special_flags=pygame.BLEND_RGB_ADD)
         gfx.blit(surface, alpha_ellipse(int(46 * me), 8, (0, 0, 0, 65)), (rx - 23 * me, y - 3))
         self._blit_menu_sprite(surface, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step),
                                (rx, y), RUNNER_AX, RUNNER_AY, me)
@@ -4540,7 +4765,9 @@ class MenuSystem:
                 cache['title'][line] = art
             # A slice of it tears sideways now and then, and only now and then
             torn = int(t * 3) % 13 == 0
-            gfx.blit(surface, art, (x - 13 + (int(math.sin(t * 24) * 4) if torn else 0), y - 5))
+            ax = x - 13 + (int(math.sin(t * 24) * 4) if torn else 0)
+            gfx.blit(surface, art, (ax, y - 5))
+            self._draw_title_shine(surface, cache, line, (ax + 13, y), t)
             y += self.font_lg.get_height() - 12
 
         rule_y = y + 6
@@ -4550,6 +4777,34 @@ class MenuSystem:
         gfx.blit(surface, cache['mono'].render("OUTRUN THE PHANTOM", True, (120, 132, 170)),
                  (x + 3, rule_y + 12))
 
+    def _draw_title_shine(self, surface, cache, line, at, t):
+        """Every SHINE_EVERY_S a band of light runs across the letters, and only the letters."""
+        phase = (t % self.SHINE_EVERY_S) / self.SHINE_S
+        if phase >= 1.0:
+            return
+        face = cache.setdefault('title_face', {}).get(line)
+        if face is None:
+            face = cache['title_face'][line] = self.font_lg.render(line, True, WHITE)
+        w, h = face.get_size()
+        step = int(phase * 24)                          # 24 positions, each built once
+        key = (line, step)
+        lit = cache.setdefault('title_shine', {}).get(key)
+        if lit is None:
+            band = gfx.surface((w, h), pygame.SRCALPHA)
+            cx = -60 + (w + 120) * step / 23
+            for i, alpha in enumerate((40, 90, 170, 90, 40)):
+                off = (i - 2) * 9
+                gfx.polygon(band, (255, 255, 255, alpha),
+                            [(cx + off - 6, 0), (cx + off + 6, 0), (cx + off - 16, h), (cx + off - 28, h)])
+            letters = face.copy()
+            pygame.Surface.blit(letters, band, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            # Laid on black first, so the light is only where the letters are: an added
+            # surface's alpha is ignored, and its clear pixels are white underneath
+            lit = gfx.surface((w, h))
+            gfx.blit(lit, letters)
+            cache['title_shine'][key] = lit
+        gfx.blit(surface, lit, at, special_flags=pygame.BLEND_RGB_ADD)
+
     def _draw_menu_items(self, surface, t, cache, glitch=0.0):
         """The list: a rule, a label and a marker, rather than seven identical boxes.
 
@@ -4557,6 +4812,16 @@ class MenuSystem:
         choice mattered equally and hid the screen behind them; a list says PLAY
         first and lets the city through between the rows.
         """
+        # The highlight is one thing that travels between rows rather than a light that
+        # goes off in one and on in the next: drawn first, under every label.
+        sel_y = self._ease_selector(t)
+        chosen = self.buttons.get(self.selected)
+        if sel_y is not None and glitch <= 0.1:
+            rect = chosen['rect']
+            lead = self.selected == 'play'
+            gfx.blit(surface, edge_glow(rect.width, rect.height,
+                                        NEON_CYAN if not lead else (120, 255, 235), 60), (rect.x, sel_y))
+            gfx.rect(surface, NEON_CYAN, (rect.x, sel_y + 4, 4, rect.height - 8))
         for name, btn in self.buttons.items():
             if btn['hidden']:
                 continue
@@ -4569,12 +4834,12 @@ class MenuSystem:
             x, y = rect.x + slide, rect.y
             font = self.font_md if lead else self.font_sm
             colour = WHITE if hot or lead else (150, 162, 196)
-            if hot:
-                # The row lights up from its left edge, like a bar filling
+            if hot and (sel_y is None or glitch > 0.1):
                 gfx.blit(surface, edge_glow(rect.width, rect.height,
                                             NEON_CYAN if not lead else (120, 255, 235), 60), (x, y))
-            bar = NEON_CYAN if hot else ((0, 130, 150) if lead else (46, 58, 84))
-            gfx.rect(surface, bar, (x, y + 4, 4 if hot or lead else 2, rect.height - 8))
+            if not (hot and sel_y is not None and glitch <= 0.1):
+                bar = NEON_CYAN if hot else ((0, 130, 150) if lead else (46, 58, 84))
+                gfx.rect(surface, bar, (x, y + 4, 4 if hot or lead else 2, rect.height - 8))
             # The label always starts at the same place, hovered or not, with the
             # marker sitting in the gap: a marker that pushed the text along made
             # the whole list twitch as the selection moved down it.
@@ -4587,9 +4852,8 @@ class MenuSystem:
                     gfx.blit(surface, torn, (text_x + off, y + (rect.height - label.get_height()) // 2))
             gfx.blit(surface, label, (text_x, y + (rect.height - label.get_height()) // 2))
             if hot:
-                # Drawn rather than typed: the default face has no arrow glyph and
-                # renders an empty box where one would go.
-                mx, my = x + 14, y + rect.height // 2
+                # Drawn rather than typed, so it matches the bar it rides with
+                mx, my = x + 14, (sel_y if sel_y is not None and glitch <= 0.1 else y) + rect.height // 2
                 gfx.polygon(surface, NEON_CYAN, ((mx, my - 6), (mx + 10, my), (mx, my + 6)))
 
     def _draw_menu_status(self, surface, cache, high_score, total_coins):

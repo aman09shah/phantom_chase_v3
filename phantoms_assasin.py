@@ -542,6 +542,21 @@ def speed_factor(difficulty):
     return 1.0 + SPEED_RAMP_MAX * (1.0 - math.exp(-max(0.0, difficulty) / SPEED_RAMP_SCALE))
 
 
+def hover_px(travelled):
+    """How far along its hover cycle the runner moves for *travelled* px of ground.
+
+    One for one up to a sprint at the starting speed; beyond it, easing towards a
+    ceiling.  The cycle was tied to distance alone, one frame per 12 px, so late in a
+    run -- boosted, sprinting, dashing -- the runner covered more than a frame a tick
+    and the cycle strobed through itself four times a second.
+    """
+    full = BASE_SCROLL_SPEED * SPRINT_MULT
+    top = HOVER_MAX_FRAMES * RUNNER_STRIDE_PX
+    if travelled <= full:
+        return travelled
+    return full + (top - full) * (1.0 - math.exp(-(travelled - full) / (top - full)))
+
+
 # ---- input -------------------------------------------------------------------
 # Rebindable actions (Settings > Controls).  Each has one bound key, plus fixed
 # alternates that keep working unless another action is bound to them.
@@ -1373,7 +1388,7 @@ class Player:
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
         self.last_hurt_by = None   # 'phantom', 'pit', 'spikes'...: at death, the cause of it
         self.fireball_cooldown = 0; self.fireballs = []
-        self.dash_cooldown = 0; self.dash_timer = 0
+        self.dash_cooldown = 0; self.dash_timer = 0; self.dash_ease = 0
         self.dash_fatigue = 0           # back-to-back dashes: each one recharges slower
         self.dash_cooldown_now = DASH_COOLDOWN   # the recharge of the dash just taken, for the HUD
         self._dash_held = False; self._since_ready = DASH_REST_FRAMES + 1   # the first dash is fresh
@@ -1391,6 +1406,7 @@ class Player:
         self.coyote_timer = 0; self.jump_buffer = 0; self.prev_on_ground = False
         self._jump_consumed = False
         self.anim_time = 0.0; self.land_squash = 0; self.state = "run"
+        self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
         self.combo = 0; self.best_combo = 0   # coins collected in a row; missing one resets it
         self.coin_points = 0                   # points from coins, at the combo value of each pickup
@@ -1457,12 +1473,20 @@ class Player:
             # started and nowhere else, so a dash moved the player about 9px.
             self.vx = self.scroll_speed * DASH_SPEED_MULT
             self.dash_timer -= 1; self.state = "dash"
-            if self.dash_timer == 0 and self.dash_fatigue:
-                self.winded = DASH_WINDED_FRAMES        # a tired dash: catch your breath
+            if self.dash_timer == 0:
+                self.dash_ease = DASH_EASE_FRAMES
+                if self.dash_fatigue:
+                    self.winded = DASH_WINDED_FRAMES    # a tired dash: catch your breath
         elif self.winded > 0:
             self.vx = self.scroll_speed * DASH_WINDED_SPEED
             self.winded -= 1
             particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
+        if self.dash_timer == 0 and self.dash_ease > 0:
+            # Out of a dash over a few frames, down to whatever the runner is doing now:
+            # it dropped from 3.5x to 1x in one frame, and read as running into a wall.
+            k = (self.dash_ease / (DASH_EASE_FRAMES + 1)) ** 2
+            self.vx += (self.scroll_speed * DASH_SPEED_MULT - self.vx) * k
+            self.dash_ease -= 1
         if self.dash_cooldown > 0: self.dash_cooldown -= 1
 
         # Coyote time
@@ -1613,6 +1637,7 @@ class Player:
                     self.y = plr.top; self.vy = 0; self.on_ground = True
                     break
 
+        self.hover_phase += hover_px(abs(self.world_x - SPAWN_X - self.distance)) / RUNNER_STRIDE_PX
         self.distance = self.world_x - SPAWN_X
 
         if self.on_ground and not was_on_ground and not self.prev_on_ground:
@@ -1704,7 +1729,7 @@ class Player:
             # The frame comes from distance travelled in every pose, not just 'run',
             # so the hover keeps breathing through a jump and a dash.
             pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
-            frame = int(self.world_x / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+            frame = int(self.hover_phase) % RUNNER_FRAMES
             gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
             # a live glow on the visor's eye, pulsing: the core's one focal feature,
             # kept alive between the baked frames
@@ -9243,6 +9268,8 @@ class Game:
     # state, and a long stall is dropped instead of fast-forwarded.
     STEP = 1 / FPS
     MAX_STEPS_PER_FRAME = 5
+    SNAP = 0.25                 # a frame within this share of a step counts as exactly one
+    SPIN_S = 0.002              # the last of each frame's wait is spun, not slept: sleep overshoots
     GUIDE_SCROLL_KEYS = {pygame.K_UP: -40, pygame.K_w: -40, pygame.K_DOWN: 40, pygame.K_s: 40,
                          pygame.K_PAGEUP: -400, pygame.K_PAGEDOWN: 400}
 
@@ -9252,6 +9279,12 @@ class Game:
         Leftover time carries to the next call. More than MAX_STEPS_PER_FRAME steps
         of backlog is dropped, so a stall cannot make the chase jump ahead.
         """
+        if self.STEP * (1 - self.SNAP) <= elapsed <= self.STEP * (1 + self.SNAP):
+            # A frame that took about a step is exactly one.  Timers count whole
+            # milliseconds -- 16, 17, never 16.67 -- and the difference piled up into
+            # a frame with no step and then one with two: a hitch every half second,
+            # and the faster the run the further the world jumped in it.
+            elapsed = self.STEP
         lag = getattr(self, '_lag', 0.0) + max(0.0, elapsed)
         lag = min(lag, self.STEP * self.MAX_STEPS_PER_FRAME)
         steps = 0
@@ -9365,12 +9398,45 @@ class Game:
             self.advance(now - last)
             last = now
             self.draw()
-            clock.tick(FPS)
+            self._pace()
         self._save(); pygame.quit()
+
+    def _pace(self, now=time.perf_counter, sleep=time.sleep):
+        """Wait until the next frame is due, on the fine clock, a step after the last.
+
+        clock.tick() sleeps in the system timer's steps: 15.6 ms on Windows unless some
+        other program happens to have asked for finer, so frames came 16 or 31 ms apart
+        depending on what else was running.  This sleeps most of the wait and spins the
+        rest.  Late by more than a frame (a stall, a dragged window), it starts again
+        from now rather than racing to catch up.
+        """
+        due = getattr(self, '_frame_due', None)
+        if due is None or now() - due > self.STEP:
+            self._frame_due = now() + self.STEP
+            return
+        left = due - now()
+        if left > self.SPIN_S:
+            sleep(left - self.SPIN_S)
+        while now() < due:
+            pass
+        self._frame_due = due + self.STEP
 
 # ============================================================================
 # ENTRY POINT
 # ============================================================================
+
+def _fine_system_timer():
+    """Ask Windows for its 1 ms timer while the game runs, so a sleep is not 15.6 ms.
+
+    Windows hands it back when the process ends.  Elsewhere sleeps are fine already.
+    """
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            ctypes.windll.winmm.timeBeginPeriod(1)
+        except Exception:       # noqa: BLE001 - without it the frame pacing only spins longer
+            pass
+
 
 def main(argv=None):
     import argparse
@@ -9396,6 +9462,7 @@ def main(argv=None):
     else:
         print("adaptive difficulty: off (choose Adaptive on PLAY)")
     sys.excepthook = report_crash           # for anything outside the loop below
+    _fine_system_timer()
     try:
         game.run()
     except SystemExit:

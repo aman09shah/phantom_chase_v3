@@ -44,11 +44,13 @@ PLAYER_PIPS = 6
 PLAYER_JUMP_POWER = -15
 DOUBLE_JUMP_MULT = 0.85         # a mid-air jump's power, as a share of a ground jump
 SPRINT_MULT = 1.5
+HOVER_MAX_FRAMES = 0.6          # the hover cycle never runs faster than this many frames a tick
 COYOTE_FRAMES = 6
 JUMP_BUFFER_FRAMES = 6
 DASH_DURATION = 12
 DASH_SPEED_MULT = 3.5
 DASH_COOLDOWN = 120
+DASH_EASE_FRAMES = 8            # out of a dash over this many frames, not in one
 DASH_COOLDOWN_FAST = 72         # Phase Dash level 3
 # A dash takes a fresh press, and dashing again as soon as it is ready tires it:
 # holding Shift re-dashed every 2 s and made the Phantom all but harmless.

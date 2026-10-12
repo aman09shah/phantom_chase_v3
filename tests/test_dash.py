@@ -71,7 +71,7 @@ def test_a_tired_dash_leaves_you_winded(sim):
     while p.dash_timer > 0:
         frames(sim, 1)
     assert p.winded > 0
-    frames(sim, 1)
+    frames(sim, game.DASH_EASE_FRAMES)                     # eased down to it, not dropped
     assert p.vx == pytest.approx(p.scroll_speed * game.DASH_WINDED_SPEED)
 
 
@@ -91,3 +91,34 @@ def test_the_hud_shows_the_recharge(monkeypatch, tmp_path):
         g.player.dash_fatigue, g.player.dash_cooldown = fatigue, cooldown
         g.player.dash_cooldown_now = max(cooldown, 1)
         g._draw_hud(0.0)
+
+
+# ---- coming out of a dash ---------------------------------------------------------
+
+def _speeds_after_a_dash(sim, tired=False):
+    sim.enemy.active = False
+    if tired:
+        sim.player.dash_fatigue = 1                       # a back-to-back dash: it winds you
+        sim.player._since_ready = 1
+    frames(sim, 1, pg.K_LSHIFT)
+    while sim.player.dash_timer > 0:
+        frames(sim, 1)
+    out = []
+    for _ in range(game.DASH_EASE_FRAMES + 3):             # from the first frame after it
+        frames(sim, 1)
+        out.append(sim.player.vx / sim.player.scroll_speed)
+    return out
+
+
+def test_a_dash_eases_back_to_running_speed(sim):
+    """It dropped from 3.5x to 1x in one frame, and read as hitting a wall."""
+    speeds = _speeds_after_a_dash(sim)
+    assert 1.0 < speeds[0] < game.DASH_SPEED_MULT
+    assert all(b <= a for a, b in zip(speeds, speeds[1:]))
+    assert speeds[game.DASH_EASE_FRAMES] == pytest.approx(1.0)
+
+
+def test_a_tired_dash_eases_down_to_winded(sim):
+    speeds = _speeds_after_a_dash(sim, tired=True)
+    assert game.DASH_WINDED_SPEED < speeds[0] < game.DASH_SPEED_MULT
+    assert speeds[game.DASH_EASE_FRAMES] == pytest.approx(game.DASH_WINDED_SPEED)

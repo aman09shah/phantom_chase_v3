@@ -56,3 +56,58 @@ def test_the_loop_saves_and_stops_on_quit(g, monkeypatch):
     pg.event.post(pg.event.Event(pg.QUIT))
     g.run()
     assert saved == [True]
+
+
+# ---- pacing: one step for every frame that took about one ---------------------
+
+def test_a_frame_that_took_about_a_step_is_exactly_one_step(g, monkeypatch):
+    """A timer that counts whole milliseconds hands back 16 and 17 ms, never 16.67:
+    the leftover piled up into a frame with no step and then one with two -- a hitch
+    every half second that grew with the speed of the run."""
+    _updates(g, monkeypatch)
+    steps = [g.advance(ms / 1000) for ms in [16, 17, 16, 17, 16, 16, 17] * 60]
+    assert set(steps) == {1}
+
+
+class _FakeClock:
+    """Time that moves only when slept through or spun on, for _pace."""
+
+    def __init__(self, oversleep=0.0):
+        self.t, self.oversleep, self.slept = 100.0, oversleep, []
+
+    def now(self):
+        self.t += 0.0001                     # each look at the clock costs a little
+        return self.t
+
+    def sleep(self, s):
+        self.slept.append(s)
+        self.t += s + self.oversleep
+
+
+@pytest.mark.parametrize("oversleep", [0.0, 0.0015])
+def test_frames_are_paced_on_the_fine_clock_a_step_apart(g, oversleep):
+    clock = _FakeClock(oversleep)
+    starts = []
+    for _ in range(30):
+        g._pace(clock.now, clock.sleep)
+        starts.append(clock.t)
+        clock.t += 0.004                     # the frame's own work
+    gaps = [b - a for a, b in zip(starts[1:], starts[2:])]
+    assert all(abs(gap - game.Game.STEP) < 0.0005 for gap in gaps), gaps
+
+
+def test_the_loop_does_not_lean_on_the_coarse_frame_timer(g, monkeypatch):
+    """clock.tick() sleeps in the system timer's steps -- 15.6 ms on Windows unless some
+    other program has asked for finer -- and frames came 31 ms apart."""
+    paced = []
+    class Coarse:
+        def tick(self, *a):
+            pytest.fail("clock.tick paces the loop")
+    monkeypatch.setattr(game, "clock", Coarse())
+    monkeypatch.setattr(g, "_pace", lambda *a: paced.append(True))
+    monkeypatch.setattr(g, "_save", lambda *args, **kwargs: None)
+    monkeypatch.setattr(game.pygame, "quit", lambda: None)
+    pg.event.clear()
+    pg.event.post(pg.event.Event(pg.QUIT))
+    g.run()
+    assert paced

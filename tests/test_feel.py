@@ -136,3 +136,38 @@ def test_standing_on_the_ground_reads_as_standing_on_the_ground(g):
     changes = sum(1 for a, b in itertools.pairwise(poses) if a != b)
     assert changes < len(poses) / 10, f"pose changed {changes} times in {len(poses)} frames"
     assert airborne < len(poses) / 4, f"airborne on {airborne} of {len(poses)} frames"
+
+
+# ---- the hover cycle at speed ---------------------------------------------------
+
+from phantom.nulls import Keys  # noqa: E402
+from phantom.runner import make_sim  # noqa: E402
+from phantom_chase.sprites import RUNNER_STRIDE_PX  # noqa: E402
+
+
+def _cycle_rate(vx):
+    """Hover-cycle frames a tick at *vx* px a tick, as the runner advances its own."""
+    return game.hover_px(vx) / RUNNER_STRIDE_PX
+
+
+def test_the_hover_cycle_never_skips_frames_however_fast_the_runner():
+    """It was one frame per 12 px travelled: late in a run, boosted and sprinting, the
+    runner covered more than that in a tick, and the cycle strobed four times a second."""
+    top = (game.BASE_SCROLL_SPEED * (1 + game.SPEED_RAMP_MAX) * game.SPEED_BOOST_MULT
+           * game.DASH_SPEED_MULT)
+    assert _cycle_rate(top) <= 0.6
+    sprint = game.BASE_SCROLL_SPEED * game.SPRINT_MULT
+    assert _cycle_rate(sprint) == pytest.approx(sprint / RUNNER_STRIDE_PX)     # unchanged up to a sprint
+
+
+def test_the_hover_cycle_still_quickens_with_speed():
+    rates = [_cycle_rate(v) for v in (0.5, 3.5, 5.25, 8, 12, 20, 40)]
+    assert all(b > a for a, b in zip(rates, rates[1:]))
+
+
+def test_the_runner_keeps_its_own_hover_phase():
+    sim = make_sim().reset()
+    before = sim.player.hover_phase
+    for _ in range(30):
+        sim.step(1 / 60, Keys(set()))
+    assert sim.player.hover_phase - before == pytest.approx(30 * _cycle_rate(sim.player.scroll_speed), rel=0.05)

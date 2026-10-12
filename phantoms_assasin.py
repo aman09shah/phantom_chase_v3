@@ -644,7 +644,21 @@ class InputState:
                 self.last_device = 'keyboard'
             if on_keys or on_pad:
                 held.append(DEFAULT_BINDINGS[action])
+        # Breakthrough (experimental): B, or both triggers together on a pad.  It is
+        # not in ACTIONS yet, so it cannot be rebound while it is being tried out.
+        if pressed[pygame.K_b] or self._pad_chord(('lt', 'rt')):
+            held.append(pygame.K_b)
         return ActionKeys(held)
+
+    def _pad_chord(self, controls):
+        for device in self.pads():
+            try:
+                if all(device.held(c) for c in controls):
+                    self.last_device = 'pad'
+                    return True
+            except pygame.error:
+                pass
+        return False
 
     # ---- gamepads ----------------------------------------------------------
     def handle_device(self, event):
@@ -1276,16 +1290,20 @@ class Obstacle:
         'hazard':  {'width': 35, 'height': 45, 'color': NEON_RED,  'damage': SPIKE_DAMAGE},
     }
 
-    def __init__(self, x, y, otype='barrier', chunk_id=0):
+    def __init__(self, x, y, otype='barrier', chunk_id=0, width=None, height=None, group=None):
         self.x = x
         self.y = y
         self.otype = otype
         self.chunk_id = chunk_id
         self.info = self.TYPES[otype]
-        self.width = self.info['width']
-        self.height = self.info['height']
+        self.width = width or self.info['width']
+        self.height = height or self.info['height']
         self.active = True
         self.phase = random.random() * 6.28
+        # A bulkhead piece: still a barrier to stand on and run into, but Breakthrough
+        # smashes every piece sharing its group, and the Phantom passes through them.
+        self.group = group
+        self.breakable = group is not None
 
     def get_rect(self):
         return pygame.Rect(self.x - self.width // 2, self.y - self.height,
@@ -1296,7 +1314,9 @@ class Obstacle:
             return
         sx = self.x - cam_x
         if -self.width < sx < WIDTH + self.width:
-            if self.otype == 'barrier':
+            if self.breakable:
+                self._draw_bulkhead(surface, sx, t)
+            elif self.otype == 'barrier':
                 # Solid cyan/blue box — very distinct from red hazard
                 r = pygame.Rect(sx - self.width // 2, self.y - self.height,
                                 self.width, self.height)
@@ -1342,6 +1362,23 @@ class Obstacle:
                 gfx.circle(surface, NEON_YELLOW,
                                    (int(sx), int(tip_y - 8)), int(4 + pulse // 2))
 
+    def _draw_bulkhead(self, surface, sx, t):
+        """Amber plating with cracks through it: a wall that says it can be broken."""
+        r = pygame.Rect(int(sx - self.width // 2), int(self.y - self.height), self.width, self.height)
+        gfx.rect(surface, (70, 38, 12), r, border_radius=3)
+        for j in range(r.y + 18, r.bottom, 22):                 # plate seams
+            gfx.line(surface, (120, 70, 25), (r.x + 3, j), (r.right - 3, j), 2)
+        rng = random.Random(int(self.x))                        # the same cracks every frame
+        for _ in range(max(1, self.height // 60)):
+            x0, y0 = r.x + rng.randint(8, max(9, r.w - 8)), r.y + rng.randint(6, max(7, r.h - 6))
+            pts = [(x0, y0)]
+            for _ in range(3):
+                x0 += rng.randint(-12, 12); y0 += rng.randint(8, 18)
+                pts.append((min(r.right - 3, max(r.x + 3, x0)), min(r.bottom - 3, y0)))
+            gfx.lines(surface, (255, 190, 90), False, pts, 2)
+        glow = 0.6 + 0.4 * abs(math.sin(t * 3 + self.phase))
+        gfx.rect(surface, (int(255 * glow), int(140 * glow), 30), r, 3, border_radius=3)
+
 
 # ============================================================================
 # PLAYER — Forward-only endless runner
@@ -1376,6 +1413,8 @@ class Player:
         self.dash_cooldown_now = DASH_COOLDOWN   # the recharge of the dash just taken, for the HUD
         self._dash_held = False; self._since_ready = DASH_REST_FRAMES + 1   # the first dash is fresh
         self.winded = 0                 # frames of slow recovery after a tired dash
+        self.breakthrough_timer = 0; self.breakthrough_cooldown = 0
+        self._breakthrough_held = False
         self.aim = -1                   # which way the blaster fires: at the Phantom (SimCore sets it)
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
         self.fireball_cooldown_max = FIREBALL_COOLDOWN_MAX; self.fireball_stun = FIREBALL_STUN
@@ -1462,6 +1501,20 @@ class Player:
             self.winded -= 1
             particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
         if self.dash_cooldown > 0: self.dash_cooldown -= 1
+
+        # Breakthrough: a shoulder charge on a fresh press of B.  It does not phase like
+        # the dash: it only smashes bulkheads (SimCore), and spikes still hurt during it.
+        held = keys[pygame.K_b]
+        pressed, self._breakthrough_held = held and not self._breakthrough_held, held
+        if pressed and self.breakthrough_cooldown <= 0 and self.breakthrough_timer <= 0:
+            self.breakthrough_timer = BREAKTHROUGH_DURATION
+            self.breakthrough_cooldown = BREAKTHROUGH_COOLDOWN
+            sound.play('dash')
+        if self.breakthrough_timer > 0:
+            self.vx = max(self.vx, self.scroll_speed * BREAKTHROUGH_SPEED_MULT)
+            self.breakthrough_timer -= 1
+            particles.emit_trail(self.world_x, self.y - self.height // 2, NEON_ORANGE, 3)
+        if self.breakthrough_cooldown > 0: self.breakthrough_cooldown -= 1
 
         # Coyote time
         if self.on_ground:
@@ -1993,7 +2046,7 @@ class ChaserEnemy:
         else:
             lo, hi = self.world_x - reach, self.world_x
         for obs in obstacles:
-            if not obs.active or obs.otype != 'barrier':
+            if not obs.active or obs.otype != 'barrier' or obs.breakable:
                 continue
             r = obs.get_rect()
             if r.right > lo and r.left < hi and abs(r.bottom - self.y) < 120:
@@ -2012,7 +2065,7 @@ class ChaserEnemy:
             return horizon
         best = horizon
         for obs in obstacles:
-            if not obs.active or obs.otype != 'barrier':
+            if not obs.active or obs.otype != 'barrier' or obs.breakable:
                 continue
             r = obs.get_rect()
             if abs(r.bottom - self.y) >= 120:
@@ -2414,7 +2467,7 @@ class ChaserEnemy:
             # --- Obstacle (barrier) collision — sub-step safe ---
             if obstacles and not self.phase_shift_active:
                 for obs in obstacles:
-                    if not obs.active or obs.otype != 'barrier':
+                    if not obs.active or obs.otype != 'barrier' or obs.breakable:
                         continue
                     obs_r = obs.get_rect()
                     if er.colliderect(obs_r):
@@ -3435,6 +3488,9 @@ class InfiniteWorldGenerator:
 
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
         #     avoid placing walls directly below them ===
+        if (district.key == 'blackout' and 'barrier' in self.allowed_obstacle_types
+                and chunk_id >= 2 and not breather and random.random() < BULKHEAD_CHANCE):
+            self._place_bulkhead(chunk_id)
         if self.allowed_obstacle_types and chunk_id >= 2 and not breather:
             self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, district)
 
@@ -3750,6 +3806,39 @@ class InfiniteWorldGenerator:
     def update_platforms(self, t):
         for p in self.platforms: p.update(t)
         for p in self.pads: p.update()
+
+    def _place_bulkhead(self, chunk_id):
+        """Steps up to a wall too tall to jump, on a clear stretch of flat ground.
+
+        Only somewhere with nothing over it and nothing round it: a ledge above a
+        step could leave the player with no room to jump, which is the softlock the
+        wall rules elsewhere in this class exist to prevent.
+        """
+        cs = chunk_id * CHUNK_WIDTH
+        span = BULKHEAD_STEPS * BULKHEAD_STEP_W
+        ground = [p for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
+        for _ in range(6):
+            x0 = cs + random.randint(120, CHUNK_WIDTH - span - 120)
+            left, right = x0 - _JUMP_CLEARANCE, x0 + span + self.landing_reach()
+            if not any(p.x <= left and right <= p.x + p.width for p in ground):
+                continue
+            if any(p.x < right and p.x + p.width > left
+                   for p in self.platforms if p.height < 100 and not p.sky):
+                continue
+            if (any(p.x - PAD_COLUMN < right and p.x + PAD_COLUMN > left for p in self.pads)
+                    or any(v.x - v.width // 2 < right and v.x + v.width // 2 > left for v in self.vents)
+                    or any(cl < right and cr > left for cl, cr in self.columns)
+                    or any(gl < right and gr > left for gl, gr in self.gaps)
+                    or any(o.active and o.x + o.width // 2 > left and o.x - o.width // 2 < right
+                           for o in self.obstacles)):
+                continue
+            group = ('bulkhead', chunk_id)
+            for i in range(BULKHEAD_STEPS):
+                self.obstacles.append(Obstacle(x0 + i * BULKHEAD_STEP_W + BULKHEAD_STEP_W // 2, GROUND_Y,
+                                               'barrier', chunk_id, width=BULKHEAD_STEP_W,
+                                               height=(i + 1) * BULKHEAD_STEP_RISE, group=group))
+            return True
+        return False
 
     def generate_obstacles(self, chunk_id, allowed_types, diff, district=None):
         """Generate obstacles for a chunk, only the allowed types.
@@ -5051,6 +5140,7 @@ class SimCore:
         self.echo = None                # the split's second Phantom, while it lasts
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
+        self.bulkheads_broken = 0
         self.dda_offset = 0.0
         if getattr(self, "dda", None) is not None:
             self.dda.reset()
@@ -5190,6 +5280,18 @@ class SimCore:
     def sim_time(self):
         """Seconds elapsed, derived from the frame counter rather than wall time."""
         return self.frame / FPS
+
+    def _shatter_bulkhead(self, group):
+        """Every piece of one bulkhead goes at once: half a staircase left standing is a trap."""
+        for piece in self.world.obstacles:
+            if piece.active and piece.group == group:
+                piece.active = False
+                r = piece.get_rect()
+                self.particles.emit(r.centerx, r.centery, 10, NEON_ORANGE,
+                                    speed=(3, 8), life=(15, 30), size=(3, 7))
+        self.bulkheads_broken += 1
+        self.camera.add_shake(10)
+        self.sound.play('damage')
 
     def step(self, dt, keys):
         """Advance the world by one tick.
@@ -5399,6 +5501,9 @@ class SimCore:
                     self.player.invincible = HIT_INVINCIBLE_FRAMES
                     self.player.vy = PLAYER_JUMP_POWER * SPIKE_BOUNCE_MULT
                     self.player.on_ground = False
+                continue
+            if obs.breakable and self.player.breakthrough_timer > 0 and pr.colliderect(obs_r.inflate(8, 0)):
+                self._shatter_bulkhead(obs.group)
                 continue
             if obs.otype == 'barrier':
                 # Barrier: solid like a platform — stand on top, block from sides
@@ -7244,6 +7349,16 @@ class Game:
         colour = NEON_ORANGE if p.dash_fatigue else (0, 150, 170)
         gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
 
+    def _draw_breakthrough_meter(self):
+        """Breakthrough's recharge under the dash's: amber, and full when B will smash."""
+        p = self.player
+        width = int(p.max_health) * (self.PIP_W + self.PIP_GAP) - self.PIP_GAP
+        rect = pygame.Rect(20, 20 + self.PIP_H + 14, width, 5)
+        gfx.rect(screen, (30, 30, 50), rect, border_radius=2)
+        done = 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN
+        colour = (255, 150, 40) if done >= 1 else (130, 80, 30)
+        gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
+
     _SHADOWS: ClassVar[dict] = {}
 
     def _shadowed(self, surf, pos):
@@ -7261,6 +7376,7 @@ class Game:
     def _draw_hud(self, t):
         self._draw_pips(t)
         self._draw_dash_meter()
+        self._draw_breakthrough_meter()
         name, colour, *_ = MODE_INFO[self.settings['mode']]
         if getattr(self, 'ranked', False):
             name, colour = "DAILY", NEON_YELLOW

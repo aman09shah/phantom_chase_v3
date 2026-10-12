@@ -58,6 +58,17 @@ DASH_FATIGUE_MAX = 2            # (at most 2 s -> 3 s -> 4 s)
 DASH_REST_FRAMES = 180          # this long without dashing and it is fresh again
 DASH_WINDED_FRAMES = 30         # after a tired dash, winded this long...
 DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming gains little ground
+# Breakthrough (experimental): a shoulder charge that smashes a bulkhead.  Its own
+# recharge, separate from the dash and the blaster, so using it costs nothing else.
+BREAKTHROUGH_DURATION = 14
+BREAKTHROUGH_SPEED_MULT = 2.5
+BREAKTHROUGH_COOLDOWN = 600     # 10 s
+# A bulkhead: a wall too tall to clear even with a double jump (~250 px), with steps
+# up to it.  Climbing is the free way over and costs time; Breakthrough is the fast way.
+BULKHEAD_STEP_RISE = 70
+BULKHEAD_STEPS = 4              # the last step is the wall itself: 70, 140, 210, 280 px
+BULKHEAD_STEP_W = 80
+BULKHEAD_CHANCE = 0.35          # a Blackout chunk's chance of carrying one
 # The perfect dash: dash as the Phantom closes in to catch you, or as it winds up close
 # by, and it staggers.  A perfect dash never tires: timing is rewarded, spamming is not.
 PERFECT_DASH_PX = 110           # it is this close behind...

@@ -485,3 +485,50 @@ def test_the_hud_names_the_tutorial_not_a_mode(shell):
     g.leave_tutorial('menu')
     g.start_game()
     assert g._mode_tag()[0] == game.MODE_INFO[g.settings['mode']][0]
+
+
+# ---- from the review --------------------------------------------------------------
+
+def test_a_section_entered_from_the_pause_menu_has_its_street_at_once():
+    """Restart or skip goes into the 3-2-1, which draws the world before any step:
+    from section 3 on the street was empty until the countdown ended."""
+    sim = _sim()
+    for i in range(1, len(tut.COURSE)):
+        sim.skip_section()
+        x = sim.player.world_x
+        assert any(pl.x <= x <= pl.x + pl.width and pl.y == game.GROUND_Y for pl in sim.world.platforms), i
+        assert sim.world.gates.get(i) in sim.world.platforms, i
+
+
+def test_a_move_banner_from_the_last_run_does_not_replay_in_the_tutorial(shell):
+    g = shell
+    g.start_game()
+    g._new_move = ('dash', 0.5)
+    g.start_tutorial()
+    assert g._new_move is None
+
+
+def test_a_daily_run_before_the_tutorial_leaves_no_ghost_or_best_in_it(shell, monkeypatch):
+    g = shell
+    g.ranked = True
+    g.stats['best_by_mode'] = {g.settings['mode']: 8}        # a post 400px in: on screen at the start
+    g.start_tutorial()
+    assert not g.ranked
+    posts, real = [], game.text_surface
+    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: posts.append(text) or real(text, *a, **k))
+    g._runin = 0
+    g.draw()
+    assert not [t for t in posts if 'BEST' in str(t).upper()], posts
+
+
+def test_a_retry_names_what_was_missed():
+    """Sent back from the Phantom's gate for no stun, the prompt is about shooting it."""
+    sim = _at(_sim(), 9)
+    sim.player.world_x = tut.section_start(10) - 60
+    sim.player.health = sim.player.max_health
+    for _ in range(sim.GATE_RETRY_FRAMES + 30):
+        if sim.step(1 / 60, Keys(set()))['tutorial'] == 'retry':
+            break
+    assert sim.retrying
+    action, words = sim.prompt()
+    assert action == 'shoot' and words.startswith("AGAIN: ")

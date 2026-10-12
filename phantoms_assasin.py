@@ -5596,8 +5596,13 @@ class TutorialSim(SimCore):
         self.camera.x = p.world_x - SPAWN_X
         self._at_gate = self._sprinting = 0
         self._apply_threats()
+        # SimCore built chunks 0-4; from section 3 on the runner is past them, and the
+        # 3-2-1 after RESTART or SKIP draws the world before any step builds the rest.
+        self.world.update(self.camera.x, p.world_x)
 
     def _enter(self, section, retrying=False):
+        if retrying:
+            self.missed = next((k for k, n in tut.COURSE[section].needs if self.done[k] < n), None)
         self.section, self.retrying = section, retrying
         self.done = Counter()
         self.init_world()
@@ -5640,8 +5645,15 @@ class TutorialSim(SimCore):
         """What to do here, as (action or None, words); None once the course is done."""
         if self.finished or self.section >= len(tut.COURSE):
             return None
+        s = tut.COURSE[self.section]
         at = self.player.world_x - tut.section_start(self.section)
-        _, action, words = [pr for pr in tut.COURSE[self.section].prompts if pr[0] <= max(0, at)][-1]
+        shown = [pr for pr in s.prompts if pr[0] <= max(0, at)][-1]
+        if self.retrying:
+            # Sent back for what was missed: say that, until the course gets to it again
+            missed = s.prompts[s.need_prompts.get(getattr(self, 'missed', None), 0)]
+            if at < missed[0] or shown[0] <= missed[0]:
+                shown = missed
+        _, action, words = shown
         return action, ("AGAIN: " + words) if self.retrying else words
 
     def needs_met(self):
@@ -5935,6 +5947,7 @@ class Game:
         self._perfect_at = -99.0        # when the last perfect dash landed
         self._setpiece_banner = None    # (phase, kind, game time) of the last set piece news
         self._banner_now = None         # which banner owns the middle of the screen
+        self._new_move = None           # a move earned last run is not news in this one
         self._banner_held = {}          # name -> seconds it has been waiting for the slot
 
     def _init_world(self):
@@ -6060,6 +6073,7 @@ class Game:
             self._run_sim = self.sim
         self.sim = TutorialSim(self.particles, self.sound, self.camera, skin=self.owned_abilities.get('skin'))
         self.tutorial = True
+        self.ranked = False             # a Daily Run before it left its ghost and "vs best" on
         self.loadout = dict(tut.LOADOUT)
         self.reset_game(); self._init_world()
         self.revives = 0
@@ -7041,8 +7055,11 @@ class Game:
         """A post at the player's best distance in this mode, or today's best on the Daily Run.
 
         The post is scenery and stays under the result card; its *label* is not,
-        and used to land across the card's own "Best score" row.
+        and used to land across the card's own "Best score" row.  The tutorial's
+        course is not a run, so a best has no place on it.
         """
+        if self.tutorial:
+            return
         if getattr(self, 'ranked', False):
             best, colour = self.daily_today()['best_m'], NEON_YELLOW
         else:

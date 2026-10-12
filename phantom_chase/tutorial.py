@@ -48,6 +48,11 @@ class Section:
     needs: tuple = ()           # ((need, count), ...) before the gate opens
     pieces: tuple = ()
     threats: frozenset = frozenset()
+    need_prompts: dict = None       # need -> index of the prompt that teaches it, when not the first
+
+    def __post_init__(self):
+        if self.need_prompts is None:
+            object.__setattr__(self, 'need_prompts', {})
 
 
 COURSE = (
@@ -73,7 +78,8 @@ COURSE = (
     Section('lift', "VENTS AND PADS", 2100,
             ((0, 'jump', "HOLD TO RIDE THE VENT UP"), (1000, None, "RUN ONTO THE PAD")),
             (('vent', 1), ('pad', 1)),
-            (('vent', 550), ('ledge', 780, 260, 260), ('pad', 1400))),
+            (('vent', 550), ('ledge', 780, 260, 260), ('pad', 1400)),
+            need_prompts={'pad': 1}),
     Section('combo', "COINS AND THE COMBO", 2300,
             ((0, None, "10 IN A ROW RAISES EVERY COIN: MISS ONE AND IT RESETS"),),
             (('combo', 10),),
@@ -92,7 +98,7 @@ COURSE = (
              (2300, 'jump', "FROM AHEAD: JUMP IT, DASH THROUGH OR SHOOT")),
             (('stun', 1),),
             (('tell', 1600, 'rage'), ('ambush', 2400)),
-            threats=frozenset({'phantom'})),
+            threats=frozenset({'phantom'}), need_prompts={'stun': 1}),
 )
 
 

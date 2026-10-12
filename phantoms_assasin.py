@@ -6509,7 +6509,7 @@ class Game:
 
     def open_modes(self):
         """PLAY: choose who chases you.  The last mode played is already picked."""
-        self._mode_choice = self.settings['mode']
+        self._mode_choice = self._mode_above = self.settings['mode']
         self.modes_menu.reset_hover()
         self.state = STATE_MODES
 
@@ -6523,32 +6523,64 @@ class Game:
         self._save(bank_coins=False)
         self.start_game(ranked=False, intro=True)
 
+    # A card's text, from its top: the description's first line, and the footer's room at the bottom
+    CARD_LINES_TOP, CARD_FOOT_UP = 134, 50
+    MODES_HINT_Y = 505
+
     def _mode_cards(self):
-        w, h, gap = 360, 330, 30
+        # 280 tall, not 330: the TUTORIAL bar sits in what was unused space under each description
+        w, h, gap = 360, 280, 30
         left = WIDTH // 2 - (3 * w + 2 * gap) // 2
         return {m: pygame.Rect(left + i * (w + gap), 170, w, h) for i, m in enumerate(MODES)}
 
+    def _tutorial_bar(self):
+        """The tutorial, under the three modes and shared by them: the cards' full width."""
+        cards = list(self._mode_cards().values())
+        return pygame.Rect(cards[0].left, 462, cards[-1].right - cards[0].left, 36)
+
+    def _choose_mode(self, choice):
+        if choice != 'tutorial':
+            self._mode_above = choice
+        self._mode_choice = choice
+
     def _handle_modes_event(self, event):
         playable = self._playable_modes()
+        on_bar = self._mode_choice == 'tutorial'
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d) and not on_bar:
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
                 at = playable.index(self._mode_choice) if self._mode_choice in playable else 0
-                self._mode_choice = playable[(at + step) % len(playable)]
+                self._choose_mode(playable[(at + step) % len(playable)])
+                self.sound.play('click')
+            elif event.key in (pygame.K_DOWN, pygame.K_s) and not on_bar:
+                self._choose_mode('tutorial')
+                self.sound.play('click')
+            elif event.key in (pygame.K_UP, pygame.K_w) and on_bar:
+                above = getattr(self, '_mode_above', None)
+                self._choose_mode(above if above in playable else playable[0])
                 self.sound.play('click')
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
-                self.play_mode(self._mode_choice)
+                if on_bar:
+                    self.start_tutorial()
+                else:
+                    self.play_mode(self._mode_choice)
             return
         if event.type == pygame.MOUSEMOTION:
             for mode, rect in self._mode_cards().items():
                 if rect.collidepoint(event.pos) and mode in playable:
-                    self._mode_choice = mode
+                    self._choose_mode(mode)
+            if self._tutorial_bar().collidepoint(event.pos):
+                self._choose_mode('tutorial')
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for mode, rect in self._mode_cards().items():
                 if rect.collidepoint(event.pos):
                     self.sound.play('click')
                     self.play_mode(mode)
                     return
+            if self._tutorial_bar().collidepoint(event.pos):
+                self.sound.play('click')
+                self.start_tutorial()
+                return
         self.modes_menu.handle_event(event, self.sound)
 
     def _draw_modes(self):
@@ -6567,7 +6599,7 @@ class Game:
             gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 26))
             sub = text_surface(tagline, 30, (150, 150, 165) if reason else (215, 215, 230))
             gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 84))
-            y = card.y + 134
+            y = card.y + self.CARD_LINES_TOP
             for line in lines:
                 surf = text_surface(line, 26, ink)
                 gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
@@ -6578,10 +6610,26 @@ class Game:
                 foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
             else:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
-            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - 50))
-        hint = text_surface("LEFT / RIGHT to choose   ENTER to run   ESC back", 26, (130, 130, 160))
-        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, 505))
+            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
+        self._draw_tutorial_bar()
+        hint = text_surface("LEFT / RIGHT to choose   DOWN for the tutorial   ENTER to run   ESC back",
+                            26, (130, 130, 160))
+        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, self.MODES_HINT_Y))
         self._draw_missions_panel(530)
+
+    def _draw_tutorial_bar(self):
+        bar, chosen = self._tutorial_bar(), self._mode_choice == 'tutorial'
+        gfx.blit(screen, alpha_rect(bar.w, bar.h, (12, 12, 30, 235), 10), bar.topleft)
+        gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), bar, 3 if chosen else 2, border_radius=10)
+        label = text_surface("TUTORIAL: EVERY MOVE, SAFELY", 28, WHITE if chosen else (200, 200, 215))
+        gfx.blit(screen, label, (bar.centerx - label.get_width() // 2, bar.centery - label.get_height() // 2))
+        if self.tutorial_done:
+            # A tick drawn, not typed: the font has no check mark
+            done = text_surface("DONE", 24, NEON_GREEN)
+            x = bar.right - done.get_width() - 18
+            gfx.blit(screen, done, (x, bar.centery - done.get_height() // 2))
+            cy = bar.centery
+            gfx.lines(screen, NEON_GREEN, False, [(x - 30, cy), (x - 23, cy + 7), (x - 10, cy - 8)], 3)
 
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
 

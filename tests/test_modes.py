@@ -150,3 +150,63 @@ def test_every_frame_of_the_drop_in_draws(g):
     for _ in range(game.Game.RUNIN_FRAMES + 2):
         g.draw()
         _frames(g, 1)
+
+
+# ---- the TUTORIAL bar, under the three cards ---------------------------------------
+
+def test_the_tutorial_bar_sits_under_the_cards_and_over_the_hint(g):
+    bar, cards = g._tutorial_bar(), g._mode_cards().values()
+    assert all(bar.top > c.bottom + 8 for c in cards)       # +8: a chosen card is drawn 8 higher, never lower
+    assert bar.bottom < g.MODES_HINT_Y
+    assert bar.left == min(c.left for c in cards) and bar.right == max(c.right for c in cards)
+
+
+def test_down_reaches_the_tutorial_and_up_goes_back(g):
+    g.open_modes()
+    g.handle_event(key(pg.K_RIGHT))
+    g.handle_event(key(pg.K_DOWN))
+    assert g._mode_choice == "tutorial"
+    g.handle_event(key(pg.K_LEFT))                          # sideways on the bar does nothing
+    assert g._mode_choice == "tutorial"
+    g.handle_event(key(pg.K_UP))
+    assert g._mode_choice == "hunter"                       # the card it came down from
+
+
+def test_enter_on_the_bar_starts_the_tutorial(g):
+    g.open_modes()
+    g.handle_event(key(pg.K_DOWN))
+    g.handle_event(key(pg.K_RETURN))
+    assert g.state == game.STATE_PLAYING and g.tutorial
+    assert g.settings["mode"] == "rookie"                   # choosing the tutorial is not choosing a mode
+
+
+def test_clicking_the_bar_starts_the_tutorial(g):
+    g.open_modes()
+    g.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=g._tutorial_bar().center, rel=(0, 0), buttons=(0, 0, 0)))
+    assert g._mode_choice == "tutorial"
+    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._tutorial_bar().center))
+    assert g.state == game.STATE_PLAYING and g.tutorial
+
+
+def test_a_pad_reaches_and_starts_the_tutorial(g):
+    g.open_modes()
+    g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(0, -1), instance_id=0, joy=0, hat=0))
+    assert g._mode_choice == "tutorial"
+    g.handle_event(pg.event.Event(pg.JOYBUTTONDOWN, button=0, instance_id=0, joy=0))
+    assert g.state == game.STATE_PLAYING and g.tutorial
+
+
+def test_card_text_still_fits_the_shorter_cards(g):
+    """The last line of the longest description ends above the card's footer."""
+    for mode, rect in g._mode_cards().items():
+        lines = game.MODE_INFO[mode][3]
+        last_bottom = rect.y + g.CARD_LINES_TOP + 28 * (len(lines) - 1) + game.get_font(26).get_height()
+        assert last_bottom < rect.bottom - g.CARD_FOOT_UP, mode
+
+
+def test_the_mode_screen_draws_with_the_bar_chosen_and_done(g):
+    g.open_modes()
+    g._mode_choice = "tutorial"
+    g.draw()
+    g.tutorial_done = True
+    g.draw()

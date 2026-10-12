@@ -92,6 +92,15 @@ def capture(out_dir):
     e.current_ability, e.stealth_alpha, e.rage_active = "rage", 255, True
     e.announce_timer, e.ability_announce = 45, "RAGE BURST!"
     shot("effects_rage")
+    # Adrenaline Rush: the blast of a catch lived through, early and halfway out
+    e.rage_active, e.current_ability, e.announce_timer = False, None, 0
+    blast = g.Blast(p.world_x, p.y - p.height / 2)
+    G.sim.blasts.append(blast)
+    G._adrenaline_at = G.game_time
+    for age in (3, 12):
+        blast.age = age
+        shot(f"effects_adrenaline_{age:02d}")
+    G.sim.blasts.clear()
 
     G.state = g.STATE_PAUSED
     shot("pause")

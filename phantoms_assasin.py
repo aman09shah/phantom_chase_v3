@@ -42,7 +42,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, skyline
-from phantom_chase import stats_view
+from phantom_chase import effects, stats_view
 from phantom_chase import tutorial as tut
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
@@ -2074,6 +2074,7 @@ class ChaserEnemy:
         self.controller = controller if controller is not None else ScriptedChaser()
         self.sprint_mult = self.SPRINT_MULT
         self.catch_stun = CATCH_STUN_FRAMES
+        self.knockback = 0.0            # px still to be thrown back by a catch's blast
         self.action_repeat = self.ACTION_REPEAT
         self.auto_traverse = auto_traverse
         self.aloft = False              # up after a player who took the skyline
@@ -2426,6 +2427,8 @@ class ChaserEnemy:
 
         if self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
+            if self.knockback > 0:
+                self._knock()
             # Knockback still applies, but there is no longer a recovery mode
             # that sprints back at 4x speed with the policy switched off.  Being
             # knocked back is a situation the policy has to handle, which is
@@ -2618,8 +2621,15 @@ class ChaserEnemy:
             if not fb.active: self.fireballs.remove(fb)
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
 
+    def _knock(self):
+        """One frame of being thrown back: most of it at once, easing to a stop."""
+        move = min(self.knockback, max(1.0, self.knockback * KNOCKBACK_SHARE))
+        self.world_x -= move
+        self.knockback -= move
+
     def check_contact(self, player, sound, particles, camera):
-        if self.stunned > 0 or self.attack_cooldown > 0: return
+        """Catch the player if close enough.  True if it did."""
+        if self.stunned > 0 or self.attack_cooldown > 0: return False
         d, _, _ = self.get_dist(player)
         if d < 40 and player.invincible == 0:
             self.contact_count += 1   # reward signal (env diffs this)
@@ -2632,10 +2642,15 @@ class ChaserEnemy:
                               speed=(2,5), life=(10,20), size=(2,5))
             player.invincible = HIT_INVINCIBLE_FRAMES
             self.attack_cooldown = PHANTOM_ATTACK_COOLDOWN
-            # It recoils from its own hit, so a catch is a moment to recover from
-            # rather than the first of a run of them.
-            self.world_x -= CATCH_PUSHBACK_PX
+            # The catch sets off an Adrenaline Rush around the runner (SimCore.adrenaline),
+            # which throws it back: a moment to recover from rather than the first of a
+            # run of catches.  It used to stagger from its own hit, for no reason anyone
+            # could see, and jump the whole distance in a single frame.
+            self.knockback = CATCH_PUSHBACK_PX
             self.stunned = max(self.stunned, self.catch_stun)
+            self._knock()
+            return True
+        return False
 
     def check_hit(self, player_fbs, particles, sound):
         if self.stunned > 0: return False
@@ -5287,6 +5302,14 @@ def _sim_proxy(name):
                     lambda self, value: setattr(self.sim, name, value))
 
 
+class Blast:
+    """One Adrenaline Rush, where it went off and how many frames ago."""
+    __slots__ = ('x', 'y', 'age')
+
+    def __init__(self, x, y):
+        self.x, self.y, self.age = x, y, 0
+
+
 class SimCore:
     """The simulated world, with no rendering and no wall-clock reads.
 
@@ -5336,6 +5359,7 @@ class SimCore:
         self.game_time = 0; self.difficulty = 0
         self.district = 0               # which district of the run the player is in
         self.echo = None                # the split's second Phantom, while it lasts
+        self.blasts = []                # Adrenaline Rush: the blasts of catches lived through
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
         self.dda_offset = 0.0
@@ -5486,6 +5510,24 @@ class SimCore:
         """Seconds elapsed, derived from the frame counter rather than wall time."""
         return self.frame / FPS
 
+    def adrenaline(self, events):
+        """A catch the runner lives through goes off around it: the Adrenaline Rush.
+
+        The Phantom is already thrown back and stunned by the catch (check_contact);
+        this is the blast that does it, for the shell to draw.  A catch that ends the
+        run sets off nothing -- the run is over.
+        """
+        p = self.player
+        if p.health <= 0:
+            return
+        x, y = p.world_x, p.y - p.height / 2
+        self.blasts.append(Blast(x, y))
+        events['adrenaline'] = True
+        self.sound.play('enemy_hit')
+        self.particles.emit(x, y, 18, NEON_CYAN, speed=(4, 10), life=(12, 26), size=(2, 5), gravity=0)
+        self.particles.emit(x, y, 10, WHITE, speed=(6, 12), life=(8, 16), size=(1, 3), gravity=0)
+        self.particles.emit(x, y, 8, NEON_PINK, speed=(2, 6), life=(14, 28), size=(2, 4), gravity=0.1)
+
     def step(self, dt, keys):
         """Advance the world by one tick.
 
@@ -5495,7 +5537,11 @@ class SimCore:
         Returns an event dict for the shell to react to.  The simulation never
         changes game state and never touches the save file.
         """
-        events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False, 'setpiece': None}
+        events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False, 'setpiece': None,
+                  'adrenaline': False}
+        for blast in self.blasts:
+            blast.age += 1
+        self.blasts = [b for b in self.blasts if b.age < ADRENALINE_FRAMES]
         # A chaser that reads the player's history watches every frame (Hunter mode)
         watch = getattr(self.enemy.controller, 'watch', None) if self.enemy is not None else None
         body_before = hunter_body_state(self.player) if watch else None
@@ -5563,13 +5609,15 @@ class SimCore:
                     and abs(self.enemy.world_x - self.player.world_x) < 300):
                 self.sound.play('phantom_near')
             self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
-            self.enemy.check_contact(self.player, self.sound, self.particles, self.camera)
+            if self.enemy.check_contact(self.player, self.sound, self.particles, self.camera):
+                self.adrenaline(events)
         if self.echo is not None:
             echo = self.echo
             echo.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty),
                         self.game_time, self.world.obstacles)
             echo.check_hit(self.player.fireballs, self.particles, self.sound)
-            echo.check_contact(self.player, self.sound, self.particles, self.camera)
+            if echo.check_contact(self.player, self.sound, self.particles, self.camera):
+                self.adrenaline(events)
             echo.life -= 1
             if echo.life <= 0:                      # it fades back into the one that made it
                 self.particles.emit(echo.world_x, echo.y - echo.height // 2, 16, NEON_RED,
@@ -6133,6 +6181,7 @@ class Game:
         self.reading = PlayReading()    # what the Hunter read, for the result card
         self._district_card = None      # (number, District, game time it came up)
         self._perfect_at = -99.0        # when the last perfect dash landed
+        self._adrenaline_at = -99.0     # when the last catch set off an Adrenaline Rush
         self._setpiece_banner = None    # (phase, kind, game time) of the last set piece news
         self._banner_now = None         # which banner owns the middle of the screen
         self._new_move = None           # a move earned last run is not news in this one
@@ -6368,6 +6417,8 @@ class Game:
         if events['perfect']:
             self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
             self._perfect_at = self.game_time
+        if events['adrenaline']:
+            self._adrenaline_at = self.game_time
         if news == 'finished':
             self._finish_tutorial()
         if self.damage_flash > 0: self.damage_flash -= 1
@@ -7663,6 +7714,8 @@ class Game:
             self._perfect_at = self.game_time
             self.stats['perfect_dashes'] = self.stats.get('perfect_dashes', 0) + 1
             self._retire_tip('perfect')
+        if events['adrenaline']:
+            self._adrenaline_at = self.game_time
 
         if events['died']:
             self.sound.play('death')
@@ -7731,6 +7784,7 @@ class Game:
             self._draw_tutorial_card()
             self._draw_setpiece_banner()
             self._draw_perfect()
+            self._draw_adrenaline()
             self._draw_mission_news()
             self._draw_new_move_banner()
             self._draw_tip()
@@ -7925,6 +7979,8 @@ class Game:
                     self.player.y = y
             else:
                 self.player.draw(screen, cam_x, t)
+        for blast in self.sim.blasts:
+            effects.draw_blast(screen, blast.x - cam_x, blast.y, blast.age)
         self.particles.draw(screen, cam_x)
         self._draw_phantom_pressure(cam_x)
         if live:
@@ -9536,11 +9592,19 @@ class Game:
         """PERFECT DASH! rising over the runner for a moment."""
         if not self._perfect_showing():
             return
-        age = self.game_time - self._perfect_at
+        self._draw_word_over_runner("PERFECT DASH!", NEON_CYAN, self.game_time - self._perfect_at)
+
+    def _draw_adrenaline(self):
+        """ADRENALINE! over the runner: why the Phantom that just caught it is reeling."""
+        age = self.game_time - self._adrenaline_at
+        if 0 <= age < self.PERFECT_S and self.world_ready and not self._perfect_showing():
+            self._draw_word_over_runner("ADRENALINE!", (255, 70, 200), age)
+
+    def _draw_word_over_runner(self, text, colour, age):
         alpha = int(255 * min(1.0, (self.PERFECT_S - age) / 0.4)) // 16 * 16
         if alpha <= 0:
             return
-        word = text_surface("PERFECT DASH!", 44, NEON_CYAN, alpha)
+        word = text_surface(text, 44, colour, alpha)
         x = int(self.player.world_x - self.camera.get_x()) - word.get_width() // 2
         y = int(self.player.y - self.player.height - 70 - age * 40)
         gfx.blit(screen, word, (max(10, min(WIDTH - word.get_width() - 10, x)), y))

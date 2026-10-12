@@ -94,8 +94,11 @@ PHANTOM_FIREBALL_DAMAGE = 1
 CYBER_GUN_DAMAGE = 1
 BOMB_DAMAGE = 1
 HIT_INVINCIBLE_FRAMES = 90      # after the Phantom or spikes: room to recover from a catch
-CATCH_PUSHBACK_PX = 90          # landing a catch throws the Phantom back this far...
+CATCH_PUSHBACK_PX = 90          # a catch you live through sets off a blast that throws it back this far...
 CATCH_STUN_FRAMES = 30          # ...and it takes this long to come again
+KNOCKBACK_SHARE = 0.3           # of the throw still to go, covered each frame: fast, then easing
+ADRENALINE_FRAMES = 30          # the blast's ring runs this long...
+ADRENALINE_RADIUS = 120         # ...out to this far
 # Hunter mode: the learned chaser was trained when a catch cost 20 of 200 HP.  Against
 # six pips its flat-out pursuit ends every run at ~19 s, so it sprints a little slower,
 # and its decisions stay its own.  Simulated first runs (tools/sim_careers.py --chaser):

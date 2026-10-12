@@ -140,6 +140,25 @@ def capture(out_dir):
         for ms in (0, 600, 1_200, 1_900):
             shot(f"shop_{key}_{ms:05d}ms", ms)
 
+    # The tutorial: its bar on the mode screen, each section a second in, with its
+    # card and first prompt up, and the end card.
+    from phantom.nulls import Keys
+    G.open_modes()
+    G._mode_choice = "tutorial"
+    shot("modes_tutorial")
+    set_seed(1234)
+    G.start_tutorial()
+    G._runin = 0
+    G.input.game_keys = lambda pressed: Keys(set())
+    for i in range(len(g.tut.COURSE)):
+        G.sim._enter(i)
+        G._tutorial_card = (i, "start", G.game_time)
+        for _ in range(60):
+            G.update(1 / 60)
+        shot(f"tutorial_{i + 1:02d}_{g.tut.COURSE[i].key}")
+    G._finish_tutorial()
+    shot("tutorial_end")
+
     print(f"captured {len(names)} frames into {out}")
     return names
 

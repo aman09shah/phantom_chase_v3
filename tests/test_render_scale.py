@@ -136,6 +136,24 @@ def test_a_frame_bigger_than_the_window_is_fitted_not_cropped(at_scale, monkeypa
     assert red > 200 and green < 60 and blue < 60      # the far corner arrived, a little blended
 
 
+def test_a_frame_smaller_than_the_window_is_stretched_to_fill_it(at_scale, monkeypatch):
+    """PERFORMANCE and BALANCED draw fewer pixels than the window has, and fill it anyway."""
+    at_scale(1.0)
+    frame = gfx.surface((game.WIDTH, game.HEIGHT))
+    gfx.fill(frame, (10, 20, 30))
+    gfx.rect(frame, (255, 0, 0), (game.WIDTH - 40, game.HEIGHT - 40, 40, 40))   # far corner
+    window = pg.Surface((1920, 1080))
+    monkeypatch.setattr(game, "screen", frame)
+    monkeypatch.setattr(game, "_window", window)
+    monkeypatch.setattr(pg.display, "flip", lambda: None)
+    for sharp in (True, False):
+        window.fill((0, 0, 0))
+        monkeypatch.setattr(game, "_sharp", sharp)
+        game.present()
+        assert window.get_at((1910, 1070))[:3] == (255, 0, 0)
+        assert window.get_at((10, 10))[:3] == (10, 20, 30)
+
+
 def test_only_fullscreen_switches_while_the_game_runs(monkeypatch, tmp_path):
     """Re-opening the display mid-game is what broke; the scaling filter waits for a restart."""
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))

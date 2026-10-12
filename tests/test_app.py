@@ -162,6 +162,59 @@ def test_the_quality_is_a_ceiling_on_how_much_is_drawn(monkeypatch, quality, exp
     assert game.choose_render_scale(fullscreen=True) == expected
 
 
+def _screen(monkeypatch, desktop, room=None, headless=False):
+    """A screen of *desktop* pixels with *room* for a window; *headless* keeps the dummy
+    display, for a running shell that must never open a real window."""
+    monkeypatch.delenv("PHANTOM_RENDER_SCALE", raising=False)
+    if not headless:
+        monkeypatch.delenv("SDL_VIDEODRIVER", raising=False)
+    monkeypatch.setattr(pg.display, "get_desktop_sizes", lambda: [desktop])
+    monkeypatch.setattr(game, "work_area", lambda: room or desktop)
+
+
+@pytest.mark.parametrize("quality,expected", [("performance", 1.0), ("balanced", 1.25), ("sharp", 1.5)])
+def test_on_a_1080p_screen_every_quality_draws_something_different(monkeypatch, quality, expected):
+    """BALANCED and SHARP were both 1.5 on a 1080p screen, so the choice changed nothing."""
+    _screen(monkeypatch, (1920, 1080))
+    monkeypatch.setattr(game, "saved_quality", lambda: quality)
+    assert game.choose_render_scale(fullscreen=True) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("quality", ["performance", "balanced", "sharp"])
+def test_the_window_fills_the_room_whatever_the_quality(monkeypatch, quality):
+    """PERFORMANCE used to open a smaller window rather than draw less and stretch it."""
+    _screen(monkeypatch, (1920, 1080), room=(1600, 900))
+    monkeypatch.setattr(game, "saved_quality", lambda: quality)
+    assert game.window_size(fullscreen=False) == (1600, 900)
+    assert game.window_size(fullscreen=True) == (1920, 1080)
+
+
+def test_the_quality_row_says_what_it_draws(monkeypatch, shell):
+    _screen(monkeypatch, (1920, 1080), headless=True)
+    shell.settings["fullscreen"] = True
+    shell.settings["render_quality"] = "balanced"
+    shell._apply_settings()
+    assert "1600x900" in shell.settings_menu.buttons["render_quality"]["text"]
+
+
+def test_the_quality_help_names_each_resolution(monkeypatch, shell):
+    _screen(monkeypatch, (1920, 1080), headless=True)
+    shell.settings["fullscreen"] = True
+    help_text = " ".join(shell._setting_help_lines("render_quality"))
+    for size in ("1280x720", "1600x900", "1920x1080"):
+        assert size in help_text
+    assert "restart" in help_text.lower()
+
+
+def test_scaling_is_named_for_what_it_does(shell):
+    """SHARP SCALING: ON meant smooth, which is the opposite of what it said."""
+    shell.settings["sharp_scaling"] = True
+    shell._apply_settings()
+    assert shell.settings_menu.buttons["sharp_scaling"]["text"] == "SCALING: SMOOTH"
+    shell.toggle_setting("sharp_scaling")
+    assert shell.settings_menu.buttons["sharp_scaling"]["text"] == "SCALING: CRISP"
+
+
 def test_a_window_is_opened_the_size_of_the_frame(monkeypatch):
     """The default used to draw 1920x1080 and smoothscale it into a 1600x900 window."""
     monkeypatch.delenv("PHANTOM_RENDER_SCALE", raising=False)

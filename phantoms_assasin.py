@@ -87,9 +87,12 @@ MAX_RENDER_SCALE = 2.0
 
 # Drawing at twice the size measured 46-50 fps where one and a half times holds
 # 60, so the sharpest setting is the wrong default and the choice is the
-# player's.  Each is a ceiling on the render scale, not the scale itself: a
-# small screen still draws at what it has.
-RENDER_QUALITY = {'performance': 1.0, 'balanced': 1.5, 'sharp': MAX_RENDER_SCALE}
+# player's.  Each is a share of the way from 1280x720 to everything the screen
+# has: SHARP draws the screen's own resolution, PERFORMANCE 1280x720, and
+# BALANCED halfway.  They were ceilings (1, 1.5 and 2 times), which on a 1080p
+# screen made BALANCED and SHARP the same 1.5 -- a choice that changed nothing
+# on the most common screen there is.
+QUALITY_SHARE = {'performance': 0.0, 'balanced': 0.5, 'sharp': 1.0}
 QUALITY_ORDER = ('performance', 'balanced', 'sharp')
 
 
@@ -124,37 +127,59 @@ def window_room():
 def saved_quality():
     """The quality setting, read before the game itself has loaded it."""
     quality = _saved_setting('render_quality', None)
-    if quality in RENDER_QUALITY:
+    if quality in QUALITY_SHARE:
         return quality
     # Before there were three of these there was one switch, and off meant 1x.
     return 'balanced' if _saved_setting('full_resolution', True) else 'performance'
 
 
+def native_scale(fullscreen):
+    """The scale that fills the window: every pixel it has, up to MAX_RENDER_SCALE."""
+    try:
+        desktop = pygame.display.get_desktop_sizes()[0]
+    except (pygame.error, IndexError):
+        return 1.0
+    width, height = desktop if fullscreen else window_room()
+    return max(1.0, min(MAX_RENDER_SCALE, width / WIDTH, height / HEIGHT))
+
+
+def quality_scale(quality, fullscreen):
+    """The scale *quality* draws at, shown *fullscreen* or not."""
+    return 1.0 + (native_scale(fullscreen) - 1.0) * QUALITY_SHARE[quality]
+
+
+def quality_size(quality, fullscreen):
+    """The frame *quality* draws, in real pixels: what the settings row says it is."""
+    scale = quality_scale(quality, fullscreen)
+    return (round(WIDTH * scale), round(HEIGHT * scale))
+
+
+def window_size(fullscreen):
+    """The window: the room there is, whatever the quality.
+
+    PERFORMANCE used to open a 1280x720 window instead of drawing 1280x720 and
+    stretching it, so lowering the quality also shrank the game on the screen.
+    """
+    scale = native_scale(fullscreen)
+    return (round(WIDTH * scale), round(HEIGHT * scale))
+
+
 def choose_render_scale(fullscreen=None):
     """How big to draw: the player's quality setting, against where it will be shown.
 
-    The window is then opened the size of the frame (see set_display_mode), so
-    the finished picture reaches the screen without being resampled -- the
-    default used to draw 1920x1080 and smoothscale it into a 1600x900 window,
-    which cost 3.5ms of a 16.7ms frame and came out softer than drawing 1600x900
-    in the first place.  Fullscreen is the exception the player asked for: the
-    window is the whole desktop, and a quality ceiling below it buys back the
-    drawing time at the price of one stretch.
+    At SHARP the window is the size of the frame (see set_display_mode), so the
+    finished picture reaches the screen without being resampled; below it the
+    frame is drawn smaller and present() stretches it, which costs one resample
+    and buys back far more drawing time than that.
     """
     override = os.environ.get('PHANTOM_RENDER_SCALE')
     if override:
         return max(1.0, min(MAX_RENDER_SCALE, float(override)))
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
         return 1.0                  # headless: nothing is shown, so draw at 1x
-    cap = RENDER_QUALITY[saved_quality()]
     if fullscreen is None:
         fullscreen = bool(_saved_setting('fullscreen', False))
-    try:
-        desktop = pygame.display.get_desktop_sizes()[0]
-    except (pygame.error, IndexError):
-        return 1.0
-    width, height = desktop if fullscreen else window_room()
-    return max(1.0, min(cap, width / WIDTH, height / HEIGHT))
+    return quality_scale(saved_quality(), fullscreen)
 
 
 def _open_display(size, flags=0):
@@ -235,8 +260,9 @@ def set_display_mode(fullscreen=False, sharp=None):
                 size = gfx.sized((WIDTH, HEIGHT))
             _window = _open_display(size, pygame.FULLSCREEN)
         else:
-            # The frame's own size, so present() blits instead of resampling
-            _window = _open_display(gfx.sized((WIDTH, HEIGHT)))
+            # The room there is: at SHARP that is the frame's own size, so present()
+            # blits instead of resampling; below it, present() stretches the frame
+            _window = _open_display(window_size(False))
     _display = (fullscreen, sharp)
     _window = pygame.display.get_surface()
     # The game draws on its own surface, in the 1280x720 the code is written in
@@ -447,8 +473,11 @@ MODE_INFO = {
 }
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
-                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SHARP SCALING',
+                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SCALING',
                   'debug_readouts': 'DEBUG READOUTS'}
+# What an on/off setting says it is, where ON and OFF would not say: SHARP SCALING: ON
+# meant smooth, which is the opposite of what it read as.
+SETTING_WORDS = {'sharp_scaling': ('SMOOTH', 'CRISP')}
 # Settings that are a choice from a list rather than on or off.
 CHOICE_LABELS = {'render_quality': 'QUALITY'}
 CHOICE_VALUES = {'render_quality': QUALITY_ORDER}
@@ -464,13 +493,10 @@ SETTING_HELP = {
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
     'controls_hint': "The key reminder along the bottom of the screen.",
     'fullscreen': "Fills the screen, drawn at its own resolution. F11 also toggles it.",
-    'sharp_scaling': "How the picture is fitted to the window when the window is smaller than it. "
-                     "ON: smoothly. OFF: crisp edges, and a little uneven.",
+    'sharp_scaling': "How the picture is stretched to fill the screen when it is drawn with fewer "
+                     "pixels than the screen has: at PERFORMANCE and BALANCED. SMOOTH blends "
+                     "the pixels together. CRISP keeps their hard edges, a little unevenly.",
     'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
-    'render_quality': "How many pixels the game draws. SHARP is your screen's own resolution and "
-                      "the most work; BALANCED holds 60 frames a second on most computers; "
-                      "PERFORMANCE draws least and opens a smaller window. Takes effect next "
-                      "time you start the game.",
     'controls': "Move jump, sprint, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
@@ -5922,7 +5948,7 @@ class Game:
             # One switch became three settings; off meant draw at 1x.
             self.settings['render_quality'] = 'balanced' if saved.get('full_resolution', True) else 'performance'
         self.settings.pop('full_resolution', None)
-        if self.settings['render_quality'] not in RENDER_QUALITY:
+        if self.settings['render_quality'] not in QUALITY_SHARE:
             self.settings['render_quality'] = 'balanced'
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
@@ -6739,13 +6765,17 @@ class Game:
             self.sound.set_volumes(self.settings['music_volume'] / 100, self.settings['sfx_volume'] / 100)
         self.camera.shake_scale = 1.0 if self.settings['screen_shake'] else 0.0
         for key, label in SETTING_LABELS.items():
-            self.settings_menu.buttons[key]['text'] = f"{label}: {'ON' if self.settings[key] else 'OFF'}"
+            on, off = SETTING_WORDS.get(key, ('ON', 'OFF'))
+            self.settings_menu.buttons[key]['text'] = f"{label}: {on if self.settings[key] else off}"
         for key, label in VOLUME_LABELS.items():
             self.settings_menu.buttons[key]['text'] = f"{label}: {self.settings[key]}%"
         for key, label in CHOICE_LABELS.items():
-            shown = str(self.settings.get(key, CHOICE_VALUES[key][0])).upper()
-            pending = '' if key != 'render_quality' or shown.lower() == RUNNING_QUALITY else '  (RESTART)'
-            self.settings_menu.buttons[key]['text'] = f"{label}: {shown}{pending}"
+            value = self.settings.get(key, CHOICE_VALUES[key][0])
+            text = f"{label}: {str(value).upper()}"
+            if key == 'render_quality':
+                w, h = quality_size(value, self.settings['fullscreen'])
+                text += f"  {w}x{h}" + ('' if value == RUNNING_QUALITY else '  (RESTART)')
+            self.settings_menu.buttons[key]['text'] = text
         display = (self.settings['fullscreen'], self.settings['sharp_scaling'])
         set_scaling(display[1])
         if self._fullscreen_applied[0] != display[0]:
@@ -6964,7 +6994,24 @@ class Game:
         except Exception:
             return None
 
+    def _quality_help_lines(self):
+        """Each quality as the resolution it draws on this screen, which says more than a name."""
+        full = self.settings['fullscreen']
+        sizes = {q: quality_size(q, full) for q in QUALITY_ORDER}
+        what = {'performance': "the least work, for an older computer, and the softest picture",
+                'balanced': "sharper, and still 60 frames a second on most computers",
+                'sharp': "every pixel your screen can show: the crispest, and the most work"}
+        lines = ["How many pixels the game draws each frame, before it is stretched to fill "
+                 + ("the screen." if full else "the window.")]
+        lines += [f"{q.upper()}  {w}x{h}: {what[q]}." for q, (w, h) in sizes.items()]
+        if len(set(sizes.values())) < len(sizes):
+            lines.append("Where two are the same size, this screen has no more pixels to give.")
+        lines.append("A new quality needs a restart: it takes effect the next time the game starts.")
+        return lines
+
     def _setting_help_lines(self, key):
+        if key == 'render_quality':
+            return self._quality_help_lines()
         if key != 'adaptive_difficulty':
             return [SETTING_HELP.get(key, "")]
         band = self.dda_band()

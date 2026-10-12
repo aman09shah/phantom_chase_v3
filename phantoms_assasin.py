@@ -398,9 +398,7 @@ DARK_GRID = (18, 18, 35)
 SKIN_COLOURS = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
                 'gold': (255, 200, 50), 'crimson': (200, 30, 30),
                 'ice': (130, 200, 255), 'shadow': (140, 50, 200),
-                'overclock': (255, 120, 40), 'acid': (190, 255, 60),
-                'cobalt': (70, 130, 255), 'chrome': (205, 220, 240),
-                'featherweight': (180, 255, 225), 'ironclad': (120, 135, 165)}
+                'acid': (190, 255, 60), 'cobalt': (70, 130, 255), 'chrome': (205, 220, 240)}
 PLATFORM_TOP = (90, 90, 110)
 PLATFORM_SIDE = (55, 55, 75)
 MENU_BG = (12, 12, 25)
@@ -5299,7 +5297,7 @@ class SimCore:
         if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
         if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
         self.player.max_health += self.owned_abilities.get('armor_level', 0) * ARMOR_PIPS_PER_LEVEL
-        trait = SKIN_TRAITS.get(self.owned_abilities.get('skin'), {})
+        trait = PERK_TRAITS.get(self.owned_abilities.get('perk'), {})
         self.player.max_health = max(1, self.player.max_health + trait.get('pips', 0))
         self.perfect_stun_mult = trait.get('perfect_stun_mult', 1.0)
         if trait.get('no_double_jump'):
@@ -5853,6 +5851,7 @@ class Game:
             self.legacy_high_score = self.save_data.get('legacy_high_score', 0)
         self.total_coins = self.save_data.get('total_coins', 0)
         self.owned_abilities = self.save_data.get('abilities', {})
+        self._migrate_trait_skins()
         # What this run plays with: what you own, plus any consumable it spent.  A
         # consumable must never reach owned_abilities, or one run's pip would be kept.
         self.loadout = self.owned_abilities
@@ -6327,6 +6326,24 @@ class Game:
             loadout.pop('consumables', None)
             self._save(bank_coins=False)
         return loadout, spent
+
+    def _migrate_trait_skins(self):
+        """Overclock, Featherweight and Ironclad were skins; they are perks now.
+
+        Whoever bought one keeps it as a perk, and whoever was wearing one keeps its
+        trait equipped -- the look goes back to the default, since it was never a skin
+        of its own to keep.
+        """
+        owned = self.owned_abilities
+        perks = {k for k, *_ in PERKS}
+        skins = list(owned.get('owned_skins') or [])
+        moved = [k for k in skins if k in perks]
+        if moved:
+            owned['owned_skins'] = [k for k in skins if k not in perks]
+            owned['owned_perks'] = list(owned.get('owned_perks') or []) + [k for k in moved
+                                                                          if k not in (owned.get('owned_perks') or [])]
+        if owned.get('skin') in perks:
+            owned['perk'] = owned.pop('skin')
 
     LEGACY_MOVE_PRICES: ClassVar[dict] = {'shoot': 30, 'dash': 100, 'double_jump': 150}   # level 1, when moves were bought
 
@@ -7322,6 +7339,7 @@ class Game:
             'moves_earned': list(self._run_moves),
             'abilities': dict(self.sim.owned_abilities),
             'skin': self.owned_abilities.get('skin'),
+            'perk': self.owned_abilities.get('perk'),
             'seed': self.sim.world_seed,          # the Daily Run's shared level; None otherwise
             'dda': (round(self._dda_sum / self._dda_frames, 3) if self._dda_frames else None),
             'new_high_score': bool(getattr(self, '_new_high_score', False)),
@@ -8008,6 +8026,12 @@ class Game:
                 desc = 'Fully upgraded' if maxed else f"Lv {level + 1}: {levels[level][1]}"
             rows.append({'key': key, 'label': label, 'desc': desc, 'category': category,
                          'price': None if maxed else levels[level][0], 'state': state})
+        owned_perks = self.owned_abilities.get('owned_perks', [])
+        equipped = self.owned_abilities.get('perk', '')
+        for perk, name, desc, price in PERKS:
+            state = 'equipped' if equipped == perk else 'equip' if perk in owned_perks else 'buy'
+            rows.append({'key': perk, 'label': name, 'desc': desc, 'category': 'perk',
+                         'price': price, 'state': state})
         owned_skins = self.owned_abilities.get('owned_skins', [])
         worn = self.owned_abilities.get('skin', '')
         for skin, name, desc, price in SKINS:
@@ -8025,6 +8049,9 @@ class Game:
             return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
         if category == 'skin':
             return None if owned.get('skin') == key else {**owned, 'skin': key}
+        if category == 'perk':                  # equipped: pressing it takes it off
+            return ({k: v for k, v in owned.items() if k != 'perk'} if owned.get('perk') == key
+                    else {**owned, 'perk': key})
         if row['state'] != 'buy':
             return None
         return {**owned, key: int(owned.get(key, 0) or 0) + 1}
@@ -8042,6 +8069,10 @@ class Game:
         against = ""
         if row['category'] == 'skin' and after:
             against = next((f"vs {n} (worn)" for k, n, _, _ in SKINS if k == worn), "")
+        elif row['category'] == 'perk':
+            on = self.owned_abilities.get('perk')
+            against = ("equipped: choose it again to take it off" if on == row['key'] else
+                       next((f"vs {n} (equipped)" for k, n, _, _ in PERKS if k == on), ""))
         elif row['category'] == 'consumable':
             against = "for one run"
         price = row['price'] if row['state'] == 'buy' else None
@@ -8053,14 +8084,18 @@ class Game:
     def _buy(self, row):
         """Buy the next level of a row, or equip a skin.  True if anything changed."""
         avail = self.total_coins + (self.player.coins if self.player else 0)
+        slot = 'perk' if row['category'] == 'perk' else 'skin'
         if row['state'] == 'equip':
-            self.owned_abilities['skin'] = row['key']
+            self.owned_abilities[slot] = row['key']
+            self.sound.play('click')
+        elif row['state'] == 'equipped' and slot == 'perk':
+            self.owned_abilities.pop('perk', None)          # a trade can always be undone
             self.sound.play('click')
         elif row['state'] == 'buy' and avail >= row['price']:
             self.total_coins -= row['price']
-            if row['category'] == 'skin':
-                self.owned_abilities.setdefault('owned_skins', []).append(row['key'])
-                self.owned_abilities['skin'] = row['key']
+            if row['category'] in ('skin', 'perk'):
+                self.owned_abilities.setdefault(f'owned_{slot}s', []).append(row['key'])
+                self.owned_abilities[slot] = row['key']
             elif row['category'] == 'consumable':
                 held = dict(self.owned_abilities.get('consumables') or {})
                 held[row['key']] = held.get(row['key'], 0) + 1
@@ -8223,9 +8258,10 @@ class Game:
                 f"{name}  ({' / '.join(str(price) if price else 'earned' for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
                 for key, name, _, levels in SHOP_ITEMS
             ] + [
-                (f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  colour only, "
-                 f"except {', '.join(n for k, n, _, _ in SKINS if k in SKIN_TRAITS)}:"),
-                "  each of those is a trade, never an upgrade, and none of them reach the Daily Run.",
+                f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  how you look, and nothing else.",
+                (f"Perks  ({min(p[3] for p in PERKS)}-{max(p[3] for p in PERKS)})  —  "
+                 f"{', '.join(n for _, n, _, _ in PERKS)}, one equipped at a time:"),
+                "  each is a trade, never an upgrade, and none of them reach the Daily Run.",
             ] + [
                 f"{name}  ({price})  —  {desc.lower()}; buy it again for the next one"
                 for _, name, desc, price, _ in CONSUMABLES
@@ -8413,7 +8449,7 @@ class Game:
             else:
                 bg_col, status, status_col = (60, 25, 25), f"{price} coins", NEON_RED
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
-                       'consumable': NEON_YELLOW}[row['category']]
+                       'perk': NEON_ORANGE, 'consumable': NEON_YELLOW}[row['category']]
             gfx.rect(screen, bg_col, r, border_radius=8)
             gfx.rect(screen, cat_col if focus else (100,100,120), r, 2, border_radius=8)
             gfx.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)

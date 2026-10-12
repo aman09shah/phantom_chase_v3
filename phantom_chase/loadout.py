@@ -18,7 +18,7 @@ from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, COIN_PICKUP_RADIUS,
                                   DASH_COOLDOWN_FAST, FIREBALL_COOLDOWN_FAST,
                                   FIREBALL_COOLDOWN_MAX, FIREBALL_STUN, FIREBALL_STUN_LONG,
                                   MAGNET_PULL_RADIUS, MAGNET_PULL_RADIUS_UPGRADED,
-                                  PLAYER_PIPS, SKIN_TRAITS)
+                                  PERK_TRAITS, PLAYER_PIPS)
 
 FPS = 60
 
@@ -64,7 +64,7 @@ def stats(abilities):
     blaster = int(abilities.get('shoot', 0) or 0)
     dash = int(abilities.get('dash', 0) or 0)
     armour = int(abilities.get('armor_level', 0) or 0)
-    trait = SKIN_TRAITS.get(abilities.get('skin'), {})
+    trait = PERK_TRAITS.get(abilities.get('perk'), {})
 
     pips = max(1, PLAYER_PIPS + armour * ARMOR_PIPS_PER_LEVEL + trait.get('pips', 0))
     double_jump = bool(abilities.get('double_jump')) and not trait.get('no_double_jump')

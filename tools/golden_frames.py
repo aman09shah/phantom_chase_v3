@@ -130,8 +130,8 @@ def capture(out_dir):
     # arc runs 1.2 s, the jump's two hops 2 s, the pose cycle 3 s.
     G.total_coins = 20_000
     G.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
-                              "revival_potion": 1, "skin": "overclock",
-                              "owned_skins": ["overclock", "ironclad", "acid"]})
+                              "revival_potion": 1, "skin": "acid", "perk": "overclock",
+                              "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     G.open_shop()
     rows = {row["key"]: i for i, row in enumerate(G._shop_rows())}
     for key in ("shoot", "dash", "double_jump", "magnet_upgrade", "armor_level",

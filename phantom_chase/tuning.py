@@ -332,12 +332,12 @@ SHOP_ITEMS = (
     ('score_mult', 'Score Multiplier', 'ability', (
         (200, 'Doubles your score (not in the Daily Run)'),)),
 )
-# Skins that change how you play rather than only how you look.  Each is a trade, not an
-# upgrade: everyone who buys one gives something up, so a roster of them is a choice of build
-# and never a ladder of power.  A skin's trait never reaches the Daily Run, because a ranked
-# run swaps the whole loadout for DAILY_LOADOUT, which carries no skin -- so the shared seed
-# stays fair without needing a special case.
-SKIN_TRAITS = {
+# Perks: they change how you play.  Each is a trade, not an upgrade -- everyone who takes one
+# gives something up -- so the roster is a choice of build and never a ladder of power, and
+# only one is equipped at a time.  They were skins once, which tied a trade to a colour.  A
+# perk never reaches the Daily Run, because a ranked run swaps the whole loadout for
+# DAILY_LOADOUT, which carries none -- so the shared seed stays fair without a special case.
+PERK_TRAITS = {
     'overclock': {'pips': -1, 'perfect_stun_mult': 2.0},
     'featherweight': {'pips': -1, 'dash_cooldown_mult': 0.6},
     'ironclad': {'pips': 2, 'no_double_jump': True},
@@ -350,10 +350,13 @@ SKINS = (  # (skin, name, description, price)
     ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 400),
     ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 400),
     ('shadow', 'Shadow Purple', 'Dark void energy', 500),
-    ('overclock', 'Overclock', 'One less pip. Perfect dashes stun twice as long', 600),
     ('acid', 'Acid Lime', 'Corrosive lime burn', 900),
     ('cobalt', 'Cobalt Surge', 'Deep electric blue', 1100),
     ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 1400),
+)
+
+PERKS = (  # (perk, name, description, price)
+    ('overclock', 'Overclock', 'One less pip. Perfect dashes stun twice as long', 600),
     ('featherweight', 'Featherweight', 'One less pip. Phase Dash recharges far faster', 1200),
     ('ironclad', 'Ironclad', 'Two more pips. No double jump', 1500),
 )

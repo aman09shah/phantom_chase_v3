@@ -146,8 +146,8 @@ def test_no_vignette_is_an_almost_empty_stage(g):
     """
     g.total_coins = 20_000
     g.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
-                              "revival_potion": 1, "skin": "overclock",
-                              "owned_skins": ["overclock", "ironclad"]})
+                              "revival_potion": 1, "skin": "acid", "perk": "overclock",
+                              "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     for i, row in enumerate(g._shop_rows()):
         best = max(_stage_ink(g, i, ms) for ms in (0, 600, 1_200, 1_900))
         assert best > 0.015, (row["key"], best)
@@ -164,17 +164,17 @@ def test_every_row_can_be_previewed(g):
 
 def test_the_preview_measures_against_what_you_are_carrying(g):
     """'+2 pips' means nothing without the nine you already have."""
-    g.owned_abilities.update({"armor_level": 4, "double_jump": 1, "skin": "overclock"})
+    g.owned_abilities.update({"armor_level": 4, "double_jump": 1, "perk": "overclock"})
     view = g._shop_preview(_row(g, "ironclad"))
-    assert view["against"] == "vs Overclock (worn)"
+    assert view["against"] == "vs Overclock (equipped)"
     pips = next(c for c in view["changes"] if c.label == "INTEGRITY PIPS")
     assert (pips.was, pips.now, pips.direction) == ("9", "12", 1)
 
 
-def test_a_colour_skin_still_shows_what_leaving_the_worn_one_costs(g):
-    """Overclock trades a pip for perfect-dash stun, so walking away from it is a change."""
-    g.owned_abilities.update({"armor_level": 4, "skin": "overclock"})
-    moved = dict((c[0], c[3]) for c in g._shop_preview(_row(g, "acid"))["changes"])
+def test_taking_a_perk_off_shows_what_it_was_trading(g):
+    """Overclock trades a pip for perfect-dash stun, so going without it is a change."""
+    g.owned_abilities.update({"armor_level": 4, "perk": "overclock", "owned_perks": ["overclock"]})
+    moved = dict((c[0], c[3]) for c in g._shop_preview(_row(g, "overclock"))["changes"])
     assert moved["INTEGRITY PIPS"] == 1 and moved["PERFECT DASH STUN"] == -1
 
 
@@ -356,7 +356,9 @@ def test_a_continue_never_touches_banked_coins(g):
     g._continue_revive()                                    # no token: nothing happens
     assert g.continues_used == 2
 
-# ---- skins that change how you play -------------------------------------------------
+# ---- perks: trades, one worn at a time --------------------------------------------
+# Overclock, Featherweight and Ironclad were skins that also changed how you played.
+# They are perks now: bought once, one equipped at a time, and the look is the skin's.
 
 def _run_with(shell, abilities, ranked=False):
     shell.owned_abilities = dict(abilities)
@@ -366,34 +368,35 @@ def _run_with(shell, abilities, ranked=False):
 
 def test_overclock_trades_a_pip_for_a_longer_perfect_stun(shell):
     plain_pips, plain_stun = _run_with(shell, {"armor_level": 2})
-    over_pips, over_stun = _run_with(shell, {"armor_level": 2, "skin": "overclock"})
+    over_pips, over_stun = _run_with(shell, {"armor_level": 2, "perk": "overclock"})
     assert over_pips == plain_pips - 1
     assert over_stun == plain_stun * 2.0
 
 
-def test_a_colour_skin_changes_nothing_but_the_colour(shell):
+def test_a_skin_changes_nothing_but_the_colour(shell):
     plain = _run_with(shell, {"armor_level": 2})
-    assert _run_with(shell, {"armor_level": 2, "skin": "shadow"}) == plain
+    for skin, *_ in game.SKINS:
+        assert _run_with(shell, {"armor_level": 2, "skin": skin}) == plain, skin
 
 
-def test_a_trait_never_reaches_the_daily_run(shell):
-    # A ranked run swaps the whole loadout for DAILY_LOADOUT, which carries no skin,
-    # so the shared seed stays fair without the daily needing to know about traits.
+def test_a_perk_never_reaches_the_daily_run(shell):
+    # A ranked run swaps the whole loadout for DAILY_LOADOUT, which carries no perk,
+    # so the shared seed stays fair without the daily needing to know about them.
     ranked_plain = _run_with(shell, {"armor_level": 4}, ranked=True)
-    ranked_over = _run_with(shell, {"armor_level": 4, "skin": "overclock"}, ranked=True)
+    ranked_over = _run_with(shell, {"armor_level": 4, "perk": "overclock"}, ranked=True)
     assert ranked_over == ranked_plain
     shell.start_game(ranked=False)
 
 
-def test_a_trait_can_never_leave_a_runner_with_no_pips(shell):
-    pips, _ = _run_with(shell, {"skin": "overclock", "armor_level": 0})
+def test_a_perk_can_never_leave_a_runner_with_no_pips(shell):
+    pips, _ = _run_with(shell, {"perk": "overclock", "armor_level": 0})
     assert pips >= 1
 
 
 def test_featherweight_trades_a_pip_for_a_faster_dash(shell):
     plain_pips, _ = _run_with(shell, {"armor_level": 2, "dash": 1})
     plain_cooldown = shell.player.dash_cooldown_max
-    light_pips, _ = _run_with(shell, {"armor_level": 2, "dash": 1, "skin": "featherweight"})
+    light_pips, _ = _run_with(shell, {"armor_level": 2, "dash": 1, "perk": "featherweight"})
     assert light_pips == plain_pips - 1
     assert shell.player.dash_cooldown_max < plain_cooldown
 
@@ -401,9 +404,15 @@ def test_featherweight_trades_a_pip_for_a_faster_dash(shell):
 def test_ironclad_trades_the_double_jump_for_two_pips(shell):
     plain_pips, _ = _run_with(shell, {"armor_level": 2, "double_jump": 1})
     assert shell.player.can_double_jump
-    clad_pips, _ = _run_with(shell, {"armor_level": 2, "double_jump": 1, "skin": "ironclad"})
+    clad_pips, _ = _run_with(shell, {"armor_level": 2, "double_jump": 1, "perk": "ironclad"})
     assert clad_pips == plain_pips + 2
     assert not shell.player.can_double_jump
+
+
+def test_the_trait_skins_are_no_longer_skins():
+    skins = {key for key, *_ in game.SKINS}
+    assert not skins & set(game.PERK_TRAITS)
+    assert {key for key, *_ in game.PERKS} == set(game.PERK_TRAITS)
 
 
 def test_every_skin_on_sale_is_drawn_in_a_colour_of_its_own():
@@ -414,11 +423,35 @@ def test_every_skin_on_sale_is_drawn_in_a_colour_of_its_own():
     assert len({game.SKIN_COLOURS[key] for key in sold}) == len(sold)
 
 
-def test_the_traits_table_and_the_shop_agree(shell):
-    sold = {key for key, _name, _desc, _price in game.SKINS}
-    assert set(game.SKIN_TRAITS) <= sold          # no trait for a skin nobody can buy
+def test_every_perk_trait_is_read_by_the_run():
     # A trait nothing reads is a trait that does nothing, which is worse than no trait.
     reads = {"pips", "perfect_stun_mult", "dash_cooldown_mult", "no_double_jump"}
-    for skin, trait in game.SKIN_TRAITS.items():
-        assert set(trait) <= reads, skin
+    for perk, trait in game.PERK_TRAITS.items():
+        assert set(trait) <= reads, perk
 
+
+def test_perks_buy_equip_and_come_off(g):
+    g.total_coins = 5_000
+    assert g._buy(_row(g, "overclock"))
+    assert g.owned_abilities["perk"] == "overclock" and "overclock" in g.owned_abilities["owned_perks"]
+    assert g._buy(_row(g, "ironclad")) and g.owned_abilities["perk"] == "ironclad"   # one at a time
+    assert _row(g, "overclock")["state"] == "equip" and _row(g, "ironclad")["state"] == "equipped"
+    coins = g.total_coins
+    assert g._buy(_row(g, "ironclad"))                     # pressed again: taken off
+    assert "perk" not in g.owned_abilities and g.total_coins == coins
+    assert _row(g, "ironclad")["state"] == "equip"
+
+
+@pytest.mark.parametrize("worn", ["overclock", "pink"])
+def test_a_save_that_bought_a_trait_skin_keeps_it_as_a_perk(tmp_path, monkeypatch, worn):
+    import json
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    with open(game.SAVE_FILE, "w") as f:
+        json.dump({"total_coins": 10, "abilities": {"skin": worn, "owned_skins": ["pink", "overclock", "ironclad"]}}, f)
+    owned = game.Game().owned_abilities
+    assert owned["owned_skins"] == ["pink"]
+    assert owned["owned_perks"] == ["overclock", "ironclad"]
+    if worn == "overclock":                                 # the trait carries on; the look goes back to the default
+        assert owned["perk"] == "overclock" and "skin" not in owned
+    else:
+        assert owned["skin"] == "pink" and "perk" not in owned

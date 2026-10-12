@@ -24,9 +24,9 @@ LOADOUTS = [
     {"shoot": 1, "dash": 1},
     {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "revival_potion": 3,
      "magnet_upgrade": 1, "score_mult": 1},
-    {"armor_level": 2, "dash": 3, "double_jump": 1, "skin": "overclock"},
-    {"armor_level": 2, "dash": 3, "double_jump": 1, "skin": "featherweight"},
-    {"armor_level": 2, "dash": 3, "double_jump": 1, "skin": "ironclad"},
+    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "overclock"},
+    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "featherweight"},
+    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "ironclad"},
 ]
 
 
@@ -64,8 +64,8 @@ def test_buying_a_level_moves_exactly_what_it_says():
 
 def test_a_trade_shows_both_halves():
     """A skin that buys pips with the double jump has one of each, and says so."""
-    worn = {"armor_level": 4, "double_jump": 1, "skin": "overclock"}
-    moved = _moved(worn, {**worn, "skin": "ironclad"})
+    worn = {"armor_level": 4, "double_jump": 1, "perk": "overclock"}
+    moved = _moved(worn, {**worn, "perk": "ironclad"})
     assert moved["INTEGRITY PIPS"].direction == 1
     assert moved["DOUBLE JUMP"].direction == -1
     assert moved["PERFECT DASH STUN"].direction == -1
@@ -90,7 +90,7 @@ def test_every_stat_has_a_length_it_can_be_drawn_at():
 
 def test_a_cooldown_that_only_looks_the_same_still_counts_as_a_change():
     """Rounding the value before comparing would have hidden this one."""
-    worn = {"dash": 3, "skin": "featherweight"}
+    worn = {"dash": 3, "perk": "featherweight"}
     faster = _stat(worn, "DASH RECHARGE")
     plain = _stat({"dash": 3}, "DASH RECHARGE")
     assert faster.value < plain.value and faster.text != plain.text

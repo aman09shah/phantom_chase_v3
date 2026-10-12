@@ -327,9 +327,9 @@ SHOP_ITEMS = (
      tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in (75, 150, 250, 400))),
     ('revival_potion', 'Revival Potion', 'upgrade',
      tuple((price, '+1 revive token at the start of every run') for price in (120, 240, 480))),
-    ('magnet_upgrade', 'Coin Magnet+', 'ability', (
+    ('magnet_upgrade', 'Coin Magnet+', 'upgrade', (
         (100, 'Wider coin collection range'),)),
-    ('score_mult', 'Score Multiplier', 'ability', (
+    ('score_mult', 'Score Multiplier', 'upgrade', (
         (200, 'Doubles your score (not in the Daily Run)'),)),
 )
 # Perks: they change how you play.  Each is a trade, not an upgrade -- everyone who takes one

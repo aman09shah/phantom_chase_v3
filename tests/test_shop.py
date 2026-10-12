@@ -32,7 +32,52 @@ def g(shell):
 
 
 def _row(g, key):
-    return next(r for r in g._shop_rows() if r["key"] == key)
+    return next(r for r in g._all_shop_rows() if r["key"] == key)
+
+
+def _each_row(g):
+    """(index, row) for every row of every tab, with that tab open: what a player can reach."""
+    for tab, _ in game.SHOP_TABS:
+        g._open_shop_tab(tab)
+        yield from enumerate(g._shop_rows())
+
+
+# ---- the tabs ---------------------------------------------------------------------
+
+def test_the_shop_is_three_tabs_that_hold_everything_once(g):
+    tabs = {}
+    for tab, _ in game.SHOP_TABS:
+        g._open_shop_tab(tab)
+        tabs[tab] = [r["key"] for r in g._shop_rows()]
+    assert tabs["abilities"] == ["shoot", "dash", "double_jump"]
+    assert tabs["skins"] == [k for k, *_ in game.SKINS]
+    assert set(tabs["perks"]) == ({"armor_level", "revival_potion", "magnet_upgrade", "score_mult"}
+                                  | {k for k, *_ in game.PERKS} | {c[0] for c in game.CONSUMABLES})
+    everything = [k for keys in tabs.values() for k in keys]
+    assert sorted(everything) == sorted(r["key"] for r in g._all_shop_rows())
+
+
+def test_left_and_right_change_tabs_and_start_the_list_over(g):
+    g._shop_selected, g._shop_scroll = 2, 0
+    g._handle_shop_key(pg.K_RIGHT)
+    assert g._shop_tab == "perks" and g._shop_selected is None
+    g._handle_shop_key(pg.K_RIGHT)
+    assert g._shop_tab == "skins"
+    g._handle_shop_key(pg.K_RIGHT)                      # it stops at the end rather than wrapping
+    assert g._shop_tab == "skins"
+    g._handle_shop_key(pg.K_LEFT)
+    assert g._shop_tab == "perks"
+
+
+def test_clicking_a_tab_opens_it(g):
+    g._handle_shop_click(g._shop_tab_rect(2).center)
+    assert g._shop_tab == "skins"
+
+
+def test_the_shop_opens_on_abilities(g):
+    g._open_shop_tab("skins")
+    g.open_shop()
+    assert g._shop_tab == "abilities"
 
 
 # ---- buying ------------------------------------------------------------------------
@@ -83,13 +128,14 @@ def test_something_is_for_sale_within_two_first_runs():
 def test_the_shop_works_from_the_keyboard(g):
     g.total_coins = 160
     g.owned_abilities["shoot"] = 1
+    g._open_shop_tab("perks")
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == 0
     g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
     assert g._shop_selected == len(g._shop_rows()) - 1
     assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view
+    g._handle_shop_key(pg.K_LEFT)
     blaster = next(i for i, r in enumerate(g._shop_rows()) if r["key"] == "shoot")
-    g._shop_selected = blaster - 1
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == blaster
     g._handle_shop_key(pg.K_RETURN)
@@ -148,7 +194,7 @@ def test_no_vignette_is_an_almost_empty_stage(g):
     g.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
                               "revival_potion": 1, "skin": "acid", "perk": "overclock",
                               "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
-    for i, row in enumerate(g._shop_rows()):
+    for i, row in _each_row(g):
         best = max(_stage_ink(g, i, ms) for ms in (0, 600, 1_200, 1_900))
         assert best > 0.015, (row["key"], best)
 
@@ -156,7 +202,7 @@ def test_no_vignette_is_an_almost_empty_stage(g):
 def test_every_row_can_be_previewed(g):
     """Including the ones that cannot be bought, which still have to draw something."""
     g.total_coins = 5_000
-    for i, row in enumerate(g._shop_rows()):
+    for i, row in _each_row(g):
         g._shop_selected = i
         g._shop_preview(row)
         g.draw()
@@ -455,3 +501,10 @@ def test_a_save_that_bought_a_trait_skin_keeps_it_as_a_perk(tmp_path, monkeypatc
         assert owned["perk"] == "overclock" and "skin" not in owned
     else:
         assert owned["skin"] == "pink" and "perk" not in owned
+
+
+def test_a_pad_or_the_arrows_reach_the_tabs_through_the_game(g):
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT, mod=0, unicode="", scancode=0))
+    assert g._shop_tab == "perks"
+    g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(1, 0), instance_id=0, joy=0, hat=0))
+    assert g._shop_tab == "skins"

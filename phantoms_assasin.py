@@ -510,7 +510,11 @@ def score_breakdown(player, owned_abilities):
 # save stores the level reached under the key; saves from before levels stored
 # True, which reads as level 1.  Every ability and upgrade used to cost 795
 # coins in all -- about five runs -- and did not help anyone survive longer.
-SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 120, 58, HEIGHT - 90
+SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 164, 58, HEIGHT - 90
+# The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
+SHOP_TABS = (('abilities', 'ABILITIES'), ('perks', 'PERKS'), ('skins', 'SKINS'))
+SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_W, SHOP_TAB_GAP = 116, 38, 196, 16
+SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the rest of SHOP_ITEMS are perks
 # The list sits to the left so the preview can have the other half.  Its width is
 # unchanged: the row text is written to fit 620 and the status column starts 440 in.
 SHOP_LIST_X, SHOP_LIST_W = 40, 620
@@ -6619,7 +6623,9 @@ class Game:
         self._countdown_last_beep = -1
         self.state = STATE_COUNTDOWN
 
-    def open_shop(self): self._shop_scroll = 0; self._shop_selected = None; self.state = STATE_SHOP
+    def open_shop(self):
+        self._open_shop_tab('abilities')
+        self.state = STATE_SHOP
     def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
     def exit_game(self): self._save(); pygame.quit(); sys.exit()   # exit() is absent from frozen builds
     def resume_game(self): self._begin_countdown()
@@ -7993,6 +7999,37 @@ class Game:
         gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 24))
 
     def _shop_rows(self):
+        """The open tab's rows, in the order they are listed."""
+        tab = getattr(self, '_shop_tab', 'abilities')
+        rows = [r for r in self._all_shop_rows() if self._shop_tab_of(r) == tab]
+        if tab == 'perks':                  # owned for good first, then the trades, then the one-run shelf
+            order = {'upgrade': 0, 'ability': 0, 'perk': 1, 'consumable': 2}
+            rows.sort(key=lambda r: order[r['category']])
+        return rows
+
+    @staticmethod
+    def _shop_tab_of(row):
+        if row['category'] == 'skin':
+            return 'skins'
+        return 'abilities' if row['key'] in SHOP_MOVES else 'perks'
+
+    def _open_shop_tab(self, tab):
+        self._shop_tab, self._shop_selected, self._shop_scroll = tab, None, 0
+
+    def _shop_tab_rect(self, i):
+        width = len(SHOP_TABS) * SHOP_TAB_W + (len(SHOP_TABS) - 1) * SHOP_TAB_GAP
+        left = SHOP_LIST_X + (SHOP_LIST_W - width) // 2
+        return pygame.Rect(left + i * (SHOP_TAB_W + SHOP_TAB_GAP), SHOP_TAB_Y, SHOP_TAB_W, SHOP_TAB_H)
+
+    def _draw_shop_tabs(self):
+        for i, (tab, name) in enumerate(SHOP_TABS):
+            r, on = self._shop_tab_rect(i), tab == getattr(self, '_shop_tab', 'abilities')
+            gfx.rect(screen, (50, 50, 105) if on else (24, 24, 48), r, border_radius=8)
+            gfx.rect(screen, NEON_CYAN if on else (90, 90, 120), r, 3 if on else 2, border_radius=8)
+            label = text_surface(name, 26, WHITE if on else (160, 160, 185))
+            gfx.blit(screen, label, (r.centerx - label.get_width() // 2, r.centery - label.get_height() // 2))
+
+    def _all_shop_rows(self):
         """Every shop row as it stands now: what the next purchase is, and its state.
 
         state is 'buy', 'locked' (a move not yet earned), 'owned' or 'earned'
@@ -8418,13 +8455,14 @@ class Game:
             off = int(math.cos(t + y_line*0.01)*10)
             gfx.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line+off))
 
-        title = self.font_big.render("UPGRADE SHOP", True, NEON_YELLOW)
-        gfx.blit(screen, title, (WIDTH//2 - title.get_width()//2, 20))
+        title = self.font_big.render("SHOP", True, NEON_YELLOW)
+        gfx.blit(screen, title, (WIDTH//2 - title.get_width()//2, 14))
         avail = self.total_coins + (self.player.coins if self.player else 0)
         # Draw coin icon next to available coins
-        self._draw_coin_icon(WIDTH//2 - 120, 82, 8)
+        self._draw_coin_icon(WIDTH//2 - 120, 76, 8)
         ct = self.font.render(f"Available: {avail}", True, NEON_YELLOW)
-        gfx.blit(screen, ct, (WIDTH//2 - 95, 84))
+        gfx.blit(screen, ct, (WIDTH//2 - 95, 78))
+        self._draw_shop_tabs()
 
         # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
         mx, my = mouse_pos()
@@ -8480,7 +8518,8 @@ class Game:
         gfx.rect(screen, NEON_CYAN if back_hover else WHITE, back_r, 3, border_radius=10)
         back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
         gfx.blit(screen, back_txt, back_txt.get_rect(center=back_r.center))
-        hint = self.font_sm.render("UP / DOWN + ENTER to buy  |  ESC to go back", True, (80, 80, 100))
+        hint = self.font_sm.render("LEFT / RIGHT: tabs  |  UP / DOWN + ENTER to buy  |  ESC to go back",
+                                   True, (80, 80, 100))
         gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 20))
 
     @staticmethod
@@ -8687,6 +8726,9 @@ class Game:
         back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
         if back_r.collidepoint(pos):
             self.sound.play('click'); self.to_menu(); return
+        for i, (tab, _) in enumerate(SHOP_TABS):
+            if self._shop_tab_rect(i).collidepoint(pos):
+                self.sound.play('click'); self._open_shop_tab(tab); return
         i = self._shop_row_at(pos)
         if i is not None:
             self._shop_selected = i
@@ -8701,6 +8743,14 @@ class Game:
         """UP / DOWN choose a row, scrolling it into view; ENTER buys or equips it."""
         rows = self._shop_rows()
         selected = getattr(self, '_shop_selected', None)
+        if key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+            tabs = [t for t, _ in SHOP_TABS]
+            at = tabs.index(getattr(self, '_shop_tab', 'abilities'))
+            step = -1 if key in (pygame.K_LEFT, pygame.K_a) else 1
+            if 0 <= at + step < len(tabs):
+                self._open_shop_tab(tabs[at + step])
+                self.sound.play('click')
+            return
         if key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
             step = -1 if key in (pygame.K_UP, pygame.K_w) else 1
             if selected is None:

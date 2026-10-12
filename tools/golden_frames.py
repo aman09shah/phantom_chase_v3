@@ -133,10 +133,11 @@ def capture(out_dir):
                               "revival_potion": 1, "skin": "acid", "perk": "overclock",
                               "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     G.open_shop()
-    rows = {row["key"]: i for i, row in enumerate(G._shop_rows())}
     for key in ("shoot", "dash", "double_jump", "magnet_upgrade", "armor_level",
                 "revival_potion", "score_mult", "ironclad", "acid"):
-        G._shop_selected = rows[key]
+        row = next(r for r in G._all_shop_rows() if r["key"] == key)
+        G._open_shop_tab(G._shop_tab_of(row))
+        G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)
         for ms in (0, 600, 1_200, 1_900):
             shot(f"shop_{key}_{ms:05d}ms", ms)
 

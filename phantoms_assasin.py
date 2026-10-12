@@ -12,7 +12,7 @@ except ImportError:         # a build without numpy plays the baked files instea
 import random
 import math
 import time
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import ClassVar, List
@@ -42,6 +42,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, SysFont, alpha_ellipse
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, skyline
+from phantom_chase import tutorial as tut
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -3866,6 +3867,104 @@ class InfiniteWorldGenerator:
         for p in self.powerups: p.draw(surface, cam_x, t)
 
 
+class TutorialGate(Platform):
+    """The wall at the end of a tutorial section: solid until you have done what it asks."""
+
+    def draw(self, surface, cam_x, t):
+        sx = self.x - cam_x
+        if not -self.width < sx < WIDTH + 50:
+            return
+        pulse = 0.55 + 0.45 * abs(math.sin(t * 3))
+        gfx.blit(surface, alpha_rect(self.width, int(self.height), (0, 200, 255, int(60 * pulse)), 0),
+                 (int(sx), int(self.y)))
+        for y in range(int(self.y) + 12, int(self.y + self.height), 36):     # bars of light, not a wall of brick
+            gfx.line(surface, NEON_CYAN, (sx, y), (sx + self.width, y - 10), 2)
+        for x in (sx, sx + self.width):
+            gfx.line(surface, WHITE, (x, self.y), (x, self.y + self.height), 2)
+
+
+class TutorialWorld(InfiniteWorldGenerator):
+    """The tutorial's street: the course's pieces, handed out a chunk at a time, nothing generated.
+
+    Built for one section onwards: the gates of the sections before it are already open.
+    """
+
+    VENT_TOP = GROUND_Y - 360       # the vent lifts to just over its ledge
+    RUN_ON = 4000                   # plain street past the last gate
+
+    def __init__(self, from_section=0):
+        super().__init__()
+        self._chunks = {}           # chunk -> [(list name, object)]
+        self.gates = {}             # section -> its TutorialGate, while shut
+        self.triggers = []          # [x, kind, arg]: the Phantom's scripted moments
+        self._lay_out(from_section)
+
+    def _put(self, where, obj, x):
+        self._chunks.setdefault(max(0, int(x // CHUNK_WIDTH)), []).append((where, obj))
+
+    def _lay_out(self, from_section):
+        gaps = []
+        for i, s in enumerate(tut.COURSE):
+            x0 = tut.section_start(i)
+            for kind, off, *args in s.pieces:
+                x = x0 + off
+                if kind == 'wall':
+                    self._put('obstacles', Obstacle(x, GROUND_Y, 'barrier'), x)
+                elif kind == 'block':
+                    w, h = args
+                    self._put('platforms', Platform(x, GROUND_Y - h, w, h), x)
+                elif kind == 'gap':
+                    gaps.append((x, x + args[0]))
+                elif kind == 'spikes':
+                    for k in range(args[0]):
+                        self._put('obstacles', Obstacle(x + k * Obstacle.TYPES['hazard']['width'], GROUND_Y, 'hazard'), x)
+                elif kind == 'vent':
+                    self._put('vents', Updraft(x, self.VENT_TOP), x)
+                elif kind == 'pad':
+                    self._put('pads', LaunchPad(x, GROUND_Y), x)
+                elif kind == 'coins':
+                    n, step, height = args
+                    for k in range(n):
+                        self._put('coins', Coin(x + k * step, GROUND_Y - height), x + k * step)
+                elif kind == 'powerup':
+                    self._put('powerups', PowerUp(x, GROUND_Y - 30, args[0]), x)
+                elif kind == 'ledge':
+                    height, w = args
+                    self._put('platforms', Platform(x, GROUND_Y - height, w, 22), x)
+                elif kind in ('tell', 'ambush'):
+                    self.triggers.append([x, kind, args[0] if args else None])
+            if i >= from_section:
+                end = x0 + s.length
+                gate = TutorialGate(end - 40, 0, 40, GROUND_Y)
+                self.gates[i] = gate
+                self._put('platforms', gate, gate.x)
+        # The ground, a chunk at a time like the generator's, with the course's gaps cut out
+        for cid in range(0, (tut.course_end() + self.RUN_ON) // CHUNK_WIDTH + 1):
+            left, right = cid * CHUNK_WIDTH, (cid + 1) * CHUNK_WIDTH + 50
+            for g0, g1 in sorted(gaps):
+                if g1 <= left or g0 >= right:
+                    continue
+                if g0 > left:
+                    self._put('platforms', Platform(left, GROUND_Y, g0 - left, 150, cid), left)
+                left = max(left, g1)
+            if left < right:
+                self._put('platforms', Platform(left, GROUND_Y, right - left, 150, cid), cid * CHUNK_WIDTH)
+        self.gaps = sorted(gaps)
+
+    def generate_chunk(self, chunk_id):
+        if chunk_id in self.generated_chunks:
+            return
+        self.generated_chunks.add(chunk_id)
+        for where, obj in self._chunks.pop(chunk_id, ()):
+            getattr(self, where).append(obj)
+
+    def open_gate(self, section):
+        gate = self.gates.pop(section, None)
+        if gate is not None and gate in self.platforms:
+            self.platforms.remove(gate)
+        return gate
+
+
 # ============================================================================
 # MENU SYSTEM
 # ============================================================================
@@ -5042,7 +5141,7 @@ class SimCore:
     def reset_world_state(self):
         """Clear the run.  The simulation half of the old Game.reset_game()."""
         self.frame = 0
-        self.world = InfiniteWorldGenerator()
+        self.world = self._new_world()
         self.player = None; self.enemy = None
         self.cyber_gun = CyberGun()
         self.heli_bomber = HeliBomber()
@@ -5070,9 +5169,17 @@ class SimCore:
         """
         return max(0.0, self.difficulty + self.dda_offset)
 
+    def _new_world(self):
+        """The street a run is built on: generated, for every run but the tutorial's."""
+        return InfiniteWorldGenerator()
+
+    def _distance_difficulty(self):
+        """How hard the level and the player's speed are from distance alone."""
+        return self.player.distance / DIFFICULTY_STEP_PX
+
     def init_world(self):
         """Build the opening chunks, the player and the chaser."""
-        self.world = InfiniteWorldGenerator()
+        self.world = self._new_world()
         if getattr(self, 'world_seed', None) is not None:
             self.world.seed_level(self.world_seed)
         for i in range(5):
@@ -5209,7 +5316,7 @@ class SimCore:
         t = self.sim_time
 
         # Difficulty scales with distance (slower)
-        self.difficulty = self.player.distance / DIFFICULTY_STEP_PX
+        self.difficulty = self._distance_difficulty()
         if self.dda is not None:
             self.dda_offset = float(self.dda.offset(self))
         if self.level_dda is not None:
@@ -5437,6 +5544,171 @@ class SimCore:
             watch(body_before, hunter_body_state(self.player))
 
         events['died'] = self.player.health <= 0
+        return events
+
+
+class TutorialSim(SimCore):
+    """The real simulation, run on the tutorial's course.
+
+    What it changes and nothing else: a hand-built street (TutorialWorld), a fixed
+    loadout and pace, threats only in their own sections, and a section's start
+    instead of a death.  Each section ends at a gate that opens once its needs are
+    met; stand at a shut one and you are sent back to try again.
+    """
+
+    GATE_RETRY_FRAMES = 90          # stood at a shut gate this long: back to try again
+    RESPAWN_AT = 100                # how far into its runway a section starts you
+    PHANTOM_BEHIND_PX = 300
+    # The gun and the bomber wait 10s and 6s at the least between shots in a run.
+    # Here they come sooner, or a player sprinting through would never see one.
+    GUN_EVERY_S = 1.5
+    HELI_EVERY_S = 2.0
+    SPRINT_FRAMES = 20              # held this long counts as having sprinted (the in-run tip's measure)
+
+    def __init__(self, particles, sound, camera, skin=None):
+        self.skin = skin
+        super().__init__(particles, sound, camera, dict(tut.LOADOUT), move_unlocks=())
+
+    def reset_world_state(self):
+        self.section, self.done, self.retrying, self.finished = 0, Counter(), False, False
+        self._at_gate = self._sprinting = 0
+        super().reset_world_state()
+
+    def _new_world(self):
+        return TutorialWorld(self.section)
+
+    def _distance_difficulty(self):
+        return 0.0                  # the same pace from the first section to the last
+
+    def _update_setpiece(self, events):
+        pass                        # the course scripts its own (the 'tell' and 'ambush' pieces)
+
+    def init_world(self):
+        """The world built for the current section, and the runner at its start with full pips."""
+        super().init_world()
+        p = self.player
+        if self.skin:
+            p.skin_color = self.skin            # the look is theirs; the traits are not
+        p.world_x = float(tut.section_start(self.section) + self.RESPAWN_AT)
+        p.y, p.on_ground = float(GROUND_Y), True
+        p.distance = p.world_x - SPAWN_X
+        self.camera.x = p.world_x - SPAWN_X
+        self._at_gate = self._sprinting = 0
+        self._apply_threats()
+
+    def _enter(self, section, retrying=False):
+        self.section, self.retrying = section, retrying
+        self.done = Counter()
+        self.init_world()
+
+    def restart_section(self):
+        self._enter(self.section)
+
+    def skip_section(self):
+        if self.section + 1 >= len(tut.COURSE):
+            self.finished = True
+        else:
+            self._enter(self.section + 1)
+
+    def _apply_threats(self):
+        threats = tut.COURSE[self.section].threats if self.section < len(tut.COURSE) else frozenset()
+        for name, threat in (('gun', self.cyber_gun), ('heli', self.heli_bomber)):
+            if name in threats:
+                if not threat.active:
+                    threat.appear_time = self.game_time
+            else:
+                threat.active, threat.appear_time = False, float('inf')
+                if name == 'gun':
+                    threat.projectiles.clear()
+                else:
+                    threat.bombs.clear()
+        e = self.enemy
+        e.active = 'phantom' in threats
+        if e.active:
+            e.world_x = self.player.world_x - self.PHANTOM_BEHIND_PX
+            e.y, e.vx, e.vy, e.stunned = float(GROUND_Y), 0.0, 0.0, 0
+
+    def _hurry_threats(self):
+        gun, heli, t = self.cyber_gun, self.heli_bomber, self.game_time
+        if gun.active:
+            gun.last_damage_time = min(gun.last_damage_time, t - gun.no_damage_threshold + self.GUN_EVERY_S)
+        if heli.active:
+            heli.drop_timer = min(heli.drop_timer, t - heli.drop_interval(self.threat_difficulty) + self.HELI_EVERY_S)
+
+    def prompt(self):
+        """What to do here, as (action or None, words); None once the course is done."""
+        if self.finished or self.section >= len(tut.COURSE):
+            return None
+        at = self.player.world_x - tut.section_start(self.section)
+        _, action, words = [pr for pr in tut.COURSE[self.section].prompts if pr[0] <= max(0, at)][-1]
+        return action, ("AGAIN: " + words) if self.retrying else words
+
+    def needs_met(self):
+        return all(self.done[k] >= n for k, n in tut.COURSE[self.section].needs)
+
+    def step(self, dt, keys):
+        p, e = self.player, self.enemy
+        jumps_before, grounded = p.jump_count, p.on_ground
+        stuns_before = e.stun_count
+        taken = {id(pu) for pu in self.world.powerups if pu.collected}
+        self._hurry_threats()
+        for trigger in self.world.triggers:
+            if trigger[0] is not None and p.world_x >= trigger[0]:
+                trigger[0] = None
+                if trigger[1] == 'tell' and e.active:
+                    e.telegraph, e.telegraph_timer, e.tell_started = trigger[2], PHANTOM_TELL_FRAMES, trigger[2]
+                elif trigger[1] == 'ambush' and e.active:
+                    self._ambush()
+        events = super().step(dt, keys)
+        events['died'] = False      # the tutorial puts you back; it never ends a run
+        events['tutorial'] = None
+
+        # What the player just did, counted towards the section's needs
+        if p.jump_count > jumps_before:
+            self.done['double_jump' if not grounded and p.jumps_left == 0 and p.can_double_jump else 'jump'] += 1
+        if p.dash_started:
+            self.done['dash'] += 1
+            if not grounded:
+                self.done['aero_dash'] += 1
+        self._sprinting = self._sprinting + 1 if keys[pygame.K_RIGHT] else 0
+        if self._sprinting == self.SPRINT_FRAMES:
+            self.done['sprint'] += 1
+        if p.lifting:
+            self.done['vent'] = max(1, self.done['vent'])
+        if p.launched:
+            self.done['pad'] += 1
+        self.done['combo'] = max(self.done['combo'], p.combo)
+        for pu in self.world.powerups:
+            if pu.collected and id(pu) not in taken:
+                self.done[pu.ptype] += 1
+        if e.stun_count > stuns_before:
+            self.done['stun'] += 1
+
+        if p.health <= 0:
+            self._enter(self.section, self.retrying)
+            events['tutorial'] = 'respawn'
+            return events
+        gate = self.world.gates.get(self.section)
+        if gate is not None and self.needs_met():
+            self.world.open_gate(self.section)
+            self.particles.emit(gate.x, GROUND_Y - 150, 30, NEON_CYAN, speed=(2, 7), life=(15, 35), size=(2, 5))
+            self.sound.play('level_up')
+            events['tutorial'] = 'opened'
+        elif gate is not None and p.get_rect().right >= gate.x - 2:
+            self._at_gate += 1
+            if self._at_gate >= self.GATE_RETRY_FRAMES:
+                self._enter(self.section, retrying=True)
+                events['tutorial'] = 'retry'
+                return events
+        else:
+            self._at_gate = 0
+        if p.world_x >= tut.section_start(self.section + 1):
+            if self.section + 1 >= len(tut.COURSE):
+                self.finished = True
+                events['tutorial'] = 'finished'
+            else:
+                self.section, self.retrying, self.done = self.section + 1, False, Counter()
+                self._apply_threats()
         return events
 
 

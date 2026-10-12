@@ -422,6 +422,7 @@ STATE_SETTINGS = 9
 STATE_STATS = 10
 STATE_CONTROLS = 11
 STATE_MODES = 12
+STATE_TUTORIAL_END = 13
 
 
 # Player settings, persisted in the save file (Settings menu).
@@ -5763,6 +5764,8 @@ class Game:
             abilities = self.save_data.get('abilities', {})
             tips = ['jump', 'sprint'] + [m for m in Player.MOVE_FLAGS if abilities.get(m)]
         self.tips_done = set(tips or ())
+        self.tutorial = False           # the tutorial is running (its own sim stands in for the run's)
+        self.tutorial_done = bool(self.save_data.get('tutorial_done', False))
         self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
@@ -6036,6 +6039,58 @@ class Game:
         else:
             self.sound.play('beep_go')
         self.sound.play_music('game')
+
+    # ---- the tutorial ----------------------------------------------------------------
+    # A safe, hand-built course (docs/specs/2026-10-12-tutorial-design.md).  It runs on a
+    # TutorialSim that stands in for the run's sim while it lasts, and goes through its own
+    # update, which leaves out everything a run writes: tips, moves, revives, missions,
+    # stats and the run history.  All it ever saves is that you finished it.
+
+    def start_tutorial(self):
+        if not self.tutorial:
+            self._run_sim = self.sim
+        self.sim = TutorialSim(self.particles, self.sound, self.camera, skin=self.owned_abilities.get('skin'))
+        self.tutorial = True
+        self.loadout = dict(tut.LOADOUT)
+        self.reset_game(); self._init_world()
+        self.revives = 0
+        self._tip = None
+        self.state = STATE_PLAYING
+        self._runin = self.RUNIN_FRAMES
+        self.sound.play_music('game')
+
+    def leave_tutorial(self, to='menu'):
+        """Back to the run's own sim, then to the main menu, the mode screen or the shop."""
+        if self.tutorial:
+            self.sim, self.tutorial = self._run_sim, False
+            self.loadout = self.owned_abilities
+            self.camera.x = 0
+        if to == 'menu':
+            self.to_menu()
+            return
+        self.sound.play_music('menu')
+        (self.open_modes if to == 'modes' else self.open_shop)()
+
+    def _update_tutorial(self, dt):
+        keys = self.input.game_keys(pygame.key.get_pressed())
+        health_before, stuns_before = self.player.health, self.enemy.stun_count
+        events = self.sim.step(dt, keys)
+        self._heartbeat()
+        self._update_tension()
+        if 0 < self.player.health < health_before:
+            self.damage_flash = 12
+            self._hitstop = max(self._hitstop, HITSTOP_HURT)
+        if self.enemy.stun_count > stuns_before:
+            self._hitstop = max(self._hitstop, HITSTOP_STUN)
+        if events['perfect']:
+            self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
+            self._perfect_at = self.game_time
+        if events['tutorial'] == 'finished':
+            self.tutorial_done = True
+            self._save(bank_coins=False)
+            self.state = STATE_TUTORIAL_END
+        if self.damage_flash > 0: self.damage_flash -= 1
+        if self.level_up_flash > 0: self.level_up_flash -= 1
 
     # What a shelf item gives, per unit of the loadout key it adds to
     SHELF_UNITS: ClassVar[dict] = {'armor_level': ('PIP', ARMOR_PIPS_PER_LEVEL),
@@ -6413,8 +6468,9 @@ class Game:
         if self.settings.get('mode') not in MODES:
             self.settings['mode'] = 'rookie'
         self.settings['adaptive_difficulty'] = self.settings['mode'] == 'adaptive'
-        self._apply_adaptive_difficulty()
-        self._apply_mode()
+        if not getattr(self, 'tutorial', False):     # the tutorial's Phantom is the scripted one, always
+            self._apply_adaptive_difficulty()
+            self._apply_mode()
 
     # ---- modes ----------------------------------------------------------------------
 
@@ -7104,7 +7160,9 @@ class Game:
         coins into the bank, which would zero that run's end-of-run coin bonus.
         """
         try:
-            if bank_coins:
+            # The tutorial's coins and score are practice: closing the window mid-course
+            # used to bank them like a run's.
+            if bank_coins and not getattr(self, 'tutorial', False):
                 self.high_score = max(self.score, self.high_score)
                 if self.player:
                     self.total_coins += self.player.coins
@@ -7124,6 +7182,7 @@ class Game:
                 'daily_history': getattr(self, 'daily_history', {}),
                 'moves_earned': True,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
+                'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
                 'dda_skill': round(float(getattr(self, 'dda_skill', 0.0)), 3),
             }
             # Write a temporary file and swap it in.  Writing in place meant a
@@ -7170,6 +7229,9 @@ class Game:
                 self._continue_decline()
             return
         if self.state != STATE_PLAYING or not self.world_ready: return
+        if self.tutorial:
+            self._update_tutorial(dt)
+            return
 
         # Bindings and gamepads, answered as the fixed keys the simulation reads
         keys = self.input.game_keys(pygame.key.get_pressed())

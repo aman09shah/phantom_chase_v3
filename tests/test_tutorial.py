@@ -265,3 +265,95 @@ def test_skip_and_restart_section():
     assert sim.section == 1 and sim.player.world_x == pytest.approx(start) and not sim.done
     _at(sim, len(tut.COURSE) - 1).skip_section()
     assert sim.finished
+
+
+# ---- the shell: playing it inside the game, saving only that you finished --------
+
+import json
+import os
+
+
+@pytest.fixture
+def shell():
+    g = game.Game()
+    g.state = game.STATE_MENU
+    return g
+
+
+def _drive(g, bot, frames=20000):
+    """Play through Game.update, with *bot* at the keys, until the state changes."""
+    g.input.game_keys = lambda pressed: bot(g.sim)
+    for _ in range(frames):
+        g.update(1 / 60)
+        if g.state != game.STATE_PLAYING:
+            break
+
+
+def _saved():
+    with open(game.SAVE_FILE) as f:
+        return json.load(f)
+
+
+def test_playing_the_tutorial_leaves_the_save_as_it_was(shell):
+    g = shell
+    g.total_coins, g.high_score, g.tips_done = 500, 1234, {'jump'}
+    g.stats['runs'] = 3
+    g._save()
+    before = _saved()
+    g.start_tutorial()
+    _drive(g, Bot())
+    assert g.state == game.STATE_TUTORIAL_END and g.tutorial_done
+    g.leave_tutorial('menu')
+    after = _saved()
+    assert after.pop('tutorial_done') is True
+    before.pop('tutorial_done', None)
+    assert after == before
+    assert not os.path.exists(game.RUNS_FILE)              # no run written to the history
+
+
+def test_quitting_mid_tutorial_banks_nothing(shell):
+    g = shell
+    g.total_coins, g.high_score = 500, 1234
+    g.start_tutorial()
+    g.player.coins, g.sim.score = 40, 99999
+    g._save()                                             # what closing the window does
+    assert _saved()['total_coins'] == 500 and _saved()['high_score'] == 1234
+    assert g.total_coins == 500
+
+
+def test_no_tip_is_retired_by_the_tutorial(shell):
+    g = shell
+    g.tips_done = set()
+    g.start_tutorial()
+    _drive(g, Bot(), frames=900)                          # jumps, sprints and double jumps
+    assert g.tips_done == set()
+
+
+def test_settings_changed_mid_tutorial_leave_its_phantom_alone(shell):
+    g = shell
+    g.settings['mode'] = 'hunter'
+    g.start_tutorial()
+    g.toggle_setting('sound')
+    assert g.sim.controller_factory is None and g.sim.dda is None
+
+
+def test_a_run_after_the_tutorial_is_an_ordinary_run(shell):
+    g = shell
+    g.start_tutorial()
+    _drive(g, Bot(), frames=120)
+    g.leave_tutorial('modes')
+    assert g.state == game.STATE_MODES and not g.tutorial
+    g.play_mode('rookie')
+    assert type(g.sim) is game.SimCore
+    assert g.sim.cyber_gun.appear_time == game.CYBER_GUN_APPEARS_S
+    assert not g.player.aero_dash and not g.player.can_double_jump      # this save owns neither
+
+
+def test_the_tutorial_never_offers_a_continue(shell):
+    g = shell
+    g.start_tutorial()
+    g.revives = 3
+    g.player.health = 0
+    g.input.game_keys = lambda pressed: Keys(set())
+    g.update(1 / 60)
+    assert g.state == game.STATE_PLAYING and g.player.health == g.player.max_health

@@ -64,7 +64,8 @@ def test_breaking_into_a_sprint_takes_a_moment():
         seen.append(e.vx)
     steps = [b - a for a, b in zip(seen, seen[1:])]
     assert max(steps) <= game.PHANTOM_ACCEL + 1e-6, f"jumped {max(steps):.2f} px/frame in one frame"
-    assert seen[-1] == pytest.approx(e.speed * e.sprint_mult), "and it never got there"
+    assert seen[-1] == pytest.approx(e.target_vx, abs=0.6), "and it never got there"
+    assert seen[-1] > cruising * 1.5, "and that was not a sprint"
 
 
 def test_easing_off_a_sprint_takes_a_moment_too():
@@ -96,7 +97,7 @@ def test_the_scripted_chase_does_not_flicker_between_sprint_and_run():
     assert switches <= 1, f"it switched {switches} times"          # once it is going, it goes on
     # ...but a real change of gap still changes its mind, both ways
     assert A[brain.act(obs(edge + 400))] == 'sprint'
-    assert A[brain.act(obs(edge - 150))] != 'sprint'
+    assert A[brain.act(obs(edge - game.PHANTOM_SPRINT_HYSTERESIS - 10))] != 'sprint'
 
 
 # ---- facing ------------------------------------------------------------------------------
@@ -261,3 +262,31 @@ def test_over_a_whole_chase_it_never_lurches(seed):
     # a wall it runs into stops it dead, as it does the runner: rare, not every second
     assert lurches <= 25, f"{lurches} lurches in 40s"
     assert reversals <= 6, f"it turned round {reversals} times in 40s"
+
+
+# ---- holding a distance ------------------------------------------------------------------
+
+def _steady_runner_gaps(speed, frames=1800):
+    """The gap behind a runner going at one speed down an empty street."""
+    sim = _sim()
+    sim.world.platforms[:] = [game.Platform(-1000, game.GROUND_Y, 10 ** 6, 150)]
+    sim.world.obstacles[:] = []
+    p, e = sim.player, sim.enemy
+    e.controller = game.ScriptedChaser(ability_range=0)     # just the chase, no Rage bursts
+    p.y = e.y = float(game.GROUND_Y)
+    e.world_x = p.world_x - 300
+    gaps = []
+    for _ in range(frames):
+        p.world_x += speed
+        p.vx = p.scroll_speed = speed
+        e.update(p, sim.world.platforms, sim.particles, 2.0, 60.0, sim.world.obstacles)
+        gaps.append(p.world_x - e.world_x)
+    return gaps[600:]                      # once it has caught up and settled
+
+
+@pytest.mark.parametrize("speed", [5.5, 6.5, 7.5])
+def test_behind_a_steady_runner_it_holds_its_distance_instead_of_surging(speed):
+    """Sprint flat out, drop to a run, fall back, sprint again: it swung 120px every 2s."""
+    gaps = _steady_runner_gaps(speed)
+    assert max(gaps) - min(gaps) < 30, f"the gap swung {min(gaps):.0f}-{max(gaps):.0f}px"
+    assert 60 < sum(gaps) / len(gaps) < 260, "and it held it somewhere you can see it"

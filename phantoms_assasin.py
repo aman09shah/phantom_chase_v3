@@ -1969,13 +1969,15 @@ class ScriptedChaser(ChaseController):
         # Trailing badly: close the gap.  Two thresholds, not one: with a single line a
         # gap sitting on it switched sprint and run every decision, every four frames.
         # It starts where it always did -- any later and the opening gap is off screen --
-        # and once going it keeps going until it has made real ground.
+        # and once going it stays on the pace: the sprint eases itself down as it closes
+        # (ChaserEnemy.apply_action), so it settles behind a runner rather than surging
+        # past where it should be, dropping to a run, falling back and surging again.
         gap = self.catchup_distance + 200 * obs.grace
         if self.sprinting:
             self.sprinting = obs.dist > gap - PHANTOM_SPRINT_HYSTERESIS
         else:
             self.sprinting = obs.dist > gap
-        if self.sprinting:
+        if obs.dist > gap:
             return A.index('sprint')
         # Player is above and we are grounded: climb.
         if obs.on_ground and obs.dy < self.climb_threshold:
@@ -1986,7 +1988,7 @@ class ScriptedChaser(ChaseController):
         # A barrier is about to be run into: jump it rather than grind on it.
         if obs.barrier_ahead and obs.on_ground:
             return A.index('jump')
-        return A.index('advance')
+        return A.index('sprint' if self.sprinting else 'advance')
 
 
 class ExternalController(ChaseController):
@@ -2243,7 +2245,13 @@ class ChaserEnemy:
         if name == 'advance':
             self.target_vx = toward * self.speed
         elif name == 'sprint':
-            self.target_vx = toward * self.speed * self.sprint_mult
+            # Flat out from far back, easing toward a run as it closes, so behind a
+            # steady runner it settles where its speed matches theirs.  A sprint that
+            # was all or nothing surged 100px past that and fell back, every 2s: the
+            # chase swung forward and back like a yo-yo.
+            pace = (abs(self._last_dx) - PHANTOM_PACE_NEAR) / PHANTOM_PACE_RAMP
+            boost = 1 + (self.sprint_mult - 1) * min(1.0, max(0.0, pace))
+            self.target_vx = toward * self.speed * boost
         elif name == 'hold':
             self.target_vx = 0.0
         elif name == 'retreat':

@@ -118,7 +118,9 @@ PHANTOM_ATTACK_COOLDOWN = 60
 # sprint/advance switch went 2.8 -> 8.4 -> 2.8 px a frame between single frames.
 PHANTOM_ACCEL = 0.55            # px/frame it can gain each frame: a sprint in ~10 frames
 PHANTOM_BRAKE = 0.8             # ...and shed: it digs in a little harder than it pushes off
-PHANTOM_SPRINT_HYSTERESIS = 100 # the scripted chase sprints past its gap and keeps on until this inside it
+PHANTOM_PACE_NEAR = 20          # a sprint is no faster than a run this close...
+PHANTOM_PACE_RAMP = 200         # ...and full out this much further back: it settles ~120px behind
+PHANTOM_SPRINT_HYSTERESIS = 180 # the scripted chase sprints past its gap and keeps the pace until this inside it
 # With the player overhead it used to turn round every frame and shiver 1.4px each way.
 PHANTOM_DEADZONE = 6            # px either side of the player it treats as "there"
 PHANTOM_ARRIVE = 48             # ...easing off over this much more as it closes on one overhead...

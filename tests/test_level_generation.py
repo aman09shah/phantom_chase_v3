@@ -36,20 +36,51 @@ def test_the_generator_knows_the_players_real_size():
 
 # ---- coins -------------------------------------------------------------------
 
+def _lines(coins):
+    """Coins split into lines: neighbours one line spacing apart, in x order."""
+    out = []
+    for c in sorted(coins, key=lambda c: c.x):
+        if out and c.x - out[-1][-1].x == game.COIN_LINE_SPACING:
+            out[-1].append(c)
+        else:
+            out.append([c])
+    return out
+
+
 @pytest.mark.parametrize("seed", SEEDS)
-def test_coins_sit_on_one_uniform_grid(seed):
+def test_street_coins_come_in_even_lines(seed):
+    """Lone coins 400 px apart read as an empty street beside the rooftops' lines."""
     world = _world(seed)
-    spacing = game._COIN_SPACING_X
-    xs = {c.x for c in world.coins if c.kind == "grid"}
-    assert all(x % spacing == spacing // 2 for x in xs)
-    slots = range(spacing // 2, 60 * game.CHUNK_WIDTH, spacing)
-    for x in slots:
-        if x in xs or x < game.SPAWN_X + 50:
-            continue
-        # the only empty slots are ones a power-up already occupies, or a rooftop
-        # run's or a gap's trail replaces
-        routed = any(a <= x <= b for a, b in world.routes + world.trails)
-        assert routed or any(abs(p.x - x) < 40 for p in world.powerups), f"no coin at x={x}"
+    lines = _lines(c for c in world.coins if c.kind == "grid")
+    assert lines
+    assert all(len(line) == game.STREET_LINE_COINS for line in lines), [len(line) for line in lines]
+    for line in lines:                       # on the world's slots, so the rhythm is the same everywhere
+        assert (line[0].x - game.STREET_LINE_EVERY // 2) % game.STREET_LINE_EVERY in game.STREET_LINE_SHIFTS
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_every_straight_line_keeps_one_spacing(seed):
+    """Street, rooftop and skyline lines were 400, 100 and 90 apart, the arcs 50."""
+    world = _world(seed)
+    for p in world.platforms:
+        if p.route or p.sky:
+            on = sorted(c.x for c in world.coins if c.kind in ("roof", "sky") and p.x <= c.x <= p.x + p.width
+                        and abs(c.y - (p.y - game._COIN_Y_ABOVE_SURFACE)) < 2)
+            assert all(b - a == game.COIN_LINE_SPACING for a, b in zip(on, on[1:])), on
+    for left, right in world.trails:
+        arc = sorted(c.x for c in world.coins if c.kind == "trail" and left <= c.x <= right)
+        assert all(abs((b - a) - game.COIN_LINE_SPACING) <= game.COIN_LINE_SPACING * 0.35
+                   for a, b in zip(arc, arc[1:])), arc
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_no_two_coins_sit_on_each_other(seed):
+    """An arc between two rooftops ran through the rooftops' own lines: 500-odd pairs in 1,600 chunks."""
+    world = _world(seed)
+    coins = sorted(world.coins, key=lambda c: c.x)
+    for i, a in enumerate(coins):
+        for b in coins[i + 1:i + 10]:
+            assert (b.x - a.x) ** 2 + (b.y - a.y) ** 2 >= game.COIN_MIN_GAP ** 2, (a.kind, b.kind, a.x, b.x)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -123,7 +154,7 @@ def test_rooftops_pay_more_than_the_street(seed):
     world = _world(seed)
     for roof in _roofs(world):
         on_top = [c for c in world.coins if c.kind == "roof" and roof.x <= c.x <= roof.x + roof.width]
-        assert len(on_top) >= roof.width // game.ROOF_COIN_SPACING
+        assert len(on_top) >= roof.width // game.COIN_LINE_SPACING
     street = [c for c in world.coins if c.kind == "grid"
               and any(a <= c.x <= b for a, b in world.routes)]
     assert not street

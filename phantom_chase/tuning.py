@@ -180,8 +180,6 @@ PX_PER_M = 50
 # up top, with gaps to fall through (and lose the combo); nothing on the street below.
 ROOFTOP_CHANCE = 0.2           # a chunk's chance of a rooftop run...
 ROOFTOP_CHANCE_STACKS = 0.45    # ...in a district of rooftops
-ROOF_COIN_SPACING = 100         # coins along the rooftops, this far apart
-TRAIL_COIN_SPACING = 50         # coins tracing a jump's arc over a gap
 # ---- the way up -------------------------------------------------------------------------
 # A jump clears about 140 px, so every platform the generator makes has to sit within
 # ~98 px of the last one: the whole level lived in a 196 px band of a 720 px screen and
@@ -204,7 +202,6 @@ SKYLINE_RUN = (2, 4)            # platforms in a skyline run
 SKYLINE_W = (120, 190)
 SKYLINE_GAP = (70, 110)
 SKYLINE_LEAD = (130, 240)       # the first platform sits this far past the pad it serves
-SKYLINE_COIN_SPACING = 90       # the high road pays better: coins this close together
 PAD_COLUMN = 64                 # a launch rises through this much air either side of the pad
 # The Phantom cannot use a pad -- it has no feet to speak of -- so if the skyline were
 # reachable only by launching, going up would simply end the chase.  It rises instead,
@@ -230,7 +227,6 @@ UPDRAFT_DRAG = 0.55             # falling through one without holding is slowed 
 UPDRAFT_TAPER = 110             # it eases off over this much of the top of the column
 UPDRAFT_FROM_CHUNK = 6
 UPDRAFT_CHANCE = 0.3            # ...in a chunk that has no pad of its own
-UPDRAFT_COIN_LIFT = 70          # coins climbing the column, this far apart
 
 PHANTOM_RISE_ABOVE = 130        # the player this far overhead and it starts to climb
 PHANTOM_RISE_SETTLE = 30        # ...and it stops once level with them
@@ -242,6 +238,17 @@ PHANTOM_RISE_SETTLE = 30        # ...and it stops once level with them
 PHANTOM_RISE_SPEED = 8.0        # px a frame, against a launch that leaves at 26.5
 
 POINTS_PER_M = 10
+# ---- where coins and power-ups go -------------------------------------------------------
+# One rhythm for every line of coins -- street, rooftop, skyline, vent, the arcs over gaps --
+# where there were five (400, 100, 90, 70 and 50 px apart).
+COIN_LINE_SPACING = 80
+COIN_EDGE_INSET = 22            # a line on a platform starts this far in from either edge
+STREET_LINE_COINS = 4           # the street's coins come in lines of this many...
+STREET_LINE_EVERY = 900         # ...one to a slot this far apart: a run pays what it did (5.7 coins a chunk)
+STREET_LINE_SHIFTS = (0, 200, 400)   # how far along its slot a line may move to find level ground
+COIN_MIN_GAP = 40               # no coin nearer another than this
+POWERUP_COIN_GAP = 45           # ...or a power-up
+POWERUP_CLEAR_PX = 60           # a power-up stands this far clear of walls, spikes and gaps
 COIN_POINTS = 25
 COMBO_STEP = 10                 # every 10 coins in a row raises what a coin is worth...
 COMBO_MAX_MULT = 3              # ...up to three times

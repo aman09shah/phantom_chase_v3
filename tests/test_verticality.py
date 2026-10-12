@@ -140,7 +140,8 @@ def test_the_high_road_pays_better_and_carries_no_walls(seed):
     on_sky = [c for c in world.coins if c.kind == "sky"]
     assert on_sky, f"seed {seed} put no coins on the skyline"
     span = sum(p.width for p in sky)
-    assert len(on_sky) / span > 1 / game._COIN_SPACING_X * 2, "the skyline is no better paid than the street"
+    street_rate = game.STREET_LINE_COINS / game.STREET_LINE_EVERY
+    assert len(on_sky) / span > street_rate * 2, "the skyline is no better paid than the street"
     for wall in world.obstacles:
         assert not any(p.x <= wall.x <= p.x + p.width and abs(p.y - wall.y) < 40 for p in sky), \
             "a wall on the skyline: its risk is the height, not the traffic"

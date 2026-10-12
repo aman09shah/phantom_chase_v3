@@ -3258,10 +3258,10 @@ _LANDING_REACH = _JUMP_AIRTIME * BASE_SCROLL_SPEED * 1.5 * 1.2
 # Coins sit on one grid anchored to the world: exactly this far apart
 # everywhere, across chunk boundaries and whatever the layout below them.
 # 400px keeps the coin rate close to the old layout's ~2.2 per 800px chunk.
-_COIN_SPACING_X = 400
 _COIN_Y_ABOVE_SURFACE = 45  # Coins float this many pixels above their surface
 _COIN_AIR_LIFT = 60         # ...and this much higher again over a gap, on a jump's path
 _COIN_CLEARANCE = 20        # a coin this near a wall or ledge edge sits on top of it, not beside it
+_ARC_OVERHANG = 45          # a gap's arc of coins starts and ends this far past its edges
 
 
 class InfiniteWorldGenerator:
@@ -3492,28 +3492,11 @@ class InfiniteWorldGenerator:
 
         # === POWER-UPS — skip for spawn chunks ===
         if chunk_id >= 2 and random.random() < 0.09 + diff * 0.01:
-            ptype = random.choice(['shield', 'speed', 'magnet'])
-            chunk_plats = [p for p in self.platforms
-                           if p.chunk_id == chunk_id and p.height < 30
-                           and p.y >= _PLATFORM_CEILING]
-            if chunk_plats:
-                target = random.choice(chunk_plats)
-                self.powerups.append(PowerUp(target.x + target.width//2,
-                                           target.y - 50, ptype, chunk_id))
-            else:
-                self.powerups.append(PowerUp(cs + CHUNK_WIDTH//2, GROUND_Y - 80, ptype, chunk_id))
+            self._place_powerup(chunk_id, random.choice(['shield', 'speed', 'magnet']))
 
         # === HEAL POWER-UP — only when player HP < 50%, lower spawn rate ===
         if chunk_id >= 2 and self.fixed is None and self.player_health_ratio < 0.5 and random.random() < 0.04:
-            chunk_plats = [p for p in self.platforms
-                           if p.chunk_id == chunk_id and p.height < 30
-                           and p.y >= _PLATFORM_CEILING]
-            if chunk_plats:
-                target = random.choice(chunk_plats)
-                self.powerups.append(PowerUp(target.x + target.width//2,
-                                           target.y - 50, 'heal', chunk_id))
-            else:
-                self.powerups.append(PowerUp(cs + CHUNK_WIDTH//2, GROUND_Y - 80, 'heal', chunk_id))
+            self._place_powerup(chunk_id, 'heal')
 
         # === COINS — last, once everything they sit above exists ===
         self._place_coins(chunk_id)
@@ -3569,6 +3552,8 @@ class InfiniteWorldGenerator:
                 continue
             w = random.randint(90, 140)
             ledge_x = (x - width // 2 - 20 - w) if side < 0 else (x + width // 2 + 20)
+            if ledge_x - _COIN_CLEARANCE < chunk_id * CHUNK_WIDTH:
+                continue                    # it would reach back over street already laid with coins
             # Clear of the run overhead by a full jump.  Without this a step could
             # come to rest 40px under a skyline platform, where standing on it means
             # hitting your head on every jump.
@@ -3590,8 +3575,8 @@ class InfiniteWorldGenerator:
         self.routes.append((min(p.x for p in here) - _COIN_CLEARANCE,
                             max(p.x + p.width for p in here) + _COIN_CLEARANCE))
         # Coins climbing the column: what says "this goes up" before you try it
-        for cy in range(int(GROUND_Y) - UPDRAFT_COIN_LIFT, int(top) + 40, -UPDRAFT_COIN_LIFT):
-            self.coins.append(Coin(int(x), cy, chunk_id, 'sky'))
+        for cy in range(int(GROUND_Y) - COIN_LINE_SPACING, int(top) + 40, -COIN_LINE_SPACING):
+            self._add_coin(int(x), cy, chunk_id, 'sky')
         return True
 
     def _clear_spot(self, chunk_id, column):
@@ -3687,16 +3672,50 @@ class InfiniteWorldGenerator:
         self.routes.append((roofs[0].x - _COIN_CLEARANCE, roofs[-1].x + roofs[-1].width + _COIN_CLEARANCE))
         return roofs
 
+    def _place_powerup(self, chunk_id, ptype):
+        """A power-up on one of this chunk's ledges, or on its street, where it is safe to take.
+
+        Clear of walls, spikes and gaps by POWERUP_CLEAR_PX -- one in six stood against
+        one, so taking it meant a hit -- and off the coins, at the height a coin floats
+        there, so it is run through like one.  It hung 80 px over the street, out of
+        reach without a jump, while the coins beside it were not.
+        """
+        cs = chunk_id * CHUNK_WIDTH
+        # The same draw from the world's random stream as ever, so the rest of the
+        # level is generated exactly as it was; the spots tried after it are fixed.
+        ledges = [p for p in self.platforms if p.chunk_id == chunk_id and p.height < 30
+                  and p.y >= _PLATFORM_CEILING]
+        target = random.choice(ledges) if ledges else None
+        spots = []
+        if target is not None and not (target.route or target.sky):    # a run's line is its own
+            spots.append(int(target.x + target.width / 2))
+        spots += [cs + int(CHUNK_WIDTH * f) for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.42, 0.58, 0.27, 0.73, 0.12, 0.88)]
+        clear = POWERUP_CLEAR_PX
+        for x in spots:
+            y = self._coin_height(x)
+            if any(o.get_rect().inflate(2 * clear, 2 * clear).collidepoint(x, y) for o in self.obstacles):
+                continue
+            # the arc over a gap reaches _ARC_OVERHANG past it, and a run's span is its own
+            if any(a - clear - _ARC_OVERHANG < x < b + clear + _ARC_OVERHANG for a, b in self.gaps):
+                continue
+            if any(a <= x <= b for a, b in self.routes):
+                continue
+            if not all((c.x - x) ** 2 + (c.y - y) ** 2 >= POWERUP_COIN_GAP ** 2 for c in self.coins):
+                continue
+            self.powerups.append(PowerUp(x, y, ptype, chunk_id))
+            return True
+        return False
+
     def _arc(self, left, right, surface_y, chunk_id):
         """Coins tracing a jump across (left, right), from *surface_y* and back to it.
 
         Where a step stands on the way the line lifts over it, onto it: the
         landing it traces.  A wall on the way and the ordinary coins stay instead.
         """
-        half = (right - left) / 2 + 45
+        half = (right - left) / 2 + _ARC_OVERHANG
         mid = (left + right) / 2
         rise = min(_SAFE_JUMP_HEIGHT * 0.75, 30 + (right - left) * 0.6)
-        n = max(3, int(2 * half // TRAIL_COIN_SPACING) + 1)
+        n = max(3, round(2 * half / COIN_LINE_SPACING) + 1)
         xs = [mid - half + 2 * half * i / (n - 1) for i in range(n)]
         c = _COIN_CLEARANCE
         if any(o.active and abs(o.x - x) <= o.width // 2 + c for o in self.obstacles for x in xs):
@@ -3706,7 +3725,7 @@ class InfiniteWorldGenerator:
             y = surface_y - _COIN_Y_ABOVE_SURFACE - rise * (1 - u * u)
             if self._solid_near(int(x)):
                 y = min(y, self._coin_height(int(x)))
-            self.coins.append(Coin(int(x), int(y), chunk_id, 'trail'))
+            self._add_coin(int(x), int(y), chunk_id, 'trail')
         self.trails.append((mid - half - _COIN_CLEARANCE, mid + half + _COIN_CLEARANCE))
 
     def _solid_near(self, x):
@@ -3718,49 +3737,88 @@ class InfiniteWorldGenerator:
                 or any(o.active and abs(o.x - x) <= o.width // 2 + c for o in self.obstacles))
 
     def _place_route_coins(self, chunk_id):
-        """Trails over this chunk's gaps, and the coin line along its rooftops."""
+        """The coin lines along this chunk's rooftops and skyline, then the arcs.
+
+        Lines first: an arc ran from one rooftop to the next straight through both
+        rooftops' own lines, two rows of coins on top of each other.  Laid after, an
+        arc gives way (_add_coin) where it meets one.
+        """
         cs = chunk_id * CHUNK_WIDTH
+        roofs = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.route),
+                       key=lambda p: p.x)
+        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky),
+                     key=lambda p: p.x)
+        for roof, kind in [(r, 'roof') for r in roofs] + [(r, 'sky') for r in sky]:
+            self._line_on(roof, kind, chunk_id)
         for left, right in self.gaps:
             if cs <= left < cs + CHUNK_WIDTH:
                 self._arc(left, right, GROUND_Y, chunk_id)
-        roofs = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.route),
-                       key=lambda p: p.x)
-        for roof in roofs:
-            for x in range(int(roof.x) + 25, int(roof.x + roof.width) - 15, ROOF_COIN_SPACING):
-                self.coins.append(Coin(x, int(roof.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, 'roof'))
         for a, b in pairwise(roofs):
             self._arc(a.x + a.width, b.x, max(a.y, b.y), chunk_id)
-        # The skyline's own line, tighter than the rooftops': what makes the
-        # climb worth the risk of coming down in the wrong place.
-        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky),
-                     key=lambda p: p.x)
-        for roof in sky:
-            for x in range(int(roof.x) + 20, int(roof.x + roof.width) - 12, SKYLINE_COIN_SPACING):
-                self.coins.append(Coin(x, int(roof.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, 'sky'))
+
+    def _line_on(self, plat, kind, chunk_id):
+        """A line of coins along a platform, at the one line spacing, centred on it."""
+        room = int(plat.width) - 2 * COIN_EDGE_INSET
+        if room < 0:
+            return
+        n = room // COIN_LINE_SPACING + 1
+        x0 = int(plat.x + plat.width / 2 - (n - 1) * COIN_LINE_SPACING / 2)
+        for i in range(n):
+            self._add_coin(x0 + i * COIN_LINE_SPACING, int(plat.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, kind)
+
+    def _coin_free(self, x, y):
+        """Nothing here a coin would sit on top of: another coin, or a power-up."""
+        return (all((c.x - x) ** 2 + (c.y - y) ** 2 >= COIN_MIN_GAP ** 2
+                    for c in self.coins if abs(c.x - x) < COIN_MIN_GAP)
+                and all((pu.x - x) ** 2 + (pu.y - y) ** 2 >= POWERUP_COIN_GAP ** 2
+                        for pu in self.powerups if abs(pu.x - x) < POWERUP_COIN_GAP))
+
+    def _add_coin(self, x, y, chunk_id, kind='grid'):
+        """Every coin comes in through here, and none lands on another or on a power-up."""
+        if self._coin_free(x, y):
+            self.coins.append(Coin(x, y, chunk_id, kind))
 
     def _place_coins(self, chunk_id):
-        """One coin every ``_COIN_SPACING_X`` pixels, on a grid anchored to the world.
+        """The street's coins: a short line on each of the world's slots, and the routes'.
 
-        Anchored to world x rather than to each chunk, platform or gap, so the
-        spacing is identical everywhere -- across chunk boundaries too --
-        whatever the layout.  Each coin floats a fixed height above the highest
-        solid thing at its x: a wall top, a platform, or the ground.  Over a gap
-        it floats at a fixed height on a jump's path.  Placed after obstacles
-        and power-ups exist, so nothing is deleted afterwards; a slot a power-up
-        already occupies is left to the power-up.
+        They were lone coins 400 px apart, against lines 90-100 apart on the rooftops:
+        an empty-looking street beside a crowded sky.  Now a line of STREET_LINE_COINS
+        every STREET_LINE_EVERY px -- the same coins a metre, gathered into something
+        that reads as a path.  The slots are anchored to world x, so the rhythm is the
+        same across chunks and layouts; a line moves along its slot (STREET_LINE_SHIFTS)
+        to find level ground, and is left out rather than broken where it cannot.
+        Each coin floats a fixed height over what is under it, as before.
         """
         cs = chunk_id * CHUNK_WIDTH
         self._place_route_coins(chunk_id)
-        offset = _COIN_SPACING_X // 2
-        k = max(0, -(-(cs - offset) // _COIN_SPACING_X))
-        x = offset + k * _COIN_SPACING_X
-        while x < cs + CHUNK_WIDTH:
-            behind_spawn = chunk_id == 0 and x < SPAWN_X + 50
-            taken = any(abs(pu.x - x) < 40 for pu in self.powerups if pu.chunk_id == chunk_id)
-            routed = any(left <= x <= right for left, right in self.routes + self.trails)
-            if not behind_spawn and not taken and not routed:
-                self.coins.append(Coin(x, self._coin_height(x), chunk_id))
-            x += _COIN_SPACING_X
+        first = STREET_LINE_EVERY // 2
+        k = max(0, -(-(cs - first - max(STREET_LINE_SHIFTS)) // STREET_LINE_EVERY))
+        slot = first + k * STREET_LINE_EVERY
+        while slot < cs + CHUNK_WIDTH:
+            self._street_line(slot, cs, chunk_id)
+            slot += STREET_LINE_EVERY
+
+    def _street_line(self, slot, cs, chunk_id):
+        fallback = None
+        for shift in STREET_LINE_SHIFTS:
+            xs = [slot + shift + i * COIN_LINE_SPACING for i in range(STREET_LINE_COINS)]
+            if xs[0] < cs or xs[-1] >= cs + CHUNK_WIDTH:
+                continue                        # the next chunk is not built: nothing to measure on
+            if chunk_id == 0 and xs[0] < SPAWN_X + 50:
+                continue
+            if any(left <= x <= right for x in xs for left, right in self.routes + self.trails):
+                continue
+            ys = [self._coin_height(x) for x in xs]
+            if not all(self._coin_free(x, y) for x, y in zip(xs, ys)):
+                continue
+            if len(set(ys)) == 1:
+                for x, y in zip(xs, ys):
+                    self._add_coin(x, y, chunk_id)
+                return
+            fallback = fallback or (xs, ys)     # over a wall: it rises onto it, if nowhere is level
+        if fallback:
+            for x, y in zip(*fallback):
+                self._add_coin(x, y, chunk_id)
 
     def _coin_height(self, x):
         # Within _COIN_CLEARANCE of a wall or ledge edge counts as above it, so

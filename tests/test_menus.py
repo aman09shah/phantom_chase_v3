@@ -186,11 +186,26 @@ def test_the_countdown_ring_stays_put_and_clear_of_the_bar(g):
     assert y - biggest > 140 + 80                       # below the CONTINUE? title
 
 
-def test_the_countdown_digit_sits_in_the_middle_of_its_ring(g):
+@pytest.mark.parametrize("scale", [1.0, 1.5])
+def test_the_countdown_digit_sits_in_the_middle_of_its_ring(g, monkeypatch, scale):
     """Placed by the top of its line box, a digit sat high: the box has room for accents.
 
-    Measured on the drawn screen, by the digit's own bright pixels."""
+    Measured on the drawn screen, by the digit's own bright pixels.  At 1.5 (a 1080p
+    screen) the digit once sat low and right: the text's ink rect, already in game
+    coordinates, was scaled down a second time."""
+    from phantom_chase import render, sprites
     _play(g, 60)
+    render.clear_caches(); sprites.clear_caches()
+    game.gfx.set_scale(scale)
+    monkeypatch.setattr(game, "screen", game.gfx.surface((game.WIDTH, game.HEIGHT)))
+    try:
+        _check_countdown_digit(g)
+    finally:
+        render.clear_caches(); sprites.clear_caches()
+        game.gfx.set_scale(1.0)
+
+
+def _check_countdown_digit(g):
     g.state, g.revives = game.STATE_CONTINUE, 1
     (cx, cy), _ = g._continue_ring(0)
     s = game.gfx.scale

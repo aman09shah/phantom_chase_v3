@@ -8123,8 +8123,9 @@ class Game:
     def _on_ink(surf, centre):
         """Where to blit text so its drawn pixels sit on *centre*, not its line box: a font's
         line box has room above for accents and below for descenders, so a digit centred by
-        its box sits high."""
-        ink = gfx.unscale(surf.get_bounding_rect())
+        its box sits high.  Text is a Canvas, whose bounding rect is already in game
+        coordinates: unscaling it again pulled the digit low and right on a 1080p screen."""
+        ink = surf.get_bounding_rect()
         return centre[0] - ink.centerx, centre[1] - ink.centery
 
     def _draw_continue_screen(self):

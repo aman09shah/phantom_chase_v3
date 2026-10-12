@@ -114,6 +114,16 @@ PHANTOM_BASE_SPEED = 2.8
 PHANTOM_GRACE_S = 15.0          # it starts slow and ramps to full speed over this long
 PHANTOM_GRACE_SLOWDOWN = 0.45   # ...starting at 55% speed
 PHANTOM_ATTACK_COOLDOWN = 60
+# It is a body, so its speed is steered toward what it wants rather than set.  Set, the
+# sprint/advance switch went 2.8 -> 8.4 -> 2.8 px a frame between single frames.
+PHANTOM_ACCEL = 0.55            # px/frame it can gain each frame: a sprint in ~10 frames
+PHANTOM_BRAKE = 0.8             # ...and shed: it digs in a little harder than it pushes off
+PHANTOM_SPRINT_HYSTERESIS = 100 # the scripted chase sprints past its gap and keeps on until this inside it
+# With the player overhead it used to turn round every frame and shiver 1.4px each way.
+PHANTOM_DEADZONE = 6            # px either side of the player it treats as "there"
+PHANTOM_ARRIVE = 48             # ...easing off over this much more as it closes on one overhead...
+PHANTOM_OVERHEAD = 40           # (at least this far above it)
+PHANTOM_ARRIVE_LEVEL = 24       # ...and this much on its level: 6 + 24 is inside the 40px catch
 PHANTOM_ABILITY_INTERVAL = 480
 PHANTOM_ABILITY_INTERVAL_MIN = 240
 PHANTOM_ABILITY_INTERVAL_PER_LEVEL = 30
@@ -239,6 +249,10 @@ PHANTOM_RISE_SETTLE = 30        # ...and it stops once level with them
 # (It is not what makes a run longer: pads add about 8% either way, from the stretch
 # of street a launch carries you over, and the climb speed leaves that untouched.)
 PHANTOM_RISE_SPEED = 8.0        # px a frame, against a launch that leaves at 26.5
+# It gathers into the climb and eases out of it at the top.  At one constant speed from
+# the first frame to the last it read as a lift, not a leap: floating.
+PHANTOM_RISE_ACCEL = 0.9        # climb rate it can gain each frame (full climb in ~9 frames)
+PHANTOM_RISE_BRAKE = 0.32       # ...and lose as it arrives: it eases out over the last ~100px
 
 POINTS_PER_M = 10
 # ---- where coins and power-ups go -------------------------------------------------------

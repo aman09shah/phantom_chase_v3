@@ -522,6 +522,61 @@ SHOP_PANEL_X, SHOP_PANEL_W = 700, 540
 # What the preview figure does, and for how long: the moves a trait changes are worth
 # seeing rather than reading, and a skin standing still is not what it looks like.
 PREVIEW_POSES = (('run', 1.7), ('jump', 0.65), ('dash', 0.65))
+# What each thing in the shop is, in the preview's own words.  No numbers: the stat rows under
+# them are derived from the constants, and a number written into a sentence drifts the
+# first time one is retuned.  A move's levels each have their own, since each adds
+# something different; (key, level) is the level the row is selling, 1 for the first.
+SHOP_BLURBS = {
+    ('shoot', 1): "A fireball, fired back at whatever is chasing you. A hit stuns the Phantom "
+                  "for a moment: time to open the gap. Earned by distance, never bought.",
+    ('shoot', 2): "The blaster recharges faster, so a missed shot costs you less and the next "
+                  "stun comes sooner.",
+    ('shoot', 3): "Every hit holds the Phantom still for longer: more ground from each shot that lands.",
+    ('dash', 1): "A burst forward that nothing can hurt. Dash through spikes, shots and the "
+                 "Phantom's reach. Earned by distance, never bought.",
+    ('dash', 2): "Aero Dash: a dash in mid-air holds your height, so a pit too wide to jump "
+                 "can still be crossed.",
+    ('dash', 3): "Phase Dash recharges faster: more dashes in every run, and less time "
+                 "spent without one.",
+    ('double_jump', 1): "Jump again in mid-air: over walls too tall for one jump, and out of "
+                        "trouble after a jump that was mistimed. Earned by distance.",
+    ('armor_level', 1): "Plating that takes one more hit before a run ends. Every hit costs a "
+                        "pip, whatever landed it, so each one is a mistake you can afford.",
+    ('revival_potion', 1): "A revive token at the start of every run. When a run ends, spend it "
+                           "to carry on from where you fell. Your coins are never touched.",
+    ('magnet_upgrade', 1): "Coins come to you from further off, and the magnet power-up pulls "
+                           "them in from wider still.",
+    ('score_mult', 1): "Doubles the score of every run, except the Daily Run, which stays the "
+                       "same for everyone.",
+    ('overclock', 1): "A trade: one pip less, and a perfect dash, timed as the Phantom lunges, "
+                      "stuns it twice as long. For players who read the lunge.",
+    ('featherweight', 1): "A trade: one pip less, and Phase Dash recharges far faster. Dash more, "
+                          "and survive a little less.",
+    ('ironclad', 1): "A trade: two more pips, and no double jump. Heavier, harder to bring down, "
+                     "and stuck closer to the street.",
+    ('spare_pip', 1): "One more pip, for the next run only. It waits on the shelf until a run "
+                      "uses it, and can be bought again.",
+    ('spare_revive', 1): "One more revive token, for the next run only. It waits on the shelf "
+                         "until a run uses it, and can be bought again.",
+    ('pink', 1): "Hot pink plating with a white-hot visor. Every skin plays exactly the same: "
+                 "this one is just louder about it.",
+    ('green', 1): "A toxic green glow, as if the droid had been left too long in the Foundry. "
+                  "A look, and nothing else.",
+    ('gold', 1): "A gold finish for a droid that has been around. A look, and nothing else: "
+                 "it plays like every other skin.",
+    ('crimson', 1): "Blood-red plating, the Phantom's own colour turned back on it. A look, "
+                    "and nothing else.",
+    ('ice', 1): "Pale crystal blue, cold against the neon. A look, and nothing else: every "
+                "skin plays the same.",
+    ('shadow', 1): "Deep violet, the colour of the city after the lights go. A look, and "
+                   "nothing else.",
+    ('acid', 1): "A corrosive lime that burns through the dark. A look, and nothing else: "
+                 "every skin plays the same.",
+    ('cobalt', 1): "Deep electric blue, like a live wire. A look, and nothing else: every "
+                   "skin plays the same.",
+    ('chrome', 1): "Polished steel that throws the city's light back at it. A look, and "
+                   "nothing else.",
+}
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
     'shoot': 'shoot at the Phantom, then faster recharge, then a longer stun',
     'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
@@ -8113,7 +8168,10 @@ class Game:
         elif row['category'] == 'consumable':
             against = "for one run"
         price = row['price'] if row['state'] == 'buy' else None
+        levels = next((lv for k, _, _, lv in SHOP_ITEMS if k == row['key']), None)
+        level = 1 if not levels else min(int(self.owned_abilities.get(row['key'], 0) or 0) + 1, len(levels))
         return {'title': row['label'].split('   ')[0].upper(), 'against': against,
+                'blurb': SHOP_BLURBS.get((row['key'], level), ''),
                 'skin': row['key'] if row['category'] == 'skin' else worn,
                 'changes': changes, 'price': price,
                 'left': None if price is None else self.total_coins - price}
@@ -8671,43 +8729,68 @@ class Game:
             gfx.rect(screen, NEON_GREEN if change.direction > 0 else NEON_RED,
                      (x + int(width * lo), y, max(2, int(width * (hi - lo))), 7), border_radius=3)
 
+    PREVIEW_STAGE_H = 190
+    PREVIEW_BLURB_PX = 22
+
+    def _wrap(self, text, size, width):
+        """*text* broken into lines no wider than *width* at *size*."""
+        font, lines, line = get_font(size), [], ""
+        for word in text.split():
+            trial = f"{line} {word}".strip()
+            if line and font.size(trial)[0] > width:
+                lines.append(line)
+                line = word
+            else:
+                line = trial
+        return lines + ([line] if line else [])
+
     def _draw_shop_preview(self, row):
-        """Beside the list: the thing happening, and every number it moves."""
-        panel = pygame.Rect(SHOP_PANEL_X, SHOP_LIST_TOP, SHOP_PANEL_W,
-                            SHOP_LIST_BOTTOM - SHOP_LIST_TOP)
+        """Beside the list: the thing happening, what it is, and every number it moves.
+
+        The panel is as tall as what it holds.  It used to run to the bottom of the list
+        whatever it held, and was empty for a third of its height; a skin's said
+        "Nothing it would change" and little else.
+        """
+        view = self._shop_preview(row)
+        x, top, w = SHOP_PANEL_X, SHOP_LIST_TOP, SHOP_PANEL_W
+        blurb = self._wrap(view['blurb'], self.PREVIEW_BLURB_PX, w - 40)
+        changes = view['changes'][:6]
+        stage_top = top + (74 if view['against'] else 52)
+        height = (stage_top - top + self.PREVIEW_STAGE_H + 12 + len(blurb) * 27
+                  + (10 + 42 * len(changes) if changes else 0)
+                  + (52 if view['price'] is not None else 8) + 6)
+        panel = self._shop_panel = pygame.Rect(x, top, w, height)
         gfx.blit(screen, alpha_rect(panel.w, panel.h, (16, 16, 34, 205), 10), panel.topleft)
         gfx.rect(screen, (70, 70, 100), panel, 2, border_radius=10)
-        view = self._shop_preview(row)
 
-        gfx.blit(screen, text_surface(view['title'][:26], 30, NEON_YELLOW), (panel.x + 20, panel.y + 14))
+        gfx.blit(screen, text_surface(view['title'][:26], 30, NEON_YELLOW), (x + 20, top + 14))
         if view['against']:
-            gfx.blit(screen, text_surface(view['against'], 21, (150, 150, 180)),
-                     (panel.x + 20, panel.y + 46))
+            gfx.blit(screen, text_surface(view['against'], 21, (150, 150, 180)), (x + 20, top + 46))
 
         t = pygame.time.get_ticks() / 1000
-        stage = pygame.Rect(panel.x + 12, panel.y + 74, panel.w - 24, 170)
+        stage = self._shop_stage = pygame.Rect(x + 12, stage_top, w - 24, self.PREVIEW_STAGE_H)
         self._draw_preview_scene(stage, row, SKIN_COLOURS.get(view['skin'], NEON_CYAN), t)
 
-        y = stage.bottom + 14
-        if not view['changes']:
-            gfx.blit(screen, text_surface("Nothing it would change", 22, (130, 130, 160)),
-                     (panel.x + 20, y))
-        for change in view['changes'][:6]:
+        y = stage.bottom + 12
+        for line in blurb:
+            gfx.blit(screen, text_surface(line, self.PREVIEW_BLURB_PX, (205, 205, 222)), (x + 20, y))
+            y += 27
+        if changes:
+            y += 10
+        for change in changes:
             colour = NEON_GREEN if change.direction > 0 else NEON_RED
-            gfx.blit(screen, text_surface(change.label, 20, (185, 185, 205)), (panel.x + 20, y))
-            gfx.blit(screen, text_surface(f"{change.was}  ->", 20, (140, 140, 165)), (panel.x + 300, y))
-            gfx.blit(screen, text_surface(change.now, 20, colour), (panel.x + 418, y))
-            self._draw_preview_bar(panel.x + 20, y + 24, panel.w - 40, change)
+            gfx.blit(screen, text_surface(change.label, 20, (185, 185, 205)), (x + 20, y))
+            gfx.blit(screen, text_surface(f"{change.was}  ->", 20, (140, 140, 165)), (x + 300, y))
+            gfx.blit(screen, text_surface(change.now, 20, colour), (x + 418, y))
+            self._draw_preview_bar(x + 20, y + 24, w - 40, change)
             y += 42
 
         if view['price'] is not None:
             short = view['left'] < 0
             gfx.blit(screen, text_surface(f"{view['price']:,} coins", 26,
-                                          NEON_RED if short else NEON_YELLOW),
-                     (panel.x + 20, panel.bottom - 42))
+                                          NEON_RED if short else NEON_YELLOW), (x + 20, panel.bottom - 42))
             left = (f"{abs(view['left']):,} short" if short else f"{view['left']:,} left after")
-            gfx.blit(screen, text_surface(left, 21, (150, 150, 180)),
-                     (panel.x + 210, panel.bottom - 39))
+            gfx.blit(screen, text_surface(left, 21, (150, 150, 180)), (x + 210, panel.bottom - 39))
 
     def _shop_row_rect(self, i):
         return pygame.Rect(SHOP_LIST_X, SHOP_LIST_TOP + i * SHOP_ROW_H - self._shop_scroll,

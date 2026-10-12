@@ -168,8 +168,7 @@ def _stage_ink(g, row_index, ms):
         g.draw()
     finally:
         game.pygame.time.get_ticks = was
-    panel_y = game.SHOP_LIST_TOP
-    stage = pygame.Rect(game.SHOP_PANEL_X + 12, panel_y + 74, game.SHOP_PANEL_W - 24, 170)
+    stage = g._shop_stage
     lit = 0
     for x in range(stage.x + 4, stage.right - 4, 6):
         for y in range(stage.y + 4, stage.bottom - 4, 6):
@@ -508,3 +507,57 @@ def test_a_pad_or_the_arrows_reach_the_tabs_through_the_game(g):
     assert g._shop_tab == "perks"
     g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(1, 0), instance_id=0, joy=0, hat=0))
     assert g._shop_tab == "skins"
+
+
+
+# ---- the preview says what a thing is ------------------------------------------------
+
+def _drawn_text(g, monkeypatch):
+    seen, real = [], game.text_surface
+    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: seen.append(str(text)) or real(text, *a, **k))
+    return seen
+
+
+def test_every_row_describes_itself(g, monkeypatch):
+    """'Nothing it would change' was most of what a skin's preview said."""
+    g.total_coins = 5_000
+    seen = _drawn_text(g, monkeypatch)
+    for i, row in _each_row(g):
+        view = g._shop_preview(row)
+        assert len(view["blurb"]) > 40, row["key"]
+        g._shop_selected = i
+        g.draw()
+    assert not [t for t in seen if "Nothing it would change" in t]
+
+
+def test_every_skin_and_level_has_words_of_its_own(g):
+    skins = [g._shop_preview(_row(g, k))["blurb"] for k, *_ in game.SKINS]
+    assert len(set(skins)) == len(skins)
+    levels = []
+    for owned in range(3):
+        g.owned_abilities["dash"] = owned
+        levels.append(g._shop_preview(_row(g, "dash"))["blurb"])
+    assert len(set(levels)) == 3                      # Aero Dash is not the faster recharge
+
+
+def test_the_words_carry_no_numbers_the_stats_already_show(g):
+    """Numbers in prose drift from the constants; the rows under the words are derived."""
+    import re
+    for _, row in _each_row(g):
+        assert not re.search(r"\d", g._shop_preview(row)["blurb"]), row["key"]
+
+
+def test_the_panel_ends_where_what_it_shows_does(g):
+    """It ran to the bottom of the list whatever it held, and was empty for a third of it."""
+    g.total_coins = 5_000
+    for i, row in _each_row(g):
+        g._shop_selected = i
+        g.draw()
+        panel = g._shop_panel
+        assert panel.h < game.SHOP_LIST_BOTTOM - game.SHOP_LIST_TOP, row["key"]
+        band = 0
+        for y in range(panel.bottom - 56, panel.bottom - 6, 3):
+            for x in range(panel.x + 10, panel.right - 10, 4):
+                r, gr, b, _ = game.screen.get_at((x, y))
+                band += r + gr + b > 300
+        assert band > 0, ("an empty band at the bottom of the panel", row["key"])

@@ -1,0 +1,115 @@
+"""The tutorial's course, as data: ten sections, what each asks of you, and what it puts in your way.
+
+docs/specs/2026-10-12-tutorial-design.md is the why.  In short: moves unlock by
+distance, so the first dash a player ever takes has the Phantom behind it.  This
+is the place to practise instead -- hand-built, the same for everyone, safe.
+
+Each section is a stretch of street with a gate at its end.  The gate opens
+once you have done what the section *needs* (jumped twice, dashed twice...);
+reach it without having done that and you are sent back to try again.  The
+simulation side is ``TutorialWorld`` and ``TutorialSim`` in phantoms_assasin;
+this module is only the course, with no pygame in it.
+
+Pieces are placed by their offset from the section's start:
+    ('wall', off)                       a standard barrier
+    ('block', off, w, h)                a solid block standing on the ground
+    ('gap', off, w)                     a hole in the ground
+    ('spikes', off, n)                  n spikes side by side
+    ('vent', off)                       an updraft, lifting to a ledge
+    ('pad', off)                        a launch pad
+    ('coins', off, n, step, height)     a line of coins, height above the ground
+    ('powerup', off, kind)
+    ('ledge', off, height, w)           a platform, height above the ground
+    ('tell', off, ability)              the Phantom winds up an ability here
+    ('ambush', off)                     ...and comes at you from ahead here
+"""
+
+from dataclasses import dataclass
+
+RUNWAY = 400                # clear street at every section start: room to read the prompt
+
+NEED_KINDS = frozenset({'jump', 'sprint', 'double_jump', 'dash', 'aero_dash', 'vent', 'pad',
+                        'combo', 'shield', 'speed', 'magnet', 'heal', 'stun'})
+PIECE_KINDS = frozenset({'wall', 'block', 'gap', 'spikes', 'vent', 'pad', 'coins', 'powerup',
+                         'ledge', 'tell', 'ambush'})
+
+# The same for everyone, whatever the save holds: every move, Aero Dash included
+# (Phase Dash level 2), the default pips, no skin trait.  The player's own loadout
+# would break sections for some -- Aero Dash is bought, and Ironclad has no double jump.
+LOADOUT = {'shoot': 1, 'dash': 2, 'double_jump': 1}
+
+
+@dataclass(frozen=True)
+class Section:
+    key: str
+    title: str
+    length: int                 # px of street, gate included
+    prompts: tuple              # ((offset, action or None, words), ...), the first at 0
+    needs: tuple = ()           # ((need, count), ...) before the gate opens
+    pieces: tuple = ()
+    threats: frozenset = frozenset()
+
+
+COURSE = (
+    Section('jump', "RUN AND JUMP", 1700,
+            ((0, 'jump', "JUMP THE WALL"), (850, 'jump', "AND THE GAP")),
+            (('jump', 2),),
+            (('wall', 600), ('gap', 1150, 90))),
+    Section('sprint', "SPRINT", 1300,
+            ((0, 'sprint', "HOLD TO RUN FASTER"),),
+            (('sprint', 1),)),
+    Section('double_jump', "DOUBLE JUMP", 1800,
+            ((0, 'jump', "AGAIN IN MID-AIR: TOO HIGH FOR ONE"),),
+            (('double_jump', 2),),
+            (('block', 600, 160, 180), ('block', 1250, 160, 180))),
+    Section('dash', "DASH", 1700,
+            ((0, 'dash', "DASH THROUGH: YOU CAN'T BE HURT"),),
+            (('dash', 2),),
+            (('spikes', 650, 3), ('spikes', 1200, 3))),
+    Section('aero_dash', "AERO DASH", 1900,
+            ((0, 'dash', "DASH IN MID-AIR TO CROSS: A SHOP UPGRADE"),),
+            (('aero_dash', 2),),
+            (('gap', 650, 240), ('gap', 1300, 240))),
+    Section('lift', "VENTS AND PADS", 2100,
+            ((0, 'jump', "HOLD TO RIDE THE VENT UP"), (1000, None, "RUN ONTO THE PAD")),
+            (('vent', 1), ('pad', 1)),
+            (('vent', 550), ('ledge', 780, 260, 260), ('pad', 1400))),
+    Section('combo', "COINS AND THE COMBO", 2300,
+            ((0, None, "10 IN A ROW RAISES EVERY COIN: MISS ONE AND IT RESETS"),),
+            (('combo', 10),),
+            (('coins', 500, 12, 60, 25), ('coins', 1400, 12, 60, 25))),
+    Section('powerups', "POWER-UPS", 1900,
+            ((0, None, "SHIELD, SPEED, MAGNET, HEAL: TAKE THEM ALL"),),
+            (('shield', 1), ('speed', 1), ('magnet', 1), ('heal', 1)),
+            (('powerup', 550, 'shield'), ('powerup', 850, 'speed'),
+             ('powerup', 1150, 'magnet'), ('powerup', 1450, 'heal'))),
+    Section('threats', "THREATS", 2200,
+            ((0, 'jump', "SHOTS FROM THE RIGHT: JUMP OR DASH THEM"), (1000, None, "BOMBS: GET OUT OF THE RING")),
+            threats=frozenset({'gun', 'heli'})),
+    Section('phantom', "THE PHANTOM", 3200,
+            ((0, 'sprint', "IT'S BEHIND YOU: SPRINT"), (700, 'shoot', "SHOOT IT: IT STUNS"),
+             (1500, 'dash', "DASH AS IT LUNGES: IT STAGGERS"),
+             (2300, 'jump', "FROM AHEAD: JUMP IT, DASH THROUGH OR SHOOT")),
+            (('stun', 1),),
+            (('tell', 1600, 'rage'), ('ambush', 2400)),
+            threats=frozenset({'phantom'})),
+)
+
+
+def section_start(i):
+    """Course x where section *i* begins."""
+    return sum(s.length for s in COURSE[:i])
+
+
+def course_end():
+    return section_start(len(COURSE))
+
+
+def section_index_at(x):
+    """The section the course x is in; len(COURSE) past the end."""
+    edge = 0
+    for i, s in enumerate(COURSE):
+        edge += s.length
+        if x < edge:
+            return i
+    return len(COURSE)

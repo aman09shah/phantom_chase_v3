@@ -122,6 +122,24 @@ def capture(out_dir):
     shot("controls")
     G.open_stats()
     shot("stats")
+
+    # The shop's preview panel animates, a vignette to each ability, so one still of it
+    # proves almost nothing: the sprite was being upscaled from a 72px thumbnail and the
+    # dash and jump were snapping mid-cycle, and neither showed up in the lone "shop"
+    # frame above.  Each row is sampled across its own period instead -- the blaster's
+    # arc runs 1.2 s, the jump's two hops 2 s, the pose cycle 3 s.
+    G.total_coins = 20_000
+    G.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
+                              "revival_potion": 1, "skin": "overclock",
+                              "owned_skins": ["overclock", "ironclad", "acid"]})
+    G.open_shop()
+    rows = {row["key"]: i for i, row in enumerate(G._shop_rows())}
+    for key in ("shoot", "dash", "double_jump", "magnet_upgrade", "armor_level",
+                "revival_potion", "score_mult", "ironclad", "acid"):
+        G._shop_selected = rows[key]
+        for ms in (0, 600, 1_200, 1_900):
+            shot(f"shop_{key}_{ms:05d}ms", ms)
+
     print(f"captured {len(names)} frames into {out}")
     return names
 

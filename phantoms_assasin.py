@@ -7927,16 +7927,22 @@ class Game:
             have = int(loadout.stats(self.owned_abilities)[0].value)
             self._preview_pips(area, have, 1, t)
         elif key in ('revival_potion', 'spare_revive'):
+            # The tokens are drawn beside the bot rather than alone in the middle: on
+            # their own they read as two dots on a dark panel, with nothing to say they
+            # are what gets you back up.
             have = int(self.owned_abilities.get('revival_potion', 0) or 0)
-            width = (have + 1) * 54 - 16
+            shadow(mid - 110)
+            self._preview_runner((mid - 110, ground), colour, 'run', frame, scale=2.0)
+            row_y = ground - 62
             for i in range(have + 1):
-                x = area.centerx - width // 2 + i * 54
-                fresh = i == have
-                gfx.circle(screen, NEON_GREEN if not fresh else NEON_YELLOW, (x + 19, area.centery), 17,
-                           0 if not fresh else 3)
-                if fresh:
-                    pulse = abs(math.sin(t * 3))
-                    gfx.circle(screen, (int(60 + 120 * pulse), int(200 * pulse), 90), (x + 19, area.centery), 12)
+                x, fresh = mid + 24 + i * 54, i == have
+                if not fresh:
+                    gfx.circle(screen, NEON_GREEN, (x, row_y), 17)
+                    continue
+                pulse = abs(math.sin(t * 3))
+                gfx.circle(screen, NEON_YELLOW, (x, row_y - int(4 * pulse)), 17, 3)
+                gfx.circle(screen, (int(40 + 90 * pulse), int(110 + 130 * pulse), 70),
+                           (x, row_y - int(4 * pulse)), 12)
         elif key == 'score_mult':
             shadow(mid - 70)
             self._preview_runner((mid - 70, ground), colour, 'run', frame, scale=2.0)

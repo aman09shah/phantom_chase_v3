@@ -113,6 +113,46 @@ def test_every_shop_text_fits_its_row(g):
 
 # ---- the preview panel -------------------------------------------------------------------
 
+def _stage_ink(g, row_index, ms):
+    """How much of the preview stage a row actually puts something in, 0 to 1."""
+    pygame = game.pygame
+    was, game.pygame.time.get_ticks = pygame.time.get_ticks, lambda: ms
+    try:
+        g._shop_selected = row_index
+        g.draw()
+    finally:
+        game.pygame.time.get_ticks = was
+    panel_y = game.SHOP_LIST_TOP
+    stage = pygame.Rect(game.SHOP_PANEL_X + 12, panel_y + 74, game.SHOP_PANEL_W - 24, 170)
+    lit = 0
+    for x in range(stage.x + 4, stage.right - 4, 6):
+        for y in range(stage.y + 4, stage.bottom - 4, 6):
+            r, gr, b, _ = game.screen.get_at((x, y))
+            if r + gr + b > 150:                  # brighter than the panel's own backing
+                lit += 1
+    return lit / ((len(range(stage.x + 4, stage.right - 4, 6))) *
+                  len(range(stage.y + 4, stage.bottom - 4, 6)))
+
+
+def test_no_vignette_is_an_almost_empty_stage(g):
+    """Every scene has to put something across its stage, at some point in its cycle.
+
+    This is a floor, not a judgement of composition: the thinnest scene measures about
+    0.021 and the fullest about 0.058, so 0.015 catches a scene that has gone blank or
+    nearly so without failing on the sparse-but-deliberate ones.  It would not have
+    caught the revive tokens reading as two dots in the dark -- that took looking at
+    the frames -- so a passing run here is not a claim that a scene looks right.
+    Several points in the cycle are sampled because the moving ones are empty at some.
+    """
+    g.total_coins = 20_000
+    g.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
+                              "revival_potion": 1, "skin": "overclock",
+                              "owned_skins": ["overclock", "ironclad"]})
+    for i, row in enumerate(g._shop_rows()):
+        best = max(_stage_ink(g, i, ms) for ms in (0, 600, 1_200, 1_900))
+        assert best > 0.015, (row["key"], best)
+
+
 def test_every_row_can_be_previewed(g):
     """Including the ones that cannot be bought, which still have to draw something."""
     g.total_coins = 5_000

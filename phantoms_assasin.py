@@ -3302,6 +3302,8 @@ class InfiniteWorldGenerator:
         self.routes = []                # (left, right) of each rooftop run: its coins replace the grid's
         self.trails = []                # (left, right) of each coin trail over a gap: likewise
         self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
+        self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
+        self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
         self.difficulty_offset = 0.0    # set by SimCore's level controller (roadmap 6.3); 0 as shipped
         self.fixed = None               # a seeded level's own random state (the Daily Run); None as usual
 
@@ -3346,6 +3348,8 @@ class InfiniteWorldGenerator:
         """Ground obstacles at least 100px apart, and nothing just before spikes,
         where a jump over it would come down on them."""
         reach = self.landing_reach()
+        if any(left <= x <= right for left, right in self.keep_clear):
+            return False
         for o in self.obstacles:
             if not o.active or o.y != GROUND_Y:
                 continue
@@ -3415,6 +3419,7 @@ class InfiniteWorldGenerator:
 
     def _generate_chunk(self, chunk_id):
         self.generated_chunks.add(chunk_id)
+        self.since_bulkhead += 1
         cs = chunk_id * CHUNK_WIDTH
         diff = self.get_difficulty(chunk_id)
         district = districts.of_chunk(chunk_id)
@@ -3422,7 +3427,9 @@ class InfiniteWorldGenerator:
 
         # === GROUND — always present for first 3 chunks, then occasional gaps ===
         gap_chance = min(GAP_CHANCE_MAX, diff * 0.04) * district.gap_mult
-        has_full_ground = chunk_id < 3 or breather or random.random() > gap_chance
+        overdue = (self.since_bulkhead >= BULKHEAD_EVERY_MAX and 'barrier' in self.allowed_obstacle_types
+                   and (BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS))
+        has_full_ground = chunk_id < 3 or breather or overdue or random.random() > gap_chance
         gap_span = None
         if not has_full_ground:
             gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
@@ -3431,6 +3438,9 @@ class InfiniteWorldGenerator:
             for o in self.obstacles:
                 if o.y == GROUND_Y and o.x < gap_x:
                     gap_x = max(gap_x, o.get_rect().right + self.landing_reach())
+            for left, right in self.keep_clear:
+                if left < gap_x + CHUNK_WIDTH and right > gap_x - CHUNK_WIDTH:
+                    gap_x = max(gap_x, right)
             has_full_ground = gap_x > cs + CHUNK_WIDTH - 350
         if has_full_ground:
             self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id))
@@ -3445,13 +3455,16 @@ class InfiniteWorldGenerator:
 
         # === ELEVATED PLATFORMS — skip for spawn chunks (0-1) for clean runway ===
         # === ROUTE CHOICE — now and then, rooftops over clear street ===
+        # A bulkhead overdue: keep this chunk's air clear for one (it needs nothing
+        # overhead), or a run through busy streets could go half a kilometre without.
+        bulkhead_due = overdue and gap_span is None and not breather and chunk_id >= 3
         rooftops = []
-        if chunk_id >= 3 and not breather and gap_span is None:
+        if chunk_id >= 3 and not breather and gap_span is None and not bulkhead_due:
             chance = ROOFTOP_CHANCE_STACKS if district.ledges else ROOFTOP_CHANCE
             if random.random() < chance:
                 rooftops = self._rooftops(chunk_id)
 
-        if chunk_id < 2 or breather or rooftops:
+        if chunk_id < 2 or breather or rooftops or bulkhead_due:
             num_plats = 0
         else:
             num_plats = random.randint(0, max(1, min(int(diff), 2)) + district.ledges)
@@ -3495,7 +3508,7 @@ class InfiniteWorldGenerator:
         # === THE WAY UP — a launch pad, and the skyline run it reaches ===
         # Before the obstacles, so a wall is never placed where it would block
         # the run onto a pad or stand in the column a launch rises through.
-        if chunk_id >= PAD_FROM_CHUNK and not breather:
+        if chunk_id >= PAD_FROM_CHUNK and not breather and not bulkhead_due:
             chance = PAD_CHANCE_STACKS if district.ledges else PAD_CHANCE
             placed_pad = random.random() < chance and self._launch_route(chunk_id, district)
             if (not placed_pad and chunk_id >= UPDRAFT_FROM_CHUNK
@@ -3506,7 +3519,7 @@ class InfiniteWorldGenerator:
         #     avoid placing walls directly below them ===
         if ((BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS)
                 and 'barrier' in self.allowed_obstacle_types
-                and chunk_id >= 2 and not breather and random.random() < BULKHEAD_CHANCE):
+                and chunk_id >= 2 and not breather and (bulkhead_due or random.random() < BULKHEAD_CHANCE)):
             self._place_bulkhead(chunk_id)
         if self.allowed_obstacle_types and chunk_id >= 2 and not breather:
             self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, district)
@@ -3636,7 +3649,7 @@ class InfiniteWorldGenerator:
             half = column + _JUMP_CLEARANCE
             if not any(p.x <= x - half and x + half <= p.x + p.width for p in ground):
                 continue                            # a gap under it, or its edge too near
-            if any(left - half < x < right + half for left, right in self.gaps):
+            if any(left - half < x < right + half for left, right in self.gaps + self.keep_clear):
                 continue
             if any(p.x < x + column and p.x + p.width > x - column for p in overhead):
                 continue            # anything in the column: the climb passes the whole way up
@@ -3819,6 +3832,7 @@ class InfiniteWorldGenerator:
         self.routes = [r for r in self.routes if r[1] > cull_x]
         self.trails = [r for r in self.trails if r[1] > cull_x]
         self.lures = [r for r in self.lures if r[1] > cull_x]
+        self.keep_clear = [r for r in self.keep_clear if r[1] > cull_x]
         self.generated_chunks = {c for c in self.generated_chunks if c * CHUNK_WIDTH + CHUNK_WIDTH > cull_x}
 
     def update_platforms(self, t):
@@ -3836,19 +3850,21 @@ class InfiniteWorldGenerator:
         """
         cs = chunk_id * CHUNK_WIDTH
         span = BULKHEAD_STEPS * BULKHEAD_STEP_W + BULKHEAD_LEDGE_W
-        lo, hi = _JUMP_CLEARANCE + 10, CHUNK_WIDTH + 50 - span - int(self.landing_reach()) - 10
-        if hi < lo:
-            return False
+        # It stands on this chunk's ground; the drop off its ledge may land in the next
+        # chunk's, which keeps that stretch whole and clear (keep_clear).  Fitting the
+        # landing into this chunk too stopped them altogether past difficulty 6: the
+        # landing grows with the speed, and a chunk does not.
+        lo, hi = _JUMP_CLEARANCE + 10, CHUNK_WIDTH + 50 - span - 10
         ground = [p for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
-        for _ in range(6):
+        for _ in range(8):
             x0 = cs + random.randint(lo, hi)
             left, right = x0 - _JUMP_CLEARANCE, x0 + span + self.landing_reach()
-            if not any(p.x <= left and right <= p.x + p.width for p in ground):
+            if not any(p.x <= left and x0 + span <= p.x + p.width for p in ground):
                 continue
             # The skyline counts here, unlike for a wall: the top step and the ledge stand
             # 280 px up, which is in among the rooftops.
-            if any(p.x < right and p.x + p.width > left for p in self.platforms if p.height < 100):
-                continue
+            if any(p.x < x0 + span and p.x + p.width > left for p in self.platforms if p.height < 100):
+                continue        # over the drop is fine: something to land on is not a trap
             if (any(p.x - PAD_COLUMN < right and p.x + PAD_COLUMN > left for p in self.pads)
                     or any(v.x - v.width // 2 < right and v.x + v.width // 2 > left for v in self.vents)
                     or any(cl < right and cr > left for cl, cr in self.columns)
@@ -3860,6 +3876,8 @@ class InfiniteWorldGenerator:
             self.obstacles.extend(steps)
             self.platforms.append(ledge)
             self.lures.append((x0 - _COIN_CLEARANCE, x0 + span + _COIN_CLEARANCE))
+            self.keep_clear.append((left, right))
+            self.since_bulkhead = 0
             return True
         return False
 

@@ -16,6 +16,7 @@ from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import ClassVar, List
+import collections
 import functools
 import json
 import os
@@ -4287,6 +4288,38 @@ def rain_splash(step):
     return surf
 
 
+TitleGlitch = collections.namedtuple('TitleGlitch', 'line slices split')
+
+GLITCH_WINDOW_S = 0.5           # time is cut into windows; a few of them hold a burst
+GLITCH_CHANCE = 0.1             # ...so one every five seconds or so, never on a beat
+GLITCH_FRAMES = (2, 9)          # a burst is this many frames long
+GLITCH_RESHUFFLE_S = 1 / 30     # and its tear changes this often while it lasts
+
+
+def title_glitch(t):
+    """The title's glitch at time *t*: None, nearly always, or the tear to draw.
+
+    A function of the time alone, on its own seeded generators -- never the world's
+    RNG -- so the same moment always tears the same way and the menu stays testable.
+    It used to slide the whole title sideways on a fixed beat, every 4.3s: that is a
+    shake, and a regular one.  A glitch is rare, short, uneven, and only ever part
+    of the thing.
+    """
+    window = int(t // GLITCH_WINDOW_S)
+    rng = random.Random(window * 2654435761 % 4294967296)
+    if rng.random() >= GLITCH_CHANCE:
+        return None
+    length = rng.randint(*GLITCH_FRAMES) / 60
+    start = window * GLITCH_WINDOW_S + rng.uniform(0, GLITCH_WINDOW_S - length)
+    if not start <= t < start + length:
+        return None
+    line = rng.randrange(2)
+    tear = random.Random(window * 7919 + int((t - start) / GLITCH_RESHUFFLE_S))
+    slices = [(tear.uniform(0.12, 0.8), tear.uniform(0.05, 0.16),
+               tear.choice((-1, 1)) * tear.randint(3, 10)) for _ in range(tear.randint(1, 2))]
+    return TitleGlitch(line, slices, tear.choice((0, 2, 3)))
+
+
 @functools.lru_cache(maxsize=16)
 def sky_craft(near, rightward, trail):
     """A flying car seen from a long way off: a dark hull, a headlight, a smeared trail of light."""
@@ -4839,19 +4872,41 @@ class MenuSystem:
                     gfx.blit(art, split, (13 + dx, 5))
                 gfx.blit(art, self.font_lg.render(line, True, NEON_CYAN), (13, 5))
                 cache['title'][line] = art
-            # A slice of it tears sideways now and then, and only now and then
-            torn = int(t * 3) % 13 == 0
-            ax = x - 13 + (int(math.sin(t * 24) * 4) if torn else 0)
-            gfx.blit(surface, art, (ax, y - 5))
+            ax = x - 13
+            glitch = title_glitch(t)
+            if glitch is not None and glitch.line == lines.index(line) % len(lines):
+                self._draw_title_torn(surface, cache, line, art, (ax, y - 5), glitch)
+            else:
+                gfx.blit(surface, art, (ax, y - 5))
             self._draw_title_shine(surface, cache, line, (ax + 13, y), t)
             y += self.font_lg.get_height() - 12
 
         rule_y = y + 6
         gfx.line(surface, (0, 70, 95), (x, rule_y), (x + self.MENU_COL_W, rule_y), 2)
-        sweep = (math.sin(t * 0.9) * 0.5 + 0.5) * self.MENU_COL_W
-        gfx.line(surface, NEON_CYAN, (x + sweep - 34, rule_y), (x + sweep + 34, rule_y), 2)
         gfx.blit(surface, cache['mono'].render("OUTRUN THE PHANTOM", True, (120, 132, 170)),
                  (x + 3, rule_y + 12))
+
+    def _draw_title_torn(self, surface, cache, line, art, at, glitch):
+        """One line of the title mid-glitch: a slice or two of it shoved sideways,
+        and its colours pulled apart for those few frames."""
+        w, h = art.get_size()
+        cuts = sorted((int(fy * h), max(2, int(fh * h)), dx) for fy, fh, dx in glitch.slices)
+        if glitch.split:                                 # under the face: fringes, not a wash
+            splits = cache.setdefault('title_split', {})
+            if line not in splits:
+                splits[line] = [self.font_lg.render(line, True, c) for c in ((255, 0, 90), (0, 120, 255))]
+            for face, sign in zip(splits[line], (-1, 1)):
+                face.set_alpha(150)
+                gfx.blit(surface, face, (at[0] + 13 + sign * glitch.split, at[1] + 5))
+        y0 = 0
+        for top, height, dx in cuts:                     # the untorn bands, where they are
+            if top > y0:
+                gfx.blit(surface, art, (at[0], at[1] + y0), (0, y0, w, top - y0))
+            y0 = max(y0, top + height)
+        if y0 < h:
+            gfx.blit(surface, art, (at[0], at[1] + y0), (0, y0, w, h - y0))
+        for top, height, dx in cuts:                     # and the torn ones, shoved over
+            gfx.blit(surface, art, (at[0] + dx, at[1] + top), (0, top, w, height))
 
     def _draw_title_shine(self, surface, cache, line, at, t):
         """Every SHINE_EVERY_S a band of light runs across the letters, and only the letters."""
@@ -4947,8 +5002,6 @@ class MenuSystem:
             num = cache['mono'].render(value, True, (176, 190, 226))
             gfx.blit(surface, num, (x, y))
             x += num.get_width() + 26
-        hint = mono.render("ARROWS  ENTER  MOUSE  GAMEPAD", True, (70, 80, 112))
-        gfx.blit(surface, hint, (WIDTH - self.MENU_LEFT - hint.get_width(), y))
 
     def handle_event(self, event, sound=None, menu_elapsed=999.0):
         # Don't process clicks until buttons are visible

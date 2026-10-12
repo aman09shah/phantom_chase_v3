@@ -53,3 +53,83 @@ def test_the_city_leans_with_the_mouse_only_when_it_is_over_the_window(menu, mon
     for i in range(120):
         lean = menu._mouse_lean(6.0 + i / 60)
     assert lean == pytest.approx(menu.MENU_LEAN_PX, rel=0.05)
+
+
+# ---- the title -------------------------------------------------------------------------
+
+def _title(menu, t):
+    surf = gfx.surface((game.WIDTH, 330))
+    gfx.fill(surf, (0, 0, 0))
+    menu._draw_menu_title(surf, "PHANTOM CHASE", t, menu._menu_cache())
+    return surf
+
+
+def _quiet_times(n=4):
+    """Moments with no glitch on the title and no shine across it."""
+    out, t = [], 1.0
+    while len(out) < n:
+        if game.title_glitch(t) is None and (t % game.MenuSystem.SHINE_EVERY_S) > game.MenuSystem.SHINE_S + 0.1:
+            out.append(t)
+        t += 0.37
+    return out
+
+
+def test_between_glitches_the_title_holds_perfectly_still(menu):
+    """It used to slide sideways on a fixed beat -- a shake, not a glitch."""
+    frames = [pg.image.tobytes(_title(menu, t), "RGB") for t in _quiet_times()]
+    assert len(set(frames)) == 1
+
+
+def test_the_title_glitches_now_and_then_in_short_irregular_bursts():
+    step = 1 / 60
+    on = [game.title_glitch(i * step) is not None for i in range(60 * 120)]
+    share = sum(on) / len(on)
+    assert 0.005 < share < 0.06, f"glitching {share:.1%} of the time"
+    bursts, gaps, run, quiet = [], [], 0, 0
+    for g in on:
+        if g:
+            if quiet:
+                gaps.append(quiet)
+            run, quiet = run + 1, 0
+        else:
+            if run:
+                bursts.append(run)
+            run, quiet = 0, quiet + 1
+    assert max(bursts) <= 12, f"a burst ran {max(bursts)} frames"
+    assert len(set(gaps)) > len(gaps) // 2, "the gaps between them are a beat, not irregular"
+
+
+def test_a_glitch_tears_slices_of_the_title_not_the_whole_of_it(menu):
+    t = next(i / 60 for i in range(60 * 60) if game.title_glitch(i / 60) is not None)
+    still, torn = _title(menu, _quiet_times(1)[0]), _title(menu, t)
+    rows = [y for y in range(110, 300)
+            if pg.image.tobytes(still.subsurface((0, y, 600, 1)), "RGB")
+            != pg.image.tobytes(torn.subsurface((0, y, 600, 1)), "RGB")]
+    assert rows, "the glitch changed nothing"
+    assert len(rows) < 120, f"{len(rows)} rows moved: that is the whole title shaking"
+
+
+def test_the_glitch_never_draws_on_the_world_rng():
+    import random
+    state = random.getstate()
+    for i in range(600):
+        game.title_glitch(i / 60)
+    assert random.getstate() == state
+
+
+def test_no_light_runs_along_the_rule_under_the_title(menu):
+    """The sweeping bar read as a loading bar."""
+    for t in (0.0, 0.8, 1.7, 2.9):
+        surf = _title(menu, t)
+        rule = max(range(150, 330), key=lambda y: sum(surf.get_at((x, y))[:3] == (0, 70, 95)
+                                                       for x in range(84, 560, 4)))
+        brightest = max(surf.get_at((x, y))[1] for x in range(84, 560) for y in (rule - 1, rule, rule + 1))
+        assert brightest < 120, f"a light at t={t} on the rule at y={rule}"
+
+
+def test_the_status_strip_has_no_control_legend(menu):
+    surf = gfx.surface((game.WIDTH, game.HEIGHT))
+    gfx.fill(surf, (0, 0, 0))
+    menu._draw_menu_status(surf, menu._menu_cache(), 1234, 56)
+    right = surf.subsurface((game.WIDTH // 2, game.HEIGHT - 40, game.WIDTH // 2 - menu.MENU_LEFT, 30))
+    assert pg.transform.average_color(right)[:3] == (0, 0, 0)

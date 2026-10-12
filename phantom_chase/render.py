@@ -6,6 +6,7 @@ from collections import OrderedDict
 import pygame
 
 from phantom_chase import draw as d
+from phantom_chase import paths
 from phantom_chase.screen import HEIGHT, WIDTH
 
 # ============================================================================
@@ -20,6 +21,56 @@ from phantom_chase.screen import HEIGHT, WIDTH
 _FONTS = OrderedDict()
 _FONTS_MAX = 96          # sizes that animate frame by frame would otherwise pile up
 
+# The game's type, bundled in assets/fonts under the SIL Open Font License.  It was
+# pygame's default face, which is what every quickly made pygame game looks like.
+FACES = {'display': 'ChakraPetch-Bold.ttf',       # titles, banners, the big numbers
+         'text': 'ChakraPetch-SemiBold.ttf',      # everything else
+         'mono': 'ShareTechMono-Regular.ttf'}     # the terminal voice: boot screen, small print
+DISPLAY_FROM_PX = 40     # a size this large or larger is a title, and set in the display weight
+_FACE_SCALE = {}
+
+
+def _cap_height(font):
+    return font.render("HXE", True, (255, 255, 255)).get_bounding_rect().h
+
+
+def _face_scale(face):
+    """How much smaller *face* is set than the size asked for, so its capitals stand as
+    tall as the default face's did: every layout in the game was drawn against that one."""
+    scale = _FACE_SCALE.get(face)
+    if scale is None:
+        probe = 80
+        ours = pygame.font.Font(paths.resource('assets', 'fonts', FACES[face]), probe)
+        scale = _FACE_SCALE[face] = _cap_height(pygame.font.Font(None, probe)) / _cap_height(ours)
+    return scale
+
+
+def _face_font(face, px):
+    """*face* at what renders as *px* of the default face, in real pixels."""
+    return pygame.font.Font(paths.resource('assets', 'fonts', FACES[face]),
+                            max(1, round(px * _face_scale(face))))
+
+
+_TRIM = {}
+
+
+def _cap_top(font):
+    return font.render("HXE", True, (255, 255, 255)).get_bounding_rect().y
+
+
+def top_trim(size):
+    """Real pixels to cut from the top of text at *size*.
+
+    Chakra Petch stands its capitals lower in its line than the default face did, so
+    every label that a layout centres or stacks came out a few pixels low; cut, the
+    capitals start where they always started.  Descenders are left alone.
+    """
+    trim = _TRIM.get(size)
+    if trim is None:
+        px = d.font_size(size)
+        trim = _TRIM[size] = max(0, _cap_top(real_font(size)) - _cap_top(pygame.font.Font(None, px)))
+    return trim
+
 
 def real_font(size):
     """The pygame font for a size in the game's coordinates, built once per size.
@@ -30,7 +81,8 @@ def real_font(size):
     """
     font = _FONTS.get(size)
     if font is None:
-        font = _FONTS[size] = pygame.font.Font(None, d.font_size(size))
+        face = 'display' if size >= DISPLAY_FROM_PX else 'text'
+        font = _FONTS[size] = _face_font(face, d.font_size(size))
         if len(_FONTS) > _FONTS_MAX:
             _FONTS.popitem(last=False)          # least recently used
     else:
@@ -47,7 +99,11 @@ def text_surface(text, size, color, alpha=None):
     key = (text, size, color, alpha)
     surf = _TEXT_CACHE.get(key)
     if surf is None:
-        surf = d.wrap(real_font(size).render(text, True, color))
+        raw, trim = real_font(size).render(text, True, color), top_trim(size)
+        if trim:
+            w, h = raw.get_size()
+            raw = raw.subsurface((0, trim, w, h - trim)).copy()
+        surf = d.wrap(raw)
         if alpha is not None:
             surf.set_alpha(alpha)
         _TEXT_CACHE[key] = surf
@@ -74,22 +130,23 @@ class CachedFont:
 
     def size(self, text):
         w, h = real_font(self.px).size(text)
-        return (round(w / d.scale), round(h / d.scale))
+        return (round(w / d.scale), round((h - top_trim(self.px)) / d.scale))
 
     def get_height(self):
-        return round(real_font(self.px).get_height() / d.scale)
+        return round((real_font(self.px).get_height() - top_trim(self.px)) / d.scale)
 
 
-class SysFont:
-    """A named system font that renders and measures in the game's coordinates.
+class MonoFont:
+    """The monospaced face, rendering and measuring in the game's coordinates.
 
-    The boot screen wants a monospaced face rather than the game's own; like
+    The boot screen and the menu's small print speak in a terminal's voice rather
+    than the game's own.  This was Consolas, which only Windows has; like
     CachedFont it is built at the screen's scale and measures back down, so the
     code above it goes on working in 1280x720.
     """
 
-    def __init__(self, name, px, bold=False):
-        self.px, self.font = px, pygame.font.SysFont(name, d.font_size(px), bold=bold)
+    def __init__(self, px):
+        self.px, self.font = px, _face_font('mono', d.font_size(px))
 
     def render(self, text, antialias=True, color=(255, 255, 255), background=None):
         args = (text, antialias, color) if background is None else (text, antialias, color, background)

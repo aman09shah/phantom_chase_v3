@@ -38,7 +38,7 @@ from phantom_chase.tuning import *  # noqa: E402,F403
 from phantom_chase.screen import FPS, HEIGHT, WIDTH  # noqa: E402
 from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
-from phantom_chase.render import (BEAM_STEPS, CachedFont, SysFont, alpha_ellipse, alpha_rect,  # noqa: E402
+from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, skyline
@@ -4351,7 +4351,7 @@ class MenuSystem:
             'scrim': scrim, 'scanlines': scanlines, 'vignette': vignette,
             # The boot screen's face, for the small print: the terminal voice the
             # game already speaks in, against the display face of the title.
-            'mono': SysFont('consolas', 17), 'mono_bold': SysFont('consolas', 17, bold=True),
+            'mono': MonoFont(22),
             'title': {},
         }
         return cache
@@ -4472,7 +4472,7 @@ class MenuSystem:
 
     def _draw_menu_title(self, surface, title, t, cache):
         x = self.MENU_LEFT
-        mono = cache['mono_bold']
+        mono = cache['mono']
         eyebrow = mono.render(' '.join("INFINITE RUNNER"), True, (0, 150, 170))
         gfx.blit(surface, eyebrow, (x + 3, 92))
 
@@ -4562,7 +4562,7 @@ class MenuSystem:
             tag = mono.render(label, True, (74, 86, 120))
             gfx.blit(surface, tag, (x, y))
             x += tag.get_width() + 8
-            num = cache['mono_bold'].render(value, True, (176, 190, 226))
+            num = cache['mono'].render(value, True, (176, 190, 226))
             gfx.blit(surface, num, (x, y))
             x += num.get_width() + 26
         hint = mono.render("ARROWS  ENTER  MOUSE  GAMEPAD", True, (70, 80, 112))
@@ -4672,10 +4672,10 @@ class BootScreen:
         self.phase = 0  # 0=boot/gap1, 1=corrupt/gap2, 2=RUN
 
         # Fonts
-        self.mono_font = SysFont('consolas', 26)
-        self.mono_sm = SysFont('consolas', 15)
-        self.voice_font = SysFont('consolas', 40, bold=True)
-        self.run_font = SysFont('consolas', 120, bold=True)
+        self.mono_font = MonoFont(33)
+        self.mono_sm = MonoFont(19)
+        self.voice_font = MonoFont(51)
+        self.run_font = MonoFont(153)
 
         # Phase 0: boot text.  (trigger, text, hold) -- hold is (character, seconds):
         # where the line stops and waits.  A check that prints its own answer at

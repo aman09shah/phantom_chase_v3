@@ -8620,6 +8620,64 @@ class Game:
                 gfx.rect(screen, (int(40 + 120 * pulse), int(90 + 140 * pulse), 60), rect, border_radius=3)
                 gfx.rect(screen, NEON_YELLOW, rect, 2, border_radius=3)
 
+    # ---- the scenes' paths, kept apart from the drawing so they can be checked ----------
+    # Offsets are from the middle of the stage; lift is height above its floor.
+    PREVIEW_WALL = (-10, 20)            # the wall the double jump has to clear
+    PREVIEW_WALL_H = 56                 # ...taller than one jump (PREVIEW_HOP) reaches
+    PREVIEW_HOP, PREVIEW_HOP2 = 40, 78
+    PREVIEW_PIT = (-60, 100)            # the pit only an Aero Dash crosses
+    PREVIEW_AERO_LIFT = 56
+
+    @classmethod
+    def _double_jump_path(cls, t, single=False):
+        """(x, lift) of a runner who jumps, then jumps again over the wall; *single* never does."""
+        p = t % 2.4
+        x = -200 + 170 * p
+        start, kick = 0.55, 0.85
+        if p < start:
+            return x, 0.0
+        first = cls.PREVIEW_HOP * math.sin(math.pi * min(1.0, (p - start) / 0.7))
+        if single or p < kick:
+            return x, max(0.0, first) if p < start + 0.7 else 0.0
+        s, at_kick = p - kick, cls.PREVIEW_HOP * math.sin(math.pi * (kick - start) / 0.7)
+        grav = 900.0
+        up = math.sqrt(2 * grav * (cls.PREVIEW_HOP2 - at_kick))
+        return x, max(0.0, at_kick + up * s - 0.5 * grav * s * s)
+
+    @classmethod
+    def _aero_dash_path(cls, t):
+        """(x, lift) of a runner who jumps at the pit's edge and dashes across it at that height."""
+        p, run, h = t % 2.4, 170.0, cls.PREVIEW_AERO_LIFT
+        jump_at = (cls.PREVIEW_PIT[0] - 35 + 230) / run           # 35 px short of the edge
+        x0 = -230 + run * jump_at
+        dash_at, dash_for, dash_speed = jump_at + 0.28, 0.3, 520.0
+        if p < jump_at:
+            return -230 + run * p, 0.0
+        if p < dash_at:
+            return x0 + run * (p - jump_at), h * math.sin(math.pi / 2 * (p - jump_at) / 0.28)
+        x1 = x0 + run * 0.28
+        if p < dash_at + dash_for:
+            return x1 + dash_speed * (p - dash_at), float(h)
+        s, x2 = p - dash_at - dash_for, x1 + dash_speed * dash_for
+        return x2 + run * s, max(0.0, h - 0.5 * 1400 * s * s)
+
+    @staticmethod
+    def _magnet_rings():
+        """(the reach now, the reach with Magnet+), in stage pixels, in their true proportion."""
+        outer = 92.0
+        return outer * MAGNET_PULL_RADIUS / MAGNET_PULL_RADIUS_UPGRADED, outer
+
+    def _dotted_ring(self, centre, radius, colour, dots=40):
+        for i in range(dots):
+            a = 2 * math.pi * i / dots
+            gfx.circle(screen, colour, (int(centre[0] + radius * math.cos(a)), int(centre[1] + radius * math.sin(a))), 2)
+
+    def _spikes(self, x, ground, n=3, lit=False):
+        for i in range(n):
+            left = x + i * 20
+            colour = WHITE if lit else NEON_RED
+            gfx.polygon(screen, colour, [(left, ground), (left + 10, ground - 28), (left + 20, ground)])
+
     def _draw_preview_scene(self, area, row, colour, t):
         """The ability happening, rather than described: what the shop is selling, in motion.
 
@@ -8647,37 +8705,102 @@ class Game:
             gfx.circle(screen, NEON_YELLOW, (int(bx), by), 9)
             gfx.circle(screen, WHITE, (int(bx), by), 4)
         elif key == 'dash':
-            travel = (t % 1.6) / 1.6
-            x = area.x + 100 + travel * (area.w - 230)
-            shadow(x)
-            for i, alpha in enumerate((70, 130)):      # the afterimages it leaves
-                self._preview_runner((x - (2 - i) * 58, ground), colour, 'dash', frame, alpha, 1.8)
-            self._preview_runner((x, ground), colour, 'dash', frame, scale=1.8)
+            # What the level on sale adds: through spikes, across a pit, or again sooner.
+            level = min(int(self.owned_abilities.get('dash', 0) or 0) + 1, 3)
+            floor = (area.x, ground, area.w, 3)
+            if level == 2:
+                left, right = self.PREVIEW_PIT
+                gfx.rect(screen, (70, 70, 100), (area.x, ground, mid + left - area.x, 3))
+                gfx.rect(screen, (70, 70, 100), (mid + right, ground, area.right - mid - right, 3))
+                gfx.rect(screen, (8, 8, 16), (mid + left, ground + 3, right - left, 20))
+                # Where a plain jump from the same edge comes down: in it
+                for i in range(12):
+                    s = i * 0.05
+                    gx, gy = mid + left - 35 + 170 * s, self.PREVIEW_AERO_LIFT * math.sin(math.pi * s / 0.56)
+                    if gy > -40:
+                        gfx.circle(screen, (90, 90, 120), (int(gx), int(ground - gy)), 2)
+                x, lift = self._aero_dash_path(t)
+                dashing = abs(lift - self.PREVIEW_AERO_LIFT) < 0.5
+                if dashing:
+                    for i, alpha in enumerate((60, 120)):
+                        self._preview_runner((mid + x - (2 - i) * 46, ground - lift), colour, 'dash', frame, alpha, 1.4)
+                    gfx.blit(screen, alpha_ellipse(90, 34, (*NEON_CYAN, 60)), (int(mid + x) - 45, int(ground - lift) - 52))
+                shadow(mid + x, 46)
+                self._preview_runner((mid + x, ground - lift), colour, 'dash' if dashing else ('jump' if lift else 'run'),
+                                     frame, scale=1.4)
+            else:
+                gfx.rect(screen, (70, 70, 100), floor)
+                cycle = 1.6 if level == 3 else 2.2
+                p = t % cycle
+                rows = (-70, 90) if level == 3 else (10,)
+                x = -230 + 150 * p
+                dash_s = 0.0
+                for sx in rows:                         # a dash starts 70 px before each row of spikes
+                    start = (sx - 70 + 230) / 150
+                    if p > start:
+                        dash_s += min(p - start, 0.18)
+                x += dash_s * 520
+                dashing = any(0 < p - (sx - 70 + 230) / 150 < 0.18 for sx in rows)
+                for sx in rows:
+                    self._spikes(mid + sx, ground, lit=dashing and abs(mid + x - (mid + sx + 30)) < 70)
+                if dashing:
+                    for i, alpha in enumerate((60, 120)):
+                        self._preview_runner((mid + x - (2 - i) * 50, ground), colour, 'dash', frame, alpha, 1.6)
+                    gfx.blit(screen, alpha_ellipse(100, 40, (*NEON_CYAN, 60)), (int(mid + x) - 50, ground - 70))
+                shadow(mid + x)
+                self._preview_runner((mid + x, ground), colour, 'dash' if dashing else 'run', frame, scale=1.6)
+                if level == 3:                          # the recharge, refilling between the two
+                    since = min(p - (rows[0] - 70 + 230) / 150, 99) if p > (rows[0] - 70 + 230) / 150 else 99
+                    full = min(1.0, max(0.0, since / 0.9))
+                    bar = pygame.Rect(int(mid + x) - 30, ground - 128, 60, 6)
+                    gfx.rect(screen, (40, 40, 60), bar, border_radius=3)
+                    gfx.rect(screen, NEON_CYAN, (bar.x, bar.y, int(bar.w * full), bar.h), border_radius=3)
         elif key == 'double_jump':
-            # Up, and up again: the second jump is the one being sold.
-            hop = t % 2.0
-            first = math.sin(math.pi * min(1.0, hop / 0.85)) if hop < 0.85 else 0.0
-            second = math.sin(math.pi * min(1.0, (hop - 0.6) / 1.0)) if 0.6 < hop < 1.6 else 0.0
-            lift = 32 * first + 50 * second
-            shadow(mid, max(26, int(60 - lift * 0.5)))
-            self._preview_runner((mid, ground - lift), colour,
-                                 'jump' if hop < 1.55 else 'land', frame, scale=1.7)
-            if 0.58 < hop < 0.78:                      # the kick that starts the second one
-                ring = int(30 * (hop - 0.58) / 0.2)
-                gfx.circle(screen, NEON_CYAN, (mid, int(ground - lift)), max(2, ring), 2)
+            # Up, and up again, over a wall one jump does not clear: the second is what is sold.
+            gfx.rect(screen, (70, 70, 100), (area.x, ground, area.w, 3))
+            wl, wr = self.PREVIEW_WALL
+            gfx.rect(screen, PLATFORM_SIDE, (mid + wl, ground - self.PREVIEW_WALL_H, wr - wl, self.PREVIEW_WALL_H))
+            gfx.rect(screen, NEON_CYAN, (mid + wl, ground - self.PREVIEW_WALL_H, wr - wl, 3))
+            # how high one jump gets: short of the top
+            for gx in range(int(mid + wl - 60), int(mid + wl), 8):
+                gfx.rect(screen, (90, 90, 120), (gx, ground - self.PREVIEW_HOP - 2, 4, 2))
+            x, lift = self._double_jump_path(t)
+            p = t % 2.4
+            if 0.85 <= p < 1.05:                       # the kick that starts the second one
+                k = (p - 0.85) / 0.2
+                gfx.circle(screen, NEON_CYAN, (int(mid + x), int(ground - lift + 6)), int(8 + 26 * k), 2)
+                for i in range(8):
+                    a = math.pi * (0.15 + 0.7 * i / 7)
+                    r0, r1 = 10 + 20 * k, 18 + 30 * k
+                    gfx.line(screen, NEON_GREEN, (mid + x + r0 * math.cos(a), ground - lift + 6 + r0 * math.sin(a)),
+                             (mid + x + r1 * math.cos(a), ground - lift + 6 + r1 * math.sin(a)), 2)
+            shadow(mid + x, max(26, int(56 - lift * 0.3)))
+            self._preview_runner((mid + x, ground - lift), colour, 'jump' if lift > 0 else 'run', frame, scale=1.35)
         elif key == 'magnet_upgrade':
-            # Coins coming in from ahead, from the range this would reach.
-            rx = mid - 60
+            # The reach now and the reach with Magnet+, to scale; what only the wider one
+            # takes in is pulled across, so the difference is the thing you watch.
+            rx, ry = mid - 120, ground - 44
+            inner, outer = self._magnet_rings()
+            pulse = 0.6 + 0.4 * abs(math.sin(t * 3))
+            self._dotted_ring((rx, ry), inner, (110, 110, 140))
+            self._dotted_ring((rx, ry), outer, tuple(int(c * pulse) for c in NEON_PINK))
+            gfx.blit(screen, text_surface("NOW", 18, (150, 150, 175)), (rx - 14, ry - inner - 18))
+            gfx.blit(screen, text_surface("MAGNET+", 18, NEON_PINK), (rx - 30, ry - outer - 20))
             shadow(rx)
-            self._preview_runner((rx, ground), colour, 'run', frame, scale=2.0)
-            # They come in from ahead and arrive, rather than fading out in mid-air:
-            # three lanes, so the stream never lines up into a row standing still.
-            for i, lane in enumerate((16, 40, 64)):
-                phase = (t / 1.3 + i / 3.0) % 1.0
-                cx = rx + 24 + (1 - phase) * (area.right - rx - 60)
-                cy = ground - 48 - lane * (0.4 + 0.6 * phase)
-                if phase < 0.94:
-                    self._draw_coin_icon(int(cx), int(cy), 7)
+            self._preview_runner((rx, ground), colour, 'run', frame, scale=1.6)
+            for i, lane in enumerate((-60, -20, 20, 50)):
+                phase = (t / 2.0 + i / 4.0) % 1.0
+                cx, cy = area.right - 20 - phase * (area.right - 20 - rx), ry + lane
+                d = math.hypot(cx - rx, cy - ry)
+                if d < outer:                              # caught: drawn in along a curve
+                    k = 1 - (d - inner * 0.4) / max(1.0, outer - inner * 0.4)
+                    k = max(0.0, min(1.0, k))
+                    cx, cy = cx + (rx - cx) * k * k, cy + (ry - cy) * k * k
+                    gfx.line(screen, (*NEON_PINK[:3],), (int(cx), int(cy)), (int(cx + 14), int(cy)), 1)
+                    if math.hypot(cx - rx, cy - ry) < 16:
+                        gfx.circle(screen, NEON_YELLOW, (int(rx), int(ry)), 6, 1)
+                        continue
+                self._draw_coin_icon(int(cx), int(cy), 7)
         elif key in ('armor_level', 'spare_pip'):
             have = int(loadout.stats(self.owned_abilities)[0].value)
             self._preview_pips(area, have, 1, t)

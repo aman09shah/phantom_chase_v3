@@ -561,3 +561,52 @@ def test_the_panel_ends_where_what_it_shows_does(g):
                 r, gr, b, _ = game.screen.get_at((x, y))
                 band += r + gr + b > 300
         assert band > 0, ("an empty band at the bottom of the panel", row["key"])
+
+
+# ---- the scenes show the thing being sold -------------------------------------------
+
+def test_the_double_jump_scene_clears_a_wall_one_jump_could_not():
+    G = game.Game
+    peaks_single = max(G._double_jump_path(t / 100, single=True)[1] for t in range(300))
+    peaks_double = max(G._double_jump_path(t / 100)[1] for t in range(300))
+    assert peaks_single < G.PREVIEW_WALL_H < peaks_double
+
+
+def test_the_aero_dash_scene_holds_its_height_over_the_pit():
+    G = game.Game
+    left, right = G.PREVIEW_PIT
+    over = [G._aero_dash_path(t / 100) for t in range(300)]
+    in_pit = [(x, lift) for x, lift in over if left < x < right]
+    assert in_pit and min(lift for _, lift in in_pit) > 0          # never down in it
+    lifts = sorted({round(lift) for x, lift in in_pit if left + 30 < x < right - 30})
+    assert lifts[-1] - lifts[0] <= 2                               # level across the middle
+
+
+def test_the_magnet_scene_draws_its_reach_to_scale():
+    inner, outer = game.Game._magnet_rings()
+    assert outer / inner == pytest.approx(game.MAGNET_PULL_RADIUS_UPGRADED / game.MAGNET_PULL_RADIUS, rel=0.02)
+
+
+def _red_in_stage(g, key, ms_list=(0, 400, 800, 1200, 1600, 2000)):
+    pygame = game.pygame
+    best = 0
+    for ms in ms_list:
+        was, pygame.time.get_ticks = pygame.time.get_ticks, lambda: ms
+        try:
+            row = _row(g, key)
+            g._open_shop_tab(g._shop_tab_of(row))
+            g._shop_selected = [r["key"] for r in g._shop_rows()].index(key)
+            g.draw()
+        finally:
+            pygame.time.get_ticks = was
+        s = g._shop_stage
+        n = sum(1 for x in range(s.x, s.right, 3) for y in range(s.y, s.bottom, 3)
+                if (lambda c: c[0] > 200 and c[1] < 90 and c[2] < 90)(game.screen.get_at((x, y))))
+        best = max(best, n)
+    return best
+
+
+@pytest.mark.parametrize("owned", [0, 2])           # selling the dash itself, and its faster recharge
+def test_the_dash_scene_goes_through_spikes(g, owned):
+    g.owned_abilities.update({"dash": owned})
+    assert _red_in_stage(g, "dash") > 20

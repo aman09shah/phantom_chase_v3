@@ -176,6 +176,35 @@ def test_continuing_spends_a_token_and_never_coins(g):
     assert g.sim.score >= before
 
 
+def test_the_countdown_ring_stays_put_and_clear_of_the_bar(g):
+    """Its centre once moved with its own pulse, down into the timer bar."""
+    centres = {g._continue_ring(t / 10)[0] for t in range(60)}
+    assert len(centres) == 1
+    (_, y), = centres
+    biggest = max(g._continue_ring(t / 10)[1] for t in range(60))
+    assert y + biggest < g.CONTINUE_BAR_Y - 10
+    assert y - biggest > 140 + 80                       # below the CONTINUE? title
+
+
+def test_the_countdown_digit_sits_in_the_middle_of_its_ring(g):
+    """Placed by the top of its line box, a digit sat high: the box has room for accents.
+
+    Measured on the drawn screen, by the digit's own bright pixels."""
+    _play(g, 60)
+    g.state, g.revives = game.STATE_CONTINUE, 1
+    (cx, cy), _ = g._continue_ring(0)
+    s = game.gfx.scale
+    for remaining in (9.5, 6.5, 2.5):                  # green, yellow and red digits
+        g.continue_timer = remaining
+        g.draw()
+        lit = [(x, y) for x in range(int((cx - 60) * s), int((cx + 60) * s))
+               for y in range(int((cy - 70) * s), int((cy + 70) * s))
+               if max(game.screen.get_at((x, y))[:3]) > 230]
+        xs, ys = [x for x, _ in lit], [y for _, y in lit]
+        mid_x, mid_y = (min(xs) + max(xs)) / 2 / s, (min(ys) + max(ys)) / 2 / s
+        assert abs(mid_x - cx) <= 3 and abs(mid_y - cy) <= 3, (remaining, mid_x, mid_y)
+
+
 # ---- game over -------------------------------------------------------------------
 
 def test_new_high_score_is_announced_and_stats_recorded(g):

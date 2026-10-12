@@ -246,6 +246,21 @@ def test_a_run_spends_one_of_each_and_gives_the_pip_back_after(g):
     assert g.loadout == g.owned_abilities
 
 
+def test_a_run_opens_by_saying_what_the_shelf_gave_it(g):
+    """It said "SPARE PIP SPENT" in the warning colour: a loss, for something bought to help."""
+    g.owned_abilities["consumables"] = {"spare_pip": 1, "spare_revive": 1}
+    g.start_game()
+    news = {text: colour for text, colour, _ in g._mission_news}
+    assert news.get("SPARE PIP: +1 PIP THIS RUN") == game.NEON_GREEN
+    assert news.get("SPARE REVIVE: +1 REVIVE THIS RUN") == game.NEON_GREEN
+    assert not any("SPENT" in text for text in news)
+
+
+def test_everything_on_the_shelf_can_say_what_it_gives():
+    for _key, name, _desc, _price, (slot, amount) in game.CONSUMABLES:
+        assert game.Game.shelf_note(name, slot, amount).startswith(name.upper())
+
+
 def test_a_spare_revive_is_a_token_for_that_run(g):
     g.owned_abilities["consumables"] = {"spare_revive": 1}
     g.start_game()

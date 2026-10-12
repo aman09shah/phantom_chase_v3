@@ -42,6 +42,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, skyline
+from phantom_chase import stats_view
 from phantom_chase import tutorial as tut
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
@@ -7150,6 +7151,9 @@ class Game:
 
     def open_stats(self):
         self.stats_menu.reset_hover()
+        # Read once, here: the history is a file, and the screen draws 60 times a second
+        self._stats_rows = history.read(RUNS_FILE)
+        self._stats_opened_ms = pygame.time.get_ticks()
         self.state = STATE_STATS
 
     def _track_run(self, events):
@@ -9463,44 +9467,42 @@ class Game:
         else:                    # triangle
             gfx.polygon(screen, colour, [(x, y - 7), (x - 7, y + 5), (x + 7, y + 5)], 2)
 
-    STATS_TOP = 158
-
-    def _stats_layout(self, count):
-        """(first row, step) for the stats list, fitted to the gap above BACK.
-
-        A fixed 40px step was fine until the twelfth row: a save old enough to carry
-        a legacy high score got one more line than the screen had, and "Account
-        level" was drawn straight through the BACK button.  Laid into the space it
-        actually has, the list closes up instead of running off the end of it.
-        """
-        room = self.stats_menu.buttons['back']['rect'].top - 12 - self.STATS_TOP
-        return self.STATS_TOP, min(40, room // max(1, count))
+    @staticmethod
+    def _clock(seconds):
+        hours, rest = divmod(int(seconds), 3600)
+        return f"{hours} h {rest // 60} m" if hours else f"{rest // 60} m {rest % 60} s"
 
     def _draw_stats(self):
+        """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py)."""
         self.stats_menu.draw(screen, "STATS")
-        s, cx = self.stats, WIDTH // 2
-        minutes, seconds = divmod(s['time_played_s'], 60)
-        rows = [("High score", f"{self.high_score:,}"),
-                ("Runs finished", f"{s['runs']:,}"),
-                ("Best distance", f"{s['best_distance_m']:,} m"),
-                ("Longest run", f"{s['longest_run_s']:,} s"),
-                ("Total distance", f"{s['total_distance_m']:,} m"),
-                ("Coins collected", f"{s['coins_collected']:,}"),
-                ("Coins in the bank", f"{self.total_coins:,}"),
-                ("Time played", f"{minutes} min {seconds} s"),
-                ("Continues used", f"{s['continues_used']:,}"),
-                ("Best coin combo", f"{s['best_combo']:,}"),
-                ("Perfect dashes", f"{s['perfect_dashes']:,}  (best {s['best_perfect_run']} in a run)"),
-                ("Account level", f"{self.missions['level']}  ({self.missions['completed']} missions done)")]
-        if self.legacy_high_score:
-            rows.insert(1, ("High score (old scoring)", f"{self.legacy_high_score:,}"))
-        y, step = self._stats_layout(len(rows))
-        for label, value in rows:
-            ls = self.font.render(label, True, (170, 170, 190))
-            vs = self.font.render(value, True, WHITE)
-            gfx.blit(screen, ls, (cx - 240, y))
-            gfx.blit(screen, vs, (cx + 240 - vs.get_width(), y))
-            y += step
+        s, rows = self.stats, getattr(self, '_stats_rows', None)
+        if rows is None:                    # drawn without being opened: a test, or a tool
+            rows = self._stats_rows = history.read(RUNS_FILE)
+        opened = getattr(self, '_stats_opened_ms', None)
+        seconds = 99.0 if opened is None else (pygame.time.get_ticks() - opened) / 1000
+        runs = stats_view.recent_runs(rows)
+        average = (s['total_distance_m'] // s['runs']) if s['runs'] else 0
+        tiles = [
+            stats_view.Tile("HIGH SCORE", self.high_score, lambda v: f"{v:,}",
+                            f"OLD SCORING {self.legacy_high_score:,}" if self.legacy_high_score else "",
+                            NEON_YELLOW),
+            stats_view.Tile("BEST DISTANCE", s['best_distance_m'], lambda v: f"{v:,} m",
+                            f"AVG {average:,} m" if s['runs'] else "", NEON_CYAN),
+            stats_view.Tile("RUNS", s['runs'], lambda v: f"{v:,}",
+                            f"{s['continues_used']:,} CONTINUES", NEON_PINK),
+            stats_view.Tile("TIME PLAYED", s['time_played_s'], self._clock,
+                            f"LONGEST {self._clock(s['longest_run_s'])}".upper(), NEON_GREEN),
+        ]
+        strip = [("TOTAL DISTANCE", f"{s['total_distance_m'] / 1000:,.1f} km"),
+                 ("COINS COLLECTED", f"{s['coins_collected']:,}"),
+                 ("IN THE BANK", f"{self.total_coins:,}"),
+                 ("BEST COIN COMBO", f"{s['best_combo']:,}"),
+                 ("PERFECT DASHES", f"{s['perfect_dashes']:,}  (best {s['best_perfect_run']})"),
+                 ("ACCOUNT LEVEL", f"{self.missions['level']}  ({self.missions['completed']} missions)")]
+        colours = {mode: info[1] for mode, info in MODE_INFO.items()}
+        colours['daily'] = NEON_YELLOW
+        stats_view.draw(screen, seconds, tiles, runs, stats_view.run_endings(rows[-len(runs):] if runs else []),
+                        strip, colours)
 
     DISTRICT_CARD_S = 3.0
     PERFECT_S = 0.9

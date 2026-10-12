@@ -120,8 +120,17 @@ def capture(out_dir):
     shot("settings")
     G.open_controls()
     shot("controls")
+    # The stats charts are read off the run history: a fixed one, not whoever's is on this machine
+    g.RUNS_FILE = os.path.join(os.getcwd(), "runs.jsonl")
+    from phantom_chase import history
+    causes = ("phantom", "phantom", "cyber_gun", "pit", "phantom", "spikes", "bomb", "phantom_shot")
+    for i in range(34):
+        history.append({"distance_m": 300 + (i * 977) % 2600 + (4100 if i == 21 else 0),
+                        "mode": ("rookie", "hunter", "adaptive", "daily")[i % 7 % 4],
+                        "cause": causes[i % len(causes)]}, g.RUNS_FILE)
     G.open_stats()
-    shot("stats")
+    shot("stats_intro", clock["ticks"] + 300)
+    shot("stats", clock["ticks"] + 5_000)
 
     # The shop's preview panel animates, a vignette to each ability, so one still of it
     # proves almost nothing: the sprite was being upscaled from a 72px thumbnail and the

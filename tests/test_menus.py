@@ -444,15 +444,14 @@ def test_no_menu_row_lands_on_another_one_or_on_its_title(g):
         assert rows[-1].bottom <= game.HEIGHT - 8, (name, rows[-1])
 
 
-def test_the_stats_list_clears_the_back_button(g):
-    """A save old enough to carry a legacy high score has twelve rows, and the
-    twelfth used to be drawn straight through BACK at a fixed 40px step."""
+def test_the_stats_screen_clears_the_back_button(g):
+    """The old list ran its twelfth row straight through BACK; nothing may now."""
     back = g.stats_menu.buttons["back"]["rect"]
-    for count in (11, 12, 13):
-        top, step = g._stats_layout(count)
-        assert step > 0
-        last = top + step * (count - 1) + g.font.get_height()
-        assert last <= back.top, (count, last, back.top)
+    from phantom_chase import stats_view
+    for rect in (stats_view.TILES_RECT, stats_view.CHART_RECT, stats_view.ENDINGS_RECT,
+                 stats_view.STRIP_RECT):
+        assert rect.bottom <= back.top - 8, rect
+        assert rect.left >= 0 and rect.right <= game.WIDTH
 
 
 def test_the_menu_points_at_what_you_last_chose(g):

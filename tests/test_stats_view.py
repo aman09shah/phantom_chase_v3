@@ -1,0 +1,97 @@
+"""The stats screen: charts read off the run history, not a column of numbers."""
+
+import pytest
+
+from phantom.headless import game
+from phantom_chase import history, stats_view
+
+pg = game.pygame
+
+
+def _run(distance, mode="rookie", cause="phantom"):
+    return {"distance_m": distance, "mode": mode, "cause": cause, "seconds": distance / 7}
+
+
+# ---- what the charts are read from -------------------------------------------
+
+def test_the_bars_are_the_latest_runs_oldest_first_with_the_best_marked():
+    rows = [_run(d) for d in range(1, 41)]
+    runs = stats_view.recent_runs(rows, limit=30)
+    assert [r.distance for r in runs] == list(range(11, 41))
+    assert [r.best for r in runs].count(True) == 1 and runs[-1].best
+
+
+def test_a_run_with_no_distance_is_not_a_bar():
+    assert stats_view.recent_runs([{"mode": "rookie"}, _run(5)]) [0].distance == 5
+
+
+def test_what_ends_runs_is_counted_and_shared_out_largest_first():
+    rows = [_run(1, cause="pit")] * 3 + [_run(1, cause="phantom")] * 6 + [_run(1, cause=None)]
+    causes = stats_view.run_endings(rows)
+    assert [c.key for c in causes] == ["phantom", "pit", "other"]
+    assert [c.count for c in causes] == [6, 3, 1]
+    assert sum(c.share for c in causes) == pytest.approx(1.0)
+
+
+def test_every_way_a_run_ends_has_a_name_and_a_colour_of_its_own():
+    keys = list(game.Game.DEATH_CAUSES) + ["other"]
+    assert all(k in stats_view.CAUSES for k in keys)
+    colours = [stats_view.CAUSES[k][1] for k in keys]
+    assert len(set(colours)) == len(colours)
+
+
+@pytest.mark.parametrize("top,expected", [(6560, 8000), (950, 1000), (1, 10), (2100, 2500), (0, 10)])
+def test_the_axis_tops_out_at_a_round_number_above_the_best(top, expected):
+    assert stats_view.nice_ceiling(top) == expected
+
+
+def test_the_charts_grow_in_and_then_hold():
+    assert stats_view.intro(0.0) == 0.0
+    assert 0.0 < stats_view.intro(stats_view.INTRO_S / 2) < 1.0
+    assert stats_view.intro(stats_view.INTRO_S) == 1.0 and stats_view.intro(99) == 1.0
+
+
+# ---- the screen ----------------------------------------------------------------
+
+@pytest.fixture
+def shell(tmp_path, monkeypatch):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    monkeypatch.setattr(game, "RUNS_FILE", str(tmp_path / "runs.jsonl"))
+    return game.Game()
+
+
+def _colour_in(rect, colour, tolerance=40):
+    for x in range(rect.left, rect.right, 2):
+        for y in range(rect.top, rect.bottom, 2):
+            if all(abs(a - b) <= tolerance for a, b in zip(game.screen.get_at((x, y))[:3], colour)):
+                return True
+    return False
+
+
+def test_the_screen_draws_a_bar_in_each_runs_mode_colour(shell):
+    for d, mode in ((400, "rookie"), (900, "hunter"), (650, "adaptive")):
+        history.append(_run(d, mode), game.RUNS_FILE)
+    shell.open_stats()
+    shell._stats_opened_ms -= 10_000                 # past the intro
+    shell.draw()
+    chart = stats_view.CHART_RECT
+    for mode in ("hunter", "adaptive"):
+        assert _colour_in(chart, game.MODE_INFO[mode][1]), mode
+
+
+def test_a_new_player_is_told_what_will_fill_the_charts(shell, monkeypatch):
+    said = []
+    real = stats_view.text_surface
+    monkeypatch.setattr(stats_view, "text_surface", lambda t, *a, **k: said.append(t) or real(t, *a, **k))
+    shell.open_stats()
+    shell.draw()
+    assert any("Finish a run" in t for t in said)
+
+
+def test_the_history_is_read_once_when_the_screen_opens_not_every_frame(shell, monkeypatch):
+    reads = []
+    monkeypatch.setattr(game.history, "read", lambda path: reads.append(path) or [_run(300)])
+    shell.open_stats()
+    for _ in range(5):
+        shell.draw()
+    assert len(reads) == 1

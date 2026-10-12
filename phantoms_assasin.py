@@ -5918,8 +5918,8 @@ class Game:
             # not: what the last runs learned goes back in before this one starts.
             self.sim.dda.seed(self.dda_skill)
             self.sim.dda_offset = self.dda_skill
-        for name in spent:
-            self._mission_news.append((f"{name.upper()} SPENT", NEON_YELLOW, self.game_time))
+        for item in spent:
+            self._mission_news.append((self.shelf_note(*item), NEON_GREEN, self.game_time))
         if getattr(self, 'ranked', False):
             self._district_card = ('daily', None, 0.0)
         self._tip = None; self._sprint_frames = 0
@@ -5930,12 +5930,27 @@ class Game:
             self.sound.play('beep_go')
         self.sound.play_music('game')
 
+    # What a shelf item gives, per unit of the loadout key it adds to
+    SHELF_UNITS: ClassVar[dict] = {'armor_level': ('PIP', ARMOR_PIPS_PER_LEVEL),
+                                   'revival_potion': ('REVIVE', 1)}
+
+    @classmethod
+    def shelf_note(cls, name, slot, amount):
+        """The line a run opens with for something taken off the shelf: what it gives.
+
+        It said "SPARE PIP SPENT", in the warning colour -- which reads as a loss, about
+        something bought to help.
+        """
+        unit, per = cls.SHELF_UNITS[slot]
+        n = amount * per
+        return f"{name.upper()}: +{n} {unit}{'S' if n != 1 else ''} THIS RUN"
+
     def stock(self, key):
         """How many of a consumable are on the shelf, waiting for a run."""
         return int(dict(self.owned_abilities.get('consumables') or {}).get(key, 0))
 
     def _spend_consumables(self):
-        """(the loadout this run plays with, the names it spent).
+        """(the loadout this run plays with, (name, loadout key, amount) for each one it spent).
 
         One of each kind in stock goes into this run, and the stock it came out
         of is written down before the run rather than after, so a run that ends
@@ -5948,7 +5963,7 @@ class Game:
                 continue
             held[key] -= 1
             loadout[slot] = loadout.get(slot, 0) + amount
-            spent.append(name)
+            spent.append((name, slot, amount))
         if spent:
             self.owned_abilities['consumables'] = {k: v for k, v in held.items() if v > 0}
             loadout.pop('consumables', None)
@@ -8268,6 +8283,26 @@ class Game:
         """Player declined or timer ran out — go to game over."""
         self._game_over()
 
+    # The countdown's ring sits clear of the title above it and the bar below.  It was
+    # placed at HEIGHT/2 - 60 - r + r, which cancels: its centre sank a radius low and
+    # rode up and down with the pulse, through the bar.
+    CONTINUE_RING_Y = HEIGHT // 2 - 30
+    CONTINUE_RING_R, CONTINUE_RING_PULSE = 65, 8
+    CONTINUE_BAR_Y = HEIGHT // 2 + 70
+
+    @classmethod
+    def _continue_ring(cls, t):
+        """The countdown ring: a centre that stays put, and a radius that breathes."""
+        return (WIDTH // 2, cls.CONTINUE_RING_Y), cls.CONTINUE_RING_R + int(math.sin(t * 6) * cls.CONTINUE_RING_PULSE)
+
+    @staticmethod
+    def _on_ink(surf, centre):
+        """Where to blit text so its drawn pixels sit on *centre*, not its line box: a font's
+        line box has room above for accents and below for descenders, so a digit centred by
+        its box sits high."""
+        ink = gfx.unscale(surf.get_bounding_rect())
+        return centre[0] - ink.centerx, centre[1] - ink.centery
+
     def _draw_continue_screen(self):
         """Draw the continue prompt with countdown timer."""
         # The frozen world underneath, without the HUD: the run is not running
@@ -8301,18 +8336,18 @@ class Game:
         timer_font = get_font(120)
         timer_surf = timer_font.render(str(timer_int), True, timer_col)
         # Pulsing glow ring behind the number
-        glow_radius = 65 + int(math.sin(t * 6) * 8)
+        centre, glow_radius = self._continue_ring(t)
         glow_surf = gfx.surface((glow_radius * 2, glow_radius * 2), pygame.SRCALPHA)
         gfx.circle(glow_surf, (*timer_col, 40), (glow_radius, glow_radius), glow_radius)
         gfx.circle(glow_surf, (*timer_col, 80), (glow_radius, glow_radius), glow_radius, 3)
-        gfx.blit(screen, glow_surf, (cx - glow_radius, HEIGHT // 2 - 60 - glow_radius + glow_radius))
-        gfx.blit(screen, timer_surf, (cx - timer_surf.get_width() // 2, HEIGHT // 2 - 55))
+        gfx.blit(screen, glow_surf, (centre[0] - glow_radius, centre[1] - glow_radius))
+        gfx.blit(screen, timer_surf, self._on_ink(timer_surf, centre))
 
         # === Timer bar ===
         bar_w = 400
         bar_h = 10
         bar_x = cx - bar_w // 2
-        bar_y = HEIGHT // 2 + 70
+        bar_y = self.CONTINUE_BAR_Y
         frac = remaining / CONTINUE_TIMER_SECONDS
         gfx.rect(screen, (40, 40, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=5)
         gfx.rect(screen, timer_col, (bar_x, bar_y, int(bar_w * frac), bar_h), border_radius=5)

@@ -1304,6 +1304,7 @@ class Obstacle:
         # smashes every piece sharing its group, and the Phantom passes through them.
         self.group = group
         self.breakable = group is not None
+        self.face = False               # the bulkhead's tall piece: climbed, not jumped
 
     def get_rect(self):
         return pygame.Rect(self.x - self.width // 2, self.y - self.height,
@@ -1380,6 +1381,17 @@ class Obstacle:
         gfx.rect(surface, (int(255 * glow), int(140 * glow), 30), r, 3, border_radius=3)
 
 
+def bulkhead(x0, chunk_id, group):
+    """The pieces of one bulkhead standing from *x0*: the steps, then the face."""
+    pieces = [Obstacle(x0 + i * BULKHEAD_STEP_W + BULKHEAD_STEP_W // 2, GROUND_Y, 'barrier', chunk_id,
+                       width=BULKHEAD_STEP_W, height=(i + 1) * BULKHEAD_STEP_RISE, group=group)
+              for i in range(BULKHEAD_STEPS)]
+    face = Obstacle(x0 + BULKHEAD_STEPS * BULKHEAD_STEP_W + BULKHEAD_FACE_W // 2, GROUND_Y, 'barrier',
+                    chunk_id, width=BULKHEAD_FACE_W, height=BULKHEAD_FACE_H, group=group)
+    face.face = True
+    return pieces + [face]
+
+
 # ============================================================================
 # PLAYER — Forward-only endless runner
 # ============================================================================
@@ -1415,6 +1427,8 @@ class Player:
         self.winded = 0                 # frames of slow recovery after a tired dash
         self.breakthrough_timer = 0; self.breakthrough_cooldown = 0
         self._breakthrough_held = False
+        self.climb_face = None          # the bulkhead face being climbed (SimCore)
+        self.mantle_timer = 0           # frames left hauling over its lip
         self.aim = -1                   # which way the blaster fires: at the Phantom (SimCore sets it)
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
         self.fireball_cooldown_max = FIREBALL_COOLDOWN_MAX; self.fireball_stun = FIREBALL_STUN
@@ -3488,7 +3502,8 @@ class InfiniteWorldGenerator:
 
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
         #     avoid placing walls directly below them ===
-        if (district.key == 'blackout' and 'barrier' in self.allowed_obstacle_types
+        if ((BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS)
+                and 'barrier' in self.allowed_obstacle_types
                 and chunk_id >= 2 and not breather and random.random() < BULKHEAD_CHANCE):
             self._place_bulkhead(chunk_id)
         if self.allowed_obstacle_types and chunk_id >= 2 and not breather:
@@ -3815,15 +3830,16 @@ class InfiniteWorldGenerator:
         wall rules elsewhere in this class exist to prevent.
         """
         cs = chunk_id * CHUNK_WIDTH
-        span = BULKHEAD_STEPS * BULKHEAD_STEP_W
+        span = BULKHEAD_STEPS * BULKHEAD_STEP_W + BULKHEAD_FACE_W
         ground = [p for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
         for _ in range(6):
             x0 = cs + random.randint(120, CHUNK_WIDTH - span - 120)
             left, right = x0 - _JUMP_CLEARANCE, x0 + span + self.landing_reach()
             if not any(p.x <= left and right <= p.x + p.width for p in ground):
                 continue
-            if any(p.x < right and p.x + p.width > left
-                   for p in self.platforms if p.height < 100 and not p.sky):
+            # The skyline counts here, unlike for a wall: the face stands 420 px tall,
+            # which is through a rooftop.
+            if any(p.x < right and p.x + p.width > left for p in self.platforms if p.height < 100):
                 continue
             if (any(p.x - PAD_COLUMN < right and p.x + PAD_COLUMN > left for p in self.pads)
                     or any(v.x - v.width // 2 < right and v.x + v.width // 2 > left for v in self.vents)
@@ -3832,11 +3848,7 @@ class InfiniteWorldGenerator:
                     or any(o.active and o.x + o.width // 2 > left and o.x - o.width // 2 < right
                            for o in self.obstacles)):
                 continue
-            group = ('bulkhead', chunk_id)
-            for i in range(BULKHEAD_STEPS):
-                self.obstacles.append(Obstacle(x0 + i * BULKHEAD_STEP_W + BULKHEAD_STEP_W // 2, GROUND_Y,
-                                               'barrier', chunk_id, width=BULKHEAD_STEP_W,
-                                               height=(i + 1) * BULKHEAD_STEP_RISE, group=group))
+            self.obstacles.extend(bulkhead(x0, chunk_id, ('bulkhead', chunk_id)))
             return True
         return False
 
@@ -5292,6 +5304,51 @@ class SimCore:
         self.bulkheads_broken += 1
         self.camera.add_shake(10)
         self.sound.play('damage')
+        # The debris goes back the way you came: a Phantom close behind takes it.
+        p, e = self.player, self.enemy
+        if e is not None and e.active and e.stunned <= 0 and 0 < p.world_x - e.world_x < BULKHEAD_STAGGER_PX:
+            e.stunned = BULKHEAD_STAGGER
+            e.stun_count += 1
+            e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+            self.sound.play('perfect')
+            self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_ORANGE,
+                                speed=(3, 7), life=(12, 24), size=(2, 5))
+
+    def _climb_bulkhead(self):
+        """Up the face at a fixed pace, then a fixed haul over the lip.
+
+        Run before the obstacle pass, which would otherwise push the player off the
+        face it is pinned to.  Smashing the face mid-climb drops the player.
+        """
+        p = self.player
+        face = p.climb_face
+        if face is None:
+            return
+        if not face.active:
+            p.climb_face, p.mantle_timer = None, 0
+            return
+        r = face.get_rect()
+        p.vx = p.vy = 0
+        p.on_ground = False
+        p.world_x = r.left - p.width // 2
+        if p.mantle_timer > 0:
+            p.mantle_timer -= 1
+            if p.mantle_timer >= BULKHEAD_VAULT_FRAMES:
+                p.y = r.top + p.height // 2         # chest over the lip, hauling
+                return
+            # Over the top and down the far side.  Never left standing up there: a
+            # jump from 420 px up carries the runner off the top of the screen.
+            across = 1 - p.mantle_timer / BULKHEAD_VAULT_FRAMES
+            p.world_x = r.left - p.width // 2 + across * (r.w + p.width)
+            p.y = r.top
+            if p.mantle_timer == 0:
+                p.world_x = r.right + p.width // 2 + 1
+                p.climb_face = None
+                p.jumps_left = 1 if p.can_double_jump else 0
+            return
+        p.y -= BULKHEAD_CLIMB_SPEED
+        if p.y <= r.top + p.height // 2:
+            p.mantle_timer = BULKHEAD_MANTLE_FRAMES
 
     def step(self, dt, keys):
         """Advance the world by one tick.
@@ -5483,6 +5540,7 @@ class SimCore:
                                                  self.player.health + pu.info['heal_amount'])
 
         # Obstacle collision
+        self._climb_bulkhead()
         pr = self.player.get_rect()
         for obs in self.world.obstacles:
             if not obs.active:
@@ -5525,6 +5583,8 @@ class SimCore:
                         # Running into left side
                         self.player.world_x = obs_r.left - self.player.width // 2
                         self.player.vx = 0
+                        if obs.face and self.player.climb_face is None:
+                            self.player.climb_face = obs        # too tall to jump: climb it
                     elif min_overlap == overlap_right and self.player.vx < 0:
                         # Running into right side
                         self.player.world_x = obs_r.right + self.player.width // 2

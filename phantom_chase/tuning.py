@@ -63,12 +63,22 @@ DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming ga
 BREAKTHROUGH_DURATION = 14
 BREAKTHROUGH_SPEED_MULT = 2.5
 BREAKTHROUGH_COOLDOWN = 600     # 10 s
-# A bulkhead: a wall too tall to clear even with a double jump (~250 px), with steps
-# up to it.  Climbing is the free way over and costs time; Breakthrough is the fast way.
+# A bulkhead: steps up to a face no jump can clear, climbed at a fixed pace and hauled
+# over at the top.  Stairs alone cost a good climber ~0.5 s at most -- the run is fast
+# and the jumps are big -- so the climb and the mantle are what make it cost time.
 BULKHEAD_STEP_RISE = 70
-BULKHEAD_STEPS = 4              # the last step is the wall itself: 70, 140, 210, 280 px
+BULKHEAD_STEPS = 2              # steps of 70 and 140 px before the face
 BULKHEAD_STEP_W = 80
-BULKHEAD_CHANCE = 0.35          # a Blackout chunk's chance of carrying one
+BULKHEAD_FACE_H = 420           # a double jump from the top step reaches ~390: it has to be climbed
+BULKHEAD_FACE_W = 80
+BULKHEAD_CLIMB_SPEED = 4        # px a frame up the face
+BULKHEAD_MANTLE_FRAMES = 45     # the haul over the lip, which nobody skips...
+BULKHEAD_VAULT_FRAMES = 12      # ...ending in a roll across the top and down the far side
+BULKHEAD_CHANCE = 0.5           # a chunk's chance of carrying one (high while it is being tried)
+BULKHEAD_DISTRICTS = None       # None: every district, while it is being tried; ('blackout',) to confine it
+# Breaking through with the Phantom close behind throws the debris back at it.
+BULKHEAD_STAGGER_PX = 320
+BULKHEAD_STAGGER = 90           # as long as a blaster stun
 # The perfect dash: dash as the Phantom closes in to catch you, or as it winds up close
 # by, and it staggers.  A perfect dash never tires: timing is rewarded, spamming is not.
 PERFECT_DASH_PX = 110           # it is this close behind...

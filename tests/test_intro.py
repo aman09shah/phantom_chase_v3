@@ -1,8 +1,8 @@
 """The intro, THE HUNT: the Phantom finds the droid, the droid runs, the title lands.
 
-The full cinematic plays on the first launch; later launches come in at the dark before
-the title.  Any input skips it.  It hands over to a menu that has the title exactly where
-the intro left it.
+The whole of it plays on every launch.  The first time it cannot be skipped; after that
+ENTER or SPACE (A or START on a pad) skips it, and it says so where you can read it.  It
+hands over to a menu that has the title exactly where the intro left it.
 """
 
 import time
@@ -20,6 +20,19 @@ Intro = game.IntroScreen
 def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     return game.Game()
+
+
+@pytest.fixture
+def seen(monkeypatch, tmp_path):
+    """A game whose player has watched the intro through once."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    first = game.Game()
+    first._finish_intro()
+    return game.Game()
+
+
+def _key(key):
+    return pg.event.Event(pg.KEYDOWN, key=key, mod=0, unicode="", scancode=0)
 
 
 @pytest.fixture(autouse=True)
@@ -115,11 +128,11 @@ def test_a_stall_does_not_fire_every_sound_it_missed_at_once(fresh):
     assert played == ['bolt']
 
 
-def test_skipping_stops_its_sounds(fresh, monkeypatch):
+def test_skipping_stops_its_sounds(seen, monkeypatch):
     stopped = []
-    monkeypatch.setattr(fresh.boot_screen, "stop", lambda: stopped.append(True))
-    fresh.update(1 / 60)
-    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
+    monkeypatch.setattr(seen.boot_screen, "stop", lambda: stopped.append(True))
+    seen.update(1 / 60)
+    seen.handle_event(_key(pg.K_SPACE))
     assert stopped
 
 
@@ -134,15 +147,15 @@ def test_the_menu_music_comes_in_on_the_slam_and_is_not_started_again(fresh, mon
     assert fresh.state == game.STATE_MENU and calls == ['menu']
 
 
-def test_a_skipped_intro_still_starts_the_menu_music(fresh, monkeypatch):
+def test_a_skipped_intro_still_starts_the_menu_music(seen, monkeypatch):
     calls = []
-    monkeypatch.setattr(fresh.sound, "play_music", lambda track='menu', fade_ms=0: calls.append(track))
-    fresh.update(1 / 60)
-    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
+    monkeypatch.setattr(seen.sound, "play_music", lambda track='menu', fade_ms=0: calls.append(track))
+    seen.update(1 / 60)
+    seen.handle_event(_key(pg.K_SPACE))
     assert calls == ['menu']
 
 
-# ---- skipping, and coming back ---------------------------------------------------------
+# ---- every launch, and skipping ----------------------------------------------------------
 
 def test_it_hands_over_to_the_menu_on_its_own(fresh):
     assert fresh.state == game.STATE_BOOT_SCREEN
@@ -152,40 +165,55 @@ def test_it_hands_over_to_the_menu_on_its_own(fresh):
     assert fresh.state == game.STATE_MENU
 
 
+def test_every_launch_plays_the_whole_of_it(seen):
+    assert seen.state == game.STATE_BOOT_SCREEN
+    seen.update(1 / 60)
+    assert seen.boot_screen.elapsed() < 0.5, "from the dark, not from the title"
+
+
 @pytest.mark.parametrize("event", [
-    pg.event.Event(pg.KEYDOWN, key=pg.K_a, mod=0, unicode="a", scancode=0),
+    _key(pg.K_SPACE), _key(pg.K_RETURN), _key(pg.K_a),
+    pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=(640, 360)),
+    pg.event.Event(pg.JOYBUTTONDOWN, button=0, instance_id=1, joy=1),
+], ids=["space", "enter", "a key", "click", "pad A"])
+def test_the_first_time_it_cannot_be_skipped(fresh, event):
+    fresh.update(1 / 60)
+    fresh.handle_event(event)
+    assert fresh.state == game.STATE_BOOT_SCREEN
+
+
+@pytest.mark.parametrize("event", [
+    _key(pg.K_SPACE), _key(pg.K_RETURN), _key(pg.K_KP_ENTER),
+    pg.event.Event(pg.JOYBUTTONDOWN, button=0, instance_id=1, joy=1),
+    pg.event.Event(pg.JOYBUTTONDOWN, button=game.InputState.PAD_START, instance_id=1, joy=1),
+], ids=["space", "enter", "keypad enter", "pad A", "pad START"])
+def test_once_seen_enter_or_space_skips_it(seen, event):
+    seen.update(1 / 60)
+    assert seen.handle_event(event)
+    assert seen.state == game.STATE_MENU
+
+
+@pytest.mark.parametrize("event", [
+    _key(pg.K_a), _key(pg.K_ESCAPE), _key(pg.K_DOWN),
     pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=(640, 360)),
     pg.event.Event(pg.FINGERDOWN, x=0.5, y=0.5, finger_id=0, touch_id=0, dx=0, dy=0, pressure=1),
-], ids=["any key", "click", "tap"])
-def test_any_input_skips_the_intro(fresh, event):
-    fresh.update(1 / 60)
-    assert fresh.handle_event(event)
-    assert fresh.state == game.STATE_MENU
+], ids=["a key", "escape", "arrow", "click", "tap"])
+def test_once_seen_nothing_else_skips_it(seen, event):
+    seen.update(1 / 60)
+    seen.handle_event(event)
+    assert seen.state == game.STATE_BOOT_SCREEN
 
 
-def test_the_key_that_skips_does_not_also_press_a_menu_button(fresh):
-    fresh.boot_screen.start_time = None
-    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_RETURN, mod=0, unicode="\r", scancode=0))
-    assert fresh.state == game.STATE_MENU
+def test_the_key_that_skips_does_not_also_press_a_menu_button(seen):
+    seen.boot_screen.start_time = None
+    seen.handle_event(_key(pg.K_RETURN))
+    assert seen.state == game.STATE_MENU
 
 
-def test_every_launch_plays_it(fresh):
-    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
-    assert game.Game().state == game.STATE_BOOT_SCREEN
-
-
-def test_the_first_launch_plays_it_whole_and_later_ones_the_ending(fresh):
-    assert fresh.boot_screen.start_from == 0
+def test_watching_it_through_is_what_lets_it_be_skipped(fresh):
     _at(fresh, Intro.TRANSITION + 0.1)
     assert fresh.state == game.STATE_MENU
-    again = game.Game()
-    assert again.state == game.STATE_BOOT_SCREEN
-    assert again.boot_screen.start_from == Intro.SHORT_FROM
-
-
-def test_skipping_it_counts_as_having_seen_it(fresh):
-    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
-    assert game.Game().boot_screen.start_from == Intro.SHORT_FROM
+    assert game.Game().boot_screen.skippable
 
 
 def test_a_save_from_before_this_with_runs_in_it_has_seen_it(tmp_path, monkeypatch):
@@ -193,39 +221,7 @@ def test_a_save_from_before_this_with_runs_in_it_has_seen_it(tmp_path, monkeypat
     save = tmp_path / "old.json"
     save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "stats": {"runs": 3}}))
     monkeypatch.setattr(game, "SAVE_FILE", str(save))
-    assert game.Game().boot_screen.start_from == Intro.SHORT_FROM
-
-
-def test_the_short_version_is_short_and_hands_over_on_its_own(fresh):
-    fresh._finish_intro()
-    again = game.Game()
-    again.update(1 / 60)
-    assert again.boot_screen.elapsed() >= Intro.SHORT_FROM
-    assert Intro.TRANSITION - Intro.SHORT_FROM < 2.5
-    again.boot_screen.start_time -= Intro.TRANSITION - Intro.SHORT_FROM + 0.1
-    again.update(1 / 60)
-    assert again.state == game.STATE_MENU
-
-
-def test_the_short_version_does_not_fire_every_earlier_sound_at_once(fresh):
-    fresh._finish_intro()
-    boot = game.Game().boot_screen
-    played = []
-    boot._play = played.append
-    boot.update(1 / 60)
-    assert played == [], "nothing from before the dark it comes in on"
-    boot.start_time -= Intro.HIT - Intro.SHORT_FROM
-    boot.update(1 / 60)
-    assert 'slam' in played and 'heart' not in played
-
-
-def test_the_short_version_opens_on_the_dark(fresh):
-    fresh._finish_intro()
-    again = game.Game()
-    again.update(1 / 60)
-    again.draw()
-    r, g_, b, _ = game.screen.get_at((game.WIDTH // 2, game.HEIGHT // 2))
-    assert max(r, g_, b) < 40
+    assert game.Game().boot_screen.skippable
 
 
 # ---- every moment of it ----------------------------------------------------------------
@@ -251,17 +247,59 @@ def test_the_red_sight_gives_way_to_the_city_in_colour(fresh):
     assert b > r, "the night city is back in its own colours"
 
 
-def test_you_are_told_you_can_skip_it_but_not_over_the_title(fresh, monkeypatch):
-    shown = []
-    boot = fresh.boot_screen
-    real = boot.mono.render
-    monkeypatch.setattr(boot.mono, "render", lambda s, *a: shown.append(s) or real(s, *a))
-    for at, want in ((0.3, False), (2.6, True), (6.5, True), (Intro.HIT + 0.3, False)):
-        shown.clear()
-        boot.start_time = time.time() - at
-        boot.update(1 / 60)
-        boot.draw(game.screen)
-        assert any("SKIP" in s for s in shown) is want, at
+class _Pad:
+    """A raw joystick with nothing held."""
+    def get_name(self): return "Xbox Controller"
+    def get_numbuttons(self): return 12
+    def get_button(self, i): return False
+    def get_numhats(self): return 1
+    def get_hat(self, i): return (0, 0)
+    def get_numaxes(self): return 6
+    def get_axis(self, i): return 0.0
+
+
+def _hint_shown(g, at):
+    g.boot_screen.start_time = time.time() - at
+    g.update(1 / 60)
+    g.draw()
+    return g.boot_screen.hint_rect() is not None
+
+
+def test_the_skip_note_is_up_whenever_it_can_be_skipped(seen):
+    for at in (0.6, 2.6, 6.5, Intro.HIT + 0.3, Intro.HANDOFF[0] - 0.1):
+        assert _hint_shown(seen, at), at
+    assert not _hint_shown(seen, Intro.HANDOFF[0] + 0.2), "not over the title on its way to the menu"
+
+
+def test_no_skip_note_the_first_time(fresh):
+    for at in (0.6, 2.6, 6.5, Intro.HIT + 0.3):
+        assert not _hint_shown(fresh, at), at
+
+
+@pytest.mark.parametrize("at", [2.6, 5.3, Intro.HIT + 0.6, 10.0])
+def test_the_skip_note_can_be_read_over_whatever_is_behind_it(seen, at):
+    """It was grey type a fifth the brightness of the city it sat on.  Light letters on a
+    dark plate, the same over the red sight, the chase and the title."""
+    _hint_shown(seen, at)
+    x, y, w, h = seen.boot_screen.hint_rect()
+    s = game.gfx.scale
+    plate = game.screen.subsurface((round(x * s), round(y * s), round(w * s), round(h * s)))
+    lum = [sum(plate.get_at((px, py))[:3]) / 3 for px in range(0, plate.get_width(), 2)
+           for py in range(0, plate.get_height(), 2)]
+    lit = sum(1 for v in lum if v > 200)
+    dark = sum(1 for v in lum if v < 40)
+    assert lit > 40, "the letters are bright"
+    assert dark > len(lum) * 0.4, "on something dark"
+
+
+def test_the_skip_note_names_the_pad_when_one_is_in_use(seen):
+    seen.input.joysticks[1] = _Pad()
+    seen.input.last_device = 'pad'
+    seen.update(1 / 60)
+    assert "A" in seen.boot_screen.skip_keys
+    seen.input.last_device = 'keyboard'
+    seen.update(1 / 60)
+    assert seen.boot_screen.skip_keys == ("ENTER", "SPACE")
 
 
 def test_the_title_lands_where_the_menu_keeps_it(fresh):

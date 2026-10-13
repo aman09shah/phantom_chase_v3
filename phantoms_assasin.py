@@ -773,6 +773,7 @@ class InputState:
             try:
                 instance_id, device = pad.open_pad(event.device_index)
                 self.joysticks[instance_id] = device
+                self.last_device = 'pad'        # plugged in to be played with
             except pygame.error:
                 pass
         elif event.type == pygame.JOYDEVICEREMOVED:
@@ -832,7 +833,17 @@ class InputState:
         return isinstance(device, pad.PadDevice) and device.standard
 
     def menu_key(self, event, playing=False):
-        """The key a gamepad event stands for, so no menu needs gamepad code."""
+        """The key a gamepad event stands for, so no menu needs gamepad code.
+
+        A pad driving the menus is the pad the player is using: the prompts name its
+        buttons from then on, the tutorial's first one included.
+        """
+        key = self._menu_key(event, playing)
+        if key is not None:
+            self.last_device = 'pad'
+        return key
+
+    def _menu_key(self, event, playing):
         if event.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERAXISMOTION):
             return self._controller_menu_key(event, playing)
         if (event.type in (pygame.JOYBUTTONDOWN, pygame.JOYHATMOTION, pygame.JOYAXISMOTION)
@@ -5424,7 +5435,8 @@ class IntroScreen:
     crouch -- the tell it gives before it lunges in a run.  Drawn live, at the screen's
     own resolution, like the rest of the game.
 
-    A returning player's launch comes in at the dark: the black, the slam, the menu.
+    The whole of it plays on every launch.  The first time through it cannot be skipped;
+    after that ENTER or SPACE skips it (A or START on a pad), and a note says so.
     """
 
     EYES_OPEN = 0.55
@@ -5450,9 +5462,7 @@ class IntroScreen:
     TAGLINE = 9.75
     HANDOFF = (10.35, 11.05)
     TRANSITION = 11.15
-    # Coming in after the claws: the half second of black is what the title lands out of
-    SHORT_FROM = BLACKOUT
-    HINT = (1.6, 7.9)
+    HINT_AT = 0.5                   # the skip note, once it can be skipped: up from here to the glide
     # Every sound, and when it plays.  The black between the claws and the inhale is silent.
     CUES = {'ambience': (0.0,), 'eyes': (EYES_OPEN,), 'sight': (POV,),
             'tick': (1.95, 2.25, FALSE_LOCK - 0.1, 3.05), 'deny': (FALSE_LOCK + 0.12,),
@@ -5475,8 +5485,10 @@ class IntroScreen:
     def __init__(self, menu, audio_dir=AUDIO_DIR):
         self.menu = menu
         self.start_time = None
-        self.start_from = 0.0           # seconds in that it starts: SHORT_FROM once it has been seen
         self.finished = False
+        self.skippable = False          # not the first time through: the game says when
+        self.skip_keys = ("ENTER", "SPACE")     # what the note names: the game says, by device
+        self._hint_rect = None
         self.enabled = True             # the game's sound setting
         self.volume = 1.0
         self._fired = set()
@@ -5519,21 +5531,13 @@ class IntroScreen:
         return out
 
     # ---- the clock, and the sound on it ----------------------------------------------------
-    def shorten(self):
-        """Come in at the dark before the title: for a player who has seen it all before."""
-        self.start_from = self.SHORT_FROM
-
     def start(self):
         # The city is built now, on the black before anything shows, rather than on the
         # frame it first appears in: built there, it was a stall of a tenth of a second
         # right on the cut into its sight
         self.menu._menu_scene()
         self.menu._menu_cache()
-        self.start_time = time.time() - self.start_from
-        # Coming in part-way, what has already happened has already been heard: without
-        # this every cue before the start point would fire at once on the first frame
-        self._fired |= {(name, at) for name, times in self.CUES.items() for at in times
-                        if at < self.start_from}
+        self.start_time = time.time()
 
     def elapsed(self):
         return 0.0 if self.start_time is None else time.time() - self.start_time
@@ -5643,10 +5647,60 @@ class IntroScreen:
         elif t >= self.SLAM:
             self._draw_title(surface, t)
         # (between the claws and the slam: nothing at all, the reason the title lands)
-        if self.HINT[0] < t < self.HINT[1]:
-            c = int(105 * min(1.0, (t - self.HINT[0]) / 0.5))
-            hs = self.mono.render("PRESS ANY KEY TO SKIP", True, (c, c, int(c * 1.1)))
-            gfx.blit(surface, hs, (WIDTH - hs.get_width() - 48, HEIGHT - 44))
+        self._hint_rect = None
+        if self.skippable and self.HINT_AT < t < self.HANDOFF[0]:
+            self._draw_hint(surface, min(1.0, (t - self.HINT_AT) / 0.3))
+
+    def hint_rect(self):
+        """Where the skip note was drawn on the last frame, or None."""
+        return self._hint_rect
+
+    def _hint_art(self, keys):
+        """The note: each key in a cap, then TO SKIP, light on a dark plate.
+
+        It was grey type a fifth the brightness of the city it sat on.  On a plate it
+        reads the same over the black, the red sight, the chase and the title's flash.
+        """
+        cache = self.__dict__.setdefault('_hint_cache', {})
+        art = cache.get(keys)
+        if art is None:
+            font = MonoFont(20)
+            parts = []
+            for i, key in enumerate(keys):
+                if i:
+                    parts.append(('sep', font.render("/", True, (150, 160, 190))))
+                parts.append(('cap', font.render(key, True, WHITE)))
+            parts.append(('text', font.render("TO SKIP", True, (225, 230, 245))))
+            pad_x, gap, cap_pad = 16, 10, 8
+            h = font.get_height() + 22
+            w = pad_x * 2 + sum(p.get_width() + (cap_pad * 2 if kind == 'cap' else 0) for kind, p in parts)                 + gap * (len(parts) - 1)
+            art = gfx.surface((w, h), pygame.SRCALPHA)
+            gfx.rect(art, (6, 6, 14, 225), (0, 0, w, h), border_radius=8)
+            gfx.rect(art, (70, 80, 115), (0, 0, w, h), 1, border_radius=8)
+            x = pad_x
+            for kind, part in parts:
+                ty = (h - part.get_height()) // 2
+                if kind == 'cap':
+                    cw = part.get_width() + cap_pad * 2
+                    gfx.rect(art, (40, 46, 70), (x, 6, cw, h - 12), border_radius=5)
+                    gfx.rect(art, (210, 220, 240), (x, 6, cw, h - 12), 2, border_radius=5)
+                    gfx.blit(art, part, (x + cap_pad, ty))
+                    x += cw + gap
+                else:
+                    gfx.blit(art, part, (x, ty))
+                    x += part.get_width() + gap
+            art = cache[keys] = art
+        return art
+
+    def _draw_hint(self, surface, fade):
+        art = self._hint_art(tuple(self.skip_keys))
+        w, h = art.get_size()
+        x, y = WIDTH - w - 84, HEIGHT - h - 34          # clear of the corner brackets of its sight
+        if fade < 1:
+            art = art.copy()
+            art.set_alpha(int(255 * fade))
+        gfx.blit(surface, art, (x, y))
+        self._hint_rect = (x, y, w, h)
 
     # 0: the dark, and something in it
     def _draw_eyes(self, surface, t):
@@ -6960,8 +7014,8 @@ class Game:
         # A save from before this was kept has played runs, so it has seen the intro
         self.intro_seen = bool(self.save_data.get('intro_seen')
                                or self.save_data.get('stats', {}).get('runs', 0))
-        if self.intro_seen:
-            self.boot_screen.shorten()
+        # The first time through it is watched whole; from then on it can be skipped
+        self.boot_screen.skippable = self.intro_seen
         self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
@@ -8143,7 +8197,10 @@ class Game:
         """The key or button for *action*, on whatever the player is using."""
         if action == 'breakthrough':                # not rebindable yet: B, or both triggers
             on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
-            return "LT+RT" if on_pad else "B"
+            if not on_pad:
+                return "B"
+            family = self.input.pad_family()
+            return f"{pad.label('lt', family)}+{pad.label('rt', family)}"
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
             return self.input.pad_label(action)
         return key_label(self.input.bindings[action])
@@ -8623,6 +8680,9 @@ class Game:
         if self.state == STATE_BOOT_SCREEN:
             self.boot_screen.enabled = self.sound.enabled
             self.boot_screen.volume = self.sound.sfx_volume
+            on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+            self.boot_screen.skip_keys = ((pad.label('a', self.input.pad_family()),) if on_pad
+                                          else ("ENTER", "SPACE"))
             self.boot_screen.update(dt)
             if self.boot_screen.take_music():
                 self.sound.play_music('menu', fade_ms=IntroScreen.MUSIC_FADE_MS)
@@ -10871,6 +10931,8 @@ class Game:
                 self._refresh_control_labels()
             return keep_running                 # the pad is being listened to, not driving menus
         # A gamepad drives every menu by standing in for the keys it knows
+        if event.type == pygame.KEYDOWN:
+            self.input.last_device = 'keyboard'     # the prompts name keys again
         pad_key = self.input.menu_key(event, playing=self.state == STATE_PLAYING)
         if pad_key is not None:
             event = pygame.event.Event(pygame.KEYDOWN, key=pad_key, mod=0, unicode='', scancode=0)
@@ -10880,9 +10942,12 @@ class Game:
         if self._dying > 0 and self.state in (STATE_CONTINUE, STATE_GAME_OVER) and event.type != pygame.QUIT:
             return keep_running                 # the death moment: nothing to press yet
         if self.state == STATE_BOOT_SCREEN:
-            # Any key, click, tap or pad button skips the intro, and does nothing else
-            if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN, pygame.JOYBUTTONDOWN,
-                              pygame.CONTROLLERBUTTONDOWN):
+            # Watched whole the first time.  After that ENTER or SPACE skips it -- or A or
+            # START on a pad, which arrive here as ENTER and ESCAPE -- and does nothing else.
+            # Not any key: a stray press, or a click to focus the window, threw it away.
+            if (self.boot_screen.skippable and event.type == pygame.KEYDOWN
+                    and (event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
+                         or (pad_key == pygame.K_ESCAPE))):
                 self._finish_intro()
             return keep_running
         if event.type == pygame.KEYDOWN:

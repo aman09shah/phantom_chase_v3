@@ -205,3 +205,43 @@ def test_standard_controller_events_drive_menus(g):
     assert key(pg.CONTROLLERBUTTONDOWN, playing=True, button=pg.CONTROLLER_BUTTON_A) is None
     steps = [key(pg.CONTROLLERAXISMOTION, axis=pg.CONTROLLER_AXIS_LEFTY, value=v) for v in (30000, 31000, 0, -30000)]
     assert steps == [pg.K_DOWN, None, None, pg.K_UP]
+
+
+# ---- the tutorial, taken with a pad ----------------------------------------------------
+# What the prompts name followed only the buttons held in play: a player who drove the
+# menus with a pad and opened the tutorial was told to press SPACE to jump.
+
+def _press_a(g):
+    g.handle_event(pg.event.Event(pg.JOYBUTTONDOWN, button=0, instance_id=1, joy=1))
+
+
+def test_a_pad_that_drove_the_menus_has_the_tutorial_name_its_buttons(g):
+    g.input.joysticks[1] = FakePad()
+    g._finish_intro()
+    _press_a(g)
+    g.start_tutorial()
+    assert g.input.last_device == 'pad'
+    assert g.action_label('jump') == g.input.pad_label('jump') == 'A'
+    assert "SPACE" not in g._controls_hint_text()
+
+
+def test_a_key_brings_the_keyboard_names_back(g):
+    g.input.joysticks[1] = FakePad()
+    g._finish_intro()
+    _press_a(g)
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_DOWN, mod=0, unicode="", scancode=0))
+    assert g.input.last_device == 'keyboard'
+    assert g.action_label('jump') == game.key_label(g.input.bindings['jump'])
+
+
+def test_plugging_a_pad_in_makes_it_the_one_the_prompts_name(g, monkeypatch):
+    monkeypatch.setattr(game.pad, "open_pad", lambda index: (1, FakePad()))
+    g.input.handle_device(pg.event.Event(pg.JOYDEVICEADDED, device_index=0))
+    assert g.input.last_device == 'pad'
+
+
+def test_breakthrough_is_named_for_the_pad_in_hand(g):
+    """The prompt said LT+RT on a PlayStation pad, where the bar under it said L2+R2."""
+    g.input.joysticks[1] = FakePad("PS5 Controller")
+    g.input.last_device = 'pad'
+    assert g.action_label('breakthrough') == "L2+R2"

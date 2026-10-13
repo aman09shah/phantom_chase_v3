@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **In active development, and in playtesting.** Version 1.3.0 goes out to testers as a
-> Windows installer (see *Building the application*), with 1144 tests passing. It was parked
+> Windows installer (see *Building the application*), with 1162 tests passing. It was parked
 > on 2026-09-27 and picked up again on 2026-10-13 for a polish pass towards release.
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio and no image files at all. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -53,7 +53,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
    ```bash
    python phantoms_assasin.py
    ```
-2. Watch the intro (any key skips it; after the first launch it is only the title) and the main menu.
+2. Watch the intro (the first time through it plays whole; after that `Enter` or `Space` skips it, `A` on a controller) and the main menu.
 3. **PLAY** asks who is chasing you: Rookie, Hunter or Adaptive.
 4. Master your jumps, dashes and attacks to outrun and outsmart the Phantom.
 5. Collect coins to purchase upgrades in the shop and push for new high scores!

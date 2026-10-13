@@ -289,7 +289,8 @@ in the dark; its red sight hunts the city, locks on the wrong thing, then finds 
 only colour in the frame); the droid bolts and the colour floods back; the chase cuts on a
 quickening heartbeat; the Phantom winds up with its real tell and lunges; three claw marks tear
 the frame; half a second of black and silence; the title slams in and glides to its place in the
-menu without a cut. A returning player gets only the black, the slam and the menu (2.45 s).
+menu without a cut. It plays whole on every launch: the first time it cannot be skipped, and
+after that `Enter` or `Space` (`A` or `Start` on a pad) skips it, with a note on screen saying so.
 
 The logo replaces the typeset title: PHANTOM over CHASE, the O drawn as the Phantom's hood with
 its eyes inside (`tools/make_logo.py`, chosen by Aman out of six directions). The intro opens on

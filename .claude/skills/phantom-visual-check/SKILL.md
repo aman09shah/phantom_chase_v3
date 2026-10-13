@@ -26,8 +26,10 @@ looking at them, and several of them were sitting inside passing tests at the ti
 ## The three tools
 
 All of them run headless (`SDL_VIDEODRIVER=dummy`), freeze the clock, seed the RNGs, and
-`chdir` to a temp directory so the real save file is untouched. Two captures of unchanged
-code are byte-identical — that is the whole basis of the compare.
+call `paths.scratch()` before importing the game, so they play on a fresh save and write no
+real one. Two captures of unchanged code are byte-identical — that is the whole basis of
+the compare. (A bare `chdir` is not enough: the game's files live in the per-user data
+folder, not the current one.)
 
 ### Did this change what the game looks like?
 
@@ -58,8 +60,10 @@ Write a throwaway script in the scratchpad. The pattern that matters:
 
 ```python
 os.environ['SDL_VIDEODRIVER'] = 'dummy'
+sys.path.insert(0, PROJECT_ROOT)
+from phantom_chase import paths
+paths.scratch()                       # before the game import: no real save or run history
 from phantom.headless import game
-game.SAVE_FILE = os.path.join(tempfile.mkdtemp(), 'save.json')   # never the real save
 CLOCK = [0]
 game.pygame.time.get_ticks = lambda: CLOCK[0]                    # sample exact moments
 ```

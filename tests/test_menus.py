@@ -278,6 +278,14 @@ def test_distance_is_most_of_a_clean_runs_score():
     assert b["distance"] > b["coins"]
 
 
+def test_the_distance_row_adds_up_as_it_is_written():
+    """The card said "502 m x 10" beside 5,024: points came from fractional metres."""
+    player = game.Player()
+    player.distance = 502.4 * game.PX_PER_M
+    b = game.score_breakdown(player, {})
+    assert b["distance"] == 502 * game.POINTS_PER_M
+
+
 def test_an_old_save_keeps_its_high_score_apart(tmp_path, monkeypatch):
     save = tmp_path / "old_rules.json"
     save.write_text(json.dumps({"high_score": 250_000, "total_coins": 10}))

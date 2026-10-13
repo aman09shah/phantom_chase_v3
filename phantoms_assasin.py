@@ -529,7 +529,9 @@ def score_breakdown(player, owned_abilities):
     Coins count when collected, never from the wallet, so spending coins on a
     continue or in the shop can never take points away.
     """
-    distance = int(player.distance / PX_PER_M * POINTS_PER_M)
+    # Whole metres, as the HUD and the result card show them: from fractional metres the
+    # card read "502 m x 10" beside 5,024.
+    distance = int(player.distance / PX_PER_M) * POINTS_PER_M
     mult = 2 if owned_abilities.get('score_mult') else 1
     return {'distance': distance, 'coins': player.coin_points, 'multiplier': mult,
             'total': (distance + player.coin_points) * mult}

@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from phantom_chase import history
+from phantom_chase import history, paths
 
 BAR = 38
 
@@ -84,14 +84,16 @@ def listing(rows):
 
 def _main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--file", default=str(ROOT / history.FILE), help="the history to read")
+    # The data folder the game writes to (phantom_chase/paths.py), not the code's own: nothing
+    # has been written beside the code since the game's files moved out of it.
+    ap.add_argument("--file", help="the history to read (default: the one the game writes, run from the code)")
     ap.add_argument("--last", type=int, metavar="N", help="only the last N runs")
     ap.add_argument("--mode", help="only runs in this mode (rookie/hunter/adaptive/daily)")
     ap.add_argument("--list", action="store_true", help="one line per run instead of a summary")
     ap.add_argument("--json", action="store_true", help="print the summary as JSON")
     args = ap.parse_args(argv)
 
-    rows = history.read(args.file)
+    rows = history.read(args.file or paths.resolve(history.FILE))
     if args.mode:
         rows = [r for r in rows if r.get("mode") == args.mode]
     if args.last:

@@ -140,3 +140,23 @@ def test_a_second_run_appends_rather_than_replacing(shell, tmp_path):
     shell.state = game.STATE_PLAYING
     _kill(shell)
     assert len(history.read(str(tmp_path / history.FILE))) == 2
+
+
+def test_the_reader_tool_reads_the_history_the_game_writes(tmp_path, monkeypatch, capsys):
+    """It read phantom_chase_runs.jsonl beside the code, where nothing has been written since the
+    game moved its files to the data folder: the README's command always said no runs."""
+    import importlib
+    import sys
+    from pathlib import Path
+    from phantom_chase import paths
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    monkeypatch.setenv(paths.ENV, str(tmp_path))
+    paths.reset()
+    try:
+        history.append({"distance_m": 250, "seconds": 30, "cause": "pit", "mode": "rookie"},
+                       paths.resolve(history.FILE))
+        run_history = importlib.import_module("run_history")
+        run_history._main([])
+    finally:
+        paths.reset()
+    assert "1 runs" in capsys.readouterr().out

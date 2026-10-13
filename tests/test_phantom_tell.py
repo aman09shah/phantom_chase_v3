@@ -13,7 +13,7 @@ pg = game.pygame
 @pytest.fixture
 def sim():
     set_seed(0)
-    sim = make_sim(sound=CountingSound())
+    sim = make_sim({'dash': 1}, sound=CountingSound())     # rage waits for the dash
     sim.reset()
     sim.game_time = 20.0                      # past the opening grace
     return sim

@@ -2557,8 +2557,12 @@ class ChaserEnemy:
         # --- the policy asked and the cooldown allows it ----------------------
         self.ability_cycle_timer = 0
 
-        # Build the set of abilities available at the current difficulty
-        available = {'stealth', 'rage'}
+        # Build the set of abilities available at the current difficulty.  Rage waits for the
+        # dash, which is its answer: at 2.5x it outruns a sprint, and before the dash a first
+        # run's opening was rage after rage, every hit in it the Phantom's.
+        available = {'stealth'}
+        if player is None or player.can_dash:
+            available.add('rage')
         # Only when there is a shield to break: it used to fill the screen with
         # "YOUR SHIELD IS NULLIFIED!" at players who had no shield.
         if difficulty > SHIELD_BREAK_FROM_LEVEL and (player is None or player.shield_timer > 0):
@@ -2626,9 +2630,10 @@ class ChaserEnemy:
                 self.stealth_alpha = max(25, int(255 * (1 - 0.85)))  # Nearly invisible
                 particles.emit_trail(self.world_x, self.y - self.height//2,
                                     (100, 0, 150), 1, 2)
-                # Shoot while in stealth mode
+                # Shoot while in stealth mode -- once its shots have started (can_shoot), like
+                # every other shot it fires: this one used to skip that, 11 s into a first run
                 d, dx, dy = self.get_dist(player)
-                if (d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
+                if (self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
                         and random.random() < STEALTH_SHOT_CHANCE):
                     self._charge_shot(STEALTH_SHOT_COOLDOWN)
             elif self.current_ability == 'rage':

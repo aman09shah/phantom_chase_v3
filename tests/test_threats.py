@@ -142,6 +142,43 @@ def test_shield_break_only_fires_at_a_shield():
     assert _ability_fired(shield=False) not in (None, "shield_break")
 
 
+def _next_ability(can_dash):
+    enemy = game.ChaserEnemy(500, game.GROUND_Y)
+    enemy.ability_cycle_index = game.ChaserEnemy.ABILITY_CYCLE.index("rage")
+    enemy.ability_cycle_timer = 10_000
+    enemy.ability_requested = True
+    player = game.Player()
+    player.can_dash = can_dash
+    enemy._activate_ability(difficulty=0, allow_activation=True, player=player)
+    return enemy.telegraph
+
+
+def test_rage_waits_for_the_dash_that_answers_it():
+    """At 2.5x it outruns a sprint, so before the dash a rage was two catches with no answer:
+    a first run's opening was this, and every hit in it was the Phantom's."""
+    assert _next_ability(can_dash=False) not in (None, "rage")
+    assert _next_ability(can_dash=True) == "rage"
+
+
+def _stealth_shoots(difficulty, monkeypatch):
+    monkeypatch.setattr(game.random, "random", lambda: 0.0)       # it would shoot at every chance
+    enemy = game.ChaserEnemy(500, game.GROUND_Y)
+    enemy.current_ability, enemy.ability_timer = "stealth", 600
+    player = game.Player(700, game.GROUND_Y)
+    ground = [game.Platform(0, game.GROUND_Y, 4000, 150)]
+    for _ in range(30):
+        enemy.update(player, ground, game.ParticleSystem(), difficulty, game_time=30.0)
+        if enemy.shot_charge:
+            return True
+    return False
+
+
+def test_a_stealthed_phantom_shoots_only_once_its_shots_have_started(monkeypatch):
+    """Its stealth shot skipped the level its other shots wait for, and came 11 s into a first run."""
+    assert not _stealth_shoots(game.PHANTOM_SHOOTS_FROM_LEVEL - 1, monkeypatch)
+    assert _stealth_shoots(game.PHANTOM_SHOOTS_FROM_LEVEL, monkeypatch)
+
+
 def test_stealth_is_heard_readable_and_announced():
     set_seed(0)
     sound = CountingSound()

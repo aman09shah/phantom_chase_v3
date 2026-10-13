@@ -124,6 +124,55 @@ def test_current_courses_through_the_spikes():
     assert len(set(frames)) > 6, f"only {len(set(frames))} different paths in 12 frames: the current does not move"
 
 
+# ---- the bulkhead ------------------------------------------------------------------------
+
+from phantom_chase import shatter  # noqa: E402
+from phantom_chase.tuning import BULKHEAD_STEP_RISE, BULKHEAD_STEP_W, BULKHEAD_STEPS  # noqa: E402
+
+
+def _near(p, q, tol=0.5):
+    return abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol
+
+
+def test_a_bulkhead_has_one_fracture_from_one_impact_on_its_first_step():
+    impact, cracks = shatter.fracture(1000)
+    assert 1000 < impact[0] < 1000 + BULKHEAD_STEP_W
+    assert game.GROUND_Y - BULKHEAD_STEP_RISE < impact[1] < game.GROUND_Y
+    for i, (line, _) in enumerate(cracks):     # every crack starts at the impact, or on another crack
+        start = line[0]
+        others = [p for j, (other, _) in enumerate(cracks) if j != i for p in other]
+        assert _near(start, impact) or any(_near(start, p) for p in others), start
+
+
+def test_the_fracture_runs_through_every_step():
+    _, cracks = shatter.fracture(1000)
+    for i in range(BULKHEAD_STEPS):
+        step = game.pygame.Rect(1000 + i * BULKHEAD_STEP_W, game.GROUND_Y - (i + 1) * BULKHEAD_STEP_RISE,
+                                BULKHEAD_STEP_W, (i + 1) * BULKHEAD_STEP_RISE)
+        assert any(step.collidepoint(p) for line, _ in cracks for p in line), f"no crack in step {i + 1}"
+
+
+def test_a_fracture_is_the_same_every_time_and_differs_between_bulkheads():
+    assert shatter.fracture(1000) == shatter.fracture(1000)
+    assert shatter.fracture(1000)[1] != shatter.fracture(2400)[1]
+
+
+def test_every_step_shows_its_cracks_as_dark_gaps():
+    surface = _surface((0, 0, 0))
+    steps, _ = game.bulkhead(300, 0, ('bulkhead', 'test', 300))
+    for s in steps:
+        s.draw(surface, 0, 0.0)
+    for s in steps:
+        r = s.get_rect().inflate(-8, -8)
+        gaps = sum(1 for x in range(r.x, r.right) for y in range(r.y, r.bottom)
+                   if max(surface.get_at((x, y))[:3]) < 22)
+        assert gaps > 5, f"step {s.height // BULKHEAD_STEP_RISE}: no cracks to be seen"
+
+
+def test_the_shards_are_the_bulkheads_own_plating():
+    assert shatter.PLATING == game.Obstacle.BULKHEAD_PANEL
+
+
 # ---- the Cyber Gun ------------------------------------------------------------------------
 
 def _gun_charging(frames):

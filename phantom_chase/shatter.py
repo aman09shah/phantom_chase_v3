@@ -29,9 +29,12 @@ SHRINK = 0.72                   # a piece is smaller than its plate: the rest we
 FLAT = 0.42                     # a piece lying in the street, seen side on: this much of its height
 SETTLE = 8                      # frames it takes to fall flat once down
 EMBER_S = 3.0                   # seconds the hottest edges glow once down
-PLATING = (70, 38, 12)
-SEAM = (120, 70, 25)
+BREAKS = (255, 160, 40)         # the bulkhead's amber: what can be smashed
+FACE = (34, 22, 14)             # its armour...
+PLATING = (46, 30, 18)          # ...the panel set in it, and so every shard of it
+SEAM = (150, 94, 24)            # a shard's edge, cooled
 HOT = (255, 190, 90)
+GAP = (10, 5, 3)                # down a crack
 
 
 class Rubble:
@@ -50,6 +53,83 @@ class Rubble:
 
     def covers(self, x):
         return self.left <= x <= self.right
+
+
+@functools.lru_cache(maxsize=64)
+def fracture(x0):
+    """The cracks through the bulkhead standing from *x0*: (impact point, ((points, width), ...)).
+
+    One fracture through the whole structure, not a scribble on each step: it starts from
+    one impact low on the first step, where Breakthrough hits, runs out in straight cracks
+    that branch -- the longest on up through every step -- with rings of short cracks round
+    the impact between them.  That is the pattern a struck pane makes, and it reads as broken.
+    The same every time, from where the bulkhead stands.
+    """
+    rng = random.Random(int(x0) * 7919 + 17)
+    w, rise, steps = BULKHEAD_STEP_W, BULKHEAD_STEP_RISE, BULKHEAD_STEPS
+    impact = (round(x0 + w * rng.uniform(0.38, 0.6), 1), round(GROUND_Y - rise * rng.uniform(0.38, 0.55), 1))
+    ring = (14, 28)                 # the first two lengths of every main crack are these, straight
+    cracks, mains = [], []
+
+    def walk(start, angle, length, width, branches):
+        pts, angles, x, y, a, run = [start], [], start[0], start[1], angle, 0.0
+        while run < length:
+            fixed = len(pts) <= len(ring)
+            seg = ring[len(pts) - 1] - (ring[len(pts) - 2] if len(pts) > 1 else 0) if fixed else rng.uniform(16, 28)
+            if not fixed:
+                a += rng.uniform(-0.2, 0.2)
+            x, y = x + math.cos(a) * seg, min(GROUND_Y - 1, y + math.sin(a) * seg)
+            pts.append((round(x, 1), round(y, 1)))
+            angles.append(a)
+            run += seg
+        cracks.append((tuple(pts), width))
+        if branches:
+            for k in range(2, len(pts) - 1):
+                if rng.random() < 0.45:
+                    walk(pts[k], angles[k - 1] + rng.choice((-1, 1)) * rng.uniform(0.45, 0.8),
+                         rng.uniform(20, 45), max(1, width - 2), False)
+        return pts
+
+    # (direction in degrees, screen y down; how far): the long ones up and on, through every step
+    for deg, length, width in ((-8, steps * w * 1.05, 4), (-30, steps * w * 0.95, 4), (-62, 110, 3),
+                               (-118, 70, 3), (-170, 55, 3), (22, 60, 3), (150, 40, 2)):
+        a = math.radians(deg + rng.uniform(-7, 7))
+        mains.append((a, walk(impact, a, length, width, True)))
+    mains.sort()
+    for (a, p), (b, q) in zip(mains, mains[1:]):           # the rings, between neighbouring cracks
+        if b - a < math.radians(80):
+            for k, chance in ((1, 0.8), (2, 0.5)):
+                if rng.random() < chance:
+                    cracks.append(((p[k], q[k]), 2))
+    return impact, tuple(cracks)
+
+
+@functools.lru_cache(maxsize=32)
+def fracture_layer(x0, glow, scale):
+    """The fracture drawn once over the whole bulkhead's box, for each step to show its part of.
+
+    Light leaking out along each crack, the dark of the gap down it, and a lit lip on one side.
+    *glow* (0-3) is how strongly it leaks; *scale* keys the cache to the render scale.
+    """
+    w, rise, steps = BULKHEAD_STEP_W, BULKHEAD_STEP_RISE, BULKHEAD_STEPS
+    top = GROUND_Y - steps * rise
+    surf = gfx.surface((steps * w, steps * rise), pygame.SRCALPHA)
+    impact, cracks = fracture(x0)
+    local = [([(x - x0, y - top) for x, y in pts], width) for pts, width in cracks]
+    leak = tuple(int(c * (0.42 + 0.08 * glow)) for c in BREAKS)
+    for colour, extra in ((leak, 4), (GAP, 0)):
+        for pts, width in local:
+            gfx.lines(surf, colour, False, pts, width + extra)
+            for p in pts[1:-1]:                                 # round the joins
+                gfx.circle(surf, colour, p, (width + extra) / 2)
+    lip = tuple(int(c + (255 - c) * 0.5) for c in BREAKS)
+    for pts, width in local:
+        if width >= 3:
+            gfx.lines(surf, lip, False, [(x - 1, y - 1) for x, y in pts], 1)
+    ix, iy = impact[0] - x0, impact[1] - top
+    gfx.circle(surf, leak, (ix, iy), 8)
+    gfx.circle(surf, GAP, (ix, iy), 5)
+    return surf
 
 
 Shard = __import__('collections').namedtuple(
@@ -153,7 +233,7 @@ def _resting(left, right, wall, seed, scale):
     strip = gfx.surface((right - left + 60, 36), pygame.SRCALPHA)
     for s in shards_of(field):
         pts = [(px - left + 30, py - top) for px, py in _lying(s.points, s.rest_x, s.rest_angle, FLAT)]
-        _draw_shard(strip, pts, (88, 48, 16), (150, 88, 32))
+        _draw_shard(strip, pts, PLATING, SEAM)
         hi = sorted(pts, key=lambda p: p[1])[:2]          # the top edge catches the neon
         gfx.line(strip, (255, 175, 80), hi[0], hi[1], 2)
     return strip, left - 30, top
@@ -185,7 +265,7 @@ def draw_rubble(surface, cam_x, field):
                 _draw_shard(surface, pts, PLATING, edge, 2 if age < 3 else 1)
             else:
                 squash = 1 - (1 - FLAT) * min(1.0, down / SETTLE)
-                _draw_shard(surface, _lying(s.points, x - cam_x, angle, squash), (88, 48, 16), (150, 88, 32))
+                _draw_shard(surface, _lying(s.points, x - cam_x, angle, squash), PLATING, SEAM)
     # Embers: the hottest pieces glow a while on the ground
     t = age / 60
     if t < EMBER_S:

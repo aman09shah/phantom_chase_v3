@@ -19,6 +19,10 @@ from phantom_chase import draw as d
 VIOLET = (190, 60, 255)         # the sentinel and its drone
 LOCKED = (255, 40, 120)         # ...and what they turn as they lock on
 PIT = (255, 0, 128)             # the lip of a pit
+# What each obstacle does, in one colour each and the same in every district: a wall in its
+# district's colour would be orange in the Foundry, and read as a bulkhead.
+WALL = (0, 230, 255)            # it blocks you
+DANGER = (255, 40, 60)          # it hurts you
 
 
 def mul(rgb, k):
@@ -102,16 +106,46 @@ def marker_ring(r, rgb, step):
     return surf
 
 
+@functools.lru_cache(maxsize=64)
+def scan_block(w, h, rgb):
+    """A wall's face: opaque, so it never reads as something you pass through, with scanlines."""
+    surf = d.surface((w, h))
+    pygame.Surface.fill(surf, (14, 18, 36))
+    for y in range(2, h, 4):
+        d.rect(surf, mul(rgb, 0.16), (0, y, w, 1))
+    return surf
+
+
+_SCRATCH = {}
+
+
+def scratch(w, h):
+    """A black surface of this size to draw light on before adding it: one per size, reused."""
+    surf = _SCRATCH.get((w, h))
+    if surf is None:
+        surf = _SCRATCH[w, h] = d.surface((w, h))
+    pygame.Surface.fill(surf, (0, 0, 0))
+    return surf
+
+
+def brackets(surface, r, colour, size=8, width=2):
+    """Corner brackets just outside *r*, as the menu marks what is selected."""
+    for x, dx in ((r.x, 1), (r.right - 1, -1)):
+        d.lines(surface, colour, False, [(x + dx * size, r.y - 3), (x, r.y - 3), (x, r.y + size - 3)], width)
+        d.lines(surface, colour, False, [(x + dx * size, r.bottom + 2), (x, r.bottom + 2), (x, r.bottom - size + 2)], width)
+
+
 def add(surface, src, pos, src_area=None):
     d.blit(surface, src, pos, src_area, pygame.BLEND_RGB_ADD)
 
 
-_BUILT = (fade_down, fade_up, soft_dot, circuit_tile, rotor_disc, marker_ring)
+_BUILT = (fade_down, fade_up, soft_dot, circuit_tile, rotor_disc, marker_ring, scan_block)
 
 
 def clear_caches():
     for built in _BUILT:
         built.cache_clear()
+    _SCRATCH.clear()
 
 
 d.on_scale_change(clear_caches)

@@ -89,6 +89,41 @@ def test_a_pit_edge_is_drawn_and_a_join_is_not():
     assert pit > 10, "the edge of a pit is not marked"
 
 
+# ---- walls and spikes -----------------------------------------------------------------------
+
+def _obstacle(kind, fill=(0, 0, 0), t=0.0):
+    surface = _surface(fill)
+    o = game.Obstacle(400, game.GROUND_Y, kind)
+    o.phase = 0.0
+    o.draw(surface, 0, t)
+    return surface, o.get_rect()
+
+
+def test_a_wall_is_solid_and_framed_by_the_menus_brackets():
+    surface, r = _obstacle('barrier', fill=(200, 0, 0))
+    core = surface.get_at(r.center)[:3]
+    assert core[0] < 60, f"{core}: the city shows through a wall, so it reads as passable"
+    corner = surface.get_at((r.x, r.y - 3))[:3]
+    assert min(corner) > 200, f"{corner}: no white bracket on the wall's corner"
+
+
+def test_spikes_are_white_hot_at_the_tip():
+    surface, r = _obstacle('hazard')
+    tip = surface.get_at((r.centerx, r.y + 3))[:3]
+    assert min(tip) > 180, f"{tip}: the point of the spike does not burn"
+
+
+def test_current_courses_through_the_spikes():
+    def current(t):
+        """Where it burns white in the spikes' bodies, below their tips."""
+        surface, r = _obstacle('hazard', t=t)
+        return frozenset((x, y) for x in range(r.x, r.right) for y in range(r.y + 12, r.bottom - 8)
+                         if min(surface.get_at((x, y))[:3]) > 200)
+    frames = [current(k / 60) for k in range(12)]
+    assert all(frames), "a frame with no current in the spikes"
+    assert len(set(frames)) > 6, f"only {len(set(frames))} different paths in 12 frames: the current does not move"
+
+
 # ---- the Cyber Gun ------------------------------------------------------------------------
 
 def _gun_charging(frames):

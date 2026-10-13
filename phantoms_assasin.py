@@ -1505,53 +1505,67 @@ class Obstacle:
             return
         sx = self.x - cam_x
         if -self.width < sx < WIDTH + self.width:
+            r = pygame.Rect(int(sx - self.width // 2), int(self.y - self.height), self.width, self.height)
             if self.breakable:
                 self._draw_bulkhead(surface, sx, t)
             elif self.otype == 'barrier':
-                # Solid cyan/blue box — very distinct from red hazard
-                r = pygame.Rect(sx - self.width // 2, self.y - self.height,
-                                self.width, self.height)
-                # Body
-                gfx.rect(surface, (20, 60, 80), r, border_radius=4)
-                gfx.rect(surface, NEON_CYAN, r, 3, border_radius=4)
-                # Cross-hatch pattern to show "solid wall"
-                for i in range(0, self.width, 10):
-                    gfx.line(surface, (40, 120, 150),
-                                    (int(r.x + i), int(r.y)),
-                                    (int(r.x + i), int(r.y + self.height)), 1)
-                for j in range(0, self.height, 10):
-                    gfx.line(surface, (40, 120, 150),
-                                    (int(r.x), int(r.y + j)),
-                                    (int(r.x + self.width), int(r.y + j)), 1)
-                # Top highlight
-                gfx.line(surface, WHITE,
-                                (int(r.x + 2), int(r.y + 2)),
-                                (int(r.x + self.width - 2), int(r.y + 2)), 2)
-
+                self._draw_wall(surface, r, t)
             elif self.otype == 'hazard':
-                # Red spikes — very distinct from blue barrier
-                base_y = self.y
-                tip_y = self.y - self.height
-                col = NEON_RED
-                # Draw triple spike pattern
-                sw = self.width // 3
-                for i in range(3):
-                    lx = int(sx - self.width // 2 + i * sw)
-                    rx = int(lx + sw)
-                    mx = int(lx + sw // 2)
-                    gfx.polygon(surface, col, [
-                        (lx, int(base_y)), (mx, int(tip_y + i * 5)), (rx, int(base_y))
-                    ])
-                    gfx.polygon(surface, (255, 120, 120), [
-                        (lx, int(base_y)), (mx, int(tip_y + i * 5)), (rx, int(base_y))
-                    ], 2)
-                # Pulsing danger glow
-                pulse = abs(math.sin(t * 5 + self.phase)) * 6
-                glow_s = alpha_rect(self.width + 20, self.height + 20, (*NEON_RED, int(30 + pulse * 5)), 5)
-                gfx.blit(surface, glow_s, (int(sx - self.width // 2 - 10), int(tip_y - 10)))
-                # Skull warning icon
-                gfx.circle(surface, NEON_YELLOW,
-                                   (int(sx), int(tip_y - 8)), int(4 + pulse // 2))
+                self._draw_spikes(surface, r, t)
+
+    def _draw_wall(self, surface, r, t):
+        """Solid, in a frame of light: an opaque face, so it never reads as something you can
+        pass through, the menu's corner brackets, and a scan line running down it."""
+        gfx.blit(surface, hl.scan_block(r.w, r.h, hl.WALL), r.topleft)
+        gfx.rect(surface, hl.mul(hl.WALL, 0.8), r, 2)
+        hl.add(surface, hl.fade_up(r.w, 10, hl.mul(hl.WALL, 0.5)), (r.x, r.y - 10))
+        gfx.line(surface, hl.mix(hl.WALL, WHITE, 0.6), (r.x, r.y), (r.right, r.y), 2)
+        sweep = (t * 60 + self.phase * 40) % (r.h + 30) - 15
+        if 0 < sweep < r.h:
+            gfx.line(surface, hl.mix(hl.WALL, WHITE, 0.4), (r.x + 2, r.y + sweep), (r.right - 3, r.y + sweep), 1)
+        hl.brackets(surface, r, WHITE)
+
+    SPIKES = 3
+    SPIKE_BASE_H = 7
+
+    def _draw_spikes(self, surface, r, t):
+        """Spikes that are live: red, white-hot at the points, with current coursing up through
+        them and jumping between their tips, on a striped base.
+
+        The path of the current changes many times a second, from the clock and the spike's
+        position, so it crackles rather than sits still -- and is the same in every replay.
+        """
+        pulse = 0.6 + 0.4 * abs(math.sin(t * 5 + self.phase))
+        hl.add(surface, hl.fade_up(r.w + 20, r.h + 10, hl.mul(hl.DANGER, 0.35 * pulse), 1.6), (r.x - 10, r.y - 10))
+        base = r.bottom - self.SPIKE_BASE_H
+        sw = r.w / self.SPIKES
+        rng = random.Random(int(t * 45) * 7919 + int(self.x))
+        tips = []
+        for i in range(self.SPIKES):
+            lx, rx = r.x + i * sw, r.x + (i + 1) * sw
+            mx, tip = (lx + rx) / 2, r.y + (0 if i == self.SPIKES // 2 else 4)
+            tips.append((mx, tip))
+            gfx.polygon(surface, (70, 8, 18), [(lx, base), (mx, tip), (rx, base)])
+            # The current, up the spike from its base: a red halo round a white core
+            bolt = [(mx, base - 1)]
+            for k in range(1, 5):
+                y = base + (tip + 7 - base) * k / 5
+                half = (sw / 2) * (y - tip) / (base - tip) * 0.55     # inside the spike
+                bolt.append((mx + rng.uniform(-half, half), y))
+            gfx.lines(surface, (255, 90, 120), False, bolt, 3)
+            gfx.lines(surface, WHITE, False, bolt, 1)
+            gfx.polygon(surface, hl.DANGER, [(lx, base), (mx, tip), (rx, base)], 2)
+            gfx.line(surface, (255, 235, 235), (mx, tip), (mx, tip + 7), 2)     # white-hot
+        for (ax, ay), (bx, by) in zip(tips, tips[1:]):                          # arcs between tips
+            if rng.random() < 0.55:
+                arc = [(ax, ay + 3)] + [(ax + (bx - ax) * k / 3, ay + 3 + (by - ay) * k / 3 + rng.uniform(-5, 5))
+                                        for k in (1, 2)] + [(bx, by + 3)]
+                gfx.lines(surface, (255, 120, 150), False, arc, 2)
+                gfx.lines(surface, WHITE, False, arc, 1)
+        gfx.rect(surface, (24, 18, 30), (r.x - 3, base, r.w + 6, self.SPIKE_BASE_H))
+        for k in range(0, r.w + 6, 8):                                          # hazard stripes
+            gfx.line(surface, (255, 200, 40), (r.x - 3 + k, r.bottom - 1), (r.x + 2 + k, base + 1), 2)
+        gfx.line(surface, hl.DANGER, (r.x - 3, base), (r.right + 3, base), 2)
 
     def _draw_bulkhead(self, surface, sx, t):
         """Amber plating with cracks through it: a wall that says it can be broken."""

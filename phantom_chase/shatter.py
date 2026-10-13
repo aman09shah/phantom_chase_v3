@@ -55,80 +55,85 @@ class Rubble:
         return self.left <= x <= self.right
 
 
+CRACK_W = 3                     # a crack's width where it starts; a fork is narrower
+MARGIN = 9                      # how far inside the step's frame a crack keeps, past where it starts
+
+
+def _jagged(a, b, rng, rough=0.32, depth=4):
+    """A crack's path from *a* to *b*: each half pushed aside at random, over and over, so it
+    wanders the way a crack does instead of running in a few straight strokes."""
+    pts = [a, b]
+    for level in range(depth):
+        out = [pts[0]]
+        for p, q in zip(pts, pts[1:]):
+            dx, dy = q[0] - p[0], q[1] - p[1]
+            push = rng.uniform(-rough, rough) * (0.65 ** level)
+            out += [((p[0] + q[0]) / 2 - dy * push, (p[1] + q[1]) / 2 + dx * push), q]
+        pts = out
+    return pts
+
+
+@functools.lru_cache(maxsize=256)
+def step_cracks(left, height):
+    """The cracks in the bulkhead step standing from *left*, *height* tall: ((points, width), ...).
+
+    Every step cracks on its own, from where it stands: a few cracks, more in a taller step,
+    each running in from a random point on the step's edge to somewhere inside it, jagged,
+    sometimes forking.  One fracture drawn across all four steps read as a pattern; this is
+    damage.  The same every frame.
+    """
+    rng = random.Random(int(left) * 7919 + int(height) * 104729)
+    w, top, bottom = BULKHEAD_STEP_W, GROUND_Y - height, GROUND_Y
+    # Off the frame by a margin: a crack along the step's own edge read as part of its border
+    inside = lambda x, y: (min(left + w - MARGIN, max(left + MARGIN, x)), min(bottom - MARGIN, max(top + MARGIN, y)))  # noqa: E731
+    from_edge = lambda p: min(p[0] - left, left + w - p[0], p[1] - top, bottom - p[1])  # noqa: E731
+    cracks = []
+    for _ in range(rng.randint(1, 1 + max(1, height // BULKHEAD_STEP_RISE))):
+        for _try in range(6):
+            side = rng.choices(('left', 'right', 'top', 'bottom'), (3, 3, 2, 1))[0]
+            if side in ('left', 'right'):
+                start = (left if side == 'left' else left + w, rng.uniform(top + 10, bottom - 10))
+            else:
+                start = (rng.uniform(left + 10, left + w - 10), top if side == 'top' else bottom)
+            # Into the step, toward somewhere well inside it, as far as the step allows
+            end = (rng.uniform(left + 16, left + w - 16),
+                   rng.uniform(max(top + 16, start[1] - 110), min(bottom - 16, start[1] + 110)))
+            aim = math.atan2(end[1] - start[1], end[0] - start[0])
+            reach = math.hypot(end[0] - start[0], end[1] - start[1])
+            line = [start] + [inside(*p) for p in _jagged(start, end, rng)[1:]]
+            if sum(map(from_edge, line)) / len(line) >= 12:     # not hugging the frame
+                break
+        cracks.append((tuple((round(x, 1), round(y, 1)) for x, y in line), CRACK_W))
+        for _ in range(rng.choice((0, 0, 1, 1, 2))):
+            k = rng.randrange(len(line) // 3, len(line) - 2)
+            fa = aim + rng.choice((-1, 1)) * rng.uniform(0.35, 0.9)
+            fl = reach * rng.uniform(0.2, 0.4)
+            fend = inside(line[k][0] + math.cos(fa) * fl, line[k][1] + math.sin(fa) * fl)
+            fork = [inside(*p) for p in _jagged(line[k], fend, rng, depth=3)]
+            cracks.append((tuple((round(x, 1), round(y, 1)) for x, y in fork), CRACK_W - 1))
+    return tuple(cracks)
+
+
 @functools.lru_cache(maxsize=64)
-def fracture(x0):
-    """The cracks through the bulkhead standing from *x0*: (impact point, ((points, width), ...)).
-
-    One fracture through the whole structure, not a scribble on each step: it starts from
-    one impact low on the first step, where Breakthrough hits, runs out in straight cracks
-    that branch -- the longest on up through every step -- with rings of short cracks round
-    the impact between them.  That is the pattern a struck pane makes, and it reads as broken.
-    The same every time, from where the bulkhead stands.
-    """
-    rng = random.Random(int(x0) * 7919 + 17)
-    w, rise, steps = BULKHEAD_STEP_W, BULKHEAD_STEP_RISE, BULKHEAD_STEPS
-    impact = (round(x0 + w * rng.uniform(0.38, 0.6), 1), round(GROUND_Y - rise * rng.uniform(0.38, 0.55), 1))
-    ring = (14, 28)                 # the first two lengths of every main crack are these, straight
-    cracks, mains = [], []
-
-    def walk(start, angle, length, width, branches):
-        pts, angles, x, y, a, run = [start], [], start[0], start[1], angle, 0.0
-        while run < length:
-            fixed = len(pts) <= len(ring)
-            seg = ring[len(pts) - 1] - (ring[len(pts) - 2] if len(pts) > 1 else 0) if fixed else rng.uniform(16, 28)
-            if not fixed:
-                a += rng.uniform(-0.2, 0.2)
-            x, y = x + math.cos(a) * seg, min(GROUND_Y - 1, y + math.sin(a) * seg)
-            pts.append((round(x, 1), round(y, 1)))
-            angles.append(a)
-            run += seg
-        cracks.append((tuple(pts), width))
-        if branches:
-            for k in range(2, len(pts) - 1):
-                if rng.random() < 0.45:
-                    walk(pts[k], angles[k - 1] + rng.choice((-1, 1)) * rng.uniform(0.45, 0.8),
-                         rng.uniform(20, 45), max(1, width - 2), False)
-        return pts
-
-    # (direction in degrees, screen y down; how far): the long ones up and on, through every step
-    for deg, length, width in ((-8, steps * w * 1.05, 4), (-30, steps * w * 0.95, 4), (-62, 110, 3),
-                               (-118, 70, 3), (-170, 55, 3), (22, 60, 3), (150, 40, 2)):
-        a = math.radians(deg + rng.uniform(-7, 7))
-        mains.append((a, walk(impact, a, length, width, True)))
-    mains.sort()
-    for (a, p), (b, q) in zip(mains, mains[1:]):           # the rings, between neighbouring cracks
-        if b - a < math.radians(80):
-            for k, chance in ((1, 0.8), (2, 0.5)):
-                if rng.random() < chance:
-                    cracks.append(((p[k], q[k]), 2))
-    return impact, tuple(cracks)
-
-
-@functools.lru_cache(maxsize=32)
-def fracture_layer(x0, glow, scale):
-    """The fracture drawn once over the whole bulkhead's box, for each step to show its part of.
-
-    Light leaking out along each crack, the dark of the gap down it, and a lit lip on one side.
-    *glow* (0-3) is how strongly it leaks; *scale* keys the cache to the render scale.
-    """
-    w, rise, steps = BULKHEAD_STEP_W, BULKHEAD_STEP_RISE, BULKHEAD_STEPS
-    top = GROUND_Y - steps * rise
-    surf = gfx.surface((steps * w, steps * rise), pygame.SRCALPHA)
-    impact, cracks = fracture(x0)
-    local = [([(x - x0, y - top) for x, y in pts], width) for pts, width in cracks]
+def crack_layer(left, height, glow, scale):
+    """A step's cracks drawn once onto a surface its size: light leaking out along each, the
+    dark of the gap down it, a lit lip on one side.  Each thins to nothing toward its end.
+    *glow* (0-3) is how strongly it leaks; *scale* keys the cache to the render scale."""
+    w, top = BULKHEAD_STEP_W, GROUND_Y - height
+    surf = gfx.surface((w, height), pygame.SRCALPHA)
     leak = tuple(int(c * (0.42 + 0.08 * glow)) for c in BREAKS)
-    for colour, extra in ((leak, 4), (GAP, 0)):
-        for pts, width in local:
-            gfx.lines(surf, colour, False, pts, width + extra)
-            for p in pts[1:-1]:                                 # round the joins
-                gfx.circle(surf, colour, p, (width + extra) / 2)
     lip = tuple(int(c + (255 - c) * 0.5) for c in BREAKS)
-    for pts, width in local:
-        if width >= 3:
-            gfx.lines(surf, lip, False, [(x - 1, y - 1) for x, y in pts], 1)
-    ix, iy = impact[0] - x0, impact[1] - top
-    gfx.circle(surf, leak, (ix, iy), 8)
-    gfx.circle(surf, GAP, (ix, iy), 5)
+    for colour, extra in ((leak, 3), (GAP, 0)):
+        for pts, width in step_cracks(left, height):
+            local = [(x - left, y - top) for x, y in pts]
+            n = len(local) - 1
+            for k, (p, q) in enumerate(zip(local, local[1:])):
+                thick = max(1, round(width * (1 - k / n) ** 0.7)) + extra * (1 - k / n)
+                gfx.line(surf, colour, p, q, max(1, round(thick)))
+    for pts, width in step_cracks(left, height):
+        if width >= CRACK_W:
+            local = [(x - left - 1, y - top - 1) for x, y in pts]
+            gfx.lines(surf, lip, False, local[: len(local) * 2 // 3], 1)
     return surf
 
 

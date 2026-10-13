@@ -130,31 +130,55 @@ from phantom_chase import shatter  # noqa: E402
 from phantom_chase.tuning import BULKHEAD_STEP_RISE, BULKHEAD_STEP_W, BULKHEAD_STEPS  # noqa: E402
 
 
-def _near(p, q, tol=0.5):
-    return abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol
+def _steps(x0=1000):
+    return [(x0 + i * BULKHEAD_STEP_W, (i + 1) * BULKHEAD_STEP_RISE) for i in range(BULKHEAD_STEPS)]
 
 
-def test_a_bulkhead_has_one_fracture_from_one_impact_on_its_first_step():
-    impact, cracks = shatter.fracture(1000)
-    assert 1000 < impact[0] < 1000 + BULKHEAD_STEP_W
-    assert game.GROUND_Y - BULKHEAD_STEP_RISE < impact[1] < game.GROUND_Y
-    for i, (line, _) in enumerate(cracks):     # every crack starts at the impact, or on another crack
-        start = line[0]
-        others = [p for j, (other, _) in enumerate(cracks) if j != i for p in other]
-        assert _near(start, impact) or any(_near(start, p) for p in others), start
+def _box(left, height):
+    return game.pygame.Rect(left, game.GROUND_Y - height, BULKHEAD_STEP_W, height)
 
 
-def test_the_fracture_runs_through_every_step():
-    _, cracks = shatter.fracture(1000)
-    for i in range(BULKHEAD_STEPS):
-        step = game.pygame.Rect(1000 + i * BULKHEAD_STEP_W, game.GROUND_Y - (i + 1) * BULKHEAD_STEP_RISE,
-                                BULKHEAD_STEP_W, (i + 1) * BULKHEAD_STEP_RISE)
-        assert any(step.collidepoint(p) for line, _ in cracks for p in line), f"no crack in step {i + 1}"
+def test_every_step_is_cracked_within_itself():
+    for left, height in _steps():
+        cracks = shatter.step_cracks(left, height)
+        assert cracks, f"step at {left} has no cracks"
+        box = _box(left, height).inflate(2, 2)
+        assert all(box.collidepoint(p) for line, _ in cracks for p in line)
 
 
-def test_a_fracture_is_the_same_every_time_and_differs_between_bulkheads():
-    assert shatter.fracture(1000) == shatter.fracture(1000)
-    assert shatter.fracture(1000)[1] != shatter.fracture(2400)[1]
+def test_a_crack_runs_in_from_the_steps_edge():
+    for left, height in _steps():
+        box = _box(left, height)
+        for line, width in shatter.step_cracks(left, height):
+            if width < shatter.CRACK_W:                  # a fork leaves its crack, not the edge
+                continue
+            x, y = line[0]
+            edge = min(x - box.x, box.right - x, y - box.y, box.bottom - y)
+            assert edge < 3, f"a crack starts {edge:.0f}px inside the step, not at its edge"
+
+
+def test_cracks_are_jagged_not_a_few_straight_strokes():
+    for left, height in _steps():
+        for line, width in shatter.step_cracks(left, height):
+            if width >= shatter.CRACK_W:
+                assert len(line) >= 9, f"a crack of only {len(line)} points is a few straight strokes"
+
+
+def test_no_two_steps_crack_alike():
+    """The last design ran one fracture across all four steps and read as a pattern."""
+    shapes = []
+    for left, height in _steps():
+        cracks = shatter.step_cracks(left, height)
+        shapes.append(tuple((len(line), round(line[0][0] - left), round(line[0][1] - game.GROUND_Y + height))
+                            for line, _ in cracks))
+    assert len(set(shapes)) == len(shapes)
+    counts = [len(shatter.step_cracks(left, h)) for left, h in _steps(1000) + _steps(3100) + _steps(5300)]
+    assert len(set(counts)) > 1, "every step has the same number of cracks"
+
+
+def test_cracks_are_the_same_every_frame_and_differ_between_bulkheads():
+    assert shatter.step_cracks(1000, 140) == shatter.step_cracks(1000, 140)
+    assert shatter.step_cracks(1000, 140) != shatter.step_cracks(2400, 140)
 
 
 def test_every_step_shows_its_cracks_as_dark_gaps():

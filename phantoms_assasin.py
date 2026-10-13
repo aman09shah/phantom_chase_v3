@@ -1571,24 +1571,23 @@ class Obstacle:
     BULKHEAD_PANEL = shatter.PLATING
 
     def _draw_bulkhead(self, surface, sx, t):
-        """Armour framed in amber, with one fracture running through the whole structure.
+        """Armour framed in amber, cracked.
 
-        Each step shows its own part of the same fracture, so the cracks run on from step
-        to step: from an impact low on the first step, where Breakthrough hits, out and up
-        through the rest.  It used to be a random squiggle drawn on each step separately,
-        which read as scribbles rather than as something broken.
+        The cracks are each step's own (shatter.step_cracks): a few, irregular, running in
+        from its edges.  Two designs were turned down on the way here -- a random squiggle
+        per step, which read as scribbles, and one fracture across all four steps, which
+        read as a pattern.  What made a crack read as a crack was drawing it as one: a dark
+        gap, light leaking out of it, thinning to nothing.
         """
         r = pygame.Rect(int(sx - self.width // 2), int(self.y - self.height), self.width, self.height)
-        i = max(0, round(self.height / BULKHEAD_STEP_RISE) - 1)        # which step this is
-        x0 = round(self.x - BULKHEAD_STEP_W // 2 - i * BULKHEAD_STEP_W)  # where the bulkhead starts
+        left = round(self.x - BULKHEAD_STEP_W // 2)
         gfx.rect(surface, self.BULKHEAD_FACE, r)
         inset = r.inflate(-14, -14)
         gfx.rect(surface, self.BULKHEAD_PANEL, inset)
         gfx.rect(surface, hl.mul(shatter.BREAKS, 0.35), inset, 1)
-        glow = int(2 + 1.99 * math.sin(t * 3 + x0 * 0.01))             # it leaks light, breathing
-        top = GROUND_Y - BULKHEAD_STEPS * BULKHEAD_STEP_RISE
-        gfx.blit(surface, shatter.fracture_layer(x0, glow, gfx.scale), (r.x + 2, r.y + 2),
-                 (i * BULKHEAD_STEP_W + 2, r.y - top + 2, r.w - 4, r.h - 4))
+        glow = int(2 + 1.99 * math.sin(t * 3 + left * 0.01))           # it leaks light, breathing
+        gfx.blit(surface, shatter.crack_layer(left, self.height, glow, gfx.scale), (r.x + 2, r.y + 2),
+                 (2, 2, r.w - 4, r.h - 4))
         gfx.rect(surface, hl.mul(shatter.BREAKS, 0.95), r, 2)
         hl.add(surface, hl.fade_up(r.w, 12, hl.mul(shatter.BREAKS, 0.55)), (r.x, r.y - 12))
         gfx.rect(surface, shatter.BREAKS, (r.x, r.y, r.w, 4))

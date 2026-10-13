@@ -1,6 +1,6 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
-> **In active development, and in playtesting.** Version 1.3.0 goes out to testers as a
+> **In active development, and in playtesting.** Version 1.4.0 goes out to testers as a
 > Windows installer (see *Building the application*), with 1162 tests passing. It was parked
 > on 2026-09-27 and picked up again on 2026-10-13 for a polish pass towards release.
 

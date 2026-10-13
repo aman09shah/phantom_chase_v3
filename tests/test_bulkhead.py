@@ -77,3 +77,12 @@ def test_nothing_stands_on_a_bulkhead_ledge():
         on = [o for o in w.obstacles if o.active and ledge.x <= o.x <= ledge.x + ledge.width
               and o.get_rect().bottom == ledge.y]
         assert not on, f"a wall on the ledge at {ledge.x}"
+
+
+@pytest.mark.parametrize("diff", [0, 6, 12])
+def test_bulkheads_come_about_every_140_m(diff):
+    """One every ~100 m was too often: a wall to deal with every few seconds, at any speed."""
+    _, placed = _street(diff, chunks=400)
+    gaps = [b - a for a, b in zip(placed, placed[1:])]
+    mean = sum(gaps) / len(gaps)
+    assert 7.0 <= mean <= 11.0, f"one every {mean:.1f} chunks at difficulty {diff}"

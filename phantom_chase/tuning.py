@@ -74,9 +74,10 @@ BULKHEAD_STEP_RISE = 70
 BULKHEAD_STEPS = 4              # 70, 140, 210, 280 px
 BULKHEAD_STEP_W = 70
 BULKHEAD_LEDGE_W = 160          # at the top step's height, running on from it
-BULKHEAD_CHANCE = 0.5           # a chunk's chance of trying for one, where it fits...
-BULKHEAD_EVERY_MAX = 6          # ...and after this many chunks without, the next clear one makes room
-BULKHEAD_MIN_SHARE = 0.12       # of chunks, at any speed: about one every 130 m at the least
+# About one every 8 chunks (~140 m): one every ~100 m was a wall every few seconds.
+BULKHEAD_CHANCE = 0.3           # a chunk's chance of trying for one, where it fits...
+BULKHEAD_EVERY_MAX = 9          # ...and after this many chunks without, the next clear one makes room
+BULKHEAD_MIN_SHARE = 0.09       # of chunks, at any speed: about one every 200 m at the least
 BULKHEAD_DISTRICTS = None       # None: every district, while it is being tried; ('blackout',) to confine it
 # Breaking through with the Phantom close behind throws the debris back at it.
 BULKHEAD_STAGGER_PX = 320

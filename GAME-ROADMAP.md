@@ -1,9 +1,8 @@
 # Phantom Chase — Game Roadmap
 
-> **Parked, and left here as a record rather than a plan.** The game stopped being
-> developed on 2026-09-27. Items 1, 2, 3, 5 and 7 below were built; 4 and 6 were withdrawn
-> with reasons given. The rest was never started and now will not be. Read this as an
-> audit of the shipped game, not as work outstanding.
+> **Picked up again on 2026-10-13, after being parked on 2026-09-27.** Items 1, 2, 3, 5 and 7
+> below were built; 4 was withdrawn with reasons given; 6 was decided. Item 9 records the
+> release polish pass that brought it back, and what that pass left open.
 
 A professional look at where the game stands against the endless-runner genre, and what
 would move it from "a solid runner" to "a runner people can't put down." Written 2026-09-27,
@@ -252,6 +251,34 @@ bests, and the Stats screen carries one row for both numbers — *"Perfect dashe
 a run)"*. The lifetime tally was being kept and shown nowhere either, so both are now visible.
 Old saves pick the key up from `DEFAULT_STATS` on load, and `_stats_layout` closed the list up
 to fit the extra row without touching BACK.
+
+### 9. The release polish pass (2026-10-13)
+
+Played through the real game loop with a scripted player that uses every move, and read
+against the run history (53 runs). What it found and what changed, each with its test:
+
+- **A first run was a Phantom gauntlet.** Stealth shots at 11 s and rage at 18 s, before a new
+  player has a dash or a blaster: every hit in the first 40 s was the Phantom's, and Aman's
+  own first installed run went exactly that way (39 s). Rage now waits for the dash and the
+  stealth shot for the level the Phantom's other shots start at (a gate it skipped).
+  Simulated new players: median first run 39 s -> 78 s, all three moves earned 11/30 -> 26/30.
+- **Rage was hiding a safe spot.** Pinned against a wall, a runner had the Phantom jump the
+  wall and stand on top of it, out of reach, for good. It no longer jumps a wall the runner
+  is this side of, and comes down off anything it stands on straight over them.
+- **A pit ended the run whatever pips were left** (a fifth of all recorded runs). It costs a
+  pip and puts you back past the pit; the tutorial still sends a fall back to the section start.
+- **A revived runner was invisible through the 3-2-1**, and the hit's red flash froze over it.
+- **SPACE on the game-over card went to the menu.** It retries now; ESC leaves.
+- **Tips on the skyline landed on the ability banner.** They drop under the runner up there.
+- **The Game Guide described a game that no longer exists** (coin continues, 20-damage spikes,
+  a charge meter, an 8-11 hits/min adaptive band) and never mentioned bulkheads or B.
+
+Left open, for a decision rather than a fix:
+
+- The overlay menus (pause, settings, controls, the end card) are still the old boxed buttons,
+  where the main menu is the redesigned terminal column.
+- The chase music sits about 4 dB quieter than the menu track (RMS -24.5 against -20.9 dBFS).
+- The bulkhead's ledge is still waiting for the reward the tuning says will go there.
 
 ### 8. What this roadmap deliberately does not recommend
 

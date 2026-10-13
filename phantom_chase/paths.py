@@ -20,6 +20,7 @@ reason to fall back to the old behaviour, not a reason the game does not start.
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 APP = "PhantomChase"
@@ -30,6 +31,7 @@ DEV_APP = "PhantomChase-dev"
 ENV = "PHANTOM_CHASE_DATA"       # set this to put the save anywhere you like
 
 _dir = None                      # resolved once; None until first asked
+_scratch = False                 # a tool's throwaway folder: nothing is migrated into it
 
 
 def install_dir():
@@ -95,6 +97,22 @@ def reset():
     _dir = None
 
 
+def scratch(prefix="phantom_"):
+    """A throwaway data folder for a tool, so it plays on a fresh save and writes to no real one.
+
+    Call it before the game is imported: the game fixes where its files are when it
+    loads.  Changing into a temp folder is not enough on its own -- the files live in
+    the data folder, not the current one -- and nothing is migrated into this one, or
+    the installed game's save would be copied in as the "fresh" one.
+    """
+    global _dir, _scratch
+    folder = tempfile.mkdtemp(prefix=prefix)
+    os.environ[ENV] = folder
+    os.chdir(folder)
+    _dir, _scratch = None, True
+    return folder
+
+
 def resolve(name):
     """The full path of one file the game writes, as a string."""
     return str(data_dir() / name)
@@ -130,6 +148,8 @@ def migrate(names):
 
     Returns the names actually brought across, for the display log.
     """
+    if _scratch:
+        return []
     brought = []
     target = data_dir()
     for name in names:

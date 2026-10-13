@@ -16,7 +16,6 @@ import json
 import os
 import statistics
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -29,9 +28,10 @@ PLAY_MARKS_S = (5, 35, 65)
 
 
 def run(frames=120):
-    # A fresh save in a temporary folder: a new player's menus, and the real
-    # save file is never read or written.
-    os.chdir(tempfile.mkdtemp(prefix="bench_draw_"))
+    # A fresh save in a throwaway data folder: a new player's menus, and no real
+    # save or run history is read or written.
+    from phantom_chase import paths
+    paths.scratch("bench_draw_")
     from phantom.headless import game as g
     from phantom.players.archetypes import make_player
     from phantom.seeding import set_seed

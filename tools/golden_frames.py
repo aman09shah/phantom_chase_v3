@@ -13,7 +13,6 @@ import argparse
 import os
 import random
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,7 +25,8 @@ LOADOUT = {"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2}
 def capture(out_dir):
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    os.chdir(tempfile.mkdtemp(prefix="golden_"))      # a fresh save; the real one is untouched
+    from phantom_chase import paths
+    paths.scratch("golden_")                          # a fresh save; no real one read or written
 
     from phantom.headless import game as g
     from phantom.players.archetypes import make_player

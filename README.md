@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **This game is parked.** Development stopped on 2026-09-27 with the game complete and
-> playable: 1055 tests passing, every feature below working. It is finished as far as it
+> playable: 1057 tests passing, every feature below working. It is finished as far as it
 > goes, and it is not being added to. Active work moved to a physics-driven run-and-gun
 > built in Godot, which is a different game in a different engine rather than a successor
 > to this one. Nothing here is broken — clone it, run it, play it.

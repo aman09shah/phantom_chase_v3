@@ -21,7 +21,6 @@ import argparse
 import os
 import random
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +33,8 @@ CROP_W, CROP_H = 76, 80
 def strip(out, start, frames, every, zoom, style, seed):
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     out = Path(out).resolve()
-    os.chdir(tempfile.mkdtemp(prefix="filmstrip_"))     # a fresh save; the real one is untouched
+    from phantom_chase import paths
+    paths.scratch("filmstrip_")                         # a fresh save; no real one read or written
 
     from phantom.headless import game as g
     from phantom.players.archetypes import make_player

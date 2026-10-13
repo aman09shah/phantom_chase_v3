@@ -232,6 +232,12 @@ a piece of the game built deliberately and recently, not a defect — so it is l
 decision for Aman, not something to implement unasked. Doing nothing is a perfectly defensible
 answer; the sequence is good, and it is already skippable.
 
+**Decided (2026-10-13): the short version.** Aman chose it. The first launch plays the whole
+sequence; every launch after comes in on the dark after the cut to white, then RUN. and the
+menu, in under two seconds. It starts after the flash rather than on it: the flash is what ten
+seconds of build-up pay off in, and cold it is only a white screen. A save that already has runs
+in it counts as having seen it.
+
 ### 7. The near-miss is real but invisible on the scoreboard — DONE (2026-09-27)
 
 The perfect-dash mechanic *is* the near-miss effect the psychology research describes — it's

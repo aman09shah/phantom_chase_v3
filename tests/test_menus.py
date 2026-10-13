@@ -312,6 +312,21 @@ def test_r_on_game_over_is_an_instant_retry(g):
     assert g.state == game.STATE_PLAYING and g.sim.game_time == 0
 
 
+def test_the_jump_key_retries_and_escape_leaves(g):
+    """SPACE went to the menu: a player still mashing jump as the card came up lost the retry."""
+    _play(g, 10)
+    _die(g)
+    g.handle_event(_keydown(pg.K_SPACE))
+    assert g.state == game.STATE_PLAYING and g.sim.game_time == 0
+    _die(g)
+    g.handle_event(_keydown(pg.K_ESCAPE))
+    assert g.state == game.STATE_MENU
+    _play(g, 10)
+    _die(g)
+    g.draw()
+    assert "[SPACE]" in " ".join(g._gameover_labels["again"].split()), "the card names the key that retries"
+
+
 # ---- starting, pausing and continuing ---------------------------------------------
 
 def _keydown(key):

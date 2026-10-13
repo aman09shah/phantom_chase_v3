@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **This game is parked.** Development stopped on 2026-09-27 with the game complete and
-> playable: 1089 tests passing, every feature below working. It is finished as far as it
+> playable: 1090 tests passing, every feature below working. It is finished as far as it
 > goes, and it is not being added to. Active work moved to a physics-driven run-and-gun
 > built in Godot, which is a different game in a different engine rather than a successor
 > to this one. Nothing here is broken — clone it, run it, play it.
@@ -72,7 +72,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - **Pause:** `Escape` or `P`
 - **Sound:** `M`
 - **Fullscreen:** `F11`, or Settings. The window can also be resized.
-- **Menus:** arrow keys and `Enter`, the mouse, or a gamepad. Game over: `R` to play again, `Space` for the menu. Continue prompt: `Y` / `N`.
+- **Menus:** arrow keys and `Enter`, the mouse, or a gamepad. Game over: `Space`, `Enter` or `R` to play again, `Esc` for the menu. Continue prompt: `Y` / `N`.
 - **Rebinding:** Settings → Controls moves jump, sprint, dash or shoot to any key.
 - **Gamepad:** `A` jump, `X` shoot, `RB` dash, left stick or d-pad right to sprint, `Start` to pause.
 

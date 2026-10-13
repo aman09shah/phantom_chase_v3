@@ -10584,7 +10584,8 @@ class Game:
         self._draw_missions_panel(560, completed=self._run_completed)
         mx, my = mouse_pos()
         self._gameover_buttons = {}
-        for i, (key, text) in enumerate((('again', 'PLAY AGAIN  [R]'), ('menu', 'MAIN MENU  [SPACE]'))):
+        self._gameover_labels = {'again': 'PLAY AGAIN  [SPACE]', 'menu': 'MAIN MENU  [ESC]'}
+        for i, (key, text) in enumerate(self._gameover_labels.items()):
             r = pygame.Rect(cx - 310 + i * 320, 490, 300, 56)
             hover = r.collidepoint(mx, my)
             gfx.rect(screen, (30, 30, 60) if hover else (20, 20, 40), r, border_radius=10)
@@ -10702,8 +10703,9 @@ class Game:
             if event.key == pygame.K_F3: self.toggle_setting('debug_readouts')     # for tuning
             if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
             if self.state == STATE_GAME_OVER:
-                if event.key == pygame.K_SPACE: self.to_menu()
-                elif event.key in (pygame.K_r, pygame.K_RETURN): self.start_game()
+                # The jump key retries, as in most runners: it went to the menu, so a player
+                # still mashing jump as the card came up lost the retry (ESC leaves, above)
+                if event.key in (pygame.K_SPACE, pygame.K_r, pygame.K_RETURN): self.start_game()
             elif self.state == STATE_CONTINUE:
                 if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()

@@ -1,0 +1,117 @@
+"""The world's look: neon-rail platforms, and the road, Cyber Gun and Heli Bomber as hard light.
+
+The platforms and the road were mid-grey, about as light as the city behind them, so what you
+could stand on read no more strongly than the scenery.  The answer was not to dim the city (it
+is bright on purpose) but to change what sits on it: a platform is a dark slab under a rail in
+its district's colour, lit from beneath, and the road is a dark circuit floor under a bright edge.
+
+The cached surfaces they are drawn from live here; the drawing stays with each class.
+Everything built is cached: never draw on, or set_alpha on, a surface returned from here.
+"""
+
+import functools
+import random
+
+import pygame
+
+from phantom_chase import draw as d
+
+VIOLET = (190, 60, 255)         # the sentinel and its drone
+LOCKED = (255, 40, 120)         # ...and what they turn as they lock on
+PIT = (255, 0, 128)             # the lip of a pit
+
+
+def mul(rgb, k):
+    """*rgb* at strength *k*, quantised, so a pulsing glow reuses a few built surfaces."""
+    k = round(k * 16) / 16
+    return tuple(max(0, min(255, int(c * k))) for c in rgb)
+
+
+def mix(a, b, k):
+    return tuple(int(x + (y - x) * k) for x, y in zip(a, b))
+
+
+
+@functools.lru_cache(maxsize=256)
+def fade_down(w, h, rgb, power=2.0):
+    """Light falling off downward from its top edge, black where there is none: blit it added."""
+    surf = d.surface((max(1, w), max(1, h)))
+    rows, cols = pygame.Surface.get_height(surf), pygame.Surface.get_width(surf)
+    for r in range(rows):
+        pygame.Surface.fill(surf, mul(rgb, (1 - r / rows) ** power), (0, r, cols, 1))
+    return surf
+
+
+@functools.lru_cache(maxsize=64)
+def fade_up(w, h, rgb, power=2.2):
+    return pygame.transform.flip(fade_down(w, h, rgb, power), False, True)
+
+
+@functools.lru_cache(maxsize=64)
+def soft_dot(r, rgb):
+    """A round glow, black outside it: blit it added."""
+    surf = d.surface((r * 2, r * 2))
+    for i in range(10):
+        k = (i + 1) / 10
+        d.circle(surf, mul(rgb, k * k), (r, r), max(1, r * (1 - i / 10)))
+    return surf
+
+
+@functools.lru_cache(maxsize=8)
+def circuit_tile(acc):
+    """A strip of traces and pads for the road, built once and scrolled with it."""
+    w, h = 256, 100
+    surf = d.surface((w, h))
+    pygame.Surface.fill(surf, (15, 12, 30))
+    rng = random.Random(7)
+    for _ in range(14):
+        x, y = rng.randrange(0, w, 16), rng.randrange(12, h, 12)
+        pts = [(x, y)]
+        for _ in range(3):
+            if rng.random() < 0.5:
+                x += rng.choice((-1, 1)) * rng.randrange(16, 64, 16)
+            else:
+                step = rng.choice((-1, 1)) * 12
+                x += step
+                y += abs(step) * rng.choice((-1, 1))
+            pts.append((x % w, max(10, min(h - 4, y))))
+        d.lines(surf, mul(acc, 0.32), False, pts, 1)
+        d.circle(surf, mul(acc, 0.5), pts[-1], 2)
+    for x in range(0, w, 64):
+        d.line(surf, (34, 28, 60), (x, 0), (x, h), 1)
+    return surf
+
+
+@functools.lru_cache(maxsize=8)
+def rotor_disc(w, alpha):
+    surf = d.surface((w, 12), pygame.SRCALPHA)
+    d.ellipse(surf, (200, 220, 255, alpha), (0, 0, w, 12))
+    return surf
+
+
+@functools.lru_cache(maxsize=64)
+def marker_ring(r, rgb, step):
+    """A bomb's landing ring, filling in: *step* of 8 is how far the bomb has fallen."""
+    f = step / 8
+    surf = d.surface((r * 2 + 4, r // 2 + 4), pygame.SRCALPHA)
+    d.ellipse(surf, (*rgb, int(50 + 70 * f)), (2, 2, r * 2, r // 2))
+    d.ellipse(surf, (*rgb, 230), (2, 2, r * 2, r // 2), 2)
+    inner = f * r
+    if inner > 4:
+        d.ellipse(surf, (255, 255, 255, 140), (r + 2 - inner, r // 4 + 2 - inner / 4, inner * 2, inner / 2), 1)
+    return surf
+
+
+def add(surface, src, pos, src_area=None):
+    d.blit(surface, src, pos, src_area, pygame.BLEND_RGB_ADD)
+
+
+_BUILT = (fade_down, fade_up, soft_dot, circuit_tile, rotor_disc, marker_ring)
+
+
+def clear_caches():
+    for built in _BUILT:
+        built.cache_clear()
+
+
+d.on_scale_change(clear_caches)

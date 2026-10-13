@@ -44,6 +44,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, section_bar, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, shatter, skyline
 from phantom_chase import effects, stats_view
+from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
@@ -1163,6 +1164,7 @@ class Platform:
     accent = NEON_PURPLE
     route = False               # part of a rooftop run: its coins replace the grid's
     sky = False                 # part of the skyline, up where only a launch reaches
+    open_left = open_right = False   # a piece of road whose end drops into a pit (mark_pit_edges)
 
     def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0):
         self.x = x; self.y = y
@@ -1179,19 +1181,86 @@ class Platform:
     def get_rect(self):
         return pygame.Rect(self.x, int(self.y), self.width, self.height)
 
+    @property
+    def is_ground(self):
+        """A piece of the road rather than something standing over it."""
+        return self.y >= GROUND_Y - 1 and self.height >= 100
+
     def draw(self, surface, cam_x, t):
         sx = self.x - cam_x
-        if -self.width < sx < WIDTH + 50:
-            if self.moving:
-                glow = int(abs(math.sin(t*2+self.time_offset))*30)
-                col = (PLATFORM_SIDE[0]+glow, PLATFORM_SIDE[1], PLATFORM_SIDE[2]+glow)
-            else:
-                col = PLATFORM_SIDE
-            gfx.rect(surface, col, (sx, self.y, self.width, self.height))
-            gfx.rect(surface, PLATFORM_TOP, (sx, self.y, self.width, 8))
-            gfx.line(surface, self.edge, (sx, self.y), (sx+self.width, self.y), 2)
-            for i in range(0, self.width, 80):
-                gfx.circle(surface, self.accent, (int(sx+i+40), int(self.y+18)), 3)
+        if not -self.width - 40 < sx < WIDTH + 60:
+            return
+        if self.is_ground:
+            self._draw_road(surface, sx, cam_x, t)
+        else:
+            self._draw_rail(surface, sx, t)
+
+    def _draw_rail(self, surface, sx, t):
+        """A dark slab under a rail of its district's neon, lit from beneath.
+
+        It was a mid-grey slab, as light as the city behind it.  Now it is the darkest
+        thing on the screen with the brightest edge, and the light it throws down makes it
+        read as something in the air -- without dimming any of the city.
+        """
+        w, h, y = self.width, self.height, self.y
+        edge, acc = self.edge, self.accent
+        pulse = 0.75 + 0.25 * math.sin(t * 2 + self.time_offset) if self.moving else 1.0
+        hl.add(surface, hl.fade_down(max(8, w - 16), 54, hl.mul(edge, 0.42 * pulse)), (sx + 8, y + h - 2))
+        gfx.polygon(surface, (20, 16, 38), [(sx, y), (sx + w, y), (sx + w - 7, y + h), (sx + 7, y + h)])
+        gfx.line(surface, hl.mul(acc, 0.55), (sx + 10, y + h - 6), (sx + w - 10, y + h - 6), 1)
+        for ex in (sx + 16, sx + w - 16):               # an emitter pod under each end
+            gfx.rect(surface, (34, 28, 60), (ex - 7, y + h - 1, 14, 5), border_radius=2)
+            hl.add(surface, hl.soft_dot(9, hl.mul(acc, 0.9 * pulse)), (ex - 9, y + h - 6))
+            gfx.circle(surface, hl.mix(acc, WHITE, 0.4), (ex, y + h + 2), 2)
+        hl.add(surface, hl.fade_up(w, 10, hl.mul(edge, 0.55)), (sx, y - 10))
+        gfx.rect(surface, edge, (sx, y, w, 4))
+        gfx.line(surface, hl.mix(edge, WHITE, 0.7), (sx + 2, y + 1), (sx + w - 3, y + 1), 1)
+        run = (t * 300 + self.x * 0.37) % (w + 80) - 40    # a packet of light along the rail
+        if 0 < run < w - 26:
+            gfx.rect(surface, WHITE, (sx + run, y, 26, 3))
+
+    def _draw_road(self, surface, sx, cam_x, t):
+        """A circuit floor under a hard bright edge, with data running along it.
+
+        Only the ends that drop into a pit are marked: the road is laid in pieces, and a
+        lit edge at every join read as a gap that was not there.
+        """
+        w, y = self.width, self.y
+        edge = self.edge
+        left, right = max(0, sx), min(WIDTH, sx + w)
+        if right <= left:
+            return
+        tile = hl.circuit_tile(self.accent)
+        old = pygame.Surface.get_clip(surface)
+        gfx.set_clip(surface, (left, y, right - left, HEIGHT - y))
+        x = -(cam_x % tile.get_width())
+        while x < WIDTH:
+            gfx.blit(surface, tile, (x, y + 4))
+            x += tile.get_width()
+        pygame.Surface.set_clip(surface, old)
+        # Glows cut from screen-wide ones: the visible width changes every frame as it scrolls
+        hl.add(surface, hl.fade_down(WIDTH, 50, hl.mul(edge, 0.25)), (left, y + 4), (0, 0, right - left, 50))
+        gfx.rect(surface, (26, 22, 46), (left, y, right - left, 5))
+        hl.add(surface, hl.fade_up(WIDTH, 12, hl.mul(edge, 0.5)), (left, y - 12), (0, 0, right - left, 12))
+        gfx.line(surface, hl.mix(edge, WHITE, 0.6), (left, y), (right, y), 2)
+        for k in range(3):
+            px = self.x + (t * 420 + k * 557) % max(1, w) - cam_x
+            if left < px < right - 40:
+                gfx.rect(surface, WHITE, (px, y - 1, 40, 3))
+                hl.add(surface, hl.soft_dot(10, hl.mul(edge, 0.7)), (px + 30, y - 10))
+        for ex, side, is_open in ((sx, -1, self.open_left), (sx + w, 1, self.open_right)):
+            if is_open and 0 <= ex <= WIDTH:
+                gfx.line(surface, hl.PIT, (ex - (side > 0), y), (ex - (side > 0), HEIGHT), 2)
+                gfx.lines(surface, WHITE, False, [(ex - side * 8, y + 2), (ex, y + 2), (ex, y + 14)], 2)
+
+
+def mark_pit_edges(platforms):
+    """Mark which ends of the road drop into a pit, rather than meeting the next piece."""
+    road = [p for p in platforms if p.is_ground]
+    for p in road:
+        p.open_left = not any(o is not p and o.x - 3 <= p.x <= o.x + o.width + 3 for o in road)
+        end = p.x + p.width
+        p.open_right = not any(o is not p and o.x - 3 <= end <= o.x + o.width + 3 for o in road)
 
 
 # ============================================================================
@@ -3051,6 +3120,8 @@ class CyberGun:
         if self.appear_anim < 1.0:
             self.appear_anim = min(1.0, self.appear_anim + 0.02)
 
+        # Where you are on the screen, for the reticle it puts on you as it charges
+        self._player_at = (player.world_x - cam_x, player.y - player.height // 2)
         # Track player Y smoothly
         self.target_y = player.y - player.height // 2
         self.y += (self.target_y - self.y) * 0.08
@@ -3121,85 +3192,61 @@ class CyberGun:
         particles.emit(barrel_tip_x + cam_x, self.y, 10, (255, 0, 100),
                        speed=(3, 7), life=(8, 18), size=(2, 6), angles=(150, 210))
 
+    def charge(self):
+        """How far into its charge it is: 0 idle, 1 about to fire."""
+        return self.charge_timer / self.charge_max if self.charge_timer > 0 else 0.0
+
+    def lock_on(self):
+        """The reticle it puts on you while it charges, as (x, y, radius) on the screen, or None.
+
+        Its only warning used to be its own barrel tip glowing at the edge of the screen, out
+        of the way of where you are looking.  This one is on you, and closes as the shot comes.
+        """
+        if not self.active or self.charge_timer <= 0 or not hasattr(self, '_player_at'):
+            return None
+        x, y = self._player_at
+        return x, y, int(46 - 26 * self.charge())
+
     def draw(self, surface, cam_x, t):
+        """A sentinel eye in a broken ring of light, turning faster as it charges."""
         if not self.active:
             return
-
-        # Gun body screen X with slide-in
-        gun_screen_x = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim)
-        gy = int(self.y)
-
-        # Body glow
-        glow_r = 45 + int(math.sin(self.body_pulse) * 8)
-        gfx.blit(surface, glow_circle(glow_r * 2, glow_r, (180, 0, 80, 25)), (gun_screen_x - glow_r + 15, gy - glow_r))
-
-        # Main body
-        body_w, body_h = 50, 55
-        body_rect = pygame.Rect(gun_screen_x - 5, gy - body_h // 2, body_w, body_h)
-        gfx.rect(surface, (25, 15, 35), body_rect, border_radius=6)
-        gfx.rect(surface, (200, 0, 100), body_rect, 2, border_radius=6)
-        for offset in range(8, body_h - 8, 8):
-            line_alpha = int(80 + math.sin(t * 3 + offset * 0.2) * 40)
-            gfx.line(surface, (200, 0, min(255, 100 + line_alpha)),
-                             (body_rect.x + 6, body_rect.y + offset),
-                             (body_rect.x + body_w - 6, body_rect.y + offset), 1)
-
-        # Barrel
-        barrel_len = 30
-        barrel_h = 10
-        barrel_rect = pygame.Rect(gun_screen_x - barrel_len, gy - barrel_h // 2,
-                                   barrel_len, barrel_h)
-        gfx.rect(surface, (40, 20, 50), barrel_rect, border_radius=3)
-        gfx.rect(surface, (220, 0, 120), barrel_rect, 2, border_radius=3)
-
-        # Barrel tip glow (charge indicator)
-        if self.charge_timer > 0:
-            charge_frac = self.charge_timer / self.charge_max
-            glow_size = int(6 + charge_frac * 12)
-            glow_alpha = int(60 + charge_frac * 180)
-            tip_s = gfx.surface((glow_size * 2, glow_size * 2), pygame.SRCALPHA)
-            gfx.circle(tip_s, (255, 50, 150, min(255, glow_alpha)),
-                               (glow_size, glow_size), glow_size)
-            gfx.circle(tip_s, (255, 200, 220, min(255, int(glow_alpha * 0.6))),
-                               (glow_size, glow_size), max(1, glow_size // 2))
-            gfx.blit(surface, tip_s, (gun_screen_x - barrel_len - glow_size, gy - glow_size))
-        else:
-            idle_pulse = int(abs(math.sin(t * 2)) * 40)
-            gfx.circle(surface, (180 + idle_pulse, 0, 80 + idle_pulse),
-                               (gun_screen_x - barrel_len, gy), 4)
-
-        # Eye / sensor
-        eye_r = 6 + int(math.sin(t * 4) * 2)
-        eye_x = gun_screen_x + 18
-        gfx.circle(surface, (255, 0, 80), (eye_x, gy), eye_r)
-        gfx.circle(surface, (255, 180, 200), (eye_x, gy), max(1, eye_r // 2))
-        gfx.circle(surface, WHITE, (eye_x, gy), eye_r, 1)
-
-        # Accent fins
-        fin_col = (150, 0, 80)
-        gfx.polygon(surface, fin_col, [
-            (gun_screen_x + 5, gy - body_h // 2),
-            (gun_screen_x + 25, gy - body_h // 2 - 12),
-            (gun_screen_x + 40, gy - body_h // 2)])
-        gfx.polygon(surface, fin_col, [
-            (gun_screen_x + 5, gy + body_h // 2),
-            (gun_screen_x + 25, gy + body_h // 2 + 12),
-            (gun_screen_x + 40, gy + body_h // 2)])
-
-
-        # Projectiles (screen-space)
+        charge = self.charge()
+        gx = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim) - 6
+        gy = int(self.y + math.sin(t * 2.2) * 3)
+        locked = hl.mix(hl.VIOLET, hl.LOCKED, charge)
+        reticle = self.lock_on()
+        if reticle is not None:
+            px, py, r = reticle
+            spin = t * (2 + 6 * charge)
+            for q in range(4):
+                a0 = spin + q * math.pi / 2
+                gfx.arc(surface, locked, (px - r, py - r, 2 * r, 2 * r), a0, a0 + 0.8, 2)
+            gfx.line(surface, locked, (px - r - 8, py), (px - r + 4, py), 2)
+            gfx.line(surface, locked, (px + r - 4, py), (px + r + 8, py), 2)
+        hl.add(surface, hl.soft_dot(44, hl.mul(hl.VIOLET, 0.25 + 0.3 * charge)), (gx - 44, gy - 44))
+        spin = t * (1.2 + 5 * charge)
+        for q in range(3):
+            a0 = spin + q * 2 * math.pi / 3
+            gfx.arc(surface, hl.VIOLET, (gx - 30, gy - 30, 60, 60), a0, a0 + 1.5, 3)
+        for q in range(6):
+            a = -spin * 0.7 + q * math.pi / 3
+            gfx.line(surface, hl.mul(hl.VIOLET, 0.8), (gx + math.cos(a) * 36, gy + math.sin(a) * 36),
+                     (gx + math.cos(a) * 41, gy + math.sin(a) * 41), 2)
+        gfx.circle(surface, (22, 10, 36), (gx, gy), 19)
+        gfx.circle(surface, locked, (gx - 3, gy), 11 - int(4 * charge))     # the pupil narrows
+        gfx.circle(surface, (255, 235, 255), (gx - 5, gy - 2), 3)
+        gfx.circle(surface, (120, 60, 180), (gx, gy), 19, 1)
+        # Its shots: rings of light, with the ghosts of where they were behind them
         for proj in self.projectiles:
-            px, py_proj = int(proj['x']), int(proj['y'])
-            if -30 < px < WIDTH + 30:
-                for i, (tx, ty) in enumerate(proj['trail']):
-                    a = (i + 1) / max(1, len(proj['trail']))
-                    sz = max(1, int(6 * a))
-                    col = (int(255 * a), 0, int(120 * a))
-                    gfx.circle(surface, col, (int(tx), int(ty)), sz)
-                gfx.circle(surface, (255, 30, 120), (px, py_proj), 8)
-                gfx.circle(surface, (255, 200, 220), (px, py_proj), 4)
-                gfx.circle(surface, WHITE, (px, py_proj), 8, 2)
-                gfx.blit(surface, glow_circle(36, 16, (255, 0, 100, 70)), (px - 18, py_proj - 18))
+            px, py = proj['x'], proj['y']
+            if not -60 < px < WIDTH + 200:
+                continue
+            for g in range(1, 5):
+                gfx.circle(surface, hl.mul(hl.VIOLET, 0.8 - g * 0.17), (px + g * 22, py), 10 - g, 1)
+            hl.add(surface, hl.soft_dot(18, hl.mul(hl.VIOLET, 0.8)), (px - 18, py - 18))
+            gfx.circle(surface, (255, 220, 255), (px, py), 10, 3)
+            gfx.circle(surface, WHITE, (px, py), 3)
 
 
 # ============================================================================
@@ -3268,27 +3315,21 @@ class HeliBomb:
         if not self.active:
             return
         if self.falling:
-            # The landing spot: a ring on the surface, darkening as the bomb comes down
+            # The landing spot: a ring projected on the road, filling in as the bomb comes down
             f = self.frame / self.FALL_FRAMES
             tx, ty = int(self.target_x - cam_x), int(self.target_y)
-            w, h = self.blast_radius * 2, self.blast_radius // 2
-            if -w < tx < WIDTH + w:
-                marker = gfx.surface((w + 4, h + 4), pygame.SRCALPHA)
-                gfx.ellipse(marker, (*NEON_RED, int(30 + 50 * f)), (2, 2, w, h))
-                pulse = abs(math.sin(t * (6 + 14 * f)))
-                gfx.ellipse(marker, (*NEON_RED, int(120 + 135 * pulse)), (2, 2, w, h), 2)
-                sw, sh = int(w * (0.25 + 0.75 * f)), max(2, int(h * (0.25 + 0.75 * f)))
-                gfx.ellipse(marker, (0, 0, 0, int(110 * f)),
-                                    ((w + 4 - sw) // 2, (h + 4 - sh) // 2, sw, sh))
-                gfx.blit(surface, marker, (tx - (w + 4) // 2, ty - (h + 4) // 2))
+            r = self.blast_radius
+            if -2 * r < tx < WIDTH + 2 * r:
+                step = min(8, int(f * 8))
+                ring = hl.marker_ring(r, hl.mix(hl.VIOLET, hl.LOCKED, step / 8), step)
+                gfx.blit(surface, ring, (tx - r - 2, ty - r // 4 - 2))
             sx = self.world_x - cam_x
             if -50 < sx < WIDTH + 50:
-                bomb_w, bomb_h = 16, 20
-                body = (int(sx - bomb_w // 2), int(self.y - bomb_h), bomb_w, bomb_h)
-                gfx.ellipse(surface, (80, 80, 80), body)
-                gfx.ellipse(surface, NEON_ORANGE, body, 2)
-                gfx.line(surface, NEON_YELLOW, (int(sx), int(self.y - bomb_h)),
-                                 (int(sx + 4), int(self.y - bomb_h - 6)), 2)
+                y = self.y - 10
+                hl.add(surface, hl.soft_dot(14, hl.mul(hl.VIOLET, 0.6)), (sx - 14, y - 14))
+                gfx.circle(surface, (30, 22, 50), (sx, y), 8)
+                gfx.ellipse(surface, (255, 220, 255), (sx - 12, y - 3 + math.sin(t * 8) * 2, 24, 6), 1)
+                gfx.circle(surface, (255, 60, 140), (sx, y), 3)
         else:
             sx = self.world_x - cam_x
             exp_frac = self.explosion_timer / self.explosion_max
@@ -3393,94 +3434,41 @@ class HeliBomber:
             return
 
         sx = self.world_x - cam_x
-        # Slide in from top
-        draw_y = -80 + int((80 + self.y) * self.appear_anim)
-        bob = math.sin(self.body_bob) * 4  # gentle hover bob
-        gy = int(draw_y + bob)
+        # Slide in from the top, with a gentle hover
+        x = sx
+        y = -80 + int((80 + self.y) * self.appear_anim) + math.sin(self.body_bob) * 4
+        if not -160 < sx < WIDTH + 160:
+            return
+        k = 1.35                                # the drone's scale
 
-        if -150 < sx < WIDTH + 150:
-            ix = int(sx)
-
-            # === HELICOPTER BODY (larger) ===
-            # Tail boom
-            tail_len = 65
-            gfx.line(surface, (50, 50, 60),
-                            (ix + 22, gy), (ix + 22 + tail_len, gy - 7), 5)
-            # Tail rotor (small)
-            tail_x = ix + 22 + tail_len
-            tail_y = gy - 7
-            tr_len = 14
-            tr_angle = self.rotor_angle * 2.5
-            tx1 = tail_x + int(math.cos(math.radians(tr_angle)) * tr_len)
-            ty1 = tail_y + int(math.sin(math.radians(tr_angle)) * tr_len)
-            tx2 = tail_x - int(math.cos(math.radians(tr_angle)) * tr_len)
-            ty2 = tail_y - int(math.sin(math.radians(tr_angle)) * tr_len)
-            gfx.line(surface, NEON_CYAN, (tx1, ty1), (tx2, ty2), 3)
-            # Tail fin
-            gfx.polygon(surface, (60, 60, 70), [
-                (tail_x, tail_y - 16), (tail_x + 12, tail_y), (tail_x, tail_y)])
-
-            # Main body (rounded fuselage — bigger)
-            body_w, body_h = 60, 32
-            body_rect = pygame.Rect(ix - body_w // 2, gy - body_h // 2, body_w, body_h)
-            gfx.rect(surface, (40, 40, 55), body_rect, border_radius=12)
-            gfx.rect(surface, NEON_CYAN, body_rect, 2, border_radius=12)
-
-            # Cockpit window (bigger)
-            window_w = 20
-            gfx.rect(surface, (0, 180, 220),
-                            (ix - body_w // 2 + 4, gy - 8, window_w, 14), border_radius=4)
-            gfx.rect(surface, (0, 255, 255, 120),
-                            (ix - body_w // 2 + 4, gy - 8, window_w, 6), border_radius=3)
-
-            # Accent stripes on body
-            for i in range(4):
-                stripe_x = ix - 4 + i * 10
-                stripe_alpha = int(100 + math.sin(t * 3 + i) * 40)
-                gfx.line(surface, (0, min(255, stripe_alpha + 80), min(255, stripe_alpha + 120)),
-                                (stripe_x, gy - body_h // 2 + 5),
-                                (stripe_x, gy + body_h // 2 - 5), 1)
-
-            # Landing skids (wider)
-            skid_y = gy + body_h // 2 + 3
-            gfx.line(surface, (80, 80, 90), (ix - 24, gy + body_h // 2),
-                            (ix - 24, skid_y + 5), 2)
-            gfx.line(surface, (80, 80, 90), (ix + 18, gy + body_h // 2),
-                            (ix + 18, skid_y + 5), 2)
-            gfx.line(surface, (100, 100, 110),
-                            (ix - 30, skid_y + 5), (ix - 12, skid_y + 5), 3)
-            gfx.line(surface, (100, 100, 110),
-                            (ix + 12, skid_y + 5), (ix + 26, skid_y + 5), 3)
-
-            # === MAIN ROTOR (spinning blades — longer) ===
-            rotor_y = gy - body_h // 2 - 5
-            # Rotor mast
-            gfx.line(surface, (70, 70, 80), (ix, gy - body_h // 2), (ix, rotor_y), 4)
-            # Blades (2 blades rotating)
-            blade_len = 55
-            for offset in [0, 180]:
-                angle = math.radians(self.rotor_angle + offset)
-                bx1 = ix + int(math.cos(angle) * blade_len)
-                by1 = rotor_y + int(math.sin(angle) * 4)  # Slight 3D tilt
-                bx2 = ix - int(math.cos(angle) * blade_len)
-                by2 = rotor_y - int(math.sin(angle) * 4)
-                gfx.line(surface, (150, 150, 160), (bx1, by1), (bx2, by2), 4)
-                # Blade tip glow
-                gfx.circle(surface, NEON_CYAN, (bx1, by1), 3)
-                gfx.circle(surface, NEON_CYAN, (bx2, by2), 3)
-            # Rotor hub
-            gfx.circle(surface, (100, 100, 110), (ix, rotor_y), 5)
-            gfx.circle(surface, NEON_CYAN, (ix, rotor_y), 5, 2)
-
-            # Rotor blur circle (when spinning fast)
-            gfx.blit(surface, glow_circle(blade_len * 2 + 10, blade_len, (100, 200, 255, 18)),
-                         (ix - blade_len - 5, rotor_y - blade_len - 5))
-
-            # Warning light (red blink)
-            if int(t * 6) % 2 == 0:
-                gfx.circle(surface, NEON_RED, (ix, gy + body_h // 2 - 3), 4)
-            else:
-                gfx.circle(surface, (80, 0, 0), (ix, gy + body_h // 2 - 3), 4)
+        def at(dx, dy):
+            return (x + dx * k, y + dy * k)
+        # A quad-rotor drone in the sentinel's violet: it was a cyan helicopter, the
+        # player's own colour, and nothing tied it to its bombs.  Four arms, two rotors
+        # near you and two beyond, each a disc of blur with a glint going round it.
+        for rdx, rdy, near in ((-46, -10, False), (46, -12, False), (-54, -4, True), (54, -6, True)):
+            rx, ry = at(rdx, rdy)
+            col = (90, 84, 130) if near else (60, 54, 90)
+            gfx.line(surface, col, (x, y), (rx, ry + 4), 5 if near else 4)
+            gfx.rect(surface, col, (rx - 5, ry, 10, 10), border_radius=2)
+            hl.add(surface, hl.soft_dot(7, hl.mul(hl.VIOLET, 0.9)), (rx - 7, ry + 3))
+            w = int((52 if near else 44) * k)
+            gfx.blit(surface, hl.rotor_disc(w, 70 if near else 45), (rx - w / 2, ry - 7))
+            g = math.cos(t * 30 + rdx) * w / 2.2
+            gfx.line(surface, (230, 240, 255), (rx + g - 5, ry - 1), (rx + g + 5, ry - 1), 2)
+        # The pod, and the eye scanning under it
+        pod = [at(-22, -8), at(22, -8), at(28, 2), at(16, 14), at(-16, 14), at(-28, 2)]
+        gfx.polygon(surface, (30, 22, 50), pod)
+        gfx.polygon(surface, hl.VIOLET, pod, 2)
+        gfx.rect(surface, (14, 8, 24), (*at(-14, 2), 28 * k, 7 * k), border_radius=3)
+        ex, ey = at(math.sin(t * 1.7) * 9, 5.5)
+        hl.add(surface, hl.soft_dot(11, (255, 60, 120)), (ex - 11, ey - 11))
+        gfx.circle(surface, (255, 200, 220), (ex, ey), 2)
+        # Its next bomb, held in a cradle of light until it lets go
+        if not any(b.falling and b.frame < 10 for b in self.bombs):
+            bx, by = at(0, 22)
+            gfx.circle(surface, hl.mul(hl.VIOLET, 0.8), (bx, by), 9, 1)
+            gfx.circle(surface, (40, 30, 60), (bx, by), 6)
 
 
 
@@ -4287,6 +4275,7 @@ class InfiniteWorldGenerator:
 
     def draw(self, surface, cam_x, t):
         for v in self.vents: v.draw(surface, cam_x, t)   # behind everything it lifts you to
+        mark_pit_edges(self.platforms)
         for p in self.platforms: p.draw(surface, cam_x, t)
         for p in self.pads: p.draw(surface, cam_x, t)
         for o in self.obstacles: o.draw(surface, cam_x, t)
@@ -4919,7 +4908,7 @@ class MenuSystem:
         return y
 
     def _draw_menu_street(self, surface, cam):
-        """The road they are running on, drawn exactly as a platform in the run is."""
+        """The road they are running on: the menu's own wet street, under its reflection."""
         y = self.MENU_STREET
         gfx.rect(surface, (22, 24, 38), (0, y, WIDTH, HEIGHT - y))
         gfx.rect(surface, (38, 42, 60), (0, y, WIDTH, 6))

@@ -8,9 +8,14 @@ from phantom_chase import tutorial as tut
 
 # ---- the course, as data ----------------------------------------------------------
 
-def test_the_course_is_the_ten_sections_in_unlock_order():
+def test_the_course_is_the_sections_in_unlock_order():
     assert [s.key for s in tut.COURSE] == ['jump', 'sprint', 'double_jump', 'dash', 'aero_dash',
-                                          'lift', 'combo', 'powerups', 'threats', 'phantom']
+                                          'breakthrough', 'lift', 'combo', 'powerups', 'threats', 'phantom']
+
+
+def _i(key):
+    """A section's place in the course, by name: inserting one never renumbers the tests."""
+    return next(i for i, s in enumerate(tut.COURSE) if s.key == key)
 
 
 def test_every_section_says_what_to_do_and_needs_only_known_things():
@@ -55,7 +60,7 @@ from phantom.nulls import CountingSound, Keys, NullParticles
 from phantom.seeding import set_seed
 
 pg = game.pygame
-JUMP, SPRINT, DASH, SHOOT = pg.K_SPACE, pg.K_RIGHT, pg.K_LSHIFT, pg.K_f
+JUMP, SPRINT, DASH, SHOOT, BREAK = pg.K_SPACE, pg.K_RIGHT, pg.K_LSHIFT, pg.K_f, pg.K_b
 
 
 def _sim():
@@ -81,6 +86,7 @@ class Bot:
         self.then_double = 0        # frames until the second jump of a double, 0 for none
         self.dash_in = 0            # frames until a dash in mid-air, 0 for none
         self.done = set()           # (section, piece offset) already acted on
+        self.lunged = False         # dashed the Phantom's wind-up
 
     def _once(self, sim, off):
         key = (sim.section, off)
@@ -119,6 +125,16 @@ class Bot:
                     self.dash_in = 12
             elif kind == 'vent' and off - game.UPDRAFT_W // 2 <= at < off + game.UPDRAFT_W // 2:
                 held.add(JUMP)
+            elif kind == 'bulkhead':
+                first = off == min(o for k, o, *_ in s.pieces if k == 'bulkhead')
+                if first and self.skip != 'breakthrough' and off - 90 <= at < off - 70 and self._once(sim, off):
+                    held.add(BREAK)
+                elif not first or self.skip == 'breakthrough':
+                    # climb it: a jump at the foot of each step
+                    for k in range(game.BULKHEAD_STEPS):
+                        face = off + k * game.BULKHEAD_STEP_W
+                        if face - 45 <= at < face and p.on_ground and self.jump_hold == 0:
+                            self.jump_hold = 14
         if self.jump_hold > 0:
             held.add(JUMP)
             self.jump_hold -= 1
@@ -130,14 +146,22 @@ class Bot:
             self.dash_in -= 1
             if self.dash_in == 0:
                 held.add(DASH)
-        if s.key in ('sprint', 'aero_dash', 'threats', 'phantom'):
+        if s.key in ('sprint', 'aero_dash') and self.skip != 'sprint':
             held.add(SPRINT)
         if s.key == 'threats':
+            # change pace under a falling bomb: it is aimed where you would be at this one
+            falling = [b for b in sim.heli_bomber.bombs if b.falling]
+            if not (falling and abs(falling[0].target_x - p.world_x) < 260):
+                held.add(SPRINT)
+        if s.key == 'threats':
             sx = p.world_x - sim.camera.x
-            if p.on_ground and any(0 < pr['x'] - sx < 140 for pr in sim.cyber_gun.projectiles):
-                held.add(JUMP)
+            if p.on_ground and self.jump_hold == 0 and any(0 < pr['x'] - sx < 140 for pr in sim.cyber_gun.projectiles):
+                self.jump_hold = 16                 # a full jump: a tap only hops into the shot
         if s.key == 'phantom' and sim.frame % 2 == 0:
             held.add(SHOOT)
+        if s.key == 'phantom' and sim.enemy.telegraph and not self.lunged:
+            self.lunged = True
+            held.add(DASH)
         return Keys(held)
 
 
@@ -162,7 +186,7 @@ def test_the_ordinary_sim_still_gets_harder_with_distance():
 
 
 def test_the_tutorial_runs_at_base_speed_all_the_way():
-    sim = _at(_sim(), 9)
+    sim = _at(_sim(), _i('phantom'))
     for _ in range(30):
         sim.step(1 / 60, Keys(set()))
     assert sim.player.distance > 3 * game.DIFFICULTY_STEP_PX
@@ -180,8 +204,8 @@ def test_the_tutorial_starts_on_its_first_section_with_the_fixed_loadout():
 
 def test_no_threat_shows_before_its_section():
     sim = _sim()
-    _play(sim, Bot(), until=lambda s, ev: s.section >= 8)
-    assert sim.section == 8
+    _play(sim, Bot(), until=lambda s, ev: s.section >= _i('threats'))
+    assert sim.section == _i('threats')
     assert not sim.cyber_gun.active and not sim.heli_bomber.active and not sim.enemy.active
 
 
@@ -199,12 +223,14 @@ def test_no_section_can_wear_you_down_alone():
     assert not [e for e in seen if e[0] in ('respawn', 'retry')], seen
 
 
-@pytest.mark.parametrize("move, section", [('dash', 3), ('double_jump', 2), ('aero_dash', 4)])
-def test_each_move_section_needs_its_move(move, section):
+@pytest.mark.parametrize("move, key", [('dash', 'dash'), ('double_jump', 'double_jump'),
+                                       ('aero_dash', 'aero_dash'), ('breakthrough', 'breakthrough')])
+def test_each_move_section_needs_its_move(move, key):
     """Without it you never get through: held at the block, or sent back from the gate.
 
     The double jump's block is too tall for one jump, so a runner who only jumps once
     stands against it with the prompt overhead -- still free to jump again."""
+    section = _i(key)
     sim = _at(_sim(), section)
     seen = _play(sim, Bot(skip=move), frames=1500)
     assert sim.section == section and ('opened', section) not in seen, seen
@@ -229,9 +255,11 @@ def test_a_fall_puts_you_back_at_the_section_start_with_full_pips():
 
 
 def test_the_threats_section_shows_both_threats_even_sprinting():
-    sim, bot = _at(_sim(), 8), Bot()
+    sim, bot = _at(_sim(), _i('threats')), Bot()
     shots = bombs = 0
-    while sim.section == 8:
+    for _ in range(6000):
+        if sim.section != _i('threats'):
+            break
         before = (len(sim.cyber_gun.projectiles), len(sim.heli_bomber.bombs))
         sim.step(1 / 60, bot(sim))
         shots += len(sim.cyber_gun.projectiles) > before[0]
@@ -241,7 +269,7 @@ def test_the_threats_section_shows_both_threats_even_sprinting():
 
 
 def test_the_phantom_section_shows_the_tell_and_the_ambush():
-    sim, bot = _at(_sim(), 9), Bot()
+    sim, bot = _at(_sim(), _i('phantom')), Bot()
     assert sim.enemy.active and sim.enemy.world_x < sim.player.world_x
     tells, ahead = set(), False
     for _ in range(5000):
@@ -523,8 +551,8 @@ def test_a_daily_run_before_the_tutorial_leaves_no_ghost_or_best_in_it(shell, mo
 
 def test_a_retry_names_what_was_missed():
     """Sent back from the Phantom's gate for no stun, the prompt is about shooting it."""
-    sim = _at(_sim(), 9)
-    sim.player.world_x = tut.section_start(10) - 60
+    sim = _at(_sim(), _i('phantom'))
+    sim.player.world_x = tut.section_start(_i('phantom') + 1) - 60
     sim.player.health = sim.player.max_health
     for _ in range(sim.GATE_RETRY_FRAMES + 30):
         if sim.step(1 / 60, Keys(set()))['tutorial'] == 'retry':
@@ -532,3 +560,123 @@ def test_a_retry_names_what_was_missed():
     assert sim.retrying
     action, words = sim.prompt()
     assert action == 'shoot' and words.startswith("AGAIN: ")
+
+
+
+# ---- what playing it showed was wrong ----------------------------------------------
+
+def test_the_sprint_gap_needs_the_sprint():
+    """At a run the gap is wider than a jump: you go down it and back to the start."""
+    sim = _at(_sim(), _i('sprint'))
+    seen = _play(sim, Bot(skip='sprint'), frames=900, until=lambda s, ev: ev['tutorial'] == 'respawn')
+    assert seen and seen[-1] == ('respawn', _i('sprint')), seen
+
+
+def test_the_double_jump_blocks_are_walls_you_can_see():
+    """They were dark platforms the colour of the buildings behind them."""
+    world = game.TutorialWorld()
+    x0 = tut.section_start(_i('double_jump'))
+    for c in range(0, (x0 + 2000) // game.CHUNK_WIDTH + 1):
+        world.generate_chunk(c)
+    walls = [o for o in world.obstacles if o.otype == 'barrier' and x0 < o.x < x0 + 2000]
+    assert len(walls) == 2 and all(o.height == 180 for o in walls)
+    assert not [p for p in world.platforms if x0 < p.x < x0 + 2000 and p.height == 180]
+
+
+def test_a_bulkhead_in_the_tutorial_is_the_real_one():
+    world = game.TutorialWorld()
+    x0 = tut.section_start(_i('breakthrough'))
+    for c in range(0, (x0 + 2600) // game.CHUNK_WIDTH + 1):
+        world.generate_chunk(c)
+    steps = [o for o in world.obstacles if o.group and o.group[0] == 'bulkhead' and x0 < o.x < x0 + 2600]
+    assert len(steps) == 2 * game.BULKHEAD_STEPS
+    assert len({o.group for o in steps}) == 2                  # each smashes on its own
+    assert [c for c in world.coins if x0 < c.x < x0 + 2600]    # and the climb pays
+
+
+def test_power_ups_end_with_their_section():
+    """A shield taken in POWER-UPS was still up through THREATS: no shot could land."""
+    sim = _sim()
+    _play(sim, Bot(), until=lambda s, ev: s.section == _i('threats'))
+    p = sim.player
+    assert p.shield_timer == p.speed_boost_timer == p.magnet_timer == 0
+
+
+def test_the_threats_section_needs_you_to_get_by_shots_and_a_bomb():
+    sim = _at(_sim(), _i('threats'))
+    assert not sim.needs_met()
+    gun, p = sim.cyber_gun, sim.player
+    sx = p.world_x - sim.camera.x
+    gun.projectiles.append({'x': sx - 60.0, 'y': p.y - 200.0, 'speed': 9, 'life': 100, 'trail': []})
+    sim.step(1 / 60, Keys(set()))
+    assert sim.done['dodge_shot'] == 1                          # it went past you
+    bomb = game.HeliBomb(p.world_x + 600, 70, p.world_x + 600, game.GROUND_Y)
+    sim.heli_bomber.bombs.append(bomb)
+    for _ in range(game.HeliBomb.FALL_FRAMES + 2):
+        sim.step(1 / 60, Keys(set()))
+    assert sim.done['dodge_bomb'] == 1                          # it came down away from you
+
+
+def test_a_shot_that_hits_is_not_a_dodge():
+    sim = _at(_sim(), _i('threats'))
+    p = sim.player
+    sx = p.world_x - sim.camera.x
+    sim.cyber_gun.projectiles.append({'x': sx + 5.0, 'y': p.y - p.height // 2, 'speed': 9, 'life': 100, 'trail': []})
+    for _ in range(20):
+        sim.step(1 / 60, Keys(set()))
+    assert sim.done['dodge_shot'] == 0 and p.health < p.max_health
+
+
+def test_the_phantom_stays_where_you_can_see_it():
+    """You are taught to shoot it and dash its lunge: at something on the screen."""
+    sim, bot = _at(_sim(), _i('phantom')), Bot()
+    on, frames = 0, 0
+    ambush = tut.section_start(_i('phantom')) + 2400
+    for _ in range(6000):
+        if sim.section != _i('phantom') or sim.finished or sim.player.world_x >= ambush:
+            break
+        sim.step(1 / 60, bot(sim))
+        frames += 1
+        sx = sim.enemy.world_x - sim.camera.x
+        on += -20 < sx < game.WIDTH
+    assert frames > 200 and on / frames > 0.95, f"on screen {on}/{frames}"
+
+
+def test_the_prompt_counts_what_is_left():
+    sim = _at(_sim(), _i('combo'))
+    sim.done['combo'] = 4
+    assert sim.prompt()[1].endswith("4/10")
+
+
+def test_a_done_section_says_so_instead_of_asking_again():
+    sim = _at(_sim(), _i('jump'))
+    sim.done['jump'] = 2
+    sim.step(1 / 60, Keys(set()))
+    sim.player.world_x = tut.section_start(_i('jump')) + tut.COURSE[0].prompts[-1][0] + tut.DONE_AFTER_PX + 10
+    assert sim.prompt() == (None, tut.DONE_WORDS)
+
+
+def test_the_hud_shows_the_section_not_metres_or_score(shell):
+    g = shell
+    g.start_tutorial()
+    big, small = g._hud_centre()
+    assert big == tut.COURSE[0].title and small == f"1 / {len(tut.COURSE)}"
+    assert 'SCORE' not in small and not big.endswith(' m')
+
+
+def test_the_breakthrough_prompt_names_its_key(shell):
+    assert shell.action_label('breakthrough') == 'B'
+
+
+def test_a_done_section_still_teaches_what_comes_after_in_it():
+    """One stun meets THE PHANTOM's need, early: the lunge and the ambush are still to come."""
+    sim = _at(_sim(), _i('phantom'))
+    sim.done['stun'] = 1
+    sim.step(1 / 60, Keys(set()))
+    s = tut.COURSE[_i('phantom')]
+    sim.player.world_x = tut.section_start(_i('phantom')) + s.prompts[1][0] + 10
+    assert sim.prompt() == s.prompts[1][1:]
+    sim.player.world_x = tut.section_start(_i('phantom')) + s.prompts[-1][0] + 10
+    assert sim.prompt() == s.prompts[-1][1:]
+    sim.player.world_x = tut.section_start(_i('phantom')) + s.prompts[-1][0] + tut.DONE_AFTER_PX + 10
+    assert sim.prompt() == (None, tut.DONE_WORDS)

@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **This game is parked.** Development stopped on 2026-09-27 with the game complete and
-> playable: 999 tests passing, every feature below working. It is finished as far as it
+> playable: 1012 tests passing, every feature below working. It is finished as far as it
 > goes, and it is not being added to. Active work moved to a physics-driven run-and-gun
 > built in Godot, which is a different game in a different engine rather than a successor
 > to this one. Nothing here is broken — clone it, run it, play it.
@@ -14,7 +14,7 @@ Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python w
 - **Five Districts:** the city changes every ~300 m. Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, horizon, hazard mix, platform neon and music, and each opens with a clear stretch of street while the colours blend across and its name comes up. You see the next district coming: its landmarks rise over the horizon before the road reaches it.
 - **Three Ways to Be Chased:** *Rookie* is the Phantom you can learn, following a fixed set of rules. *Hunter* is a network trained to catch players, reading when you jump, dash and shoot, and telling you what it read after the run. *Adaptive* keeps the scripted rules but watches how often you are hit and eases the threats off or pushes them harder to keep you in a flow band. Only the Phantom is learned — the `HeliBomber` and `CyberGun` are scripted.
 - **Moves Earned in the Run:** the double jump arrives at 120 m, the Phase Dash at 250 m and the Neural Blaster at 300 m — the first time you reach each distance, with a "NEW MOVE" moment. From then on the move is yours from the start of every run. The shop sells their later levels, not the moves themselves.
-- **A Tutorial:** under the three modes on the PLAY screen, a hand-built course that teaches every move, the vents and pads, the combo, the power-ups, the gun, the bomber and the Phantom, one section each, behind a gate that opens once you have done the thing. Nothing in it can end your run or touch your save; it records only that you finished.
+- **A Tutorial:** under the three modes on the PLAY screen, a hand-built course that teaches every move, Breakthrough, the vents and pads, the combo, the power-ups, the gun, the bomber and the Phantom, one section each, behind a gate that opens once you have done the thing. Nothing in it can end your run or touch your save; it records only that you finished.
 - **Bulkheads and Breakthrough:** about every 140 m a four-step bulkhead stands across the street. Climb it for the coins over its steps and along its ledge, or press `B` for Breakthrough, a shoulder charge that smashes it: the pieces fly on and land in the street, and the Phantom trips on that rubble when it gets there. Breakthrough recharges in 10 s.
 - **Adrenaline Rush:** a catch you live through sets off a shockwave around you that throws the Phantom back.
 - **Six Integrity Pips:** every hit costs one, whatever landed it. Reinforced Armor adds pips; Revival Potion buys tokens to continue where you fell.

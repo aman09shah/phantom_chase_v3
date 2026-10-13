@@ -4338,8 +4338,18 @@ class TutorialWorld(InfiniteWorldGenerator):
                 if kind == 'wall':
                     self._put('obstacles', Obstacle(x, GROUND_Y, 'barrier'), x)
                 elif kind == 'block':
+                    # A wall, drawn and solid like every other: as a platform it was a
+                    # dark slab the colour of the buildings behind it.
                     w, h = args
-                    self._put('platforms', Platform(x, GROUND_Y - h, w, h), x)
+                    self._put('obstacles', Obstacle(x + w // 2, GROUND_Y, 'barrier', width=w, height=h), x)
+                elif kind == 'bulkhead':
+                    steps, ledge = bulkhead(x, 0, ('bulkhead', 'tutorial', x))
+                    for step in steps:
+                        self._put('obstacles', step, x)
+                        self._put('coins', Coin(int(step.x), GROUND_Y - step.height - _COIN_Y_ABOVE_SURFACE), x)
+                    self._put('platforms', ledge, x)
+                    for cx in (ledge.x + COIN_EDGE_INSET, ledge.x + ledge.width - COIN_EDGE_INSET):
+                        self._put('coins', Coin(int(cx), int(ledge.y) - _COIN_Y_ABOVE_SURFACE), x)
                 elif kind == 'gap':
                     gaps.append((x, x + args[0]))
                 elif kind == 'spikes':
@@ -6388,6 +6398,9 @@ class TutorialSim(SimCore):
     GATE_RETRY_FRAMES = 90          # stood at a shut gate this long: back to try again
     RESPAWN_AT = 100                # how far into its runway a section starts you
     PHANTOM_BEHIND_PX = 300
+    # Never further back than this, so it is always on the screen (the runner stands at
+    # x=300 on it): a player who ran from it used to learn to shoot something 20 m away.
+    PHANTOM_LEASH_PX = 220
     # The gun and the bomber wait 10s and 6s at the least between shots in a run.
     # Here they come sooner, or a player sprinting through would never see one.
     GUN_EVERY_S = 1.5
@@ -6401,6 +6414,7 @@ class TutorialSim(SimCore):
     def reset_world_state(self):
         self.section, self.done, self.retrying, self.finished = 0, Counter(), False, False
         self._at_gate = self._sprinting = 0
+        self._passed = set()            # shots and bombs already counted as got past
         super().reset_world_state()
 
     def _new_world(self):
@@ -6475,6 +6489,8 @@ class TutorialSim(SimCore):
             return None
         s = tut.COURSE[self.section]
         at = self.player.world_x - tut.section_start(self.section)
+        if s.needs and self.section not in self.world.gates and at > s.prompts[-1][0] + tut.DONE_AFTER_PX:
+            return None, tut.DONE_WORDS             # done, and nothing left here to teach
         shown = [pr for pr in s.prompts if pr[0] <= max(0, at)][-1]
         if self.retrying:
             # Sent back for what was missed: say that, until the course gets to it again
@@ -6482,15 +6498,40 @@ class TutorialSim(SimCore):
             if at < missed[0] or shown[0] <= missed[0]:
                 shown = missed
         _, action, words = shown
+        # How far along a count you are, once it has begun: the combo's 10 is the one you
+        # cannot see otherwise
+        left = next(((k, n) for k, n in s.needs if n > 1 and 0 < self.done[k] < n), None)
+        if left is not None:
+            words = f"{words}  {self.done[left[0]]}/{left[1]}"
         return action, ("AGAIN: " + words) if self.retrying else words
 
     def needs_met(self):
         return all(self.done[k] >= n for k, n in tut.COURSE[self.section].needs)
 
+    def _count_got_past(self):
+        """Shots that went by and bombs that came down clear of you: what THREATS asks for."""
+        p = self.player
+        sx = p.world_x - self.camera.x
+        for proj in self.cyber_gun.projectiles:
+            if id(proj) not in self._passed and proj['x'] < sx - 30:
+                self._passed.add(id(proj))
+                self.done['dodge_shot'] += 1
+        for bomb in self.heli_bomber.bombs:
+            if bomb.exploded and id(bomb) not in self._passed:
+                self._passed.add(id(bomb))
+                if math.hypot(p.world_x - bomb.world_x, (p.y - p.height // 2) - bomb.y) >= bomb.blast_radius:
+                    self.done['dodge_bomb'] += 1
+
+    def _leash_phantom(self):
+        p, e = self.player, self.enemy
+        if e.active and e.world_x < p.world_x - self.PHANTOM_LEASH_PX:
+            e.world_x = p.world_x - self.PHANTOM_LEASH_PX
+
     def step(self, dt, keys):
         p, e = self.player, self.enemy
         jumps_before, grounded = p.jump_count, p.on_ground
         stuns_before = e.stun_count
+        smashed_before = self.bulkheads_broken
         taken = {id(pu) for pu in self.world.powerups if pu.collected}
         self._hurry_threats()
         for trigger in self.world.triggers:
@@ -6524,6 +6565,10 @@ class TutorialSim(SimCore):
                 self.done[pu.ptype] += 1
         if e.stun_count > stuns_before:
             self.done['stun'] += 1
+        if self.bulkheads_broken > smashed_before:
+            self.done['breakthrough'] += 1
+        self._count_got_past()
+        self._leash_phantom()
 
         if p.health <= 0:
             self._enter(self.section, self.retrying)
@@ -6549,6 +6594,9 @@ class TutorialSim(SimCore):
                 events['tutorial'] = 'finished'
             else:
                 self.section, self.retrying, self.done = self.section + 1, False, Counter()
+                # What you picked up is spent at the gate: a shield from POWER-UPS was
+                # still up through THREATS, and nothing there could touch you.
+                p.shield_timer = p.speed_boost_timer = p.magnet_timer = 0
                 self._apply_threats()
         return events
 
@@ -7775,6 +7823,9 @@ class Game:
 
     def action_label(self, action):
         """The key or button for *action*, on whatever the player is using."""
+        if action == 'breakthrough':                # not rebindable yet: B, or both triggers
+            on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+            return "LT+RT" if on_pad else "B"
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
             return self.input.pad_label(action)
         return key_label(self.input.bindings[action])
@@ -8673,6 +8724,14 @@ class Game:
         name, colour, *_ = MODE_INFO[self.settings['mode']]
         return name, colour
 
+    def _hud_centre(self):
+        """The HUD's middle, big and small.  The tutorial has no score and no distance worth
+        a number: it showed "-4 m" and "SCORE -14" from its start, and counted on past them."""
+        if self.tutorial:
+            i = min(self.sim.section, len(tut.COURSE) - 1)
+            return tut.COURSE[i].title, f"{i + 1} / {len(tut.COURSE)}"
+        return f"{int(self.player.distance / PX_PER_M):,} m", f"SCORE {self.score:,}"
+
     def _draw_hud(self, t):
         self._draw_pips(t)
         self._draw_dash_meter()
@@ -8692,10 +8751,11 @@ class Game:
             revive = text_surface(f"REVIVE x{self.revives}", 22, WHITE if earned else NEON_GREEN)
             gfx.blit(screen, revive, (tag_x, 40))
         p = self.player
-        # Centre: how far, big; the score beneath it
-        dist = text_surface(f"{int(p.distance / PX_PER_M):,} m", 56, WHITE)
+        # Centre: how far, big; the score beneath it -- or, in the tutorial, which section
+        big, small = self._hud_centre()
+        dist = text_surface(big, 56 if not self.tutorial else 40, WHITE)
         self._shadowed(dist, (WIDTH // 2 - dist.get_width() // 2, 12))
-        score = text_surface(f"SCORE {self.score:,}", 26, (170, 180, 210))
+        score = text_surface(small, 26, (170, 180, 210))
         self._shadowed(score, (WIDTH // 2 - score.get_width() // 2, 58))
 
         # Right: coins, and the combo filling towards its next multiplier

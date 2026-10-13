@@ -1,4 +1,4 @@
-"""The tutorial's course, as data: ten sections, what each asks of you, and what it puts in your way.
+"""The tutorial's course, as data: eleven sections, what each asks of you, and what it puts in your way.
 
 docs/specs/2026-10-12-tutorial-design.md is the why.  In short: moves unlock by
 distance, so the first dash a player ever takes has the Phantom behind it.  This
@@ -12,7 +12,8 @@ this module is only the course, with no pygame in it.
 
 Pieces are placed by their offset from the section's start:
     ('wall', off)                       a standard barrier
-    ('block', off, w, h)                a solid block standing on the ground
+    ('block', off, w, h)                a wall standing on the ground, w wide and h tall
+    ('bulkhead', off)                   a bulkhead: four steps and a ledge, Breakthrough smashes it
     ('gap', off, w)                     a hole in the ground
     ('spikes', off, n)                  n spikes side by side
     ('vent', off)                       an updraft, lifting to a ledge
@@ -28,10 +29,16 @@ from dataclasses import dataclass
 
 RUNWAY = 400                # clear street at every section start: room to read the prompt
 
-NEED_KINDS = frozenset({'jump', 'sprint', 'double_jump', 'dash', 'aero_dash', 'vent', 'pad',
-                        'combo', 'shield', 'speed', 'magnet', 'heal', 'stun'})
-PIECE_KINDS = frozenset({'wall', 'block', 'gap', 'spikes', 'vent', 'pad', 'coins', 'powerup',
+NEED_KINDS = frozenset({'jump', 'sprint', 'double_jump', 'dash', 'aero_dash', 'breakthrough', 'vent',
+                        'pad', 'combo', 'shield', 'speed', 'magnet', 'heal', 'dodge_shot', 'dodge_bomb',
+                        'stun'})
+PIECE_KINDS = frozenset({'wall', 'block', 'bulkhead', 'gap', 'spikes', 'vent', 'pad', 'coins', 'powerup',
                          'ledge', 'tell', 'ambush'})
+
+# Once a section's needs are met its gate opens, and the prompt says so: it used to
+# go on asking for what had been done, all the way to the next section.
+DONE_WORDS = "GATE OPEN: KEEP RUNNING"
+DONE_AFTER_PX = 400         # ...once past the last prompt by this much: what it is about comes first
 
 # The same for everyone, whatever the save holds: every move, Aero Dash included
 # (Phase Dash level 2), the default pips, no skin trait.  The player's own loadout
@@ -60,9 +67,12 @@ COURSE = (
             ((0, 'jump', "JUMP THE WALL"), (850, 'jump', "AND THE GAP")),
             (('jump', 2),),
             (('wall', 600), ('gap', 1150, 90))),
-    Section('sprint', "SPRINT", 1300,
-            ((0, 'sprint', "HOLD TO RUN FASTER"),),
-            (('sprint', 1),)),
+    # The gap is wider than a jump at a run reaches (130 px) and inside one at a
+    # sprint (194): sprinting is what gets you over, not just a key to press.
+    Section('sprint', "SPRINT", 1500,
+            ((0, 'sprint', "HOLD TO RUN FASTER: THE GAP IS TOO WIDE TO JUMP AT A RUN"),),
+            (('sprint', 1),),
+            (('gap', 900, 165),)),
     Section('double_jump', "DOUBLE JUMP", 1800,
             ((0, 'jump', "AGAIN IN MID-AIR: TOO HIGH FOR ONE"),),
             (('double_jump', 2),),
@@ -75,6 +85,11 @@ COURSE = (
             ((0, 'dash', "DASH IN MID-AIR TO CROSS: A SHOP UPGRADE"),),
             (('aero_dash', 2),),
             (('gap', 650, 240), ('gap', 1700, 240))),
+    Section('breakthrough', "BREAKTHROUGH", 2600,
+            ((0, 'breakthrough', "SMASH THROUGH THE BULKHEAD"),
+             (1300, 'jump', "OR CLIMB ONE: THE COINS ARE ON TOP")),
+            (('breakthrough', 1),),
+            (('bulkhead', 650), ('bulkhead', 1750))),
     Section('lift', "VENTS AND PADS", 2100,
             ((0, 'jump', "HOLD TO RIDE THE VENT UP"), (1000, None, "RUN ONTO THE PAD")),
             (('vent', 1), ('pad', 1)),
@@ -89,16 +104,22 @@ COURSE = (
             (('shield', 1), ('speed', 1), ('magnet', 1), ('heal', 1)),
             (('powerup', 550, 'shield'), ('powerup', 850, 'speed'),
              ('powerup', 1150, 'magnet'), ('powerup', 1450, 'heal'))),
-    Section('threats', "THREATS", 2200,
-            ((0, 'jump', "SHOTS FROM THE RIGHT: JUMP OR DASH THEM"), (1000, None, "BOMBS: GET OUT OF THE RING")),
-            threats=frozenset({'gun', 'heli'})),
+    # It asked for nothing, so a sprinting player was through in five seconds -- often
+    # before a shot or a bomb had come down near them.  Now you get by two of each.
+    Section('threats', "THREATS", 3000,
+            ((0, 'jump', "SHOTS FROM THE RIGHT: JUMP OR DASH THEM"), (1200, None, "BOMBS: GET OUT OF THE RING")),
+            (('dodge_shot', 2), ('dodge_bomb', 1)),
+            threats=frozenset({'gun', 'heli'}), need_prompts={'dodge_bomb': 1}),
+    # It opened with SPRINT, and a player who did was soon 20 m clear of it: the shot
+    # and the dash were then taught at something off the screen.  It is kept where you
+    # can see it now (TutorialSim.PHANTOM_LEASH_PX), and you turn and fight it.
     Section('phantom', "THE PHANTOM", 3200,
-            ((0, 'sprint', "IT'S BEHIND YOU: SPRINT"), (700, 'shoot', "SHOOT IT: IT STUNS"),
-             (1500, 'dash', "DASH AS IT LUNGES: IT STAGGERS"),
+            ((0, 'shoot', "IT'S RIGHT BEHIND YOU: SHOOT IT, IT STUNS"),
+             (1300, 'dash', "WHEN IT LUNGES, DASH: IT STAGGERS"),
              (2300, 'jump', "FROM AHEAD: JUMP IT, DASH THROUGH OR SHOOT")),
             (('stun', 1),),
-            (('tell', 1600, 'rage'), ('ambush', 2400)),
-            threats=frozenset({'phantom'}), need_prompts={'stun': 1}),
+            (('tell', 1500, 'rage'), ('ambush', 2400)),
+            threats=frozenset({'phantom'})),
 )
 
 

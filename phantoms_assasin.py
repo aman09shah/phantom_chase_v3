@@ -611,7 +611,7 @@ SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added fro
     'shoot': 'shoot at the Phantom, then faster recharge, then a longer stun',
     'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
     'double_jump': 'jump again in mid-air',
-    'armor_level': '+25 max HP per level',
+    'armor_level': f'+{ARMOR_PIPS_PER_LEVEL} integrity pip per level',
     'revival_potion': '+1 revive token each run per level',
     'magnet_upgrade': 'wider coin collection range',
     'score_mult': 'doubles your whole score',
@@ -3121,20 +3121,23 @@ class ChaserEnemy:
     show_announcement = True        # the Game clears this when another banner has the slot
     BANNER_Y, BANNER_H = 75, 70     # the band across the top it is drawn in; tips keep out of it
 
+    @staticmethod
+    def ability_text(announce):
+        """(colour, what it means) for an ability's banner, its numbers from the tuning."""
+        return {
+            'STEALTH MODE!': (NEON_PURPLE, 'PHANTOM FADES OUT: WATCH AND LISTEN!'),
+            'RAGE BURST!': (NEON_RED, f'PHANTOM SPEED x{RAGE_SPEED_MULT:g}!'),
+            'SHIELD BREAK!': (NEON_ORANGE, 'YOUR SHIELD IS NULLIFIED!'),
+            'PHASE SHIFT!': (NEON_BLUE, 'PHANTOM PASSES THROUGH WALLS!'),
+        }.get(announce, (NEON_RED, ''))
+
     def _draw_announcement(self, surface):
         """Full-width banner naming the ability the Phantom just used."""
         if self.announce_timer > 0 and self.show_announcement:
             frac = self.announce_timer / 90.0  # 1.0 at start, 0 at end
             alpha = min(255, int(frac * 400))  # quick fade-in, slow fade-out
 
-            # Ability-specific color and description
-            ab_info = {
-                'STEALTH MODE!':  (NEON_PURPLE, 'PHANTOM FADES OUT: WATCH AND LISTEN!'),
-                'RAGE BURST!':    (NEON_RED, 'PHANTOM SPEED x2.5!'),
-                'SHIELD BREAK!':  (NEON_ORANGE, 'YOUR SHIELD IS NULLIFIED!'),
-                'PHASE SHIFT!':   (NEON_BLUE, 'PHANTOM PASSES THROUGH WALLS!'),
-            }
-            ab_col, ab_desc = ab_info.get(self.ability_announce, (NEON_RED, ''))
+            ab_col, ab_desc = self.ability_text(self.ability_announce)
 
             # Full-width banner background
             banner_h, banner_y = self.BANNER_H, self.BANNER_Y
@@ -7846,15 +7849,14 @@ class Game:
         return self.sim.dda is not None
 
     def dda_band(self):
-        """The (low, high) hits per minute adaptive difficulty aims for, or None."""
+        """The (low, high) hits per minute adaptive difficulty aims for.
+
+        DDA_BAND whenever it is not running, which is the band it is started with: it read
+        the Phase 05 fit off disk instead, 8-11 a minute against the 3-6 the game steers to.
+        """
         if self.sim.dda is not None:
             return self.sim.dda.low, self.sim.dda.high
-        try:
-            with open(os.path.join(self.dda_dir, 'skill.json'), encoding='utf-8') as f:
-                band = json.load(f)['flow_band']
-            return band['low'], band['high']
-        except Exception:
-            return None
+        return DDA_BAND['low'], DDA_BAND['high']
 
     def _quality_help_lines(self):
         """Each quality as the resolution it draws on this screen, which says more than a name."""
@@ -7877,7 +7879,7 @@ class Game:
         if key != 'adaptive_difficulty':
             return [SETTING_HELP.get(key, "")]
         band = self.dda_band()
-        zone = f"{band[0]:.0f}-{band[1]:.0f} hits a minute" if band else "a target number of hits a minute"
+        zone = f"{band[0]:.0f}-{band[1]:.0f} hits a minute"
         lines = [
             "Watches how often you get hit and adjusts the threats to keep the chase challenging but fair.",
             f"It aims for {zone}.",
@@ -7886,7 +7888,6 @@ class Game:
             "In between, it changes nothing.",
             "It starts 30 s into a run and adjusts once a second, by up to 4 difficulty levels either way.",
             "Your speed, the level and how score is counted never change.",
-            "Tuned on computer-played test runs, not on people. Off by default.",
         ]
         if self.dda_error:
             lines.insert(0, self.dda_error)
@@ -8957,6 +8958,17 @@ class Game:
             y += 34
 
         # Power-ups running, and what is about to hit you: a line each, right-aligned
+        for words, colour in self._hud_alerts():
+            surf = text_surface(words, 24, colour)
+            self._shadowed(surf, (right - surf.get_width(), y))
+            y += 24
+
+        # Readouts for tuning, behind Settings > DEBUG READOUTS
+        self._draw_hud_rest(p, y)
+
+    def _hud_alerts(self):
+        """(words, colour) for each power-up running and each threat about to fire."""
+        p = self.player
         lines = []
         for timer, name, colour in ((p.shield_timer, "SHIELD", NEON_BLUE), (p.speed_boost_timer, "SPEED", NEON_YELLOW),
                                     (p.magnet_timer, "MAGNET", NEON_PINK)):
@@ -8967,21 +8979,19 @@ class Game:
             threshold = self.cyber_gun.no_damage_threshold
             if self.cyber_gun.charge_timer > 0:
                 pct = int(self.cyber_gun.charge_timer / self.cyber_gun.charge_max * 100)
-                lines.append((f"! TURRET CHARGING {pct}%", NEON_RED))
+                lines.append((f"! CYBER GUN CHARGING {pct}%", NEON_RED))
             elif since > max(5, threshold - 5):
-                lines.append((f"! TURRET {max(0, threshold - since):.0f}s",
+                lines.append((f"! CYBER GUN {max(0, threshold - since):.0f}s",
                               NEON_RED if since > threshold - 2 else NEON_ORANGE))
         if self.heli_bomber and self.heli_bomber.active:
             left = max(0, self.heli_bomber.drop_interval(self.sim.threat_difficulty)
                        - (self.game_time - self.heli_bomber.drop_timer))
             if left < 5:
                 lines.append((f"! BOMB {left:.0f}s", NEON_RED if left < 2 else NEON_ORANGE))
-        for words, colour in lines:
-            surf = text_surface(words, 24, colour)
-            self._shadowed(surf, (right - surf.get_width(), y))
-            y += 24
+        return lines
 
-        # Readouts for tuning, behind Settings > DEBUG READOUTS
+    def _draw_hud_rest(self, p, y):
+        """The tuning readouts, adaptive difficulty's line and the key hint."""
         if self.settings.get('debug_readouts'):
             debug = f"speed {p.scroll_speed:.1f}   difficulty {self.difficulty:.1f}   threat {self.sim.threat_difficulty:.1f}"
             surf = text_surface(debug, 22, (140, 140, 160))
@@ -9220,6 +9230,8 @@ class Game:
                 "                    AMBUSH: it slips ahead and comes at you. Jump it, dash through, or shoot.",
                 "                    SPLIT: an echo of it chases too for 8 s. It catches, but cannot shoot.",
                 f"F               —  Shoot at the Phantom to stun it  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
+                "B               —  Breakthrough: a shoulder charge that smashes a bulkhead",
+                f"                    (recharges in {BREAKTHROUGH_COOLDOWN / 60:.0f} s; both triggers on a gamepad)",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
                 "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
@@ -9231,12 +9243,12 @@ class Game:
             ("GAMEPLAY", NEON_GREEN, [
                 "You are a droid on a hover rig, tearing through an infinite cyberpunk city.",
                 "The Phantom (red enemy) chases you from behind — don't let it catch you!",
-                "Collect coins to buy abilities and skins from the Shop.",
+                "Your moves are earned by distance. Coins buy upgrades, perks and skins in the Shop.",
                 "Your integrity pips are at the top-left. Every hit costs one; lose them all and you die.",
-                "If you fall off the map, you also die instantly.",
+                "A fall down a pit costs a pip too, and puts you back on the street past it.",
                 "The game gets harder the further you run — speed increases,",
                 "  the enemy gets smarter, and new threats appear.",
-                "Continue twice a run (+1 per Revival Potion level): 100 coins, then 200, 400...",
+                "When a run ends, a revive token brings it back where you fell (see below).",
             ]),
             ("THE HIGH ROAD  (LAUNCH PADS AND VENTS)", (0, 255, 170), [
                 "Nothing up here can hurt you. Both are ways off the street, and both are optional:",
@@ -9263,23 +9275,29 @@ class Game:
                 "The Phantom watches where you are and how you move, and picks",
                 "  one of six moves: advance, sprint, hold, retreat, jump, ability.",
                 "",
+                "Before every ability it crouches and its eyes flare: that is the tell.",
+                "  Shoot it then and the ability never comes out.",
+                "",
                 "STEALTH MODE   — Phantom fades to a faint outline; listen for it",
-                "RAGE BURST     — Phantom gets 2.5x speed for 4 seconds",
+                f"RAGE BURST     — Phantom gets {RAGE_SPEED_MULT:g}x speed for {RAGE_FRAMES / 60:.0f} seconds",
+                "                    (only once you have the dash to answer it with)",
                 "SHIELD BREAK   — Removes your shield power-up",
                 "PHASE SHIFT    — Phantom passes through platforms",
                 "",
-                "Shoot it with fireballs (F key) to stun it for 1.5 seconds.",
+                "Later in a run it shoots too: a ball swells in front of it first, so you see it coming.",
+                f"Shoot it with fireballs (F key) to stun it for {FIREBALL_STUN / 60:g} seconds.",
                 "After using an ability it has to cool down before the next one.",
             ]),
             ("THREATS", NEON_ORANGE, [
-                f"CYBER GUN  (appears at {CYBER_GUN_APPEARS_S:.0f}s)",
-                "  A turret on the right edge of the screen that tests players who are cruising:",
-                "  go long enough without taking a hit and it charges a shot at your height.",
-                "  Jump it when the charge meter fills.",
+                f"CYBER GUN  (appears at {CYBER_GUN_APPEARS_S:.0f} s)",
+                "  A violet sentinel eye on the right edge of the screen that tests players who are",
+                "  cruising: go long enough without taking a hit and it puts a reticle on you.",
+                "  When the reticle closes it fires at your height. Jump it or dash through.",
                 "",
-                f"HELI BOMBER  (appears at {HELI_APPEARS_S:.0f}s)",
-                "  Bombs the spot you will reach in one second at your current speed.",
-                "  A red ring marks it: sprint, ease off, or jump before the bomb lands.",
+                f"HELI BOMBER  (appears at {HELI_APPEARS_S:.0f} s)",
+                f"  A violet drone that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
+                "  A ring on the street marks it and fills as the bomb falls:",
+                "  sprint, ease off, or jump before it lands.",
             ]),
             ("ADAPTIVE MODE  (choose it on PLAY)", NEON_PURPLE,
              self._setting_help_lines('adaptive_difficulty')),
@@ -9301,20 +9319,23 @@ class Game:
             ("POWER-UPS", NEON_PINK, [
                 "Diamond-shaped pickups that float on platforms:",
                 "",
-                "SHIELD  (blue)    — Absorbs all damage for 10 seconds",
-                "SPEED   (yellow)  — 1.5x speed boost for 8 seconds",
-                "MAGNET  (pink)    — Pulls coins toward you for 12 seconds",
+                f"SHIELD  (blue)    — Absorbs every hit for {SHIELD_FRAMES / 60:.0f} seconds",
+                f"SPEED   (yellow)  — {SPEED_BOOST_MULT:g}x speed boost for {SPEED_BOOST_FRAMES / 60:.0f} seconds",
+                f"MAGNET  (pink)    — Pulls coins toward you for {MAGNET_FRAMES / 60:.0f} seconds",
                 "",
                 "HEAL   (green +)  — Restores one integrity pip",
                 "  Only spawns once you are down to half your pips.",
                 "  Rarer than other power-ups — grab them when you can!",
             ]),
             ("OBSTACLES", NEON_CYAN, [
-                "WALL  (cyan box with cross-hatch) — Blocks your path.",
+                "WALL  (a solid cyan block in white corner brackets) — Blocks your path.",
                 "  Jump over it or land on top. The enemy also gets blocked!",
                 "  Walls never spawn directly below elevated platforms.",
-                "SPIKES  (red, from 60s) — 20 damage and a bounce. Jump them.",
+                f"SPIKES  (red and live, from {HAZARD_START_S:.0f} s) — A pip and a bounce. Jump them, or dash through.",
                 "  They block nothing, and the Phantom ignores them.",
+                "BULKHEAD  (amber, cracked, four steps up to a ledge) — Every so often one stands",
+                "  across the street. Climb it for the coins over its steps and along its ledge,",
+                "  or press B for Breakthrough and smash it: the Phantom trips on the rubble.",
             ]),
             ("SCORING", NEON_YELLOW, [
                 "10 points per metre, plus 25 points per coin collected.",
@@ -9341,9 +9362,9 @@ class Game:
             ]),
             ("TIPS & TRICKS", (255, 200, 50), [
                 "1. Sprint (hold RIGHT) to stay ahead of the Phantom.",
-                "2. Jump early — coyote time gives you 6 extra frames!",
+                f"2. Jump early — coyote time gives you {COYOTE_FRAMES} extra frames!",
                 "3. Shoot the Phantom right before it catches you.",
-                "4. Cruising untouched? The Cyber Gun will test you: watch its charge meter.",
+                "4. Cruising untouched? The Cyber Gun will test you: watch for its reticle on you.",
                 "5. Use barriers strategically — the enemy gets blocked too!",
                 "6. Jumped short of a pit? Aero Dash (Phase Dash level 2) can carry you over.",
                 "7. The day/night cycle is cosmetic — it doesn't affect gameplay.",
@@ -10437,6 +10458,19 @@ class Game:
         ('start', 'split'): ("IT SPLIT IN TWO!", "THE ECHO CATCHES TOO, BUT CAN'T SHOOT"),
     }
 
+    def _setpiece_lines(self, phase, kind):
+        """(headline, how to deal with it) for a set piece's warning or start.
+
+        The ambush offers only the answers the runner has: it said OR SHOOT to players who had
+        no blaster yet, ~270 m into a first run and 30 m short of earning one.
+        """
+        head, how = self.SETPIECE_TEXT[(phase, kind)]
+        if (phase, kind) == ('start', 'ambush'):
+            p = self.player
+            ways = ["JUMP IT"] + ["DASH THROUGH IT"] * p.can_dash + ["SHOOT IT"] * p.can_shoot
+            how = ", ".join(ways[:-1]) + " OR " + ways[-1] if len(ways) > 1 else ways[0]
+        return head, how
+
     def _draw_setpiece_banner(self):
         if self._banner_now != 'setpiece':
             return
@@ -10448,7 +10482,7 @@ class Game:
         alpha = int(255 * min(1.0, age / 0.2, (span - age) / 0.4)) // 16 * 16
         if alpha <= 0:
             return
-        head, how = self.SETPIECE_TEXT[(phase, kind)]
+        head, how = self._setpiece_lines(phase, kind)
         colour = NEON_ORANGE if phase == 'warn' else NEON_RED
         surf = text_surface(head, 56 if phase == 'start' else 40, colour, alpha)
         gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 150))

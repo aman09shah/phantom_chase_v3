@@ -1,0 +1,89 @@
+"""What the game tells the player is what the game does.
+
+The Game Guide had drifted a long way from the game it describes: continues for 100, 200 and
+400 coins (they cost a revive token), spikes doing "20 damage" from 60 s (a pip, from 26 s),
+a wall with a cross-hatch and a gun with a charge meter (both redrawn since), a fall that
+killed outright, armour worth "+25 max HP", and nothing at all about bulkheads or B.  Where
+it gives a number, the number comes from the tuning, so it cannot drift again.
+"""
+
+import pytest
+
+from phantom.headless import game
+
+
+@pytest.fixture(scope="module")
+def g(tmp_path_factory):
+    original = game.SAVE_FILE
+    game.SAVE_FILE = str(tmp_path_factory.mktemp("guide") / "save.json")
+    try:
+        yield game.Game()
+    finally:
+        game.SAVE_FILE = original
+
+
+def _guide(g):
+    return "\n".join(line for _, _, lines in g._get_guide_sections() for line in lines)
+
+
+@pytest.mark.parametrize("stale", ["100 coins, then 200", "die instantly", "20 damage", "from 60s",
+                                   "charge meter", "cross-hatch", "HP"])
+def test_the_guide_says_nothing_the_game_stopped_doing(g, stale):
+    assert stale not in _guide(g)
+
+
+def test_the_guide_explains_bulkheads_and_breakthrough(g):
+    text = _guide(g)
+    assert "BULKHEAD" in text and "Breakthrough" in text
+    assert f"{game.BREAKTHROUGH_COOLDOWN / 60:.0f} s" in text
+
+
+def test_the_guide_says_what_a_fall_costs(g):
+    text = _guide(g)
+    assert "fall" in text.lower() and "costs a pip" in text
+
+
+def test_the_guides_numbers_are_the_games(g):
+    text = _guide(g)
+    for said in (f"from {game.HAZARD_START_S:.0f} s",
+                 f"{game.RAGE_SPEED_MULT:g}x speed for {game.RAGE_FRAMES / 60:.0f} seconds",
+                 f"stun it for {game.FIREBALL_STUN / 60:g} seconds",
+                 f"{game.SHIELD_FRAMES / 60:.0f} seconds", f"{game.SPEED_BOOST_FRAMES / 60:.0f} seconds",
+                 f"{game.MAGNET_FRAMES / 60:.0f} seconds", f"{game.COYOTE_FRAMES} extra frames"):
+        assert said in text, said
+
+
+def test_adaptive_is_described_by_the_band_it_steers_to(g):
+    """With Adaptive not running, the guide read the Phase 05 fit (8-11 a minute) off disk,
+    where the game steers to DDA_BAND (3-6), and called a mode 'off by default'."""
+    text = _guide(g)
+    assert f"{game.DDA_BAND['low']:.0f}-{game.DDA_BAND['high']:.0f} hits a minute" in text
+    assert "Off by default" not in text
+
+
+def test_the_shop_summary_for_armour_counts_pips():
+    assert game.SHOP_SUMMARIES['armor_level'] == f"+{game.ARMOR_PIPS_PER_LEVEL} integrity pip per level"
+
+
+def test_the_rage_banner_names_its_real_speed(monkeypatch):
+    monkeypatch.setattr(game, "RAGE_SPEED_MULT", 3.0)
+    assert game.ChaserEnemy.ability_text("RAGE BURST!")[1] == "PHANTOM SPEED x3!"
+
+
+def test_the_hud_calls_the_cyber_gun_by_its_name(g):
+    g.start_game()
+    gun = g.sim.cyber_gun
+    gun.active, gun.charge_timer = True, gun.charge_max // 2
+    words = " ".join(w for w, _ in g._hud_alerts())
+    assert "CYBER GUN" in words and "TURRET" not in words
+
+
+def test_the_ambush_offers_only_the_moves_you_have(g):
+    g.start_game()
+    p = g.sim.player
+    p.can_dash = p.can_shoot = False
+    _, how = g._setpiece_lines('start', 'ambush')
+    assert "JUMP" in how and "DASH" not in how and "SHOOT" not in how
+    p.can_dash = p.can_shoot = True
+    _, how = g._setpiece_lines('start', 'ambush')
+    assert "DASH" in how and "SHOOT" in how

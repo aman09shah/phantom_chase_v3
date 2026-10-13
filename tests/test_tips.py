@@ -144,3 +144,57 @@ def test_a_settled_tip_is_not_replaced_by_a_less_urgent_one(g):
     g.player.lift, g.player.lifting = 1.0, False
     _phantom_behind(g, 100)                           # would otherwise ask for a sprint
     assert _tick(g) == "vent"
+
+
+# ---- the key hint along the bottom ---------------------------------------------------------
+# It was on for every run for good, and never named Breakthrough.  AUTO, the default, shows
+# it while a player is new and again for a while after a move is earned, then lets it go.
+
+def test_the_key_hint_names_breakthrough(g):
+    assert "B:Breakthrough" in g._controls_hint_text()
+
+
+def test_the_key_hint_is_auto_by_default():
+    assert game.DEFAULT_SETTINGS["controls_hint"] == "auto"
+
+
+@pytest.mark.parametrize("runs, shown", [(0, True), (game.HINT_AUTO_RUNS - 1, True),
+                                         (game.HINT_AUTO_RUNS, False), (40, False)])
+def test_auto_shows_the_hint_while_a_player_is_new(g, runs, shown):
+    g.stats["runs"] = runs
+    assert (g._hint_bar_alpha() > 0) == shown
+
+
+def test_auto_brings_the_hint_back_after_a_move_is_earned_then_lets_it_fade(g):
+    g.stats["runs"] = 40
+    g._new_move = ("dash", g.game_time)
+    assert g._hint_bar_alpha() == 1.0
+    g._new_move = ("dash", g.game_time - game.HINT_AFTER_MOVE_S + 0.5)
+    assert 0 < g._hint_bar_alpha() < 1.0, "it fades rather than vanishing"
+    g._new_move = ("dash", g.game_time - game.HINT_AFTER_MOVE_S - 0.1)
+    assert g._hint_bar_alpha() == 0
+
+
+@pytest.mark.parametrize("value, shown", [("on", True), ("off", False)])
+def test_on_and_off_mean_what_they_say(g, value, shown):
+    g.stats["runs"] = 40
+    g.settings["controls_hint"] = value
+    assert (g._hint_bar_alpha() > 0) == shown
+    g.stats["runs"] = 0
+    assert (g._hint_bar_alpha() > 0) == shown
+
+
+@pytest.mark.parametrize("saved, now", [(True, "auto"), (False, "off")])
+def test_an_old_on_off_hint_setting_carries_over(tmp_path, monkeypatch, saved, now):
+    # ON was the default nobody chose, so it becomes AUTO; a player who turned it off keeps it off
+    save = tmp_path / "old.json"
+    save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "settings": {"controls_hint": saved}}))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    assert game.Game().settings["controls_hint"] == now
+
+
+def test_debug_readouts_are_not_a_players_setting_and_f3_toggles_them(g):
+    assert "debug_readouts" not in g.settings_menu.buttons
+    before = g.settings["debug_readouts"]
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_F3, mod=0, unicode="", scancode=0))
+    assert g.settings["debug_readouts"] != before

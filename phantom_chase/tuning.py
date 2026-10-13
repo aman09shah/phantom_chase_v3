@@ -348,6 +348,11 @@ DEATH_MOMENT_FRAMES = 36         # the death moment, before the result card (0.6
 GHOST_EVERY = 2                  # a ghost keeps the runner's position every this many frames
 GHOST_MAX_POINTS = 18_000        # ...for up to 10 minutes
 CONTINUE_TIMER_SECONDS = 10
+# The key hint along the bottom, on AUTO: shown for a new player's first few runs, and
+# again for a while after a move is earned, fading out at the end of it.
+HINT_AUTO_RUNS = 3
+HINT_AFTER_MOVE_S = 10.0
+HINT_FADE_S = 1.0
 REVIVE_INVINCIBLE_FRAMES = 120
 REVIVE_PHANTOM_GAP = 350        # the Phantom is put back this far behind a revived player
 REVIVE_PHANTOM_STUN = 120

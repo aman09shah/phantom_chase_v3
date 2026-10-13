@@ -454,7 +454,7 @@ STATE_TUTORIAL_END = 13
 
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
-                    'flash_effects': True, 'controls_hint': True, 'fullscreen': False, 'sharp_scaling': True,
+                    'flash_effects': True, 'controls_hint': 'auto', 'fullscreen': False, 'sharp_scaling': True,
                     'debug_readouts': False, 'render_quality': 'balanced',
                     'adaptive_difficulty': False, 'mode': 'rookie'}
 # Who is chasing: the scripted rules, the learned history chaser, or the scripted
@@ -475,15 +475,14 @@ MODE_INFO = {
                   "harder when you are not."]),
 }
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
-                  'flash_effects': 'FLASH EFFECTS', 'controls_hint': 'CONTROLS HINT',
-                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SCALING',
-                  'debug_readouts': 'DEBUG READOUTS'}
+                  'flash_effects': 'FLASH EFFECTS',
+                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SCALING'}
 # What an on/off setting says it is, where ON and OFF would not say: SHARP SCALING: ON
 # meant smooth, which is the opposite of what it read as.
 SETTING_WORDS = {'sharp_scaling': ('SMOOTH', 'CRISP')}
 # Settings that are a choice from a list rather than on or off.
-CHOICE_LABELS = {'render_quality': 'QUALITY'}
-CHOICE_VALUES = {'render_quality': QUALITY_ORDER}
+CHOICE_LABELS = {'render_quality': 'QUALITY', 'controls_hint': 'CONTROLS HINT'}
+CHOICE_VALUES = {'render_quality': QUALITY_ORDER, 'controls_hint': ('auto', 'on', 'off')}
 # The Phase 05 flow band and skill model that adaptive difficulty runs on.
 DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
 # Shown beside the settings menu for the selected row (adaptive difficulty is
@@ -494,12 +493,12 @@ SETTING_HELP = {
     'sfx_volume': "LEFT / RIGHT change it; ENTER steps it up.",
     'screen_shake': "The camera jolt when you take a hit.",
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
-    'controls_hint': "The key reminder along the bottom of the screen.",
+    'controls_hint': "The key reminder along the bottom of the screen. AUTO shows it for your "
+                     "first few runs and for a while after you earn a move; ON and OFF keep it.",
     'fullscreen': "Fills the screen, drawn at its own resolution. F11 also toggles it.",
     'sharp_scaling': "How the picture is stretched to fill the screen when it is drawn with fewer "
                      "pixels than the screen has: at PERFORMANCE and BALANCED. SMOOTH blends "
                      "the pixels together. CRISP keeps their hard edges, a little unevenly.",
-    'debug_readouts': "Speed, difficulty and threat level along the bottom, for tuning the game.",
     'controls': "Move jump, sprint, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
@@ -6697,6 +6696,9 @@ class Game:
         self.loadout = self.owned_abilities
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
         saved = self.save_data.get('settings', {})
+        if isinstance(saved.get('controls_hint'), bool):
+            # It was on/off, ON by default: ON is a default nobody chose, so it becomes AUTO
+            self.settings['controls_hint'] = 'auto' if saved['controls_hint'] else 'off'
         if 'mode' not in saved and saved.get('adaptive_difficulty'):
             self.settings['mode'] = 'adaptive'
         if 'render_quality' not in saved:
@@ -6797,8 +6799,8 @@ class Game:
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen', 'sharp_scaling', 'render_quality',
-                 'debug_readouts')                                  # adaptive difficulty is a mode now
+                 'controls_hint', 'fullscreen', 'sharp_scaling', 'render_quality')
+        # adaptive difficulty is a mode now, and the debug readouts are F3: for tuning, not playing
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
@@ -6811,9 +6813,10 @@ class Game:
             else:
                 self.settings_menu.add_button(key, SETTING_LABELS[key], wide_row(i),
                                               lambda k=key: self.toggle_setting(k))
-        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(10), self.open_controls)
-        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(11), self._press_reset)
-        self.settings_menu.add_button('back', 'BACK', wide_row(12), self.close_settings)
+        rows = len(order)
+        self.settings_menu.add_button('controls', 'CONTROLS', wide_row(rows), self.open_controls)
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(rows + 1), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(rows + 2), self.close_settings)
         self.modes_menu = MenuSystem()
         self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 60, bw, 50), self.to_menu)
         self.controls_menu = MenuSystem()
@@ -7413,7 +7416,10 @@ class Game:
         if p.can_dash:
             parts.append(f"{name('dash')}:Dash")
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
-            return "  ".join(parts + [f"{pad.label('start', self.input.pad_family())}:Pause"])
+            family = self.input.pad_family()
+            parts.append(f"{pad.label('lt', family)}+{pad.label('rt', family)}:Breakthrough")
+            return "  ".join(parts + [f"{pad.label('start', family)}:Pause"])
+        parts.append("B:Breakthrough")
         return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
 
     NEW_MOVE_S = 3.5
@@ -8889,10 +8895,31 @@ class Game:
             gfx.blit(screen, surf, (WIDTH - 24 - surf.get_width(), max(y + 6, 150)))
 
         # Controls
-        if not self.settings['controls_hint']:
+        alpha = self._hint_bar_alpha()
+        if not alpha:
             return
         hint = text_surface(self._controls_hint_text(), 22, (110, 110, 140))
+        if alpha < 1:
+            hint = hint.copy()
+            hint.set_alpha(int(255 * alpha))
         gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 24))
+
+    def _hint_bar_alpha(self):
+        """How strongly the key hint shows, 0 to 1.  ON and OFF say; AUTO decides.
+
+        AUTO shows it for a new player's first HINT_AUTO_RUNS runs, and for
+        HINT_AFTER_MOVE_S after a move is earned, fading over the last HINT_FADE_S.
+        """
+        mode = self.settings.get('controls_hint', 'auto')
+        if mode in ('on', 'off'):
+            return 1.0 if mode == 'on' else 0.0
+        if self.stats.get('runs', 0) < HINT_AUTO_RUNS:
+            return 1.0
+        earned = getattr(self, '_new_move', None)
+        if earned is None:
+            return 0.0
+        left = HINT_AFTER_MOVE_S - (self.game_time - earned[1])
+        return max(0.0, min(1.0, left / HINT_FADE_S))
 
     def _shop_rows(self):
         """The open tab's rows, in the order they are listed."""
@@ -10574,6 +10601,7 @@ class Game:
                     elif self.state == STATE_GAME_OVER: self.to_menu()
                     elif self.state == STATE_TUTORIAL_END: self.leave_tutorial('menu')
             if event.key == pygame.K_m: self.toggle_setting('sound')
+            if event.key == pygame.K_F3: self.toggle_setting('debug_readouts')     # for tuning
             if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
             if self.state == STATE_GAME_OVER:
                 if event.key == pygame.K_SPACE: self.to_menu()

@@ -2148,8 +2148,10 @@ class ScriptedChaser(ChaseController):
         # In range with an ability off cooldown: use it.
         if obs.ability_ready and obs.dist < self.ability_range:
             return A.index('ability')
-        # A barrier is about to be run into: jump it rather than grind on it.
-        if obs.barrier_ahead and obs.on_ground:
+        # A barrier is about to be run into: jump it rather than grind on it -- unless the
+        # player is this side of it.  Jumping then sailed over them onto the wall's top, and
+        # with the runner pinned against it that was out of reach for as long as they stayed.
+        if obs.barrier_ahead and obs.on_ground and obs.dist >= obs.barrier_distance:
             return A.index('jump')
         return A.index('sprint' if self.sprinting else 'advance')
 
@@ -2264,6 +2266,7 @@ class ChaserEnemy:
         self.target_vx = 0.0            # the speed it wants; vx is steered toward it
         self.facing = 1                 # which way it looks: turns only once the player is clear
         self._detour = None             # the x it is making for, round a slab it came up under
+        self._stood_on = None           # the top it landed on last frame, if it is standing on one
         self._pending_action = self.ACTIONS.index('advance')
         self._decision_timer = 0
         self._last_dx = 0.0
@@ -2500,6 +2503,22 @@ class ChaserEnemy:
         self.vy = -(climb + GRAVITY)
         self.on_ground = False
 
+    def _step_off(self, player):
+        """Stood on something straight over the player, come down off its nearer end.
+
+        Locomotion again, like the climb.  With the runner directly beneath, the deadzone
+        meant for a player overhead read them as "there", and it stood on a wall over their
+        head, out of reach, for as long as they stayed under it.
+        """
+        support = self._stood_on
+        if support is None or not self.on_ground or player.y - self.y <= PHANTOM_OVERHEAD:
+            return
+        if abs(player.world_x - self.world_x) >= (self.width + player.width) / 2:
+            return
+        left, right = support.left - self.width / 2 - 2, support.right + self.width / 2 + 2
+        end = left if self.world_x - left < right - self.world_x else right
+        self.target_vx = math.copysign(self.speed, end - self.world_x)
+
     def begin_decision(self):
         """Force a fresh controller decision on the next update."""
         self._decision_timer = 0
@@ -2682,6 +2701,7 @@ class ChaserEnemy:
             self.apply_action(self._pending_action)
             if self.auto_traverse:
                 self._rise_after(player)
+                self._step_off(player)
             self._steer()
             if self.auto_traverse:
                 self._traverse_terrain(platforms)
@@ -2721,6 +2741,7 @@ class ChaserEnemy:
         # collision sub-step, so the magnitude does not depend on how finely
         # the physics happens to be stepped at that speed.
         blocked = False
+        stood = None         # the top it lands on
         ceiling = None       # a slab it came up under
         ledge_top = None     # top of a climbable platform edge we walked into
         ledge_edge = None    # and the x of the face that stopped us
@@ -2753,6 +2774,7 @@ class ChaserEnemy:
                     if min_overlap == overlap_top and self.vy >= 0:
                         self.y = pr.top; self.vy = 0; self.on_ground = True
                         step_dy = 0
+                        stood = pr
                     elif min_overlap == overlap_bottom and self.vy < 0:
                         self.y = pr.bottom + self.height; self.vy = 0
                         step_dy = 0
@@ -2800,6 +2822,7 @@ class ChaserEnemy:
                         if min_overlap == overlap_top and self.vy >= 0:
                             self.y = obs_r.top; self.vy = 0; self.on_ground = True
                             step_dy = 0
+                            stood = obs_r
                         elif min_overlap == overlap_bottom and self.vy < 0:
                             self.y = obs_r.bottom + self.height; self.vy = 0
                             step_dy = 0
@@ -2850,7 +2873,9 @@ class ChaserEnemy:
             for r in solids:
                 if probe.colliderect(r) and r.top >= self.y - 1:
                     self.y = r.top; self.vy = 0; self.on_ground = True
+                    stood = r
                     break
+        self._stood_on = stood if self.on_ground else None
 
         # Hard floor — never fall below ground regardless of state
         if self.y > GROUND_Y:

@@ -48,6 +48,44 @@ def _tick(sim, frames=1, player_y=None):
 
 # ---- speed is steered, not set -----------------------------------------------------------
 
+def _runner_at_a_wall(ahead):
+    """A runner *ahead* px short of a wall, the Phantom close behind at a sprint, mid-run."""
+    sim = _sim()
+    sim.game_time, sim.dda_offset = 30.0, 3.0
+    p, e = sim.player, sim.enemy
+    p.y, p.on_ground = float(game.GROUND_Y), True
+    wall = game.Obstacle(p.world_x + p.width // 2 + ahead + 25, game.GROUND_Y, 'barrier')
+    sim.world.obstacles[:] = [wall]
+    e.world_x, e.y, e.vx, e.on_ground = p.world_x - 112, float(game.GROUND_Y), 6.9, True
+    return sim, wall
+
+
+def test_it_catches_a_runner_who_runs_into_a_wall_instead_of_jumping_onto_it():
+    """It jumped the wall the runner was about to hit, sailed over them and landed on top: the
+    runner was between it and the wall, and "a barrier ahead: jump it" took no account of that."""
+    sim, wall = _runner_at_a_wall(ahead=70)
+    hp = sim.player.health
+    for _ in range(600):
+        sim.step(1 / 60, Keys({game.pygame.K_RIGHT}))
+        if sim.player.health < hp:
+            return
+    e = sim.enemy
+    pytest.fail(f"never caught: it is at ({e.world_x:.0f}, {e.y:.0f}) on a wall topped at {wall.get_rect().top}")
+
+
+def test_it_comes_down_off_a_wall_onto_a_runner_pinned_beneath_it():
+    """Stood on the wall straight over the runner, it treated them as 'there' -- the deadzone
+    meant for a player overhead -- and stood 50 px above them, out of reach, for good."""
+    sim, wall = _runner_at_a_wall(ahead=0)
+    p, e = sim.player, sim.enemy
+    e.world_x, e.y, e.vx = p.world_x + 1, float(wall.get_rect().top), 0.0
+    for _ in range(300):
+        _tick(sim)
+        if e.check_contact(p, sim.sound, sim.particles, sim.camera):
+            return
+    pytest.fail(f"still perched at ({e.world_x:.0f}, {e.y:.0f}) over the runner at {p.world_x:.0f}")
+
+
 def test_breaking_into_a_sprint_takes_a_moment():
     """advance -> sprint is 2.8 -> 8.4 px a frame; it used to happen between two frames."""
     sim = _sim()

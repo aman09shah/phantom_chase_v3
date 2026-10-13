@@ -92,6 +92,17 @@ def _arm(phase):
     return arm, hand, claws
 
 
+def phantom_parts(frame):
+    """The Phantom's shapes at an animation frame, relative to its feet: (outline, arm, claws, wisps).
+
+    For drawing it at sizes the baked frames are not: the intro's close-ups draw it
+    from these at seven times over, sharp, where blowing a frame up would be a blur.
+    """
+    phase = 2 * math.pi * frame / PHANTOM_FRAMES
+    arm, _hand, claws = _arm(phase)
+    return _outline(phase), arm, claws, _wisps(phase)
+
+
 def _shade(surf, top, bottom):
     """Multiply the sprite's colour from *top* at the head down to *bottom* at the hem."""
     ramp = d.surface(surf.get_size(), pygame.SRCALPHA)

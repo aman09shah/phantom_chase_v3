@@ -58,15 +58,15 @@ def test_the_m_key_turns_the_music_back_on(monkeypatch, tmp_path):
     assert not g.settings["sound"] and g.sound.music_channel is None
 
 
-def test_the_boot_screen_loads_its_baked_sounds():
-    assert set(game.BootScreen().sounds) == set(game.BOOT_SOUND_NAMES)
+def test_the_intro_loads_its_baked_sounds():
+    assert set(game.IntroScreen(game.MenuSystem()).sounds) == set(game.INTRO_SOUND_NAMES)
 
 
 def test_without_the_files_the_game_synthesises_the_same_set(tmp_path):
     sounds = game.SoundManager(audio_dir=str(tmp_path))
     assert sounds.source == "synthesised"
     assert set(sounds.sounds) == set(game.SFX_NAMES)          # the baked names cannot drift
-    assert set(game.BootScreen(audio_dir=str(tmp_path)).sounds) == set(game.BOOT_SOUND_NAMES)
+    assert set(game.IntroScreen(game.MenuSystem(), audio_dir=str(tmp_path)).sounds) == set(game.INTRO_SOUND_NAMES)
 
 
 def test_the_baked_files_need_no_numpy(monkeypatch):

@@ -25,7 +25,7 @@ _FONTS_MAX = 96          # sizes that animate frame by frame would otherwise pil
 # pygame's default face, which is what every quickly made pygame game looks like.
 FACES = {'display': 'ChakraPetch-Bold.ttf',       # titles, banners, the big numbers
          'text': 'ChakraPetch-SemiBold.ttf',      # everything else
-         'mono': 'ShareTechMono-Regular.ttf'}     # the terminal voice: boot screen, small print
+         'mono': 'ShareTechMono-Regular.ttf'}     # the terminal voice: the Phantom's HUD, small print
 DISPLAY_FROM_PX = 40     # a size this large or larger is a title, and set in the display weight
 _FACE_SCALE = {}
 
@@ -139,7 +139,7 @@ class CachedFont:
 class MonoFont:
     """The monospaced face, rendering and measuring in the game's coordinates.
 
-    The boot screen and the menu's small print speak in a terminal's voice rather
+    The intro's HUD and the menu's small print speak in a terminal's voice rather
     than the game's own.  This was Consolas, which only Windows has; like
     CachedFont it is built at the screen's scale and measures back down, so the
     code above it goes on working in 1280x720.

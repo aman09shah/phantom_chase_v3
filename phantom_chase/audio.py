@@ -79,8 +79,9 @@ SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'le
              'phantom_charge')
 # The chase track, and the chase with each district's layer over it
 MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout', 'tension')
-BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
-                    'flash_hit', 'run_impact', 'error_beep')
+# The intro's: phantom_chase/intro_sound.py makes them, assets/audio/intro/ holds them
+INTRO_SOUND_NAMES = ('ambience', 'eyes', 'sight', 'tick', 'deny', 'lock', 'zoom', 'notice', 'bolt', 'heart',
+                     'swish', 'riser', 'windup', 'slash', 'tear', 'suck', 'slam', 'tag')
 
 
 def load_baked_sounds(folder, names):

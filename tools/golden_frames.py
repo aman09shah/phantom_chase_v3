@@ -55,6 +55,13 @@ def capture(out_dir):
         pg.image.save(g.screen, str(out / f"{name}.png"))
         names.append(name)
 
+    # The intro, one moment from each of its beats: the eyes, its sight, the lock, the
+    # chase and its close-ups, the claws, the slam, and the title on its way to the menu
+    G.boot_screen.enabled = False                 # its sound: nothing to hear in a capture
+    for at in (0.1, 1.0, 2.6, 3.8, 4.4, 5.3, 5.7, 6.7, 8.3, 8.6, 9.4, 9.9, 10.7):
+        G.boot_screen.start_time = FROZEN_WALL - at
+        shot(f"intro_{int(at * 1000):05d}ms", int(at * 1000))
+
     G.state = g.STATE_MENU
     G._menu_enter_time = FROZEN_WALL - 10
     G._first_menu_visit = False

@@ -1,12 +1,19 @@
-"""The boot sequence: the full cinematic every launch, then the menu; any input skips it."""
+"""The intro, THE HUNT: the Phantom finds the droid, the droid runs, the title lands.
+
+The full cinematic plays on the first launch; later launches come in at the dark before
+the title.  Any input skips it.  It hands over to a menu that has the title exactly where
+the intro left it.
+"""
 
 import time
 
 import pytest
 
 from phantom.headless import game
+from phantom_chase import intro_sound
 
 pg = game.pygame
+Intro = game.IntroScreen
 
 
 @pytest.fixture
@@ -15,20 +22,133 @@ def fresh(monkeypatch, tmp_path):
     return game.Game()
 
 
-def test_the_beats_come_in_order():
-    boot = game.BootScreen
-    assert (boot.BAR_END < boot.PHASE1_START < boot.BLACKOUT_TIME
-            < boot.RUN_APPEAR < boot.TRANSITION)
+@pytest.fixture(autouse=True)
+def _quiet_after():
+    """Its rain runs 8.7 s and the menu's music loops: left playing, a file of these holds
+    every mixer channel, and the tests after them find none free for the music."""
+    yield
+    pg.mixer.stop()
 
+
+def _at(g, seconds):
+    """Put the intro *seconds* in, and run a frame there."""
+    g.update(1 / 60)
+    g.boot_screen.start_time = time.time() - seconds
+    g.update(1 / 60)
+
+
+# ---- the shape of it -------------------------------------------------------------------
+
+def test_the_beats_come_in_order():
+    i = Intro
+    assert (0 < i.EYES_OPEN < i.POV < i.FALSE_LOCK < i.LOCK < i.BOLT < i.PHANTOM_IN < i.WINDUP
+            < i.LUNGE < i.SLASH < i.BLACKOUT < i.SLAM < i.HIT < i.HANDOFF[0] < i.HANDOFF[1] <= i.TRANSITION)
+
+
+def test_it_is_long_enough_to_build_and_short_enough_to_sit_through():
+    assert 10.0 <= Intro.TRANSITION <= 12.5
+
+
+def test_the_chase_cuts_on_the_heartbeat():
+    """Every cut after the bolt lands on a beat: the picture and the pulse are one rhythm."""
+    for at, _shot in Intro.CUTS[1:]:
+        assert at in Intro.BEATS
+
+
+def test_the_heartbeat_quickens():
+    gaps = [b - a for a, b in zip(Intro.BEATS, Intro.BEATS[1:])]
+    assert all(later < earlier for earlier, later in zip(gaps, gaps[1:]))
+
+
+def test_the_dark_before_the_title_is_long_and_silent():
+    """The reason the title lands: half a second of nothing, then an inhale into the hit."""
+    assert Intro.SLAM - Intro.BLACKOUT > 0.45
+    heard = [at for times in Intro.CUES.values() for at in times]
+    lasts = intro_sound.sounds()
+    for name, times in Intro.CUES.items():
+        for at in times:
+            if at < Intro.BLACKOUT:
+                ends = at + len(lasts[name]) / intro_sound.RATE
+                assert ends < Intro.BLACKOUT + 0.2, f"{name} rings on into the dark"
+    assert not [at for at in heard if Intro.BLACKOUT < at < Intro.HIT - 0.4]
+
+
+def test_the_slam_is_the_loudest_thing_in_it():
+    import numpy as np
+    peaks = {name: float(np.abs(wave).max()) for name, wave in intro_sound.sounds().items()}
+    assert max(peaks, key=peaks.get) == 'slam'
+
+
+# ---- sound -----------------------------------------------------------------------------
+
+def test_it_loads_its_baked_sounds():
+    assert set(Intro(game.MenuSystem()).sounds) == set(game.INTRO_SOUND_NAMES)
+
+
+def test_without_the_files_it_synthesises_the_same_set(tmp_path):
+    assert set(intro_sound.sounds()) == set(game.INTRO_SOUND_NAMES)
+    assert set(Intro(game.MenuSystem(), audio_dir=str(tmp_path)).sounds) == set(game.INTRO_SOUND_NAMES)
+
+
+def test_every_cue_is_a_sound_it_has():
+    assert set(Intro.CUES) <= set(game.INTRO_SOUND_NAMES)
+
+
+def test_it_plays_nothing_with_the_sound_off(fresh):
+    played = []
+    fresh.boot_screen._play = played.append
+    fresh.sound.enabled = False
+    _at(fresh, Intro.HIT + 0.1)
+    assert played == []
+
+
+def test_a_stall_does_not_fire_every_sound_it_missed_at_once(fresh):
+    """Dragging the window stops the clock's frames, not the clock: a cue that is late
+    is out of step with the picture, and a pile of them at once is noise."""
+    played = []
+    boot = fresh.boot_screen
+    boot._play = played.append
+    boot.update(1 / 60)
+    played.clear()                                  # the rain, which starts with it
+    boot.start_time -= Intro.BOLT + 0.05
+    boot.update(1 / 60)
+    assert played == ['bolt']
+
+
+def test_skipping_stops_its_sounds(fresh, monkeypatch):
+    stopped = []
+    monkeypatch.setattr(fresh.boot_screen, "stop", lambda: stopped.append(True))
+    fresh.update(1 / 60)
+    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
+    assert stopped
+
+
+def test_the_menu_music_comes_in_on_the_slam_and_is_not_started_again(fresh, monkeypatch):
+    calls = []
+    monkeypatch.setattr(fresh.sound, "play_music", lambda track='menu', fade_ms=0: calls.append(track))
+    _at(fresh, Intro.HIT - 0.2)
+    assert calls == []
+    _at(fresh, Intro.HIT + 0.05)
+    assert calls == ['menu']
+    _at(fresh, Intro.TRANSITION + 0.1)
+    assert fresh.state == game.STATE_MENU and calls == ['menu']
+
+
+def test_a_skipped_intro_still_starts_the_menu_music(fresh, monkeypatch):
+    calls = []
+    monkeypatch.setattr(fresh.sound, "play_music", lambda track='menu', fade_ms=0: calls.append(track))
+    fresh.update(1 / 60)
+    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
+    assert calls == ['menu']
+
+
+# ---- skipping, and coming back ---------------------------------------------------------
 
 def test_it_hands_over_to_the_menu_on_its_own(fresh):
     assert fresh.state == game.STATE_BOOT_SCREEN
-    fresh.update(1 / 60)
-    fresh.boot_screen.start_time -= game.BootScreen.TRANSITION - 1
-    fresh.update(1 / 60)
-    assert fresh.state == game.STATE_BOOT_SCREEN          # still on RUN.
-    fresh.boot_screen.start_time -= 2
-    fresh.update(1 / 60)
+    _at(fresh, Intro.TRANSITION - 0.5)
+    assert fresh.state == game.STATE_BOOT_SCREEN
+    _at(fresh, Intro.TRANSITION + 0.1)
     assert fresh.state == game.STATE_MENU
 
 
@@ -51,37 +171,38 @@ def test_the_key_that_skips_does_not_also_press_a_menu_button(fresh):
 
 def test_every_launch_plays_it(fresh):
     fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
-    again = game.Game()
-    assert again.state == game.STATE_BOOT_SCREEN
+    assert game.Game().state == game.STATE_BOOT_SCREEN
 
-
-# ---- a returning player: the ending, not the whole of it -----------------------------------
-# The full 11.75 s played on every launch, and the fiftieth launch is where it is a toll
-# rather than a moment.  The first plays it whole; later ones come in at the cut to black.
 
 def test_the_first_launch_plays_it_whole_and_later_ones_the_ending(fresh):
     assert fresh.boot_screen.start_from == 0
-    fresh.update(1 / 60)
-    fresh.boot_screen.start_time -= game.BootScreen.TRANSITION
-    fresh.update(1 / 60)
+    _at(fresh, Intro.TRANSITION + 0.1)
     assert fresh.state == game.STATE_MENU
     again = game.Game()
     assert again.state == game.STATE_BOOT_SCREEN
-    assert again.boot_screen.start_from == game.BootScreen.SHORT_FROM
+    assert again.boot_screen.start_from == Intro.SHORT_FROM
 
 
 def test_skipping_it_counts_as_having_seen_it(fresh):
     fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
-    assert game.Game().boot_screen.start_from == game.BootScreen.SHORT_FROM
+    assert game.Game().boot_screen.start_from == Intro.SHORT_FROM
+
+
+def test_a_save_from_before_this_with_runs_in_it_has_seen_it(tmp_path, monkeypatch):
+    import json
+    save = tmp_path / "old.json"
+    save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "stats": {"runs": 3}}))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    assert game.Game().boot_screen.start_from == Intro.SHORT_FROM
 
 
 def test_the_short_version_is_short_and_hands_over_on_its_own(fresh):
     fresh._finish_intro()
     again = game.Game()
     again.update(1 / 60)
-    assert again.boot_screen.elapsed() >= game.BootScreen.SHORT_FROM
-    assert game.BootScreen.TRANSITION - game.BootScreen.SHORT_FROM < 2.5
-    again.boot_screen.start_time -= game.BootScreen.TRANSITION - game.BootScreen.SHORT_FROM + 0.1
+    assert again.boot_screen.elapsed() >= Intro.SHORT_FROM
+    assert Intro.TRANSITION - Intro.SHORT_FROM < 2.5
+    again.boot_screen.start_time -= Intro.TRANSITION - Intro.SHORT_FROM + 0.1
     again.update(1 / 60)
     assert again.state == game.STATE_MENU
 
@@ -93,146 +214,49 @@ def test_the_short_version_does_not_fire_every_earlier_sound_at_once(fresh):
     boot._play = played.append
     boot.update(1 / 60)
     assert played == [], "nothing from before the dark it comes in on"
-    boot.start_time -= game.BootScreen.RUN_APPEAR - game.BootScreen.SHORT_FROM
+    boot.start_time -= Intro.HIT - Intro.SHORT_FROM
     boot.update(1 / 60)
-    assert played == ["run_impact"], "and RUN. lands as it always does"
+    assert 'slam' in played and 'heart' not in played
 
 
-def test_the_short_version_does_not_open_on_a_white_screen(fresh):
+def test_the_short_version_opens_on_the_dark(fresh):
     fresh._finish_intro()
     again = game.Game()
     again.update(1 / 60)
     again.draw()
     r, g_, b, _ = game.screen.get_at((game.WIDTH // 2, game.HEIGHT // 2))
-    assert max(r, g_, b) < 40, "the first thing a returning player sees is the dark, not the flash"
+    assert max(r, g_, b) < 40
 
 
-def test_a_save_from_before_this_with_runs_in_it_has_seen_it(tmp_path, monkeypatch):
-    import json
-    save = tmp_path / "old.json"
-    save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "stats": {"runs": 3}}))
-    monkeypatch.setattr(game, "SAVE_FILE", str(save))
-    assert game.Game().boot_screen.start_from == game.BootScreen.SHORT_FROM
+# ---- every moment of it ----------------------------------------------------------------
 
-
-@pytest.mark.parametrize("seconds", [0.0, 1.0, 2.4, 2.9, 3.6, 4.3, 4.9, 6.2, 7.3,
-                                     8.2, 9.4, 9.65, 10.0, 10.5, 11.4])
-def test_every_moment_of_the_boot_draws(fresh, seconds):
-    fresh.update(1 / 60)
-    fresh.boot_screen.start_time -= seconds
-    fresh.update(1 / 60)
+@pytest.mark.parametrize("seconds", [0.0, 0.7, 1.2, 1.9, 2.6, 3.3, 3.6, 3.8, 4.0, 4.3, 4.6, 5.3, 5.7,
+                                     6.3, 6.7, 7.1, 7.4, 7.7, 7.9, 8.2, 8.5, 8.65, 9.0, 9.3, 9.4,
+                                     9.8, 10.4, 10.9, 11.1])
+def test_every_moment_draws(fresh, seconds):
+    _at(fresh, seconds)
     fresh.draw()
 
 
-def test_it_is_long_enough_to_build_and_short_enough_to_sit_through():
-    """It has run at both extremes.  11.8s with three dead seconds in it was long;
-    9.0s with those cut left nothing to build with.  This is the middle, and every
-    second of it has something developing in it."""
-    assert 10.0 <= game.BootScreen.TRANSITION <= 12.5
+def test_the_red_sight_gives_way_to_the_city_in_colour(fresh):
+    """In its sight the city is one colour, red; when the droid bolts the colour floods back."""
+    def tint(seconds):
+        _at(fresh, seconds)
+        fresh.draw()
+        r, g_, b = pg.transform.average_color(game.screen, (0, 0, game.WIDTH, game.HEIGHT // 2))[:3]
+        return r, g_, b
+    r, g_, b = tint(2.2)
+    assert r > 2 * max(g_, b), "the sight is red"
+    r, g_, b = tint(Intro.BOLT + 0.8)
+    assert b > r, "the night city is back in its own colours"
 
 
-def test_the_loading_bar_never_finishes(fresh):
-    """It stops short of full and hangs there, which says the machine is not fine
-    a good two seconds before any line admits it."""
-    boot = fresh.boot_screen
-    fresh.update(1 / 60)
-    boot.start_time = time.time() - (boot.BAR_END + 1.0)
-    boot.update(1 / 60)
-    assert 0.9 < boot.loading_bar_progress < 1.0
-    assert boot.loading_bar_progress == pytest.approx(boot.BAR_STALL)
-
-
-def test_a_check_waits_before_it_answers(fresh):
-    """MEMORY CHECK: and SIGNAL LINK: stop before their answer.
-
-    The pause is the drama.  A line that prints its own bad news at typing speed is
-    a status line; one that stops and thinks about it for most of a second is a beat.
-    """
-    boot = fresh.boot_screen
-    held = [(trig, full, hold) for trig, full, hold in boot.boot_lines if hold]
-    assert len(held) == 2
-    for trig, full, (idx, pause) in held:
-        assert pause >= 0.4
-        waiting = boot._typewriter(full, trig, trig + idx * boot.char_speed + pause * 0.5,
-                                   hold=(idx, pause))
-        answered = boot._typewriter(full, trig, trig + idx * boot.char_speed + pause + 0.3,
-                                    hold=(idx, pause))
-        assert waiting == full[:idx]          # stopped, mid-line
-        assert len(answered) > idx            # and then it answers
-
-
-def test_the_beep_lands_with_the_answer_not_with_the_question(fresh):
-    boot = fresh.boot_screen
-    for trig, full, hold in boot.boot_lines:
-        if hold:
-            assert boot._answer_at(trig, hold) > trig + hold[1] * 0.9
-
-
-def test_something_is_wrong_before_anything_says_so(fresh):
-    """One flicker and a few bad glyphs while the terminal still reads clean."""
-    boot = fresh.boot_screen
-    assert boot.GLITCH_AT < boot.PHASE1_START - 1.0
-    assert boot.GLITCH_S < 0.3                      # you are meant to half-miss it
-
-
-def test_the_corruption_climbs_in_steps_and_goes_quiet_before_the_voice(fresh):
-    """A staircase, not a ramp.
-
-    Each line that lands makes it worse and then it settles, so the next step is
-    felt as a step; and it drops almost to nothing right before the voice, because
-    a line lands harder out of silence than out of noise.
-    """
-    boot = fresh.boot_screen
-    spoke_at = boot.voice_lines[0][0] - boot.PHASE1_START
-    hit = boot._corruption_at(0.30)
-    calm = boot._corruption_at(0.90)
-    error = boot._corruption_at(1.95)
-    quiet = boot._corruption_at(spoke_at)
-    peak = boot._corruption_at(boot.PHASE2_START - boot.PHASE1_START)
-    assert calm < hit                               # it steadies after the first hit
-    assert error > hit                              # the next step is worse than the first
-    assert quiet < calm * 0.6                       # and then the floor drops out
-    assert peak > 0.99                              # everything, exactly at the cut
-
-
-def test_the_voice_is_spelled_out_rather_than_printed(fresh):
-    boot = fresh.boot_screen
-    assert boot.VOICE_SPEED > boot.char_speed * 2
-
-
-def test_the_dark_before_run_is_long_enough_to_be_felt(fresh):
-    """The longest the sequence holds still, and the reason RUN. lands at all."""
-    boot = game.BootScreen
-    flash = 0.18
-    assert boot.RUN_APPEAR - boot.BLACKOUT_TIME - flash > 0.45
-
-
-def test_the_panel_is_sized_to_what_it_holds(fresh):
-    """A panel stretched to both edges keeps the empty half it was drawn to fix."""
-    boot = fresh.boot_screen
-    px, _, pw, _ = boot.PANEL
-    widest = max(boot.mono_font.size("> " + full)[0] for _, full, _h in boot.boot_lines)
-    assert px + pw // 2 == pytest.approx(game.WIDTH // 2, abs=8)     # centred on the screen
-    assert boot.TEXT_X + widest < px + pw                            # and it fits
-    assert pw < game.WIDTH * 0.7
-
-
-def test_the_voice_is_not_log_output(fresh):
-    """The two lines that are not the terminal talking are kept apart from the ones that are."""
-    boot = fresh.boot_screen
-    assert len(boot.voice_lines) == 2
-    assert all("watching" not in full and "stop" not in full for _, full in boot.corrupt_lines)
-    assert boot.voice_font.get_height() > boot.mono_font.get_height() * 1.3
-    spoken = [at for at, _ in boot.voice_lines]
-    assert boot.PHASE1_START < spoken[0] < spoken[1] < boot.PHASE2_START
-
-
-def test_you_are_told_you_can_skip_it_but_not_over_the_ending(fresh, monkeypatch):
+def test_you_are_told_you_can_skip_it_but_not_over_the_title(fresh, monkeypatch):
     shown = []
     boot = fresh.boot_screen
-    real = boot.mono_sm.render
-    monkeypatch.setattr(boot.mono_sm, "render", lambda s, *a: shown.append(s) or real(s, *a))
-    for at, want in ((0.4, False), (2.6, True), (7.5, True), (10.4, False)):
+    real = boot.mono.render
+    monkeypatch.setattr(boot.mono, "render", lambda s, *a: shown.append(s) or real(s, *a))
+    for at, want in ((0.3, False), (2.6, True), (6.5, True), (Intro.HIT + 0.3, False)):
         shown.clear()
         boot.start_time = time.time() - at
         boot.update(1 / 60)
@@ -240,9 +264,31 @@ def test_you_are_told_you_can_skip_it_but_not_over_the_ending(fresh, monkeypatch
         assert any("SKIP" in s for s in shown) is want, at
 
 
+def test_the_title_lands_where_the_menu_keeps_it(fresh):
+    """The intro does not cut to the menu: it moves the title to the menu's place for it."""
+    assert fresh.boot_screen.logo_rect(Intro.TRANSITION) == pytest.approx(fresh.menu.logo_rect())
+
+
+def test_the_menu_draws_the_logo(fresh):
+    fresh._finish_intro()
+    surf = game.gfx.surface((game.WIDTH, game.HEIGHT))
+    game.gfx.fill(surf, (0, 0, 0))
+    fresh.menu._draw_menu_title(surf, "PHANTOM CHASE", 1.0, fresh.menu._menu_cache())
+    x, y, w, h = fresh.menu.logo_rect()
+    lit = sum(1 for px in range(int(x), int(x + w), 6) for py in range(int(y), int(y + h), 6)
+              if max(surf.get_at((px, py))[:3]) > 100)
+    assert lit > 60
+
+
+def test_the_logo_is_never_scaled_from_scratch_every_frame(fresh):
+    """The slam and the glide change its size every frame: scaled from a near size, kept."""
+    menu = fresh.menu
+    for w in range(400, 2000, 7):
+        menu.logo_at(w)
+    assert len(menu._logo_sizes) <= menu.LOGO_SIZES_KEPT
+
+
 def test_a_key_during_the_menus_reveal_finishes_it_rather_than_being_lost(fresh):
-    """The list flickers in over 2.5 s and took no input until it had: a returning player's
-    ENTER, pressed the moment the menu came up, did nothing at all."""
     fresh._finish_intro()
     assert fresh.state == game.STATE_MENU
     down = pg.event.Event(pg.KEYDOWN, key=pg.K_DOWN, mod=0, unicode="", scancode=0)
@@ -251,3 +297,13 @@ def test_a_key_during_the_menus_reveal_finishes_it_rather_than_being_lost(fresh)
     assert fresh.menu.selected is None, "the press that finished the reveal does not also move"
     fresh.handle_event(down)
     assert fresh.menu.selected is not None
+
+
+def test_the_logo_ships_with_the_game():
+    """The build bundles assets by name: a logo it leaves out is a menu that cannot draw."""
+    import os
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = open(os.path.join(root, "packaging", "PhantomChase.spec"), encoding="utf-8").read()
+    assert re.search(r"'assets',\s*'logo\.png'\)", spec)
+    assert os.path.isfile(game.paths.resource("assets", "logo.png"))

@@ -20,6 +20,7 @@ datas = [
     (os.path.join(ROOT, 'assets', 'audio'), 'assets/audio'),
     (os.path.join(ROOT, 'assets', 'fonts'), 'assets/fonts'),
     (os.path.join(ROOT, 'assets', 'icon.png'), 'assets'),
+    (os.path.join(ROOT, 'assets', 'logo.png'), 'assets'),
     (os.path.join(ROOT, 'assets', 'icon.ico'), 'assets'),
     (os.path.join(ROOT, 'phantom_chase', 'hunter_policy.json'), 'phantom_chase'),
 ]

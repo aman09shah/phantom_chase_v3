@@ -280,6 +280,27 @@ Left open, for a decision rather than a fix:
 - The chase music sits about 4 dB quieter than the menu track (RMS -24.5 against -20.9 dBFS).
 - The bulkhead's ledge is still waiting for the reward the tuning says will go there.
 
+### 10. A new intro, THE HUNT, and a logo (2026-10-14)
+
+The boot sequence was eleven seconds of small terminal text in a box: it never showed the
+city, the droid or the Phantom, and the title simply appeared in the menu. It is replaced by an
+11 s cinematic drawn live from the game's own city, sprites and street. The Phantom's eyes open
+in the dark; its red sight hunts the city, locks on the wrong thing, then finds the droid (the
+only colour in the frame); the droid bolts and the colour floods back; the chase cuts on a
+quickening heartbeat; the Phantom winds up with its real tell and lunges; three claw marks tear
+the frame; half a second of black and silence; the title slams in and glides to its place in the
+menu without a cut. A returning player gets only the black, the slam and the menu (2.45 s).
+
+The logo replaces the typeset title: PHANTOM over CHASE, the O drawn as the Phantom's hood with
+its eyes inside (`tools/make_logo.py`, chosen by Aman out of six directions). The intro opens on
+those eyes and ends on them. Its sounds are synthesised in `phantom_chase/intro_sound.py` and
+baked with the rest; the slam is the loudest thing in it, and the menu's music rises under it.
+
+Measured at 1080p it holds 60 fps through every visible beat. What that took is in the code:
+frame buffers drawn into rather than allocated, the title's art built in the black, and the
+city always drawn onto the frame itself, because pygame re-encodes its layers for each new
+surface (60 ms) and that stall had landed on the frame the menu takes over on.
+
 ### 8. What this roadmap deliberately does not recommend
 
 Respecting decisions already made, not oversights:

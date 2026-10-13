@@ -1,6 +1,6 @@
 """Bake the game's synthesised sound effects and music into OGG files.
 
-    python tools/bake_audio.py                 # writes assets/audio/{sfx,music,boot}/*.ogg
+    python tools/bake_audio.py                 # writes assets/audio/{sfx,music,intro}/*.ogg
 
 The game loads these at start-up instead of synthesising with numpy, which costs
 start-up time and pulls in a dependency a packaged build would rather not. Synthesis
@@ -111,8 +111,7 @@ def bake(out_dir, ffmpeg, quality=6):
         raise SystemExit(f"mixer is {pg.mixer.get_init()}, expected ({SAMPLE_RATE}, -16, 2)")
     np.random.seed(0)
     sounds = g.SoundManager(audio_dir=None)
-    boot = g.BootScreen(audio_dir=None)
-    if sounds.source != "synthesised" or not boot.sounds:
+    if sounds.source != "synthesised":
         raise SystemExit("synthesis failed; nothing baked")
 
     # Sound effects as mono arrays: the designed impacts in place of their
@@ -127,7 +126,10 @@ def bake(out_dir, ffmpeg, quality=6):
         pcm = (np.clip(mono, -1, 1) * 32767).astype(np.int16)
         clips[f"sfx/{name}"] = pg.sndarray.make_sound(np.column_stack((pcm, pcm)))
     clips.update({f"music/{name}": sounds.music[name] for name in g.MUSIC_NAMES})
-    clips.update({f"boot/{name}": boot.sounds[name] for name in g.BOOT_SOUND_NAMES})
+    from phantom_chase import intro_sound
+    for name, wave in intro_sound.sounds().items():
+        pcm = (np.clip(wave, -1, 1) * 32767).astype(np.int16)
+        clips[f"intro/{name}"] = pg.sndarray.make_sound(np.column_stack((pcm, pcm)))
 
     # Nothing gets baked flat-topped.  Clipping is what made the music burst: a run of
     # samples pinned at the rails is a square wave, and a track that plays under the

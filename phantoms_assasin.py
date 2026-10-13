@@ -37,7 +37,7 @@ pygame.init()
 # Every gameplay number worth balancing lives in phantom_chase/tuning.py.
 from phantom_chase.tuning import *  # noqa: E402,F403
 from phantom_chase.screen import FPS, HEIGHT, WIDTH  # noqa: E402
-from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
+from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
@@ -51,8 +51,11 @@ from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
 from phantom_chase.sprites import (RUNNER_AX, RUNNER_AY, RUNNER_FRAMES, RUNNER_H, RUNNER_STRIDE_PX,
                                    RUNNER_W, runner_joints, runner_frame, runner_pose)
-from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, PHANTOM_FPS, PHANTOM_FRAMES, SPRITE_W,
-                                   crouch_scale, crouch_step, eye_positions, phantom_frame)
+from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, FACE_CENTRE, FACE_SIZE, PHANTOM_FPS, PHANTOM_FRAMES,
+                                   SPRITE_W, VOID as PHANTOM_VOID, crouch_scale, crouch_step, eye_positions,
+                                   phantom_frame, phantom_parts)
+from phantom_chase.anim import (Track, in_cubic, in_out_cubic, in_quad, out_back, out_cubic, out_expo,  # noqa: E402
+                                out_quad, window)
 
 # ============================================================================
 # CONSTANTS
@@ -5085,65 +5088,85 @@ class MenuSystem:
                 continue
             gfx.blit(surface, alpha_rect(length, 2, (*colour, alpha)), (sx - length, sy))
 
-    def _menu_title_lines(self, title):
-        """The title over one line or two: a long one stacks, so it can be set large."""
-        if self.font_lg.size(title)[0] <= self.MENU_COL_W or ' ' not in title:
-            return [title]
-        head, _, tail = title.partition(' ')
-        return [head, tail]
+    # The logo (tools/make_logo.py) where the title was set in type.  The intro lands it
+    # here, so this is the one place its size and position are decided.
+    MENU_LOGO = (72, 62, 470)       # x, y and width it is drawn at
+    LOGO_SIZES_KEPT = 24            # sizes kept scaled: the intro's slam and glide ask for a new one a frame
+
+    def _logo_mips(self):
+        """The logo file, and halvings of it: each size is scaled from the nearest one above it."""
+        mips = getattr(self, '_logo_mip_data', None)
+        if mips is None:
+            art = pygame.image.load(paths.resource('assets', 'logo.png'))
+            if pygame.display.get_surface() is not None:
+                art = art.convert_alpha()
+            mips = [art]
+            while pygame.Surface.get_width(mips[-1]) > 400:
+                w, h = pygame.Surface.get_size(mips[-1])
+                mips.append(pygame.transform.smoothscale(mips[-1], (w // 2, h // 2)))
+            self._logo_mip_data = mips
+        return mips
+
+    def logo_at(self, width):
+        """The logo *width* wide (in the game's coordinates), sharp at the render scale.  Shared:
+        never draw on it."""
+        key = (max(8, round(width / 2) * 2), gfx.scale)     # built at a scale, kept for it
+        sizes = self.__dict__.setdefault('_logo_sizes', OrderedDict())
+        art = sizes.get(key)
+        if art is not None:
+            sizes.move_to_end(key)
+            return art
+        mips = self._logo_mips()
+        w0, h0 = pygame.Surface.get_size(mips[0])
+        real = (max(1, round(key[0] * gfx.scale)), max(1, round(key[0] * h0 / w0 * gfx.scale)))
+        source = next((m for m in reversed(mips) if pygame.Surface.get_width(m) >= real[0]), mips[0])
+        art = sizes[key] = gfx.wrap(pygame.transform.smoothscale(source, real))
+        if len(sizes) > self.LOGO_SIZES_KEPT:
+            sizes.popitem(last=False)
+        return art
+
+    def logo_rect(self):
+        x, y, w = self.MENU_LOGO
+        w0, h0 = pygame.Surface.get_size(self._logo_mips()[0])
+        return (x, y, w, w * h0 / w0)
 
     def _draw_menu_title(self, surface, title, t, cache):
+        x, y, w, h = self.logo_rect()
+        art = self.logo_at(w)
+        glitch = title_glitch(t)
+        if glitch is not None:
+            self._draw_title_torn(surface, cache, art, (x, y), glitch)
+        else:
+            gfx.blit(surface, art, (x, y))
+        self._draw_title_shine(surface, cache, art, (x, y), t)
+        self._draw_title_rule(surface, cache)
+
+    def _draw_title_rule(self, surface, cache, alpha=1.0):
+        """The rule under the title and the line under that; the intro fades them in as it lands."""
         x = self.MENU_LEFT
-        mono = cache['mono']
-        eyebrow = mono.render(' '.join("INFINITE RUNNER"), True, (0, 150, 170))
-        gfx.blit(surface, eyebrow, (x + 3, 92))
+        rule_y = self.logo_rect()[1] + self.logo_rect()[3] + 8
+        k = max(0.0, min(1.0, alpha))
+        gfx.line(surface, (0, int(70 * k), int(95 * k)), (x, rule_y), (x + self.MENU_COL_W, rule_y), 2)
+        gfx.blit(surface, cache['mono'].render("OUTRUN THE PHANTOM", True,
+                                               (int(120 * k), int(132 * k), int(170 * k))), (x + 3, rule_y + 12))
 
-        lines = self._menu_title_lines(title)
-        y = 118
-        for line in lines:
-            art = cache['title'].get(line)
-            if art is None:
-                # One composed surface for each word of the title: the glow, the
-                # colour split and the face, which never change, built once.
-                w, h = self.font_lg.size(line)
-                art = gfx.surface((w + 26, h + 10), pygame.SRCALPHA)
-                for i in range(3, 0, -1):
-                    glow = self.font_lg.render(line, True, (0, 90, 115))
-                    glow.set_alpha(22 + i * 7)
-                    for dx, dy in ((-i * 2, 0), (i * 2, 0), (0, i)):
-                        gfx.blit(art, glow, (13 + dx, 5 + dy))
-                for colour, dx in (((255, 0, 70), -3), ((0, 90, 255), 3)):
-                    split = self.font_lg.render(line, True, colour)
-                    split.set_alpha(95)
-                    gfx.blit(art, split, (13 + dx, 5))
-                gfx.blit(art, self.font_lg.render(line, True, NEON_CYAN), (13, 5))
-                cache['title'][line] = art
-            ax = x - 13
-            glitch = title_glitch(t)
-            if glitch is not None and glitch.line == lines.index(line) % len(lines):
-                self._draw_title_torn(surface, cache, line, art, (ax, y - 5), glitch)
-            else:
-                gfx.blit(surface, art, (ax, y - 5))
-            self._draw_title_shine(surface, cache, line, (ax + 13, y), t)
-            y += self.font_lg.get_height() - 12
-
-        rule_y = y + 6
-        gfx.line(surface, (0, 70, 95), (x, rule_y), (x + self.MENU_COL_W, rule_y), 2)
-        gfx.blit(surface, cache['mono'].render("OUTRUN THE PHANTOM", True, (120, 132, 170)),
-                 (x + 3, rule_y + 12))
-
-    def _draw_title_torn(self, surface, cache, line, art, at, glitch):
-        """One line of the title mid-glitch: a slice or two of it shoved sideways,
-        and its colours pulled apart for those few frames."""
+    def _draw_title_torn(self, surface, cache, art, at, glitch):
+        """The title mid-glitch: a slice or two of it shoved sideways, and its colours
+        pulled apart for those few frames."""
         w, h = art.get_size()
         cuts = sorted((int(fy * h), max(2, int(fh * h)), dx) for fy, fh, dx in glitch.slices)
         if glitch.split:                                 # under the face: fringes, not a wash
             splits = cache.setdefault('title_split', {})
-            if line not in splits:
-                splits[line] = [self.font_lg.render(line, True, c) for c in ((255, 0, 90), (0, 120, 255))]
-            for face, sign in zip(splits[line], (-1, 1)):
-                face.set_alpha(150)
-                gfx.blit(surface, face, (at[0] + 13 + sign * glitch.split, at[1] + 5))
+            if splits.get('art') is not art:
+                splits['art'] = art
+                splits['faces'] = []
+                for c in ((255, 0, 90), (0, 120, 255)):
+                    face = art.copy()
+                    face.fill((*c, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                    face.set_alpha(150)
+                    splits['faces'].append(face)
+            for face, sign in zip(splits['faces'], (-1, 1)):
+                gfx.blit(surface, face, (at[0] + sign * glitch.split, at[1]))
         y0 = 0
         for top, height, dx in cuts:                     # the untorn bands, where they are
             if top > y0:
@@ -5154,18 +5177,22 @@ class MenuSystem:
         for top, height, dx in cuts:                     # and the torn ones, shoved over
             gfx.blit(surface, art, (at[0] + dx, at[1] + top), (0, top, w, height))
 
-    def _draw_title_shine(self, surface, cache, line, at, t):
+    def _draw_title_shine(self, surface, cache, art, at, t):
         """Every SHINE_EVERY_S a band of light runs across the letters, and only the letters."""
         phase = (t % self.SHINE_EVERY_S) / self.SHINE_S
         if phase >= 1.0:
             return
-        face = cache.setdefault('title_face', {}).get(line)
-        if face is None:
-            face = cache['title_face'][line] = self.font_lg.render(line, True, WHITE)
+        shines = cache.setdefault('title_shine', {})
+        if shines.get('art') is not art:
+            shines.clear()
+            shines['art'] = art
+            face = art.copy()                           # the logo in white, its own alpha kept
+            face.fill((255, 255, 255), special_flags=pygame.BLEND_RGB_MAX)
+            shines['face'] = face
+        face = shines['face']
         w, h = face.get_size()
         step = int(phase * 24)                          # 24 positions, each built once
-        key = (line, step)
-        lit = cache.setdefault('title_shine', {}).get(key)
+        lit = shines.get(step)
         if lit is None:
             band = gfx.surface((w, h), pygame.SRCALPHA)
             cx = -60 + (w + 120) * step / 23
@@ -5179,7 +5206,7 @@ class MenuSystem:
             # surface's alpha is ignored, and its clear pixels are white underneath
             lit = gfx.surface((w, h))
             gfx.blit(lit, letters)
-            cache['title_shine'][key] = lit
+            shines[step] = lit
         gfx.blit(surface, lit, at, special_flags=pygame.BLEND_RGB_ADD)
 
     def _draw_menu_items(self, surface, t, cache, glitch=0.0):
@@ -5296,659 +5323,779 @@ class MenuSystem:
 
 
 # ============================================================================
-# BOOT SCREEN — Cinematic intro: Boot → Corruption → RUN.
+# THE INTRO — THE HUNT: the Phantom finds the droid, the droid runs, the title lands.
 # ============================================================================
 
-class BootScreen:
-    """Cinematic boot sequence that plays before the menu."""
+PHANTOM_BODY = (150, 30, 45)        # the Phantom's fill, as the menu and the run draw it
+EYE_AMBER = (255, 176, 40)
 
-    # ---- Timing ----
-    # Phase 0 (boot):        0.00 -  4.60s   the machine works, and is already wrong
-    # Phase 1 (corruption):  4.60 -  9.60s   it gets worse in steps, then speaks
-    # Phase 2 (RUN):         9.60 - 11.50s   a cut, a long dark, then RUN.
-    #
-    # Two different problems have been fixed here and they pull opposite ways.  The
-    # original 11.8s had about three dead seconds in it -- a cursor blinking at
-    # nothing and a fade that drained the corruption away rather than ending it --
-    # and cutting those to 9.0s left no room to build.  So the length is back, but
-    # none of it is spent waiting: the loading bar stalls short of full, a check
-    # pauses before it answers, one glyph goes wrong before anything admits it, the
-    # corruption climbs in steps with a false calm between them, and the screen goes
-    # quiet right before the voice.  Tension is a thing developing, not a thing
-    # taking a while.
-    PHASE1_START = 4.85                 # UNSTABLE lands at 4.19 and gets a beat to sit
-    PHASE2_START = 9.85
-    BLACKOUT_TIME = 9.85
-    FLASH_S = 0.18                      # the cut to white...
-    RUN_APPEAR = 10.60                  # ...then 0.57s of nothing at all
-    TRANSITION = 11.75
-    BAR_START, BAR_END = 1.75, 3.5      # the loading bar fills in this window
-    BAR_STALL = 0.97                    # ...and stops here, and hangs
-    HINT_AT = 1.6                       # ...and you are told you can skip all of it
-    # Placed after MEMORY CHECK answers OK and while SIGNAL LINK is sitting there
-    # waiting: the reassurance lands clean, you settle, and then one frame is wrong.
-    GLITCH_AT, GLITCH_S = 3.35, 0.18
-    VOICE_SPEED = 0.075                 # the voice is spelled out, not printed
-    # A returning player's launch: the dark and RUN., not the whole of it again.  The
-    # first launch is when the sequence is worth the most; the fiftieth is when it is a
-    # toll, one key press every time.  It comes in after the cut to white: the flash is
-    # what ten seconds of build-up pay off in, and without them it is only a white screen.
-    SHORT_FROM = BLACKOUT_TIME + FLASH_S
 
-    # (seconds into phase 1, intensity).  A staircase rather than a curve: each line
-    # that lands makes it worse, then it settles just enough that the next step is
-    # felt as a step.  The dip at 2.55 is the important one -- the screen goes quiet
-    # before the voice, because a line lands harder out of silence than out of noise.
-    CORRUPT_CURVE = ((0.00, 0.00), (0.30, 0.22), (0.75, 0.12), (1.10, 0.14),
-                     (1.60, 0.16), (1.95, 0.40), (2.25, 0.26), (2.55, 0.05),
-                     (2.75, 0.04), (3.20, 0.12), (3.55, 0.20), (4.10, 0.38),
-                     (4.55, 0.68), (5.00, 1.00))
-    RUN_GLITCHES = ("RUN.", "RUN_", "R#N.", "RUN!", "R0N.")
+def burning_eye(surf, at, r, brow=0):
+    """One of the Phantom's eyes: a hot core in an amber glow, the glow wider than the eye.
 
-    # The terminal panel.  The old layout put four lines of small type in the top
-    # left corner and left 85% of a 1280x720 screen empty, which read as a window
-    # somebody forgot to close rather than as something taking over the machine.
-    # Sized to what it holds rather than to the screen: a panel stretched to both
-    # edges would have kept the same empty right-hand half, only framed.
-    PANEL = (248, 118, 784, 402)
-    TEXT_X, TEXT_Y, LINE_H = 294, 176, 42
+    *brow* -1 or 1 flattens its top along a slanted lid that slopes down toward the
+    other eye.  At the size of a close-up a round eye reads as a goggle; the lid makes
+    it a stare.
+    """
+    if r < 0.5:
+        return
+    x, y = at
+    box = int(r * 7) + 2
+    gfx.blit(surf, glow_circle(box, box // 2, (255, 120, 20, 34)), (x - box / 2, y - box / 2))
+    box2 = int(r * 4) + 2
+    gfx.blit(surf, glow_circle(box2, box2 // 2, (255, 170, 50, 70)), (x - box2 / 2, y - box2 / 2))
+    if not brow:
+        gfx.circle(surf, EYE_AMBER, at, max(1, int(r)))
+        gfx.circle(surf, (255, 250, 215), at, max(1, int(r * 0.45)))
+        return
+    inner, outer = (x + brow * r, y - r * 0.05), (x - brow * r, y - r * 0.8)
+    slope = (outer[1] - inner[1]) / (outer[0] - inner[0])
 
-    def __init__(self, audio_dir=AUDIO_DIR):
+    def lidded(cx, cy, rad):
+        pts = []
+        for i in range(36):
+            a = 2 * math.pi * i / 36
+            px, py = cx + math.cos(a) * rad, cy + math.sin(a) * rad
+            pts.append((px, max(py, inner[1] + (px - inner[0]) * slope)))
+        return pts
+
+    gfx.polygon(surf, EYE_AMBER, lidded(x, y, r))
+    gfx.polygon(surf, (255, 250, 215), lidded(x, y + r * 0.18, r * 0.5))
+
+
+def phantom_big(surf, feet, k, frame, step=0, stretch=(1.0, 1.0), eyes=1.0):
+    """The Phantom drawn at *k* times its size from its own shapes: sharp, where blowing up
+    a baked frame would be a thumbnail scaled up.  The intro's close-ups are seven times over."""
+    outline, arm, claws, wisps = phantom_parts(frame)
+    cx, cy = crouch_scale(step)
+    sx, sy = cx * stretch[0], cy * stretch[1]
+    fx, fy = feet
+
+    def at(p):
+        return (fx + p[0] * sx * k, fy + p[1] * sy * k)
+
+    for x, y, r, fade in wisps:
+        px, py = at((x, y))
+        gfx.blit(surf, glow_circle(int(r * k * 2 + 2), int(r * k * sy), (*NEON_RED, int(130 * fade))),
+                 (px - r * k - 1, py - r * k - 1))
+    body = [at(p) for p in outline]
+    arm = [at(p) for p in arm]
+    # The neon halo, on a layer only as big as the body, for its alpha
+    xs, ys = [p[0] for p in body + arm], [p[1] for p in body + arm]
+    m = 5 * k
+    x0, y0 = min(xs) - m, min(ys) - m
+    halo = gfx.surface((max(xs) - x0 + m, max(ys) - y0 + m), pygame.SRCALPHA)
+    for width, a in ((int(4.5 * k), 34), (int(2.5 * k), 70)):
+        for shape in (body, arm):
+            gfx.polygon(halo, (*NEON_RED, a), [(px - x0, py - y0) for px, py in shape], max(1, width))
+    gfx.blit(surf, halo, (x0, y0))
+    gfx.polygon(surf, PHANTOM_BODY, body)
+    gfx.polygon(surf, PHANTOM_BODY, arm)
+    fw, fh = FACE_SIZE[0] * sx * k, FACE_SIZE[1] * sy * k
+    fcx, fcy = at(FACE_CENTRE)
+    gfx.ellipse(surf, PHANTOM_VOID, (fcx - fw / 2, fcy - fh / 2, fw, fh))
+    lw = max(2, int(k * 0.9))
+    gfx.polygon(surf, NEON_RED, body, lw)
+    gfx.polygon(surf, NEON_RED, arm, lw)
+    for claw in claws:
+        gfx.lines(surf, NEON_RED, False, [at(p) for p in claw], lw)
+    for y in (-16, -10):
+        gfx.line(surf, (200, 40, 60), at((-13, y)), at((8, y)), max(1, lw // 2))
+    (bx, by), (ex, ey) = eye_positions(step)
+    burning_eye(surf, at((bx, by)), 1.7 * k * eyes, brow=1)
+    burning_eye(surf, at((ex, ey)), 1.7 * k * eyes, brow=-1)
+
+
+class IntroScreen:
+    """The cinematic that plays before the menu.
+
+        0.00  dark.  Two eyes open in it.
+        1.70  the Phantom's sight: the city in red, a reticle hunting across it
+        2.50  ...a false lock, released
+        3.28  ...it finds the droid, the only colour in the frame, and locks on
+        4.25  the droid bolts: the red tears away and the city floods back in colour
+        5.00  the chase, cut on a heartbeat that quickens: wide, its eyes, the droid...
+        7.83  it winds up, 8.10 lunges, and time slows
+        8.45  three claw marks rip the frame; 8.70 black, and silence
+        9.36  the title slams in; the city comes up behind it, the chase still on
+       10.35  the title glides to where the menu keeps it, and the menu is there
+
+    Everything is the game's own: the run's city and street, the sprites, the Phantom's
+    crouch -- the tell it gives before it lunges in a run.  Drawn live, at the screen's
+    own resolution, like the rest of the game.
+
+    A returning player's launch comes in at the dark: the black, the slam, the menu.
+    """
+
+    EYES_OPEN = 0.55
+    POV = 1.70
+    FALSE_LOCK, FALSE_FREE = 2.50, 2.90
+    FIND = 3.28
+    LOCK = 3.50
+    ZOOM2 = 3.72
+    NOTICE = 3.98
+    BOLT = 4.25
+    PHANTOM_IN = 4.95
+    # The heartbeat, quickening; the chase cuts on it
+    BEATS = (5.00, 5.60, 6.12, 6.58, 6.98, 7.32, 7.60, 7.83)
+    CUTS = ((BOLT, 'wide'), (5.60, 'cu_phantom'), (6.12, 'wide'), (6.58, 'cu_runner'),
+            (6.98, 'wide'), (7.32, 'cu_phantom'), (7.60, 'cu_runner'), (7.83, 'wide'))
+    WINDUP = 7.83
+    LUNGE = 8.10
+    SLASH = 8.45
+    BLACKOUT = 8.70
+    SLAM = 9.25                     # the title comes in from too close...
+    HIT = SLAM + 0.11               # ...and lands
+    CITY_UP = (9.45, 10.2)
+    TAGLINE = 9.75
+    HANDOFF = (10.35, 11.05)
+    TRANSITION = 11.15
+    # Coming in after the claws: the half second of black is what the title lands out of
+    SHORT_FROM = BLACKOUT
+    HINT = (1.6, 7.9)
+    # Every sound, and when it plays.  The black between the claws and the inhale is silent.
+    CUES = {'ambience': (0.0,), 'eyes': (EYES_OPEN,), 'sight': (POV,),
+            'tick': (1.95, 2.25, FALSE_LOCK - 0.1, 3.05), 'deny': (FALSE_LOCK + 0.12,),
+            'lock': (LOCK,), 'zoom': (ZOOM2,), 'notice': (NOTICE,), 'bolt': (BOLT,),
+            'heart': BEATS, 'swish': tuple(at for at, _ in CUTS[1:]), 'riser': (BEATS[0],),
+            'windup': (WINDUP,), 'slash': (SLASH,), 'tear': (SLASH + 0.1,),
+            'suck': (HIT - 0.39,), 'slam': (HIT,), 'tag': (TAGLINE,)}
+    MUSIC_FADE_MS = 1200            # the menu's music rises under the slam
+    LATE_S = 0.25                   # a cue later than this is not played
+
+    RUN_SPEED = 1150.0              # px a second the street goes by at full tilt
+    STAND_X = 790                   # where the droid stands when it is found
+    RUN_X = 0.60                    # ...and where the camera holds it once it runs
+    WIDE_ZOOM = 1.75                # the chase is shot closer than the menu: the street fills the frame
+    PILLAR_GAP = 3600
+    LOGO_W = 780                    # the title's width when it lands, centred
+    LOGO_C = (WIDTH // 2, 300)
+    CLAW_LINES = (((1010, -60), (300, 780)), ((1150, -60), (440, 780)), ((1290, -60), (580, 780)))
+
+    def __init__(self, menu, audio_dir=AUDIO_DIR):
+        self.menu = menu
         self.start_time = None
         self.start_from = 0.0           # seconds in that it starts: SHORT_FROM once it has been seen
         self.finished = False
-        self.phase = 0  # 0=boot/gap1, 1=corrupt/gap2, 2=RUN
-
-        # Fonts
-        self.mono_font = MonoFont(33)
-        self.mono_sm = MonoFont(19)
-        self.voice_font = MonoFont(51)
-        self.run_font = MonoFont(153)
-
-        # Phase 0: boot text.  (trigger, text, hold) -- hold is (character, seconds):
-        # where the line stops and waits.  A check that prints its own answer at
-        # typing speed is a status line; one that stops and thinks is a moment.
-        self.boot_lines = [
-            (0.25, "INITIALIZING SYSTEM...", None),
-            (1.00, "LOADING CORE MODULES...", None),
-            # The bar belongs under the line it is the progress of, and it has to be
-            # on screen while it fills: further down the list it only appeared once
-            # the line below it did, by which point it was already at 97% and the
-            # stall had nothing to betray.
-            (self.BAR_START, "", None),
-            (1.95, "MEMORY CHECK: OK", (13, 0.55)),
-            (3.00, "SIGNAL LINK: UNSTABLE", (13, 0.80)),
-        ]
-        # Phase 1: what the terminal still manages to report.
-        self.corrupt_lines = [
-            (self.PHASE1_START + 0.00, "SIGNAL LOST..."),
-            (self.PHASE1_START + 0.80, "RECONNECTING..."),
-            (self.PHASE1_START + 1.60, "ERR0R_#91"),
-        ]
-        # ...and what is not the terminal talking.  These two lines are the moment
-        # the sequence stops being a computer and becomes a threat, so they are not
-        # log output: no prefix, twice the size, centred, and outside the panel the
-        # rest of it is confined to.
-        self.voice_lines = [
-            (self.PHASE1_START + 2.70, "...they are watching..."),
-            (self.PHASE1_START + 3.60, "...don't stop..."),
-        ]
-
-        # Typewriter
-        self.char_speed = 0.03
-        # RUN. with its glow, composed once per spelling rather than every frame
-        self._run_patches = {}
-        self._run_whites = {}
-
-        # Effects
-        self.loading_bar_progress = 0.0
-        self.corruption_intensity = 0.0
-        self.shake_x = 0
-        self.shake_y = 0
-        self.glitch_slices = []
-        self.flicker_dur = 0
-        self.next_flicker = 0.5
-
-        # Render target
-        self.surf = gfx.surface((WIDTH, HEIGHT))
-
-        # Glitch map
-        self.gmap = {'O': '0', 'E': '3', 'A': '4', 'S': '5', 'I': '1', 'T': '7'}
-
-        # Pre-bake static noise
-        self.noise_surf = gfx.surface((WIDTH, HEIGHT))
-        for _ in range(3000):
-            nx = random.randint(0, WIDTH - 1)
-            ny = random.randint(0, HEIGHT - 1)
-            g = random.randint(20, 100)
-            self.noise_surf.set_at((nx, ny), (g, g, g))
-
-        # Pre-bake scanline overlay
-        self.scanline_surf = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        for y in range(0, HEIGHT, 3):
-            gfx.line(self.scanline_surf, (0, 0, 0, 25), (0, y), (WIDTH, y))
-
-        # ---- Sound effects ----
+        self.enabled = True             # the game's sound setting
+        self.volume = 1.0
+        self._fired = set()
+        self._channels = []
+        self._music_due = False
+        self.mono = MonoFont(19)
+        self.mono_lg = MonoFont(30)
+        self.tag_font = MonoFont(24)
+        self._scene = gfx.surface((WIDTH, HEIGHT))
+        # Two frames drawn into rather than made: a zoom or a grade of the whole screen
+        # allocated a frame each time, and at 1080p that was a third of the chase's budget
+        self._buffers = [gfx.surface((WIDTH, HEIGHT)) for _ in range(2)]
+        self._next_buffer = 0
+        self._prepared = False
+        self._cam_table = None
+        rng = random.Random(7)          # its own, so it never draws on the world's
+        self._sparks = [(rng.uniform(0, 2 * math.pi), rng.uniform(380, 1300), rng.uniform(1.5, 3.5),
+                         rng.choice((NEON_CYAN, WHITE, NEON_RED, EYE_AMBER))) for _ in range(70)]
+        self._lines = [(rng.uniform(0, HEIGHT), rng.uniform(0, WIDTH * 2), rng.uniform(60, 260),
+                        rng.uniform(1, 3), rng.uniform(0.5, 1.0)) for _ in range(46)]
+        street = menu.MENU_STREET
+        self.reticle = Track((self.POV, (330.0, 250.0)), (2.05, (560.0, 330.0), in_out_cubic),
+                             (self.FALSE_LOCK, (985.0, 268.0), in_out_cubic),
+                             (self.FALSE_FREE, (985.0, 268.0)),
+                             (self.FIND, (self.STAND_X + 2.0, street - 52.0), in_out_cubic))
         self.sounds = {}
-        self._sound_triggers_fired = set()  # Track which one-shot sounds have played
         try:
-            baked = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'boot'), BOOT_SOUND_NAMES)
-            if baked is not None:
-                self.sounds = baked
-            else:
-                self._generate_sounds()
+            baked = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'intro'), INTRO_SOUND_NAMES)
+            self.sounds = baked if baked is not None else self._synthesise()
         except Exception:
             pass
 
-    # ---- Sound generation (numpy, same pattern as SoundManager) ----
-    def _mk_sound(self, wave, vol=0.25):
-        wave = np.clip(wave * vol, -1, 1)
-        s = (wave * 32767).astype(np.int16)
-        return pygame.sndarray.make_sound(np.column_stack((s, s)))
+    @staticmethod
+    def _synthesise():
+        from phantom_chase import intro_sound
+        out = {}
+        for name, wave in intro_sound.sounds().items():
+            pcm = (np.clip(wave, -1, 1) * 32767).astype(np.int16)
+            out[name] = pygame.sndarray.make_sound(np.column_stack((pcm, pcm)))
+        return out
 
-    def _envelope(self, n, attack=0.01, release=0.05):
-        sr = 44100; e = np.ones(n)
-        aa = min(int(attack * sr), n - 1)
-        rr = min(int(release * sr), n - 1)
-        if aa > 0: e[:aa] = np.linspace(0, 1, aa)
-        if rr > 0: e[-rr:] = np.linspace(1, 0, rr)
-        return e
-
-    def _generate_sounds(self):
-        sr = 44100
-
-        # 1. Boot line beep — short ascending tone per line
-        n = int(sr * 0.06); t = np.linspace(0, 0.06, n, False)
-        self.sounds['boot_beep'] = self._mk_sound(
-            np.sin(2 * np.pi * 600 * t) * self._envelope(n, 0.005, 0.03), 0.12)
-
-        # 2. OK beep — double chirp
-        n = int(sr * 0.1); t = np.linspace(0, 0.1, n, False)
-        h = n // 2
-        w = np.zeros(n)
-        w[:h] = np.sin(2 * np.pi * 800 * t[:h])
-        w[h:] = np.sin(2 * np.pi * 1100 * t[h:])
-        self.sounds['ok_beep'] = self._mk_sound(w * self._envelope(n, 0.005, 0.04), 0.15)
-
-        # 3. Warning beep — low pulsing tone for UNSTABLE
-        n = int(sr * 0.25); t = np.linspace(0, 0.25, n, False)
-        w = np.sin(2 * np.pi * 200 * t) * (0.5 + 0.5 * np.sin(2 * np.pi * 8 * t))
-        self.sounds['warning'] = self._mk_sound(w * self._envelope(n, 0.01, 0.1), 0.2)
-
-        # 4. Low hum — continuous background drone for boot phase
-        n = int(sr * 3); t = np.linspace(0, 3, n, False)
-        w = np.sin(2 * np.pi * 55 * t) * 0.4 + np.sin(2 * np.pi * 110 * t) * 0.2
-        w += np.random.uniform(-0.05, 0.05, n)
-        self.sounds['hum'] = self._mk_sound(w * self._envelope(n, 0.3, 0.5), 0.08)
-
-        # 5. Glitch burst — harsh static noise for corruption transition
-        n = int(sr * 0.3)
-        w = np.random.uniform(-1, 1, n)
-        # Add some tonal crunch
-        t = np.linspace(0, 0.3, n, False)
-        w += np.sin(2 * np.pi * 150 * t) * 0.3
-        self.sounds['glitch'] = self._mk_sound(w * self._envelope(n, 0.005, 0.15), 0.2)
-
-        # 6. Signal lost alarm — descending sweep
-        n = int(sr * 0.4)
-        f = np.linspace(900, 200, n)
-        w = np.sin(2 * np.pi * np.cumsum(f / sr))
-        self.sounds['alarm'] = self._mk_sound(w * self._envelope(n, 0.01, 0.15), 0.18)
-
-        # 7. Corruption crackle — repeating static pops during phase 2
-        n = int(sr * 0.08)
-        w = np.random.uniform(-1, 1, n) * self._envelope(n, 0.002, 0.04)
-        self.sounds['crackle'] = self._mk_sound(w, 0.1)
-
-        # 8. Screen flash hit — sharp impact before RUN
-        n = int(sr * 0.15); t = np.linspace(0, 0.15, n, False)
-        w = np.sin(2 * np.pi * 80 * t) + np.random.uniform(-0.6, 0.6, n)
-        self.sounds['flash_hit'] = self._mk_sound(w * self._envelope(n, 0.002, 0.1), 0.3)
-
-        # 9. RUN bass impact — deep sub-bass slam
-        n = int(sr * 0.6); t = np.linspace(0, 0.6, n, False)
-        f = np.linspace(120, 35, n)
-        w = np.sin(2 * np.pi * np.cumsum(f / sr)) * 0.8
-        w += np.sin(2 * np.pi * 60 * t) * 0.4
-        w += np.random.uniform(-0.1, 0.1, n)
-        self.sounds['run_impact'] = self._mk_sound(w * self._envelope(n, 0.005, 0.3), 0.35)
-
-        # 10. Error beep — harsh dissonant tone for ERR0R line
-        n = int(sr * 0.15); t = np.linspace(0, 0.15, n, False)
-        w = np.sin(2 * np.pi * 440 * t) + np.sin(2 * np.pi * 466 * t)  # dissonant semitone
-        self.sounds['error_beep'] = self._mk_sound(w * self._envelope(n, 0.005, 0.06), 0.15)
-
-    def _play(self, name):
-        """Play a sound if it exists."""
-        if name in self.sounds:
-            try:
-                self.sounds[name].play()
-            except Exception:
-                pass
-
-    def _play_once(self, key, name):
-        """Play a sound only once (keyed by a unique identifier)."""
-        if key not in self._sound_triggers_fired:
-            self._sound_triggers_fired.add(key)
-            self._play(name)
-
+    # ---- the clock, and the sound on it ----------------------------------------------------
     def shorten(self):
-        """Come in at the ending: for a player who has seen it all before."""
+        """Come in at the dark before the title: for a player who has seen it all before."""
         self.start_from = self.SHORT_FROM
 
-    def _cue_times(self):
-        """Every one-shot sound, by its key, and when it plays."""
-        cues = {'hum': 0.0, 'first_wrong': self.GLITCH_AT, 'phase1_start': self.PHASE1_START,
-                'flash': self.BLACKOUT_TIME, 'run_slam': self.RUN_APPEAR}
-        cues.update({f'boot_{i}': self._answer_at(trigger, hold)
-                     for i, (trigger, full, hold) in enumerate(self.boot_lines) if full})
-        cues.update({f'corrupt_{i}': trigger for i, (trigger, _full) in enumerate(self.corrupt_lines)})
-        cues.update({f'voice_{i}': trigger for i, (trigger, _full) in enumerate(self.voice_lines)})
-        return cues
-
     def start(self):
+        # The city is built now, on the black before anything shows, rather than on the
+        # frame it first appears in: built there, it was a stall of a tenth of a second
+        # right on the cut into its sight
+        self.menu._menu_scene()
+        self.menu._menu_cache()
         self.start_time = time.time() - self.start_from
         # Coming in part-way, what has already happened has already been heard: without
         # this every cue before the start point would fire at once on the first frame
-        self._sound_triggers_fired |= {key for key, at in self._cue_times().items() if at < self.start_from}
-
-    def _corruption_at(self, into):
-        """The staircase, interpolated between its keyframes."""
-        curve = self.CORRUPT_CURVE
-        if into <= curve[0][0]:
-            return curve[0][1]
-        for (t0, v0), (t1, v1) in pairwise(curve):
-            if into <= t1:
-                return v0 + (v1 - v0) * (into - t0) / (t1 - t0)
-        return curve[-1][1]
-
-    def _glitch_text(self, text, intensity):
-        out = list(text)
-        for i in range(len(out)):
-            if random.random() < intensity:
-                up = out[i].upper()
-                if up in self.gmap:
-                    out[i] = self.gmap[up]
-                elif out[i].isalpha():
-                    out[i] = random.choice('!@#$%^&*<>?/|\\{}')
-        return ''.join(out)
-
-    def _typewriter(self, full, trigger, elapsed, speed=None, hold=None):
-        """Characters appearing one at a time; *hold* is (character, seconds) to wait."""
-        speed = self.char_speed if speed is None else speed
-        dt = elapsed - trigger
-        if dt < 0: return ""
-        if hold is not None:
-            reached = hold[0] * speed
-            if dt > reached:
-                dt = reached + max(0.0, dt - reached - hold[1])
-        n = int(dt / speed)
-        return full[:min(n, len(full))]
-
-    def _answer_at(self, trigger, hold):
-        """When a held line finishes waiting -- which is when its beep should land."""
-        return trigger if hold is None else trigger + hold[0] * self.char_speed + hold[1]
-
-    def update(self, dt):
-        if self.start_time is None:
-            self.start()
-        el = time.time() - self.start_time
-
-        # Phase transitions
-        if el < self.PHASE1_START:
-            self.phase = 0
-        elif el < self.PHASE2_START:
-            self.phase = 1
-        else:
-            self.phase = 2
-
-        # ---- Sound triggers ----
-        # Phase 0: hum starts at boot
-        self._play_once('hum', 'hum')
-
-        # Boot line beeps.  A held line beeps when its answer arrives, not when it starts
-        for i, (trigger, full, hold) in enumerate(self.boot_lines):
-            if full == "": continue
-            if el >= self._answer_at(trigger, hold):
-                if "OK" in full:
-                    self._play_once(f'boot_{i}', 'ok_beep')
-                elif "UNSTABLE" in full:
-                    self._play_once(f'boot_{i}', 'warning')
-                else:
-                    self._play_once(f'boot_{i}', 'boot_beep')
-
-        # Something is wrong before anything says so
-        if el >= self.GLITCH_AT:
-            self._play_once('first_wrong', 'crackle')
-
-        # Phase 1 transition: glitch burst
-        if el >= self.PHASE1_START:
-            self._play_once('phase1_start', 'glitch')
-
-        # Corruption line sounds
-        for i, (trigger, full) in enumerate(self.corrupt_lines):
-            if el >= trigger:
-                if "SIGNAL LOST" in full:
-                    self._play_once(f'corrupt_{i}', 'alarm')
-                elif "ERR0R" in full:
-                    self._play_once(f'corrupt_{i}', 'error_beep')
-                else:
-                    self._play_once(f'corrupt_{i}', 'crackle')
-
-        # The voice gets the low pulsing tone, not a crackle: it has to land
-        for i, (trigger, _full) in enumerate(self.voice_lines):
-            if el >= trigger:
-                self._play_once(f'voice_{i}', 'warning')
-
-        # Random crackle, following the intensity -- so the quiet before the voice
-        # is actually quiet rather than merely less bright
-        if self.phase == 1 and random.random() < 0.045 * self.corruption_intensity:
-            self._play('crackle')
-
-        # Phase 2 transition: flash hit + RUN impact
-        if el >= self.BLACKOUT_TIME:
-            self._play_once('flash', 'flash_hit')
-        if el >= self.RUN_APPEAR:
-            self._play_once('run_slam', 'run_impact')
-
-        # Loading bar.  It stops just short of full and hangs there: a bar that fills
-        # smoothly to 100% says the machine is fine, and this one is not.
-        if self.BAR_START < el:
-            raw = (el - self.BAR_START) / (self.BAR_END - self.BAR_START)
-            self.loading_bar_progress = min(self.BAR_STALL, raw * self.BAR_STALL)
-
-        # Corruption: read off CORRUPT_CURVE, which is shaped rather than computed
-        if self.phase == 1:
-            self.corruption_intensity = self._corruption_at(el - self.PHASE1_START)
-        elif self.phase == 0:
-            self.corruption_intensity = 0.0
-
-        # Flicker
-        if el > self.next_flicker:
-            self.flicker_dur = random.uniform(0.02, 0.08)
-            self.next_flicker = el + (random.uniform(0.1, 0.4) if self.phase == 1
-                                      else random.uniform(0.5, 1.5))
-
-        # Shake
-        if self.phase == 1:
-            m = int(self.corruption_intensity * 8)
-            self.shake_x = random.randint(-m, m)
-            self.shake_y = random.randint(-m, m)
-        else:
-            self.shake_x = self.shake_y = 0
-
-        # Glitch slices
-        if self.phase == 1 and random.random() < self.corruption_intensity * 0.85:
-            ci = self.corruption_intensity
-            reach = int(20 + 70 * ci)
-            self.glitch_slices = [(random.randint(0, HEIGHT), random.randint(2, int(6 + 26 * ci)),
-                                   random.randint(-reach, reach))
-                                  for _ in range(random.randint(1, int(3 + 7 * ci)))]
-        elif random.random() < 0.3:
-            self.glitch_slices = []
-
-        if el >= self.TRANSITION:
-            self.finished = True
+        self._fired |= {(name, at) for name, times in self.CUES.items() for at in times
+                        if at < self.start_from}
 
     def elapsed(self):
         return 0.0 if self.start_time is None else time.time() - self.start_time
 
+    def update(self, dt):
+        if self.start_time is None:
+            self.start()
+        el = self.elapsed()
+        for name, times in self.CUES.items():
+            for at in times:
+                if el >= at and (name, at) not in self._fired:
+                    self._fired.add((name, at))
+                    # A cue a stall made late is out of step with the picture, and a
+                    # pile of them at once is noise: it is dropped, not caught up
+                    if self.enabled and el - at < self.LATE_S:
+                        self._play(name)
+        if el >= self.HIT and 'music' not in self._fired:
+            self._fired.add('music')
+            self._music_due = True
+        if el >= self.TRANSITION:
+            self.finished = True
+
+    def _play(self, name):
+        snd = self.sounds.get(name)
+        if snd is None:
+            return
+        try:
+            snd.set_volume(self.volume)
+            channel = snd.play()
+        except Exception:
+            return
+        if channel is not None:
+            self._channels.append(channel)
+
+    def take_music(self):
+        """True once, at the slam: when the menu's music should start under it."""
+        due, self._music_due = self._music_due, False
+        return due
+
+    def stop(self):
+        """Cut everything it is playing: skipped, the rain and the riser do not play on."""
+        for channel in self._channels:
+            try:
+                channel.stop()
+            except Exception:
+                pass
+        self._channels = []
+
+    def _speed(self, t):
+        """How fast the street goes by: still, then a bolt to full tilt, then time slowing."""
+        if t < self.BOLT:
+            return 22.0
+        v = self.RUN_SPEED * in_quad(window(t, self.BOLT, self.BOLT + 0.55)) + 22
+        if t > self.LUNGE + 0.06:
+            v *= 0.14
+        return v
+
+    def _cam(self, t):
+        """The distance the street has gone by, integrated, so the slow-down never jumps."""
+        if self._cam_table is None:
+            step, cam, table = 1 / 240, 0.0, []
+            for i in range(int(self.TRANSITION / step) + 2):
+                table.append(cam)
+                cam += self._speed(i * step) * step
+            self._cam_table = (step, table)
+        step, table = self._cam_table
+        return table[max(0, min(len(table) - 1, int(t / step)))]
+
+    # ---- drawing ------------------------------------------------------------------------
+    def _buffer(self):
+        out = self._buffers[self._next_buffer]
+        self._next_buffer ^= 1
+        return out
+
+    def _prepare_title(self):
+        """What the title needs, built in the half second of black before it, where a
+        frame has nothing else to do, rather than in the frames it slams in."""
+        self._prepared = True
+        for h, col in self.STREAKS:
+            self._streak_art(h, col)
+        art = self.menu.logo_at(self.LOGO_W)
+        self._ghosts = []
+        for col in ((255, 0, 70), (0, 200, 255)):
+            ghost = art.copy()
+            ghost.fill((*col, 255), special_flags=pygame.BLEND_RGBA_MULT)
+            self._ghosts.append(ghost)
+
     def draw(self, surface):
         if self.start_time is None:
             return
-        el = time.time() - self.start_time
-        self.surf.fill((0, 0, 0))
+        t = self.elapsed()
+        if t >= self.BLACKOUT and not self._prepared:
+            self._prepare_title()
+        if t < self.EYES_OPEN and not getattr(self, '_warm', False):
+            # The city and its grade once, under the black before the eyes: their first
+            # frame cost three, and it fell on the cut into its sight
+            self._warm = True
+            self._street_scene(surface, t, 400)
+            pygame.transform.grayscale(surface, self._buffer())
+        gfx.fill(surface, (0, 0, 0))
+        if t < self.POV:
+            self._draw_eyes(surface, t)
+        elif t < self.BOLT:
+            self._draw_sight(surface, t)
+        elif t < self.BLACKOUT:
+            self._draw_chase(surface, t)
+        elif t >= self.SLAM:
+            self._draw_title(surface, t)
+        # (between the claws and the slam: nothing at all, the reason the title lands)
+        if self.HINT[0] < t < self.HINT[1]:
+            c = int(105 * min(1.0, (t - self.HINT[0]) / 0.5))
+            hs = self.mono.render("PRESS ANY KEY TO SKIP", True, (c, c, int(c * 1.1)))
+            gfx.blit(surface, hs, (WIDTH - hs.get_width() - 48, HEIGHT - 44))
 
-        if self.phase == 0:   self._draw_boot(el)
-        elif self.phase == 1: self._draw_corrupt(el)
-        elif self.phase == 2: self._draw_run(el)
-
-        # Scanlines
-        gfx.blit(self.surf, self.scanline_surf, (0, 0))
-
-        # Flicker — never over the cut, which is supposed to be white
-        if self.phase == 2 and el - self.BLACKOUT_TIME < self.FLASH_S:
-            self.flicker_dur = 0
-        if self.flicker_dur > 0:
-            fl = gfx.surface((WIDTH, HEIGHT))
-            fl.fill((0, 0, 0))
-            fl.set_alpha(random.randint(40, 120))
-            gfx.blit(self.surf, fl, (0, 0))
-            self.flicker_dur -= 1 / 60
-
-        # Glitch displacement
-        for gy, gh, gx in self.glitch_slices:
-            if 0 < gy < HEIGHT - gh:
-                strip = gfx.subsurface(self.surf, (0, gy, WIDTH, gh)).copy()
-                gfx.blit(self.surf, strip, (gx, gy))
-
-        surface.fill((0, 0, 0))
-        gfx.blit(surface, self.surf, (self.shake_x, self.shake_y))
-
-    def _accent(self, el):
-        """The terminal's green, drifting towards the game's cyan as it comes up.
-
-        RUN. is cyan and the city behind it is cyan, so the sequence should already
-        be heading there rather than arriving in a colour it has not used.
-        """
-        k = max(0.0, min(1.0, el / self.PHASE1_START))
-        return (0, 255, int(150 + 105 * k))
-
-    def _draw_panel(self, el, alpha=1.0):
-        """The terminal itself: a panel with weight, rather than a hairline round nothing."""
-        x, y, w, h = self.PANEL
-        r, g, b = self._accent(el)
-        gfx.rect(self.surf, (2, 9, 8), (x, y, w, h))
-        gfx.rect(self.surf, (int(r * .28 * alpha), int(g * .28 * alpha), int(b * .28 * alpha)),
-                 (x, y, w, h), 1)
-        for cx, cy, dx, dy in ((x, y, 1, 1), (x + w, y, -1, 1), (x, y + h, 1, -1), (x + w, y + h, -1, -1)):
-            tick = (int(r * .85 * alpha), int(g * .85 * alpha), int(b * .85 * alpha))
-            gfx.line(self.surf, tick, (cx, cy), (cx + 26 * dx, cy), 2)
-            gfx.line(self.surf, tick, (cx, cy), (cx, cy + 26 * dy), 2)
-        head = self.mono_sm.render("NEURAL LINK  //  SESSION 0001", True,
-                                   (int(r * .5), int(g * .5), int(b * .5)))
-        gfx.blit(self.surf, head, (x + 22, y - 24))
-
-    def _draw_boot(self, el):
-        """Phase 0: the terminal comes up, and is already wrong."""
-        self._draw_panel(el)
-        accent = self._accent(el)
-        # One flicker, and every printed line briefly goes wrong, a good second and a
-        # half before anything reports a problem.  You are meant to half-miss it.
-        wrong = self.GLITCH_AT <= el < self.GLITCH_AT + self.GLITCH_S
-        if wrong:
-            self.flicker_dur = max(self.flicker_dur, 0.05)
-        nudge = random.randint(-3, 3) if wrong else 0
-        y = self.TEXT_Y
-        last_col = accent
-        for trigger, full, hold in self.boot_lines:
-            if el < trigger: break
-            if full == "":
-                self._draw_bar(y + 8)
-                y += self.LINE_H; continue
-            shown = self._typewriter(full, trigger, el, hold=hold)
-            if wrong:
-                shown = self._glitch_text(shown, 0.28)
+    # 0: the dark, and something in it
+    def _draw_eyes(self, surface, t):
+        opened = out_back(window(t, self.EYES_OPEN, self.EYES_OPEN + 0.3))
+        blink = 1 - 0.95 * math.sin(math.pi * window(t, 1.16, 1.30))
+        narrow = 1 - 0.35 * out_cubic(window(t, 1.42, 1.55))
+        open_k = opened * blink * narrow
+        k = 12.0
+        cx, cy = WIDTH // 2 + 40, HEIGHT // 2 + 10
+        feet = (cx - eye_positions(0)[0][0] * k - 4.5 * k, cy + 33 * k)
+        # The hood, barely: a rim of red light over the eyes, from its back over the crown
+        rim = window(t, self.EYES_OPEN + 0.15, 1.4) * (0.75 + 0.25 * math.sin(t * 3))
+        if rim > 0:
+            outline = phantom_parts(0)[0]
+            arc = [(feet[0] + x * k, feet[1] + y * k) for x, y in outline[-2:] + outline[:7]]
+            layer = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            gfx.lines(layer, (*NEON_RED, int(40 * rim)), False, arc, 22)
+            gfx.lines(layer, (*NEON_RED, int(120 * rim)), False, arc, 4)
+            gfx.blit(surface, layer, (0, 0))
+        for (ex, ey), brow in zip(eye_positions(0), (1, -1)):
+            self._eye_opening(surface, (feet[0] + ex * k, feet[1] + ey * k), 1.6 * k, open_k, brow)
+        for i, (at, line) in enumerate(((0.95, "> HUNT PROTOCOL"), (1.25, "> SEEKING"))):
+            shown = line[:int(max(0.0, t - at) / 0.025)]
             if shown:
-                if "UNSTABLE" in full:   col = (255, 190, 0)
-                elif "OK" in full:       col = (0, 255, 120)
-                else:                    col = accent
-                last_col = col
-                ts = self.mono_font.render("> " + shown, True, col)
-                gfx.blit(self.surf, ts, (self.TEXT_X + nudge, y))
-                if len(shown) < len(full) or int(el * 4) % 2 == 0:
-                    gfx.rect(self.surf, col, (self.TEXT_X + nudge + ts.get_width() + 3, y + 2, 13, 25))
-            y += self.LINE_H
+                gfx.blit(surface, self.mono_lg.render(shown, True, (200, 30, 50)), (60, 52 + i * 40))
 
-        if el > self.BAR_END and int(el * 3) % 2 == 0:
-            gfx.rect(self.surf, last_col, (self.TEXT_X + 14, y + 2, 13, 25))
-        self._draw_hint(el)
-
-    def _draw_hint(self, el):
-        """You can skip this, and on the twentieth launch you will want to know that."""
-        if not self.HINT_AT < el < self.PHASE2_START - 0.6:
+    def _eye_opening(self, surface, at, r, open_k, brow):
+        """An eye squashed flat and opening out."""
+        if open_k <= 0.02:
             return
-        fade = min(1.0, (el - self.HINT_AT) / 0.5) * (0.45 + 0.25 * math.sin(el * 2.4))
-        c = int(150 * max(0.0, fade))
-        if c > 8:
-            hs = self.mono_sm.render("PRESS ANY KEY TO SKIP", True, (c, c, int(c * 1.15)))
-            gfx.blit(self.surf, hs, (WIDTH - hs.get_width() - 56, HEIGHT - 52))
+        side = int(r * 8)
+        eye = gfx.surface((side, side), pygame.SRCALPHA)
+        burning_eye(eye, (side / 2, side / 2), r, brow)
+        w, h = pygame.Surface.get_size(eye)
+        squashed = gfx.wrap(pygame.transform.smoothscale(eye, (w, max(1, round(h * open_k)))))
+        gfx.blit(surface, squashed, (at[0] - side / 2, at[1] - side * open_k / 2))
 
-    def _draw_bar(self, y):
-        bw, bh, bx = 540, 18, self.TEXT_X
-        gfx.rect(self.surf, (0, 150, 100), (bx, y, bw, bh), 1)
-        fw = int(bw * self.loading_bar_progress)
-        if fw > 0:
-            for px in range(fw):
-                r = px / bw
-                gfx.line(self.surf, (int(r * 50), int(200 + r * 55), int(100 - r * 50)),
-                                 (bx + 1 + px, y + 1), (bx + 1 + px, y + bh - 2))
-        pct = int(self.loading_bar_progress * 100)
-        gfx.blit(self.surf, self.mono_font.render(f"  [{pct}%]", True, (0, 255, 150)), (bx + bw + 12, y - 6))
+    # 1: its sight
+    def _street_scene(self, surf, t, cam):
+        """The run's city and the menu's street, drawn onto the frame itself.
 
-    def _draw_voice(self, el, ci):
-        """The two lines that are not the terminal talking."""
-        for i, (trigger, full) in enumerate(self.voice_lines):
-            if el < trigger:
-                break
-            shown = self._typewriter(full, trigger, el, speed=self.VOICE_SPEED)
-            if not shown:
+        Always the frame, never a surface of its own: the city's layers are encoded for the
+        surface they are drawn onto, and moving them from one to another cost 60 ms --
+        a stall on whatever frame first did it, which was the one the menu takes over on.
+        """
+        m = self.menu
+        m._menu_scene().draw(surf, cam, t, game_time=m.MENU_NIGHT, world_x=m.MENU_DISTRICT_X)
+        m._draw_menu_traffic(surf, t)
+        m._draw_menu_haze(surf, m._menu_cache())
+        m._draw_menu_street(surf, cam)
+
+    def _draw_sight(self, surface, t):
+        m = self.menu
+        cam = 400 + (t - self.POV) * 22
+        self._street_scene(surface, t, cam)
+        # In its eyes the city is one colour, and only the droid is not
+        sight = self._buffer()
+        pygame.transform.grayscale(surface, sight)
+        sight.fill((255, 70, 82), special_flags=pygame.BLEND_RGB_MULT)
+        m._draw_menu_rain(sight, m._menu_cache(), t, cam)
+        me, y = m.MENU_PLAYER_SPRITE, m.MENU_STREET
+        gfx.blit(sight, ground_pool(int(130 * me), 26, (0, 95, 110)), (self.STAND_X - 65 * me, y - 13),
+                 special_flags=pygame.BLEND_RGB_ADD)
+        step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+        bot = runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step,
+                           out=(round(RUNNER_W * me), round(RUNNER_H * me)))
+        gfx.blit(sight, bot, (self.STAND_X - RUNNER_AX * me, y - RUNNER_AY * me))
+        notice = window(t, self.NOTICE, self.NOTICE + 0.1)
+        if notice > 0:                                          # its visor flares: it knows
+            vx, vy = self.STAND_X + 4, y - 61
+            gfx.blit(sight, glow_circle(30, int(12 * notice), (255, 60, 160, 255)), (vx - 15, vy - 15),
+                     special_flags=pygame.BLEND_RGB_ADD)
+            gfx.line(sight, (255, 200, 235), (vx - 16 * notice, vy), (vx + 16 * notice, vy), 1)
+        zoom = 1.0 if t < self.LOCK else (1.7 if t < self.ZOOM2 else 2.6)
+        if zoom > 1:
+            sight = self._zoomed(sight, (self.STAND_X + 2, y - 52), zoom)
+        gfx.blit(surface, sight, (0, 0))
+        self._hud(surface, t, zoom)
+
+    def _zoomed(self, surf, centre, z, smooth=False, anchor=None):
+        """A digital zoom on *centre* -- or holding *anchor* where it is on screen.
+
+        Chunky for its sight, a machine's zoom stepping in; smooth for the chase camera.
+        """
+        w, h = WIDTH / z, HEIGHT / z
+        if anchor is not None:
+            x, y = anchor[0] - anchor[0] / z, anchor[1] - anchor[1] / z
+        else:
+            x, y = centre[0] - w * 0.5, centre[1] - h * 0.62
+        x, y = max(0, min(WIDTH - w, x)), max(0, min(HEIGHT - h, y))
+        s = gfx.scale
+        part = pygame.Surface.subsurface(surf, (round(x * s), round(y * s), round(w * s), round(h * s)))
+        out = self._buffer()
+        (pygame.transform.smoothscale if smooth else pygame.transform.scale)(part, pygame.Surface.get_size(out), out)
+        return out
+
+    def _hud(self, surface, t, zoom):
+        red, hot = (255, 50, 70), (255, 220, 225)
+        for cx, cy, dx, dy in ((30, 30, 1, 1), (WIDTH - 30, 30, -1, 1), (30, HEIGHT - 30, 1, -1),
+                               (WIDTH - 30, HEIGHT - 30, -1, -1)):
+            gfx.line(surface, red, (cx, cy), (cx + 40 * dx, cy), 2)
+            gfx.line(surface, red, (cx, cy), (cx, cy + 40 * dy), 2)
+        gfx.blit(surface, self.mono.render("PHANTOM // SIGHT", True, red), (48, 44))
+        rng = random.Random(int(t * 30))
+        gfx.blit(surface, self.mono.render(f"RNG {rng.randint(300, 999):04d}m   ZOOM x{zoom:.1f}", True,
+                                           (200, 40, 60)), (48, HEIGHT - 62))
+        for i in range(24):                                     # the bearing ruler, sliding
+            y = 120 + (i * 20 + int(t * 90)) % 480
+            gfx.line(surface, (160, 30, 45), (WIDTH - 52, y), (WIDTH - 40 - (8 if i % 4 == 0 else 0), y), 1)
+        if t < self.LOCK:
+            rx, ry = self.reticle(t)
+            false_lock = self.FALSE_LOCK - 0.1 < t < self.FALSE_FREE
+            close = 0.5 * out_cubic(window(t, self.FALSE_LOCK - 0.1, self.FALSE_LOCK + 0.08)) if false_lock else 0
+            if t > self.FIND - 0.05:
+                close = out_expo(window(t, self.FIND - 0.05, self.LOCK))
+            self._brackets(surface, (rx, ry), 70 - 34 * close, red if close < 0.95 else hot, 2)
+            gfx.line(surface, red, (rx - 10, ry), (rx + 10, ry), 1)
+            gfx.line(surface, red, (rx, ry - 10), (rx, ry + 10), 1)
+            if false_lock and t > self.FALSE_LOCK and int(t * 14) % 2 == 0:
+                gfx.blit(surface, self.mono.render("NO MATCH", True, red), (rx + 46, ry - 8))
+            return
+        # Locked: the brackets tight round the droid, wherever the zoom has put it
+        sx, sy = WIDTH * 0.5, HEIGHT * 0.62
+        size = 34 * zoom * 0.9
+        self._brackets(surface, (sx, sy), size, hot if math.sin(t * 40) > -0.4 else red, 3)
+        ts = self.mono_lg.render("TARGET ACQUIRED", True, hot)
+        x, y = WIDTH // 2 - ts.get_width() // 2, int(sy - size - 70)
+        gfx.blit(surface, alpha_rect(ts.get_width() + 28, ts.get_height() + 12, (200, 10, 40, 200)), (x - 14, y - 6))
+        gfx.blit(surface, ts, (x, y))
+
+    @staticmethod
+    def _brackets(surface, c, half, colour, w):
+        x, y = c
+        arm = max(10, half * 0.45)
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            px, py = x + dx * half, y + dy * half
+            gfx.line(surface, colour, (px, py), (px - dx * arm, py), w)
+            gfx.line(surface, colour, (px, py), (px, py - dy * arm), w)
+
+    # 2: the chase
+    def _shot(self, t):
+        shot, since = 'wide', self.BOLT
+        for start, name in self.CUTS:
+            if t >= start:
+                shot, since = name, start
+        return shot, since
+
+    def _draw_chase(self, surface, t):
+        shot, since = self._shot(t)
+        cam = 400 + (self.BOLT - self.POV) * 22 + self._cam(t) - self._cam(self.BOLT)
+        if shot == 'wide':
+            frame = self._wide(surface, t, cam)
+            shake = 2 + 7 * window(t, self.PHANTOM_IN, self.LUNGE)
+        else:
+            frame = self._closeup(t, since, cam, phantom=shot == 'cu_phantom')
+            shake = 5 if shot == 'cu_phantom' else 4
+        if t > self.SLASH:
+            frame = self._torn(frame, t)
+            shake = 18
+        rng = random.Random(int(t * 60))
+        gfx.fill(surface, (0, 0, 0))
+        gfx.blit(surface, frame, (rng.uniform(-shake, shake), rng.uniform(-shake, shake)))
+        flood = window(t, self.BOLT, self.BOLT + 0.32)
+        if flood < 1:
+            self._bolt_tear(surface, t, flood)
+        # A cut lands with a flash of the shot's own colour
+        k = 1 - window(t, since, since + 0.08)
+        if k > 0 and since != self.BOLT:
+            col = NEON_RED if shot == 'cu_phantom' else NEON_CYAN if shot == 'cu_runner' else WHITE
+            gfx.fill(surface, tuple(int(c * 0.27 * k) for c in col), None, pygame.BLEND_RGB_ADD)
+        if t > self.SLASH:
+            self._claws(surface, t)
+
+    def _wide(self, surface, t, cam):
+        m = self.menu
+        scene = surface                 # the city on the frame itself, then zoomed off it: see _street_scene
+        self._street_scene(scene, t, cam)
+        m._draw_menu_reflection(scene, t)
+        m._draw_menu_rain(scene, m._menu_cache(), t, cam)
+        y = m.MENU_STREET
+        z = self.WIDE_ZOOM
+        frame = self._zoomed(scene, (WIDTH * 0.5, y), z, smooth=True, anchor=(WIDTH * 0.5, y))
+        y += 16
+        # The droid: kicked forward by the bolt, the camera catching it up
+        rx = Track((self.BOLT, 760.0), (self.BOLT + 0.28, 960.0, out_expo),
+                   (self.BOLT + 1.2, WIDTH * self.RUN_X, in_out_cubic))(t)
+        # It: in from the left, closing in steps, then the lunge
+        px = Track((self.PHANTOM_IN, -200.0), (5.35, rx - 520, out_cubic), (6.4, rx - 400, in_out_cubic),
+                   (7.3, rx - 290, in_out_cubic), (self.WINDUP, rx - 235, in_out_cubic),
+                   (self.LUNGE, rx - 245), (self.SLASH, rx - 80, out_expo))(t)
+        px += math.sin(t * 5) * 8
+        step = crouch_step(window(t, self.WINDUP, self.LUNGE - 0.05)) if self.WINDUP <= t < self.LUNGE else 0
+        lunge = window(t, self.LUNGE, self.SLASH)
+        lift = -math.sin(math.pi * min(1.0, lunge * 1.2)) * 90 if lunge > 0 else 0.0
+        pk, rk = m.MENU_SPRITE * z, m.MENU_PLAYER_SPRITE * z
+        if t > self.PHANTOM_IN:
+            m._draw_menu_streaks(frame, t * 2.5, px - ANCHOR_X * pk + 30, y - 150, y - 40, NEON_RED, 8)
+            gfx.blit(frame, ground_pool(int(170 * pk), 40, (150, 12, 40)), (px - 85 * pk, y - 20),
+                     special_flags=pygame.BLEND_RGB_ADD)
+            stretch = (1 + 0.45 * lunge, 1 - 0.15 * lunge)
+            phantom_big(frame, (px, y + lift), pk, int(t * PHANTOM_FPS * 2) % PHANTOM_FRAMES,
+                        step, stretch, eyes=1.0 + 0.8 * lunge)
+        m._draw_menu_streaks(frame, t * 2.5, rx - RUNNER_AX * rk + 16, y - 130, y - 40, NEON_CYAN, 7)
+        gfx.blit(frame, ground_pool(int(130 * rk), 34, (0, 95, 110)), (rx - 65 * rk, y - 17),
+                 special_flags=pygame.BLEND_RGB_ADD)
+        stride = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+        pose = 'dash' if t < self.BOLT + 0.5 or lunge > 0 else 'run'
+        bot = runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, pose, stride,
+                           out=(round(RUNNER_W * rk), round(RUNNER_H * rk)))
+        gfx.blit(frame, bot, (rx - RUNNER_AX * rk, y - RUNNER_AY * rk))
+        self._pillars(frame, cam)
+        # Time slows as it leaps: the camera pushes in on the two of them
+        push = in_out_cubic(window(t, self.LUNGE, self.SLASH))
+        if push > 0:
+            return self._zoomed(frame, ((px + rx) / 2, y - 70), 1 + 0.4 * push, smooth=True)
+        return frame
+
+    def _pillars(self, frame, cam):
+        """Supports of an overpass whipping by in front: the speed, said by something near."""
+        near = cam * 4.2
+        for i in range(-1, 3):
+            x = i * self.PILLAR_GAP - near % self.PILLAR_GAP + 300
+            if x < -400 or x > WIDTH + 200:
                 continue
-            y = 566 + i * 58
-            jx = random.randint(-int(2 + ci * 9), int(2 + ci * 9))
-            jy = random.randint(-int(ci * 4), int(ci * 4))
-            text = self._glitch_text(shown, ci * 0.22)
-            ts = self.voice_font.render(text, True, (255, 40, 110))
-            pos = (WIDTH // 2 - ts.get_width() // 2 + jx, y + jy)
-            if ci > 0.25:                      # a chromatic ghost, offset and dim
-                gs = self.voice_font.render(text, True, (90, 0, 60))
-                gfx.blit(self.surf, gs, (pos[0] + random.randint(-14, 14), pos[1] + random.randint(-4, 4)))
-            gfx.blit(self.surf, ts, pos)
+            for smear, a in ((150, 40), (90, 80), (40, 150), (0, 255)):
+                gfx.blit(frame, alpha_rect(130, HEIGHT, (6, 5, 14, a)), (x + smear, 0))
+            edge = NEON_PINK if int((near + 300 - x) // self.PILLAR_GAP) % 2 else NEON_CYAN
+            gfx.rect(frame, edge, (x, 0, 4, HEIGHT))
+            gfx.blit(frame, alpha_rect(18, HEIGHT, (*edge, 50)), (x - 7, 0))
 
-    def _draw_corrupt(self, el):
-        """Phase 1: the link breaks, and something comes through it."""
-        ci = self.corruption_intensity
+    def _closeup(self, t, since, cam, phantom):
+        surf = self._scene
+        col = NEON_RED if phantom else NEON_CYAN
+        gfx.fill(surf, (24, 4, 12) if phantom else (2, 14, 24))
+        # Speed lines streaming past behind the face: the only background a close-up needs
+        for y, x0, ln, w, a in self._lines:
+            x = WIDTH - ((x0 + t * 2600 * a) % (WIDTH + 600)) + 300
+            gfx.line(surf, tuple(int(v * (0.25 + 0.5 * a)) for v in col), (x, y), (x + ln * (1 + a), y), int(w))
+        push = 1 + 0.10 * window(t, since, since + 0.45)
+        if phantom:
+            k = 7.2 * push
+            phantom_big(surf, (WIDTH * 0.48 - 8 * k, HEIGHT * 0.5 + 34 * k), k,
+                        int(t * PHANTOM_FPS * 2) % PHANTOM_FRAMES, eyes=1.0 + 0.5 * math.sin(t * 30) ** 2)
+            return surf
+        # The droid, its own afterimages streaming off it
+        k = 4.0 * push
+        step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+        size = (round(RUNNER_W * k), round(RUNNER_H * k))
+        x, y = WIDTH * 0.55 - RUNNER_AX * k, HEIGHT * 0.5 + 34 * k - RUNNER_AY * k
+        for i, a in ((4, 30), (3, 50), (2, 80), (1, 120)):
+            gfx.blit(surf, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'dash', step, ghost=a, out=size),
+                     (x - i * 46, y))
+        gfx.blit(surf, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'dash', step, out=size), (x, y))
+        return surf
 
-        # The panel loses its grip on the screen as this goes on
-        self._draw_panel(el, max(0.0, 1.0 - ci * 1.4))
+    def _bolt_tear(self, surface, t, flood):
+        """Its red sight, ripped away in strips as the droid kicks off."""
+        rng = random.Random(int(t * 120))
+        for _ in range(int(14 * (1 - flood))):
+            gfx.blit(surface, alpha_rect(rng.randint(300, WIDTH), rng.randint(6, 40),
+                                         (255, 40, 60, int(150 * (1 - flood)))),
+                     (rng.randint(-200, WIDTH - 200), rng.randint(0, HEIGHT - 30)))
+        if flood < 0.25:
+            k = 0.55 * (1 - flood * 4)
+            gfx.fill(surface, (int(60 * k), int(255 * k), int(255 * k)), None, pygame.BLEND_RGB_ADD)
 
-        # The boot text, still there but going
-        y = self.TEXT_Y
-        for _, full, _hold in self.boot_lines:
-            if full == "": y += self.LINE_H; continue
-            corrupted = self._glitch_text(full, ci * 0.55)
-            c_val = max(0, int(255 * (1 - ci * 1.25)))
-            col = (0, c_val, max(0, int(200 * (1 - ci * 1.25))))
-            if c_val > 20:
-                ts = self.mono_font.render("> " + corrupted, True, col)
-                jx = random.randint(-int(ci * 6), int(ci * 6))
-                gfx.blit(self.surf, ts, (self.TEXT_X + jx, y))
-            y += self.LINE_H
+    @staticmethod
+    def _gouge(a, b, k, width):
+        """A tapered, slightly bowed claw mark from *a* toward *b*, drawn as far as *k*."""
+        left, right = [], []
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(dx, dy)
+        nx, ny = -dy / ln, dx / ln
+        for i in range(25):
+            u = i / 24 * k
+            bow = math.sin(math.pi * u) * 12
+            cx, cy = a[0] + dx * u + nx * bow, a[1] + dy * u + ny * bow
+            w = width * math.sin(math.pi * min(1.0, u / max(k, 1e-3))) ** 1.4
+            left.append((cx + nx * w, cy + ny * w))
+            right.append((cx - nx * w, cy - ny * w))
+        return left + right[::-1]
 
-        # What it still manages to report
-        y = self.TEXT_Y + self.LINE_H * 5 + 16
-        for trigger, full in self.corrupt_lines:
-            if el < trigger: break
-            shown = self._typewriter(full, trigger, el)
-            if shown:
-                corrupted = self._glitch_text(shown, ci * 0.35)
-                col = (255, 50, 50) if "ERR0R" in full else (255, max(0, int(200 - ci * 200)), 0)
-                jx = random.randint(-int(ci * 11), int(ci * 11))
-                jy = random.randint(-int(ci * 4), int(ci * 4))
-                ts = self.mono_font.render("> " + corrupted, True, col)
-                gfx.blit(self.surf, ts, (self.TEXT_X + jx, y + jy))
-                if ci > 0.35 and random.random() < 0.5:
-                    gc = (col[0] // 3, col[1] // 3, col[2] // 3)
-                    gs = self.mono_font.render("> " + corrupted, True, gc)
-                    gfx.blit(self.surf, gs, (self.TEXT_X + jx + random.randint(-22, 22),
-                                             y + jy + random.randint(-5, 5)))
-            y += self.LINE_H
+    def _claws(self, surface, t):
+        """Three marks raked across the frame, one after another, white-hot inside."""
+        layer = None
+        for i, (a, b) in enumerate(self.CLAW_LINES):
+            k = out_expo(window(t, self.SLASH + i * 0.035, self.SLASH + i * 0.035 + 0.08))
+            if k <= 0:
+                continue
+            if layer is None:                          # the glow, all three on one layer
+                layer = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            for w, c in ((54, (255, 20, 60, 40)), (30, (255, 30, 70, 100))):
+                gfx.polygon(layer, c, self._gouge(a, b, k, w))
+        if layer is not None:
+            gfx.blit(surface, layer, (0, 0))
+        for i, (a, b) in enumerate(self.CLAW_LINES):  # and the marks themselves, solid, over it
+            k = out_expo(window(t, self.SLASH + i * 0.035, self.SLASH + i * 0.035 + 0.08))
+            if k > 0:
+                for w, c in ((17, (255, 50, 90)), (10, (255, 190, 205)), (5, WHITE)):
+                    gfx.polygon(surface, c, self._gouge(a, b, k, w))
 
-        self._draw_voice(el, ci)
-        self._draw_hint(el)
+    TEAR_BAND = 3                   # rows of the torn frame moved together
 
-        # Static noise
-        if ci > 0.3:
-            nc = self.noise_surf.copy()
-            nc.set_alpha(int(ci * 60))
-            gfx.blit(self.surf, nc, (0, 0))
+    def _torn(self, frame, t):
+        """After the marks, the frame comes apart along them: each piece between two marks
+        shoved along its cut.  Moved a band of rows at a time, span by span -- one frame's
+        worth of pixels, where a masked copy of the frame per piece was four."""
+        k = out_cubic(window(t, self.SLASH + 0.1, self.BLACKOUT))
+        if k <= 0:
+            return frame
+        out = self._buffer()
+        gfx.fill(out, (0, 0, 0))
+        s = gfx.scale
+        shifts = [(round((i - 1.5) * 26 * k * 0.68 * s), round(-(i - 1.5) * 26 * k * 0.73 * s))
+                  for i in range(len(self.CLAW_LINES) + 1)]
+        band = max(1, round(self.TEAR_BAND * s))
+        width, height = pygame.Surface.get_size(out)
+        lines = [(a[0] * s, a[1] * s, (b[0] - a[0]) / (b[1] - a[1])) for a, b in self.CLAW_LINES]
+        blit = pygame.Surface.blit
+        for y in range(0, height, band):
+            yc = y + band / 2
+            xs = [0] + [min(width, max(0, round(ax + (yc - ay) * slope))) for ax, ay, slope in lines] + [width]
+            for x0, x1, (dx, dy) in zip(xs, xs[1:], shifts):
+                if x1 > x0:
+                    blit(out, frame, (x0 + dx, y + dy), (x0, y, x1 - x0 + 1, band))
+        return out
 
-        # Red flash, harder as it goes: the last half second is meant to be unpleasant
-        if ci > 0.55 and random.random() < 0.15 + 0.4 * ci:
-            fl = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            fl.fill((255, 0, 0, int(46 * ci)))
-            gfx.blit(self.surf, fl, (0, 0))
+    # 3: the title
+    def logo_rect(self, t):
+        """Where the title is at *t*: centred as it lands, then gliding to the menu's place for it."""
+        scale = Track((self.SLAM, 2.6), (self.HIT, 1.0, in_cubic), (self.HIT + 0.09, 1.035, out_quad),
+                      (self.HIT + 0.3, 1.0, in_out_cubic))(t)
+        hand = in_out_cubic(window(t, *self.HANDOFF))
+        mx, my, mw, mh = self.menu.logo_rect()
+        lw = self.LOGO_W * scale
+        lh = mh * lw / mw
+        w = lw + (mw - lw) * hand
+        h = lh + (mh - lh) * hand
+        cx = self.LOGO_C[0] + (mx + mw / 2 - self.LOGO_C[0]) * hand
+        cy = self.LOGO_C[1] + (my + mh / 2 - self.LOGO_C[1]) * hand
+        return (cx - w / 2, cy - h / 2, w, h)
 
-    def _draw_run(self, el):
-        """Phase 2: the cut, a held black beat, then RUN."""
-        dt_black = el - self.BLACKOUT_TIME
+    def _draw_title(self, surface, t):
+        m = self.menu
+        hand = in_out_cubic(window(t, *self.HANDOFF))
+        # The city comes up behind the title, the chase still going on in it: the menu's
+        # own scene on the menu's own clock, so the menu takes over without a jump
+        up = in_out_cubic(window(t, *self.CITY_UP))
+        if up > 0:
+            scene = surface
+            mt = pygame.time.get_ticks() / 1000
+            cam = mt * m.MENU_SCROLL
+            cache = m._menu_cache()
+            m._menu_scene().draw(scene, cam, mt, game_time=m.MENU_NIGHT, world_x=m.MENU_DISTRICT_X)
+            m._draw_menu_traffic(scene, mt)
+            m._draw_menu_haze(scene, cache)
+            m._draw_menu_street(scene, cam)
+            m._draw_menu_chase(scene, cam, mt)
+            m._draw_menu_reflection(scene, mt)
+            m._draw_menu_rain(scene, cache, mt, cam)
+            if hand > 0:
+                cache['scrim'].set_alpha(int(255 * hand))
+                gfx.blit(scene, cache['scrim'], (0, 0))
+                cache['scrim'].set_alpha(255, pygame.RLEACCEL)
+                m._draw_title_rule(scene, cache, hand)
+            if up < 1:                                  # rising out of the black
+                v = int(255 * up)
+                gfx.fill(surface, (v, v, v), None, pygame.BLEND_RGB_MULT)
+        x, y, w, h = self.logo_rect(t)
+        art = m.logo_at(w)
+        hit = t >= self.HIT
+        rng = random.Random(int(t * 60))
+        shake = 16 * (1 - window(t, self.HIT, self.HIT + 0.45)) if hit else 0
+        pos = (x + rng.uniform(-shake, shake), y + rng.uniform(-shake, shake))
+        fade_in = window(t, self.SLAM, self.SLAM + 0.05)
+        # Its colours pulled apart as it comes in, snapping together as it lands
+        split = 16 * (1 - out_cubic(window(t, self.HIT, self.HIT + 0.3)))
+        if hit and split > 0.5:
+            gx = self.LOGO_C[0] - self.LOGO_W / 2 + pos[0] - x
+            gy = pos[1] + h / 2 - self._ghosts[0].get_height() / 2
+            for ghost, sgn in zip(self._ghosts, (-1, 1)):
+                gfx.blit(surface, ghost, (gx + sgn * split, gy), special_flags=pygame.BLEND_RGB_ADD)
+        if fade_in < 1:
+            art = art.copy()
+            art.set_alpha(int(255 * fade_in))
+        gfx.blit(surface, art, pos)
+        if hit:
+            self._impact(surface, t, self.LOGO_C)
+        self._tagline(surface, t, y + h + 26, hand)
 
-        # The cut.  Held at full white for a moment before it decays, because the
-        # flicker pass that runs after this used to knock it down to a grey smear.
-        # What follows it is over half a second of nothing at all: the longest the
-        # sequence holds still, and the reason RUN. lands.
-        if dt_black < self.FLASH_S:
-            alpha = 255 if dt_black < 0.05 else int(255 * (1 - (dt_black - 0.05) / (self.FLASH_S - 0.05)))
-            fl = gfx.surface((WIDTH, HEIGHT)); fl.fill((255, 255, 255)); fl.set_alpha(alpha)
-            gfx.blit(self.surf, fl, (0, 0))
+    def _impact(self, surface, t, c):
+        k = window(t, self.HIT, self.HIT + 0.16)
+        if k < 1:
+            v = int(85 * (1 - k) ** 3)
+            gfx.fill(surface, (v, v, v), None, pygame.BLEND_RGB_ADD)
+        # An anamorphic streak through the title: the lens catching the hit
+        f = window(t, self.HIT, self.HIT + 0.7)
+        if f < 1:
+            reach = 200 + 900 * out_expo(f)
+            fade = (1 - f) ** 1.5
+            v = int(255 * fade)
+            for h, col in self.STREAKS:
+                base = self._streak_art(h, col)
+                st = pygame.transform.smoothscale(base, (gfx.px(reach * 2), pygame.Surface.get_height(base)))
+                st.fill((v, v, v), special_flags=pygame.BLEND_RGB_MULT)
+                gfx.blit(surface, st, (c[0] - reach, c[1] - h / 2 - 8), special_flags=pygame.BLEND_RGB_ADD)
+        ring = window(t, self.HIT, self.HIT + 0.5)
+        if ring < 1:
+            r = 60 + 620 * out_cubic(ring)
+            layer = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            gfx.circle(layer, (120, 255, 255, int(160 * (1 - ring) ** 2)), c, r, 3)
+            gfx.blit(surface, layer, (0, 0))
+        dt = t - self.HIT
+        if dt < 0.9:
+            fade = 1 - dt / 0.9
+            for ang, v, size, col in self._sparks:
+                d = v * dt * (1 - dt * 0.45)
+                x, y = c[0] + math.cos(ang) * d, c[1] + math.sin(ang) * d * 0.6 + 260 * dt * dt
+                tail = (x - math.cos(ang) * 22 * fade, y - math.sin(ang) * 13 * fade)
+                gfx.line(surface, tuple(int(cc * fade) for cc in col), tail, (x, y), max(1, int(size * fade)))
+
+    STREAKS = ((26, (0, 60, 90)), (10, (0, 160, 220)), (3, (200, 255, 255)))   # (height, colour) of each layer
+
+    @staticmethod
+    @functools.lru_cache(maxsize=8)
+    def _streak_art(h, col):
+        """A lens streak 128 across at full strength: brightest at its middle, stretched when used."""
+        w = 128
+        s = gfx.surface((w, h))
+        gfx.fill(s, (0, 0, 0))
+        for x in range(0, w, 2):
+            k = (1 - abs(x / w * 2 - 1)) ** 2.2
+            for y in range(h):
+                v = (1 - abs(y / max(1, h - 1) * 2 - 1)) ** 1.2 * k if h > 1 else k
+                gfx.rect(s, tuple(int(c * v) for c in col), (x, y, 2, 1))
+        return s
+
+    def _tagline(self, surface, t, y, hand):
+        """OUTRUN THE PHANTOM, decoding under the title, gone by the time it reaches the menu."""
+        fade = 1 - hand
+        if t < self.TAGLINE or fade <= 0.02:
             return
-
-        dt_run = el - self.RUN_APPEAR
-        if dt_run < 0:
-            return  # Tension beat — pure black
-
-        pulse = abs(math.sin(dt_run * 4)) * 0.3 + 0.7
-        glitch = random.random() < 0.08
-        text = random.choice(self.RUN_GLITCHES) if glitch else "RUN."
-
-        # Glow and letters in one patch, dimmed by the pulse (it sits on black)
-        patch = self._run_patch(text)
-        patch.set_alpha(int(255 * pulse))
-        jx = random.randint(-2, 2) if glitch else random.randint(-1, 1)
-        jy = random.randint(-2, 2) if glitch else random.randint(-1, 1)
-        gfx.blit(self.surf, patch, patch.get_rect(center=(WIDTH // 2 + jx, HEIGHT // 2 + jy)))
-
-        # White highlight
-        if pulse > 0.9:
-            ws = self._run_whites.get(text)
-            if ws is None:
-                ws = self._run_whites[text] = self.run_font.render(text, True, (255, 255, 255))
-            ws.set_alpha(int((pulse - 0.9) * 10 * 80))
-            gfx.blit(self.surf, ws, ws.get_rect(center=(WIDTH // 2, HEIGHT // 2)))
-
-        # Glitch slice
-        if glitch:
-            sy = HEIGHT // 2 + random.randint(-30, 30)
-            sh = random.randint(3, 12)
-            if 0 < sy < HEIGHT - sh:
-                strip = gfx.subsurface(self.surf, (0, sy, WIDTH, sh)).copy()
-                gfx.blit(self.surf, strip, (random.randint(-15, 15), sy))
-
-
-    def _run_patch(self, text):
-        """RUN. with its three glow layers, composed at full brightness.
-
-        On transparency rather than on black, so whatever it is drawn over cannot
-        show as a box around the word.  The glow layers are combined with RGBA_MAX
-        so the overlapping copies take the brightest value rather than accumulating
-        into a solid slab.
-        """
-        patch = self._run_patches.get(text)
-        if patch is None:
-            margin = 10
-            main = self.run_font.render(text, True, (0, 255, 255))
-            patch = gfx.surface((main.get_width() + margin * 2, main.get_height() + margin * 2),
-                                pygame.SRCALPHA)
-            for glow_col, off, a in [((0, 60, 60), 8, 130), ((0, 120, 120), 4, 180), ((0, 200, 200), 2, 220)]:
-                gs = self.run_font.render(text, True, glow_col)
-                gs.set_alpha(a)
-                for dx in range(-off, off + 1, max(1, off // 2)):
-                    for dy in range(-off, off + 1, max(1, off // 2)):
-                        gfx.blit(patch, gs, (margin + dx, margin + dy),
-                                 special_flags=pygame.BLEND_RGBA_MAX)
-            gfx.blit(patch, main, (margin, margin))
-            self._run_patches[text] = patch
-        return patch
+        text = "OUTRUN  THE  PHANTOM"
+        n = (t - self.TAGLINE) / 0.03
+        rng = random.Random(int(t * 24))
+        shown = ''.join(ch if i < n - 6 else (rng.choice('#%&@*/\\') if i < n and ch != ' ' else ' ')
+                        for i, ch in enumerate(text))
+        ts = self.tag_font.render(' '.join(shown), True, (int(140 * fade), int(220 * fade), int(235 * fade)))
+        gfx.blit(surface, ts, (WIDTH // 2 - ts.get_width() // 2, y))
 
 
 # ============================================================================
@@ -6754,7 +6901,6 @@ class TutorialSim(SimCore):
 
 class Game:
     def __init__(self):
-        self.boot_screen = BootScreen()
         self.state = STATE_BOOT_SCREEN
         self.sound = SoundManager()
         self.camera = Camera()
@@ -6765,6 +6911,8 @@ class Game:
         self.font_sm = get_font(24)
         self.menu = MenuSystem(); self.pause_menu = MenuSystem()
         self._setup_menus()
+        self.boot_screen = IntroScreen(self.menu)     # drawn from the menu's own city and title
+        self._intro_music = False                     # the intro started the menu's music on its slam
         # Load persistent save data
         self.save_data = self._load_save()
         self.high_score = self.save_data.get('high_score', 0)
@@ -8359,13 +8507,15 @@ class Game:
     def restart_game(self):
         self.start_game()
     def _finish_intro(self):
-        """Leave the boot sequence for the menu.  Seen, or skipped, it is short from now on."""
+        """Leave the intro for the menu.  Seen, or skipped, it is short from now on."""
         if not self.intro_seen:
             self.intro_seen = True
             self._save(bank_coins=False)
+        self.boot_screen.stop()
         self.state = STATE_MENU
         self._menu_enter_time = time.time()
-        self.sound.play_music('menu')
+        if not self._intro_music:                     # already rising under the title: not again
+            self.sound.play_music('menu')
 
     def to_menu(self):
         self._save()
@@ -8471,7 +8621,12 @@ class Game:
             self._poll_pad_rebind()
         # Handle boot screen
         if self.state == STATE_BOOT_SCREEN:
+            self.boot_screen.enabled = self.sound.enabled
+            self.boot_screen.volume = self.sound.sfx_volume
             self.boot_screen.update(dt)
+            if self.boot_screen.take_music():
+                self.sound.play_music('menu', fade_ms=IntroScreen.MUSIC_FADE_MS)
+                self._intro_music = True
             if self.boot_screen.finished:
                 self._finish_intro()
             return
@@ -9193,9 +9348,8 @@ class Game:
     def _get_guide_sections(self):
         """Return guide content as a list of (section_title, color, lines) tuples."""
         return [
-            # The boot sequence already sets this up -- the link drops, a voice says
-            # they are watching and not to stop -- and nothing else in the game ever
-            # picked the thread up.  This continues it rather than starting another.
+            # The intro shows this happening -- the Phantom hunting the city through its
+            # sight until it finds the droid -- and this puts it into words.
             ("THE SETUP", NEON_PURPLE, [
                 "Your signal link went down and you came up on your own. Nothing in this city is",
                 "supposed to be running unsupervised, and it noticed the moment you were.",

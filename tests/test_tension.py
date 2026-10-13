@@ -37,8 +37,11 @@ def test_it_stops_when_the_run_ends(g):
     assert g.sound.tension == 0.0
 
 
-def test_the_layer_is_baked_the_same_length_as_the_chase():
+def test_the_layer_divides_the_chase_exactly_so_the_two_stay_in_step():
+    # A quarter of the chase since it became a 32-bar arrangement: four of its loops to one
+    # of the chase's, sample for sample, without holding a chase's length of it in memory
+    from phantom_chase import audio
     pg = game.pygame
     tracks = {name: len(pg.sndarray.array(pg.mixer.Sound(str(game.AUDIO_DIR) + f"/music/{name}.ogg")))
               for name in ("game", "tension")}
-    assert tracks["game"] == tracks["tension"]
+    assert tracks["game"] == tracks["tension"] * (audio.CHASE_BARS // audio.TENSION_BARS)

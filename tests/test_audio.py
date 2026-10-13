@@ -1,6 +1,9 @@
 """Audio: the game loads the baked OGG files, and still synthesises when they are missing."""
 
+import pytest
+
 from phantom.headless import game
+from phantom_chase import audio
 
 pg = game.pygame
 
@@ -10,7 +13,7 @@ def test_every_sound_and_both_music_loops_load_from_the_baked_files():
     assert sounds.source == "baked"
     assert set(sounds.sounds) == set(game.SFX_NAMES)
     assert 15.5 < sounds.menu_music.get_length() < 16.5
-    assert 12.5 < sounds.game_music.get_length() < 13.1
+    assert sounds.game_music.get_length() == pytest.approx(audio.CHASE_BARS * 1.6, abs=0.01)
 
 
 def test_muting_and_unmuting_brings_the_same_track_back():
@@ -125,3 +128,69 @@ def test_a_track_the_tension_layer_and_an_effect_fit_together():
     for name in game.MUSIC_NAMES:
         if name.startswith("game"):
             assert peak(sounds.music[name]) + peak(sounds.music["tension"]) + loudest_effect < 1.2, name
+
+
+# ---- the chase tracks: arranged, and seamless where they loop ---------------------------------
+# Every chase track was one 8-bar phrase, 12.8 s, heard fifteen times over an average run, and
+# each faded to silence over its last 0.1 s and back in over its first: a dip in the music every
+# 12.8 s, with the downbeat kick swallowed in it.
+
+def _mono(sound):
+    return game.pygame.sndarray.array(sound)[:, 0].astype(float) / 32768
+
+
+CHASE_TRACKS = [name for name in game.MUSIC_NAMES if name.startswith("game")]
+
+
+def test_every_chase_track_is_the_whole_arrangement():
+    sounds = game.SoundManager()
+    bar_s = 4 * 60 / 150
+    for name in CHASE_TRACKS:
+        assert len(_mono(sounds.music[name])) / 44100 == pytest.approx(audio.CHASE_BARS * bar_s, abs=0.01), name
+
+
+def test_the_arrangement_changes_from_phrase_to_phrase():
+    """Compared above the bass, where the riff, the stabs and the hats are: the bass and
+    kick run through every phrase, so a whole-band comparison is mostly what they share."""
+    import numpy as np
+    track = _mono(game.SoundManager().music["game"])
+    phrase = round(8 * 4 * 60 / 150 * 44100)            # eight bars
+    assert len(track) >= 4 * phrase
+
+    def above_bass(x):
+        spectrum = np.fft.rfft(x)
+        spectrum[np.fft.rfftfreq(len(x), 1 / 44100) < 500] = 0
+        return np.fft.irfft(spectrum, len(x))
+
+    def rms(x):
+        return float(np.sqrt(np.mean(x ** 2)))
+    a, b, breakdown, peak = (above_bass(track[i * phrase:(i + 1) * phrase]) for i in range(4))
+    for other in (b, breakdown, peak):
+        assert rms(a - other) > 0.5 * rms(a), "a phrase that is the first one again is a loop, not a section"
+    assert rms(peak) > 1.2 * rms(a), "the last phrase lifts: the riff an octave wider, open hats"
+
+
+@pytest.mark.parametrize("name", game.MUSIC_NAMES)
+def test_a_loop_does_not_dip_where_it_meets_itself(name):
+    """The seam is as loud as every other bar line: the music is staccato, so a bar's
+    last few milliseconds are quiet anyway, and the seam is held to the same measure."""
+    import numpy as np
+    track = _mono(game.SoundManager().music[name])
+    bar = round((2.0 if name == "menu" else 1.6) * 44100)
+    win = 44100 // 25                                   # 40 ms either side of the line
+
+    def around(line):
+        return np.concatenate([track[line - win:line], track[line:line + win]]) if line else             np.concatenate([track[-win:], track[:win]])
+
+    def rms(x):
+        return float(np.sqrt(np.mean(x ** 2)))
+    lines = [rms(around(i * bar)) for i in range(1, len(track) // bar)]
+    assert rms(around(0)) > 0.5 * float(np.median(lines)), f"{name} dips where it loops"
+
+
+@pytest.mark.parametrize("name", game.MUSIC_NAMES)
+def test_a_loop_does_not_click_where_it_meets_itself(name):
+    import numpy as np
+    track = _mono(game.SoundManager().music[name])
+    steps = np.abs(np.diff(track))
+    assert abs(track[0] - track[-1]) <= np.percentile(steps, 99.9), name

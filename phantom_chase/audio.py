@@ -40,6 +40,35 @@ def _level(wave, ceiling, gain=None):
         out *= 0.95 / peak
     return (out * 32767).astype(np.int16)
 
+# The chase is arranged rather than looped: CHASE_BARS in four 8-bar phrases.  The tension
+# layer under it is a quarter of that, which divides it exactly, so the two never drift.
+CHASE_BARS = 32
+TENSION_BARS = 8
+LOOP_TAIL_S = 0.6           # what rings on past the end of a loop is folded back onto its start
+
+
+def chase_phrase(bar):
+    """Which part of the chase a bar is in: the groove, its variation, the breakdown's
+    'drop' and 'build', and 'D', the groove an octave wider."""
+    part = (bar % CHASE_BARS) // 8
+    if part == 2:
+        return 'drop' if bar % 8 < 4 else 'build'
+    return ('A', 'B', None, 'D')[part]
+
+
+def _fold_loop(wave, length):
+    """A loop *length* samples long, with whatever rang past its end added back onto its start.
+
+    The music is written sample-exactly to the beat, so the end of a loop runs straight
+    into its start.  The tracks used to fade out over their last 0.1 s and in over their
+    first instead: a dip every time round, with the downbeat kick swallowed in it.
+    """
+    out = wave[:length].copy()
+    tail = wave[length:]
+    out[:len(tail)] += tail
+    return out
+
+
 # Audio baked from the synthesis below by tools/bake_audio.py. Loading the files is
 # faster than synthesising at start-up, and needs no numpy. If any file is missing
 # the game synthesises instead.
@@ -250,7 +279,10 @@ class SoundManager:
                 a_len = a_e - a_s
                 a_t = np.linspace(0, sixteenth * 0.7, a_len, False)
                 arp[a_s:a_e] += np.sin(2 * np.pi * note * a_t) * np.exp(-a_t * 14) * 0.20
-            mix[s0:s1] += bass + pad + arp
+            # A chord's sustained tones start and stop at the change, mid-cycle: ease them
+            # in and out over 5 ms there, or every change -- the loop's seam among them -- clicks
+            edges = np.minimum(1, seg_t / 0.005) * np.minimum(1, (2 * bar - seg_t) / 0.005)
+            mix[s0:s1] += (bass + pad) * edges + arp
 
         kick_interval = int(beat * sr)
         for i in range(total_bars * 4):
@@ -278,147 +310,122 @@ class SoundManager:
                 snare = (np.sin(2 * np.pi * 200 * sn_t) * 0.5 + np.random.uniform(-1, 1, sn_len) * 0.5)
                 mix[pos:pos + sn_len] += snare * np.exp(-sn_t * 30) * 0.20
 
-        fade = int(sr * 0.15)
-        mix[:fade] *= np.linspace(0, 1, fade)
-        mix[-fade:] *= np.linspace(1, 0, fade)
-        s = _level(mix, MUSIC_PEAK)
+        s = _level(mix, MUSIC_PEAK)     # no fade at the ends: it would dip every time round
         self.menu_music = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
     def _generate_game_music(self):
-        """High-energy chase track — Pump-It / Misirlou inspired.
+        """The chase: 150 BPM, the Misirlou scale, four-on-the-floor -- arranged, not looped.
 
-        150 BPM, Phrygian dominant scale riffs, heavy four-on-the-floor
-        kicks, driving 16th hi-hats, aggressive bass, and synth stabs.
-        ~12 seconds seamless loop.
+        It was one 8-bar phrase, 12.8 s, played fifteen times over an average run.  It is
+        CHASE_BARS long now, in four phrases (see chase_phrase): the groove, a variation on
+        it, a breakdown that drops to half time and builds back with a roll and a riser, and
+        the groove again an octave wider, turning back into the top with a fill.  The same
+        instruments, key and chords throughout, so every district's layer still sits on it.
         """
-        sr = 44100
-        bpm = 150
-        beat = 60.0 / bpm           # 0.4s per beat
-        bar = beat * 4              # 1.6s per bar
-        total_bars = 8              # ~12.8 seconds
-        total_len = int(sr * bar * total_bars)
-        bar_samples = int(sr * bar)
+        sr, bpm = 44100, 150
+        beat = 60.0 / bpm
+        bar = beat * 4
+        n = int(round(sr * bar * CHASE_BARS))
+        mix = np.zeros(n + int(sr * LOOP_TAIL_S))
+        rng = np.random.default_rng(150)        # its own noise, so its length moves no other sound's
 
-        # Phrygian dominant scale from E  (the Misirlou scale)
-        # E4, F4, G#4, A4, B4, C5, D5, E5
+        def at(bar_i, beats=0.0):
+            return int(round((bar_i * 4 + beats) * beat * sr))
+
+        def put(pos, wave):
+            mix[pos:pos + len(wave)] += wave
+
+        # Phrygian dominant from E (the Misirlou scale): E4 F4 G#4 A4 B4 C5 D5 E5
         SCALE = [329.63, 349.23, 415.30, 440.00, 493.88, 523.25, 587.33, 659.25]
-        # Bass roots for 4 chord sections (2 bars each): Em, F, Am, Bdim
-        BASS = [82.41, 87.31, 110.00, 123.47]
-        # Chord tones for stabs
-        STAB_CHORDS = [
-            (164.81, 207.65, 246.94),   # Em: E3, G#3, B3
-            (87.31, 110.00, 130.81),    # F:  F2, A2, C3
-            (110.00, 138.59, 164.81),   # Am: A2, C#3, E3
-            (123.47, 146.83, 185.00),   # B:  B2, D3, F#3
-        ]
-
-        mix = np.zeros(total_len)
-
-        # ═══ RAPID MISIRLOU-STYLE RIFF ═══
-        # Pattern: fast 16th-note runs up and down the scale
+        BASS = [82.41, 87.31, 110.00, 123.47]           # a chord every 2 bars: Em, F, Am, B
+        STAB_CHORDS = [(164.81, 207.65, 246.94), (87.31, 110.00, 130.81),
+                       (110.00, 138.59, 164.81), (123.47, 146.83, 185.00)]
+        RIFFS = (
+            (0, 1, 2, 3, 4, 5, 6, 7, 7, 6, 5, 4, 3, 2, 1, 0),      # up the scale and down
+            (0, 7, 0, 7, 0, 5, 3, 1, 2, 3, 4, 5, 7, 5, 3, 0),      # octave jumps
+            (0, 0, 7, 0, 6, 0, 5, 0, 4, 0, 3, 0, 2, 1, 0, 1),      # picked against the root
+            (2, 1, 0, 1, 2, 3, 4, 3, 5, 4, 3, 2, 1, 2, 0, 7),      # turning round the third
+        )
         sixteenth = beat / 4
-        # Riff patterns (scale indices) — 16 notes per bar repeating
-        riff_pattern = [
-            0, 1, 2, 3, 4, 5, 6, 7,    # ascending run
-            7, 6, 5, 4, 3, 2, 1, 0,    # descending run
-        ]
-        riff_pattern2 = [
-            0, 7, 0, 7, 0, 5, 3, 1,    # octave jumps
-            2, 3, 4, 5, 7, 5, 3, 0,    # mixed
-        ]
-        for bar_i in range(total_bars):
-            pattern = riff_pattern if bar_i % 2 == 0 else riff_pattern2
-            for ni in range(16):
-                pos = int((bar_i * 16 + ni) * sixteenth * sr)
-                n_len = min(int(sixteenth * sr * 0.75), total_len - pos)
-                if n_len <= 0: break
-                freq = SCALE[pattern[ni]]
-                n_t = np.linspace(0, sixteenth * 0.75, n_len, False)
-                # Sharp attack, quick decay for that staccato energy
-                env = np.exp(-n_t * 16) * 0.85 + 0.15
-                env *= np.clip(np.linspace(1, 0, n_len) * 3, 0, 1)  # fade tail
-                # Main tone + slight overdrive harmonics
-                tone = np.sin(2 * np.pi * freq * n_t) * 0.6
-                tone += np.sin(2 * np.pi * freq * 2 * n_t) * 0.2
-                tone += np.sin(2 * np.pi * freq * 3 * n_t) * 0.08
-                mix[pos:pos + n_len] += tone * env * 0.26
-
-        # ═══ HEAVY BASS ═══
-        for ci in range(4):
-            s0 = ci * 2 * bar_samples
-            s1 = min(s0 + 2 * bar_samples, total_len)
-            slen = s1 - s0
-            bf = BASS[ci]
-            # Pulsing bass on 8th notes
-            eighth_s = int(beat * sr / 2)
-            bass_seg = np.zeros(slen)
-            for i in range(int(2 * bar / (beat / 2))):
-                bp = int(i * eighth_s)
-                b_len = min(int(eighth_s * 0.8), slen - bp)
-                if b_len <= 0: break
-                b_t = np.linspace(0, beat / 2 * 0.8, b_len, False)
-                b_env = np.exp(-b_t * 8)
-                bass_seg[bp:bp + b_len] += np.sin(2 * np.pi * bf * b_t) * b_env * 0.60
-                bass_seg[bp:bp + b_len] += np.sin(2 * np.pi * bf * 2 * b_t) * b_env * 0.24
-            mix[s0:s1] += bass_seg
-
-        # ═══ CHORD STABS (on beats 1 and 3 of every other bar) ═══
-        for ci in range(4):
-            for bar_off in range(2):
-                bar_idx = ci * 2 + bar_off
-                if bar_off % 2 == 1: continue  # stabs on even bars only
+        for b in range(CHASE_BARS):
+            ph = chase_phrase(b)
+            chord = (b // 2) % 4
+            # ═══ RIFF: 16ths; sparse in the drop, swelling back through the build ═══
+            pattern = None if ph == 'drop' and b % 8 < 2 else RIFFS[(2 if ph == 'B' else 0) + b % 2]
+            gain = 0.35 + 0.65 * (b % 4) / 3 if ph == 'build' else 0.7 if ph == 'drop' else 1.0
+            for ni in range(16) if pattern else ():
+                if ph == 'drop' and ni % 4:
+                    continue                                    # only on the beat, in the drop
+                length = sixteenth * 0.75
+                t = np.arange(int(sr * length)) / sr
+                env = (np.exp(-t * 16) * 0.85 + 0.15) * np.clip((1 - t / length) * 3, 0, 1)
+                for mult, g in ((1, 1.0), (2, 0.5)) if ph == 'D' else ((1, 1.0),):    # D: an octave wider
+                    f = SCALE[pattern[ni]] * mult
+                    tone = (np.sin(2 * np.pi * f * t) * 0.6 + np.sin(4 * np.pi * f * t) * 0.2
+                            + np.sin(6 * np.pi * f * t) * 0.08)
+                    put(at(b, ni / 4), tone * env * 0.26 * gain * g)
+            # ═══ BASS: driving 8ths; one held note a bar under the drop ═══
+            bf = BASS[chord]
+            if ph == 'drop':
+                t = np.arange(int(sr * bar)) / sr
+                env = np.exp(-t * 0.9) * np.minimum(1, t / 0.01) * np.minimum(1, (bar - t) / 0.05)
+                put(at(b), (np.sin(2 * np.pi * bf * t) * 0.45 + np.sin(4 * np.pi * bf * t) * 0.12) * env)
+            else:
+                for e in range(8):
+                    t = np.arange(int(sr * beat / 2 * 0.8)) / sr
+                    env = np.exp(-t * 8)
+                    put(at(b, e / 2), (np.sin(2 * np.pi * bf * t) * 0.60
+                                       + np.sin(4 * np.pi * bf * t) * 0.24) * env)
+            # ═══ CHORD STABS: every other bar in the groove, every bar where it lifts ═══
+            if ph in ('B', 'D') or (ph == 'A' and b % 2 == 0):
                 for beat_i in (0, 2):
-                    pos = int((bar_idx * 4 + beat_i) * beat * sr)
-                    st_len = min(int(sr * 0.15), total_len - pos)
-                    if st_len <= 0: break
-                    st_t = np.linspace(0, 0.15, st_len, False)
-                    stab = np.zeros(st_len)
-                    for cf in STAB_CHORDS[ci]:
-                        stab += np.sin(2 * np.pi * cf * st_t)
-                        stab += np.sin(2 * np.pi * cf * 2 * st_t) * 0.3
-                    stab *= np.exp(-st_t * 18) * 0.12
-                    mix[pos:pos + st_len] += stab
+                    t = np.arange(int(sr * 0.15)) / sr
+                    stab = sum(np.sin(2 * np.pi * cf * t) + np.sin(4 * np.pi * cf * t) * 0.3
+                               for cf in STAB_CHORDS[chord])
+                    put(at(b, beat_i), stab * np.exp(-t * 18) * 0.12)
+            # ═══ KICK: four on the floor; half time in the drop ═══
+            for beat_i in ((0, 2) if ph == 'drop' else (0, 1, 2, 3)):
+                t = np.arange(int(sr * 0.1)) / sr
+                put(at(b, beat_i), np.sin(2 * np.pi * np.cumsum(np.linspace(180, 35, len(t)) / sr))
+                    * np.exp(-t * 25) * 0.60)
+            # ═══ SNARE: the backbeat; rolling into the peak, and a fill back into the top ═══
+            if ph == 'drop':
+                hits = [(2, 0.32)]
+            elif b == 2 * 8 + 7:                                  # the build's last bar: a 16th roll
+                hits = [(i / 4, 0.10 + 0.22 * i / 15) for i in range(16)]
+            elif b == 2 * 8 + 6:
+                hits = [(i / 2, 0.14 + 0.08 * i / 7) for i in range(8)]
+            elif b == CHASE_BARS - 1:
+                hits = [(1, 0.32), (2, 0.2), (2.5, 0.22), (3, 0.24), (3.25, 0.26), (3.5, 0.28), (3.75, 0.3)]
+            else:
+                hits = [(1, 0.32), (3, 0.32)]
+            for beats, g in hits:
+                t = np.arange(int(sr * 0.08)) / sr
+                snare = np.sin(2 * np.pi * 250 * t) * 0.4 + rng.uniform(-1, 1, len(t)) * 0.6
+                put(at(b, beats), snare * np.exp(-t * 35) * g)
+            # ═══ HI-HATS: driving 16ths; open 8ths in the drop ═══
+            drop = ph == 'drop'
+            for i in range(0, 16, 2 if drop else 1):
+                hl = int(sr * (0.06 if drop else 0.025))
+                accent = (0.16 if i % 4 == 0 else 0.08) * (0.7 if drop else 1.0)
+                hh = rng.uniform(-1, 1, hl) * np.exp(-np.linspace(0, 1, hl) * (12 if drop else 30))
+                put(at(b, i / 4), hh * accent)
+            if ph == 'D':                                       # the peak: open hats on the off-beats
+                for beat_i in range(4):
+                    hl = int(sr * 0.11)
+                    oh = np.diff(rng.uniform(-1, 1, hl), prepend=0.0) * np.exp(-np.linspace(0, 1, hl) * 9)
+                    put(at(b, beat_i + 0.5), oh * 0.11)
 
-        # ═══ FOUR-ON-THE-FLOOR KICK (heavy) ═══
-        kick_interval = int(beat * sr)
-        for i in range(total_bars * 4):
-            pos = i * kick_interval
-            k_len = min(int(sr * 0.1), total_len - pos)
-            if k_len <= 0: break
-            kt = np.linspace(0, 0.1, k_len, False)
-            k_freq = np.linspace(180, 35, k_len)
-            kick = np.sin(2 * np.pi * np.cumsum(k_freq / sr)) * np.exp(-kt * 25) * 0.60
-            mix[pos:pos + k_len] += kick
+        # ═══ The riser over the build, and a crash where each section lands ═══
+        start, end = at(20), at(24)
+        bright = np.diff(rng.uniform(-1, 1, end - start), prepend=0.0)     # differenced: tilted bright
+        mix[start:end] += bright * np.linspace(0, 1, end - start) ** 2.5 * 0.09
+        for b, g in ((0, 0.14), (8, 0.09), (24, 0.16)):
+            t = np.arange(int(sr * 1.4)) / sr
+            put(at(b), np.diff(rng.uniform(-1, 1, len(t)), prepend=0.0) * np.exp(-t * 3.2) * g)
 
-        # ═══ SNARE (beats 2 and 4, punchy) ═══
-        for i in range(total_bars):
-            for bo in (1, 3):
-                pos = int((i * 4 + bo) * beat * sr)
-                sn_len = min(int(sr * 0.08), total_len - pos)
-                if sn_len <= 0: break
-                sn_t = np.linspace(0, 0.08, sn_len, False)
-                snare = (np.sin(2 * np.pi * 250 * sn_t) * 0.4
-                         + np.random.uniform(-1, 1, sn_len) * 0.6)
-                snare *= np.exp(-sn_t * 35) * 0.32
-                mix[pos:pos + sn_len] += snare
-
-        # ═══ 16TH-NOTE HI-HATS (driving) ═══
-        sixteenth_s = int(sixteenth * sr)
-        for i in range(total_bars * 16):
-            pos = i * sixteenth_s
-            hh_len = min(int(sr * 0.025), total_len - pos)
-            if hh_len <= 0: break
-            # Accent pattern: louder on beats, softer on off-beats
-            accent = 0.16 if i % 4 == 0 else 0.08
-            hh = np.random.uniform(-1, 1, hh_len) * np.exp(-np.linspace(0, 1, hh_len) * 30) * accent
-            mix[pos:pos + hh_len] += hh
-
+        mix = _fold_loop(mix, n)
         self._chase = mix.copy()        # each district's track lays its layer over this
-
-        # ═══ Crossfade for seamless looping ═══
-        fade = int(sr * 0.1)
-        mix[:fade] *= np.linspace(0, 1, fade)
-        mix[-fade:] *= np.linspace(1, 0, fade)
 
         # One gain for the chase and every district track built from it, so a district
         # layer reads as something laid ON the chase rather than the whole track being
@@ -431,11 +438,14 @@ class SoundManager:
         """The chase track with a layer for each district, same tempo and length.
 
         Each is a whole track rather than a layer played alongside, so nothing
-        can drift out of step: entering a district crossfades to its track.
+        can drift out of step: entering a district crossfades to its track.  The
+        layer comes forward in the breakdown, where the chase thins out: that is
+        where a district sounds most like itself.
         """
         sr, beat = 44100, 60.0 / 150
         bar = beat * 4
         n = len(self._chase)
+        size = n + int(sr * LOOP_TAIL_S)
         CHORDS = [(164.81, 207.65, 246.94), (174.61, 220.00, 261.63),
                   (220.00, 277.18, 329.63), (246.94, 293.66, 369.99)]    # Em, F, Am, B
         ROOTS = [82.41, 87.31, 110.00, 123.47]
@@ -445,78 +455,87 @@ class SoundManager:
             return t, np.exp(-t * decay)
 
         def add(layer, pos, wave):
-            end = min(n, pos + len(wave))
+            end = min(size, pos + len(wave))
             if pos < end:
                 layer[pos:end] += wave[:end - pos]
 
         def section(bar_i):
             return (bar_i // 2) % 4
 
-        stacks = np.zeros(n)          # a bright arpeggio climbing the chord, in eighths
-        for i in range(8 * 8):
+        def forward(bar_i):
+            return 1.5 if chase_phrase(bar_i) == 'drop' else 1.0
+
+        stacks = np.zeros(size)       # a bright arpeggio climbing the chord, in eighths
+        for i in range(CHASE_BARS * 8):
             chord = CHORDS[section(i // 8)]
             freq = chord[[0, 1, 2, 1][i % 4]] * 4
             t, env = note(beat / 2 * 0.9, 9)
             wave = (np.sin(2 * np.pi * freq * t) + 0.3 * np.sin(4 * np.pi * freq * t)) * env
-            add(stacks, int(i * beat / 2 * sr), wave * 0.11)
+            add(stacks, int(i * beat / 2 * sr), wave * 0.11 * forward(i // 8))
 
-        foundry = np.zeros(n)         # metal struck on the off-beats, over a growling drone
+        foundry = np.zeros(size)      # metal struck on the off-beats, over a growling drone
         rng = np.random.default_rng(7)     # its own noise: the boot sounds' stream stays as it was
-        for i in range(8 * 4):
+        for i in range(CHASE_BARS * 4):
             t, env = note(0.18, 28)
             hit = sum(np.sin(2 * np.pi * f * t) for f in (1250, 1790, 2630)) / 3
             hit = (hit + rng.uniform(-1, 1, len(t)) * 0.4) * env
-            add(foundry, int((i + 0.5) * beat * sr), hit * 0.16)
-        for b in range(8):
+            add(foundry, int((i + 0.5) * beat * sr), hit * 0.16 * forward(i // 4))
+        for b in range(CHASE_BARS):
             t = np.linspace(0, bar, int(bar * sr), False)
-            drone = np.tanh(3 * np.sin(2 * np.pi * ROOTS[section(b)] * t)) * 0.07
-            add(foundry, int(b * bar * sr), drone)
+            edges = np.minimum(1, t / 0.005) * np.minimum(1, (bar - t) / 0.005)    # no click at the bar line
+            drone = np.tanh(3 * np.sin(2 * np.pi * ROOTS[section(b)] * t)) * edges * 0.07
+            add(foundry, int(b * bar * sr), drone * forward(b))
 
-        skyway = np.zeros(n)          # an airy pad an octave up, swelling each chord
-        for s_i in range(4):
+        skyway = np.zeros(size)       # an airy pad an octave up, swelling each chord
+        for s_i in range(CHASE_BARS // 2):
             length = 2 * bar
             t = np.linspace(0, length, int(length * sr), False)
             env = np.minimum(1, t / 0.6) * np.minimum(1, (length - t) / 0.6)
             pad = sum(np.sin(2 * np.pi * f * 2 * t) + np.sin(2 * np.pi * f * 2.006 * t)
-                      for f in CHORDS[s_i])
+                      for f in CHORDS[s_i % 4])
             pad *= env * (0.8 + 0.2 * np.sin(2 * np.pi * 0.5 * t))
-            add(skyway, int(s_i * length * sr), pad * 0.035)
+            add(skyway, int(s_i * length * sr), pad * 0.035 * forward(2 * s_i))
 
-        blackout = np.zeros(n)        # a sub boom on each bar, and a lone ping every two
-        for b in range(8):
+        blackout = np.zeros(size)     # a sub boom on each bar, and a lone ping every two
+        for b in range(CHASE_BARS):
             t, env = note(0.7, 5)
             sweep = np.linspace(58, 34, len(t))
             add(blackout, int(b * bar * sr), np.sin(2 * np.pi * np.cumsum(sweep / sr)) * env * 0.42)
             if b % 2 == 1:
                 t, env = note(1.2, 3)
-                add(blackout, int((b + 0.5) * bar * sr), np.sin(2 * np.pi * 1318.5 * t) * env * 0.05)
+                add(blackout, int((b + 0.5) * bar * sr),
+                    np.sin(2 * np.pi * 1318.5 * t) * env * 0.05 * forward(b))
 
         # Tension: played under every chase track, its volume following how close the
         # Phantom is.  A driving low pulse on sixteenths and a trembling high fifth.
-        # The same length as the chase, so the two stay in step for good.
-        tension = np.zeros(n)
+        # TENSION_BARS long, which divides the chase exactly, so the two stay in step
+        # for good without the layer costing a chase's length of memory.
+        tn = int(round(sr * bar * TENSION_BARS))
+        tension = np.zeros(tn + int(sr * LOOP_TAIL_S))
         sixteenth = beat / 4
-        for i in range(8 * 16):
+        for i in range(TENSION_BARS * 16):
             t, env = note(sixteenth * 0.8, 14)
             root = ROOTS[section(i // 16)] / 2
             pulse = np.tanh(2.5 * np.sin(2 * np.pi * root * t)) * env
-            add(tension, int(i * sixteenth * sr), pulse * (0.34 if i % 4 == 0 else 0.22))
-        tt = np.arange(n) / sr
-        tremolo = 0.5 + 0.5 * np.sin(2 * np.pi * 8 * tt)
+            p = int(i * sixteenth * sr)
+            tension[p:p + len(pulse)] += pulse * (0.34 if i % 4 == 0 else 0.22)
+        tension = _fold_loop(tension, tn)
+        tt = np.arange(tn) / sr
+        loop_s = tn / sr
+
+        def whole(f):                   # a tone that fits the loop in whole cycles meets itself at the seam
+            return round(f * loop_s) / loop_s
+
+        tremolo = 0.5 + 0.5 * np.sin(2 * np.pi * whole(8) * tt)
         swell = 0.6 + 0.4 * np.sin(2 * np.pi * tt / (2 * bar))
-        tension += (np.sin(2 * np.pi * 659.25 * tt) + np.sin(2 * np.pi * 987.77 * tt)) * tremolo * swell * 0.035
-        edge = int(sr * 0.1)
-        tension[:edge] *= np.linspace(0, 1, edge)
-        tension[-edge:] *= np.linspace(1, 0, edge)
+        tension += ((np.sin(2 * np.pi * whole(659.25) * tt) + np.sin(2 * np.pi * whole(987.77) * tt))
+                    * tremolo * swell * 0.035)
         s = _level(tension, TENSION_PEAK)
         self.music['tension'] = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
-        fade = int(sr * 0.1)
         for name, layer in (('game_stacks', stacks), ('game_foundry', foundry),
                             ('game_skyway', skyway), ('game_blackout', blackout)):
-            mix = self._chase * 0.9 + layer
-            mix[:fade] *= np.linspace(0, 1, fade)
-            mix[-fade:] *= np.linspace(1, 0, fade)
+            mix = self._chase * 0.9 + _fold_loop(layer, n)
             s = _level(mix, MUSIC_PEAK, self._music_gain)
             self.music[name] = pygame.sndarray.make_sound(np.column_stack((s, s)))
 

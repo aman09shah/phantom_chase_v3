@@ -165,6 +165,10 @@ PHANTOM_SHOOTS_FROM_LEVEL = 4
 PHANTOM_SHOT_RANGE = 400
 PHANTOM_SHOT_CHANCE = 0.006     # per frame, in range and off cooldown
 PHANTOM_SHOT_COOLDOWN = 200
+# It charges a shot before firing it, like every ability it has.  Fired on the frame it
+# decided to, from ~120px behind, the ball was on the runner 0.3 s after it appeared:
+# under reaction time, and a fifth of every hit the scripted players took.
+PHANTOM_SHOT_TELL_FRAMES = 24
 STEALTH_SHOT_RANGE = 500
 STEALTH_SHOT_CHANCE = 0.008
 STEALTH_SHOT_COOLDOWN = 180

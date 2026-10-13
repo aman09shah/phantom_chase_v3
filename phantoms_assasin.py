@@ -2241,6 +2241,9 @@ class ChaserEnemy:
         self.telegraph = None           # the ability it is winding up to, if any
         self.telegraph_timer = 0
         self.tell_started = None        # the wind-up that began this frame, for the sound cue
+        self.shot_charge = 0            # frames until a charging shot leaves; 0: not charging
+        self.shot_charge_started = False    # ...it began this frame, for the sound cue
+        self.shot_landed = False        # a shot hit the runner this frame, for the sim's feedback
         self.grace = 1.0
 
         # --- control ------------------------------------------------------
@@ -2559,6 +2562,12 @@ class ChaserEnemy:
         self.telegraph_timer = PHANTOM_TELL_FRAMES
         self.tell_started = chosen
 
+    def _charge_shot(self, cooldown):
+        """Begin charging a shot: it leaves PHANTOM_SHOT_TELL_FRAMES from now."""
+        self.shot_charge = PHANTOM_SHOT_TELL_FRAMES + 1     # it counts down this frame too
+        self.shot_charge_started = True
+        self.fireball_cooldown = cooldown + PHANTOM_SHOT_TELL_FRAMES
+
     def _begin_ability(self, chosen):
         """The ability itself, once the wind-up has run its course."""
         self.current_ability = chosen
@@ -2597,11 +2606,9 @@ class ChaserEnemy:
                                     (100, 0, 150), 1, 2)
                 # Shoot while in stealth mode
                 d, dx, dy = self.get_dist(player)
-                if d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and random.random() < STEALTH_SHOT_CHANCE:
-                    direction = 1 if dx > 0 else -1
-                    enemy_speed_mult = speed_factor(self.difficulty)
-                    self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False, enemy_speed_mult))
-                    self.fireball_cooldown = STEALTH_SHOT_COOLDOWN
+                if (d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
+                        and random.random() < STEALTH_SHOT_CHANCE):
+                    self._charge_shot(STEALTH_SHOT_COOLDOWN)
             elif self.current_ability == 'rage':
                 self.speed = self.base_speed * RAGE_SPEED_MULT
                 particles.emit_trail(self.world_x, self.y - self.height//2,
@@ -2644,6 +2651,7 @@ class ChaserEnemy:
 
         if self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
+            self.shot_charge = 0            # a stun spoils a charging shot, as it does a tell
             if self.knockback > 0:
                 self._knock()
             # Knockback still applies, but there is no longer a recovery mode
@@ -2675,13 +2683,18 @@ class ChaserEnemy:
             if self.auto_traverse:
                 self._traverse_terrain(platforms)
 
-            # Shooting — scale fireball speed with difficulty
-            enemy_speed_mult = speed_factor(self.difficulty)
-            if self.can_shoot and self.fireball_cooldown <= 0 and d < PHANTOM_SHOT_RANGE:
-                if random.random() < PHANTOM_SHOT_CHANCE:
-                    direction = 1 if dx > 0 else -1
-                    self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False, enemy_speed_mult))
-                    self.fireball_cooldown = PHANTOM_SHOT_COOLDOWN
+            # Shooting: decided now, fired once the charge has run (the tell)
+            if (self.can_shoot and self.fireball_cooldown <= 0 and not self.shot_charge
+                    and d < PHANTOM_SHOT_RANGE and random.random() < PHANTOM_SHOT_CHANCE):
+                self._charge_shot(PHANTOM_SHOT_COOLDOWN)
+            if self.shot_charge:
+                self.shot_charge -= 1
+                if not self.shot_charge:
+                    # Aimed when it leaves, not when it was decided: the tell is a promise
+                    # about when, and the runner answers it by moving
+                    direction = 1 if player.world_x > self.world_x else -1
+                    self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False,
+                                                   speed_factor(self.difficulty)))
             if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
 
         # Physics — sub-step collision to prevent tunneling at high speed
@@ -2862,6 +2875,7 @@ class ChaserEnemy:
                 if player.shield_timer <= 0:
                     player.health -= PHANTOM_FIREBALL_DAMAGE; player.invincible = SHOT_INVINCIBLE_FRAMES
                     player.last_hurt_by = 'phantom_shot'
+                    self.shot_landed = True
                 fb.active = False
             if not fb.active: self.fireballs.remove(fb)
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
@@ -2958,6 +2972,7 @@ class ChaserEnemy:
                 self._blit_sprite(surface, feet,
                                   phantom_frame((180, 0, 255), (200, 120, 255), frame, 0, ghost, flip), flip)
                 self._draw_eyes(surface, feet, 0, (220, 90, 255), 3, int(140 + 100 * shimmer), flip)
+                self._draw_shot_charge(surface, feet)
                 return
 
             fill, edge_col = self._palette(t)
@@ -2985,6 +3000,7 @@ class ChaserEnemy:
             if tell:
                 eye_col = tuple(min(255, int(c + (255 - c) * tell)) for c in eye_col)
             self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * tell), int(60 + 60 * pulse), flip)
+            self._draw_shot_charge(surface, feet)
 
             # Stunned stars
             if self.stunned > 0:
@@ -3043,6 +3059,32 @@ class ChaserEnemy:
             gfx.blit(surface, glow_circle(box, radius * 2, (*colour, glow_alpha)), (x - box // 2, y - box // 2))
             gfx.circle(surface, colour, (x, y), radius)
             gfx.circle(surface, WHITE, (x, y), max(1, radius // 2))
+
+    SHOT_CHARGE_STEPS = 8           # sizes the charging ball is drawn at, so its glows stay cached
+
+    def _draw_shot_charge(self, surface, feet):
+        """A charging shot: a ball swelling at its front, the air around it drawn in.
+
+        Drawn the colour of the shot it becomes, at the height it leaves from, on the
+        side it will leave by -- so the tell says what, where and when.  Drawn in stealth
+        too: a charging shot is the one time a stealthed Phantom shows itself plainly.
+        """
+        if not self.shot_charge:
+            return
+        k = 1 - self.shot_charge / PHANTOM_SHOT_TELL_FRAMES          # 0 -> 1 over the wind-up
+        k = round(k * self.SHOT_CHARGE_STEPS) / self.SHOT_CHARGE_STEPS
+        colour = Fireball.TAIL[False][0]
+        side = 1 if self.facing > 0 else -1
+        x, y = feet[0] + side * (self.width // 2 + 8), int(self.y - self.height // 2)
+        radius = int(3 + 7 * k)
+        box = radius * 6
+        gfx.blit(surface, glow_circle(box, radius * 3, (*colour, int(40 + 90 * k))), (x - box // 2, y - box // 2))
+        reach = 10 + 34 * (1 - k)                                      # the sparks close in as it fills
+        for i in range(4):
+            a = i * math.pi / 2 + k * 2.4
+            gfx.circle(surface, colour, (int(x + math.cos(a) * reach), int(y + math.sin(a) * reach)), 2)
+        gfx.circle(surface, colour, (x, y), radius)
+        gfx.circle(surface, WHITE, (x, y), max(1, int(radius * 0.55)))
 
     show_announcement = True        # the Game clears this when another banner has the slot
 
@@ -6216,6 +6258,15 @@ class SimCore:
             if self.enemy.tell_started:
                 self.sound.play('phantom_tell')     # it is gathering itself: a tell you can hear
                 self.enemy.tell_started = None
+            if self.enemy.shot_charge_started:
+                self.sound.play('phantom_charge')   # a shot is coming: heard as well as seen
+                self.enemy.shot_charge_started = False
+            if self.enemy.shot_landed:              # landed as every other hit does
+                self.sound.play('damage')
+                self.camera.add_shake(6)
+                self.particles.emit(self.player.world_x, self.player.y - self.player.height // 2, 8,
+                                    NEON_RED, speed=(2, 5), life=(10, 20), size=(2, 5))
+                self.enemy.shot_landed = False
             if (self.enemy.current_ability == 'stealth' and self.frame % 30 == 0
                     and abs(self.enemy.world_x - self.player.world_x) < 300):
                 self.sound.play('phantom_near')

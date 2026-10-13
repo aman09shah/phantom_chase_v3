@@ -46,7 +46,8 @@ def _level(wave, ceiling, gain=None):
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'audio')
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
-             'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect', 'launch')
+             'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect', 'launch',
+             'phantom_charge')
 # The chase track, and the chase with each district's layer over it
 MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout', 'tension')
 BOOT_SOUND_NAMES = ('boot_beep', 'ok_beep', 'warning', 'hum', 'glitch', 'alarm', 'crackle',
@@ -169,6 +170,15 @@ class SoundManager:
         hiss = np.convolve(np.random.uniform(-1, 1, n), np.ones(12)/12, 'same')
         self.sounds['phantom_tell'] = self._mk(
             (np.sin(2*np.pi*np.cumsum(rise/sr))*0.5 + hiss*0.6)*np.linspace(0.1, 1.0, n)**2, 0.3)
+        # The Phantom charging a shot: an electric whine climbing over the wind-up
+        # (PHANTOM_SHOT_TELL_FRAMES, 0.4 s) and quickening, so it peaks as the ball leaves.
+        # Higher and buzzier than the ability tell's breathy hiss, so the two are not confused.
+        n = int(sr*0.4); t = np.linspace(0, 0.4, n, False)
+        climb = np.cumsum(np.linspace(320, 1400, n)) / sr
+        buzz = np.sign(np.sin(2*np.pi*climb)) * 0.35 + np.sin(2*np.pi*climb*2) * 0.5
+        flutter = 0.65 + 0.35*np.sin(2*np.pi*np.cumsum(np.linspace(12, 40, n))/sr)
+        self.sounds['phantom_charge'] = self._mk(buzz*flutter*np.linspace(0.15, 1.0, n)**1.5
+                                                 * self._ev(n, a=0.01, r=0.02), 0.22)
         # A perfect dash: a bright rising sweep over a shimmer (baked from a designed
         # sound; this is the fallback when the baked files are missing)
         n = int(sr*0.35); t = np.linspace(0, 0.35, n, False)

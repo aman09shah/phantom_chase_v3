@@ -90,6 +90,19 @@ def test_the_tip_draws_above_the_player(g, monkeypatch):
     g.draw()
 
 
+@pytest.mark.parametrize("feet", [game.GROUND_Y, 420, game.SKYLINE_TOP])
+def test_a_tip_never_sits_in_the_banners_band(g, feet):
+    """Up on the skyline, the tip over the runner's head landed on the Phantom's ability banner
+    and the mission news: two lines of text on top of each other, mid-chase."""
+    g.sim.player.y = float(feet)
+    x, y = g._prompt_at(260, 44)
+    assert y >= game.ChaserEnemy.BANNER_Y + game.ChaserEnemy.BANNER_H
+    p = g.sim.player
+    over = y + 44 <= p.y - p.height
+    under = y >= p.y
+    assert over or under, "the tip is drawn across the runner"
+
+
 def test_the_hazard_probe_runs_on_the_real_world(g):
     assert 0 < g._hazard_ahead_px() <= g.JUMP_TIP_PX
 

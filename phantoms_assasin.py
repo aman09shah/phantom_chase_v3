@@ -3119,6 +3119,7 @@ class ChaserEnemy:
         gfx.circle(surface, WHITE, (x, y), max(1, int(radius * 0.55)))
 
     show_announcement = True        # the Game clears this when another banner has the slot
+    BANNER_Y, BANNER_H = 75, 70     # the band across the top it is drawn in; tips keep out of it
 
     def _draw_announcement(self, surface):
         """Full-width banner naming the ability the Phantom just used."""
@@ -3136,8 +3137,7 @@ class ChaserEnemy:
             ab_col, ab_desc = ab_info.get(self.ability_announce, (NEON_RED, ''))
 
             # Full-width banner background
-            banner_h = 70
-            banner_y = 75
+            banner_h, banner_y = self.BANNER_H, self.BANNER_Y
             banner_s = gfx.surface((WIDTH, banner_h), pygame.SRCALPHA)
             # Dark tinted background strip
             gfx.rect(banner_s, (0, 0, 0, min(255, int(180 * frac))),
@@ -7478,6 +7478,17 @@ class Game:
             return
         self._draw_prompt(*shown, alpha)
 
+    def _prompt_at(self, width, height):
+        """Where a prompt *width* x *height* goes: over the runner's head -- or, up on the
+        skyline, under their feet, out of the band the Phantom's banner and the mission
+        news are drawn in, where it used to land on top of them."""
+        px = int(self.player.world_x - self.camera.get_x())
+        x = max(10, min(WIDTH - width - 10, px - width // 2))
+        y = int(self.player.y - self.player.height) - height - 24
+        if y < ChaserEnemy.BANNER_Y + ChaserEnemy.BANNER_H:
+            y = int(self.player.y) + 12
+        return x, y
+
     def _draw_prompt(self, action, words, alpha=255):
         """A key and a few words over the runner's head; words alone when no key is meant."""
         label = text_surface(words, 26, NEON_CYAN, alpha)
@@ -7487,9 +7498,7 @@ class Game:
             key = text_surface(self.action_label(action), 26, WHITE, alpha)
             cap_w, cap_h = key.get_width() + 18, key.get_height() + 10
         width, height = cap_w + label.get_width() + 40, cap_h + 12
-        px = int(self.player.world_x - self.camera.get_x())
-        x = max(10, min(WIDTH - width - 10, px - width // 2))
-        y = max(10, int(self.player.y - self.player.height) - height - 24)
+        x, y = self._prompt_at(width, height)
         gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 10), (x, y))
         if key is not None:
             gfx.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)

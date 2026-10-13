@@ -1922,10 +1922,12 @@ class Player:
         elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
         else: self.state = "run"
 
-    def draw(self, surface, cam_x, game_time):
+    def draw(self, surface, cam_x, game_time, blink=True):
+        """*blink* False while the world is held (a countdown): frozen on the blink's
+        hidden half, a revived runner was missing for the whole 3-2-1."""
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
-            if self.invincible > 0 and self.invincible % 4 < 2: return
+            if blink and self.invincible > 0 and self.invincible % 4 < 2: return
             dw, dh = self.width, self.height
             if self.state == "jump" and self.vy < -5:
                 dw = int(self.width * 0.85); dh = int(self.height * 1.12)
@@ -8720,6 +8722,9 @@ class Game:
         if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
         if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
         if self.heli_bomber: self.heli_bomber.draw(screen, cam_x, t)
+        # The blink and the flashes are the run's, and fade as it steps: drawn over a held
+        # world they froze, the runner out of sight or the screen red for the whole 3-2-1.
+        running = self.state == STATE_PLAYING
         if not hide_player:
             dx, dy = self._runin_offset()
             if dx or dy:
@@ -8727,20 +8732,22 @@ class Game:
                 y = self.player.y
                 self.player.y = y + dy
                 try:
-                    self.player.draw(screen, cam_x - dx, t)
+                    self.player.draw(screen, cam_x - dx, t, blink=running)
                 finally:
                     self.player.y = y
             else:
-                self.player.draw(screen, cam_x, t)
+                self.player.draw(screen, cam_x, t, blink=running)
         for blast in self.sim.blasts:
             effects.draw_blast(screen, blast.x - cam_x, blast.y, blast.age)
         self.particles.draw(screen, cam_x)
         self._draw_phantom_pressure(cam_x)
         if live:
             self._draw_hud(t)
-        if self.damage_flash > 0 and self.settings['flash_effects']:
+        if not running or not self.settings['flash_effects']:
+            return
+        if self.damage_flash > 0:
             gfx.blit(screen, self._flash((255, 0, 0), int(self.damage_flash * 8)), (0, 0))
-        if self.level_up_flash > 0 and self.settings['flash_effects']:
+        if self.level_up_flash > 0:
             gfx.blit(screen, self._flash((0, 255, 255), int(self.level_up_flash * 3)), (0, 0))
 
     def _flash(self, colour, alpha):

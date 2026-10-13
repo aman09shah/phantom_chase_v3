@@ -356,6 +356,43 @@ def test_a_continue_resumes_through_the_countdown(g):
     assert g.state == game.STATE_COUNTDOWN
 
 
+def _runner_pixels(g):
+    """How many pixels around the runner change when it is drawn: 0 means it is not on screen."""
+    g.camera.shake = 0
+    cam = g.camera.get_x()
+    box = game.pygame.Rect(int(g.sim.player.world_x - cam) - 40, int(g.sim.player.y) - 90, 80, 100)
+    shots = []
+    for hide in (False, True):
+        g._draw_game(hide_player=hide)
+        shots.append([game.screen.get_at((x, y))[:3] for x in range(box.left, box.right, 2)
+                      for y in range(box.top, box.bottom, 2)])
+    return sum(a != b for a, b in zip(*shots))
+
+
+def test_a_revived_runner_is_on_screen_through_the_countdown(g):
+    """Invincible and frozen on the blink's hidden half, it was missing for the whole 3-2-1."""
+    _play(g, 30)
+    g.revives = 1
+    _die(g)
+    g._continue_revive()
+    assert g.state == game.STATE_COUNTDOWN
+    assert g.sim.player.invincible % 4 < 2          # where the blink hides it
+    assert _runner_pixels(g) > 40, "GET READY over a street with nobody on it"
+
+
+def test_a_hit_flash_does_not_freeze_over_the_countdown(g):
+    """The world stops stepping, so the flash stopped fading: the 3-2-1 played tinted red."""
+    _play(g, 30)
+    g._begin_countdown()
+    g.camera.shake = 0
+    g.damage_flash = 0
+    g._draw_game()
+    clear = game.screen.get_at((640, 300))[:3]
+    g.damage_flash = 12
+    g._draw_game()
+    assert game.screen.get_at((640, 300))[:3] == clear
+
+
 def test_the_chase_cue_shows_over_a_new_run_and_then_goes(g):
     g.start_game()
     g.draw()

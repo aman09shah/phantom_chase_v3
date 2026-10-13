@@ -55,6 +55,66 @@ def test_every_launch_plays_it(fresh):
     assert again.state == game.STATE_BOOT_SCREEN
 
 
+# ---- a returning player: the ending, not the whole of it -----------------------------------
+# The full 11.75 s played on every launch, and the fiftieth launch is where it is a toll
+# rather than a moment.  The first plays it whole; later ones come in at the cut to black.
+
+def test_the_first_launch_plays_it_whole_and_later_ones_the_ending(fresh):
+    assert fresh.boot_screen.start_from == 0
+    fresh.update(1 / 60)
+    fresh.boot_screen.start_time -= game.BootScreen.TRANSITION
+    fresh.update(1 / 60)
+    assert fresh.state == game.STATE_MENU
+    again = game.Game()
+    assert again.state == game.STATE_BOOT_SCREEN
+    assert again.boot_screen.start_from == game.BootScreen.SHORT_FROM
+
+
+def test_skipping_it_counts_as_having_seen_it(fresh):
+    fresh.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_SPACE, mod=0, unicode=" ", scancode=0))
+    assert game.Game().boot_screen.start_from == game.BootScreen.SHORT_FROM
+
+
+def test_the_short_version_is_short_and_hands_over_on_its_own(fresh):
+    fresh._finish_intro()
+    again = game.Game()
+    again.update(1 / 60)
+    assert again.boot_screen.elapsed() >= game.BootScreen.SHORT_FROM
+    assert game.BootScreen.TRANSITION - game.BootScreen.SHORT_FROM < 2.5
+    again.boot_screen.start_time -= game.BootScreen.TRANSITION - game.BootScreen.SHORT_FROM + 0.1
+    again.update(1 / 60)
+    assert again.state == game.STATE_MENU
+
+
+def test_the_short_version_does_not_fire_every_earlier_sound_at_once(fresh):
+    fresh._finish_intro()
+    boot = game.Game().boot_screen
+    played = []
+    boot._play = played.append
+    boot.update(1 / 60)
+    assert played == [], "nothing from before the dark it comes in on"
+    boot.start_time -= game.BootScreen.RUN_APPEAR - game.BootScreen.SHORT_FROM
+    boot.update(1 / 60)
+    assert played == ["run_impact"], "and RUN. lands as it always does"
+
+
+def test_the_short_version_does_not_open_on_a_white_screen(fresh):
+    fresh._finish_intro()
+    again = game.Game()
+    again.update(1 / 60)
+    again.draw()
+    r, g_, b, _ = game.screen.get_at((game.WIDTH // 2, game.HEIGHT // 2))
+    assert max(r, g_, b) < 40, "the first thing a returning player sees is the dark, not the flash"
+
+
+def test_a_save_from_before_this_with_runs_in_it_has_seen_it(tmp_path, monkeypatch):
+    import json
+    save = tmp_path / "old.json"
+    save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "stats": {"runs": 3}}))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    assert game.Game().boot_screen.start_from == game.BootScreen.SHORT_FROM
+
+
 @pytest.mark.parametrize("seconds", [0.0, 1.0, 2.4, 2.9, 3.6, 4.3, 4.9, 6.2, 7.3,
                                      8.2, 9.4, 9.65, 10.0, 10.5, 11.4])
 def test_every_moment_of_the_boot_draws(fresh, seconds):
@@ -178,3 +238,16 @@ def test_you_are_told_you_can_skip_it_but_not_over_the_ending(fresh, monkeypatch
         boot.update(1 / 60)
         boot.draw(game.screen)
         assert any("SKIP" in s for s in shown) is want, at
+
+
+def test_a_key_during_the_menus_reveal_finishes_it_rather_than_being_lost(fresh):
+    """The list flickers in over 2.5 s and took no input until it had: a returning player's
+    ENTER, pressed the moment the menu came up, did nothing at all."""
+    fresh._finish_intro()
+    assert fresh.state == game.STATE_MENU
+    down = pg.event.Event(pg.KEYDOWN, key=pg.K_DOWN, mod=0, unicode="", scancode=0)
+    fresh.handle_event(down)
+    assert time.time() - fresh._menu_enter_time >= game.MenuSystem.BUTTONS_AT_S
+    assert fresh.menu.selected is None, "the press that finished the reveal does not also move"
+    fresh.handle_event(down)
+    assert fresh.menu.selected is not None

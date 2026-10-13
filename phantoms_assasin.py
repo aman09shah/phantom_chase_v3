@@ -5285,7 +5285,8 @@ class BootScreen:
     PHASE1_START = 4.85                 # UNSTABLE lands at 4.19 and gets a beat to sit
     PHASE2_START = 9.85
     BLACKOUT_TIME = 9.85
-    RUN_APPEAR = 10.60                  # 0.18s of flash, then 0.57s of nothing at all
+    FLASH_S = 0.18                      # the cut to white...
+    RUN_APPEAR = 10.60                  # ...then 0.57s of nothing at all
     TRANSITION = 11.75
     BAR_START, BAR_END = 1.75, 3.5      # the loading bar fills in this window
     BAR_STALL = 0.97                    # ...and stops here, and hangs
@@ -5294,6 +5295,11 @@ class BootScreen:
     # waiting: the reassurance lands clean, you settle, and then one frame is wrong.
     GLITCH_AT, GLITCH_S = 3.35, 0.18
     VOICE_SPEED = 0.075                 # the voice is spelled out, not printed
+    # A returning player's launch: the dark and RUN., not the whole of it again.  The
+    # first launch is when the sequence is worth the most; the fiftieth is when it is a
+    # toll, one key press every time.  It comes in after the cut to white: the flash is
+    # what ten seconds of build-up pay off in, and without them it is only a white screen.
+    SHORT_FROM = BLACKOUT_TIME + FLASH_S
 
     # (seconds into phase 1, intensity).  A staircase rather than a curve: each line
     # that lands makes it worse, then it settles just enough that the next step is
@@ -5315,6 +5321,7 @@ class BootScreen:
 
     def __init__(self, audio_dir=AUDIO_DIR):
         self.start_time = None
+        self.start_from = 0.0           # seconds in that it starts: SHORT_FROM once it has been seen
         self.finished = False
         self.phase = 0  # 0=boot/gap1, 1=corrupt/gap2, 2=RUN
 
@@ -5491,8 +5498,25 @@ class BootScreen:
             self._sound_triggers_fired.add(key)
             self._play(name)
 
+    def shorten(self):
+        """Come in at the ending: for a player who has seen it all before."""
+        self.start_from = self.SHORT_FROM
+
+    def _cue_times(self):
+        """Every one-shot sound, by its key, and when it plays."""
+        cues = {'hum': 0.0, 'first_wrong': self.GLITCH_AT, 'phase1_start': self.PHASE1_START,
+                'flash': self.BLACKOUT_TIME, 'run_slam': self.RUN_APPEAR}
+        cues.update({f'boot_{i}': self._answer_at(trigger, hold)
+                     for i, (trigger, full, hold) in enumerate(self.boot_lines) if full})
+        cues.update({f'corrupt_{i}': trigger for i, (trigger, _full) in enumerate(self.corrupt_lines)})
+        cues.update({f'voice_{i}': trigger for i, (trigger, _full) in enumerate(self.voice_lines)})
+        return cues
+
     def start(self):
-        self.start_time = time.time()
+        self.start_time = time.time() - self.start_from
+        # Coming in part-way, what has already happened has already been heard: without
+        # this every cue before the start point would fire at once on the first frame
+        self._sound_triggers_fired |= {key for key, at in self._cue_times().items() if at < self.start_from}
 
     def _corruption_at(self, into):
         """The staircase, interpolated between its keyframes."""
@@ -5649,7 +5673,7 @@ class BootScreen:
         gfx.blit(self.surf, self.scanline_surf, (0, 0))
 
         # Flicker — never over the cut, which is supposed to be white
-        if self.phase == 2 and el - self.BLACKOUT_TIME < 0.18:
+        if self.phase == 2 and el - self.BLACKOUT_TIME < self.FLASH_S:
             self.flicker_dur = 0
         if self.flicker_dur > 0:
             fl = gfx.surface((WIDTH, HEIGHT))
@@ -5829,8 +5853,8 @@ class BootScreen:
         # flicker pass that runs after this used to knock it down to a grey smear.
         # What follows it is over half a second of nothing at all: the longest the
         # sequence holds still, and the reason RUN. lands.
-        if dt_black < 0.18:
-            alpha = 255 if dt_black < 0.05 else int(255 * (1 - (dt_black - 0.05) / 0.13))
+        if dt_black < self.FLASH_S:
+            alpha = 255 if dt_black < 0.05 else int(255 * (1 - (dt_black - 0.05) / (self.FLASH_S - 0.05)))
             fl = gfx.surface((WIDTH, HEIGHT)); fl.fill((255, 255, 255)); fl.set_alpha(alpha)
             gfx.blit(self.surf, fl, (0, 0))
             return
@@ -6722,6 +6746,11 @@ class Game:
         self.tips_done = set(tips or ())
         self.tutorial = False           # the tutorial is running (its own sim stands in for the run's)
         self.tutorial_done = bool(self.save_data.get('tutorial_done', False))
+        # A save from before this was kept has played runs, so it has seen the intro
+        self.intro_seen = bool(self.save_data.get('intro_seen')
+                               or self.save_data.get('stats', {}).get('runs', 0))
+        if self.intro_seen:
+            self.boot_screen.shorten()
         self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
@@ -8260,7 +8289,10 @@ class Game:
     def restart_game(self):
         self.start_game()
     def _finish_intro(self):
-        """Leave the boot sequence for the menu."""
+        """Leave the boot sequence for the menu.  Seen, or skipped, it is short from now on."""
+        if not self.intro_seen:
+            self.intro_seen = True
+            self._save(bank_coins=False)
         self.state = STATE_MENU
         self._menu_enter_time = time.time()
         self.sound.play_music('menu')
@@ -8339,6 +8371,7 @@ class Game:
                 'moves_earned': True,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
                 'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
+                'intro_seen': bool(getattr(self, 'intro_seen', False)),
                 'dda_skill': round(float(getattr(self, 'dda_skill', 0.0)), 3),
             }
             # Write a temporary file and swap it in.  Writing in place meant a
@@ -10611,6 +10644,12 @@ class Game:
                 elif event.key == pygame.K_n: self._continue_decline()
         if self.state == STATE_MENU:
             menu_el = time.time() - self._menu_enter_time
+            if menu_el < MenuSystem.BUTTONS_AT_S and event.type in (
+                    pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN, pygame.FINGERDOWN):
+                # The list is still flickering in: a press brings it straight up, and does
+                # nothing else -- it used to be lost, and ENTER on arrival did nothing at all
+                self._menu_enter_time = time.time() - MenuSystem.BUTTONS_AT_S
+                return keep_running
             self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
         elif self.state == STATE_PAUSED: self._pause_menu_now().handle_event(event, self.sound)
         elif self.state == STATE_TUTORIAL_END: self.tutorial_end_menu.handle_event(event, self.sound)

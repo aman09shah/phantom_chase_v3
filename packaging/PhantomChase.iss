@@ -63,6 +63,56 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 
 [UninstallDelete]
 ; The save, the run history and the logs live in {localappdata}\PhantomChase and
-; are deliberately left behind: uninstalling the game is not asking to throw away
-; someone's high score.
+; are left behind on uninstall: a new install sets them aside instead (below).
 Type: files; Name: "{app}\phantom_chase_display.log"
+
+[Code]
+// A new install is a fresh start; an update keeps your progress.
+//
+// "New" means the game is not installed right now: no uninstall entry under its
+// AppId.  Anything an earlier install left in {localappdata}\PhantomChase is then
+// moved into a dated folder beside it, never deleted: someone's hours, if they want
+// them back.  Installing over a copy that is still installed is an update, and the
+// save is left exactly where it is.
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C1F2A64-5E7B-4D3A-9F10-7B2C6E4D8A31}_is1';
+  DataFolder = 'PhantomChase';   // phantom_chase/paths.py: APP
+
+var
+  FreshInstall: Boolean;
+
+function InitializeSetup(): Boolean;
+begin
+  FreshInstall := not (RegKeyExists(HKCU, UninstallKey) or RegKeyExists(HKLM, UninstallKey));
+  Result := True;
+end;
+
+procedure SetAsideOldProgress();
+var
+  Data, Backup: String;
+  Names: array of String;
+  i: Integer;
+begin
+  Data := ExpandConstant('{localappdata}\') + DataFolder;
+  if not DirExists(Data) then
+    exit;
+  Backup := Data + '\before-install-' + GetDateTimeString('yyyymmdd-hhnnss', #0, #0);
+  SetArrayLength(Names, 5);
+  Names[0] := 'phantom_chase_save.json';
+  Names[1] := 'phantom_chase_save.json.bak';
+  Names[2] := 'phantom_chase_runs.jsonl';
+  Names[3] := 'phantom_chase_display.log';
+  Names[4] := 'phantom_chase_crash.log';
+  for i := 0 to GetArrayLength(Names) - 1 do
+    if FileExists(Data + '\' + Names[i]) then
+    begin
+      ForceDirectories(Backup);
+      RenameFile(Data + '\' + Names[i], Backup + '\' + Names[i]);
+    end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssInstall) and FreshInstall then
+    SetAsideOldProgress();
+end;

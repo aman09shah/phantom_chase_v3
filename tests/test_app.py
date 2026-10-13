@@ -60,6 +60,48 @@ def test_a_save_beside_the_game_is_carried_across_once(data_dir, monkeypatch):
     assert json.loads(moved.read_text())["total_coins"] == 20000
 
 
+@pytest.fixture
+def local_appdata(tmp_path, monkeypatch):
+    """No override: the folder resolved the way a player's machine resolves it."""
+    monkeypatch.delenv(paths.ENV, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    paths.reset()
+    yield tmp_path
+    paths.reset()
+
+
+def test_the_installed_game_and_a_run_from_the_code_keep_separate_saves(local_appdata, monkeypatch):
+    """They shared one folder, so installing the game on the machine it was made on
+    started it with every coin and upgrade from testing: never a fresh start."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    paths.reset()
+    installed = paths.data_dir()
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    paths.reset()
+    from_code = paths.data_dir()
+    assert installed == local_appdata / paths.APP
+    assert from_code != installed and from_code.parent == local_appdata
+
+
+def test_a_run_from_the_code_brings_the_shared_save_across_once(local_appdata, monkeypatch):
+    """Progress made while the two shared a folder stays with the code, where it was made."""
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    shared = local_appdata / paths.APP
+    shared.mkdir()
+    (shared / "phantom_chase_save.json").write_text('{"total_coins": 17321}', encoding="utf-8")
+    paths.reset()
+    assert paths.migrate(["phantom_chase_save.json"]) == ["phantom_chase_save.json"]
+    mine = Path(paths.resolve("phantom_chase_save.json"))
+    assert mine.parent != shared
+    assert json.loads(mine.read_text())["total_coins"] == 17321
+
+
+def test_the_installed_game_never_takes_a_save_from_the_code(local_appdata, monkeypatch):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    paths.reset()
+    assert all(d.name != paths.DEV_APP for d in paths.legacy_dirs())
+
+
 def test_the_files_that_ship_with_the_game_are_found_beside_it():
     assert Path(paths.resource("assets")).is_dir()
     assert Path(paths.resource("assets", "icon.png")).is_file()
@@ -314,3 +356,16 @@ def test_the_icon_holds_every_size_windows_asks_for():
     assert (reserved, kind) == (0, 1) and count == 7
     sides = {blob[6 + 16 * i] or 256 for i in range(count)}
     assert sides == {16, 24, 32, 48, 64, 128, 256}
+
+
+def test_a_new_install_sets_aside_every_file_the_game_writes():
+    """The installer moves the old progress out of the way by name; a file the game
+    writes that it does not know would carry an old run into a 'fresh' install."""
+    import os
+    import re
+    iss = (Path(paths.install_dir()) / "packaging" / "PhantomChase.iss").read_text(encoding="utf-8")
+    assert re.search(r"DataFolder = '([^']+)'", iss).group(1) == paths.APP
+    names = set(re.findall(r"Names\[\d\] := '([^']+)'", iss))
+    written = {os.path.basename(f) for f in (game.SAVE_FILE, game.RUNS_FILE, game.LOG_FILE, game.CRASH_FILE)}
+    written.add(os.path.basename(game.SAVE_FILE) + game.BACKUP_SUFFIX)
+    assert written <= names, written - names

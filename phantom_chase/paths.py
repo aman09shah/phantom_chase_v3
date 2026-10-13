@@ -23,6 +23,10 @@ import sys
 from pathlib import Path
 
 APP = "PhantomChase"
+# A run from the code keeps a folder of its own.  The two used to share one, so the
+# installed game on the machine it was made on started with every coin and upgrade
+# from testing it: never the fresh start a new install should be.
+DEV_APP = "PhantomChase-dev"
 ENV = "PHANTOM_CHASE_DATA"       # set this to put the save anywhere you like
 
 _dir = None                      # resolved once; None until first asked
@@ -51,14 +55,19 @@ def resource(*parts):
     return str(resource_dir().joinpath(*parts))
 
 
-def _platform_dir():
+def _platform_base():
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
-        return Path(base) / APP if base else Path.home() / "AppData" / "Local" / APP
+        return Path(base) if base else Path.home() / "AppData" / "Local"
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / APP
+        return Path.home() / "Library" / "Application Support"
     base = os.environ.get("XDG_DATA_HOME")
-    return (Path(base) if base else Path.home() / ".local" / "share") / APP
+    return Path(base) if base else Path.home() / ".local" / "share"
+
+
+def _platform_dir():
+    """The installed game's folder, or -- run from the code -- a folder of its own."""
+    return _platform_base() / (APP if getattr(sys, "frozen", False) else DEV_APP)
 
 
 def data_dir():
@@ -94,7 +103,12 @@ def resolve(name):
 def legacy_dirs():
     """Where a save written by an older build could be: beside the game, or where it was started."""
     seen, out = set(), []
-    for d in (install_dir(), Path.cwd()):
+    places = [install_dir(), Path.cwd()]
+    if not getattr(sys, "frozen", False):
+        # Where the code's save lived while it shared one: first, because it is the live
+        # save -- a file beside the script is from before saves moved out of it at all.
+        places.insert(0, _platform_base() / APP)
+    for d in places:
         try:
             key = d.resolve()
         except OSError:

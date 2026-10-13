@@ -1913,7 +1913,6 @@ class Player:
         self.prev_on_ground = was_on_ground
         if self.land_squash > 0: self.land_squash -= 1
 
-        if self.y > HEIGHT + 300: self.health = 0; self.last_hurt_by = 'pit'
         if self.invincible > 0: self.invincible -= 1
         if self.shield_timer > 0: self.shield_timer -= 1
         if self.magnet_timer > 0: self.magnet_timer -= 1
@@ -6220,6 +6219,29 @@ class SimCore:
         behind = self.camera.get_x() - WIDTH
         self.rubble = [f for f in self.rubble if f.right > behind]
 
+    def _fell(self):
+        """Down a pit: a pip, like any hit, and back on the street past it -- or, on the last
+        pip, the end of the run.  It used to be the end of the run whatever was left."""
+        p = self.player
+        p.health -= PIT_DAMAGE
+        p.last_hurt_by = 'pit'
+        self.sound.play('damage')
+        self.camera.add_shake(6)
+        if p.health > 0:
+            self.respawn_past_gap()
+            p.invincible = HIT_INVINCIBLE_FRAMES
+            self.particles.emit(p.world_x, p.y - p.height // 2, 14, NEON_CYAN,
+                                speed=(2, 6), life=(10, 22), size=(2, 4))
+
+    def respawn_past_gap(self):
+        """Stand the runner on the street just past the pit they went down."""
+        p = self.player
+        ahead = [pl for pl in self.world.platforms if pl.is_ground and pl.x + pl.width > p.world_x]
+        if ahead:
+            ground = min(ahead, key=lambda pl: pl.x)
+            p.world_x = float(max(p.world_x, ground.x + p.width / 2 + PIT_RESPAWN_IN))
+        p.y, p.vy, p.on_ground = float(GROUND_Y), 0.0, True
+
     def adrenaline(self, events):
         """A catch the runner lives through goes off around it: the Adrenaline Rush.
 
@@ -6305,6 +6327,8 @@ class SimCore:
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
         if self.player.dash_started and self._perfect_dash():
             events['perfect'] = True
+        if self.player.y > HEIGHT + PIT_FALL_PX:
+            self._fell()
 
         # Single persistent enemy
         if self.enemy and self.enemy.active:
@@ -6545,6 +6569,10 @@ class TutorialSim(SimCore):
 
     def _update_setpiece(self, events):
         pass                        # the course scripts its own (the 'tell' and 'ambush' pieces)
+
+    def _fell(self):
+        """A fall here is the section to try again, as a run's death is: it is what it teaches."""
+        self.player.health, self.player.last_hurt_by = 0, 'pit'
 
     def init_world(self):
         """The world built for the current section, and the runner at its start with full pips."""
@@ -9929,9 +9957,9 @@ class Game:
             # Revive player
             self.player.health = self.player.max_health
             self.player.invincible = REVIVE_INVINCIBLE_FRAMES
-            # If player fell off screen, reposition on ground
+            # Down a pit on the last pip: back on the street past it, as any other fall
             if self.player.y > HEIGHT:
-                self.player.y = GROUND_Y - 50
+                self.sim.respawn_past_gap()
             self.player.vy = PLAYER_JUMP_POWER * 0.5  # Small upward boost
             # Push enemy back so it doesn't instant-kill again
             if self.enemy:

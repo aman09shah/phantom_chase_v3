@@ -115,6 +115,11 @@ SPIKE_BOUNCE_MULT = 0.55        # spikes throw the player up at this share of a 
 PHANTOM_FIREBALL_DAMAGE = 1
 CYBER_GUN_DAMAGE = 1
 BOMB_DAMAGE = 1
+# A fall is a hit like any other: it used to end the run whatever pips were left, and ended
+# a fifth of all runs in the history that way -- half of them in Rookie.
+PIT_DAMAGE = 1
+PIT_FALL_PX = 60                # this far below the bottom of the screen and you have fallen...
+PIT_RESPAWN_IN = 40             # ...and are put back on the street this far past the pit's far edge
 HIT_INVINCIBLE_FRAMES = 90      # after the Phantom or spikes: room to recover from a catch
 CATCH_PUSHBACK_PX = 90          # a catch you live through sets off a blast that throws it back this far...
 CATCH_STUN_FRAMES = 30          # ...and it takes this long to come again

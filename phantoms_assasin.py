@@ -8371,7 +8371,10 @@ class Game:
             return
         if self.state == STATE_CONTINUE:
             # On game time, not the wall clock: dragging the window or a stall
-            # used to eat the prompt (the main loop caps dt at 0.05s).
+            # used to eat the prompt (the main loop caps dt at 0.05s).  And not while the
+            # window is away: the offer waits for the player to see it.
+            if self._window_away:
+                return
             self.continue_timer -= dt
             if self.continue_timer <= 0:
                 self._continue_decline()
@@ -10515,12 +10518,27 @@ class Game:
         self._lag = max(0.0, lag)
         return steps
 
+    WINDOW_AWAY = (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED)
+    WINDOW_BACK = (pygame.WINDOWFOCUSGAINED, pygame.WINDOWRESTORED)
+    _window_away = False
+
     def handle_event(self, event):
         """React to one pygame event. Returns False once the window has been closed."""
         keep_running = event.type != pygame.QUIT
         event = logical_event(event)            # a click lands where it looks like it does
         if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
             self.input.handle_device(event)
+            return keep_running
+        if event.type in self.WINDOW_AWAY:
+            # Alt-tab, a notification taking focus, minimising: the run waits for the
+            # player rather than going on without them.  Coming back leaves it paused, so
+            # they resume -- through the countdown -- when they are ready.
+            self._window_away = True
+            if self.state in (STATE_PLAYING, STATE_COUNTDOWN):
+                self.state = STATE_PAUSED
+            return keep_running
+        if event.type in self.WINDOW_BACK:
+            self._window_away = False
             return keep_running
         if self.state == STATE_CONTROLS and self._pad_rebinding:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:

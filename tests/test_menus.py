@@ -508,3 +508,48 @@ def test_a_save_from_before_the_perfect_dash_best_still_opens(g, tmp_path):
     g.open_stats()
     g.draw()
     assert g.stats['best_perfect_run'] == 0
+
+
+# ---- the window losing focus --------------------------------------------------------------
+# Alt-tab, a notification that takes focus, or minimising, and the run went on without
+# the player in it: they came back to a death, or to a continue prompt that had run out.
+
+@pytest.mark.parametrize("kind", ["WINDOWFOCUSLOST", "WINDOWMINIMIZED"])
+def test_losing_the_window_pauses_a_run(g, kind):
+    _play(g, 5)
+    g.handle_event(pg.event.Event(getattr(pg, kind)))
+    assert g.state == game.STATE_PAUSED
+
+
+def test_losing_the_window_during_the_countdown_pauses_it(g):
+    _play(g, 5)
+    g.state = game.STATE_PAUSED
+    g.resume_game()
+    assert g.state == game.STATE_COUNTDOWN
+    g.handle_event(pg.event.Event(pg.WINDOWFOCUSLOST))
+    assert g.state == game.STATE_PAUSED
+
+
+def test_coming_back_to_the_window_does_not_resume_by_itself(g):
+    _play(g, 5)
+    g.handle_event(pg.event.Event(pg.WINDOWFOCUSLOST))
+    g.handle_event(pg.event.Event(pg.WINDOWFOCUSGAINED))
+    assert g.state == game.STATE_PAUSED, "the player resumes, through the countdown, when ready"
+
+
+def test_losing_the_window_outside_a_run_changes_nothing(g):
+    g.handle_event(pg.event.Event(pg.WINDOWFOCUSLOST))
+    assert g.state == game.STATE_MENU
+    g.handle_event(pg.event.Event(pg.WINDOWFOCUSGAINED))
+
+
+def test_the_continue_prompt_waits_while_the_window_is_away(g):
+    _play(g, 5)
+    g.state, g.continue_timer = game.STATE_CONTINUE, 5.0
+    g.handle_event(pg.event.Event(pg.WINDOWFOCUSLOST))
+    for _ in range(60 * 8):
+        g.update(1 / 60)
+    assert g.state == game.STATE_CONTINUE and g.continue_timer == 5.0
+    g.handle_event(pg.event.Event(pg.WINDOWFOCUSGAINED))
+    g.update(1 / 60)
+    assert g.continue_timer < 5.0

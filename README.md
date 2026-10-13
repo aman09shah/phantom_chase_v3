@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **This game is parked.** Development stopped on 2026-09-27 with the game complete and
-> playable: 973 tests passing, every feature below working. It is finished as far as it
+> playable: 992 tests passing, every feature below working. It is finished as far as it
 > goes, and it is not being added to. Active work moved to a physics-driven run-and-gun
 > built in Godot, which is a different game in a different engine rather than a successor
 > to this one. Nothing here is broken — clone it, run it, play it.
@@ -15,6 +15,8 @@ Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python w
 - **Three Ways to Be Chased:** *Rookie* is the Phantom you can learn, following a fixed set of rules. *Hunter* is a network trained to catch players, reading when you jump, dash and shoot, and telling you what it read after the run. *Adaptive* keeps the scripted rules but watches how often you are hit and eases the threats off or pushes them harder to keep you in a flow band. Only the Phantom is learned — the `HeliBomber` and `CyberGun` are scripted.
 - **Moves Earned in the Run:** the double jump arrives at 120 m, the Phase Dash at 250 m and the Neural Blaster at 300 m — the first time you reach each distance, with a "NEW MOVE" moment. From then on the move is yours from the start of every run. The shop sells their later levels, not the moves themselves.
 - **A Tutorial:** under the three modes on the PLAY screen, a hand-built course that teaches every move, the vents and pads, the combo, the power-ups, the gun, the bomber and the Phantom, one section each, behind a gate that opens once you have done the thing. Nothing in it can end your run or touch your save; it records only that you finished.
+- **Bulkheads and Breakthrough:** about every 100 m a four-step bulkhead stands across the street. Climb it for the coins over its steps and along its ledge, or press `B` for Breakthrough, a shoulder charge that smashes it: the pieces fly on and land in the street, and the Phantom trips on that rubble when it gets there. Breakthrough recharges in 10 s.
+- **Adrenaline Rush:** a catch you live through sets off a shockwave around you that throws the Phantom back.
 - **Six Integrity Pips:** every hit costs one, whatever landed it. Reinforced Armor adds pips; Revival Potion buys tokens to continue where you fell.
 - **Procedural Soundtrack:** menu synthwave, a chase track and one per district, plus every sound effect, synthesised from NumPy arrays and baked to Ogg by `tools/bake_audio.py`. Nothing here was recorded; delete `assets/audio` and the game synthesises it all again on the way up.
 - **Daily Run, Ghosts and Missions:** one seeded level a day, the same moves for everyone and one life; your best run replayed beside you as a ghost; three missions at a time and an account level that climbs.
@@ -65,6 +67,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - **Jump:** `Space`, `W` or `Up Arrow` (hold for a higher jump; press again in mid-air once the double jump is earned, at 120 m)
 - **Dash:** `Shift` (earned at 250 m; its level 2, Aero Dash, holds your height in mid-air)
 - **Shoot backwards:** `F` (earned at 300 m)
+- **Breakthrough:** `B`, or both triggers together on a gamepad (not rebindable yet)
 - **The way up:** run over a launch pad and it throws you to the rooftops — no earned move needed. Inside an updraft vent, **hold jump** to rise and let go to drop out; the draught thins near the top, so you arrive rather than overshoot.
 - **Pause:** `Escape` or `P`
 - **Sound:** `M`

@@ -60,6 +60,27 @@ DASH_FATIGUE_MAX = 2            # (at most 2 s -> 3 s -> 4 s)
 DASH_REST_FRAMES = 180          # this long without dashing and it is fresh again
 DASH_WINDED_FRAMES = 30         # after a tired dash, winded this long...
 DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming gains little ground
+# Breakthrough (experimental): a shoulder charge that smashes a bulkhead.  Its own
+# recharge, separate from the dash and the blaster, so using it costs nothing else.
+BREAKTHROUGH_DURATION = 14
+BREAKTHROUGH_SPEED_MULT = 2.5
+BREAKTHROUGH_COOLDOWN = 600     # 10 s
+# A bulkhead: four steps of equal rise, and off the top step a ledge that only climbing
+# reaches -- 280 px is out of a double jump's reach from the street.  The ledge is where a
+# reward will go (not designed yet); smashing through forfeits it.  So the choice is the
+# ledge, or the stagger and the time.  Climbing four steps costs a good climber almost
+# nothing in time: the reason to climb is what is up there.
+BULKHEAD_STEP_RISE = 70
+BULKHEAD_STEPS = 4              # 70, 140, 210, 280 px
+BULKHEAD_STEP_W = 70
+BULKHEAD_LEDGE_W = 160          # at the top step's height, running on from it
+BULKHEAD_CHANCE = 0.5           # a chunk's chance of trying for one, where it fits...
+BULKHEAD_EVERY_MAX = 6          # ...and after this many chunks without, the next clear one makes room
+BULKHEAD_MIN_SHARE = 0.12       # of chunks, at any speed: about one every 130 m at the least
+BULKHEAD_DISTRICTS = None       # None: every district, while it is being tried; ('blackout',) to confine it
+# Breaking through with the Phantom close behind throws the debris back at it.
+BULKHEAD_STAGGER_PX = 320
+BULKHEAD_STAGGER = 90           # as long as a blaster stun
 # The perfect dash: dash as the Phantom closes in to catch you, or as it winds up close
 # by, and it staggers.  A perfect dash never tires: timing is rewarded, spamming is not.
 PERFECT_DASH_PX = 110           # it is this close behind...

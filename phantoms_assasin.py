@@ -42,7 +42,7 @@ from phantom_chase.audio import (AUDIO_DIR, BOOT_SOUND_NAMES, MUSIC_NAMES, SFX_N
 from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, section_bar, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, skyline
+from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, shatter, skyline
 from phantom_chase import effects, stats_view
 from phantom_chase import tutorial as tut
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
@@ -746,7 +746,21 @@ class InputState:
                 self.last_device = 'keyboard'
             if on_keys or on_pad:
                 held.append(DEFAULT_BINDINGS[action])
+        # Breakthrough (experimental): B, or both triggers together on a pad.  It is
+        # not in ACTIONS yet, so it cannot be rebound while it is being tried out.
+        if pressed[pygame.K_b] or self._pad_chord(('lt', 'rt')):
+            held.append(pygame.K_b)
         return ActionKeys(held)
+
+    def _pad_chord(self, controls):
+        for device in self.pads():
+            try:
+                if all(device.held(c) for c in controls):
+                    self.last_device = 'pad'
+                    return True
+            except pygame.error:
+                pass
+        return False
 
     # ---- gamepads ----------------------------------------------------------
     def handle_device(self, event):
@@ -1398,16 +1412,20 @@ class Obstacle:
         'hazard':  {'width': 35, 'height': 45, 'color': NEON_RED,  'damage': SPIKE_DAMAGE},
     }
 
-    def __init__(self, x, y, otype='barrier', chunk_id=0):
+    def __init__(self, x, y, otype='barrier', chunk_id=0, width=None, height=None, group=None):
         self.x = x
         self.y = y
         self.otype = otype
         self.chunk_id = chunk_id
         self.info = self.TYPES[otype]
-        self.width = self.info['width']
-        self.height = self.info['height']
+        self.width = width or self.info['width']
+        self.height = height or self.info['height']
         self.active = True
         self.phase = random.random() * 6.28
+        # A bulkhead piece: still a barrier to stand on and run into, but Breakthrough
+        # smashes every piece sharing its group, and the Phantom passes through them.
+        self.group = group
+        self.breakable = group is not None
 
     def get_rect(self):
         return pygame.Rect(self.x - self.width // 2, self.y - self.height,
@@ -1418,7 +1436,9 @@ class Obstacle:
             return
         sx = self.x - cam_x
         if -self.width < sx < WIDTH + self.width:
-            if self.otype == 'barrier':
+            if self.breakable:
+                self._draw_bulkhead(surface, sx, t)
+            elif self.otype == 'barrier':
                 # Solid cyan/blue box — very distinct from red hazard
                 r = pygame.Rect(sx - self.width // 2, self.y - self.height,
                                 self.width, self.height)
@@ -1464,6 +1484,38 @@ class Obstacle:
                 gfx.circle(surface, NEON_YELLOW,
                                    (int(sx), int(tip_y - 8)), int(4 + pulse // 2))
 
+    def _draw_bulkhead(self, surface, sx, t):
+        """Amber plating with cracks through it: a wall that says it can be broken."""
+        r = pygame.Rect(int(sx - self.width // 2), int(self.y - self.height), self.width, self.height)
+        gfx.rect(surface, (70, 38, 12), r, border_radius=3)
+        for j in range(r.y + 18, r.bottom, 22):                 # plate seams
+            gfx.line(surface, (120, 70, 25), (r.x + 3, j), (r.right - 3, j), 2)
+        rng = random.Random(int(self.x))                        # the same cracks every frame
+        for _ in range(max(1, self.height // 60)):
+            x0, y0 = r.x + rng.randint(8, max(9, r.w - 8)), r.y + rng.randint(6, max(7, r.h - 6))
+            pts = [(x0, y0)]
+            for _ in range(3):
+                x0 += rng.randint(-12, 12); y0 += rng.randint(8, 18)
+                pts.append((min(r.right - 3, max(r.x + 3, x0)), min(r.bottom - 3, y0)))
+            gfx.lines(surface, (255, 190, 90), False, pts, 2)
+        glow = 0.6 + 0.4 * abs(math.sin(t * 3 + self.phase))
+        gfx.rect(surface, (int(255 * glow), int(140 * glow), 30), r, 3, border_radius=3)
+
+
+def bulkhead(x0, chunk_id, group):
+    """One bulkhead standing from *x0*: (its steps, the ledge off the top one).
+
+    The steps are what Breakthrough smashes.  The ledge is a platform and stays: out of
+    reach from the street, it is what the climb is for.
+    """
+    steps = [Obstacle(x0 + i * BULKHEAD_STEP_W + BULKHEAD_STEP_W // 2, GROUND_Y, 'barrier', chunk_id,
+                      width=BULKHEAD_STEP_W, height=(i + 1) * BULKHEAD_STEP_RISE, group=group)
+             for i in range(BULKHEAD_STEPS)]
+    ledge = Platform(x0 + BULKHEAD_STEPS * BULKHEAD_STEP_W, GROUND_Y - BULKHEAD_STEPS * BULKHEAD_STEP_RISE,
+                     BULKHEAD_LEDGE_W, 25, chunk_id)
+    ledge.lure = True               # where a reward for climbing will go
+    return steps, ledge
+
 
 # ============================================================================
 # PLAYER — Forward-only endless runner
@@ -1498,6 +1550,8 @@ class Player:
         self.dash_cooldown_now = DASH_COOLDOWN   # the recharge of the dash just taken, for the HUD
         self._dash_held = False; self._since_ready = DASH_REST_FRAMES + 1   # the first dash is fresh
         self.winded = 0                 # frames of slow recovery after a tired dash
+        self.breakthrough_timer = 0; self.breakthrough_cooldown = 0
+        self._breakthrough_held = False
         self.aim = -1                   # which way the blaster fires: at the Phantom (SimCore sets it)
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
         self.fireball_cooldown_max = FIREBALL_COOLDOWN_MAX; self.fireball_stun = FIREBALL_STUN
@@ -1593,6 +1647,20 @@ class Player:
             self.vx += (self.scroll_speed * DASH_SPEED_MULT - self.vx) * k
             self.dash_ease -= 1
         if self.dash_cooldown > 0: self.dash_cooldown -= 1
+
+        # Breakthrough: a shoulder charge on a fresh press of B.  It does not phase like
+        # the dash: it only smashes bulkheads (SimCore), and spikes still hurt during it.
+        held = keys[pygame.K_b]
+        pressed, self._breakthrough_held = held and not self._breakthrough_held, held
+        if pressed and self.breakthrough_cooldown <= 0 and self.breakthrough_timer <= 0:
+            self.breakthrough_timer = BREAKTHROUGH_DURATION
+            self.breakthrough_cooldown = BREAKTHROUGH_COOLDOWN
+            sound.play('dash')
+        if self.breakthrough_timer > 0:
+            self.vx = max(self.vx, self.scroll_speed * BREAKTHROUGH_SPEED_MULT)
+            self.breakthrough_timer -= 1
+            particles.emit_trail(self.world_x, self.y - self.height // 2, NEON_ORANGE, 3)
+        if self.breakthrough_cooldown > 0: self.breakthrough_cooldown -= 1
 
         # Coyote time
         if self.on_ground:
@@ -2144,7 +2212,7 @@ class ChaserEnemy:
         else:
             lo, hi = self.world_x - reach, self.world_x
         for obs in obstacles:
-            if not obs.active or obs.otype != 'barrier':
+            if not obs.active or obs.otype != 'barrier' or obs.breakable:
                 continue
             r = obs.get_rect()
             if r.right > lo and r.left < hi and abs(r.bottom - self.y) < 120:
@@ -2163,7 +2231,7 @@ class ChaserEnemy:
             return horizon
         best = horizon
         for obs in obstacles:
-            if not obs.active or obs.otype != 'barrier':
+            if not obs.active or obs.otype != 'barrier' or obs.breakable:
                 continue
             r = obs.get_rect()
             if abs(r.bottom - self.y) >= 120:
@@ -2610,7 +2678,7 @@ class ChaserEnemy:
             # --- Obstacle (barrier) collision — sub-step safe ---
             if obstacles and not self.phase_shift_active:
                 for obs in obstacles:
-                    if not obs.active or obs.otype != 'barrier':
+                    if not obs.active or obs.otype != 'barrier' or obs.breakable:
                         continue
                     obs_r = obs.get_rect()
                     if er.colliderect(obs_r):
@@ -3464,6 +3532,9 @@ class InfiniteWorldGenerator:
         self.gaps = []                  # (left, right) of each gap in the ground, for spacing obstacles
         self.routes = []                # (left, right) of each rooftop run: its coins replace the grid's
         self.trails = []                # (left, right) of each coin trail over a gap: likewise
+        self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
+        self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
+        self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
         self.difficulty_offset = 0.0    # set by SimCore's level controller (roadmap 6.3); 0 as shipped
         self.fixed = None               # a seeded level's own random state (the Daily Run); None as usual
 
@@ -3508,6 +3579,8 @@ class InfiniteWorldGenerator:
         """Ground obstacles at least 100px apart, and nothing just before spikes,
         where a jump over it would come down on them."""
         reach = self.landing_reach()
+        if any(left <= x <= right for left, right in self.keep_clear):
+            return False
         for o in self.obstacles:
             if not o.active or o.y != GROUND_Y:
                 continue
@@ -3577,6 +3650,7 @@ class InfiniteWorldGenerator:
 
     def _generate_chunk(self, chunk_id):
         self.generated_chunks.add(chunk_id)
+        self.since_bulkhead += 1
         cs = chunk_id * CHUNK_WIDTH
         diff = self.get_difficulty(chunk_id)
         district = districts.of_chunk(chunk_id)
@@ -3584,7 +3658,9 @@ class InfiniteWorldGenerator:
 
         # === GROUND — always present for first 3 chunks, then occasional gaps ===
         gap_chance = min(GAP_CHANCE_MAX, diff * 0.04) * district.gap_mult
-        has_full_ground = chunk_id < 3 or breather or random.random() > gap_chance
+        overdue = (self.since_bulkhead >= BULKHEAD_EVERY_MAX and 'barrier' in self.allowed_obstacle_types
+                   and (BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS))
+        has_full_ground = chunk_id < 3 or breather or overdue or random.random() > gap_chance
         gap_span = None
         if not has_full_ground:
             gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
@@ -3593,6 +3669,9 @@ class InfiniteWorldGenerator:
             for o in self.obstacles:
                 if o.y == GROUND_Y and o.x < gap_x:
                     gap_x = max(gap_x, o.get_rect().right + self.landing_reach())
+            for left, right in self.keep_clear:
+                if left < gap_x + CHUNK_WIDTH and right > gap_x - CHUNK_WIDTH:
+                    gap_x = max(gap_x, right)
             has_full_ground = gap_x > cs + CHUNK_WIDTH - 350
         if has_full_ground:
             self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id))
@@ -3607,13 +3686,16 @@ class InfiniteWorldGenerator:
 
         # === ELEVATED PLATFORMS — skip for spawn chunks (0-1) for clean runway ===
         # === ROUTE CHOICE — now and then, rooftops over clear street ===
+        # A bulkhead overdue: keep this chunk's air clear for one (it needs nothing
+        # overhead), or a run through busy streets could go half a kilometre without.
+        bulkhead_due = overdue and gap_span is None and not breather and chunk_id >= 3
         rooftops = []
-        if chunk_id >= 3 and not breather and gap_span is None:
+        if chunk_id >= 3 and not breather and gap_span is None and not bulkhead_due:
             chance = ROOFTOP_CHANCE_STACKS if district.ledges else ROOFTOP_CHANCE
             if random.random() < chance:
                 rooftops = self._rooftops(chunk_id)
 
-        if chunk_id < 2 or breather or rooftops:
+        if chunk_id < 2 or breather or rooftops or bulkhead_due:
             num_plats = 0
         else:
             num_plats = random.randint(0, max(1, min(int(diff), 2)) + district.ledges)
@@ -3657,7 +3739,7 @@ class InfiniteWorldGenerator:
         # === THE WAY UP — a launch pad, and the skyline run it reaches ===
         # Before the obstacles, so a wall is never placed where it would block
         # the run onto a pad or stand in the column a launch rises through.
-        if chunk_id >= PAD_FROM_CHUNK and not breather:
+        if chunk_id >= PAD_FROM_CHUNK and not breather and not bulkhead_due:
             chance = PAD_CHANCE_STACKS if district.ledges else PAD_CHANCE
             placed_pad = random.random() < chance and self._launch_route(chunk_id, district)
             if (not placed_pad and chunk_id >= UPDRAFT_FROM_CHUNK
@@ -3666,6 +3748,10 @@ class InfiniteWorldGenerator:
 
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
         #     avoid placing walls directly below them ===
+        if ((BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS)
+                and 'barrier' in self.allowed_obstacle_types
+                and chunk_id >= 2 and not breather and (bulkhead_due or random.random() < BULKHEAD_CHANCE)):
+            self._place_bulkhead(chunk_id)
         if self.allowed_obstacle_types and chunk_id >= 2 and not breather:
             self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, district)
 
@@ -3779,7 +3865,7 @@ class InfiniteWorldGenerator:
             half = column + _JUMP_CLEARANCE
             if not any(p.x <= x - half and x + half <= p.x + p.width for p in ground):
                 continue                            # a gap under it, or its edge too near
-            if any(left - half < x < right + half for left, right in self.gaps):
+            if any(left - half < x < right + half for left, right in self.gaps + self.keep_clear):
                 continue
             if any(p.x < x + column and p.x + p.width > x - column for p in overhead):
                 continue            # anything in the column: the climb passes the whole way up
@@ -3990,7 +4076,7 @@ class InfiniteWorldGenerator:
                 continue                        # the next chunk is not built: nothing to measure on
             if chunk_id == 0 and xs[0] < SPAWN_X + 50:
                 continue
-            if any(left <= x <= right for x in xs for left, right in self.routes + self.trails):
+            if any(left <= x <= right for x in xs for left, right in self.routes + self.trails + self.lures):
                 continue
             ys = [self._coin_height(x) for x in xs]
             if not all(self._coin_free(x, y) for x, y in zip(xs, ys)):
@@ -4034,11 +4120,63 @@ class InfiniteWorldGenerator:
         self.gaps = [g for g in self.gaps if g[1] > cull_x]
         self.routes = [r for r in self.routes if r[1] > cull_x]
         self.trails = [r for r in self.trails if r[1] > cull_x]
+        self.lures = [r for r in self.lures if r[1] > cull_x]
+        self.keep_clear = [r for r in self.keep_clear if r[1] > cull_x]
         self.generated_chunks = {c for c in self.generated_chunks if c * CHUNK_WIDTH + CHUNK_WIDTH > cull_x}
 
     def update_platforms(self, t):
         for p in self.platforms: p.update(t)
         for p in self.pads: p.update()
+
+    def _place_bulkhead(self, chunk_id):
+        """Four steps and the ledge off the top one, on a clear stretch of flat ground.
+
+        Only somewhere with nothing over it and nothing round it: a ledge above a
+        step could leave the player with no room to jump, which is the softlock the
+        wall rules elsewhere in this class exist to prevent.  It has to fit in this
+        chunk's ground with room to land past the ledge: the next chunk's ground is
+        not made yet, so a gap there could open right where the drop comes down.
+        """
+        cs = chunk_id * CHUNK_WIDTH
+        span = BULKHEAD_STEPS * BULKHEAD_STEP_W + BULKHEAD_LEDGE_W
+        # It stands on this chunk's ground; the drop off its ledge may land in the next
+        # chunk's, which keeps that stretch whole and clear (keep_clear).  Fitting the
+        # landing into this chunk too stopped them altogether past difficulty 6: the
+        # landing grows with the speed, and a chunk does not.
+        lo, hi = _JUMP_CLEARANCE + 10, CHUNK_WIDTH + 50 - span - 10
+        ground = [p for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
+        for _ in range(8):
+            x0 = cs + random.randint(lo, hi)
+            left, right = x0 - _JUMP_CLEARANCE, x0 + span + self.landing_reach()
+            if not any(p.x <= left and x0 + span <= p.x + p.width for p in ground):
+                continue
+            # The skyline counts here, unlike for a wall: the top step and the ledge stand
+            # 280 px up, which is in among the rooftops.
+            if any(p.x < x0 + span and p.x + p.width > left for p in self.platforms if p.height < 100):
+                continue        # over the drop is fine: something to land on is not a trap
+            if (any(p.x - PAD_COLUMN < right and p.x + PAD_COLUMN > left for p in self.pads)
+                    or any(v.x - v.width // 2 < right and v.x + v.width // 2 > left for v in self.vents)
+                    or any(cl < right and cr > left for cl, cr in self.columns)
+                    or any(gl < right and gr > left for gl, gr in self.gaps)
+                    or any(o.active and o.x + o.width // 2 > left and o.x - o.width // 2 < right
+                           for o in self.obstacles)):
+                continue
+            steps, ledge = bulkhead(x0, chunk_id, ('bulkhead', chunk_id))
+            self.obstacles.extend(steps)
+            self.platforms.append(ledge)
+            self.lures.append((x0 - _COIN_CLEARANCE, x0 + span + _COIN_CLEARANCE))
+            # The climb's pay: a coin over every step and one at each end of the ledge.
+            # Smashing through gives it up for the time it saves -- and it is what the
+            # street's coins, kept off the bulkhead and its landing, would otherwise
+            # have paid.  The ledge's middle stays clear: it is where a power-up goes.
+            for step in steps:
+                self._add_coin(int(step.x), GROUND_Y - step.height - _COIN_Y_ABOVE_SURFACE, chunk_id, 'roof')
+            for x in (ledge.x + COIN_EDGE_INSET, ledge.x + ledge.width - COIN_EDGE_INSET):
+                self._add_coin(int(x), int(ledge.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, 'roof')
+            self.keep_clear.append((left, right))
+            self.since_bulkhead = 0
+            return True
+        return False
 
     def generate_obstacles(self, chunk_id, allowed_types, diff, district=None):
         """Generate obstacles for a chunk, only the allowed types.
@@ -4133,7 +4271,8 @@ class InfiniteWorldGenerator:
                           if p.chunk_id == chunk_id and p.height < 30
                           and p.width >= 100  # Only on platforms wide enough
                           and not p.route     # a rooftop run's risk is its gaps...
-                          and not p.sky]      # ...and the skyline's is the height
+                          and not p.sky       # ...and the skyline's is the height
+                          and not getattr(p, 'lure', False)]   # a bulkhead's ledge is the climb's pay
         for plat in elevated_plats:
             if random.random() < 0.25:  # 25% chance to place obstacle on a platform
                 ox = plat.x + random.randint(30, max(31, plat.width - 30))
@@ -5763,6 +5902,8 @@ class SimCore:
         self.blasts = []                # Adrenaline Rush: the blasts of catches lived through
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
+        self.bulkheads_broken = 0
+        self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.dda_offset = 0.0
         if getattr(self, "dda", None) is not None:
             self.dda.reset()
@@ -5910,6 +6051,53 @@ class SimCore:
     def sim_time(self):
         """Seconds elapsed, derived from the frame counter rather than wall time."""
         return self.frame / FPS
+
+    def _shatter_bulkhead(self, group):
+        """Every piece of one bulkhead goes at once: half a staircase left standing is a trap.
+
+        It shatters into shards that land in the street (phantom_chase/shatter.py), and
+        those are what stop the Phantom: it trips on them when it gets there.  It used to
+        be staggered on the spot if it happened to be close behind, by debris nobody saw.
+        """
+        spans = []
+        for piece in self.world.obstacles:
+            if piece.active and piece.group == group:
+                piece.active = False
+                r = piece.get_rect()
+                spans.append((r.left, r.right))
+                self.particles.emit(r.centerx, r.centery, 10, NEON_ORANGE,
+                                    speed=(3, 8), life=(15, 30), size=(3, 7))
+        if spans:
+            left, right = min(a for a, _ in spans), max(b for _, b in spans)
+            self.rubble.append(shatter.Rubble.from_wall(left, right, seed=self.bulkheads_broken))
+            self.particles.emit((left + right) / 2, GROUND_Y - 120, 24, (255, 190, 90),
+                                speed=(4, 11), life=(10, 22), size=(1, 3), angles=(-80, 20), gravity=0.25)
+        self.bulkheads_broken += 1
+        self.camera.add_shake(10)
+        self.sound.play('damage')
+
+    def _trip_on_rubble(self, e):
+        """A Phantom running through a field of shards trips and goes down: once per field."""
+        if e is None or not e.active or e.stunned > 0 or e.y < GROUND_Y - 6:
+            return
+        for field in self.rubble:
+            if field.armed and field.covers(e.world_x):
+                field.armed, field.kicked_at = False, field.age
+                e.stunned = BULKHEAD_STAGGER
+                e.stun_count += 1
+                e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+                self.sound.play('perfect')
+                self.particles.emit(e.world_x, GROUND_Y - 6, 18, (255, 160, 70),
+                                    speed=(2, 7), life=(12, 26), size=(2, 5), angles=(-160, -20))
+                return
+
+    def _update_rubble(self):
+        for field in self.rubble:
+            field.age += 1
+        self._trip_on_rubble(self.enemy)
+        self._trip_on_rubble(self.echo)
+        behind = self.camera.get_x() - WIDTH
+        self.rubble = [f for f in self.rubble if f.right > behind]
 
     def adrenaline(self, events):
         """A catch the runner lives through goes off around it: the Adrenaline Rush.
@@ -6144,6 +6332,9 @@ class SimCore:
                     self.player.vy = PLAYER_JUMP_POWER * SPIKE_BOUNCE_MULT
                     self.player.on_ground = False
                 continue
+            if obs.breakable and self.player.breakthrough_timer > 0 and pr.colliderect(obs_r.inflate(8, 0)):
+                self._shatter_bulkhead(obs.group)
+                continue
             if obs.otype == 'barrier':
                 # Barrier: solid like a platform — stand on top, block from sides
                 if pr.colliderect(obs_r):
@@ -6174,6 +6365,7 @@ class SimCore:
         # with proper sub-step physics to prevent tunneling at high speed
 
         self.camera.update(self.player.world_x, self.player.scroll_speed)
+        self._update_rubble()
         self.particles.update()
 
         self.score = score_breakdown(self.player, self.owned_abilities)['total']
@@ -8362,6 +8554,8 @@ class Game:
         self.background.draw(screen, cam_x, t, self.game_time, world_x=cam_x + WIDTH / 2)
         self._draw_grid(cam_x)
         self.world.draw(screen, cam_x, t)
+        for field in self.sim.rubble:
+            shatter.draw_rubble(screen, cam_x, field)
         self._draw_best_post(cam_x, label=live)
         self._draw_ghost(cam_x)
         if self.enemy and not self._phantom_hidden(): self.enemy.draw(screen, cam_x, t)
@@ -8446,6 +8640,16 @@ class Game:
         colour = NEON_ORANGE if p.dash_fatigue else (0, 150, 170)
         gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
 
+    def _draw_breakthrough_meter(self):
+        """Breakthrough's recharge under the dash's: amber, and full when B will smash."""
+        p = self.player
+        width = int(p.max_health) * (self.PIP_W + self.PIP_GAP) - self.PIP_GAP
+        rect = pygame.Rect(20, 20 + self.PIP_H + 14, width, 5)
+        gfx.rect(screen, (30, 30, 50), rect, border_radius=2)
+        done = 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN
+        colour = (255, 150, 40) if done >= 1 else (130, 80, 30)
+        gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
+
     _SHADOWS: ClassVar[dict] = {}
 
     def _shadowed(self, surf, pos):
@@ -8472,6 +8676,7 @@ class Game:
     def _draw_hud(self, t):
         self._draw_pips(t)
         self._draw_dash_meter()
+        self._draw_breakthrough_meter()
         name, colour = self._mode_tag()
         tag = text_surface(name, 26, colour)
         pips = int(self.player.max_health)

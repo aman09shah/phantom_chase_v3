@@ -27,7 +27,7 @@ RESERVED = ('start',)           # START always pauses
 
 PAD_DEFAULTS = {'jump': 'a', 'sprint': 'ls_right', 'dash': 'rb', 'shoot': 'x'}
 PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'sprint': ('dpad_right',),
-              'dash': ('lb', 'rt'), 'shoot': ('y',)}
+              'dash': ('lb',), 'shoot': ('y',)}   # both triggers together: Breakthrough
 
 # ---- names, by the family of pad -----------------------------------------------------
 

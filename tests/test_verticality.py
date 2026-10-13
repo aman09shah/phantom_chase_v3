@@ -64,7 +64,12 @@ def test_the_skyline_is_a_tier_of_its_own_above_every_other_platform():
     for seed in SEEDS:
         world = _world(seed)
         sky = [p for p in world.platforms if p.sky]
-        rest = [p for p in world.platforms if not p.sky]
+        # A bulkhead's top ledge is reached by climbing its steps, not from the street:
+        # it is up in the band on purpose, and still has to be out of a jump's reach.
+        ledges = [p for p in world.platforms if getattr(p, 'lure', False)]
+        for p in ledges:
+            assert p.y + p.height < head_at_apex, f"seed {seed}: bulkhead ledge {(p.x, p.y)} is within a jump"
+        rest = [p for p in world.platforms if not p.sky and not getattr(p, 'lure', False)]
         assert sky, f"seed {seed} generated no skyline at all"
         assert min(p.y for p in sky) >= game.SKYLINE_TOP
         assert max(p.y for p in sky) <= floor

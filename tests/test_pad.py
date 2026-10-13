@@ -73,10 +73,17 @@ def test_remapping_swaps_and_start_always_pauses():
 
 def test_an_extra_stops_working_once_another_action_claims_it():
     b = dict(pad.PAD_DEFAULTS)
-    assert "rt" in pad.controls_for(b, "dash")
-    pad.rebind(b, "shoot", "rt")
-    assert "rt" not in pad.controls_for(b, "dash")
-    assert pad.controls_for(b, "shoot")[0] == "rt"
+    assert "lb" in pad.controls_for(b, "dash")
+    pad.rebind(b, "shoot", "lb")
+    assert "lb" not in pad.controls_for(b, "dash")
+    assert pad.controls_for(b, "shoot")[0] == "lb"
+
+
+def test_the_triggers_are_left_free_for_breakthrough():
+    """Both triggers together is Breakthrough, so neither may also be a dash on its own."""
+    b = dict(pad.PAD_DEFAULTS)
+    for action in b:
+        assert not {"lt", "rt"} & set(pad.controls_for(b, action)), action
 
 
 # ---- playing with a remapped pad ---------------------------------------------------------
@@ -84,11 +91,10 @@ def test_an_extra_stops_working_once_another_action_claims_it():
 def test_a_remapped_pad_plays_the_game(g):
     fake = FakePad()
     g.input.joysticks[1] = fake
-    fake.axes[5] = 0.9                                      # right trigger: dash by default
+    fake.buttons = {4}                                      # left shoulder: dash by default
     assert held(g) == {"dash"}
-    g.input.rebind_pad("jump", "rt")
+    g.input.rebind_pad("jump", "lb")
     assert held(g) == {"jump"}                              # now it jumps, and no longer dashes
-    fake.axes[5] = 0.0
     fake.buttons = {0}
     assert held(g) == set()                                 # A was jump's; nothing has it now
 

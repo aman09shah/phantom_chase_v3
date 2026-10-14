@@ -489,6 +489,9 @@ MODE_INFO = {
                   "off when you are hit often and push",
                   "harder when you are not."]),
 }
+TUTORIAL_INFO = ('TUTORIAL', (0, 255, 100), "Every move, safely",
+                 ["Each move in the game, one at a time, on a course where",
+                  "nothing can end the run. Leave it whenever you like."])
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS',
                   'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SCALING'}
@@ -567,6 +570,13 @@ SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the 
 SHOP_LIST_X, SHOP_LIST_W = 84, 590            # 84: the menus' column, MenuSystem.MENU_LEFT
 SHOP_STATUS_W = 120
 SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
+# The guide: its sections listed down the column, the page on a plate beside them
+GUIDE_PLATE = pygame.Rect(440, 170, 1280 - 84 - 440, 720 - 62 - 170)
+GUIDE_PAD = 24                      # the page's text from the plate's left edge (and its right)
+GUIDE_LINE_PX, GUIDE_LINE_H = 22, 26
+GUIDE_HEAD_PX, GUIDE_HEAD_H = 26, 40
+GUIDE_GAP_H, GUIDE_SECTION_GAP = 10, 18
+GUIDE_INDEX_W, GUIDE_INDEX_H, GUIDE_INDEX_GAP = 330, 30, 4
 SHOP_PANEL_TOP = 128                  # level with the heading's rule (MenuSystem.COL_RULE_Y): the right is open
 # What the preview figure does, and for how long: the moves a trait changes are worth
 # seeing rather than reading, and a skin standing still is not what it looks like.
@@ -4695,101 +4705,15 @@ class MenuSystem:
             self.reset_hover()
 
     def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0,
-             backdrop=True, caption="", keys=()):
+             caption="", keys=()):
         t = pygame.time.get_ticks() / 1000
 
-        if self.column:
-            self.draw_column(surface, title, caption, keys, t)
-        elif is_main_menu:
+        if is_main_menu:
             self._draw_main_menu(surface, title, t, high_score, total_coins, menu_elapsed)
         else:
-            # Pause, settings and stats.  backdrop=False draws over whatever is
-            # already on screen: the pause menu used to wipe the game it was
-            # pausing with this full-screen fill.
-            if backdrop:
-                surface.fill(MENU_BG)
-                for x in range(0, WIDTH, 40):
-                    off = int(math.sin(t + x * 0.01) * 10)
-                    gfx.line(surface, DARK_GRID, (x, 0), (x + off, HEIGHT))
-                for y in range(0, HEIGHT, 40):
-                    off = int(math.cos(t + y * 0.01) * 10)
-                    gfx.line(surface, DARK_GRID, (0, y), (WIDTH, y + off))
-            if title:
-                ts = self.font_lg.render(title, True, NEON_CYAN)
-                tsh = self.font_lg.render(title, True, NEON_PURPLE)
-                gfx.blit(surface, tsh, (WIDTH // 2 - ts.get_width() // 2 + 3, 83))
-                gfx.blit(surface, ts, (WIDTH // 2 - ts.get_width() // 2, 80))
-            self._draw_buttons(surface, t)
-
-    def _draw_buttons(self, surface, t, glitch_amount=0.0):
-        # A steady button (no intro glitch) looks the same every frame: compose it once.
-        cache = self.__dict__.setdefault('_button_cache', {})
-        for btn in self.buttons.values():
-            if btn['hidden']:
-                continue
-            key = (btn['text'], btn['hover'], btn['rect'].size)
-            if glitch_amount <= 0 and key in cache:
-                gfx.blit(surface, cache[key], (btn['rect'].x - 10, btn['rect'].y - 10))
-                continue
-            col = NEON_CYAN if btn['hover'] else WHITE
-            bg = (30, 30, 60) if btn['hover'] else (20, 20, 40)
-
-            # Glitch offset — horizontal jitter when spawning in
-            glitch_x = 0
-            glitch_alpha = 255
-            if glitch_amount > 0:
-                glitch_x = int(random.uniform(-glitch_amount * 20, glitch_amount * 20))
-                glitch_alpha = max(80, int(255 * (1.0 - glitch_amount * 0.6)))
-                # Random scan line gaps
-                if random.random() < glitch_amount * 0.3:
-                    return  # Skip drawing this frame for a flicker effect
-
-            draw_rect = btn['rect'].copy()
-            draw_rect.x += glitch_x
-
-            # Button surface for alpha control
-            btn_surf = gfx.surface((draw_rect.width + 20, draw_rect.height + 20), pygame.SRCALPHA)
-            btn_inner = pygame.Rect(10, 10, draw_rect.width, draw_rect.height)
-
-            gfx.rect(btn_surf, (*bg, glitch_alpha), btn_inner, border_radius=10)
-            gfx.rect(btn_surf, (*col, glitch_alpha), btn_inner, 3, border_radius=10)
-
-            # Hover glow
-            if btn['hover']:
-                gfx.rect(btn_surf, (*NEON_CYAN, min(255, int(20 * glitch_alpha / 255))),
-                                (5, 5, draw_rect.width + 10, draw_rect.height + 10), border_radius=12)
-
-            # Glitch scanlines on button
-            if glitch_amount > 0.1:
-                num_lines = int(glitch_amount * 8)
-                for _ in range(num_lines):
-                    ly = random.randint(10, draw_rect.height + 8)
-                    lw = random.randint(20, draw_rect.width)
-                    lx = random.randint(10, max(11, draw_rect.width - lw + 10))
-                    gfx.line(btn_surf, (*NEON_CYAN, int(60 * glitch_amount)),
-                                    (lx, ly), (lx + lw, ly), 1)
-
-            # RGB split text for glitch
-            txt_col = (*col[:3], glitch_alpha) if glitch_amount > 0 else col
-            font = button_font(btn['rect'].height, btn['rect'].width, btn['text'])
-            txt = font.render(btn['text'], True, col)
-            txt.set_alpha(glitch_alpha)
-            txt_rect = txt.get_rect(center=(btn_inner.centerx, btn_inner.centery))
-
-            if glitch_amount > 0.2:
-                # RGB split effect
-                split = int(glitch_amount * 4)
-                txt_r = font.render(btn['text'], True, (255, 50, 50))
-                txt_r.set_alpha(int(glitch_alpha * 0.4))
-                txt_b = font.render(btn['text'], True, (50, 50, 255))
-                txt_b.set_alpha(int(glitch_alpha * 0.4))
-                gfx.blit(btn_surf, txt_r, (txt_rect.x - split, txt_rect.y))
-                gfx.blit(btn_surf, txt_b, (txt_rect.x + split, txt_rect.y))
-
-            gfx.blit(btn_surf, txt, txt_rect)
-            if glitch_amount <= 0:
-                cache[key] = btn_surf
-            gfx.blit(surface, btn_surf, (draw_rect.x - 10, draw_rect.y - 10))
+            # Every other menu is the column.  The boxed buttons over a flat grid under a
+            # centred title, which the pause, settings, stats and the rest used to be, are gone.
+            self.draw_column(surface, title, caption, keys, t)
 
     # ---- the overlay menus: pause, settings, controls, the tutorial's end card ------------
     # They were stacks of identical outlined boxes down the middle of the screen -- the look
@@ -4898,8 +4822,10 @@ class MenuSystem:
             spans.append(span)
         return spans
 
-    def draw_city(self, surface, t=None):
-        """The main menu's city and its chase on their own, for the screens opened from it."""
+    def draw_city(self, surface, t=None, chase=True):
+        """The main menu's city and its chase on their own, for the screens opened from it.
+
+        *chase* False leaves the street empty, for a screen whose plates reach down over it."""
         t = pygame.time.get_ticks() / 1000 if t is None else t
         cache = self._menu_cache()
         cam = t * self.MENU_SCROLL
@@ -4908,7 +4834,8 @@ class MenuSystem:
         self._draw_menu_traffic(surface, t)
         self._draw_menu_haze(surface, cache)
         self._draw_menu_street(surface, cam)
-        self._draw_menu_chase(surface, cam, t)
+        if chase:
+            self._draw_menu_chase(surface, cam, t)
         self._draw_menu_reflection(surface, t)
         self._draw_menu_rain(surface, cache, t, cam)
 
@@ -7278,7 +7205,9 @@ class Game:
         self.settings_menu.add_button('controls', 'CONTROLS', wide_row(rows), self.open_controls)
         self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(rows + 1), self._press_reset)
         self.settings_menu.add_button('back', 'BACK', wide_row(rows + 2), self.close_settings)
-        self.modes_menu = MenuSystem()          # a heading only: BACK is in the key strip
+        self.modes_menu = MenuSystem()          # the modes and the tutorial, as rows; BACK is in the key strip
+        for i, choice in enumerate((*MODES, 'tutorial')):
+            self.modes_menu.add_button(choice, choice.upper(), MenuSystem.column_row(i), None)
         self.controls_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
             self.controls_menu.add_button(action, ACTION_LABELS[action], wide_row(i),
@@ -7301,7 +7230,8 @@ class Game:
         self.pad_menu.add_button('back', 'BACK', pad_row(len(ACTIONS) + 2), self.close_controls)
         self.stats_menu = MenuSystem()          # a heading only: BACK is in the key strip
         for menu in (self.pause_menu, self.tutorial_pause_menu, self.tutorial_end_menu,
-                     self.settings_menu, self.controls_menu, self.pad_menu):
+                     self.settings_menu, self.controls_menu, self.pad_menu, self.modes_menu,
+                     self.stats_menu):
             menu.column = True
 
     # ---- simulation proxies ----------------------------------------------
@@ -7947,7 +7877,10 @@ class Game:
     def open_shop(self):
         self._open_shop_tab('abilities')
         self.state = STATE_SHOP
-    def open_guide(self): self._guide_scroll = 0; self.state = STATE_GUIDE
+    def open_guide(self):
+        self._guide_scroll = 0
+        self._guide_jump = None
+        self.state = STATE_GUIDE
     def exit_game(self): self._save(); pygame.quit(); sys.exit()   # exit() is absent from frozen builds
     def resume_game(self): self._begin_countdown()
 
@@ -8070,7 +8003,7 @@ class Game:
 
     def open_modes(self):
         """PLAY: choose who chases you.  The last mode played is already picked."""
-        self._mode_choice = self._mode_above = self.settings['mode']
+        self._mode_choice = self.settings['mode']
         self.modes_menu.reset_hover()
         self.state = STATE_MODES
 
@@ -8084,115 +8017,123 @@ class Game:
         self._save(bank_coins=False)
         self.start_game(ranked=False, intro=True)
 
-    # A card's text, from its top: the description's first line, and the footer's room at the bottom
-    CARD_LINES_TOP, CARD_FOOT_UP = 134, 50
-    MODES_HINT_Y = 505
+    def _mode_rows(self):
+        """Where each choice's row is: the three modes, and the tutorial under them."""
+        return {name: btn['rect'] for name, btn in self.modes_menu.buttons.items()}
 
-    def _mode_cards(self):
-        # 280 tall, not 330: the TUTORIAL bar sits in what was unused space under each description
-        w, h, gap = 360, 280, 30
-        left = WIDTH // 2 - (3 * w + 2 * gap) // 2
-        return {m: pygame.Rect(left + i * (w + gap), 170, w, h) for i, m in enumerate(MODES)}
+    def _mode_labels(self):
+        """Each row as a name and what it says beside it: its best, NEW, or why it cannot run."""
+        best = self.stats.get('best_by_mode', {})
+        labels = {}
+        for mode in MODES:
+            name = MODE_INFO[mode][0]
+            if self.mode_unavailable(mode):
+                labels[mode] = f"{name}: UNAVAILABLE"
+            elif mode in best:
+                labels[mode] = f"{name}: {best[mode]:,} m"
+            else:
+                labels[mode] = f"{name}: NEW"
+        labels['tutorial'] = "TUTORIAL: DONE" if self.tutorial_done else "TUTORIAL"
+        return labels
 
-    def _tutorial_bar(self):
-        """The tutorial, under the three modes and shared by them: the cards' full width."""
-        cards = list(self._mode_cards().values())
-        return pygame.Rect(cards[0].left, 462, cards[-1].right - cards[0].left, 36)
+    def _mode_choices(self):
+        """What UP and DOWN step through: the modes that can run here, then the tutorial."""
+        return [*self._playable_modes(), 'tutorial']
 
     def _choose_mode(self, choice):
-        if choice != 'tutorial':
-            self._mode_above = choice
         self._mode_choice = choice
 
+    def _run_choice(self, choice):
+        if choice == 'tutorial':
+            self.start_tutorial()
+        elif not self.mode_unavailable(choice):
+            self.play_mode(choice)
+
     def _handle_modes_event(self, event):
-        playable = self._playable_modes()
-        on_bar = self._mode_choice == 'tutorial'
+        choices = self._mode_choices()
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d) and not on_bar:
-                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
-                at = playable.index(self._mode_choice) if self._mode_choice in playable else 0
-                self._choose_mode(playable[(at + step) % len(playable)])
-                self.sound.play('click')
-            elif event.key in (pygame.K_DOWN, pygame.K_s) and not on_bar:
-                self._choose_mode('tutorial')
-                self.sound.play('click')
-            elif event.key in (pygame.K_UP, pygame.K_w) and on_bar:
-                above = getattr(self, '_mode_above', None)
-                self._choose_mode(above if above in playable else playable[0])
+            if event.key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
+                step = -1 if event.key in (pygame.K_UP, pygame.K_w) else 1
+                at = choices.index(self._mode_choice) if self._mode_choice in choices else -step
+                self._choose_mode(choices[(at + step) % len(choices)])
                 self.sound.play('click')
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
-                if on_bar:
-                    self.start_tutorial()
-                else:
-                    self.play_mode(self._mode_choice)
+                self._run_choice(self._mode_choice)
             return
+        rows = self._mode_rows()
         if event.type == pygame.MOUSEMOTION:
-            for mode, rect in self._mode_cards().items():
-                if rect.collidepoint(event.pos) and mode in playable:
-                    self._choose_mode(mode)
-            if self._tutorial_bar().collidepoint(event.pos):
-                self._choose_mode('tutorial')
+            for choice, rect in rows.items():
+                if rect.collidepoint(event.pos) and choice in choices:
+                    self._choose_mode(choice)
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for mode, rect in self._mode_cards().items():
-                if rect.collidepoint(event.pos):
+            for choice, rect in rows.items():
+                if rect.collidepoint(event.pos) and choice in choices:
                     self.sound.play('click')
-                    self.play_mode(mode)
+                    self._run_choice(choice)
                     return
-            if self._tutorial_bar().collidepoint(event.pos):
-                self.sound.play('click')
-                self.start_tutorial()
-                return
-        self.modes_menu.handle_event(event, self.sound)
 
-    def _draw_modes(self):
-        self.modes_menu.draw(screen, "WHO CHASES YOU?")
-        best = self.stats.get('best_by_mode', {})
-        for mode, rect in self._mode_cards().items():
-            name, colour, tagline, lines = MODE_INFO[mode]
-            reason = self.mode_unavailable(mode)
-            chosen = mode == self._mode_choice and not reason
-            card = rect.move(0, -8) if chosen else rect
-            gfx.blit(screen, alpha_rect(card.w, card.h, (12, 12, 30, 235), 14), card.topleft)
-            edge = colour if chosen else ((70, 70, 90) if reason else tuple(c // 2 for c in colour))
-            gfx.rect(screen, edge, card, 4 if chosen else 2, border_radius=14)
-            ink = (110, 110, 125) if reason else WHITE
-            title = text_surface(name, 64, (90, 90, 105) if reason else colour)
-            gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 26))
-            sub = text_surface(tagline, 30, (150, 150, 165) if reason else (215, 215, 230))
-            gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 84))
-            y = card.y + self.CARD_LINES_TOP
-            for line in lines:
-                surf = text_surface(line, 26, ink)
-                gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
-                y += 28
-            if reason:
-                foot = text_surface(reason, 26, NEON_ORANGE)
-            elif mode in best:
-                foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
-            else:
-                foot = text_surface("Not run yet", 28, (150, 150, 165))
-            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
-        self._draw_tutorial_bar()
+    def modes_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        self._draw_back_strip([("LEFT / RIGHT", "CHOOSE"), ("DOWN", "TUTORIAL"),
-                               (pad.label('a', family) if on_pad else "ENTER", "RUN"),
-                               (pad.label('b', family) if on_pad else "ESC", "BACK")])
-        self._draw_missions_panel(530)
+        return [("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
+                (pad.label('a', family) if on_pad else "ENTER", "RUN"),
+                (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
-    def _draw_tutorial_bar(self):
-        bar, chosen = self._tutorial_bar(), self._mode_choice == 'tutorial'
-        gfx.blit(screen, alpha_rect(bar.w, bar.h, (12, 12, 30, 235), 10), bar.topleft)
-        gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), bar, 3 if chosen else 2, border_radius=10)
-        label = text_surface("TUTORIAL: EVERY MOVE, SAFELY", 28, WHITE if chosen else (200, 200, 215))
-        gfx.blit(screen, label, (bar.centerx - label.get_width() // 2, bar.centery - label.get_height() // 2))
-        if self.tutorial_done:
-            # A tick drawn, not typed: the font has no check mark
-            done = text_surface("DONE", 24, NEON_GREEN)
-            x = bar.right - done.get_width() - 18
-            gfx.blit(screen, done, (x, bar.centery - done.get_height() // 2))
-            cy = bar.centery
-            gfx.lines(screen, NEON_GREEN, False, [(x - 30, cy), (x - 23, cy + 7), (x - 10, cy - 8)], 3)
+    def _draw_modes(self):
+        """PLAY in the menus' language: the city, the heading, the modes and the tutorial as
+        rows with each one's best set right, and the one chosen described on a plate beside
+        them, with the missions a run can finish under it.
+
+        It was three boxed cards with a boxed TUTORIAL bar under them, over a flat grid."""
+        menu = self.modes_menu
+        for choice, label in self._mode_labels().items():
+            menu.buttons[choice]['text'] = label
+        if self._mode_choice in menu.buttons and menu.selected != self._mode_choice:
+            menu.select(self._mode_choice)
+        self.menu.draw_city(screen)
+        menu.draw_heading(screen, "PLAY", "WHO CHASES YOU?")
+        menu._draw_column_rows(screen, pygame.time.get_ticks() / 1000, menu._menu_cache())
+        self._draw_modes_plate(self._mode_choice)
+        self._draw_back_strip(self.modes_keys())
+
+    def _draw_modes_plate(self, choice):
+        """The chosen row, said in full: what it is, how it plays, its best -- then the level
+        and the missions, which any run can finish."""
+        if choice == 'tutorial':
+            name, colour, tagline, lines = TUTORIAL_INFO
+        else:
+            name, colour, tagline, lines = MODE_INFO.get(choice, MODE_INFO['rookie'])
+        self._modes_plate_title = name
+        x, top, w = SHOP_PANEL_X, SHOP_PANEL_TOP, SHOP_PANEL_W
+        body = self._wrap(" ".join(lines), 24, w - 40)
+        reason = self.mode_unavailable(choice) if choice != 'tutorial' else ""
+        best = self.stats.get('best_by_mode', {}).get(choice)
+        if reason:
+            foot, foot_col = reason, NEON_ORANGE
+        elif choice == 'tutorial':
+            foot, foot_col = ("Done: run it again any time" if self.tutorial_done
+                              else "A few minutes, and every move is yours to try"), (150, 160, 190)
+        elif best is not None:
+            foot, foot_col = f"Best: {best:,} m", NEON_YELLOW
+        else:
+            foot, foot_col = "Not run yet", (150, 160, 190)
+        missions_h = 34 + 28 * len(self.missions['active'][:3])
+        height = 20 + 46 + 30 + 14 + 28 * len(body) + 14 + 30 + 24 + missions_h + 16
+        gfx.blit(screen, alpha_rect(w, height, (6, 8, 18, 225), 4), (x, top))
+        gfx.rect(screen, colour, (x, top + 8, 3, height - 16))
+        y = top + 20
+        gfx.blit(screen, text_surface(name, 44, colour), (x + 20, y))
+        y += 46
+        gfx.blit(screen, text_surface(tagline, 24, (215, 215, 230)), (x + 20, y))
+        y += 30 + 14
+        for line in body:
+            gfx.blit(screen, text_surface(line, 24, (205, 205, 222)), (x + 20, y))
+            y += 28
+        y += 14
+        gfx.blit(screen, text_surface(foot, 26, foot_col), (x + 20, y))
+        y += 30 + 12
+        gfx.line(screen, (36, 44, 70), (x + 20, y), (x + w - 20, y), 1)
+        self._draw_missions_panel(y + 12, left=x + 20, width=w - 40, px=22)
 
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
 
@@ -8468,33 +8409,36 @@ class Game:
         now = self.game_time
         self._mission_news[1:] = [(t, c, now) for t, c, _ in self._mission_news[1:]]
 
-    def _draw_missions_panel(self, top, completed=()):
-        """The account level with its XP bar, and the three missions with their progress."""
+    def _draw_missions_panel(self, top, completed=(), left=None, width=660, px=26):
+        """The account level with its XP bar, and the three missions with their progress.
+
+        Centred under the game-over card by default; *left* and *width* set it on a plate."""
         m = self.missions
         need = missions.xp_to_next(m['level'])
-        head = text_surface(f"LEVEL {m['level']}", 30, NEON_YELLOW)
-        cx = WIDTH // 2
-        gfx.blit(screen, head, (cx - 330, top))
-        bar = pygame.Rect(cx - 220, top + 8, 300, 12)
+        x0 = WIDTH // 2 - width // 2 if left is None else left
+        head = text_surface(f"LEVEL {m['level']}", 30 if px >= 26 else 26, NEON_YELLOW)
+        gfx.blit(screen, head, (x0, top))
+        xp = text_surface(f"{m['xp']} / {need} XP", px - 2, (180, 180, 200))
+        bar_x = x0 + head.get_width() + 20
+        bar = pygame.Rect(bar_x, top + 8, min(300, x0 + width - xp.get_width() - 12 - bar_x), 12)
         gfx.rect(screen, (40, 40, 60), bar, border_radius=6)
         gfx.rect(screen, NEON_YELLOW, (bar.x, bar.y, int(bar.w * m['xp'] / need), bar.h), border_radius=6)
-        xp = text_surface(f"{m['xp']} / {need} XP", 24, (180, 180, 200))
         gfx.blit(screen, xp, (bar.right + 12, top + 2))
         y = top + 34
         completed = list(completed)[-3:]
         for text in completed:
-            line = text_surface(f"DONE  {text}", 26, NEON_GREEN)
-            gfx.blit(screen, line, (cx - 330, y))
+            line = text_surface(f"DONE  {text}", px, NEON_GREEN)
+            gfx.blit(screen, line, (x0, y))
             y += 28
         run = self.run_stats if self.state in (STATE_GAME_OVER, STATE_PLAYING) else {}
         for mission in m['active'][:max(1, 4 - len(completed))]:
             key = mission['key']
             goal = missions.target(m, key, self.stats)
             now = min(goal, missions.progress(m, mission, run))
-            line = text_surface(missions.text(m, key, self.stats), 26, WHITE)
-            gfx.blit(screen, line, (cx - 330, y))
-            count = text_surface(f"{now:,} / {goal:,}", 26, NEON_CYAN)
-            gfx.blit(screen, count, (cx + 330 - count.get_width(), y))
+            line = text_surface(missions.text(m, key, self.stats), px, WHITE)
+            gfx.blit(screen, line, (x0, y))
+            count = text_surface(f"{now:,} / {goal:,}", px, NEON_CYAN)
+            gfx.blit(screen, count, (x0 + width - count.get_width(), y))
             y += 28
 
     def _ghost(self):
@@ -9858,116 +9802,181 @@ class Game:
         ]
 
     def _draw_guide(self):
-        screen.fill(MENU_BG)
-        t = pygame.time.get_ticks() / 1000
+        """The guide in the menus' language: the city, the heading, the sections listed down
+        the column with the one being read lit, and the page on a plate beside them.
 
-        # Animated grid background
-        for x in range(0, WIDTH, 40):
-            off = int(math.sin(t + x * 0.01) * 10)
-            gfx.line(screen, DARK_GRID, (x, 0), (x + off, HEIGHT))
-        for y_line in range(0, HEIGHT, 40):
-            off = int(math.cos(t + y_line * 0.01) * 10)
-            gfx.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line + off))
-
-        # Title
-        title = text_surface("GAME GUIDE", 74, NEON_CYAN)
-        title_shadow = text_surface("GAME GUIDE", 74, NEON_PURPLE)
-        gfx.blit(screen, title_shadow, (WIDTH // 2 - title.get_width() // 2 + 3, 18))
-        gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 15))
-
-        # Decorative line under title
-        line_w = title.get_width() + 40
-        gfx.line(screen, NEON_CYAN,
-                         (WIDTH // 2 - line_w // 2, 70), (WIDTH // 2 + line_w // 2, 70), 2)
-
-        # Scrollable content area
-        scroll_y = getattr(self, '_guide_scroll', 0)
-        content_top = 85
-        content_bottom = HEIGHT - 75
-        clip_rect = pygame.Rect(0, content_top, WIDTH, content_bottom - content_top)
-        gfx.set_clip(screen, clip_rect)
-
-        sections = self._get_guide_sections()
-        section_font = CachedFont(34)       # renders go through the text cache
-        line_font = CachedFont(24)
-        y = content_top + 10 - scroll_y
-
-        for sec_title, sec_color, lines in sections:
-            # Section header with accent bar
-            if y + 30 > content_top - 40 and y < content_bottom + 40:
-                # Accent bar
-                bar_rect = pygame.Rect(80, y, WIDTH - 160, 32)
-                gfx.blit(screen, section_bar(bar_rect.width, bar_rect.height, sec_color), (bar_rect.x, y))
-
-                sec_txt = section_font.render(sec_title, True, sec_color)
-                gfx.blit(screen, sec_txt, (95, y + 5))
-            y += 40
-
-            # Content lines
-            for line in lines:
-                if y + 20 > content_top - 20 and y < content_bottom + 20:
-                    if line == "":
-                        y += 8
-                        continue
-                    # Indent and color special lines
-                    if line.startswith("  "):
-                        txt_col = (160, 160, 180)
-                        indent = 110
-                    elif "—" in line or "—" in line:
-                        # Key-value line — highlight the key portion
-                        parts = line.split("—", 1) if "—" in line else line.split("—", 1)
-                        if len(parts) == 2:
-                            key_txt = line_font.render(parts[0], True, WHITE)
-                            val_txt = line_font.render("—" + parts[1], True, (160, 160, 180))
-                            gfx.blit(screen, key_txt, (100, y))
-                            gfx.blit(screen, val_txt, (100 + key_txt.get_width(), y))
-                            y += 22
-                            continue
-                        txt_col = WHITE
-                        indent = 100
-                    else:
-                        txt_col = (200, 200, 210)
-                        indent = 100
-
-                    lt = line_font.render(line, True, txt_col)
-                    gfx.blit(screen, lt, (indent, y))
-                y += 22
-
-            y += 15  # Gap between sections
-
-        # Track total content height for scrolling
-        self._guide_total_h = y + scroll_y - content_top
-
-        gfx.set_clip(screen, None)
-
-        # Scroll indicators
-        visible_h = content_bottom - content_top
-        if self._guide_total_h > visible_h:
-            if scroll_y > 0:
-                gfx.polygon(screen, NEON_CYAN, [
-                    (WIDTH // 2, content_top + 2),
-                    (WIDTH // 2 - 10, content_top + 14),
-                    (WIDTH // 2 + 10, content_top + 14)])
-            max_scroll = max(0, self._guide_total_h - visible_h)
-            if scroll_y < max_scroll:
-                gfx.polygon(screen, NEON_CYAN, [
-                    (WIDTH // 2, content_bottom - 2),
-                    (WIDTH // 2 - 10, content_bottom - 14),
-                    (WIDTH // 2 + 10, content_bottom - 14)])
-
+        It was a centred cyan title with a purple shadow over a flat grid, and every section
+        under a coloured bar the width of the screen."""
+        self.menu.draw_city(screen, chase=False)         # the page reaches down over the street
+        self.menu.draw_heading(screen, "GAME GUIDE", "HOW THE CHASE WORKS")
+        self._draw_guide_index()
+        self._draw_guide_page()
         on_pad = self.input.last_device == 'pad'
         self._draw_back_strip([("D-PAD" if on_pad else "UP / DOWN", "SCROLL"),
+                               ("LEFT / RIGHT", "SECTION"),
                                (pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])
 
+    @staticmethod
+    def _guide_index_label(title):
+        """A section's name for the list: THE HIGH ROAD, not THE HIGH ROAD  (LAUNCH PADS AND VENTS)."""
+        return title.split("  (")[0].split(",")[0]
+
+    def _guide_index_rows(self):
+        n = len(self._get_guide_sections())
+        step = GUIDE_INDEX_H + GUIDE_INDEX_GAP
+        return [pygame.Rect(MenuSystem.MENU_LEFT, MenuSystem.COL_TOP + i * step, GUIDE_INDEX_W, GUIDE_INDEX_H)
+                for i in range(n)]
+
+    def _draw_guide_index(self):
+        current, hover = self._guide_current(), mouse_pos()
+        for i, ((title, colour, _), r) in enumerate(zip(self._get_guide_sections(), self._guide_index_rows())):
+            hot = i == current
+            lit = hot or r.collidepoint(hover)
+            if hot:
+                gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)
+                gfx.rect(screen, NEON_CYAN, (r.x, r.y + 4, 4, r.height - 8))
+                gfx.polygon(screen, NEON_CYAN, ((r.x + 14, r.centery - 6), (r.x + 24, r.centery),
+                                                (r.x + 14, r.centery + 6)))
+            else:
+                gfx.rect(screen, colour, (r.x, r.y + 6, 2, r.height - 12))     # the section's colour, quietly
+            words = text_surface(self._guide_index_label(title), 22, WHITE if lit else MenuSystem.ROW_IDLE)
+            gfx.blit(screen, words, (r.x + 34, r.y + (r.height - words.get_height()) // 2))
+
+    def _wrap_guide_line(self, text, width):
+        """*text* broken at spaces into pieces no wider than *width*, keeping its own spacing."""
+        font, pieces = get_font(GUIDE_LINE_PX), []
+        while font.size(text)[0] > width:
+            cut = max((i for i, ch in enumerate(text) if ch == " " and font.size(text[:i])[0] <= width),
+                      default=None)
+            if not cut:
+                break
+            pieces.append(text[:cut].rstrip())
+            text = text[cut:].lstrip()
+        return pieces + [text]
+
+    def _guide_layout(self):
+        """The page, as (kind, text, colour, indent) from the top: 'head', 'line' and 'gap'.
+
+        A line's colour None is a key and what it does, split at the dash.  Lines too wide for
+        the plate carry on, indented, under where they started."""
+        sections = self._get_guide_sections()
+        key = repr(sections)
+        cached = getattr(self, '_guide_layout_cache', None)
+        if cached and cached[0] == key:
+            return cached[1]
+        room = GUIDE_PLATE.w - 2 * GUIDE_PAD
+        out = []
+        for i, (title, colour, lines) in enumerate(sections):
+            if i:
+                out.append(('gap', "", None, GUIDE_SECTION_GAP))
+            out.append(('head', title, colour, 0))
+            for line in lines:
+                if line == "":
+                    out.append(('gap', "", None, GUIDE_GAP_H))
+                    continue
+                if line.startswith("  "):
+                    indent, colour_ = 20, (160, 160, 180)
+                    line = line.strip()
+                elif "\u2014" in line:
+                    indent, colour_ = 0, None
+                else:
+                    indent, colour_ = 0, (200, 200, 210)
+                for j, piece in enumerate(self._wrap_guide_line(line, room - indent - (20 if colour_ is None else 0))):
+                    if j == 0:
+                        out.append(('line', piece, colour_, indent))
+                    else:
+                        out.append(('line', piece, (160, 160, 180), indent + 20))
+        self._guide_layout_cache = (key, out)
+        return out
+
+    @staticmethod
+    def _guide_item_h(kind, extra):
+        return {'head': GUIDE_HEAD_H, 'line': GUIDE_LINE_H}.get(kind, extra)
+
+    def _guide_offsets(self):
+        """How far down the page each section starts."""
+        y, out = 0, []
+        for kind, _, _, extra in self._guide_layout():
+            if kind == 'head':
+                out.append(y)
+            y += self._guide_item_h(kind, extra)
+        return out
+
+    def _guide_total_h(self):
+        return sum(self._guide_item_h(k, e) for k, _, _, e in self._guide_layout())
+
+    def _guide_view_h(self):
+        return GUIDE_PLATE.h - 2 * 14
+
+    def _guide_max_scroll(self):
+        return max(0, self._guide_total_h() - self._guide_view_h())
+
+    def _guide_current(self):
+        """The section being read: the last one whose heading has reached the top of the page --
+        or the one just asked for, when the page bottoms out before it can get there."""
+        scroll = getattr(self, '_guide_scroll', 0)
+        jump = getattr(self, '_guide_jump', None)
+        if jump is not None and jump[1] == scroll:
+            return jump[0]
+        offsets = self._guide_offsets()
+        if scroll >= self._guide_max_scroll() > 0:
+            return len(offsets) - 1
+        return max((i for i, top in enumerate(offsets) if top <= scroll + 4), default=0)
+
+    def _guide_go_to(self, index):
+        offsets = self._guide_offsets()
+        index = max(0, min(len(offsets) - 1, index))
+        self._guide_scroll = min(offsets[index], self._guide_max_scroll())
+        self._guide_jump = (index, self._guide_scroll)
+
+    def _draw_guide_page(self):
+        plate = GUIDE_PLATE
+        gfx.blit(screen, alpha_rect(plate.w, plate.h, (6, 8, 18, 225), 4), plate.topleft)
+        gfx.rect(screen, NEON_CYAN, (plate.x, plate.y + 8, 3, plate.h - 16))      # the shop's plate
+        view = pygame.Rect(plate.x, plate.y + 14, plate.w, self._guide_view_h())
+        scroll = getattr(self, '_guide_scroll', 0)
+        gfx.set_clip(screen, view)
+        font = CachedFont(GUIDE_LINE_PX)
+        y = view.y - scroll
+        x = plate.x + GUIDE_PAD
+        for kind, text, colour, extra in self._guide_layout():
+            h = self._guide_item_h(kind, extra)
+            if y + h >= view.y and y <= view.bottom:
+                if kind == 'head':
+                    head = text_surface(text, GUIDE_HEAD_PX, colour)
+                    gfx.blit(screen, head, (x, y + 4))
+                    rule_y = y + 4 + head.get_height() // 2
+                    if x + head.get_width() + 14 < plate.right - GUIDE_PAD:
+                        gfx.line(screen, (36, 44, 70), (x + head.get_width() + 14, rule_y),
+                                 (plate.right - GUIDE_PAD, rule_y), 1)
+                elif kind == 'line' and colour is None:
+                    key_txt, val = text.split("\u2014", 1)
+                    k = font.render(key_txt, True, WHITE)
+                    gfx.blit(screen, k, (x + extra, y))
+                    gfx.blit(screen, font.render("\u2014" + val, True, (160, 160, 180)), (x + extra + k.get_width(), y))
+                elif kind == 'line':
+                    gfx.blit(screen, font.render(text, True, colour), (x + extra, y))
+            y += h
+        gfx.set_clip(screen, None)
+        arrow = plate.right - 18
+        if scroll > 0:
+            gfx.polygon(screen, NEON_CYAN, [(arrow, view.y + 2), (arrow - 7, view.y + 12), (arrow + 7, view.y + 12)])
+        if scroll < self._guide_max_scroll():
+            gfx.polygon(screen, NEON_CYAN, [(arrow, view.bottom - 2), (arrow - 7, view.bottom - 12),
+                                            (arrow + 7, view.bottom - 12)])
+
     def _handle_guide_click(self, pos):
-        pass                                   # BACK is in the key strip (_strip_back)
+        for i, r in enumerate(self._guide_index_rows()):
+            if r.collidepoint(pos):
+                self.sound.play('click')
+                self._guide_go_to(i)
+                return
 
     def _handle_guide_scroll(self, event):
         self._scroll_guide({4: -40, 5: 40}.get(event.button, 0))
 
     def _scroll_guide(self, delta):
-        max_scroll = max(0, getattr(self, '_guide_total_h', 600) - (HEIGHT - 75 - 85))
-        self._guide_scroll = max(0, min(max_scroll, getattr(self, '_guide_scroll', 0) + delta))
+        self._guide_scroll = max(0, min(self._guide_max_scroll(), getattr(self, '_guide_scroll', 0) + delta))
 
     def shop_caption(self):
         avail = self.total_coins + (self.player.coins if self.player else 0)
@@ -10910,9 +10919,15 @@ class Game:
         hours, rest = divmod(int(seconds), 3600)
         return f"{hours} h {rest // 60} m" if hours else f"{rest // 60} m {rest % 60} s"
 
+    def stats_caption(self):
+        return f"{self.stats['runs']:,} RUNS   LEVEL {self.missions['level']}"
+
     def _draw_stats(self):
-        """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py)."""
-        self.stats_menu.draw(screen, "STATS")
+        """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py),
+        on plates over the menu's city under the column's heading -- not a centred cyan title on
+        a flat grid, as it was."""
+        self.menu.draw_city(screen, chase=False)         # the totals reach down over the street
+        self.stats_menu.draw_heading(screen, "STATS", self.stats_caption())
         on_pad = self.input.last_device == 'pad'
         self._draw_back_strip([(pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])
         s, rows = self.stats, getattr(self, '_stats_rows', None)
@@ -11302,6 +11317,10 @@ class Game:
         elif self.state == STATE_GUIDE:
             if event.type == pygame.KEYDOWN and event.key in self.GUIDE_SCROLL_KEYS:
                 self._scroll_guide(self.GUIDE_SCROLL_KEYS[event.key])
+            elif event.type == pygame.KEYDOWN and event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                self._guide_go_to(self._guide_current() + step)
+                self.sound.play('click')
             if event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
                     self._handle_guide_click(event.pos)

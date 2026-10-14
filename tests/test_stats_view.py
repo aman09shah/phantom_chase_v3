@@ -95,3 +95,13 @@ def test_the_history_is_read_once_when_the_screen_opens_not_every_frame(shell, m
     for _ in range(5):
         shell.draw()
     assert len(reads) == 1
+
+
+def test_every_cause_on_the_legend_clears_its_share():
+    """'Caught by the Phantom' ran into its 33% once the panel was narrowed to the menus' margins."""
+    rect = stats_view.ENDINGS_RECT
+    name_x = stats_view.legend_x(rect)
+    widest_share = stats_view.text_surface("100%", 20, (255, 255, 255)).get_width()
+    for name, _ in stats_view.CAUSES.values():
+        width = stats_view.text_surface(name, 19, (255, 255, 255)).get_width()
+        assert name_x + width + 12 <= rect.right - 18 - widest_share, name

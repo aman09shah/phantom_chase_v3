@@ -19,13 +19,13 @@ from phantom_chase.render import MonoFont, alpha_rect, text_surface
 INTRO_S = 0.9                   # the charts grow in over this long when the screen opens
 RECENT = 30                     # runs on the bar chart
 
-TILES_RECT = pygame.Rect(40, 146, 1200, 80)
-CHART_RECT = pygame.Rect(40, 240, 724, 300)
-ENDINGS_RECT = pygame.Rect(780, 240, 460, 300)
-STRIP_RECT = pygame.Rect(40, 552, 1200, 44)
+# In the menus' margins (84px each side), under the column's heading and its small print
+TILES_RECT = pygame.Rect(84, 170, 1112, 76)
+CHART_RECT = pygame.Rect(84, 260, 664, 280)
+ENDINGS_RECT = pygame.Rect(762, 260, 434, 280)
+STRIP_RECT = pygame.Rect(84, 554, 1112, 44)
 
-PANEL = (12, 12, 30, 215)
-EDGE = (56, 60, 96)
+PANEL = (6, 8, 18, 225)         # the shop preview's plate
 GRID = (36, 40, 66)
 DIM = (120, 128, 170)
 SOFT = (200, 204, 224)
@@ -97,8 +97,7 @@ def _mono(px):
 
 
 def _panel(surface, rect, title=None):
-    gfx.blit(surface, alpha_rect(rect.w, rect.h, PANEL, 12), rect.topleft)
-    gfx.rect(surface, EDGE, rect, 1, border_radius=12)
+    gfx.blit(surface, alpha_rect(rect.w, rect.h, PANEL, 4), rect.topleft)
     if title:
         gfx.blit(surface, _mono(19).render(title, True, DIM), (rect.x + 18, rect.y + 14))
 
@@ -246,11 +245,20 @@ def _ring(segments, progress, outer, inner, scale):
     return gfx.wrap(pygame.transform.smoothscale(big, (size, size)))
 
 
+RING_X = 96                     # the ring's centre, from the panel's left
+RING_OUTER, RING_INNER = 80, 54
+
+
+def legend_x(rect):
+    """Where the names on the ring's key start: a swatch's width clear of the ring."""
+    return rect.x + RING_X + RING_OUTER + 28
+
+
 def draw_endings(surface, rect, endings, grow):
     """What keeps ending runs: a ring, and its key."""
     _panel(surface, rect, "WHAT ENDS YOUR RUNS")
-    outer, inner = 80, 54
-    cx, cy = rect.x + 108, rect.y + 162
+    outer, inner = RING_OUTER, RING_INNER
+    cx, cy = rect.x + RING_X, rect.y + rect.h // 2 + 12
     segments = tuple((CAUSES[e.key][1], e.share) for e in endings)
     ring = _ring(segments, round(grow, 2), outer, inner, gfx.scale)
     gfx.blit(surface, ring, (cx - ring.get_width() // 2, cy - ring.get_height() // 2))
@@ -262,14 +270,14 @@ def draw_endings(surface, rect, endings, grow):
 
     if not endings:
         note = text_surface("No runs yet", 22, SOFT)
-        gfx.blit(surface, note, (rect.x + 232, cy - note.get_height() // 2))
+        gfx.blit(surface, note, (legend_x(rect), cy - note.get_height() // 2))
         return
     shown = endings[:6]
     y = cy - 15 * len(shown)
     for e in shown:
         name, colour = CAUSES[e.key]
-        gfx.rect(surface, colour, (rect.x + 212, y + 8, 12, 12), border_radius=3)
-        gfx.blit(surface, text_surface(name, 19, SOFT), (rect.x + 232, y + 3))
+        gfx.rect(surface, colour, (legend_x(rect) - 20, y + 8, 12, 12), border_radius=3)
+        gfx.blit(surface, text_surface(name, 19, SOFT), (legend_x(rect), y + 3))
         share = text_surface(f"{round(e.share * 100)}%", 20, WHITE)
         gfx.blit(surface, share, (rect.right - 18 - share.get_width(), y + 2))
         y += 30

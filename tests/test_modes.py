@@ -30,7 +30,7 @@ def test_play_opens_the_choice_with_the_last_mode_picked(g):
 
 def test_arrows_choose_and_enter_runs(g):
     g.open_modes()
-    g.handle_event(key(pg.K_RIGHT))
+    g.handle_event(key(pg.K_DOWN))
     assert g._mode_choice == "hunter"
     g.handle_event(key(pg.K_RETURN))
     assert g.state == game.STATE_PLAYING
@@ -38,10 +38,10 @@ def test_arrows_choose_and_enter_runs(g):
     assert game.Game().settings["mode"] == "hunter"          # remembered for next time
 
 
-def test_clicking_a_card_runs_it(g):
+def test_clicking_a_row_runs_it(g):
     g.open_modes()
-    card = g._mode_cards()["rookie"]
-    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=card.center))
+    row = g._mode_rows()["rookie"]
+    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=row.center))
     assert g.state == game.STATE_PLAYING and g.settings["mode"] == "rookie"
 
 
@@ -55,10 +55,12 @@ def test_an_unavailable_mode_is_shown_but_cannot_be_chosen(g, tmp_path):
     g.dda_dir = str(tmp_path)                       # as in a build without the adaptive results
     g.open_modes()
     assert g.mode_unavailable("adaptive")
-    for _ in range(4):
-        g.handle_event(key(pg.K_RIGHT))
+    for _ in range(5):
+        g.handle_event(key(pg.K_DOWN))
         assert g._mode_choice != "adaptive"
-    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._mode_cards()["adaptive"].center))
+    g.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=g._mode_rows()["adaptive"].center, rel=(0, 0), buttons=(0, 0, 0)))
+    assert g._mode_choice != "adaptive"
+    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._mode_rows()["adaptive"].center))
     assert g.state == game.STATE_MODES
     g.draw()
 
@@ -152,59 +154,57 @@ def test_every_frame_of_the_drop_in_draws(g):
         _frames(g, 1)
 
 
-# ---- the TUTORIAL bar, under the three cards ---------------------------------------
+# ---- the TUTORIAL row, under the three modes ----------------------------------------
 
-def test_the_tutorial_bar_sits_under_the_cards_and_over_the_hint(g):
-    bar, cards = g._tutorial_bar(), g._mode_cards().values()
-    assert all(bar.top > c.bottom + 8 for c in cards)       # +8: a chosen card is drawn 8 higher, never lower
-    assert bar.bottom < g.MODES_HINT_Y
-    assert bar.left == min(c.left for c in cards) and bar.right == max(c.right for c in cards)
+def _down_to_tutorial(g):
+    for _ in range(len(game.MODES) + 1):
+        if g._mode_choice == "tutorial":
+            return
+        g.handle_event(key(pg.K_DOWN))
+    assert g._mode_choice == "tutorial"
+
+
+def test_the_tutorial_is_the_last_row(g):
+    rows = list(g._mode_rows().values())
+    assert all(rows[-1].top > r.bottom for r in rows[:-1])
 
 
 def test_down_reaches_the_tutorial_and_up_goes_back(g):
     g.open_modes()
-    g.handle_event(key(pg.K_RIGHT))
-    g.handle_event(key(pg.K_DOWN))
-    assert g._mode_choice == "tutorial"
-    g.handle_event(key(pg.K_LEFT))                          # sideways on the bar does nothing
-    assert g._mode_choice == "tutorial"
+    _down_to_tutorial(g)
     g.handle_event(key(pg.K_UP))
-    assert g._mode_choice == "hunter"                       # the card it came down from
+    assert g._mode_choice == g._playable_modes()[-1]         # the row above it
 
 
-def test_enter_on_the_bar_starts_the_tutorial(g):
+def test_enter_on_the_tutorial_starts_it(g):
     g.open_modes()
-    g.handle_event(key(pg.K_DOWN))
+    _down_to_tutorial(g)
     g.handle_event(key(pg.K_RETURN))
     assert g.state == game.STATE_PLAYING and g.tutorial
     assert g.settings["mode"] == "rookie"                   # choosing the tutorial is not choosing a mode
 
 
-def test_clicking_the_bar_starts_the_tutorial(g):
+def test_clicking_the_tutorial_starts_it(g):
     g.open_modes()
-    g.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=g._tutorial_bar().center, rel=(0, 0), buttons=(0, 0, 0)))
+    row = g._mode_rows()["tutorial"]
+    g.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=row.center, rel=(0, 0), buttons=(0, 0, 0)))
     assert g._mode_choice == "tutorial"
-    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._tutorial_bar().center))
+    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=row.center))
     assert g.state == game.STATE_PLAYING and g.tutorial
 
 
 def test_a_pad_reaches_and_starts_the_tutorial(g):
     g.open_modes()
-    g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(0, -1), instance_id=0, joy=0, hat=0))
+    for _ in range(len(game.MODES) + 1):
+        if g._mode_choice == "tutorial":
+            break
+        g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(0, -1), instance_id=0, joy=0, hat=0))
     assert g._mode_choice == "tutorial"
     g.handle_event(pg.event.Event(pg.JOYBUTTONDOWN, button=0, instance_id=0, joy=0))
     assert g.state == game.STATE_PLAYING and g.tutorial
 
 
-def test_card_text_still_fits_the_shorter_cards(g):
-    """The last line of the longest description ends above the card's footer."""
-    for mode, rect in g._mode_cards().items():
-        lines = game.MODE_INFO[mode][3]
-        last_bottom = rect.y + g.CARD_LINES_TOP + 28 * (len(lines) - 1) + game.get_font(26).get_height()
-        assert last_bottom < rect.bottom - g.CARD_FOOT_UP, mode
-
-
-def test_the_mode_screen_draws_with_the_bar_chosen_and_done(g):
+def test_the_mode_screen_draws_with_the_tutorial_chosen_and_done(g):
     g.open_modes()
     g._mode_choice = "tutorial"
     g.draw()

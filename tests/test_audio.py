@@ -235,3 +235,22 @@ def test_a_loop_does_not_click_where_it_meets_itself(name):
     track = _mono(game.SoundManager().music[name])
     steps = np.abs(np.diff(track))
     assert abs(track[0] - track[-1]) <= np.percentile(steps, 99.9), name
+
+
+def test_the_music_plays_when_every_effect_channel_is_busy():
+    """At the intro's slam its rain, riser, heartbeat, tear and slam held every one of the
+    mixer's eight channels: the menu's music asked for one, got none, and never started."""
+    sounds = game.SoundManager()
+    busy = []
+    while len(busy) < 128:
+        channel = sounds.music["tension"].play()            # effects take any channel not kept back
+        if channel is None:
+            break
+        busy.append(channel)
+    try:
+        sounds.play_music("menu", fade_ms=1200)
+        assert sounds.music_channel is not None and sounds.music_channel.get_busy()
+        sounds.play_music("game", fade_ms=600)              # a crossfade still has somewhere to go
+        assert sounds.music_channel.get_busy() and sounds.tension_channel.get_busy()
+    finally:
+        pg.mixer.stop()

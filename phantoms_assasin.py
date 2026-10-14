@@ -5682,7 +5682,7 @@ class IntroScreen:
         except Exception:
             return
         if channel is not None:
-            self._channels.append(channel)
+            self._channels.append((channel, snd))
 
     def take_music(self):
         """True once, at the slam: when the menu's music should start under it."""
@@ -5690,10 +5690,16 @@ class IntroScreen:
         return due
 
     def stop(self):
-        """Cut everything it is playing: skipped, the rain and the riser do not play on."""
-        for channel in self._channels:
+        """Cut everything it is playing: skipped, the rain and the riser do not play on.
+
+        Only a channel still playing the intro's own sound: one whose sound has ended is
+        free, and the menu's music, started on the slam, can be on it -- stopping every
+        channel the intro had ever used cut the music as the menu came up.
+        """
+        for channel, sound in self._channels:
             try:
-                channel.stop()
+                if channel.get_sound() is sound:
+                    channel.stop()
             except Exception:
                 pass
         self._channels = []

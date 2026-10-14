@@ -118,6 +118,14 @@ INTRO_SOUND_NAMES = ('ambience', 'eyes', 'sight', 'tick', 'deny', 'lock', 'zoom'
                      'swish', 'riser', 'windup', 'slash', 'tear', 'suck', 'slam', 'tag')
 
 
+# The music keeps channels of its own.  It used to take whichever was free, and at the
+# intro's slam its rain, riser, heartbeat, tear and slam held all eight the mixer had: the
+# menu's music got none and never started.  Two for the music, so a crossfade has
+# somewhere to go, and one for the tension layer; the effects get the rest of many more.
+MIXER_CHANNELS = 32
+MUSIC_SLOTS = 2
+
+
 def load_baked_sounds(folder, names):
     """{name: Sound} from *folder*/<name>.ogg, or None if the folder or any file is missing."""
     if not folder:
@@ -137,6 +145,8 @@ class SoundManager:
         self.music = {}         # every track by name (MUSIC_NAMES)
         self.music_channel = None
         self.tension_channel = None     # the layer that rises as the Phantom closes in
+        self._music_slots = []          # the channels kept for the music (MUSIC_SLOTS)...
+        self._tension_slot = None       # ...and for the tension layer
         self.tension = 0.0
         self._current_track = None
         self.available = True
@@ -154,9 +164,16 @@ class SoundManager:
                 self._gen()
                 self._generate_music()
                 self.source = 'synthesised'
+            self._keep_channels()
         except Exception:  # noqa: BLE001  (a broken audio device must never stop the game)
             self.enabled = False
             self.available = False
+
+    def _keep_channels(self):
+        pygame.mixer.set_num_channels(max(MIXER_CHANNELS, pygame.mixer.get_num_channels()))
+        pygame.mixer.set_reserved(MUSIC_SLOTS + 1)
+        self._music_slots = [pygame.mixer.Channel(i) for i in range(MUSIC_SLOTS)]
+        self._tension_slot = pygame.mixer.Channel(MUSIC_SLOTS)
 
     def _mk(self, w, v=0.25):
         w = np.clip(w * v, -1, 1)
@@ -592,19 +609,30 @@ class SoundManager:
         snd = self.music.get(track) or (self.menu_music if track == 'menu' else self.game_music)
         if not snd:
             return
+        fading = None
         if fade_ms and self.music_channel:
-            self.music_channel.fadeout(fade_ms)
+            fading = self.music_channel
+            fading.fadeout(fade_ms)
             self.music_channel = None
         else:
             self.stop_music(forget=False)
-        self.music_channel = snd.play(loops=-1, fade_ms=fade_ms)
+        slot = next((c for c in self._music_slots if c is not fading), None)
+        if slot is not None:
+            slot.play(snd, loops=-1, fade_ms=fade_ms)
+            self.music_channel = slot
+        else:                                   # no mixer of our own: as it comes
+            self.music_channel = snd.play(loops=-1, fade_ms=fade_ms)
         # The tension layer starts with every chase track, in step with it
         if self.tension_channel:
             self.tension_channel.stop()
             self.tension_channel = None
         layer = self.music.get('tension')
         if track.startswith('game') and layer:
-            self.tension_channel = layer.play(loops=-1)
+            if self._tension_slot is not None:
+                self._tension_slot.play(layer, loops=-1)
+                self.tension_channel = self._tension_slot
+            else:
+                self.tension_channel = layer.play(loops=-1)
             if self.tension_channel:
                 self.tension_channel.set_volume(self.tension)
 

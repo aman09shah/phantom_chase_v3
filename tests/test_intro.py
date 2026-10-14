@@ -155,6 +155,26 @@ def test_a_skipped_intro_still_starts_the_menu_music(seen, monkeypatch):
     assert calls == ['menu']
 
 
+def test_the_menu_music_survives_the_intro_handing_over(fresh):
+    """The intro stopped every channel it had ever played on.  One whose sound had ended was
+    free, the menu's music could start on it at the slam, and the handover cut the music."""
+    for k in range(int(Intro.FIND * 20)):             # played through, so a handful of cues go off
+        _at(fresh, k / 20)
+    used = [channel for channel, _ in fresh.boot_screen._channels]
+    assert len(used) >= 2
+    for channel in used[1:]:
+        channel.stop()                                # their sounds are over: the channels are free
+    still = used[0]
+    still_sound = still.get_sound()
+    used[1].play(fresh.sound.music['menu'], loops=-1) # and the music lands on one of them
+    fresh.sound.music_channel = used[1]
+    fresh._intro_music = True
+    fresh._finish_intro()
+    assert used[1].get_busy()
+    if still_sound is not None:                       # its own sound, still going, is cut
+        assert not still.get_busy()
+
+
 # ---- every launch, and skipping ----------------------------------------------------------
 
 def test_it_hands_over_to_the_menu_on_its_own(fresh):

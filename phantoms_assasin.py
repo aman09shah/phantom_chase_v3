@@ -15,6 +15,7 @@ import time
 from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
 from itertools import pairwise
+from pathlib import Path
 from typing import ClassVar, List
 import collections
 import functools
@@ -44,6 +45,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, section_bar, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, shatter, skyline
 from phantom_chase import effects, stats_view
+from phantom_chase import VERSION, crash
 from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
@@ -311,26 +313,24 @@ def _note_display(what):
         pass
 
 
-CRASH_FILE = paths.resolve("phantom_chase_crash.log")
+CRASH_DIR = paths.resolve("crash_reports")
 
 
 def report_crash(exc_type, exc, tb):
-    """Write a crash down, and tell the player where it went.
+    """Write a crash down as a report of its own, and tell the player where it went.
 
     A windowed build has no console: an unhandled error closed the window with
-    nothing said and nothing kept, which is both the worst thing a player can be
-    shown and the only bug report there was ever going to be.  So the traceback
-    goes to a file beside the save, and the player is told in a dialog -- after
-    the display is torn down, because a fullscreen window sits on top of one.
+    nothing said and nothing kept.  So it goes into a report with what the game was
+    doing (phantom_chase/crash.py), and the player is told in a dialog that offers
+    to open the folder -- after the display is torn down, because a fullscreen
+    window sits on top of one.  The next launch asks for it again, on the menu.
     """
     import traceback
     text = "".join(traceback.format_exception(exc_type, exc, tb))
-    stamp = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}"
     try:
-        with open(CRASH_FILE, "a", encoding="utf-8") as f:
-            f.write(f"\n==== {stamp}  Phantom Chase ====\n{text}")
-    except OSError:
-        pass
+        where = str(crash.write_report(CRASH_DIR, exc_type, exc, tb, VERSION, LOG_FILE))
+    except Exception:                       # noqa: BLE001 - a report that fails must not hide the error
+        where = None
     sys.stderr.write(text)
     try:                                    # so a dialog is not behind a fullscreen window
         pygame.display.quit()
@@ -340,15 +340,26 @@ def report_crash(exc_type, exc, tb):
     message = ("Phantom Chase has stopped.\n\n"
                f"{line}\n\n"
                "Your progress up to the last save is safe.\n\n"
-               f"Details were written to:\n{CRASH_FILE}")
-    if os.name == "nt":
-        try:
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(None, message, "Phantom Chase", 0x10)
-            return
-        except Exception:
-            pass
+               + (f"A crash report was saved to:\n{where}\n\n"
+                  "Please send that file to whoever gave you the game.\n\n"
+                  "Open the folder now?" if where else "No crash report could be written."))
     print(message, file=sys.stderr)
+    if crash_dialog(message, ask=bool(where)):
+        crash.open_folder(Path(CRASH_DIR))
+
+
+def crash_dialog(message, ask):
+    """Say it in a dialog on Windows; True when the player asks to see the folder."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        MB_YESNO, MB_ICONERROR, IDYES = 0x4, 0x10, 6
+        answer = ctypes.windll.user32.MessageBoxW(None, message, "Phantom Chase",
+                                                  MB_ICONERROR | (MB_YESNO if ask else 0))
+        return ask and answer == IDYES
+    except Exception:                       # noqa: BLE001 - no dialog: the console has it
+        return False
 
 
 def present():
@@ -7016,6 +7027,14 @@ class Game:
                                or self.save_data.get('stats', {}).get('runs', 0))
         # The first time through it is watched whole; from then on it can be skipped
         self.boot_screen.skippable = self.intro_seen
+        # A crash report the player has not been asked to send yet: the menu asks, once
+        crash.watch(self.crash_context)
+        reports = crash.unseen(CRASH_DIR)
+        self.crash_notice = None
+        if reports:
+            crash.mark_asked(CRASH_DIR, reports)
+            self.crash_notice = (f"{len(reports)} crash report{'s' if len(reports) > 1 else ''} "
+                                 f"saved in {CRASH_DIR}")
         self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
@@ -8809,6 +8828,7 @@ class Game:
             self.menu.account_level = self.missions['level']
             self.menu.draw(screen, "PHANTOM CHASE", self.high_score, self.total_coins,
                           is_main_menu=True, menu_elapsed=menu_elapsed)
+            self._draw_crash_notice(menu_elapsed)
 
         elif self.state == STATE_PAUSED:
             self._draw_game()
@@ -8858,6 +8878,53 @@ class Game:
             self._draw_tip()
         self._draw_save_warning()
         present()
+
+    STATE_NAMES: ClassVar[dict] = {v: k[len('STATE_'):] for k, v in globals().items()
+                                   if k.startswith('STATE_') and isinstance(v, int)}
+
+    def crash_context(self):
+        """What a crash report says the game was doing: enough to find it again."""
+        out = {'screen': self.STATE_NAMES.get(self.state, self.state),
+               'mode': self.settings.get('mode'),
+               'run': ('tutorial' if self.tutorial else 'daily' if getattr(self, 'ranked', False)
+                       else 'ordinary')}
+        if self.state not in (STATE_BOOT_SCREEN, STATE_MENU) and self.world_ready:
+            out.update({'distance': f"{int(self.player.distance / PX_PER_M)} m",
+                        'game time': f"{self.game_time:.1f} s",
+                        'district': districts.of_chunk(districts.chunk_at(self.player.world_x)).name,
+                        'pips': f"{self.player.health}/{self.player.max_health}",
+                        'revives': getattr(self, 'revives', 0)})
+        out.update({'display': f"{WIDTH}x{HEIGHT} at x{gfx.scale:g}"
+                               f"{' fullscreen' if self.settings.get('fullscreen') else ' windowed'}",
+                    'input': self.input.last_device,
+                    'sound': 'on' if self.settings.get('sound') else 'off'})
+        return out
+
+    CRASH_NOTICE = (WIDTH - 84 - 412, 72, 412, 86)     # right-aligned on the menu's own margin
+
+    def crash_notice_rect(self):
+        return pygame.Rect(self.CRASH_NOTICE)
+
+    def _draw_crash_notice(self, menu_elapsed):
+        """Last time ended in a crash: ask for the report, where the menu leaves room.
+
+        Up in the empty sky, in the menu's own terminal voice -- a quiet card, not an
+        alarm: the game is fine now, and what it wants is the file.
+        """
+        if not self.crash_notice or menu_elapsed < MenuSystem.BUTTONS_AT_S:
+            return
+        rect = self.crash_notice_rect()
+        hot = rect.collidepoint(mouse_pos())
+        gfx.blit(screen, alpha_rect(rect.w, rect.h, (6, 8, 18, 215), 4), rect.topleft)
+        gfx.rect(screen, NEON_YELLOW if hot else (200, 150, 40), (rect.x, rect.y + 6, 3, rect.h - 12))
+        lines = (("LAST SESSION ENDED IN A CRASH", 17, NEON_YELLOW),
+                 ("A report was saved. Please send it to whoever gave you the game.", 15, (200, 210, 235)),
+                 ("CLICK TO OPEN THE FOLDER", 15, WHITE if hot else (120, 200, 230)))
+        y = rect.y + 12
+        for text, size, colour in lines:
+            surf = text_surface(text, size, colour)
+            gfx.blit(screen, surf, (rect.x + 20, y))
+            y += surf.get_height() + 6
 
     def _draw_save_warning(self):
         """A strip along the top whenever progress is not being saved.
@@ -11019,6 +11086,11 @@ class Game:
                 # nothing else -- it used to be lost, and ENTER on arrival did nothing at all
                 self._menu_enter_time = time.time() - MenuSystem.BUTTONS_AT_S
                 return keep_running
+            if (self.crash_notice and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                    and self.crash_notice_rect().collidepoint(event.pos)):
+                crash.open_folder(Path(CRASH_DIR))
+                self.crash_notice = None
+                return keep_running
             self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)
         elif self.state == STATE_PAUSED: self._pause_menu_now().handle_event(event, self.sound)
         elif self.state == STATE_TUTORIAL_END: self.tutorial_end_menu.handle_event(event, self.sound)
@@ -11130,6 +11202,7 @@ def main(argv=None):
     else:
         print("adaptive difficulty: off (choose Adaptive on PLAY)")
     sys.excepthook = report_crash           # for anything outside the loop below
+    crash.install_native(CRASH_DIR)         # and anything below Python, in SDL or a driver
     _fine_system_timer()
     try:
         game.run()

@@ -90,7 +90,7 @@ end;
 procedure SetAsideOldProgress();
 var
   Data, Backup: String;
-  Names: array of String;
+  Names, Folders: array of String;
   i: Integer;
 begin
   Data := ExpandConstant('{localappdata}\') + DataFolder;
@@ -102,12 +102,21 @@ begin
   Names[1] := 'phantom_chase_save.json.bak';
   Names[2] := 'phantom_chase_runs.jsonl';
   Names[3] := 'phantom_chase_display.log';
-  Names[4] := 'phantom_chase_crash.log';
+  Names[4] := 'phantom_chase_crash.log';       // before 1.5, crashes went to this one file
   for i := 0 to GetArrayLength(Names) - 1 do
     if FileExists(Data + '\' + Names[i]) then
     begin
       ForceDirectories(Backup);
       RenameFile(Data + '\' + Names[i], Backup + '\' + Names[i]);
+    end;
+  // A fresh install should not ask about the last install's crash reports
+  SetArrayLength(Folders, 1);
+  Folders[0] := 'crash_reports';
+  for i := 0 to GetArrayLength(Folders) - 1 do
+    if DirExists(Data + '\' + Folders[i]) then
+    begin
+      ForceDirectories(Backup);
+      RenameFile(Data + '\' + Folders[i], Backup + '\' + Folders[i]);
     end;
 end;
 

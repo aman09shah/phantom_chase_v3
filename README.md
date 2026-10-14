@@ -107,8 +107,12 @@ copied across on first launch. See `phantom_chase/paths.py`.
   back to it rather than silently starting the player over.
 - `phantom_chase_runs.jsonl`: one line per finished run (see below).
 - `phantom_chase_display.log`: what the display did, for a screen that came out wrong.
-- `phantom_chase_crash.log`: any unhandled error, with the traceback. A windowed build has
-  no console to print one to, so the game writes it down and says where in a dialog.
+- `crash_reports/`: one `crash-*.txt` per crash, for a tester to send. Each says what the
+  game was doing (screen, mode, distance, district, display, input), the version and the
+  machine, the traceback and the end of the display log. A crash below Python, in SDL or a
+  driver, is caught by `faulthandler` and filed as a report on the next launch. A windowed
+  build has no console, so a dialog says where the report went and offers to open the
+  folder, and the next launch's main menu asks for it once more.
 
 ## Development
 

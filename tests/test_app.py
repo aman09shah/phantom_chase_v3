@@ -115,7 +115,7 @@ def test_every_file_the_game_writes_is_kept_away_from_the_player_during_tests(tm
     so a test run went straight over a real save.  conftest redirects all four.
     """
     import phantoms_assasin
-    for name in ("SAVE_FILE", "RUNS_FILE", "LOG_FILE", "CRASH_FILE"):
+    for name in ("SAVE_FILE", "RUNS_FILE", "LOG_FILE", "CRASH_DIR"):
         written = Path(getattr(phantoms_assasin, name))
         assert written.is_absolute()
         assert written.parent == tmp_path, f"{name} would land in {written.parent}"
@@ -332,20 +332,7 @@ def test_the_window_the_game_starts_in_is_the_one_it_was_left_in(monkeypatch):
     assert game.choose_render_scale(fullscreen=False) == pytest.approx(1.25)
 
 
-# ---- a crash says where it went ----------------------------------------------
-
-def test_a_crash_is_written_down_and_not_swallowed(data_dir, monkeypatch, capsys):
-    monkeypatch.setattr(game, "CRASH_FILE", paths.resolve("crash.log"))
-    monkeypatch.setattr(game.os, "name", "posix")            # no dialog in a test run
-    monkeypatch.setattr(pg.display, "quit", lambda: None)
-    try:
-        raise ValueError("the phantom ate the frame")
-    except ValueError:
-        game.report_crash(*sys.exc_info())                   # must not raise
-    written = Path(game.CRASH_FILE).read_text(encoding="utf-8")
-    assert "the phantom ate the frame" in written
-    assert "Traceback" in written
-    assert game.CRASH_FILE in capsys.readouterr().err        # and the player is told where
+# (a crash and its report: tests/test_crash.py)
 
 
 # ---- the icon ----------------------------------------------------------------
@@ -366,6 +353,9 @@ def test_a_new_install_sets_aside_every_file_the_game_writes():
     iss = (Path(paths.install_dir()) / "packaging" / "PhantomChase.iss").read_text(encoding="utf-8")
     assert re.search(r"DataFolder = '([^']+)'", iss).group(1) == paths.APP
     names = set(re.findall(r"Names\[\d\] := '([^']+)'", iss))
-    written = {os.path.basename(f) for f in (game.SAVE_FILE, game.RUNS_FILE, game.LOG_FILE, game.CRASH_FILE)}
+    written = {os.path.basename(f) for f in (game.SAVE_FILE, game.RUNS_FILE, game.LOG_FILE)}
     written.add(os.path.basename(game.SAVE_FILE) + game.BACKUP_SUFFIX)
     assert written <= names, written - names
+    # the crash reports are a folder: a fresh install should not ask for the last one's
+    folders = set(re.findall(r"Folders\[\d\] := '([^']+)'", iss))
+    assert os.path.basename(game.CRASH_DIR) in folders

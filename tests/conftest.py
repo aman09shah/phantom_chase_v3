@@ -30,5 +30,5 @@ def _player_files_to_tmp(tmp_path, monkeypatch):
     for name, filename in (("SAVE_FILE", "phantom_chase_save.json"),
                            ("RUNS_FILE", history.FILE),
                            ("LOG_FILE", "phantom_chase_display.log"),
-                           ("CRASH_FILE", "phantom_chase_crash.log")):
+                           ("CRASH_DIR", "crash_reports")):
         monkeypatch.setattr(phantoms_assasin, name, str(tmp_path / filename))

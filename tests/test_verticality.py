@@ -4,7 +4,7 @@ Every platform used to be clamped within one safe jump of the last, which put th
 whole level in a 196px band of a 720px screen -- the run was flat because three
 quarters of the picture was scenery.  These hold the way up open and honest: the
 pad reaches the skyline, the skyline cannot be reached without it, the street
-underneath is unchanged, and the Phantom comes up after you.
+underneath is unchanged, and the Phantom waits on it beneath you.
 """
 
 from itertools import pairwise
@@ -188,36 +188,22 @@ class _Silent:
         pass
 
 
-# ---- the chase still happens up there ---------------------------------------------------
+# ---- up there it is out of reach --------------------------------------------------------
 
-def test_the_phantom_comes_up_after_a_player_on_the_skyline():
-    """A height the chaser cannot follow to would simply end the chase."""
+def test_the_phantom_waits_on_the_street_under_a_player_on_the_skyline():
+    """It has no pad and no wings: the skyline is out of its reach, so it runs the street
+    beneath and is there when they come down.  It used to float up after them."""
     sim = make_sim()
     sim.reset()
     enemy = sim.enemy
     enemy.grace = 0.0
-    start = enemy.y
-    sim.player.y = float(game.SKYLINE_TOP)
     sim.player.world_x = enemy.world_x + 120
-    for _ in range(120):
-        sim.player.y = float(game.SKYLINE_TOP)       # hold them up there
-        sim.player.vy = 0.0
-        enemy.update(sim.player, sim.world.platforms, sim.particles, 0, 0.0, sim.world.obstacles)
-    assert enemy.aloft or enemy.y < start - 200, f"it stayed at {enemy.y:.0f}, from {start:.0f}"
-    assert enemy.y < game.SKYLINE_FLOOR, f"it only climbed to {enemy.y:.0f}"
-
-
-def test_the_phantom_settles_back_down_once_the_player_does():
-    sim = make_sim()
-    sim.reset()
-    enemy = sim.enemy
-    enemy.y = float(game.SKYLINE_TOP)
-    enemy.aloft = True
-    sim.player.y = float(game.GROUND_Y)
-    for _ in range(200):
-        enemy.update(sim.player, sim.world.platforms, sim.particles, 0, 0.0, sim.world.obstacles)
-    assert not enemy.aloft
-    assert enemy.y > game.SKYLINE_FLOOR, f"it hung at {enemy.y:.0f}"
+    for _ in range(180):
+        sim.player.y, sim.player.vy, sim.player.on_ground = float(game.SKYLINE_TOP), 0.0, True
+        sim.player.world_x += 3
+        enemy.update(sim.player, sim.world.platforms, sim.particles, 0, 60.0, sim.world.obstacles)
+    assert enemy.y > game.GROUND_Y - 130, f"it got up to {enemy.y:.0f}"
+    assert abs(sim.player.world_x - enemy.world_x) < 220, "and it kept up underneath, at its usual gap"
 
 
 # ---- the street is untouched -------------------------------------------------------------

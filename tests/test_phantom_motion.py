@@ -4,7 +4,8 @@ Traced frame by frame it was doing five things wrong.  Its speed was *set* every
 so the scripted controller's sprint/advance switch -- which flipped every four frames
 when the gap sat near 200px -- tripled and cut its speed in a single frame, over and
 over.  With the player overhead it turned round every frame and shivered 1.4px left and
-right.  It climbed at one constant speed, a lift rather than a leap, and stopped dead.
+right.  It climbed at one constant speed, a lift rather than a leap, and stopped dead (and then
+it stopped climbing at all: it jumps, as the runner does, and nothing more).
 It had no ground probe, so on a raised slab it flickered between standing and falling,
 the way the runner used to.  And going up it passed straight through slabs.
 """
@@ -157,45 +158,100 @@ def test_it_does_not_shiver_with_the_player_straight_overhead():
     assert len(set(flips[10:])) == 1, "and its sprite kept flipping"
 
 
-# ---- the climb ---------------------------------------------------------------------------
+# ---- no flying: it goes up only as a jump goes up ----------------------------------------
+# It used to float up after any runner more than 130px overhead -- to a ledge, to a rooftop,
+# to a runner merely in the air -- and drift back down again.  It has the runner's ways up
+# and no others: it jumps.  Traced over real runs it spent a fifth of its time aloft, and
+# most of the times it swung past the runner it was in the air on one of those climbs.
 
-def _climb(sim, frames=150):
+def test_it_cannot_fly_up_to_a_runner_on_the_skyline():
+    sim = _sim()
     e = sim.enemy
-    e.controller = Fixed('advance')
-    e.world_x, e.y, e.vy = sim.player.world_x - 2, float(game.GROUND_Y), 0.0
-    # nothing to stand on overhead: this is about the shape of the climb
-    sim.world.platforms[:] = [p for p in sim.world.platforms if p.height >= 100]
-    ys, vys = [], []
-    for _ in range(frames):
-        sim.player.world_x = e.world_x + 2
+    e.controller = game.ScriptedChaser()
+    e.world_x, e.y, e.vy = sim.player.world_x - 150, float(game.GROUND_Y), 0.0
+    reach = game.GROUND_Y - e.jump_power ** 2 / (2 * game.GRAVITY)
+    lowest = []
+    for _ in range(240):
+        sim.player.world_x += 4
+        sim.player.on_ground = True
         _tick(sim, player_y=game.SKYLINE_TOP)
-        ys.append(e.y)
-        vys.append(e.vy)
-    return ys, vys
+        lowest.append(e.y)
+    assert min(lowest) >= reach - 2, f"it got up to {min(lowest):.0f}: higher than a jump reaches"
+    assert abs(sim.player.world_x - e.world_x) < 80, "and it should be on the street beneath them"
 
 
-def test_the_climb_gathers_speed_and_eases_in_rather_than_drifting():
-    ys, vys = _climb(_sim())
-    rises = [a - b for a, b in zip(ys, ys[1:])]            # px gained each frame
-    assert rises[0] < game.PHANTOM_RISE_SPEED * 0.5, "it went straight to full climb"
-    assert max(rises) == pytest.approx(game.PHANTOM_RISE_SPEED, abs=0.5)
-    steps = [abs(b - a) for a, b in zip(rises, rises[1:])]
-    assert max(steps) <= game.PHANTOM_RISE_ACCEL + 0.05, "its climb rate jumped"
+def test_a_runner_jumping_on_the_flat_does_not_make_it_jump():
+    sim = _sim()
+    e = sim.enemy
+    e.controller = game.ScriptedChaser()
+    sim.world.obstacles[:] = []
+    e.world_x, e.y, e.on_ground = sim.player.world_x - 90, float(game.GROUND_Y), True
+    for frame in range(180):
+        t = frame % 45                                       # a jump every 0.75 s
+        sim.player.on_ground = t == 0
+        sim.player.vy = -14 + 0.8 * t
+        sim.player.world_x += 5
+        _tick(sim, player_y=game.GROUND_Y - (14 * t - 0.4 * t * t))
+        assert e.y >= game.GROUND_Y - 1, f"it hopped with the runner at frame {frame}"
 
 
-def test_the_climb_slows_as_it_arrives_and_does_not_overshoot():
-    ys, _ = _climb(_sim())
-    target = game.SKYLINE_TOP
-    assert min(ys) >= target - 12, f"it overshot to {min(ys):.0f}, past {target}"
-    near = [i for i, y in enumerate(ys) if y < target + 50]
-    assert near, "it never got up there"
-    i = near[0]
-    assert ys[i - 1] - ys[i] < game.PHANTOM_RISE_SPEED * 0.75, "it was still at full climb 50px out"
+def test_it_still_jumps_up_to_a_runner_standing_on_a_ledge_it_can_reach():
+    sim = _sim()
+    e = sim.enemy
+    e.controller = game.ScriptedChaser()
+    sim.world.obstacles[:] = []
+    p = sim.player
+    ledge = game.Platform(p.world_x - 60, game.GROUND_Y - 80, 400, 20)
+    sim.world.platforms.append(ledge)
+    e.world_x, e.y, e.on_ground = ledge.x - 160, float(game.GROUND_Y), True
+    for _ in range(150):
+        p.on_ground = True
+        _tick(sim, player_y=ledge.y)
+    assert e.y == pytest.approx(ledge.y, abs=2), f"it stayed at {e.y:.0f}, the ledge is at {ledge.y}"
 
 
-def test_the_phantom_still_reaches_the_skyline_in_time():
-    ys, _ = _climb(_sim(), 90)
-    assert min(ys) < game.SKYLINE_FLOOR, f"in 1.5s it only got to {min(ys):.0f}"
+def test_running_under_a_runner_overhead_it_arrives_rather_than_overshooting():
+    """Up on the high road the runner is out of its reach, and it sprints the street to get
+    beneath them.  It eased off only in the last 48px, from up to 24px a frame that takes
+    ~360px to shed: it ran past, turned, came back -- the swing back and forth under them.
+    Counted over two real two-minute runs it passed under them 23 times; now it arrives."""
+    from phantom.players.archetypes import make_player
+    crossings = 0
+    for family, seed in (("panicker", 1), ("hopper", 2)):
+        set_seed(seed)
+        sim = make_sim({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 3})
+        sim.reset()
+        player, before = make_player(family, seed), None
+        for frame in range(60 * 120):
+            sim.player.health = sim.player.max_health
+            sim.step(1 / 60, player(sim, frame))
+            p, e = sim.player, sim.enemy
+            dx = p.world_x - e.world_x
+            overhead = p.y < e.y - game.PHANTOM_OVERHEAD
+            if before is not None and before * dx < 0 and e.stunned <= 0 and e.on_ground and overhead:
+                crossings += 1
+            before = dx
+    assert crossings <= 12, f"it passed under the runner {crossings} times in four minutes"
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_in_the_air_it_only_ever_falls_like_a_jump_does(seed):
+    """The rule, over real runs: once off the ground nothing pushes it up -- gravity is
+    all that changes how fast it climbs or falls, until it lands or bumps its head."""
+    set_seed(seed)
+    sim = make_sim({"shoot": 1, "dash": 1, "double_jump": 1})
+    sim.reset()
+    policy = random_policy(seed)
+    e = sim.enemy
+    lifted = []
+    for step in range(60 * 90):
+        sim.player.health = sim.player.max_health
+        was_air, vy, stunned = not e.on_ground, e.vy, e.stunned
+        sim.step(1 / 60, policy(sim, step))
+        takeoff = e.vy in (e.jump_power, e.jump_power * 0.85)   # it touched down and went again
+        if was_air and not e.on_ground and not stunned and not takeoff and e.vy < vy + game.GRAVITY - 0.01:
+            lifted.append((step, round(vy, 2), round(e.vy, 2)))
+    assert not lifted, f"pushed upward in mid-air: {lifted[:5]}"
 
 
 # ---- what it can and cannot pass through --------------------------------------------------
@@ -227,30 +283,35 @@ def test_it_cannot_climb_through_a_slab_it_comes_up_under():
     assert through == 0, f"it was inside the slab for {through} frames"
 
 
-def test_it_goes_round_a_slab_to_get_onto_it():
-    """Blocked from below, it works its way to an edge and comes up beside it."""
+def test_a_slab_out_of_reach_it_waits_beneath_rather_than_climbing():
+    """It used to work its way round to an edge and float up beside it.  Out of a jump's
+    reach the runner is out of its reach: it keeps under them and waits for them to come down."""
     sim = _sim()
     slab = _slab_overhead(sim)
     e = sim.enemy
     for _ in range(300):
         sim.player.world_x = slab.x + 80
         _tick(sim, player_y=slab.y)
-    assert e.y == pytest.approx(slab.y, abs=2), f"it is at {e.y:.0f}, the roof is at {slab.y}"
-    assert slab.x <= e.world_x <= slab.x + slab.width
+    assert e.y == pytest.approx(game.GROUND_Y, abs=2), f"it is at {e.y:.0f}, off the street"
+    assert abs(e.world_x - (slab.x + 80)) < 60, "and beneath the runner"
 
 
 def test_phase_shift_still_goes_straight_through():
+    """Phasing is the one time it passes through a slab: stood on one, it drops through."""
     sim = _sim()
-    slab = _slab_overhead(sim)
     e = sim.enemy
+    e.controller = Fixed('advance')
+    low = game.Platform(int(e.world_x) - 100, game.GROUND_Y - 80, 200, 22)
+    sim.world.platforms[:] = [p for p in sim.world.platforms if p.height >= 100] + [low]
+    e.y, e.vy = float(low.y), 0.0
     e.phase_shift_active = True
     e.current_ability, e.ability_timer = 'phase_shift', 10_000
     through = 0
-    for _ in range(120):
-        sim.player.world_x = slab.x + 80
-        _tick(sim, player_y=slab.y - 200)
-        through += _inside(e, slab)
-    assert through > 0, "phasing is the one time it passes through"
+    for _ in range(60):
+        sim.player.world_x = e.world_x
+        _tick(sim, player_y=game.GROUND_Y)
+        through += _inside(e, low)
+    assert through > 0 and e.y == pytest.approx(game.GROUND_Y, abs=2)
 
 
 # ---- standing on things --------------------------------------------------------------------

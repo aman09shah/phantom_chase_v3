@@ -153,6 +153,7 @@ PHANTOM_DEADZONE = 6            # px either side of the player it treats as "the
 PHANTOM_ARRIVE = 48             # ...easing off over this much more as it closes on one overhead...
 PHANTOM_OVERHEAD = 40           # (at least this far above it)
 PHANTOM_ARRIVE_LEVEL = 24       # ...and this much on its level: 6 + 24 is inside the 40px catch
+PHANTOM_SHADOW = 60             # a runner overhead, out of its reach, it follows from this far behind
 PHANTOM_ABILITY_INTERVAL = 480
 PHANTOM_ABILITY_INTERVAL_MIN = 240
 PHANTOM_ABILITY_INTERVAL_PER_LEVEL = 30
@@ -273,19 +274,6 @@ UPDRAFT_DRAG = 0.55             # falling through one without holding is slowed 
 UPDRAFT_TAPER = 110             # it eases off over this much of the top of the column
 UPDRAFT_FROM_CHUNK = 6
 UPDRAFT_CHANCE = 0.3            # ...in a chunk that has no pad of its own
-
-PHANTOM_RISE_ABOVE = 130        # the player this far overhead and it starts to climb
-PHANTOM_RISE_SETTLE = 30        # ...and it stops once level with them
-# Fast enough that the climb takes about as long as the player's flight does.  At 3.4
-# the Phantom was still halfway up a building by the time they had landed again, so a
-# player who stayed on the skyline was not being chased while they were up there.
-# (It is not what makes a run longer: pads add about 8% either way, from the stretch
-# of street a launch carries you over, and the climb speed leaves that untouched.)
-PHANTOM_RISE_SPEED = 8.0        # px a frame, against a launch that leaves at 26.5
-# It gathers into the climb and eases out of it at the top.  At one constant speed from
-# the first frame to the last it read as a lift, not a leap: floating.
-PHANTOM_RISE_ACCEL = 0.9        # climb rate it can gain each frame (full climb in ~9 frames)
-PHANTOM_RISE_BRAKE = 0.32       # ...and lose as it arrives: it eases out over the last ~100px
 
 POINTS_PER_M = 10
 # ---- where coins and power-ups go -------------------------------------------------------

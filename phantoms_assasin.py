@@ -2115,6 +2115,7 @@ class ChaseObs:
     player_shielded: bool = False
     player_invincible: bool = False
     player_dashing: bool = False
+    player_on_ground: bool = False    # standing on something, not mid-jump
 
 
 class ChaseController:
@@ -2167,8 +2168,12 @@ class ScriptedChaser(ChaseController):
             self.sprinting = obs.dist > gap
         if obs.dist > gap:
             return A.index('sprint')
-        # Player is above and we are grounded: climb.
-        if obs.on_ground and obs.dy < self.climb_threshold:
+        # The runner is standing on something above, within a jump: go up after them.
+        # Not when they are only in the air -- it hopped in step with every jump they made
+        # on the flat -- and not to a rooftop it cannot reach: it does not fly, so it runs
+        # the street beneath them and is there when they come down.
+        if (obs.on_ground and obs.player_on_ground
+                and -ChaserEnemy.JUMP_REACH < obs.dy < self.climb_threshold):
             return A.index('jump')
         # In range with an ability off cooldown: use it.
         if obs.ability_ready and obs.dist < self.ability_range:
@@ -2234,6 +2239,9 @@ class ChaserEnemy:
     # would not clear anyway, so the chaser is genuinely walled in and the
     # policy has to route around.
     CLIMB_REACH = 100.0
+    # How far above it a runner can stand and still be jumped up to: a jump's height
+    # (jump_power**2 / 2g, ~122px), less the margin its feet need to clear the edge.
+    JUMP_REACH = 14 ** 2 / (2 * GRAVITY) * 0.9
 
     # Frames a chosen action is held for.  At 60fps a fresh decision every
     # frame gives a discount horizon of 1/(1-gamma) decisions — with gamma=0.9
@@ -2285,17 +2293,16 @@ class ChaserEnemy:
         self.knockback = 0.0            # px still to be thrown back by a catch's blast
         self.action_repeat = self.ACTION_REPEAT
         self.auto_traverse = auto_traverse
-        self.aloft = False              # up after a player who took the skyline
-        self.rising = False             # ...and still climbing towards them
         self.current_action = 'advance'
         self.target_vx = 0.0            # the speed it wants; vx is steered toward it
         self.facing = 1                 # which way it looks: turns only once the player is clear
-        self._detour = None             # the x it is making for, round a slab it came up under
         self._stood_on = None           # the top it landed on last frame, if it is standing on one
         self._pending_action = self.ACTIONS.index('advance')
         self._decision_timer = 0
         self._last_dx = 0.0
         self._last_dy = 0.0
+        self._runner_vx = 0.0           # how fast the runner is going, px a frame, as it saw them go
+        self._runner_x = None
         self._prev_dist = None
         self._prev_player_x = None
 
@@ -2410,6 +2417,7 @@ class ChaserEnemy:
             player_shielded=player.shield_timer > 0,
             player_invincible=player.invincible > 0,
             player_dashing=player.dash_timer > 0,
+            player_on_ground=bool(player.on_ground),
         )
 
     # ---- acting ----------------------------------------------------------
@@ -2437,7 +2445,7 @@ class ChaserEnemy:
         toward = math.copysign(min(1.0, max(0.0, reach / arrive)), self._last_dx)
 
         if name == 'advance':
-            self.target_vx = toward * self.speed
+            self.target_vx = self._arrive(toward * self.speed)
         elif name == 'sprint':
             # Flat out from far back, easing toward a run as it closes, so behind a
             # steady runner it settles where its speed matches theirs.  A sprint that
@@ -2445,7 +2453,7 @@ class ChaserEnemy:
             # chase swung forward and back like a yo-yo.
             pace = (abs(self._last_dx) - PHANTOM_PACE_NEAR) / PHANTOM_PACE_RAMP
             boost = 1 + (self.sprint_mult - 1) * min(1.0, max(0.0, pace))
-            self.target_vx = toward * self.speed * boost
+            self.target_vx = self._arrive(toward * self.speed * boost)
         elif name == 'hold':
             self.target_vx = 0.0
         elif name == 'retreat':
@@ -2459,14 +2467,31 @@ class ChaserEnemy:
             self.target_vx = toward * self.speed
             self.ability_requested = True
 
+    def _arrive(self, want):
+        """With the runner overhead, out of its reach, no faster than it can still brake to.
+
+        Up on the high road they cannot be caught, only shadowed, and it sprints the street
+        to get beneath them.  It eased off only in the last 48px, but from 24px a frame it
+        takes ~360px to shed that: it ran past them, turned, and came back, a swing back and
+        forth under them.  So it closes no faster than it could still slow to their pace by
+        the time it is level with a point a little behind them (v^2 = 2 * brake * distance):
+        PHANTOM_SHADOW back, so a runner who lands up there and slows is not overrun either.
+        On their level it is meant to run into them, and this leaves that alone.
+        """
+        if self._last_dy >= -PHANTOM_OVERHEAD or want == 0:
+            return want
+        side = math.copysign(1.0, self._last_dx)
+        dist = abs(self._last_dx)
+        pace = self._runner_vx * side                # how fast they are getting away from it
+        if dist <= PHANTOM_SHADOW:
+            limit = max(0.0, pace) * dist / PHANTOM_SHADOW
+        else:
+            limit = max(0.0, pace) + math.sqrt(2 * PHANTOM_BRAKE * (dist - PHANTOM_SHADOW))
+        return math.copysign(min(abs(want), limit), want) if want * side > 0 else want
+
     def _steer(self):
         """Bring vx toward what it wants, at the rate a body can: push off, dig in."""
         want = self.target_vx
-        if self._detour is not None:
-            # Round the slab overhead to its nearer end, quickly: the player is up there.
-            gap = self._detour - self.world_x
-            want = math.copysign(min(self.speed * self.sprint_mult,
-                                     math.sqrt(2 * PHANTOM_BRAKE * abs(gap))), gap)
         speeding_up = want * self.vx >= 0 and abs(want) > abs(self.vx)
         rate = PHANTOM_ACCEL if speeding_up else PHANTOM_BRAKE
         self.vx += max(-rate, min(rate, want - self.vx))
@@ -2486,47 +2511,6 @@ class ChaserEnemy:
         if not self._ground_at(probe, platforms, tol=20):
             self.vy = self.jump_power * 0.85
             self.on_ground = False
-
-    def _rise_after(self, player):
-        """Come up after a player who took the skyline.
-
-        Locomotion, like the pit hop above: it changes how we get there, never
-        where the policy decided to go.  A jump reaches 122px and a launch pad
-        carries the player more than three times that, so without this the top
-        of the screen would be a place the chase simply does not happen -- the
-        player would go up and win.  It starts only once they are well overhead
-        and stops level with them, so it cannot flutter on the flat.
-        """
-        above = self.y - player.y               # positive: the player is over us
-        # One state from leaving the ground to landing again.  It begins when they
-        # are well overhead and ends when they are level or below: climbing to them
-        # and then holding station are the same errand, and treating them as two had
-        # it yo-yo a hundred pixels up and down the face of a building.
-        # Once up it stays up until it lands, or the player is clearly below: level with
-        # them beside a slab is still in the air, and letting go there dropped it.
-        if self.aloft:
-            self.aloft = above > -PHANTOM_RISE_SETTLE and not self.on_ground
-        else:
-            self.aloft = above > PHANTOM_RISE_ABOVE
-        self.rising = self.aloft and above > PHANTOM_RISE_SETTLE
-        if not self.aloft:
-            self._detour = None
-            return
-        # The climb rate it wants: full speed, until it is close enough that it has to
-        # start easing off to arrive level with them (v^2 = 2*brake*distance) -- and
-        # then it gets there at the rate a body can.  At one constant speed it floated
-        # up like a lift and stopped dead, and holding station by *keeping* the climb
-        # it arrived with carried it straight past the player and out the top.
-        want = min(PHANTOM_RISE_SPEED, math.sqrt(2 * PHANTOM_RISE_BRAKE * max(0.0, above)))
-        climb = -self.vy                         # what it is climbing at now
-        rate = PHANTOM_RISE_ACCEL if want > climb else PHANTOM_RISE_BRAKE
-        if self.vy < -want - PHANTOM_RISE_BRAKE:
-            climb = want                         # a jump's kick on the way up: let it count, then cap
-        else:
-            climb += max(-rate, min(rate, want - climb))
-        # Set against gravity, which is added after this, so the climb is exact.
-        self.vy = -(climb + GRAVITY)
-        self.on_ground = False
 
     def _step_off(self, player):
         """Stood on something straight over the player, come down off its nearer end.
@@ -2713,6 +2697,9 @@ class ChaserEnemy:
         else:
             d, dx, dy = self.get_dist(player)
             self._last_dx, self._last_dy = dx, dy
+            if self._runner_x is not None:
+                self._runner_vx = player.world_x - self._runner_x
+            self._runner_x = player.world_x
             # It turns to face the player only once they are clearly on the other side.
             if abs(dx) > PHANTOM_DEADZONE:
                 self.facing = 1 if dx > 0 else -1
@@ -2730,7 +2717,6 @@ class ChaserEnemy:
 
             self.apply_action(self._pending_action)
             if self.auto_traverse:
-                self._rise_after(player)
                 self._step_off(player)
             self._steer()
             if self.auto_traverse:
@@ -2772,7 +2758,6 @@ class ChaserEnemy:
         # the physics happens to be stepped at that speed.
         blocked = False
         stood = None         # the top it lands on
-        ceiling = None       # a slab it came up under
         ledge_top = None     # top of a climbable platform edge we walked into
         ledge_edge = None    # and the x of the face that stopped us
 
@@ -2789,10 +2774,7 @@ class ChaserEnemy:
                 # During phase_shift, only collide with ground-level platforms (height >= 100)
                 if self.phase_shift_active and p.height < 100:
                     continue
-                # Up after the player it used to pass through ledges too, because the
-                # lift re-applied every frame turned a head-bump into a permanent grind.
-                # Now it hits them like the runner does, and a slab it comes up under
-                # sends it round to the nearer end (_steer), so the bump is a moment.
+                # It hits ledges like the runner does: a jump that comes up under one bumps its head.
                 if er.colliderect(pr):
                     # 4-axis overlap resolution (same as player)
                     overlap_left = er.right - pr.left
@@ -2808,7 +2790,6 @@ class ChaserEnemy:
                     elif min_overlap == overlap_bottom and self.vy < 0:
                         self.y = pr.bottom + self.height; self.vy = 0
                         step_dy = 0
-                        ceiling = pr
                     elif min_overlap == overlap_left and self.vx > 0:
                         # Walking into the side of a platform.  Barriers below
                         # get an auto-hop here and platforms did not, so a
@@ -2881,14 +2862,6 @@ class ChaserEnemy:
 
         if blocked:
             self.obstacle_hit_count += 1   # reward signal (the env diffs this)
-
-        # Under a slab on the way up: make for whichever end of it is nearer, and clear it.
-        if ceiling is not None and self.aloft:
-            left = ceiling.left - self.width // 2 - 6
-            right = ceiling.right + self.width // 2 + 6
-            self._detour = left if self.world_x - left < right - self.world_x else right
-        elif self._detour is not None and abs(self.world_x - self._detour) < 4:
-            self._detour = None
 
         # Standing still, but not reported as standing: the runner's probe (Player.update).
         # int() on y keeps a resting frame's 0.8px of gravity from overlapping anything,
@@ -9696,9 +9669,9 @@ class Game:
                 "  between the rooftops: miss one and you land back on the street, and the coin",
                 "  line you were running breaks your combo.",
                 "",
-                "THE PHANTOM COMES UP AFTER YOU. It cannot use a pad, so it rises instead, and",
-                "  it will hang level with you for as long as you stay up. Height buys you coins",
-                "  and a clear road -- never safety.",
+                "THE PHANTOM STAYS ON THE STREET. It cannot use a pad and it cannot fly: it jumps",
+                "  as you do, onto anything a jump reaches, and runs the street beneath you while",
+                "  you are up. Height buys you coins and a clear road -- and it is there when you land.",
             ]),
             ("ENEMY AI  (THE PHANTOM)", NEON_RED, [
                 "The Phantom watches where you are and how you move, and picks",

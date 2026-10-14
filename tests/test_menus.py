@@ -458,7 +458,7 @@ def test_the_chase_cue_shows_over_a_new_run_and_then_goes(g):
 def test_stats_screen_renders(g):
     g.open_stats()
     g.draw()
-    g.stats_menu.activate("back")
+    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._strip_back.center))
     assert g.state == game.STATE_MENU
 
 
@@ -534,6 +534,8 @@ def test_no_menu_row_lands_on_another_one_or_on_its_title(g):
     for name, menu in _menus(g).items():
         rows = sorted((b["rect"] for b in menu.buttons.values() if not b["hidden"]),
                       key=lambda r: r.top)
+        if not rows:
+            continue                            # a heading only: its BACK is in the key strip
         if name != "main":                      # the main menu's title is beside its list
             assert rows[0].top >= title_bottom, (name, rows[0].top, title_bottom)
         for above, below in pairwise(rows):
@@ -542,8 +544,11 @@ def test_no_menu_row_lands_on_another_one_or_on_its_title(g):
 
 
 def test_the_stats_screen_clears_the_back_button(g):
-    """The old list ran its twelfth row straight through BACK; nothing may now."""
-    back = g.stats_menu.buttons["back"]["rect"]
+    """The old list ran its twelfth row straight through BACK; nothing may now -- and BACK is
+    in the key strip along the bottom now, under its rule."""
+    g.open_stats()
+    g.draw()
+    back = g._strip_back.move(0, -14)                    # the strip's rule sits 14px over its words
     from phantom_chase import stats_view
     for rect in (stats_view.TILES_RECT, stats_view.CHART_RECT, stats_view.ENDINGS_RECT,
                  stats_view.STRIP_RECT):

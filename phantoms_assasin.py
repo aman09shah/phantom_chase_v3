@@ -555,15 +555,19 @@ def score_breakdown(player, owned_abilities):
 # save stores the level reached under the key; saves from before levels stored
 # True, which reads as level 1.  Every ability and upgrade used to cost 795
 # coins in all -- about five runs -- and did not help anyone survive longer.
-SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 164, 58, HEIGHT - 90
+# Laid out in the menus' column (MenuSystem): the heading, its rule and the coins at the top
+# left, the tabs under them, the list down the left and the preview on the right.
+SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending above the menu's street
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
 SHOP_TABS = (('abilities', 'ABILITIES'), ('perks', 'PERKS'), ('skins', 'SKINS'))
-SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_W, SHOP_TAB_GAP = 116, 38, 196, 16
+SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
 SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the rest of SHOP_ITEMS are perks
-# The list sits to the left so the preview can have the other half.  Its width is
-# unchanged: the row text is written to fit 620 and the status column starts 440 in.
-SHOP_LIST_X, SHOP_LIST_W = 40, 620
-SHOP_PANEL_X, SHOP_PANEL_W = 700, 540
+# The list sits to the left so the preview can have the other half: the row text is written
+# to fit 420px, after the marker's 34 and before a status column of SHOP_STATUS_W.
+SHOP_LIST_X, SHOP_LIST_W = 84, 590            # 84: the menus' column, MenuSystem.MENU_LEFT
+SHOP_STATUS_W = 120
+SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
+SHOP_PANEL_TOP = 128                  # level with the heading's rule (MenuSystem.COL_RULE_Y): the right is open
 # What the preview figure does, and for how long: the moves a trait changes are worth
 # seeing rather than reading, and a skin standing still is not what it looks like.
 PREVIEW_POSES = (('run', 1.7), ('jump', 0.65), ('dash', 0.65))
@@ -4817,6 +4821,13 @@ class MenuSystem:
     def draw_column(self, surface, title, caption="", keys=(), t=None):
         """The overlay over whatever is already drawn: scrim, heading, list, keys."""
         t = pygame.time.get_ticks() / 1000 if t is None else t
+        self.draw_heading(surface, title, caption)
+        self._draw_column_rows(surface, t, self._menu_cache())
+        self.draw_key_strip(surface, keys)
+
+    def draw_heading(self, surface, title, caption=""):
+        """The scrim and the column's heading, rule and small print -- and none of this menu's
+        own rows, for a screen with a list of its own (the shop) under the heading."""
         cache = self._menu_cache()
         gfx.blit(surface, cache['scrim'], (0, 0))
         x = self.MENU_LEFT
@@ -4825,8 +4836,6 @@ class MenuSystem:
         gfx.line(surface, (0, 70, 95), (x, self.COL_RULE_Y), (x + self.MENU_COL_W, self.COL_RULE_Y), 2)
         if caption:
             gfx.blit(surface, cache['mono'].render(caption, True, (120, 132, 170)), (x + 3, self.COL_RULE_Y + 12))
-        self._draw_column_rows(surface, t, cache)
-        self.draw_key_strip(surface, keys)
 
     def _draw_column_rows(self, surface, t, cache):
         sel_y = self._ease_selector(t)
@@ -4864,20 +4873,30 @@ class MenuSystem:
                 mx = r.x + 14
                 gfx.polygon(surface, NEON_CYAN, ((mx, my - 6), (mx + 10, my), (mx, my + 6)))
 
-    def draw_key_strip(self, surface, keys):
-        """The strip along the bottom, as the main menu's: what to press, and what it does."""
+    def draw_key_strip(self, surface, keys, hover=None):
+        """The strip along the bottom, as the main menu's: what to press, and what it does.
+
+        Returns where each pair went, so a screen can let one of them be clicked; *hover*
+        lights the pair under the mouse.
+        """
+        spans = []
         if not keys:
-            return
+            return spans
         mono, y = self._menu_cache()['mono'], HEIGHT - 34
         gfx.line(surface, (26, 32, 50), (self.MENU_LEFT, y - 14), (WIDTH - self.MENU_LEFT, y - 14), 1)
         x = self.MENU_LEFT
         for key, what in keys:
-            tag = mono.render(key, True, self.STRIP_KEY)
+            width = mono.size(key)[0] + 10 + mono.size(what)[0]
+            span = pygame.Rect(x - 6, y - 8, width + 12, 34)
+            lit = hover is not None and what == "BACK" and span.collidepoint(hover)
+            tag = mono.render(key, True, NEON_CYAN if lit else self.STRIP_KEY)
             gfx.blit(surface, tag, (x, y))
             x += tag.get_width() + 10
-            does = mono.render(what, True, self.STRIP_WHAT)
+            does = mono.render(what, True, WHITE if lit else self.STRIP_WHAT)
             gfx.blit(surface, does, (x, y))
             x += does.get_width() + 30
+            spans.append(span)
+        return spans
 
     def draw_city(self, surface, t=None):
         """The main menu's city and its chase on their own, for the screens opened from it."""
@@ -7259,8 +7278,7 @@ class Game:
         self.settings_menu.add_button('controls', 'CONTROLS', wide_row(rows), self.open_controls)
         self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(rows + 1), self._press_reset)
         self.settings_menu.add_button('back', 'BACK', wide_row(rows + 2), self.close_settings)
-        self.modes_menu = MenuSystem()
-        self.modes_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 60, bw, 50), self.to_menu)
+        self.modes_menu = MenuSystem()          # a heading only: BACK is in the key strip
         self.controls_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
             self.controls_menu.add_button(action, ACTION_LABELS[action], wide_row(i),
@@ -7281,8 +7299,7 @@ class Game:
         self.pad_menu.add_button('keyboard', 'KEYBOARD', pad_row(len(ACTIONS) + 1),
                                  lambda: self.show_controls('keyboard'))
         self.pad_menu.add_button('back', 'BACK', pad_row(len(ACTIONS) + 2), self.close_controls)
-        self.stats_menu = MenuSystem()
-        self.stats_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 110, bw, bh), self.to_menu)
+        self.stats_menu = MenuSystem()          # a heading only: BACK is in the key strip
         for menu in (self.pause_menu, self.tutorial_pause_menu, self.tutorial_end_menu,
                      self.settings_menu, self.controls_menu, self.pad_menu):
             menu.column = True
@@ -8156,9 +8173,11 @@ class Game:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
             gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
         self._draw_tutorial_bar()
-        hint = text_surface("LEFT / RIGHT to choose   DOWN for the tutorial   ENTER to run   ESC back",
-                            26, (130, 130, 160))
-        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, self.MODES_HINT_Y))
+        on_pad = self.input.last_device == 'pad'
+        family = self.input.pad_family()
+        self._draw_back_strip([("LEFT / RIGHT", "CHOOSE"), ("DOWN", "TUTORIAL"),
+                               (pad.label('a', family) if on_pad else "ENTER", "RUN"),
+                               (pad.label('b', family) if on_pad else "ESC", "BACK")])
         self._draw_missions_panel(530)
 
     def _draw_tutorial_bar(self):
@@ -9515,18 +9534,26 @@ class Game:
     def _open_shop_tab(self, tab):
         self._shop_tab, self._shop_selected, self._shop_scroll = tab, None, 0
 
+    SHOP_TAB_PX = 26
+
     def _shop_tab_rect(self, i):
-        width = len(SHOP_TABS) * SHOP_TAB_W + (len(SHOP_TABS) - 1) * SHOP_TAB_GAP
-        left = SHOP_LIST_X + (SHOP_LIST_W - width) // 2
-        return pygame.Rect(left + i * (SHOP_TAB_W + SHOP_TAB_GAP), SHOP_TAB_Y, SHOP_TAB_W, SHOP_TAB_H)
+        """A tab is its word, and the room to click it: no box."""
+        x = SHOP_LIST_X
+        for _, name in SHOP_TABS[:i]:
+            x += text_surface(name, self.SHOP_TAB_PX, WHITE).get_width() + SHOP_TAB_GAP
+        width = text_surface(SHOP_TABS[i][1], self.SHOP_TAB_PX, WHITE).get_width()
+        return pygame.Rect(x, SHOP_TAB_Y, width, SHOP_TAB_H)
 
     def _draw_shop_tabs(self):
+        """The tabs as words, the open one lit and underlined, as the menus mark a choice."""
+        hover = mouse_pos()
         for i, (tab, name) in enumerate(SHOP_TABS):
             r, on = self._shop_tab_rect(i), tab == getattr(self, '_shop_tab', 'abilities')
-            gfx.rect(screen, (50, 50, 105) if on else (24, 24, 48), r, border_radius=8)
-            gfx.rect(screen, NEON_CYAN if on else (90, 90, 120), r, 3 if on else 2, border_radius=8)
-            label = text_surface(name, 26, WHITE if on else (160, 160, 185))
-            gfx.blit(screen, label, (r.centerx - label.get_width() // 2, r.centery - label.get_height() // 2))
+            hot = r.collidepoint(hover)
+            label = text_surface(name, self.SHOP_TAB_PX, WHITE if on or hot else MenuSystem.ROW_IDLE)
+            gfx.blit(screen, label, (r.x, r.y + (r.h - label.get_height()) // 2 - 2))
+            if on:
+                gfx.rect(screen, NEON_CYAN, (r.x, r.bottom - 2, r.w, 2))
 
     def _all_shop_rows(self):
         """Every shop row as it stands now: what the next purchase is, and its state.
@@ -9928,26 +9955,12 @@ class Game:
                     (WIDTH // 2 - 10, content_bottom - 14),
                     (WIDTH // 2 + 10, content_bottom - 14)])
 
-        # Back button
-        mx, my = mouse_pos()
-        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 72, 300, 50)   # clear of the hint line
-        back_hover = back_r.collidepoint(mx, my)
-        gfx.rect(screen, (30, 30, 60) if back_hover else (20, 20, 40),
-                         back_r, border_radius=10)
-        gfx.rect(screen, NEON_CYAN if back_hover else WHITE,
-                         back_r, 3, border_radius=10)
-        back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
-        gfx.blit(screen, back_txt, back_txt.get_rect(center=back_r.center))
-
-        # Hint at bottom
-        hint = self.font_sm.render("Scroll or UP / DOWN  |  ESC to go back", True, (80, 80, 100))
-        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 18))
+        on_pad = self.input.last_device == 'pad'
+        self._draw_back_strip([("D-PAD" if on_pad else "UP / DOWN", "SCROLL"),
+                               (pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])
 
     def _handle_guide_click(self, pos):
-        back_r = pygame.Rect(WIDTH // 2 - 150, HEIGHT - 72, 300, 50)   # clear of the hint line
-        if back_r.collidepoint(pos):
-            self.sound.play('click')
-            self.to_menu()
+        pass                                   # BACK is in the key strip (_strip_back)
 
     def _handle_guide_scroll(self, event):
         self._scroll_guide({4: -40, 5: 40}.get(event.button, 0))
@@ -9956,28 +9969,34 @@ class Game:
         max_scroll = max(0, getattr(self, '_guide_total_h', 600) - (HEIGHT - 75 - 85))
         self._guide_scroll = max(0, min(max_scroll, getattr(self, '_guide_scroll', 0) + delta))
 
-    def _draw_shop(self):
-        screen.fill(MENU_BG)
-        t = pygame.time.get_ticks() / 1000
-        # Animated grid background
-        for x in range(0, WIDTH, 40):
-            off = int(math.sin(t + x*0.01)*10)
-            gfx.line(screen, DARK_GRID, (x, 0), (x+off, HEIGHT))
-        for y_line in range(0, HEIGHT, 40):
-            off = int(math.cos(t + y_line*0.01)*10)
-            gfx.line(screen, DARK_GRID, (0, y_line), (WIDTH, y_line+off))
-
-        title = self.font_big.render("SHOP", True, NEON_YELLOW)
-        gfx.blit(screen, title, (WIDTH//2 - title.get_width()//2, 14))
+    def shop_caption(self):
         avail = self.total_coins + (self.player.coins if self.player else 0)
-        # Draw coin icon next to available coins
-        self._draw_coin_icon(WIDTH//2 - 120, 76, 8)
-        ct = self.font.render(f"Available: {avail}", True, NEON_YELLOW)
-        gfx.blit(screen, ct, (WIDTH//2 - 95, 78))
+        return f"{avail:,} COINS TO SPEND"
+
+    def shop_keys(self):
+        on_pad = self.input.last_device == 'pad'
+        family = self.input.pad_family()
+        return [("LEFT / RIGHT", "TABS"), ("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
+                (pad.label('a', family) if on_pad else "ENTER", "BUY"),
+                (pad.label('b', family) if on_pad else "ESC", "BACK")]
+
+    def _draw_shop(self):
+        """The shop in the menus' language: the city behind it, the heading and the coins in
+        the column, the tabs as words, the list as rows with a marker and the price set right,
+        the preview on a plate, and the keys along the bottom.
+
+        It was the last screen in the old look -- a centred yellow title, rounded tabs, a
+        stack of filled boxes with big yellow prices and a boxed BACK over a flat grid -- and
+        stepping into it from the menu was stepping into another game."""
+        self.menu.draw_city(screen)
+        self.menu.draw_heading(screen, "SHOP", self.shop_caption())
+        self._draw_coin_icon(SHOP_LIST_X + 3 + self.menu._menu_cache()['mono'].size(self.shop_caption())[0] + 12,
+                             MenuSystem.COL_RULE_Y + 23, 6)
         self._draw_shop_tabs()
+        avail = self.total_coins + (self.player.coins if self.player else 0)
+        mono = self.menu._menu_cache()['mono']
 
         # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
-        mx, my = mouse_pos()
         selected = getattr(self, '_shop_selected', None)
         gfx.set_clip(screen, pygame.Rect(0, SHOP_LIST_TOP, WIDTH, SHOP_LIST_BOTTOM - SHOP_LIST_TOP))
         for i, row in enumerate(self._shop_rows()):
@@ -9988,24 +10007,34 @@ class Game:
             state, price = row['state'], row['price']
             affordable = price is not None and avail >= price
             if state == 'locked':
-                bg_col, status, status_col = (35, 35, 55), row['status'], (150, 160, 200)
+                status, status_col = row['status'], (130, 140, 175)
             elif state == 'equip':
-                bg_col, status, status_col = (30, 100, 30), "EQUIP", NEON_CYAN
+                status, status_col = "EQUIP", NEON_CYAN
             elif state != 'buy':
-                bg_col, status_col = (30, 100, 30), NEON_GREEN
+                status_col = NEON_GREEN
                 status = {'owned': "OWNED", 'earned': "EARNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
             elif affordable:
-                bg_col, status, status_col = (60, 60, 130) if focus else (40, 40, 90), f"{price} coins", NEON_YELLOW
+                status, status_col = f"{price:,}", NEON_YELLOW
             else:
-                bg_col, status, status_col = (60, 25, 25), f"{price} coins", NEON_RED
+                status, status_col = f"{price:,}", (220, 90, 100)
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
                        'perk': NEON_ORANGE, 'consumable': NEON_YELLOW}[row['category']]
-            gfx.rect(screen, bg_col, r, border_radius=8)
-            gfx.rect(screen, cat_col if focus else (100,100,120), r, 2, border_radius=8)
-            gfx.rect(screen, cat_col, (r.x, r.y, 5, r.height), border_radius=2)
-            gfx.blit(screen, self.font_sm.render(row['label'], True, WHITE), (r.x + 15, r.y + 6))
-            gfx.blit(screen, self.font_sm.render(row['desc'], True, (180,180,200)), (r.x + 15, r.y + 30))
-            gfx.blit(screen, self.font.render(status, True, status_col), (r.x + 440, r.y + 12))
+            if focus:
+                gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)
+                gfx.rect(screen, NEON_CYAN, (r.x, r.y + 4, 4, r.height - 8))
+                my = r.centery
+                gfx.polygon(screen, NEON_CYAN, ((r.x + 14, my - 6), (r.x + 24, my), (r.x + 14, my + 6)))
+            else:
+                gfx.rect(screen, cat_col, (r.x, r.y + 6, 2, r.height - 12))   # what kind of thing, quietly
+            name_col = WHITE if focus else MenuSystem.ROW_IDLE
+            gfx.blit(screen, self.font_sm.render(row['label'], True, name_col), (r.x + 34, r.y + 5))
+            gfx.blit(screen, self.font_sm.render(row['desc'], True, (125, 135, 165)), (r.x + 34, r.y + 29))
+            tag = mono.render(status, True, status_col)
+            right = r.right - 12
+            if state == 'buy':                       # a price: the coin it is counted in, after it
+                self._draw_coin_icon(right - 6, r.centery, 6)
+                right -= 20
+            gfx.blit(screen, tag, (right - tag.get_width(), r.centery - tag.get_height() // 2))
         gfx.set_clip(screen, None)
 
         rows = self._shop_rows()
@@ -10013,26 +10042,16 @@ class Game:
             self._draw_shop_preview(rows[selected if selected is not None else 0])
 
         # Scroll indicators, beside the list rather than on top of its first row
-        arrow = SHOP_LIST_X + SHOP_LIST_W + 20
+        arrow = SHOP_LIST_X + SHOP_LIST_W + 12
         if self._shop_scroll > 0:
             gfx.polygon(screen, NEON_CYAN, [
-                (arrow, SHOP_LIST_TOP + 2), (arrow - 10, SHOP_LIST_TOP + 14),
-                (arrow + 10, SHOP_LIST_TOP + 14)])
+                (arrow, SHOP_LIST_TOP + 2), (arrow - 7, SHOP_LIST_TOP + 12),
+                (arrow + 7, SHOP_LIST_TOP + 12)])
         if self._shop_scroll < self._shop_max_scroll():
             gfx.polygon(screen, NEON_CYAN, [
-                (arrow, SHOP_LIST_BOTTOM - 2), (arrow - 10, SHOP_LIST_BOTTOM - 14),
-                (arrow + 10, SHOP_LIST_BOTTOM - 14)])
-
-        # Back button
-        back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
-        back_hover = back_r.collidepoint(mx, my)
-        gfx.rect(screen, (30,30,60) if back_hover else (20,20,40), back_r, border_radius=10)
-        gfx.rect(screen, NEON_CYAN if back_hover else WHITE, back_r, 3, border_radius=10)
-        back_txt = self.font.render("BACK", True, NEON_CYAN if back_hover else WHITE)
-        gfx.blit(screen, back_txt, back_txt.get_rect(center=back_r.center))
-        hint = self.font_sm.render("LEFT / RIGHT: tabs  |  UP / DOWN + ENTER to buy  |  ESC to go back",
-                                   True, (80, 80, 100))
-        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 20))
+                (arrow, SHOP_LIST_BOTTOM - 2), (arrow - 7, SHOP_LIST_BOTTOM - 12),
+                (arrow + 7, SHOP_LIST_BOTTOM - 12)])
+        self._draw_back_strip(self.shop_keys())
 
     @staticmethod
     def _preview_pose(seconds):
@@ -10329,7 +10348,7 @@ class Game:
         "Nothing it would change" and little else.
         """
         view = self._shop_preview(row)
-        x, top, w = SHOP_PANEL_X, SHOP_LIST_TOP, SHOP_PANEL_W
+        x, top, w = SHOP_PANEL_X, SHOP_PANEL_TOP, SHOP_PANEL_W
         blurb = self._wrap(view['blurb'], self.PREVIEW_BLURB_PX, w - 40)
         changes = view['changes'][:6]
         stage_top = top + (74 if view['against'] else 52)
@@ -10337,10 +10356,10 @@ class Game:
                   + (10 + 42 * len(changes) if changes else 0)
                   + (52 if view['price'] is not None else 8) + 6)
         panel = self._shop_panel = pygame.Rect(x, top, w, height)
-        gfx.blit(screen, alpha_rect(panel.w, panel.h, (16, 16, 34, 205), 10), panel.topleft)
-        gfx.rect(screen, (70, 70, 100), panel, 2, border_radius=10)
+        gfx.blit(screen, alpha_rect(panel.w, panel.h, (6, 8, 18, 225), 4), panel.topleft)
+        gfx.rect(screen, NEON_CYAN, (x, top + 8, 3, panel.h - 16))      # the settings help's plate
 
-        gfx.blit(screen, text_surface(view['title'][:26], 30, NEON_YELLOW), (x + 20, top + 14))
+        gfx.blit(screen, text_surface(view['title'][:26], 30, WHITE), (x + 20, top + 14))
         if view['against']:
             gfx.blit(screen, text_surface(view['against'], 21, (150, 150, 180)), (x + 20, top + 46))
 
@@ -10383,9 +10402,6 @@ class Game:
                      if self._shop_row_rect(i).collidepoint(pos)), None)
 
     def _handle_shop_click(self, pos):
-        back_r = pygame.Rect(WIDTH//2 - 150, HEIGHT - 75, 300, 50)
-        if back_r.collidepoint(pos):
-            self.sound.play('click'); self.to_menu(); return
         for i, (tab, _) in enumerate(SHOP_TABS):
             if self._shop_tab_rect(i).collidepoint(pos):
                 self.sound.play('click'); self._open_shop_tab(tab); return
@@ -10732,6 +10748,12 @@ class Game:
                   ("CONTROLLER shows your pad, and remaps it", (150, 160, 190))]
         self._draw_column_notes(self.controls_menu, lines)
 
+    def _draw_back_strip(self, keys):
+        """The key strip, as the overlays have, along the bottom of a screen with a layout of its
+        own -- and its BACK can be clicked, in place of the boxed button these screens had."""
+        spans = self.menu.draw_key_strip(screen, keys, hover=mouse_pos())
+        self._strip_back = next((r for (key, what), r in zip(keys, spans) if what == "BACK"), None)
+
     def _draw_column_notes(self, menu, lines):
         """A line or two in an overlay's column, just under its list."""
         y = max(b['rect'].bottom for b in menu.buttons.values() if not b['hidden']) + 22
@@ -10891,6 +10913,8 @@ class Game:
     def _draw_stats(self):
         """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py)."""
         self.stats_menu.draw(screen, "STATS")
+        on_pad = self.input.last_device == 'pad'
+        self._draw_back_strip([(pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])
         s, rows = self.stats, getattr(self, '_stats_rows', None)
         if rows is None:                    # drawn without being opened: a test, or a tool
             rows = self._stats_rows = history.read(RUNS_FILE)
@@ -11243,6 +11267,12 @@ class Game:
             elif self.state == STATE_CONTINUE:
                 if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()
+        if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES)
+                and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                and getattr(self, '_strip_back', None) is not None and self._strip_back.collidepoint(event.pos)):
+            self.sound.play('click')
+            self.to_menu()
+            return keep_running
         if self.state == STATE_MENU:
             menu_el = time.time() - self._menu_enter_time
             if menu_el < MenuSystem.BUTTONS_AT_S and event.type in (

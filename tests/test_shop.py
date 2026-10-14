@@ -554,7 +554,7 @@ def test_the_panel_ends_where_what_it_shows_does(g):
         g._shop_selected = i
         g.draw()
         panel = g._shop_panel
-        assert panel.h < game.SHOP_LIST_BOTTOM - game.SHOP_LIST_TOP, row["key"]
+        assert panel.h < game.SHOP_LIST_BOTTOM - game.SHOP_PANEL_TOP, row["key"]
         band = 0
         for y in range(panel.bottom - 56, panel.bottom - 6, 3):
             for x in range(panel.x + 10, panel.right - 10, 4):

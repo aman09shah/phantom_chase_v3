@@ -119,3 +119,70 @@ def test_the_paused_run_is_dimmed_behind_the_menu(shell):
     shell.draw()
     assert _brightness(points) < running * 0.65
     shell.close_settings()
+
+
+# ---- the shop -----------------------------------------------------------------------------
+# The last screen in the old look: a centred yellow title, rounded tabs, a stack of filled
+# boxes with big yellow prices, a boxed BACK and a flat grid behind it all.
+
+def _shop(shell, coins=2400):
+    shell.total_coins = coins
+    if shell.player:
+        shell.sim.player.coins = 0                       # nothing carried from a run
+    shell.input.last_device = "keyboard"
+    shell.open_shop()
+    shell.draw()
+
+
+def test_the_shop_is_laid_out_in_the_menus_column(shell):
+    _shop(shell)
+    for i in range(len(shell._shop_rows())):
+        r = shell._shop_row_rect(i)
+        assert r.x == MenuSystem.MENU_LEFT and r.right < game.SHOP_PANEL_X - 24, r
+    for i in range(len(game.SHOP_TABS)):
+        tab = shell._shop_tab_rect(i)
+        assert tab.top > MenuSystem.COL_RULE_Y and tab.bottom <= game.SHOP_LIST_TOP, tab
+    assert shell._shop_tab_rect(0).x == MenuSystem.MENU_LEFT
+
+
+def test_the_shop_says_what_you_have_with_its_thousands_marked(shell):
+    _shop(shell, 2400)
+    assert shell.shop_caption() == "2,400 COINS TO SPEND"
+
+
+def test_the_shop_has_its_keys_along_the_bottom_and_back_is_one_of_them(shell):
+    _shop(shell)
+    keys = dict(shell.shop_keys())
+    assert keys["ESC"] == "BACK" and keys["ENTER"] == "BUY" and "LEFT / RIGHT" in keys
+    back = shell._strip_back
+    assert back.bottom <= game.HEIGHT and back.top > game.SHOP_LIST_BOTTOM
+    shell.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=back.center))
+    assert shell.state == game.STATE_MENU
+    shell.input.last_device = "pad"
+    keys = dict(shell.shop_keys())
+    assert keys[game.pad.label("a", shell.input.pad_family())] == "BUY"
+    shell.input.last_device = "keyboard"
+
+
+def test_the_screens_with_their_own_layouts_keep_back_in_the_key_strip_too(shell):
+    """The guide, the stats and the mode choice had the same boxed BACK as the shop."""
+    for opener in (shell.open_guide, shell.open_stats, shell.open_modes):
+        opener()
+        shell.draw()
+        back = shell._strip_back
+        assert back.top > game.HEIGHT - 50, opener.__name__
+        shell.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=back.center))
+        assert shell.state == game.STATE_MENU, opener.__name__
+
+
+def test_the_shop_draws_none_of_the_main_menus_own_rows(shell, monkeypatch):
+    """Its heading is the menus' heading -- and drawing that once brought the main menu's PLAY,
+    DAILY RUN and the rest along with it, under the shop's own list."""
+    drawn = []
+    monkeypatch.setattr(shell.menu, "_draw_column_rows", lambda *a: drawn.append(True))
+    _shop(shell)
+    assert not drawn
+
+
+def test_the_shop_preview_lines_up_with_the_heading_rule():
+    assert game.SHOP_PANEL_TOP == MenuSystem.COL_RULE_Y

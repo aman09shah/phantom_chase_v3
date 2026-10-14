@@ -327,6 +327,20 @@ What had to be right before the game went to people who are not Aman:
   the paused run or the city showing on the right. The game-over and continue cards' buttons are
   rows with their keys.
 
+### 12. The Phantom moves like a body, and the shop joins the menus (1.6.0, 2026-10-14)
+
+- **No floating.** Traced frame by frame over eight two-minute runs it spent 14-31% of each run floating
+  up after the runner and drifting down, and passed back and forth under a runner overhead. It now has
+  the runner's ways up and no others: a jump, to a runner standing within a jump's reach; a launch pad
+  it runs over and an updraft vent, by the runner's physics, when the runner is up out of reach. Under
+  a runner it cannot reach it closes no faster than it can brake to their pace 60px behind them.
+- **The pause dims the run**, and **the shop** is in the menus' column, with the key strip (and a
+  clickable BACK) along the bottom of the shop, guide, stats and mode screens.
+- **Open: the Hunter is weaker than Rookie.** Simulated careers: test players last ~80 s against it
+  and 50-70 s against Rookie, and it catches about once a minute against Rookie's five. It was already
+  so before this pass (74 s against 59 s); its policy was trained on an older Phantom's movement and
+  is frozen. The retraining code is not in this repository.
+
 ### 8. What this roadmap deliberately does not recommend
 
 Respecting decisions already made, not oversights:

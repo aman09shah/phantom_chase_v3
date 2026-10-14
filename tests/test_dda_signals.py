@@ -1,4 +1,4 @@
-"""Roadmap 5.1-5.3: the run tracker, session runner, skill regressor and flow band."""
+"""The run tracker, session runner, skill regressor and flow band."""
 
 import pytest
 

@@ -1,4 +1,4 @@
-"""Early-run features and later-run pressure, for the skill regressor (roadmap 5.2).
+"""Early-run features and later-run pressure, for the skill regressor.
 
     python -m phantom.dda.dataset --out data/dda
 

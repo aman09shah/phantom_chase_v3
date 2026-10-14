@@ -1,4 +1,4 @@
-"""Roadmap 5.4: the threat-difficulty knob a DDA controller turns."""
+"""The threat-difficulty knob a DDA controller turns."""
 
 import pytest
 

@@ -79,8 +79,7 @@ BULKHEAD_CHANCE = 0.3           # a chunk's chance of trying for one, where it f
 BULKHEAD_EVERY_MAX = 9          # ...and after this many chunks without, the next clear one makes room
 BULKHEAD_MIN_SHARE = 0.09       # of chunks, at any speed: about one every 200 m at the least
 BULKHEAD_DISTRICTS = None       # None: every district, while it is being tried; ('blackout',) to confine it
-# Breaking through with the Phantom close behind throws the debris back at it.
-BULKHEAD_STAGGER_PX = 320
+# A Phantom that runs into a smashed bulkhead's rubble trips on it, once a field.
 BULKHEAD_STAGGER = 90           # as long as a blaster stun
 # The perfect dash: dash as the Phantom closes in to catch you, or as it winds up close
 # by, and it staggers.  A perfect dash never tires: timing is rewarded, spamming is not.

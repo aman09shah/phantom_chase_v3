@@ -97,7 +97,7 @@ def test_breaking_into_a_sprint_takes_a_moment():
     _tick(sim, 30)
     cruising = e.vx
     e.controller = Fixed('sprint')
-    e.begin_decision()
+    e._decision_timer = 0                 # it decides afresh on the next frame
     seen = [cruising]
     for _ in range(40):
         _tick(sim)
@@ -115,7 +115,7 @@ def test_easing_off_a_sprint_takes_a_moment_too():
     e.controller = Fixed('sprint')
     _tick(sim, 40)
     e.controller = Fixed('advance')
-    e.begin_decision()
+    e._decision_timer = 0                 # it decides afresh on the next frame
     seen = [e.vx]
     for _ in range(40):
         _tick(sim)

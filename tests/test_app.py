@@ -148,15 +148,6 @@ def test_a_save_that_will_not_load_falls_back_to_the_backup(shell):
     assert shell._load_save()["total_coins"] == 4321         # a run old, not empty
 
 
-def test_resetting_progress_takes_the_backup_with_it(shell):
-    shell._save()
-    shell._save()
-    shell._delete_save()
-    assert not Path(game.SAVE_FILE).exists()
-    assert not Path(game.SAVE_FILE + game.BACKUP_SUFFIX).exists()
-    assert shell._load_save() == {}
-
-
 def test_a_save_that_cannot_be_written_says_so_instead_of_going_quiet(shell, tmp_path, monkeypatch):
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "nowhere" / "save.json"))
     assert shell._save() is False

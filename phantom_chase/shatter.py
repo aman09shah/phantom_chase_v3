@@ -45,7 +45,6 @@ class Rubble:
         self.wall = wall if wall is not None else (left + BEHIND, right - FORWARD)
         self.age = 0                    # frames since the wall went
         self.armed = True               # until the Phantom has run through it
-        self.kicked_at = None           # the age it did, for the scatter it leaves
 
     @classmethod
     def from_wall(cls, x0, x1, seed=0):

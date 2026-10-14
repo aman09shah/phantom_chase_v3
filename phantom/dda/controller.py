@@ -1,4 +1,4 @@
-"""A controller that steers a player's hit rate into the flow band (roadmap 5.4).
+"""A controller that steers a player's hit rate into the flow band.
 
 Every second, once a full ``window_seconds`` of play has passed, it measures
 the player's hit rate over that window and, if the rate is outside the band, moves

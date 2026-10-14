@@ -1,6 +1,6 @@
 """Drive the simulation with no renderer and no 60fps clock.
 
-This is the change everything else in the roadmap is blocked on.  Rendered play
+Everything that measures the game is built on it.  Rendered play
 advances the world exactly 60 times per second because that is how fast a human
 watches it; here the only limit is the CPU, which is the difference between one
 episode a minute and thousands.

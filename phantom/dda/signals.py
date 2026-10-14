@@ -1,4 +1,4 @@
-"""What a difficulty controller may observe about a run (roadmap 5.1).
+"""What a difficulty controller may observe about a run.
 
 The skill signal was chosen from data, not intuition.  Three-minute runs of 40
 scripted players, three sessions each, scored every candidate by ICC(1): the

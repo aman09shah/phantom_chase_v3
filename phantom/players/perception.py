@@ -1,4 +1,4 @@
-"""What a player can see, as numbers (roadmap 4.1).
+"""What a player can see, as numbers.
 
 Shared by the scripted archetypes and the telemetry recorder.  An archetype
 decides on exactly these quantities, and a player model learns from exactly

@@ -1,4 +1,4 @@
-"""Gameplay telemetry (roadmap 4.1).
+"""Gameplay telemetry.
 
 One row per simulated frame: what the player could see before the frame
 (:func:`phantom.players.perception.perceive`), which keys were held during it,

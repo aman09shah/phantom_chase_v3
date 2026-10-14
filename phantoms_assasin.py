@@ -42,7 +42,7 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
-                                  launch_beam, section_bar, sun_glow, text_surface)
+                                  launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, shatter, skyline
 from phantom_chase import effects, stats_view
 from phantom_chase import VERSION, crash
@@ -435,7 +435,6 @@ NEON_RED = (255, 50, 50)
 NEON_ORANGE = (255, 100, 0)
 NEON_BLUE = (0, 120, 255)
 WHITE = (255, 255, 255)
-BLACK = (0, 0, 0)
 DARK_GRID = (18, 18, 35)
 # The colour each skin draws the runner in.  It was a dict literal inside the drawing
 # code, where a skin added to the roster fell back to cyan with nothing saying so.
@@ -443,7 +442,6 @@ SKIN_COLOURS = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
                 'gold': (255, 200, 50), 'crimson': (200, 30, 30),
                 'ice': (130, 200, 255), 'shadow': (140, 50, 200),
                 'acid': (190, 255, 60), 'cobalt': (70, 130, 255), 'chrome': (205, 220, 240)}
-PLATFORM_TOP = (90, 90, 110)
 PLATFORM_SIDE = (55, 55, 75)
 MENU_BG = (12, 12, 25)
 
@@ -951,9 +949,6 @@ class Camera:
 
     def get_x(self):
         return self.x + VFX_RNG.uniform(-self.shake, self.shake)
-
-    def get_y_off(self):
-        return VFX_RNG.uniform(-self.shake, self.shake) if self.shake > 0 else 0
 
 # ============================================================================
 # PARTICLES
@@ -1676,7 +1671,7 @@ class Player:
         self.on_ground = False
         # Integrity, in pips: a hit costs one, and the research code reads it as a fraction
         self.health = PLAYER_PIPS; self.max_health = PLAYER_PIPS
-        self.coins = 0; self.facing_right = True
+        self.coins = 0
         self.coins_collected = 0   # every coin picked up this run; spending never lowers it
         self.invincible = 0
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
@@ -1701,7 +1696,7 @@ class Player:
         self.launched = False           # a pad fired this frame, for SimCore's sound and dust
         self.coyote_timer = 0; self.jump_buffer = 0; self.prev_on_ground = False
         self._jump_consumed = False
-        self.anim_time = 0.0; self.land_squash = 0; self.state = "run"
+        self.land_squash = 0; self.state = "run"
         self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
         self.combo = 0; self.best_combo = 0   # coins collected in a row...
@@ -1730,7 +1725,6 @@ class Player:
         self.state = "jump"
 
     def update(self, keys, platforms, difficulty, dt, particles, sound):
-        self.anim_time += dt
         self.dash_started = False       # SimCore judges a dash that starts this frame
         self.launched = False
         speed_mult = speed_factor(difficulty)
@@ -2206,24 +2200,6 @@ class ScriptedChaser(ChaseController):
         return A.index('sprint' if self.sprinting else 'advance')
 
 
-class ExternalController(ChaseController):
-    """Replays whatever action was last handed to it.
-
-    Used by the training environment, which decides the action itself and then
-    advances the simulation for the duration of the action repeat.
-    """
-
-    def __init__(self, action=0):
-        self.action = action
-
-    def act(self, obs):
-        self.last_obs = obs
-        return self.action
-
-    def reset(self):
-        self.last_obs = None
-
-
 # ============================================================================
 # ENEMY — Single persistent chaser with special abilities
 # ============================================================================
@@ -2329,11 +2305,10 @@ class ChaserEnemy:
         self._prev_player_x = None
 
         # --- cumulative event counters -------------------------------------
-        # Monotonic, never cleared by the enemy.  The training environment
-        # diffs them across a step to build its reward, which keeps reward
-        # shaping out of the game code entirely.
+        # Monotonic, never cleared by the enemy.  The Hunter's trainer diffs
+        # them across a step to build its reward, which keeps reward shaping
+        # out of the game code entirely.
         self.contact_count = 0
-        self.obstacle_hit_count = 0
         self.stun_count = 0
         self.launches = 0               # pads it has been thrown up by
         self.pad_fired = None           # ...the one this frame, for the sim's sound and sparks
@@ -2553,10 +2528,6 @@ class ChaserEnemy:
         left, right = support.left - self.width / 2 - 2, support.right + self.width / 2 + 2
         end = left if self.world_x - left < right - self.world_x else right
         self.target_vx = math.copysign(self.speed, end - self.world_x)
-
-    def begin_decision(self):
-        """Force a fresh controller decision on the next update."""
-        self._decision_timer = 0
 
     def _activate_ability(self, difficulty, allow_activation=True, player=None):
         """Fire an ability when the policy asks for one and the cooldown allows.
@@ -2826,7 +2797,6 @@ class ChaserEnemy:
         # gradient to act on.  Counted once per frame rather than once per
         # collision sub-step, so the magnitude does not depend on how finely
         # the physics happens to be stepped at that speed.
-        blocked = False
         stood = None         # the top it lands on
         ledge_top = None     # top of a climbable platform edge we walked into
         ledge_edge = None    # and the x of the face that stopped us
@@ -2918,20 +2888,15 @@ class ChaserEnemy:
                             # the flat trapped the chaser for good.
                             self.world_x = obs_r.left - self.width // 2
                             step_dx = 0
-                            blocked = True
                             ledge_top, ledge_edge = obs_r.top, obs_r.left
                         elif min_overlap == overlap_right and self.vx < 0:
                             self.world_x = obs_r.right + self.width // 2
                             step_dx = 0
-                            blocked = True
                             ledge_top, ledge_edge = obs_r.top, obs_r.right
 
                         er = pygame.Rect(int(self.world_x) - self.width // 2,
                                          int(self.y) - self.height,
                                          self.width, self.height)
-
-        if blocked:
-            self.obstacle_hit_count += 1   # reward signal (the env diffs this)
 
         # Standing still, but not reported as standing: the runner's probe (Player.update).
         # int() on y keeps a resting frame's 0.8px of gravity from overlapping anything,
@@ -3271,7 +3236,6 @@ class CyberGun:
         self.charge_timer = 0
         self.charge_max = CYBER_GUN_CHARGE_FRAMES
         self.appear_anim = 0.0
-        self.body_pulse = 0.0
 
     def update(self, game_time, player, cam_x, particles, sound, difficulty=0):
         self._difficulty = difficulty  # Store for _fire speed scaling
@@ -3304,8 +3268,6 @@ class CyberGun:
             self.last_damage_time = game_time
             self.charge_timer = 0
         self.last_player_health = player.health
-
-        self.body_pulse += 0.05
 
         # Fire logic
         time_since_damage = game_time - self.last_damage_time
@@ -3533,7 +3495,6 @@ class HeliBomber:
         self.drop_timer = 0.0
         self.base_drop_interval = HELI_DROP_INTERVAL_S
         self.appear_anim = 0.0
-        self.rotor_angle = 0.0
         self.body_bob = 0.0
         self._difficulty = 0
 
@@ -3561,7 +3522,6 @@ class HeliBomber:
         # Track player X position — stay well AHEAD so bombs drop on the path
         target_x = player.world_x + player.vx * 45 + 250  # Far ahead of player
         self.world_x += (target_x - self.world_x) * 0.08
-        self.rotor_angle += 15  # Fast rotor spin
         self.body_bob += 0.08
 
         drop_interval = self.drop_interval(difficulty)
@@ -3684,8 +3644,6 @@ class InfiniteWorldGenerator:
         self.vents = []                 # updraft vents: the other way up, at your own pace
         self.columns = []               # (left, right) over each: kept clear of ledges
         self.generated_chunks = set()
-        self.prev_plat_y = GROUND_Y  # Track last platform Y for reachability
-        self.prev_plat_end_x = 0  # Track last platform end X
         self.allowed_obstacle_types = []  # Set by Game each frame before update
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
         self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
@@ -3695,7 +3653,7 @@ class InfiniteWorldGenerator:
         self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
-        self.difficulty_offset = 0.0    # set by SimCore's level controller (roadmap 6.3); 0 as shipped
+        self.difficulty_offset = 0.0    # set by SimCore's level controller (research only); 0 as shipped
         self.fixed = None               # a seeded level's own random state (the Daily Run); None as usual
 
     def seed_level(self, seed):
@@ -3761,7 +3719,7 @@ class InfiniteWorldGenerator:
         return random.choice(allowed_types)
 
     def get_difficulty(self, chunk_id):
-        # Distance sets a chunk's difficulty; a level controller (roadmap 6.3)
+        # Distance sets a chunk's difficulty; a level controller
         # can shift it for this player.  Past the knee it goes on climbing at a
         # quarter speed rather than stopping, so a long run is not generated from
         # the same frozen odds as the kilometre mark.
@@ -3893,8 +3851,6 @@ class InfiniteWorldGenerator:
 
             py = new_y
             px += gap + w
-
-        self.prev_plat_y = py
 
         # === THE WAY UP — a launch pad, and the skyline run it reaches ===
         # Before the obstacles, so a wall is never placed where it would block
@@ -4567,23 +4523,6 @@ class TutorialWorld(InfiniteWorldGenerator):
 # MENU SYSTEM
 # ============================================================================
 
-@functools.lru_cache(maxsize=128)
-def button_font(height, width, text):
-    """The largest of the menu's sizes that fits a button this size.
-
-    Every button used to be lettered at 48 whatever box it was in.  That is right
-    for the pause menu, whose rows are 56 tall, and wrong for the settings list,
-    whose rows are half that: a face standing 33 pixels in a 34 pixel row filled it
-    edge to edge and read as bursting out of it.  Width matters too -- the longest
-    settings label has to clear the padding, not just the border.
-    """
-    for size in (48, 42, 36, 32, 28):
-        font = get_font(size)
-        if font.get_height() <= height - 8 and font.size(text)[0] <= width - 30:
-            return font
-    return get_font(26)
-
-
 @functools.lru_cache(maxsize=16)
 def rain_streak(near, level):
     """One drop of the menu's rain: *near* 0-2 for its depth, *level* 0-4 for how strong."""
@@ -4747,6 +4686,11 @@ class MenuSystem:
         h, gap = (cls.COL_TIGHT_H, cls.COL_TIGHT_GAP) if tight else (cls.MENU_ROW_H, cls.MENU_ROW_GAP)
         return pygame.Rect(cls.MENU_LEFT, cls.COL_TOP + (h + gap) * i, width or cls.MENU_COL_W, h)
 
+    @classmethod
+    def label_px(cls, rect):
+        """What a row's label is lettered at: smaller in the tight rows of a long list."""
+        return 27 if rect.height < cls.MENU_ROW_H else 36
+
     @staticmethod
     def split_label(text):
         """'SOUND: ON' as ('SOUND', 'ON'): a setting reads as a name and its value."""
@@ -4787,7 +4731,6 @@ class MenuSystem:
                 continue
             r = btn['rect']
             hot = name == self.selected or btn['hover']
-            tight = r.height < self.MENU_ROW_H
             if not (hot and sel_y is not None):
                 gfx.rect(surface, NEON_CYAN if hot else self.ROW_BAR, (r.x, r.y + 4, 4 if hot else 2, r.height - 8))
             label, value = self.split_label(btn['text'])
@@ -4795,7 +4738,7 @@ class MenuSystem:
             if warn:
                 label, value = btn['text'], None
             colour = NEON_RED if warn else WHITE if hot else self.ROW_IDLE
-            words = text_surface(label, 27 if tight else 36, colour)
+            words = text_surface(label, self.label_px(r), colour)
             gfx.blit(surface, words, (r.x + 34, r.y + (r.height - words.get_height()) // 2))
             if value is not None:
                 vs = cache['mono'].render(value, True, NEON_CYAN if hot else (110, 150, 185))
@@ -6307,11 +6250,11 @@ class SimCore:
         # --policy runs inject their own.  A factory rather than an instance so
         # every run starts the controller fresh.
         self.controller_factory = controller_factory
-        # Dynamic difficulty adjustment (roadmap 5.4).  Anything with
+        # Dynamic difficulty adjustment.  Anything with
         # ``reset()`` and ``offset(sim)``.  None leaves the game as shipped.
         self.dda = None
         # The same kind of controller turning the level generator instead of the
-        # threats (roadmap 6.3).  None leaves levels as shipped.
+        # threats.  None leaves levels as shipped.
         self.level_dda = None
         self.reset_world_state()
 
@@ -6514,7 +6457,7 @@ class SimCore:
             return
         for field in self.rubble:
             if field.armed and field.covers(e.world_x):
-                field.armed, field.kicked_at = False, field.age
+                field.armed = False
                 e.stunned = BULKHEAD_STAGGER
                 e.stun_count += 1
                 e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
@@ -7087,7 +7030,6 @@ class Game:
         self.particles = ParticleSystem()
         self.background = ParallaxBackground()
         self.font = get_font(36)
-        self.font_big = get_font(74)
         self.font_sm = get_font(24)
         self.menu = MenuSystem(); self.pause_menu = MenuSystem()
         self._setup_menus()
@@ -7168,7 +7110,6 @@ class Game:
         self._apply_settings()
         self._shop_scroll = 0
         self._menu_enter_time = time.time()  # Track when menu was entered
-        self._first_menu_visit = True  # Glitch intro only on first launch
         if self.state == STATE_MENU:
             self.sound.play_music('menu')
         self.reset_game()
@@ -7181,9 +7122,6 @@ class Game:
 
 
     def _setup_menus(self):
-        bw, bh = 300, 56; sy = 196; sp = 66
-        x = WIDTH // 2 - bw // 2
-
         def row(i):
             return MenuSystem.column_row(i)
 
@@ -7306,7 +7244,6 @@ class Game:
         self._death_word = ""
         self._death_line = ""           # what ended the run, for the result card
         self.continue_timer = 0
-        self.continue_start_time = 0
         self._countdown_start = 0.0  # time.time() when countdown began
         self._countdown_duration = 3.0  # seconds
         self._countdown_last_beep = -1  # Track which beep we last played
@@ -8297,6 +8234,8 @@ class Game:
         self.high_score = self.legacy_high_score = 0
         self.owned_abilities.clear()          # the sim holds this same dict
         self.stats = dict(DEFAULT_STATS)
+        self.missions = missions.fresh()      # the rank is worth score: it goes too
+        self.daily, self.daily_history = {}, {}
         self._save(bank_coins=False)
 
     # ---- controls ------------------------------------------------------------------
@@ -8776,21 +8715,12 @@ class Game:
         self.state = STATE_MENU
         # Skip the glitch intro when returning to menu (not first launch)
         self._menu_enter_time = time.time() - 10  # Pretend we entered 10s ago so buttons show instantly
-        self._first_menu_visit = False
         # Clears stale hover states, and puts the marker back on whatever opened the
         # screen you are returning from
         self.menu.restore()
         # Ensure no clip rect is leftover from shop
         gfx.set_clip(screen, None)
         self.sound.play_music('menu')
-
-    def _delete_save(self):
-        """Delete the save file (reset progress, and corruption recovery)."""
-        for path in (SAVE_FILE, SAVE_FILE + BACKUP_SUFFIX):
-            try:
-                if os.path.exists(path):
-                    os.remove(path)
-            except Exception: pass
 
     def _load_save(self):
         """Load persistent progress, falling back to the previous save if this one will not.
@@ -8955,7 +8885,6 @@ class Game:
             if self.revives > 0 and self.revive_allowed():
                 # Show continue prompt
                 self.state = STATE_CONTINUE
-                self.continue_start_time = time.time()
                 self.continue_timer = CONTINUE_TIMER_SECONDS
             else:
                 self._game_over()                   # no revive token left
@@ -9772,7 +9701,7 @@ class Game:
                 "DAILY RUN (main menu): one level a day, the same on every attempt.",
                 "  Everyone runs with the same moves: no armor, no upgrades, no Score Multiplier, one life.",
                 "  Your best attempt today runs beside you as a ghost marked BEST.",
-                f"  Play on consecutive days to build a streak: the first run of each day pays",
+                "  Play on consecutive days to build a streak: the first run of each day pays",
                 f"  {DAILY_STREAK_COINS} coins per day kept, up to {DAILY_STREAK_COINS * DAILY_STREAK_CAP_DAYS}"
                 f" for a streak of {DAILY_STREAK_CAP_DAYS} days or more.",
                 "",
@@ -10768,7 +10697,6 @@ class Game:
         font = get_font(22)
         rows = [(line, i) for i, text in enumerate(paragraphs)
                 for line in wrap_text(font, text, WIDTH - x - 48)]
-        width = max(font.size(line)[0] for line, _ in rows)          # the card fits what it says
         height = 24 * len(rows) + 8 * (len(paragraphs) - 1) + 28
         top = MenuSystem.COL_TOP
         gfx.rect(screen, NEON_CYAN, (x - 16, top + 6, 3, height - 12))

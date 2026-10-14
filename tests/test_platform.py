@@ -180,6 +180,17 @@ def test_reset_progress_takes_a_second_press(g):
     assert g.owned_abilities == {} and g.sim.owned_abilities is g.owned_abilities
 
 
+def test_reset_progress_takes_the_mission_rank_and_the_daily_runs_with_it(g):
+    """The rank is worth up to double score: a reset that kept it was not a fresh start."""
+    g.missions["rank"], g.missions["completed"] = 7, 21
+    g.daily = {"date": "2026-10-13", "streak": 5}
+    g.daily_history = {"2026-10-13": {"best": 4000}}
+    g.reset_progress()
+    assert g.missions == game.missions.fresh()
+    assert (g.daily, g.daily_history) == ({}, {})
+    assert game.Game().missions["rank"] == 0                     # and so is the save
+
+
 def test_moving_off_reset_disarms_it(g):
     g.total_coins = 500
     g.open_settings(game.STATE_MENU)
@@ -211,7 +222,6 @@ def test_the_continue_prompt_counts_game_time_not_the_wall_clock(g):
     g.sim.player.health = 0
     g.update(1 / 60)
     assert g.state == game.STATE_CONTINUE
-    g.continue_start_time -= 3600                               # an hour of wall clock
     g.draw()
     assert g.state == game.STATE_CONTINUE
     for _ in range(int(game.CONTINUE_TIMER_SECONDS / 0.05) + 2):

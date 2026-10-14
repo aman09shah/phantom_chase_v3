@@ -1,10 +1,10 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **In active development, and in playtesting.** Version 1.7.3 goes out to testers as a
-> Windows installer (see *Building the application*), with 1255 tests passing. It was parked
+> Windows installer (see *Building the application*), with 1252 tests passing. It was parked
 > on 2026-09-27 and picked up again on 2026-10-13 for a polish pass towards release.
 
-Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio and no image files at all. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
+Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
 
 ## Features
 
@@ -17,7 +17,7 @@ Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python w
 - **Adrenaline Rush:** a catch you live through sets off a shockwave around you that throws the Phantom back.
 - **Six Integrity Pips:** every hit costs one, whatever landed it, a fall down a pit included: it puts you back on the street past the pit. Reinforced Armor adds pips; Revival Potion buys tokens to continue where you fell.
 - **Procedural Soundtrack:** menu synthwave, a chase track and one per district, plus every sound effect, synthesised from NumPy arrays and baked to Ogg by `tools/bake_audio.py`. Nothing here was recorded; delete `assets/audio` and the game synthesises it all again on the way up.
-- **Daily Run, Ghosts and Missions:** one seeded level a day, the same moves for everyone and one life; your best run replayed beside you as a ghost; three missions at a time and an account level that climbs.
+- **Daily Run, Ghosts and Missions:** one seeded level a day, the same moves for everyone and one life; your best run replayed beside you as a ghost; missions in sets of three that rank you up for more score.
 - **Persistent Progression:** high scores, coins, upgrades and skins are saved between sessions.
 
 ## Requirements
@@ -28,7 +28,7 @@ Python 3.13 with pinned dependencies:
 pip install -r requirements.txt
 ```
 
-To play only, `requirements-play.txt` is enough (pygame-ce, NumPy and scikit-learn). On Windows, `Play Phantom Chase.bat` sets that up in a private environment and starts the game.
+To play without Python, use the Windows installer (see *Building the application*).
 
 ### Building the application
 
@@ -75,13 +75,13 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - **Gamepad:** `A` jump, `X` shoot, `RB` dash, left stick or d-pad right to sprint, `Start` to pause.
 
 ## Scoring and progression
-- **Score:** 10 points per metre and 25 per coin. Coins collected in a row build a combo: 10 in a row doubles what each coin is worth, 20 in a row triples it, and missing one resets it. The Score Multiplier doubles everything.
+- **Score:** 10 points per metre and 25 per coin. Coins collected in a row build a combo: 10 in a row doubles what each coin is worth, 20 in a row triples it. Missing one starts a 4.5 s clock, drawn as a red bar under the combo: the next coin before it runs out keeps the combo going. The Score Multiplier doubles everything.
 - **Speed** rises towards 1.9× the starting speed and levels off. Pressure keeps growing after that: the Heli Bomber drops more often, and spikes, which join the walls about half a minute in, make up a growing share of obstacles.
 - **Threats:** the Cyber Gun charges a shot at players who go a while without being hit. Heli Bomber bombs land where you will be in a second, under a red marker.
 - **Shop:** abilities and upgrades have levels at rising prices. Each continue in a run costs double the last: 100, 200, then 400 coins.
 - **Districts** change the run every ~300 m: The Stacks adds ledges, The Foundry more spikes, Skyway more gaps in the road, Blackout more walls in the dark. Once per district the Phantom does something it never otherwise does — an ambush from ahead, or a split in two.
 - **Adaptive mode** (chosen on PLAY, not in Settings): watches how often you are hit and aims for a flow band of hit rate. Hit too often and the Phantom, Cyber Gun and Heli Bomber ease off; too rarely and they push harder; in between it changes nothing. It starts 30 s into a run, never changes your speed, the level or scoring, and shows what it is doing under the difficulty readout.
-- **Missions and the account level:** three missions are active at a time — a goal for one run, or a running total. Finishing one pays XP and coins, and the next of that kind asks for more.
+- **Missions and rank:** three at a time on the PLAY screen, one each about the run, a skill and something to try. Each pays coins when done; finishing all three ranks you up, and every rank adds 10% to the score of an ordinary run, up to double (never in the Daily Run). Targets are set from what real runs reach and held near your own bests, a goal needing a move waits until you have earned it, and one left unfinished for 5 runs makes way for another.
 
 ## Project Structure
 
@@ -89,7 +89,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - `phantom_chase/`: The game's own package — resolution-independent drawing, render caches, baked sprites, tuning constants, procedural audio, the districts and the landmarks on their horizons, the learned Hunter's policy (`hunter.py`, weights in `hunter_policy.json`), missions and gamepad handling.
 - `assets/`: The baked audio, and the window/taskbar icon drawn from the runner sprite.
 - `packaging/`: The PyInstaller spec and the Inno Setup script the installer is built from.
-- `tools/`: Development tooling — draw benchmarks and per-section profiling, golden frames, a filmstrip of consecutive gameplay frames, simulated careers for balance, audio baking, the Hunter's trainer (`train_hunter.py`) and the playtester package.
+- `tools/`: Development tooling — draw benchmarks and per-section profiling, golden frames, a filmstrip of consecutive gameplay frames, simulated careers for balance, audio baking, the run-history summary, the Hunter's trainer (`train_hunter.py`) and the application build.
 - `tests/`: The pytest suite — the simulation, level generation, the moves, the menus and screens, drawing, audio, the chasers and the determinism guards.
 - `phantom/`: The headless simulation: running the game without a display or the 60 fps clock, scripted player archetypes that act as automated playtesters, and Adaptive's signals, skill model and controller, and the Hunter's training (`phantom/training/`: a DQN learning from reward and from the Rookie's rules, against the scripted players). The tests and the tools in `tools/` drive the game through it.
 - `results/phase05/`: The fitted skill model and flow band that Adaptive mode loads.
@@ -122,7 +122,7 @@ python tools/sim_careers.py              # scripted players play whole careers, 
 python tools/bench_draw.py               # how long each screen takes to draw
 python tools/golden_frames.py capture DIR   # frames for before/after visual checks
 python tools/bake_audio.py               # rebuild assets/audio
-python tools/package_testers.py          # build the playtester zip in dist/
+python tools/train_hunter.py train       # retrain the Hunter (needs torch)
 python tools/run_history.py              # what is ending your runs, from the run history
 python tools/build_app.py                # the installable application
 python tools/make_icon.py                # redraw assets/icon.png and .ico from the sprite

@@ -64,7 +64,6 @@ def capture(out_dir):
 
     G.state = g.STATE_MENU
     G._menu_enter_time = FROZEN_WALL - 10
-    G._first_menu_visit = False
     for ms in (0, 1_700, 3_300, 8_000):
         shot(f"menu_{ms:05d}ms", ms)
 

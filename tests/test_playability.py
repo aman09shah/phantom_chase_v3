@@ -1,6 +1,6 @@
 """Is it still a game?
 
-Every phase of the roadmap changes how the chaser behaves, and a crash-free
+Every change to how the chaser behaves risks this, and a crash-free
 simulation is not the same as a playable one.  These assert the properties a
 player would notice immediately, which unit tests on reward and buckets cannot.
 

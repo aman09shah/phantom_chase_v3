@@ -1,4 +1,4 @@
-"""Roadmap 0.5 — build the world, step it, assert nothing explodes."""
+"""Build the world, step it, assert nothing explodes."""
 
 import pytest
 

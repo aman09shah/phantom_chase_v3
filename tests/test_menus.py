@@ -489,23 +489,24 @@ def _labels(g, menu, key, btn):
 
 
 def test_every_menu_label_fits_its_button(g):
-    """A label that does not fit its button is clipped, as Settings twice was.
+    """A label that does not fit its row is clipped, as Settings twice was.
 
-    Width was already checked here.  Height was not, and that is the one that got
-    through: every button was lettered at 48 whatever box it was in, and the
-    settings rows are 34 tall against a face standing 33, so the words filled their
-    boxes edge to edge and read as bursting out of them.
-    """
+    Measured at the size the row is lettered at (MenuSystem.label_px) and with the
+    value beside it, where a setting has one: the two must not meet."""
+    mono = g.menu._menu_cache()['mono']
     for name, menu in _menus(g).items():
         for key, btn in menu.buttons.items():
             rect = btn["rect"]
             for text in _labels(g, menu, key, btn):
-                font = game.button_font(rect.height, rect.width, text)
-                width, height = font.size(text)[0], font.get_height()
-                assert width <= rect.width - 24, (
-                    f"{name}/{key}: {text!r} is {width}px wide in a {rect.width}px button")
-                assert height <= rect.height - 6, (
-                    f"{name}/{key}: {text!r} stands {height}px in a {rect.height}px button")
+                label, value = game.MenuSystem.split_label(text)
+                words = game.text_surface(label, game.MenuSystem.label_px(rect), game.WHITE)
+                room = rect.width - 34 - 14
+                if value is not None:
+                    room -= mono.size(value)[0] + 18 + (18 if btn["adjust"] else 0)
+                assert words.get_width() <= room, (
+                    f"{name}/{key}: {text!r} is {words.get_width()}px wide with {room}px for it")
+                assert words.get_height() <= rect.height, (
+                    f"{name}/{key}: {text!r} stands {words.get_height()}px in a {rect.height}px row")
 
 
 def test_no_menu_row_lands_on_another_one_or_on_its_title(g):

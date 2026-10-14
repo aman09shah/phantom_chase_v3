@@ -13,7 +13,6 @@ numbers compare across changes.
 
 import argparse
 import json
-import os
 import statistics
 import sys
 import time
@@ -52,7 +51,6 @@ def run(frames=120):
 
     G.state = g.STATE_MENU
     G._menu_enter_time = time.time() - 10
-    G._first_menu_visit = False
     measure("main menu")
 
     G.owned_abilities.update(LOADOUT)

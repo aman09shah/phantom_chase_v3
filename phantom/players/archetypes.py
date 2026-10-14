@@ -1,4 +1,4 @@
-"""Scripted player archetypes (roadmap 4.2, as agreed: the primary dataset).
+"""Scripted player archetypes (the primary dataset).
 
 Five families of play style.  Every *player* drawn from a family gets its own
 hidden traits: how late it reacts, how far ahead it looks, how close the chaser

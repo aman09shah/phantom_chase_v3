@@ -19,7 +19,6 @@ Every decision is also labelled with what the Rookie's rules would have done the
 which the learner uses as a demonstration (:mod:`phantom.training.dqn`).
 """
 
-import random
 from dataclasses import dataclass
 
 import numpy as np
@@ -67,7 +66,6 @@ class LearningHunter(HunterController):
         # No network: the inputs are built exactly as HunterController.act builds them.
         self.net = None
         self.history = History()
-        self.last_q = None
         self.choose = choose
         self.on_decision = on_decision
 

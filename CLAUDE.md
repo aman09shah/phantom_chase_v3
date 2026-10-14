@@ -41,8 +41,3 @@ figures written in, which drifted the moment a constant was retuned —
   untouched — never push there.
 - **No attribution lines in commits or PRs.** No `Co-Authored-By`, no "Generated with".
 - Commit messages here are a sentence about what changed and why, not a label.
-
-## Roadmap
-
-`GAME-ROADMAP.md` is the plan and what is already done. `TIER_CHECKLIST.md` is the
-before/during/after checklist for working through a tier.

@@ -1,4 +1,4 @@
-"""Roadmap 0.6 / 7.1 — a seed must be enough to reproduce a run exactly.
+"""A seed must be enough to reproduce a run exactly.
 
 These are the tests that make every later experiment trustworthy.  Comparing
 final distance is not enough: two runs can agree at the finish and still have

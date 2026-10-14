@@ -10,12 +10,12 @@ through it too.
     print(run_episode()["distance"])
 """
 
-from phantom.config import AgentConfig, RunConfig, SimConfig
+from phantom.config import SimConfig
 from phantom.nulls import NO_KEYS, CountingSound, Keys, NullParticles, NullSound
 from phantom.seeding import set_seed, set_vfx_seed
 
 __all__ = [
-    "AgentConfig", "RunConfig", "SimConfig",
+    "SimConfig",
     "Keys", "NO_KEYS", "CountingSound", "NullParticles", "NullSound",
     "set_seed", "set_vfx_seed",
 ]

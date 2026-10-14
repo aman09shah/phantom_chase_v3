@@ -169,18 +169,15 @@ class HunterController:
         if tuple(actions) != self.net.action_names:
             raise ValueError(f"policy acts with {self.net.action_names}, the game with {tuple(actions)}")
         self.history = History()
-        self.last_q = None
 
     def reset(self):
         self.history.reset()
-        self.last_q = None
 
     def watch(self, before, after):
         self.history.add(detect_events(before, after))
 
     def act(self, obs):
         q = self.net.q_values(encode(obs) + self.history.values())
-        self.last_q = q
         best = 0
         for i in range(1, len(q)):
             if q[i] > q[best]:

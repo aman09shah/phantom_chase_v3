@@ -1,4 +1,4 @@
-"""The skill regressor (roadmap 5.2) and the flow band (roadmap 5.3).
+"""The skill regressor and the flow band.
 
     python -m phantom.dda.dataset --out data/dda
     python -m phantom.dda.skill   --data data/dda --out results/phase05
@@ -16,7 +16,7 @@ sessions sit on both sides of a split, and intervals resample players.
 interquartile range of session hit rates among the middle third of players,
 ranked by survival on the shipped difficulty.  "What a typical player
 experiences in the game as designed" is the target; the controller's job is
-to move the tails towards it.  That is a design choice -- the roadmap's "flow"
+to move the tails towards it.  That is a design choice -- the "flow"
 needs human players to measure -- and it is stated as one.
 """
 

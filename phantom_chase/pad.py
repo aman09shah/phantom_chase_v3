@@ -7,8 +7,11 @@ controllers are read through its standard mapping, so every brand lands on the
 same names; anything else is read as a raw joystick with Xbox numbering.
 
 Each action has one primary control the player can remap, plus a few extras
-(the D-pad and stick directions for jump and sprint, the other shoulder for
+(the D-pad and stick directions for jump and sprint, the other trigger for
 dash) that work too, unless the player has given that control to another action.
+
+Either trigger dashes; both together are Breakthrough.  So a trigger on its own waits
+CHORD_FRAMES to be sure the other is not on its way (InputState in the game).
 """
 
 try:
@@ -25,9 +28,13 @@ CONTROLS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'ls', 'rs', 'back', 'sta
             'ls_up', 'ls_down', 'ls_left', 'ls_right', 'rs_up', 'rs_down', 'rs_left', 'rs_right')
 RESERVED = ('start',)           # START always pauses
 
-PAD_DEFAULTS = {'jump': 'a', 'sprint': 'ls_right', 'dash': 'rb', 'shoot': 'x'}
+PAD_DEFAULTS = {'jump': 'a', 'sprint': 'ls_right', 'dash': 'rt', 'shoot': 'x'}
 PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'sprint': ('dpad_right',),
-              'dash': ('lb',), 'shoot': ('y',)}   # both triggers together: Breakthrough
+              'dash': ('lt',), 'shoot': ('y',)}   # both triggers together: Breakthrough
+TRIGGERS = ('lt', 'rt')
+CHORD_FRAMES = 4                # a lone trigger counts after this long: ~67 ms for the other to join
+# Saves before this version had dash on RB by default, with nothing to say the player chose it
+BINDINGS_VERSION = 2
 
 # ---- names, by the family of pad -----------------------------------------------------
 
@@ -63,12 +70,23 @@ def label(control, family='xbox'):
 # ---- bindings ---------------------------------------------------------------------------------
 
 def clean_bindings(saved):
-    """The player's saved controller bindings, over the defaults; anything unknown dropped."""
+    """The player's saved controller bindings, over the defaults; anything unknown dropped.
+
+    A save from before BINDINGS_VERSION with dash on RB had the old default, not a choice:
+    it moves to the triggers with everyone else."""
+    saved = dict(saved or {})
+    if saved.get('version') != BINDINGS_VERSION and saved.get('dash') == 'rb':
+        del saved['dash']
     bindings = dict(PAD_DEFAULTS)
-    for action, control in (saved or {}).items():
+    for action, control in saved.items():
         if action in bindings and control in CONTROLS and control not in RESERVED:
             bindings[action] = control
     return bindings
+
+
+def saved_bindings(bindings):
+    """The bindings as the save keeps them, marked with the version they were made under."""
+    return {**bindings, 'version': BINDINGS_VERSION}
 
 
 def rebind(bindings, action, control):

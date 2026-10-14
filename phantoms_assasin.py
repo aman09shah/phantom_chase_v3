@@ -571,7 +571,7 @@ SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
 # different sizes over the city read as patches.
 SHOP_BG = (6, 7, 14)    # the shop alone is opaque: its lists and preview on a solid page
 MENU_DIM = 185          # of 255: at 120 the city still overpowered the lists over it
-CARD_EDGE = (40, 46, 72)            # a card or panel on the dimmed page: its outline, not a fill
+CARD_EDGE = (58, 66, 104)            # a card or panel on the dimmed page: its outline, not a fill
 # The guide: its sections listed down the column, the page on a plate beside them
 GUIDE_PLATE = pygame.Rect(440, 170, 1280 - 84 - 440, 720 - 62 - 170)
 GUIDE_PAD = 24                      # the page's text from the plate's left edge (and its right)
@@ -751,6 +751,9 @@ class InputState:
         self._axis_side = {}
         self.last_device = 'keyboard'   # what the player last used, for the prompts on screen
         self._capture_prev = None
+        self._trigger_frames = 0        # a lone trigger held this many frames...
+        self._chorded = False           # ...or both were, and neither counts until both are let go
+        self._trigger_live = set()      # the triggers that count as pressed this frame
 
     # ---- keyboard ----------------------------------------------------------
     def keys_for(self, action):
@@ -769,6 +772,7 @@ class InputState:
 
     def game_keys(self, pressed):
         """The keys to hand the simulation this frame."""
+        self._update_triggers()
         held = []
         for action in ACTIONS:
             on_keys = any(pressed[k] for k in self.keys_for(action))
@@ -784,6 +788,31 @@ class InputState:
         if pressed[pygame.K_b] or self._pad_chord(('lt', 'rt')):
             held.append(pygame.K_b)
         return ActionKeys(held)
+
+    def _update_triggers(self):
+        """Which triggers count as pressed this frame.  Both together are Breakthrough, so one
+        alone waits pad.CHORD_FRAMES to be sure the other is not on its way, and after both,
+        neither counts again until both are let go: the chord leaks no dash at either end."""
+        held = {c for c in pad.TRIGGERS if self._pad_any(c)}
+        if held:
+            self.last_device = 'pad'
+        if len(held) == len(pad.TRIGGERS):
+            self._chorded = True
+        if not held:
+            self._chorded, self._trigger_frames = False, 0
+        elif not self._chorded:
+            self._trigger_frames += 1
+        live = not self._chorded and self._trigger_frames > pad.CHORD_FRAMES
+        self._trigger_live = held if live else set()
+
+    def _pad_any(self, control):
+        for device in self.pads():
+            try:
+                if device.held(control):
+                    return True
+            except pygame.error:
+                pass
+        return False
 
     def _pad_chord(self, controls):
         for device in self.pads():
@@ -819,6 +848,9 @@ class InputState:
 
     def _pad_held(self, action):
         controls = pad.controls_for(self.pad_bindings, action)
+        if any(c in self._trigger_live for c in controls):
+            return True
+        controls = [c for c in controls if c not in pad.TRIGGERS]   # answered by _update_triggers
         for device in self.pads():
             try:
                 if any(device.held(c) for c in controls):
@@ -4630,10 +4662,11 @@ class MenuSystem:
         self.font_sm = get_font(36)
         self.column = False    # drawn as a column in the main menu's language (draw_column)
 
-    def add_button(self, name, text, rect, callback, adjust=None):
-        """*adjust*, if given, is called with -1 / +1 for LEFT / RIGHT while selected."""
+    def add_button(self, name, text, rect, callback, adjust=None, note=None):
+        """*adjust*, if given, is called with -1 / +1 for LEFT / RIGHT while selected; *note*
+        is small print after the label, on the main menu."""
         self.buttons[name] = {'text': text, 'rect': rect, 'callback': callback, 'hover': False,
-                              'adjust': adjust, 'hidden': False}
+                              'adjust': adjust, 'hidden': False, 'note': note}
 
     def reset_hover(self):
         """Reset all button hover states."""
@@ -5307,6 +5340,10 @@ class MenuSystem:
                     torn.set_alpha(110)
                     gfx.blit(surface, torn, (text_x + off, y + (rect.height - label.get_height()) // 2))
             gfx.blit(surface, label, (text_x, y + (rect.height - label.get_height()) // 2))
+            if btn['note']:
+                note = text_surface(btn['note'], 22, (115, 125, 158))
+                gfx.blit(surface, note, (text_x + label.get_width() + 12,
+                                         y + (rect.height - note.get_height()) // 2 + 2))
             if hot:
                 # Drawn rather than typed, so it matches the bar it rides with
                 mx, my = x + 14, (sel_y if sel_y is not None and glitch <= 0.1 else y) + rect.height // 2
@@ -7132,7 +7169,7 @@ class Game:
                                m.MENU_COL_W, m.MENU_ROW_H)
 
         self.menu.add_button('play', 'PLAY', menu_row(0), self.open_modes)
-        self.menu.add_button('daily', 'DAILY RUN', menu_row(1), self.start_daily)
+        self.menu.add_button('daily', 'DAILY RUN', menu_row(1), self.start_daily, note="(in development)")
         self.menu.add_button('shop', 'SHOP', menu_row(2), self.open_shop)
         self.menu.add_button('stats', 'STATS', menu_row(3), self.open_stats)
         self.menu.add_button('guide', 'GAME GUIDE', menu_row(4), self.open_guide)
@@ -8768,7 +8805,8 @@ class Game:
                 'settings': getattr(self, 'settings', dict(DEFAULT_SETTINGS)),
                 'stats': getattr(self, 'stats', dict(DEFAULT_STATS)),
                 'bindings': dict(self.input.bindings) if hasattr(self, 'input') else dict(DEFAULT_BINDINGS),
-                'pad_bindings': dict(self.input.pad_bindings) if hasattr(self, 'input') else dict(pad.PAD_DEFAULTS),
+                'pad_bindings': pad.saved_bindings(self.input.pad_bindings if hasattr(self, 'input')
+                                                   else pad.PAD_DEFAULTS),
                 'missions': getattr(self, 'missions', None) or missions.fresh(),
                 'daily': getattr(self, 'daily', {}),
                 'daily_history': getattr(self, 'daily_history', {}),
@@ -9633,7 +9671,8 @@ class Game:
                 "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
                 "F11             —  Fullscreen",
                 "REBIND KEYS     —  SETTINGS > CONTROLS",
-                "CONTROLLER      —  A jump, X shoot, RB dash, stick right sprint, START pause",
+                "CONTROLLER      —  A jump, X shoot, LT or RT dash, both triggers Breakthrough,",
+                "                    stick right sprint, START pause",
                 "                    Remap it, and see what every button does, in Settings > Controls.",
             ]),
             ("GAMEPLAY", NEON_GREEN, [
@@ -9994,6 +10033,7 @@ class Game:
                 status, status_col = f"{price:,}", (220, 90, 100)
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
                        'perk': NEON_ORANGE, 'consumable': NEON_YELLOW}[row['category']]
+            gfx.rect(screen, CARD_EDGE, r, 1, border_radius=4)          # each row its own, quietly
             if focus:
                 gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)
                 gfx.rect(screen, NEON_CYAN, (r.x, r.y + 4, 4, r.height - 8))

@@ -207,3 +207,36 @@ def test_the_shop_is_completely_opaque(g, monkeypatch):
     surf = game.screen.surface if hasattr(game.screen, "surface") else game.screen
     corner = surf.get_at((surf.get_width() - 5, 5))[:3]
     assert tuple(corner) == tuple(game.SHOP_BG)
+
+
+def test_the_daily_run_says_it_is_in_development(g):
+    assert g.menu.buttons["daily"]["note"] == "(in development)"
+    g.draw()
+
+
+def test_every_shop_row_has_an_edge_of_its_own(g, monkeypatch):
+    g.total_coins = 5000
+    g.open_shop()
+    g._shop_selected = 0
+    edges = []
+    real = game.gfx.rect
+    monkeypatch.setattr(game.gfx, "rect", lambda surf, colour, rect, *a, **k: (
+        edges.append(pg.Rect(rect)) if tuple(colour)[:3] == game.CARD_EDGE and a[:1] == (1,) else None)
+        or real(surf, colour, rect, *a, **k))
+    g.draw()
+    rows = [g._shop_row_rect(i) for i in range(len(g._shop_rows()))]
+    shown = [r for r in rows if r.top >= game.SHOP_LIST_TOP and r.bottom <= game.SHOP_LIST_BOTTOM]
+    assert shown and all(r in edges for r in shown)
+
+
+def test_a_cards_edge_stands_clear_of_the_page(g):
+    """The outline of a card not chosen has to read on the darkened page, not just be there."""
+    g.open_modes()
+    g.draw()
+    g.settings["mode"] = "rookie"
+    g.open_modes()
+    g.draw()
+    card = g._mode_cards()["hunter"]                        # not the one chosen
+    edge = game.screen.get_at((card.centerx, card.bottom - 1))
+    page = game.screen.get_at((card.centerx, card.bottom + 6))
+    assert max(abs(edge[i] - page[i]) for i in range(3)) >= 70, (edge, page)

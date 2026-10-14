@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
-> **In active development, and in playtesting.** Version 1.7.4 goes out to testers as a
-> Windows installer (see *Building the application*), with 1252 tests passing. It was parked
+> **In active development, and in playtesting.** Version 1.7.5 goes out to testers as a
+> Windows installer (see *Building the application*), with 1258 tests passing. It was parked
 > on 2026-09-27 and picked up again on 2026-10-13 for a polish pass towards release.
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -72,7 +72,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - **Fullscreen:** `F11`, or Settings. The window can also be resized.
 - **Menus:** arrow keys and `Enter`, the mouse, or a gamepad. Game over: `Space`, `Enter` or `R` to play again, `Esc` for the menu. Continue prompt: `Y` / `N`.
 - **Rebinding:** Settings → Controls moves jump, sprint, dash or shoot to any key.
-- **Gamepad:** `A` jump, `X` shoot, `RB` dash, left stick or d-pad right to sprint, `Start` to pause.
+- **Gamepad:** `A` jump, `X` shoot, `LT` or `RT` dash, both triggers together for Breakthrough, left stick or d-pad right to sprint, `Start` to pause.
 
 ## Scoring and progression
 - **Score:** 10 points per metre and 25 per coin. Coins collected in a row build a combo: 10 in a row doubles what each coin is worth, 20 in a row triples it. Missing one starts a 4.5 s clock, drawn as a red bar under the combo: the next coin before it runs out keeps the combo going. The Score Multiplier doubles everything.

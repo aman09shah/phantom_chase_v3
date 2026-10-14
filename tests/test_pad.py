@@ -66,24 +66,26 @@ def test_saved_bindings_are_cleaned():
 
 def test_remapping_swaps_and_start_always_pauses():
     b = dict(pad.PAD_DEFAULTS)
-    assert pad.rebind(b, "jump", "rb")
-    assert b["jump"] == "rb" and b["dash"] == "a"          # the two swapped
+    assert pad.rebind(b, "jump", "rt")
+    assert b["jump"] == "rt" and b["dash"] == "a"          # the two swapped
     assert not pad.rebind(b, "shoot", "start")
 
 
 def test_an_extra_stops_working_once_another_action_claims_it():
     b = dict(pad.PAD_DEFAULTS)
-    assert "lb" in pad.controls_for(b, "dash")
-    pad.rebind(b, "shoot", "lb")
-    assert "lb" not in pad.controls_for(b, "dash")
-    assert pad.controls_for(b, "shoot")[0] == "lb"
+    assert "lt" in pad.controls_for(b, "dash")
+    pad.rebind(b, "shoot", "lt")
+    assert "lt" not in pad.controls_for(b, "dash")
+    assert pad.controls_for(b, "shoot")[0] == "lt"
 
 
-def test_the_triggers_are_left_free_for_breakthrough():
-    """Both triggers together is Breakthrough, so neither may also be a dash on its own."""
-    b = dict(pad.PAD_DEFAULTS)
-    for action in b:
-        assert not {"lt", "rt"} & set(pad.controls_for(b, action)), action
+def test_the_triggers_dash_by_default():
+    assert pad.controls_for(dict(pad.PAD_DEFAULTS), "dash") == ("rt", "lt")
+
+
+def test_a_save_on_the_old_shoulder_dash_moves_to_the_triggers():
+    assert pad.clean_bindings({"dash": "rb"})["dash"] == "rt"
+    assert pad.clean_bindings(pad.saved_bindings({**pad.PAD_DEFAULTS, "dash": "rb"}))["dash"] == "rb"   # chosen since
 
 
 # ---- playing with a remapped pad ---------------------------------------------------------
@@ -91,12 +93,12 @@ def test_the_triggers_are_left_free_for_breakthrough():
 def test_a_remapped_pad_plays_the_game(g):
     fake = FakePad()
     g.input.joysticks[1] = fake
-    fake.buttons = {4}                                      # left shoulder: dash by default
-    assert held(g) == {"dash"}
-    g.input.rebind_pad("jump", "lb")
-    assert held(g) == {"jump"}                              # now it jumps, and no longer dashes
+    fake.buttons = {2}                                      # X: shoot by default
+    assert held(g) == {"shoot"}
+    g.input.rebind_pad("jump", "x")
+    assert held(g) == {"jump"}                              # now it jumps, and no longer shoots
     fake.buttons = {0}
-    assert held(g) == set()                                 # A was jump's; nothing has it now
+    assert held(g) == {"shoot"}                             # A was jump's: the two swapped
 
 
 def test_the_prompts_follow_whatever_the_player_last_used(g):
@@ -180,7 +182,7 @@ def test_reset_to_defaults(g):
 
 def test_the_diagram_says_what_every_bound_button_does():
     texts = pad.callouts(dict(pad.PAD_DEFAULTS))
-    assert texts["a"] == "JUMP" and texts["x"] == "SHOOT" and texts["rb"] == "DASH"
+    assert texts["a"] == "JUMP" and texts["x"] == "SHOOT" and texts["rt"] == texts["lt"] == "DASH"
     assert texts["start"] == "PAUSE" and texts["b"] == "BACK (MENUS)"
     assert "RIGHT: SPRINT" in texts["ls"] and "UP: JUMP" in texts["dpad"]
 
@@ -245,3 +247,40 @@ def test_breakthrough_is_named_for_the_pad_in_hand(g):
     g.input.joysticks[1] = FakePad("PS5 Controller")
     g.input.last_device = 'pad'
     assert g.action_label('breakthrough') == "L2+R2"
+
+
+# ---- the triggers: either one dashes, both together are Breakthrough ------------------------
+
+LT, RT = 4, 5
+
+
+def _frames(g, fake, axes, n):
+    """Hold *axes* for *n* frames; what each frame handed the sim: (dash, breakthrough)."""
+    seen = []
+    for _ in range(n):
+        fake.axes = [0.0] * 6
+        for i in axes:
+            fake.axes[i] = 1.0
+        keys = g.input.game_keys(NoKeys())
+        seen.append((keys[game.DEFAULT_BINDINGS["dash"]], keys[pg.K_b]))
+    return seen
+
+
+def test_one_trigger_dashes_once_it_is_clearly_not_half_of_both(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    for trigger in (LT, RT):
+        seen = _frames(g, fake, [trigger], pad.CHORD_FRAMES + 3)
+        assert not any(d for d, _ in seen[:pad.CHORD_FRAMES])
+        assert all(d for d, _ in seen[pad.CHORD_FRAMES:]) and not any(b for _, b in seen)
+        _frames(g, fake, [], 1)
+
+
+def test_both_triggers_together_break_through_without_a_dash(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    seen = _frames(g, fake, [RT], 2) + _frames(g, fake, [RT, LT], 10)
+    seen += _frames(g, fake, [LT], 20)                      # one let go first: still no dash
+    assert any(b for _, b in seen) and not any(d for d, _ in seen)
+    _frames(g, fake, [], 1)
+    assert _frames(g, fake, [RT], pad.CHORD_FRAMES + 1)[-1][0]   # a fresh press dashes again

@@ -1,6 +1,6 @@
 """The tutorial's course, as data: eleven sections, what each asks of you, and what it puts in your way.
 
-docs/specs/2026-10-12-tutorial-design.md is the why.  In short: moves unlock by
+Why it exists: moves unlock by
 distance, so the first dash a player ever takes has the Phantom behind it.  This
 is the place to practise instead -- hand-built, the same for everyone, safe.
 

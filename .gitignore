@@ -48,8 +48,7 @@ venv.bak/
 # Windows shortcuts left by installers
 *.lnk
 
-# The launcher's private environment (Play Phantom Chase.bat)
-.venv-play/
+# The display log, as older builds wrote it beside the game
 phantom_chase_display.log
 
 # Written by tools/build_app.py from phantom_chase/__init__.py at build time.

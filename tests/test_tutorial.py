@@ -1,7 +1,5 @@
-"""The tutorial: a safe, hand-built course that teaches every move, hazard and threat once.
-
-docs/specs/2026-10-12-tutorial-design.md is what it is for; this file holds it to that.
-"""
+"""The tutorial: a safe, hand-built course that teaches every move, hazard and threat once,
+where nothing can end the run or touch the save."""
 
 from phantom_chase import tutorial as tut
 

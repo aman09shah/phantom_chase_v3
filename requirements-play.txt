@@ -1,5 +1,0 @@
-# Just what it takes to play Phantom Chase. "Play Phantom Chase.bat" installs these.
-# The full development set (building, tests, research) is requirements.txt.
-pygame-ce==2.5.8
-numpy==2.4.2            # adaptive difficulty's skill model
-scikit-learn==1.9.1     # ...which was saved with this exact version

@@ -1,9 +1,9 @@
 ; Inno Setup script for Phantom Chase.  Built through tools/build_app.py --installer,
 ; which passes the version in and leaves the setup program in dist/.
 ;
-; What this gives the player that the old "Play Phantom Chase.bat" did not: no
-; Python to install, no pip, no console window, a Start menu entry, an optional
-; desktop shortcut, and an uninstaller that leaves their save alone.
+; What this gives the player: no Python to install, no pip, no console window, a
+; Start menu entry, an optional desktop shortcut, and an uninstaller that leaves
+; their save alone.
 
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"

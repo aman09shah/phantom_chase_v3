@@ -7410,7 +7410,7 @@ class Game:
         self.sound.play_music('game')
 
     # ---- the tutorial ----------------------------------------------------------------
-    # A safe, hand-built course (docs/specs/2026-10-12-tutorial-design.md).  It runs on a
+    # A safe, hand-built course (phantom_chase/tutorial.py).  It runs on a
     # TutorialSim that stands in for the run's sim while it lasts, and goes through its own
     # update, which leaves out everything a run writes: tips, moves, revives, missions,
     # stats and the run history.  All it ever saves is that you finished it.

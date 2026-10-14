@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
-> **In active development, and in playtesting.** Version 1.6.0 goes out to testers as a
-> Windows installer (see *Building the application*), with 1206 tests passing. It was parked
+> **In active development, and in playtesting.** Version 1.7.0 goes out to testers as a
+> Windows installer (see *Building the application*), with 1236 tests passing. It was parked
 > on 2026-09-27 and picked up again on 2026-10-13 for a polish pass towards release.
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio and no image files at all. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -89,9 +89,9 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - `phantom_chase/`: The game's own package — resolution-independent drawing, render caches, baked sprites, tuning constants, procedural audio, the districts and the landmarks on their horizons, the learned Hunter's policy (`hunter.py`, weights in `hunter_policy.json`), missions and gamepad handling.
 - `assets/`: The baked audio, and the window/taskbar icon drawn from the runner sprite.
 - `packaging/`: The PyInstaller spec and the Inno Setup script the installer is built from.
-- `tools/`: Development tooling — draw benchmarks and per-section profiling, golden frames, a filmstrip of consecutive gameplay frames, simulated careers for balance, audio baking, the Hunter exporter and the playtester package.
+- `tools/`: Development tooling — draw benchmarks and per-section profiling, golden frames, a filmstrip of consecutive gameplay frames, simulated careers for balance, audio baking, the Hunter's trainer (`train_hunter.py`) and the playtester package.
 - `tests/`: The pytest suite — the simulation, level generation, the moves, the menus and screens, drawing, audio, the chasers and the determinism guards.
-- `phantom/`: The headless simulation: running the game without a display or the 60 fps clock, scripted player archetypes that act as automated playtesters, and Adaptive's signals, skill model and controller. The tests and the tools in `tools/` drive the game through it.
+- `phantom/`: The headless simulation: running the game without a display or the 60 fps clock, scripted player archetypes that act as automated playtesters, and Adaptive's signals, skill model and controller, and the Hunter's training (`phantom/training/`: a DQN learning from reward and from the Rookie's rules, against the scripted players). The tests and the tools in `tools/` drive the game through it.
 - `results/phase05/`: The fitted skill model and flow band that Adaptive mode loads.
 ### Where the game keeps what it writes
 

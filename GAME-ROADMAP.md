@@ -336,10 +336,27 @@ What had to be right before the game went to people who are not Aman:
   a runner it cannot reach it closes no faster than it can brake to their pace 60px behind them.
 - **The pause dims the run**, and **the shop** is in the menus' column, with the key strip (and a
   clickable BACK) along the bottom of the shop, guide, stats and mode screens.
-- **Open: the Hunter is weaker than Rookie.** Simulated careers: test players last ~80 s against it
-  and 50-70 s against Rookie, and it catches about once a minute against Rookie's five. It was already
-  so before this pass (74 s against 59 s); its policy was trained on an older Phantom's movement and
-  is frozen. The retraining code is not in this repository.
+- **The Hunter measured weaker than Rookie** (test players ~80 s against it, 50-70 s against
+  Rookie): its policy was trained on an older Phantom's movement. Retrained in 1.7.0 (item 13).
+
+### 13. The Hunter retrained, and every screen in one language (1.7.0, 2026-10-14)
+
+- **A trainer in the repository** (`tools/train_hunter.py`, `phantom/training/`): double DQN with
+  3-step returns, actors in worker processes, learning from the Rookie's rules as demonstrations
+  (DQfD's large-margin loss) as well as from reward. It trains through the shipped
+  `HunterController`'s own encoding, and a test checks the two choose identically over a run.
+- **What retraining showed.** On the Rookie's body no policy beat the Rookie's rules: plain DQN came
+  out at 57-90 s, with demonstrations 61 s, against 59 s. The Rookie's sprint eases to the runner's
+  pace and settles ~120px behind, so any chaser with it catches only a runner who falters. The
+  Hunter's sprint now closes all the way in (`HUNTER_PACE_NEAR/RAMP`), and keeps the Rookie's
+  distance from a runner it cannot catch -- closing in on an invincible runner only ran it through
+  them, front and back.
+- **Result** (40 held-out test players, 150 s cap, every move owned): Rookie 59 s and 4.9 catches a
+  minute; the Rookie's rules in the Hunter's body 46 s; the trained Hunter 43 s and 8.7 a minute.
+  Careers from an empty save: first runs 70 s against Rookie, 31 s against Hunter, ~33 s through six
+  runs with dash earned by 75% by the fourth -- near the 28 s the mode was first tuned to.
+- **The guide, the stats and the mode choice** are drawn in the menus' language (city, heading in
+  the column, plates, rows), and the boxed-button path every menu drew through is gone.
 
 ### 8. What this roadmap deliberately does not recommend
 

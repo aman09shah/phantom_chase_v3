@@ -355,6 +355,9 @@ What had to be right before the game went to people who are not Aman:
   minute; the Rookie's rules in the Hunter's body 46 s; the trained Hunter 43 s and 8.7 a minute.
   Careers from an empty save: first runs 70 s against Rookie, 31 s against Hunter, ~33 s through six
   runs with dash earned by 75% by the fourth -- near the 28 s the mode was first tuned to.
+- **1.7.3:** a dash carries ~40% further (139px over running, from 97), the perfect-dash window reaches
+  155px behind (from 110), and Breakthrough's charge goes ~40% further; the Hunter is fine-tuned on the
+  new dash from its own weights (`--init`): Rookie 61 s, Hunter 43 s.
 - **The guide, the stats and the mode choice** are drawn in the menus' language (city, heading in
   the column, plates, rows), and the boxed-button path every menu drew through is gone.
 

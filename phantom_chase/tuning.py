@@ -133,7 +133,8 @@ ADRENALINE_RADIUS = 120         # ...out to this far
 # Hunter's sprint closes all the way in, easing over the last HUNTER_PACE_RAMP px, and the
 # network decides when to commit to it.  On a runner who cannot be caught (invincible after
 # a hit) it keeps the Rookie's distance: closing in then only ran it through them, front
-# and back.  Held-out test players, 150 s cap: Rookie 59 s and 4.9 catches a minute.
+# and back.  Held-out test players, 150 s cap, on the 1.7.3 dash: Rookie 61 s and 4.3 catches a
+# minute, the Hunter 43 s and 8.2.
 HUNTER_SPRINT_MULT = 3.0
 HUNTER_CATCH_STUN_FRAMES = 30
 SHOT_INVINCIBLE_FRAMES = 30     # after a fireball, a Cyber Gun shot or a bomb

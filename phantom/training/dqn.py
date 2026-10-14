@@ -68,6 +68,15 @@ def policy_doc(weights, source):
             "layers": layers}
 
 
+def load_weights(torch, net, weights):
+    """Put [(W, b), ...] (read_policy) into *net*."""
+    layers = [m for m in net if hasattr(m, "weight")]
+    with torch.no_grad():
+        for m, (w, b) in zip(layers, weights):
+            m.weight.copy_(torch.from_numpy(w))
+            m.bias.copy_(torch.from_numpy(b))
+
+
 def write_policy(weights, path, source):
     Path(path).write_text(json.dumps(policy_doc(weights, source)), encoding="utf-8")
 
@@ -231,7 +240,8 @@ def demo_loss(torch, qs, teacher, margin):
 def train(out_dir, decisions=20_000_000, workers=16, seed=1, n_step=3, gamma=0.99,
           batch=256, lr=2.5e-4, replay=1_000_000, round_size=1024, replay_ratio=8,
           target_every=4000, eps_end=0.03, explore_frac=0.3, teacher_start=0.5,
-          eval_every=40, margin=0.3, demo_weight=1.0, demo_end=1.0, overrides=None, log=print):
+          eval_every=40, margin=0.3, demo_weight=1.0, demo_end=1.0, init=None, eps_start=1.0,
+          overrides=None, log=print):
     import torch
 
     torch.manual_seed(seed)
@@ -240,6 +250,8 @@ def train(out_dir, decisions=20_000_000, workers=16, seed=1, n_step=3, gamma=0.9
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
     net, target = build_net(torch), build_net(torch)
+    if init:                                    # fine-tune: start from a policy, not from nothing
+        load_weights(torch, net, read_policy(init))
     target.load_state_dict(net.state_dict())
     opt = torch.optim.Adam(net.parameters(), lr=lr)
     buf = Replay(replay)
@@ -256,7 +268,7 @@ def train(out_dir, decisions=20_000_000, workers=16, seed=1, n_step=3, gamma=0.9
 
         def schedule():
             frac = min(1.0, seen / (decisions * explore_frac))
-            explore = 1.0 + (eps_end - 1.0) * frac          # all of it at first, then eps_end
+            explore = eps_start + (eps_end - eps_start) * frac   # eps_start at first, then eps_end
             teacher = teacher_start * (1.0 - frac)          # ...of which this much is the Rookie's
             return max(eps_end, explore - teacher), teacher
 

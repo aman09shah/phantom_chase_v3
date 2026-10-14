@@ -122,3 +122,33 @@ def test_a_tired_dash_eases_down_to_winded(sim):
     speeds = _speeds_after_a_dash(sim, tired=True)
     assert game.DASH_WINDED_SPEED < speeds[0] < game.DASH_SPEED_MULT
     assert speeds[game.DASH_EASE_FRAMES] == pytest.approx(game.DASH_WINDED_SPEED)
+
+
+def _ground(dash):
+    set_seed(0)
+    sim = make_sim({"dash": 1}, sound=CountingSound())
+    sim.reset()
+    x0 = sim.player.world_x
+    for f in range(40):
+        sim.step(1 / 60, Keys({pg.K_RIGHT, pg.K_LSHIFT} if dash and f == 0 else {pg.K_RIGHT}))
+    return sim.player.world_x - x0
+
+
+def test_a_dash_carries_you_well_clear():
+    """It added ~97px over running -- too little to feel like an escape.  Now ~40% more."""
+    assert _ground(True) - _ground(False) >= 130
+
+
+def _charge_ground(charge):
+    set_seed(0)
+    sim = make_sim({"dash": 1}, sound=CountingSound())
+    sim.reset()
+    x0 = sim.player.world_x
+    for f in range(40):
+        sim.step(1 / 60, Keys({pg.K_RIGHT, pg.K_b} if charge and f == 0 else {pg.K_RIGHT}))
+    return sim.player.world_x - x0
+
+
+def test_a_breakthrough_charge_carries_you_further_too():
+    """It added ~49px over running; raised by the dash's ~40%."""
+    assert _charge_ground(True) - _charge_ground(False) >= 68

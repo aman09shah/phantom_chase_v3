@@ -92,3 +92,11 @@ def test_the_shell_names_it_counts_it_and_teaches_it(monkeypatch, tmp_path):
     assert g.stats["perfect_dashes"] == 1
     assert "perfect" in g.tips_done
     g.draw()
+
+
+def test_the_perfect_window_reaches_further_back(sim):
+    """At 110px it had to be nearly on you; it counts from ~150px now.  Set 130px back, it is
+    ~144px behind when the dash is judged (the first frame of the dash has carried you on)."""
+    assert game.PERFECT_DASH_PX >= 150
+    _set_up(sim, behind=130)
+    assert _dash(sim)["perfect"]

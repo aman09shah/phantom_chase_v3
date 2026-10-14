@@ -47,8 +47,8 @@ SPRINT_MULT = 1.5
 HOVER_MAX_FRAMES = 0.6          # the hover cycle never runs faster than this many frames a tick
 COYOTE_FRAMES = 6
 JUMP_BUFFER_FRAMES = 6
-DASH_DURATION = 12
-DASH_SPEED_MULT = 3.5
+DASH_DURATION = 14              # with DASH_SPEED_MULT: ~140px over running (was 12 x 3.5, ~97px)
+DASH_SPEED_MULT = 4.0
 DASH_COOLDOWN = 120
 DASH_EASE_FRAMES = 8            # out of a dash over this many frames, not in one
 DASH_COOLDOWN_FAST = 72         # Phase Dash level 3
@@ -62,8 +62,8 @@ DASH_WINDED_FRAMES = 30         # after a tired dash, winded this long...
 DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming gains little ground
 # Breakthrough (experimental): a shoulder charge that smashes a bulkhead.  Its own
 # recharge, separate from the dash and the blaster, so using it costs nothing else.
-BREAKTHROUGH_DURATION = 14
-BREAKTHROUGH_SPEED_MULT = 2.5
+BREAKTHROUGH_DURATION = 15     # with the mult: ~69px over running, 40% more than 14 x 2.5
+BREAKTHROUGH_SPEED_MULT = 2.8
 BREAKTHROUGH_COOLDOWN = 600     # 10 s
 # A bulkhead: four steps of equal rise, and off the top step a ledge that only climbing
 # reaches -- 280 px is out of a double jump's reach from the street.  The ledge is where a
@@ -84,9 +84,9 @@ BULKHEAD_STAGGER_PX = 320
 BULKHEAD_STAGGER = 90           # as long as a blaster stun
 # The perfect dash: dash as the Phantom closes in to catch you, or as it winds up close
 # by, and it staggers.  A perfect dash never tires: timing is rewarded, spamming is not.
-PERFECT_DASH_PX = 110           # it is this close behind...
-PERFECT_DASH_DY = 70            # ...at about your height...
-PERFECT_TELL_PX = 260           # ...or winding up an ability this close
+PERFECT_DASH_PX = 155           # it is this close behind...
+PERFECT_DASH_DY = 85            # ...at about your height...
+PERFECT_TELL_PX = 310           # ...or winding up an ability this close
 PERFECT_DASH_STUN = 60          # it staggers this long (the blaster stuns 90)
 # Set pieces: once in each district the Phantom does something it never otherwise does.
 SETPIECE_FIRST_CHUNK = 17       # Neon Row's comes late, ~270 m in, past a new player's usual run...

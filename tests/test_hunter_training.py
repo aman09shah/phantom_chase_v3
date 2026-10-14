@@ -143,3 +143,11 @@ def test_running_past_the_runner_is_counted_and_costs():
         pass
     assert e.crossings > 0
     assert ep.CROSS_PENALTY > 0
+
+
+def test_a_policy_loaded_to_fine_tune_is_the_policy_it_was(tmp_path):
+    weights = dqn.read_policy(hunter.POLICY_FILE)
+    net = dqn.build_net(torch)
+    dqn.load_weights(torch, net, weights)
+    for (w0, b0), (w1, b1) in zip(weights, dqn.numpy_weights(net)):
+        assert np.array_equal(w0, w1) and np.array_equal(b0, b1)

@@ -33,6 +33,8 @@ def _main(argv=None):
     t.add_argument("--demo-end", type=float, default=1.0, help="...and the share of it left at the end")
     t.add_argument("--explore", type=float, default=0.3, help="share of training spent lowering exploration")
     t.add_argument("--teacher", type=float, default=0.5, help="share of early exploring that is the Rookie's")
+    t.add_argument("--init", help="fine-tune from this policy file instead of starting from nothing")
+    t.add_argument("--eps-start", type=float, default=1.0, help="exploration at the start (lower to fine-tune)")
     t.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                    help="a tuning constant for the training games, e.g. HUNTER_SPRINT_MULT=3.0")
     s = sub.add_parser("score")
@@ -46,6 +48,7 @@ def _main(argv=None):
         result = dqn.train(args.out, decisions=args.decisions, workers=args.workers,
                            seed=args.seed, margin=args.margin, demo_weight=args.demo_weight,
                            demo_end=args.demo_end, explore_frac=args.explore, teacher_start=args.teacher,
+                           init=args.init, eps_start=args.eps_start,
                            overrides=overrides, log=lambda m: print(m, flush=True))
         print(json.dumps({"rookie": result["rookie"], "best": result["best"]}, indent=1))
     else:

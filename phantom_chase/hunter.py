@@ -1,15 +1,17 @@
 """Hunter mode: the learned, history-aware chaser, run with the standard library.
 
-The ``dqn_history`` chaser it was trained as is a small network: 27 inputs,
-two layers of 128, one value per action.  Test players survived 32.4 s against
-it and 56.8 s against the scripted rules.  Its weights ship in
-``hunter_policy.json`` and this module runs them with plain Python arithmetic,
-so Hunter mode needs neither PyTorch nor numpy.
+The network is small: 27 inputs, two layers of 128, one value per action.  It is
+trained by ``tools/train_hunter.py`` (phantom/training/): a double DQN with n-step
+returns, learning from the Rookie's rules as demonstrations as well as from reward,
+against the scripted test players on the game as it is.  Its weights ship in
+``hunter_policy.json`` and this module runs them with plain Python arithmetic, so
+Hunter mode needs neither PyTorch nor numpy.  The weights are frozen: it learns
+nothing from anyone's play, and every player meets the same Hunter.
 
-Its inputs are the same ChaseObs the scripted chaser gets, scaled exactly as in
-training, plus three numbers about the player's recent past: frames since they
-last jumped, dashed and shot, over a half-second window.  The training code and
-its exporter are not part of this repository; the weights are.
+Its inputs are the same ChaseObs the scripted chaser gets, scaled as in training,
+plus three numbers about the player's recent past: frames since they last jumped,
+dashed and shot, over a half-second window.  tests/test_hunter_training.py checks
+that training sees exactly what this module computes.
 """
 
 import base64

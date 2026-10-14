@@ -2303,6 +2303,8 @@ class ChaserEnemy:
         # the same with no policy file present; training injects its own.
         self.controller = controller if controller is not None else ScriptedChaser()
         self.sprint_mult = self.SPRINT_MULT
+        self.pace_near, self.pace_ramp = PHANTOM_PACE_NEAR, PHANTOM_PACE_RAMP   # where its sprint eases
+        self._runner_untouchable = False    # invincible after a hit: nothing to close in for
         self.catch_stun = CATCH_STUN_FRAMES
         self.knockback = 0.0            # px still to be thrown back by a catch's blast
         self.action_repeat = self.ACTION_REPEAT
@@ -2467,7 +2469,9 @@ class ChaserEnemy:
             # steady runner it settles where its speed matches theirs.  A sprint that
             # was all or nothing surged 100px past that and fell back, every 2s: the
             # chase swung forward and back like a yo-yo.
-            pace = (abs(self._last_dx) - PHANTOM_PACE_NEAR) / PHANTOM_PACE_RAMP
+            near, ramp = ((self.pace_near, self.pace_ramp) if not self._runner_untouchable
+                          else (PHANTOM_PACE_NEAR, PHANTOM_PACE_RAMP))
+            pace = (abs(self._last_dx) - near) / ramp
             boost = 1 + (self.sprint_mult - 1) * min(1.0, max(0.0, pace))
             self.target_vx = self._arrive(toward * self.speed * boost)
         elif name == 'hold':
@@ -2755,6 +2759,7 @@ class ChaserEnemy:
         else:
             d, dx, dy = self.get_dist(player)
             self._last_dx, self._last_dy = dx, dy
+            self._runner_untouchable = player.invincible > 0
             if self._runner_x is not None:
                 self._runner_vx = player.world_x - self._runner_x
             self._runner_x = player.world_x
@@ -6377,6 +6382,7 @@ class SimCore:
             if getattr(self.enemy.controller, 'is_hunter', False):
                 self.enemy.sprint_mult = HUNTER_SPRINT_MULT
                 self.enemy.catch_stun = HUNTER_CATCH_STUN_FRAMES
+                self.enemy.pace_near, self.enemy.pace_ramp = HUNTER_PACE_NEAR, HUNTER_PACE_RAMP
         self.particles.clear()
         self.world_ready = True
 

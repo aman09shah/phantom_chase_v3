@@ -62,3 +62,6 @@ image.png
 # A local working document, not part of the game: the 13 MB source PDF the
 # project guide was rendered from stays out of history.
 project-guide-light-mode.pdf
+
+# Hunter training runs (tools/train_hunter.py): the shipped policy is phantom_chase/hunter_policy.json
+results/hunter*/

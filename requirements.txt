@@ -24,3 +24,6 @@ py-spy==0.4.2           # profile the running game without changing it
 # Adaptive mode loads results/phase05/skill_model.pkl, which was saved with this
 # exact version of scikit-learn.
 scikit-learn==1.9.1
+
+# ---- training the Hunter (tools/train_hunter.py; not needed to play) ------------------
+torch==2.14.0

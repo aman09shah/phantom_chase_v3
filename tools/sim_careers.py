@@ -164,7 +164,7 @@ def _main(argv=None):
     max_steps = int(args.max_seconds * FPS)
     jobs = [(family, index, args.runs, max_steps, move_unlocks, overrides, None, args.chaser)
             for family in FAMILIES for index in range(args.players)]
-    with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 2)) as pool:
+    with ProcessPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 2))) as pool:   # a laptop stays usable
         results = [r for rs in pool.map(career, *zip(*jobs)) for r in rs]
     print(f"unlocks: {', '.join(f'{m} at {d:g} m' for m, d in move_unlocks) or 'none'}")
     print(f"chaser: {args.chaser}")

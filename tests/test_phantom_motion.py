@@ -482,3 +482,42 @@ def test_behind_a_steady_runner_it_holds_its_distance_instead_of_surging(speed):
     gaps = _steady_runner_gaps(speed)
     assert max(gaps) - min(gaps) < 30, f"the gap swung {min(gaps):.0f}-{max(gaps):.0f}px"
     assert 60 < sum(gaps) / len(gaps) < 260, "and it held it somewhere you can see it"
+
+
+# ---- the Hunter's sprint ------------------------------------------------------------------
+# The Rookie's sprint eases to the runner's pace ~120px back, so it catches only a runner who
+# falters; with that body the retrained network could do no better than the Rookie's rules.
+# The Hunter's closes all the way in -- except on a runner it cannot catch.
+
+def _sprint_at(gap, hunter, untouchable=False):
+    e = game.ChaserEnemy(0, game.GROUND_Y, 0, 0)
+    if hunter:
+        e.pace_near, e.pace_ramp = game.HUNTER_PACE_NEAR, game.HUNTER_PACE_RAMP
+    e._last_dx, e._last_dy = gap, 0.0
+    e._runner_untouchable = untouchable
+    e.apply_action(game.ChaserEnemy.ACTIONS.index('sprint'))
+    return e.target_vx / e.speed
+
+
+def test_the_hunters_sprint_closes_where_the_rookies_settles():
+    runner = 2.0          # a runner at about twice the Phantom's base speed
+    assert _sprint_at(80, hunter=False) < runner         # the Rookie has eased below it: it settles back
+    assert _sprint_at(80, hunter=True) > runner          # the Hunter is still closing
+    assert _sprint_at(30, hunter=True) <= runner         # ...and settles inside the 40px catch
+
+
+def test_on_a_runner_it_cannot_catch_the_hunter_keeps_the_rookies_distance():
+    for gap in (30, 80, 150):
+        assert _sprint_at(gap, hunter=True, untouchable=True) == pytest.approx(_sprint_at(gap, hunter=False))
+
+
+def test_the_hunter_mode_phantom_gets_the_hunters_sprint():
+    sim = make_sim()
+    sim.controller_factory = lambda: __import__("phantom_chase.hunter", fromlist=["x"]).HunterController(
+        game.ChaserEnemy.ACTIONS)
+    sim.reset()
+    assert (sim.enemy.pace_near, sim.enemy.pace_ramp) == (game.HUNTER_PACE_NEAR, game.HUNTER_PACE_RAMP)
+    assert sim.enemy.sprint_mult == game.HUNTER_SPRINT_MULT
+    sim.controller_factory = None
+    sim.reset()
+    assert (sim.enemy.pace_near, sim.enemy.pace_ramp) == (game.PHANTOM_PACE_NEAR, game.PHANTOM_PACE_RAMP)

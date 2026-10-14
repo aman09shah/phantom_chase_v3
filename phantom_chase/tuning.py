@@ -126,13 +126,15 @@ CATCH_STUN_FRAMES = 30          # ...and it takes this long to come again
 KNOCKBACK_SHARE = 0.3           # of the throw still to go, covered each frame: fast, then easing
 ADRENALINE_FRAMES = 30          # the blast's ring runs this long...
 ADRENALINE_RADIUS = 120         # ...out to this far
-# Hunter mode: the learned chaser was trained when a catch cost 20 of 200 HP.  Against
-# six pips its flat-out pursuit ends every run at ~19 s, so it sprints a little slower,
-# and its decisions stay its own.  Simulated first runs (tools/sim_careers.py --chaser):
-# Rookie 44 s; Hunter at 3.0x 19 s, every run, nothing earned; 2.6x 28 s, the Phantom
-# ending ~85% of runs and dash earned by half of players by their fourth run -- near the
-# capstone's 32.4 s against 56.8 s.
-HUNTER_SPRINT_MULT = 2.6
+# Hunter mode: the learned chaser (phantom_chase/hunter.py, trained by tools/train_hunter.py).
+# Rookie's sprint eases off to the runner's pace as it closes and settles ~120px behind,
+# so it catches only a runner who falters -- and with that body no choice of actions beats
+# the Rookie's rules: retrained on it, the network came out level with them (~60 s).  The
+# Hunter's sprint closes all the way in, easing over the last HUNTER_PACE_RAMP px, and the
+# network decides when to commit to it.  On a runner who cannot be caught (invincible after
+# a hit) it keeps the Rookie's distance: closing in then only ran it through them, front
+# and back.  Held-out test players, 150 s cap: Rookie 59 s and 4.9 catches a minute.
+HUNTER_SPRINT_MULT = 3.0
 HUNTER_CATCH_STUN_FRAMES = 30
 SHOT_INVINCIBLE_FRAMES = 30     # after a fireball, a Cyber Gun shot or a bomb
 
@@ -147,6 +149,7 @@ PHANTOM_ACCEL = 0.55            # px/frame it can gain each frame: a sprint in ~
 PHANTOM_BRAKE = 0.8             # ...and shed: it digs in a little harder than it pushes off
 PHANTOM_PACE_NEAR = 20          # a sprint is no faster than a run this close...
 PHANTOM_PACE_RAMP = 200         # ...and full out this much further back: it settles ~120px behind
+HUNTER_PACE_NEAR, HUNTER_PACE_RAMP = 0, 60     # the Hunter's: it settles inside the 40px catch
 PHANTOM_SPRINT_HYSTERESIS = 180 # the scripted chase sprints past its gap and keeps the pace until this inside it
 # With the player overhead it used to turn round every frame and shiver 1.4px each way.
 PHANTOM_DEADZONE = 6            # px either side of the player it treats as "there"

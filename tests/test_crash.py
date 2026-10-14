@@ -117,3 +117,15 @@ def test_clicking_the_notice_opens_the_folder(quiet, monkeypatch):
 
 def test_a_tester_who_never_crashed_is_not_asked():
     assert game.Game().crash_notice is None
+
+
+def test_the_installed_game_with_no_console_still_reports_and_asks(monkeypatch):
+    """A windowed build has no stderr at all (sys.stderr is None), and writing the
+    traceback to it raised inside the handler, before the dialog: no dialog, ever."""
+    monkeypatch.setattr(pg.display, "quit", lambda: None)
+    monkeypatch.setattr(sys, "stderr", None)
+    asked = []
+    monkeypatch.setattr(game, "crash_dialog", lambda message, ask: asked.append(message) or False)
+    _crash()
+    assert len(_reports()) == 1
+    assert asked and str(_reports()[0]) in asked[0]

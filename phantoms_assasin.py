@@ -331,7 +331,8 @@ def report_crash(exc_type, exc, tb):
         where = str(crash.write_report(CRASH_DIR, exc_type, exc, tb, VERSION, LOG_FILE))
     except Exception:                       # noqa: BLE001 - a report that fails must not hide the error
         where = None
-    sys.stderr.write(text)
+    if sys.stderr is not None:              # a windowed build has none: writing to it raised here,
+        sys.stderr.write(text)              # before the dialog, so the dialog never came up
     try:                                    # so a dialog is not behind a fullscreen window
         pygame.display.quit()
     except Exception:

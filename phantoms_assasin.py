@@ -8915,7 +8915,7 @@ class Game:
             self._draw_crash_notice(menu_elapsed)
 
         elif self.state == STATE_PAUSED:
-            self._draw_game(live=False)
+            self._draw_paused_world()
             self._pause_menu_now().draw(screen, "PAUSED", caption=self._pause_caption(),
                                         keys=self.overlay_keys(STATE_PAUSED))
         elif self.state == STATE_SETTINGS:
@@ -10687,9 +10687,17 @@ class Game:
     def _draw_overlay_world(self):
         """Under settings and controls: the run they were opened from, or the menu's city."""
         if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
-            self._draw_game(live=False)
+            self._draw_paused_world()
         else:
             self.menu.draw_city(screen)
+
+    PAUSE_DIM = 120         # of 255: the run held back to a little over half its light
+
+    def _draw_paused_world(self):
+        """The run, frozen and held back.  Laid straight over it, with nothing between, the
+        pause menu read on the right of the screen as no pause at all."""
+        self._draw_game(live=False)
+        gfx.blit(screen, dim_overlay(self.PAUSE_DIM), (0, 0))
 
     def _pause_caption(self):
         big, small = self._hud_centre()

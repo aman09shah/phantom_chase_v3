@@ -94,3 +94,28 @@ def test_settings_from_a_pause_closes_up_where_reset_was(shell):
 def test_the_pause_caption_keeps_its_metres_lower_case(shell):
     shell.start_game()
     assert shell._pause_caption().split()[1] == "m"
+
+
+def _brightness(points):
+    return sum(sum(game.screen.get_at(pt)[:3]) for pt in points)
+
+
+def test_the_paused_run_is_dimmed_behind_the_menu(shell):
+    """The pause menu was laid straight over the run with nothing between: on the right of the
+    screen it read as no pause at all.  The run stays visible, but held back."""
+    shell.start_game()
+    shell._countdown_start -= 10
+    for _ in range(120):
+        shell.update(1 / 60)
+    points = [(x, y) for x in range(760, 1240, 60) for y in range(100, 600, 70)]
+    shell._draw_game(live=False)
+    running = _brightness(points)
+    shell.state = game.STATE_PAUSED
+    shell.draw()
+    paused = _brightness(points)
+    assert paused < running * 0.65, f"the run behind the pause kept {paused / running:.0%} of its light"
+    assert paused > running * 0.25, "but it should still be there to see"
+    shell.open_settings(game.STATE_PAUSED)                   # and the screens opened from it
+    shell.draw()
+    assert _brightness(points) < running * 0.65
+    shell.close_settings()

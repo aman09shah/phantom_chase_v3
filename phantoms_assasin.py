@@ -2313,6 +2313,8 @@ class ChaserEnemy:
         self.contact_count = 0
         self.obstacle_hit_count = 0
         self.stun_count = 0
+        self.launches = 0               # pads it has been thrown up by
+        self.pad_fired = None           # ...the one this frame, for the sim's sound and sparks
 
     def get_dist(self, player):
         dx = player.world_x - self.world_x
@@ -2666,7 +2668,49 @@ class ChaserEnemy:
         if self.ability_cooldown > 0: self.ability_cooldown -= 1
         if self.announce_timer > 0: self.announce_timer -= 1
 
-    def update(self, player, platforms, particles, difficulty, game_time=0, obstacles=None):
+    def _wants_up(self, player):
+        """The runner is above it, further than a jump reaches: worth a pad or a vent."""
+        return player.y < self.y - self.JUMP_REACH
+
+    def _ride_vent(self, player, vents):
+        """A vent, used as the runner uses one: held, it lifts; unheld, it breaks the fall.
+
+        It holds on only while it needs the height, and lets go once what it is still
+        carrying will coast it the rest of the way (v^2 = 2*g*h) -- held to the top it
+        flew past the runner and came back down to them.
+        """
+        if not vents:
+            return
+        body = pygame.Rect(int(self.world_x) - self.width // 2, int(self.y) - self.height,
+                           self.width, self.height)
+        lift = max((v.lift_for(body) for v in vents), default=0.0)
+        if not lift:
+            return
+        still = self.y - player.y                          # how far below them it is
+        coast = min(self.vy, 0.0) ** 2 / (2 * GRAVITY)     # how far it would rise letting go now
+        if self._wants_up(player) or (not self.on_ground and still > coast + 4 and still > 0):
+            self.vy = max(self.vy - UPDRAFT_THRUST * lift, -UPDRAFT_MAX_RISE * lift)
+            self.on_ground = False
+        elif self.vy > 0:
+            self.vy *= UPDRAFT_DRAG
+
+    def _take_pad(self, player, pads):
+        """Thrown up by a pad it runs over, as the runner is -- only when it wants the height."""
+        if not pads or not self._wants_up(player):
+            return
+        body = pygame.Rect(int(self.world_x) - self.width // 2, int(self.y) - self.height,
+                           self.width, self.height)
+        for pad in pads:
+            if pad.catches(body, self.vy):
+                pad.fire()
+                self.vy = LAUNCH_POWER
+                self.on_ground = False
+                self.launches += 1
+                self.pad_fired = pad
+                return
+
+    def update(self, player, platforms, particles, difficulty, game_time=0, obstacles=None,
+               pads=None, vents=None):
         self.difficulty = difficulty
 
         # --- Grace period: less hostile for first 15 seconds ---
@@ -2721,6 +2765,7 @@ class ChaserEnemy:
             self._steer()
             if self.auto_traverse:
                 self._traverse_terrain(platforms)
+                self._ride_vent(player, vents)
 
             # Shooting: decided now, fired once the charge has run (the tell)
             if (self.can_shoot and self.fireball_cooldown <= 0 and not self.shot_charge
@@ -2885,6 +2930,9 @@ class ChaserEnemy:
             self.y = GROUND_Y; self.vy = 0; self.on_ground = True
         if self.y > HEIGHT + 200:
             self.y = GROUND_Y - 50; self.vy = 0
+
+        if self.auto_traverse and self.stunned <= 0:
+            self._take_pad(player, pads)
 
         # Hop only when the player is on the far side of what stopped us.  A
         # player pinned against the near face of a low ledge is right here; a
@@ -6627,7 +6675,14 @@ class SimCore:
 
         # Single persistent enemy
         if self.enemy and self.enemy.active:
-            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty), self.game_time, self.world.obstacles)
+            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty),
+                              self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
+            if self.enemy.pad_fired is not None:     # it took a pad: heard and seen as the runner's is
+                pad = self.enemy.pad_fired
+                self.sound.play('launch')
+                self.particles.emit(pad.x, pad.y, 14, (255, 60, 110),
+                                    speed=(3, 8), life=(12, 26), size=(2, 6), angles=(240, 300))
+                self.enemy.pad_fired = None
             if self.enemy.ability_started == 'stealth':
                 self.sound.play('stealth')          # heard when it can't be seen
             self.enemy.ability_started = None
@@ -6652,7 +6707,8 @@ class SimCore:
         if self.echo is not None:
             echo = self.echo
             echo.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty),
-                        self.game_time, self.world.obstacles)
+                        self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
+            echo.pad_fired = None
             echo.check_hit(self.player.fireballs, self.particles, self.sound)
             if echo.check_contact(self.player, self.sound, self.particles, self.camera):
                 self.adrenaline(events)
@@ -9669,9 +9725,9 @@ class Game:
                 "  between the rooftops: miss one and you land back on the street, and the coin",
                 "  line you were running breaks your combo.",
                 "",
-                "THE PHANTOM STAYS ON THE STREET. It cannot use a pad and it cannot fly: it jumps",
-                "  as you do, onto anything a jump reaches, and runs the street beneath you while",
-                "  you are up. Height buys you coins and a clear road -- and it is there when you land.",
+                "THE PHANTOM COMES UP THE WAY YOU DO. It cannot fly: with you up out of its reach",
+                "  it takes a pad it runs over and climbs a vent, as you would, and otherwise jumps.",
+                "  Height buys you coins and a clear road -- never safety.",
             ]),
             ("ENEMY AI  (THE PHANTOM)", NEON_RED, [
                 "The Phantom watches where you are and how you move, and picks",

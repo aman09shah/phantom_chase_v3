@@ -44,7 +44,8 @@ def _tick(sim, frames=1, player_y=None):
     for _ in range(frames):
         if player_y is not None:
             sim.player.y, sim.player.vy = float(player_y), 0.0
-        e.update(sim.player, sim.world.platforms, sim.particles, 0, 60.0, sim.world.obstacles)
+        e.update(sim.player, sim.world.platforms, sim.particles, 0, 60.0, sim.world.obstacles,
+                 pads=sim.world.pads, vents=sim.world.vents)
 
 
 # ---- speed is steered, not set -----------------------------------------------------------
@@ -164,8 +165,15 @@ def test_it_does_not_shiver_with_the_player_straight_overhead():
 # and no others: it jumps.  Traced over real runs it spent a fifth of its time aloft, and
 # most of the times it swung past the runner it was in the air on one of those climbs.
 
+def _no_way_up(sim):
+    sim.world.pads[:] = []
+    sim.world.vents[:] = []
+
+
 def test_it_cannot_fly_up_to_a_runner_on_the_skyline():
+    """With no pad or vent to ride it has the runner's other way up, a jump, and no more."""
     sim = _sim()
+    _no_way_up(sim)
     e = sim.enemy
     e.controller = game.ScriptedChaser()
     e.world_x, e.y, e.vy = sim.player.world_x - 150, float(game.GROUND_Y), 0.0
@@ -234,10 +242,16 @@ def test_running_under_a_runner_overhead_it_arrives_rather_than_overshooting():
     assert crossings <= 12, f"it passed under the runner {crossings} times in four minutes"
 
 
+def _in_a_vent(sim, e):
+    body = game.pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+    return any(v.lift_for(body) > 0 for v in sim.world.vents)
+
+
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_in_the_air_it_only_ever_falls_like_a_jump_does(seed):
-    """The rule, over real runs: once off the ground nothing pushes it up -- gravity is
-    all that changes how fast it climbs or falls, until it lands or bumps its head."""
+    """The rule, over real runs: once off the ground nothing pushes it up but what pushes the
+    runner up -- a pad, a vent -- and otherwise gravity is all that changes how fast it climbs
+    or falls, until it lands or bumps its head."""
     set_seed(seed)
     sim = make_sim({"shoot": 1, "dash": 1, "double_jump": 1})
     sim.reset()
@@ -247,11 +261,89 @@ def test_in_the_air_it_only_ever_falls_like_a_jump_does(seed):
     for step in range(60 * 90):
         sim.player.health = sim.player.max_health
         was_air, vy, stunned = not e.on_ground, e.vy, e.stunned
+        riding = _in_a_vent(sim, e)
         sim.step(1 / 60, policy(sim, step))
-        takeoff = e.vy in (e.jump_power, e.jump_power * 0.85)   # it touched down and went again
-        if was_air and not e.on_ground and not stunned and not takeoff and e.vy < vy + game.GRAVITY - 0.01:
+        takeoff = e.vy in (e.jump_power, e.jump_power * 0.85, game.LAUNCH_POWER)   # touched down, went again
+        riding = riding or _in_a_vent(sim, e)                               # a vent's draught, as the runner's
+        if (was_air and not e.on_ground and not stunned and not takeoff and not riding
+                and e.vy < vy + game.GRAVITY - 0.01):
             lifted.append((step, round(vy, 2), round(e.vy, 2)))
     assert not lifted, f"pushed upward in mid-air: {lifted[:5]}"
+
+
+# ---- the runner's ways up are its ways up too --------------------------------------------
+# Kept on the street it was dull: going up was going somewhere it could never be.  Now it uses
+# what the runner uses, by the same physics -- and only when the runner is up out of its reach,
+# so a pad it does not need is a pad it runs over.
+
+def _up_high(sim, x):
+    sim.player.world_x, sim.player.on_ground = x, True
+    _tick(sim, player_y=game.SKYLINE_TOP)
+
+
+def test_with_the_runner_out_of_reach_above_it_takes_a_pad_it_runs_over():
+    sim = _sim()
+    _no_way_up(sim)
+    sim.world.obstacles[:] = []
+    e = sim.enemy
+    e.controller = game.ScriptedChaser()
+    pad = game.LaunchPad(e.world_x + 150, game.GROUND_Y)
+    sim.world.pads.append(pad)
+    heights = []
+    for _ in range(150):
+        _up_high(sim, pad.x + 160)
+        heights.append(e.y)
+    assert e.launches == 1, "it ran over the pad and was not thrown"
+    assert min(heights) < game.SKYLINE_FLOOR, f"it only got to {min(heights):.0f}"
+
+
+def test_it_runs_over_a_pad_it_has_no_need_of():
+    sim = _sim()
+    _no_way_up(sim)
+    sim.world.obstacles[:] = []
+    e = sim.enemy
+    e.controller = game.ScriptedChaser()
+    pad = game.LaunchPad(e.world_x + 150, game.GROUND_Y)
+    sim.world.pads.append(pad)
+    for _ in range(120):
+        sim.player.world_x, sim.player.on_ground = pad.x + 300, True
+        _tick(sim, player_y=game.GROUND_Y)
+        assert e.y >= game.GROUND_Y - 1, "a runner on the street, and it went up anyway"
+    assert e.launches == 0
+
+
+def _vent_under(sim, x):
+    vent = game.Updraft(x, game.SKYLINE_TOP - 140)
+    sim.world.vents.append(vent)
+    return vent
+
+
+def test_it_rides_a_vent_up_to_a_runner_and_arrives_level_rather_than_flying_past():
+    sim = _sim()
+    _no_way_up(sim)
+    sim.world.obstacles[:] = []
+    e = sim.enemy
+    e.controller = game.ScriptedChaser()
+    vent = _vent_under(sim, e.world_x + 120)
+    heights = []
+    for _ in range(240):
+        _up_high(sim, vent.x)
+        heights.append(e.y)
+    assert min(heights) < game.SKYLINE_TOP + 40, f"it only rose to {min(heights):.0f}"
+    assert min(heights) > game.SKYLINE_TOP - 30, f"it flew past them, to {min(heights):.0f}"
+
+
+def test_it_passes_through_a_vent_it_has_no_need_of():
+    sim = _sim()
+    _no_way_up(sim)
+    sim.world.obstacles[:] = []
+    e = sim.enemy
+    e.controller = game.ScriptedChaser()
+    vent = _vent_under(sim, e.world_x + 120)
+    for _ in range(120):
+        sim.player.world_x, sim.player.on_ground = vent.x + 250, True
+        _tick(sim, player_y=game.GROUND_Y)
+        assert e.y >= game.GROUND_Y - 1, "a runner on the street, and it rose anyway"
 
 
 # ---- what it can and cannot pass through --------------------------------------------------
@@ -287,6 +379,7 @@ def test_a_slab_out_of_reach_it_waits_beneath_rather_than_climbing():
     """It used to work its way round to an edge and float up beside it.  Out of a jump's
     reach the runner is out of its reach: it keeps under them and waits for them to come down."""
     sim = _sim()
+    _no_way_up(sim)
     slab = _slab_overhead(sim)
     e = sim.enemy
     for _ in range(300):

@@ -191,12 +191,13 @@ class _Silent:
 # ---- up there it is out of reach --------------------------------------------------------
 
 def test_the_phantom_waits_on_the_street_under_a_player_on_the_skyline():
-    """It has no pad and no wings: the skyline is out of its reach, so it runs the street
+    """With no pad or vent to ride, the skyline is out of its reach: it runs the street
     beneath and is there when they come down.  It used to float up after them."""
     sim = make_sim()
     sim.reset()
     enemy = sim.enemy
     enemy.grace = 0.0
+    sim.world.pads[:], sim.world.vents[:] = [], []      # no pad or vent of its own to ride
     sim.player.world_x = enemy.world_x + 120
     for _ in range(180):
         sim.player.y, sim.player.vy, sim.player.on_ground = float(game.SKYLINE_TOP), 0.0, True

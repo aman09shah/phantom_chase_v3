@@ -154,11 +154,13 @@ def test_every_frame_of_the_drop_in_draws(g):
 
 # ---- the TUTORIAL bar, under the three cards ---------------------------------------
 
-def test_the_tutorial_bar_sits_under_the_cards_and_over_the_hint(g):
-    bar, cards = g._tutorial_bar(), g._mode_cards().values()
-    assert all(bar.top > c.bottom + 8 for c in cards)       # +8: a chosen card is drawn 8 higher, never lower
-    assert bar.bottom < g.MODES_HINT_Y
-    assert bar.left == min(c.left for c in cards) and bar.right == max(c.right for c in cards)
+def test_the_tutorial_is_a_card_under_rookie_and_the_missions_take_the_other_two(g):
+    tut, cards, block = g._tutorial_tile(), g._mode_cards(), g._missions_block()
+    assert tut.size == cards["rookie"].size and tut.x == cards["rookie"].x
+    assert tut.top > cards["rookie"].bottom
+    assert block.left == cards["hunter"].left and block.right == cards["adaptive"].right
+    assert block.top == tut.top and block.bottom == tut.bottom
+    assert tut.bottom <= game.HEIGHT - 56
 
 
 def test_down_reaches_the_tutorial_and_up_goes_back(g):
@@ -182,9 +184,9 @@ def test_enter_on_the_bar_starts_the_tutorial(g):
 
 def test_clicking_the_bar_starts_the_tutorial(g):
     g.open_modes()
-    g.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=g._tutorial_bar().center, rel=(0, 0), buttons=(0, 0, 0)))
+    g.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=g._tutorial_tile().center, rel=(0, 0), buttons=(0, 0, 0)))
     assert g._mode_choice == "tutorial"
-    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._tutorial_bar().center))
+    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._tutorial_tile().center))
     assert g.state == game.STATE_PLAYING and g.tutorial
 
 

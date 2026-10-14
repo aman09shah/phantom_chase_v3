@@ -294,7 +294,10 @@ POWERUP_CLEAR_PX = 60           # a power-up stands this far clear of walls, spi
 COIN_POINTS = 25
 COMBO_STEP = 10                 # every 10 coins in a row raises what a coin is worth...
 COMBO_MAX_MULT = 3              # ...up to three times
-COMBO_MISS_PX = 120             # a coin this far behind the player was missed
+COMBO_MISS_PX = 120             # a coin this far behind the player was missed...
+COMBO_GRACE_FRAMES = 270        # ...and starts a 4.5 s clock: a coin before it runs out keeps the combo.
+                                # One miss used to end it outright; 4.5 s reaches the next street
+                                # line of coins (STREET_LINE_EVERY) even at the slowest speed.
 
 # ---- continues --------------------------------------------------------------------------
 # A continue costs a revive token, never coins: continues used to take 100, then 200,

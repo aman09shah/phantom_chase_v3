@@ -547,8 +547,9 @@ def score_breakdown(player, owned_abilities):
     # card read "502 m x 10" beside 5,024.
     distance = int(player.distance / PX_PER_M) * POINTS_PER_M
     mult = 2 if owned_abilities.get('score_mult') else 1
-    return {'distance': distance, 'coins': player.coin_points, 'multiplier': mult,
-            'total': (distance + player.coin_points) * mult}
+    rank_bonus = getattr(player, 'rank_bonus', 0.0)     # missions: 10% a rank, never in a Daily Run
+    return {'distance': distance, 'coins': player.coin_points, 'multiplier': mult, 'rank_bonus': rank_bonus,
+            'total': int((distance + player.coin_points) * mult * (1 + rank_bonus))}
 
 # ---- shop -------------------------------------------------------------------
 # (save key, name, category, levels).  Each level is (price, what it adds).  The
@@ -570,6 +571,7 @@ SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
 # The screens opened from the menu darken the whole city behind them evenly, exactly as the
 # pause darkens the run: one layer over the page, not a plate under each list -- plates of
 # different sizes over the city read as patches.
+SHOP_BG = (6, 7, 14)    # the shop alone is opaque: its lists and preview on a solid page
 MENU_DIM = 185          # of 255: at 120 the city still overpowered the lists over it
 CARD_EDGE = (40, 46, 72)            # a card or panel on the dimmed page: its outline, not a fill
 # The guide: its sections listed down the column, the page on a plate beside them
@@ -1702,7 +1704,9 @@ class Player:
         self.anim_time = 0.0; self.land_squash = 0; self.state = "run"
         self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
-        self.combo = 0; self.best_combo = 0   # coins collected in a row; missing one resets it
+        self.combo = 0; self.best_combo = 0   # coins collected in a row...
+        self.combo_grace = 0                  # ...and, after a miss, frames left to collect the next
+        self.rank_bonus = 0.0                 # the missions' rank, as a share more score (Game.start_game)
         self.coin_points = 0                   # points from coins, at the combo value of each pickup
         self.distance = 0.0
         self.skin_color = 'cyan'  # Default skin
@@ -5370,7 +5374,7 @@ class MenuSystem:
         mono, y = cache['mono'], HEIGHT - 34
         gfx.line(surface, (26, 32, 50), (self.MENU_LEFT, y - 14), (WIDTH - self.MENU_LEFT, y - 14), 1)
         level = getattr(self, 'account_level', None)
-        fields = ([("LEVEL", f"{level}")] if level else []) + [
+        fields = ([("RANK", f"{level}")] if level else []) + [
             ("BEST", f"{high_score:,}"), ("COINS", f"{total_coins:,}")]
         x = self.MENU_LEFT
         for label, value in fields:
@@ -6327,6 +6331,9 @@ class SimCore:
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
         self.bulkheads_broken = 0
+        self.pads_taken = 0             # launch pads fired, power-ups picked up, frames riding a vent:
+        self.powerups_taken = 0         # for the missions
+        self.vent_frames = 0
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.dda_offset = 0.0
         if getattr(self, "dda", None) is not None:
@@ -6736,20 +6743,28 @@ class SimCore:
                     coin.collected = True; self.player.coins += 1
                     self.player.coins_collected += 1
                     self.player.combo += 1
+                    self.player.combo_grace = 0
                     self.player.best_combo = max(self.player.best_combo, self.player.combo)
                     self.player.coin_points += COIN_POINTS * combo_multiplier(self.player.combo)
                     self.sound.play('coin')
                     self.particles.emit(coin.x, coin.y, 6, NEON_YELLOW,
                                        speed=(2,5), life=(10,20), size=(2,5))
                 elif not coin.missed and coin.x < self.player.world_x - COMBO_MISS_PX:
-                    # Coins sit on one fixed grid, so a combo is simply a run of
-                    # them collected in a row -- at any speed.  It used to be a
-                    # 2s timer, which at 400px spacing almost never ran out.
+                    # A miss starts the combo's clock rather than ending it: one coin
+                    # out of reach used to throw away a run of fifty.
                     coin.missed = True
-                    self.player.combo = 0
+                    if self.player.combo and not self.player.combo_grace:
+                        self.player.combo_grace = COMBO_GRACE_FRAMES
+
+        if self.player.combo_grace:             # the clock a miss started
+            self.player.combo_grace -= 1
+            if not self.player.combo_grace:
+                self.player.combo = 0
 
         # Launch pads — checked before the power-ups so a pad under one still fires
         body = self.player.get_rect()
+        if self.player.lifting:
+            self.vent_frames += 1
         if self.player.lifting and self.frame % 4 == 0:
             self.particles.emit(self.player.world_x, self.player.y, 2, (0, 170, 255),
                                 speed=(1, 3), life=(10, 20), size=(2, 4), angles=(240, 300))
@@ -6757,6 +6772,7 @@ class SimCore:
             if padd.catches(body, self.player.vy):
                 padd.fire()
                 self.player.launch()
+                self.pads_taken += 1
                 self.sound.play('launch')
                 self.camera.add_shake(3)
                 self.particles.emit(padd.x, padd.y, 14, (0, 255, 170),
@@ -6770,6 +6786,7 @@ class SimCore:
                 dy = pu.y - (self.player.y - self.player.height//2)
                 if math.hypot(dx, dy) < 40:
                     pu.collected = True; self.sound.play('powerup')
+                    self.powerups_taken += 1
                     self.particles.emit(pu.x, pu.y, 12, pu.info['color'],
                                        speed=(3,7), life=(15,30), size=(3,8))
                     if pu.ptype == 'shield': self.player.shield_timer = pu.info['duration']
@@ -7107,7 +7124,8 @@ class Game:
             self.settings['render_quality'] = 'balanced'
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
-        self.missions = missions.clean(self.save_data.get('missions'))
+        self.missions = missions.clean(self.save_data.get('missions'),
+                                       {m: 1 for m in Player.MOVE_FLAGS if self.owned_abilities.get(m)})
         self.daily = dict(self.save_data.get('daily') or {})
         self.daily_history = dict(self.save_data.get('daily_history') or {})
         self.ranked = False             # a Daily Run is under way (or was the last run)
@@ -7268,7 +7286,9 @@ class Game:
         self.revives = self.loadout.get('revival_potion', 0) if self.revive_allowed() else 0
         # This run, as the missions read it
         self.run_stats = {'distance': 0, 'coins': 0, 'combo': 0, 'stuns': 0, 'perfect': 0, 'district': 1,
-                          'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0}
+                          'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0,
+                          'pads': 0, 'vent_s': 0, 'powerups': 0, 'smashes': 0}
+        self._run_ranks = []
         # For the run history: what hit you and how often, what you earned on the way,
         # and where adaptive difficulty sat.  Missions read run_stats by key, so the
         # extra entries here are ignored by everything that does not ask for them.
@@ -7395,6 +7415,7 @@ class Game:
             self.sim.owned_abilities = self.loadout
             self._apply_settings()
         self.reset_game(); self._init_world()
+        self.player.rank_bonus = 0.0 if getattr(self, 'ranked', False) else missions.score_bonus(self.missions['rank'])
         if self.sim.dda is not None:
             # reset() cleared the run, which is right, and the player with it, which is
             # not: what the last runs learned goes back in before this one starts.
@@ -7477,7 +7498,7 @@ class Game:
     TUTORIAL_END_LINES = (
         "Revive tokens bring a run back once it ends: the shop sells them as Revival Potions.",
         "The city changes district as you run, and each one has its own streets.",
-        "Three missions wait on the PLAY screen: finish them to level up.",
+        "Three missions wait on the PLAY screen: finish all three to rank up, and every rank adds 10% to your score.",
     )
 
     def _draw_tutorial_end(self):
@@ -8029,26 +8050,27 @@ class Game:
         self.start_game(ranked=False, intro=True)
 
     # A card's text, from its top: the description's first line, and the footer's room at the bottom
-    CARD_LINES_TOP, CARD_FOOT_UP = 134, 50
+    CARD_LINES_TOP, CARD_FOOT_UP = 108, 40
     CARD_TEXT_PX = 24                  # the description: inside a card a third of the margins wide
     MODES_TOP = 172                    # the cards, under the heading's small print
-    MODES_HINT_Y = 512                 # ...and where the missions start, under the tutorial bar
+    MODES_ROW_GAP = 14                 # between the cards and the row under them
 
     def _mode_cards(self):
         """The three cards across the menus' margins, under the column's heading."""
-        left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, 24, 274
+        left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, 24, 236
         w = (right - left - 2 * gap) // 3
         return {m: pygame.Rect(left + i * (w + gap), self.MODES_TOP, w, h) for i, m in enumerate(MODES)}
 
-    def _tutorial_bar(self):
-        """The tutorial, under the three modes and shared by them: the cards' full width."""
-        cards = list(self._mode_cards().values())
-        return pygame.Rect(cards[0].left, cards[0].bottom + 14, cards[-1].right - cards[0].left, 40)
+    def _tutorial_tile(self):
+        """The tutorial, a card like the modes', under Rookie: where a new player starts."""
+        rookie = self._mode_cards()['rookie']
+        top = rookie.bottom + self.MODES_ROW_GAP
+        return pygame.Rect(rookie.x, top, rookie.w, rookie.h)
 
-    def _missions_plate(self):
-        bar = self._tutorial_bar()
-        rows = 34 + 28 * len(self.missions['active'][:3])
-        return pygame.Rect(bar.x, self.MODES_HINT_Y, bar.w, rows + 2 * 10)
+    def _missions_block(self):
+        """The missions, in the space under the other two cards."""
+        cards, tut = self._mode_cards(), self._tutorial_tile()
+        return pygame.Rect(cards['hunter'].x, tut.y, cards['adaptive'].right - cards['hunter'].x, tut.h)
 
     def _choose_mode(self, choice):
         if choice != 'tutorial':
@@ -8081,7 +8103,7 @@ class Game:
             for mode, rect in self._mode_cards().items():
                 if rect.collidepoint(event.pos) and mode in playable:
                     self._choose_mode(mode)
-            if self._tutorial_bar().collidepoint(event.pos):
+            if self._tutorial_tile().collidepoint(event.pos):
                 self._choose_mode('tutorial')
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for mode, rect in self._mode_cards().items():
@@ -8089,7 +8111,7 @@ class Game:
                     self.sound.play('click')
                     self.play_mode(mode)
                     return
-            if self._tutorial_bar().collidepoint(event.pos):
+            if self._tutorial_tile().collidepoint(event.pos):
                 self.sound.play('click')
                 self.start_tutorial()
                 return
@@ -8120,10 +8142,10 @@ class Game:
             bar = colour if chosen else ((60, 62, 80) if reason else tuple(c // 2 for c in colour))
             gfx.rect(screen, bar, (card.x, card.y + 8, 3, card.h - 16))
             ink = (110, 110, 125) if reason else (205, 205, 222)
-            title = text_surface(name, 64, (90, 90, 105) if reason else colour)
-            gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 26))
-            sub = text_surface(tagline, 30, (150, 150, 165) if reason else (215, 215, 230))
-            gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 84))
+            title = text_surface(name, 52, (90, 90, 105) if reason else colour)
+            gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
+            sub = text_surface(tagline, 28, (150, 150, 165) if reason else (215, 215, 230))
+            gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
             y = card.y + self.CARD_LINES_TOP
             for line in lines:
                 surf = text_surface(line, self.CARD_TEXT_PX, ink)
@@ -8136,28 +8158,42 @@ class Game:
             else:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
             gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
-        self._draw_tutorial_bar()
-        plate = self._missions_plate()
-        self._draw_missions_panel(plate.y + 10, left=plate.x + 24, width=plate.w - 48)
+        self._draw_tutorial_tile()
+        block = self._missions_block()
+        gfx.rect(screen, CARD_EDGE, block, 1, border_radius=4)
+        gfx.rect(screen, (150, 130, 20), (block.x, block.y + 8, 3, block.h - 16))
+        gfx.blit(screen, text_surface("MISSIONS", 22, (200, 190, 120)), (block.x + 22, block.y + 14))
+        self._draw_missions_panel(block.y + 50, left=block.x + 22, width=block.w - 44, px=26)
         self._draw_back_strip(self.modes_keys())
 
-    def _draw_tutorial_bar(self):
-        bar, chosen = self._tutorial_bar(), self._mode_choice == 'tutorial'
+    def _draw_tutorial_tile(self):
+        card, chosen = self._tutorial_tile(), getattr(self, '_mode_choice', None) == 'tutorial'
         if chosen:
-            gfx.blit(screen, edge_glow(bar.w, bar.h, NEON_GREEN, 40), bar.topleft)
-            gfx.rect(screen, NEON_GREEN, bar, 2, border_radius=4)
+            gfx.blit(screen, edge_glow(card.w, card.h, NEON_GREEN, 40), card.topleft)
+            gfx.rect(screen, NEON_GREEN, card, 2, border_radius=4)
         else:
-            gfx.rect(screen, CARD_EDGE, bar, 1, border_radius=4)
-        gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), (bar.x, bar.y + 6, 3, bar.h - 12))
-        label = text_surface("TUTORIAL: EVERY MOVE, SAFELY", 28, WHITE if chosen else (200, 200, 215))
-        gfx.blit(screen, label, (bar.centerx - label.get_width() // 2, bar.centery - label.get_height() // 2))
+            gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
+        gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), (card.x, card.y + 8, 3, card.h - 16))
+        title = text_surface("TUTORIAL", 52, NEON_GREEN)
+        gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
+        sub = text_surface("Every move, safely", 28, (215, 215, 230))
+        gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
+        y = card.y + 108
+        for line in ("Each move, one at a time, on a", "course where nothing ends the run."):
+            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
+            gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
+            y += 26
         if self.tutorial_done:
             # A tick drawn, not typed: the font has no check mark
-            done = text_surface("DONE", 24, NEON_GREEN)
-            x = bar.right - done.get_width() - 18
-            gfx.blit(screen, done, (x, bar.centery - done.get_height() // 2))
-            cy = bar.centery
+            done = text_surface("DONE", 26, NEON_GREEN)
+            x = card.centerx - done.get_width() // 2 + 16
+            fy = card.bottom - 40
+            gfx.blit(screen, done, (x, fy))
+            cy = fy + done.get_height() // 2
             gfx.lines(screen, NEON_GREEN, False, [(x - 30, cy), (x - 23, cy + 7), (x - 10, cy - 8)], 3)
+        else:
+            foot = text_surface("Start here", 26, NEON_YELLOW)
+            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - 40))
 
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
 
@@ -8380,6 +8416,10 @@ class Game:
         r['stuns'] = self.enemy.stun_count + (self.sim.echo.stun_count if self.sim.echo else 0)
         r['perfect'] += 1 if events['perfect'] else 0
         r['district'] = self.sim.district + 1
+        r['pads'] = self.sim.pads_taken
+        r['vent_s'] = self.sim.vent_frames // 60
+        r['powerups'] = self.sim.powerups_taken
+        r['smashes'] = self.sim.bulkheads_broken
         if self.settings['mode'] == 'hunter':
             r['hunter_distance'] = metres
         if events['setpiece'] == ('start', 'ambush'):
@@ -8397,18 +8437,25 @@ class Game:
         if self.sim.frame % 15 == 0:
             self._pay_missions()
 
+    def _moves_owned(self):
+        """The moves this player has, for which missions can be offered."""
+        p = self.player
+        return {m: 1 for m in Player.MOVE_FLAGS if (p is not None and p.has_move(m)) or self.owned_abilities.get(m)}
+
     def _pay_missions(self):
-        done, levels = missions.check(self.missions, self.run_stats, self.stats)
-        for text, xp, coins in done:
+        done, ranks = missions.check(self.missions, self.run_stats, self.stats, self._moves_owned())
+        for text, coins in done:
             self.total_coins += coins
-            self._mission_news.append((f"MISSION COMPLETE: {text}   +{xp} XP  +{coins} coins",
-                                       NEON_GREEN, self.game_time))
+            self._mission_news.append((f"MISSION COMPLETE: {text}   +{coins} coins", NEON_GREEN, self.game_time))
             self.sound.play('level_up')
-        for level, coins in levels:
+        for rank, coins in ranks:
             self.total_coins += coins
-            self._mission_news.append((f"LEVEL {level}!   +{coins} coins", NEON_YELLOW, self.game_time))
-        if done or levels:
-            self._run_completed = getattr(self, '_run_completed', []) + [t for t, _, _ in done]
+            bonus = round(100 * missions.score_bonus(rank))
+            self._mission_news.append((f"RANK {rank}!   score +{bonus}%   +{coins} coins", NEON_YELLOW,
+                                       self.game_time))
+        if done or ranks:
+            self._run_completed = getattr(self, '_run_completed', []) + [t for t, _ in done]
+            self._run_ranks = getattr(self, '_run_ranks', []) + [r for r, _ in ranks]
 
     MISSION_NEWS_S = 3.0
 
@@ -8434,35 +8481,47 @@ class Game:
         self._mission_news[1:] = [(t, c, now) for t, c, _ in self._mission_news[1:]]
 
     def _draw_missions_panel(self, top, completed=(), left=None, width=660, px=26):
-        """The account level with its XP bar, and the three missions with their progress.
-
-        Centred under the game-over card by default; *left* and *width* set it on a plate."""
+        """The rank, what it is worth, and the set: each goal with its progress -- or DONE, or how
+        many runs it has left before it rotates out.  Centred under the game-over card by
+        default; *left* and *width* set it in a block."""
         m = self.missions
-        need = missions.xp_to_next(m['level'])
         x0 = WIDTH // 2 - width // 2 if left is None else left
-        head = text_surface(f"LEVEL {m['level']}", 30 if px >= 26 else 26, NEON_YELLOW)
+        rank = m['rank']
+        ranked_now = getattr(self, '_run_ranks', None) if self.state == STATE_GAME_OVER else None
+        head = text_surface(f"RANK {rank}", 30 if px >= 26 else 26, NEON_YELLOW)
         gfx.blit(screen, head, (x0, top))
-        xp = text_surface(f"{m['xp']} / {need} XP", px - 2, (180, 180, 200))
-        bar_x = x0 + head.get_width() + 20
-        bar = pygame.Rect(bar_x, top + 8, min(300, x0 + width - xp.get_width() - 12 - bar_x), 12)
-        gfx.rect(screen, (40, 40, 60), bar, border_radius=6)
-        gfx.rect(screen, NEON_YELLOW, (bar.x, bar.y, int(bar.w * m['xp'] / need), bar.h), border_radius=6)
-        gfx.blit(screen, xp, (bar.right + 12, top + 2))
-        y = top + 34
-        completed = list(completed)[-3:]
-        for text in completed:
-            line = text_surface(f"DONE  {text}", px, NEON_GREEN)
-            gfx.blit(screen, line, (x0, y))
-            y += 28
+        worth = (f"score +{round(100 * missions.score_bonus(rank))}% in ordinary runs" if rank
+                 else "finish all three to rank up: every rank adds 10% to your score")
+        if ranked_now:                       # said on the heading's line: the card has no room for another
+            worth = f"RANK UP THIS RUN!   {worth}"
+        gfx.blit(screen, text_surface(worth, px - 4, NEON_GREEN if ranked_now else (170, 176, 200)),
+                 (x0 + head.get_width() + 16, top + 6))
+        done_count = sum(1 for g in m['set'] if g['done'])
+        bar = pygame.Rect(x0 + width - 90, top + 12, 90, 8)
+        for i in range(3):
+            pip = pygame.Rect(bar.x + i * 31, bar.y, 28, bar.h)
+            gfx.rect(screen, NEON_YELLOW if i < done_count else (50, 50, 70), pip, border_radius=3)
+        y = top + 38
         run = self.run_stats if self.state in (STATE_GAME_OVER, STATE_PLAYING) else {}
-        for mission in m['active'][:max(1, 4 - len(completed))]:
-            key = mission['key']
-            goal = missions.target(m, key, self.stats)
-            now = min(goal, missions.progress(m, mission, run))
-            line = text_surface(missions.text(m, key, self.stats), px, WHITE)
+        for goal in m['set']:
+            key = goal['key']
+            words = missions.text(m, key, self.stats)
+            if goal['done']:
+                line = text_surface(words, px, (120, 200, 140))
+                tag = text_surface("DONE", px, NEON_GREEN)
+            else:
+                target = missions.target(m, key, self.stats)
+                now = min(target, missions.progress(m, goal, run))
+                line = text_surface(words, px, WHITE)
+                tag = text_surface(f"{now:,} / {target:,}", px, NEON_CYAN)
+                left_runs = missions.runs_left(goal)
+                if left_runs <= 2:
+                    note = text_surface(f"{left_runs} run{'s' if left_runs != 1 else ''} left", px - 6,
+                                        (150, 150, 175))
+                    gfx.blit(screen, note, (x0 + width - tag.get_width() - note.get_width() - 14,
+                                            y + (tag.get_height() - note.get_height()) // 2))
             gfx.blit(screen, line, (x0, y))
-            count = text_surface(f"{now:,} / {goal:,}", px, NEON_CYAN)
-            gfx.blit(screen, count, (x0 + width - count.get_width(), y))
+            gfx.blit(screen, tag, (x0 + width - tag.get_width(), y))
             y += 28
 
     def _ghost(self):
@@ -8664,7 +8723,7 @@ class Game:
             'dda': (round(self._dda_sum / self._dda_frames, 3) if self._dda_frames else None),
             'new_high_score': bool(getattr(self, '_new_high_score', False)),
             'missions_done': len(getattr(self, '_run_completed', ())),
-            'level': self.missions['level'],
+            'rank': self.missions['rank'],
         }
         history.append(record, RUNS_FILE)
 
@@ -8680,7 +8739,7 @@ class Game:
         if getattr(self, 'ranked', False):
             self._record_daily()
         self._pay_missions()
-        missions.bank(self.missions, self.run_stats)
+        missions.bank(self.missions, self.run_stats, self._moves_owned())
         self._save()
 
     def _carry_dda_skill(self):
@@ -8912,7 +8971,7 @@ class Game:
             self.boot_screen.draw(screen)
         elif self.state == STATE_MENU:
             menu_elapsed = time.time() - self._menu_enter_time
-            self.menu.account_level = self.missions['level']
+            self.menu.account_level = self.missions['rank']
             self.menu.draw(screen, "PHANTOM CHASE", self.high_score, self.total_coins,
                           is_main_menu=True, menu_elapsed=menu_elapsed)
             self._draw_crash_notice(menu_elapsed)
@@ -9348,7 +9407,11 @@ class Game:
             mult = combo_multiplier(combo)
             label = text_surface(f"COMBO {combo}  x{mult}", 26, NEON_ORANGE)
             self._shadowed(label, (right - label.get_width(), y))
-            if mult < COMBO_MAX_MULT:
+            if p.combo_grace:                   # missed one: the time left to keep it, draining
+                frac = p.combo_grace / COMBO_GRACE_FRAMES
+                gfx.rect(screen, (70, 10, 20), (right - 150, y + 22, 150, 5), border_radius=2)
+                gfx.rect(screen, NEON_RED, (right - 150, y + 22, int(150 * frac), 5), border_radius=2)
+            elif mult < COMBO_MAX_MULT:
                 frac = (combo % COMBO_STEP) / COMBO_STEP
                 gfx.rect(screen, (70, 35, 0), (right - 150, y + 22, 150, 5), border_radius=2)
                 gfx.rect(screen, NEON_ORANGE, (right - 150, y + 22, int(150 * frac), 5), border_radius=2)
@@ -9713,8 +9776,10 @@ class Game:
                 f"  {DAILY_STREAK_COINS} coins per day kept, up to {DAILY_STREAK_COINS * DAILY_STREAK_CAP_DAYS}"
                 f" for a streak of {DAILY_STREAK_CAP_DAYS} days or more.",
                 "",
-                "MISSIONS: three at a time, shown on the PLAY screen. They pay XP and coins the moment",
-                "  they are done, and the next of the same kind asks for more. XP raises your level.",
+                "MISSIONS: three at a time on the PLAY screen -- one about the run, one a skill, one to try.",
+                "  Each pays coins when done. Finish all three to rank up: every rank adds",
+                f"  {missions.BONUS_PER_RANK:.0%} to your score in ordinary runs, up to double. A goal you have not",
+                f"  finished in {missions.ROTATE_RUNS} runs makes way for another.",
                 "",
                 "REVIVES: a continue costs a revive token, never coins. Tokens come from the shop:",
                 "  each Revival Potion level starts every run with one more.",
@@ -9743,7 +9808,7 @@ class Game:
             ]),
             ("SCORING", NEON_YELLOW, [
                 "10 points per metre, plus 25 points per coin collected.",
-                "COMBO — coins collected in a row. Miss one and it resets.",
+                f"COMBO — coins collected in a row. Miss one and you have {COMBO_GRACE_FRAMES / 60:g} s to collect the next, or it resets.",
                 "  10 in a row doubles what each coin is worth; 20 in a row triples it.",
                 "Spending coins in the shop never lowers your score.",
                 "Score Multiplier (shop) doubles the whole score.",
@@ -9971,7 +10036,7 @@ class Game:
         It was the last screen in the old look -- a centred yellow title, rounded tabs, a
         stack of filled boxes with big yellow prices and a boxed BACK over a flat grid -- and
         stepping into it from the menu was stepping into another game."""
-        self.menu.draw_page(screen)
+        screen.fill(SHOP_BG)                    # solid: nothing of the city behind the shop
         self.menu.draw_heading(screen, "SHOP", self.shop_caption())
         self._draw_shop_tabs()
         avail = self.total_coins + (self.player.coins if self.player else 0)
@@ -10898,7 +10963,7 @@ class Game:
         return f"{hours} h {rest // 60} m" if hours else f"{rest // 60} m {rest % 60} s"
 
     def stats_caption(self):
-        return f"{self.stats['runs']:,} RUNS   LEVEL {self.missions['level']}"
+        return f"{self.stats['runs']:,} RUNS   RANK {self.missions['rank']}"
 
     def _draw_stats(self):
         """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py),
@@ -10931,7 +10996,7 @@ class Game:
                  ("IN THE BANK", f"{self.total_coins:,}"),
                  ("BEST COIN COMBO", f"{s['best_combo']:,}"),
                  ("PERFECT DASHES", f"{s['perfect_dashes']:,}  (best {s['best_perfect_run']})"),
-                 ("ACCOUNT LEVEL", f"{self.missions['level']}  ({self.missions['completed']} missions)")]
+                 ("MISSION RANK", f"{self.missions['rank']}  ({self.missions['completed']} missions)")]
         colours = {mode: info[1] for mode, info in MODE_INFO.items()}
         colours['daily'] = NEON_YELLOW
         stats_view.draw(screen, seconds, tiles, runs, stats_view.run_endings(rows[-len(runs):] if runs else []),

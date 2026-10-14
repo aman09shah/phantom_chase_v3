@@ -361,6 +361,22 @@ What had to be right before the game went to people who are not Aman:
 - **The guide, the stats and the mode choice** are drawn in the menus' language (city, heading in
   the column, plates, rows), and the boxed-button path every menu drew through is gone.
 
+### 14. Missions with a point, a forgiving combo, a solid shop (1.7.3, 2026-10-14)
+
+- **What missions are for:** something to aim at in every run besides distance, each pointing at a part
+  of the game a player might not try alone. Modelled on Subway Surfers (sets of three raising a score
+  multiplier), Jetpack Joyride (three at a time) and Alto's Adventure (sets of two familiar goals and
+  one stretch), and on their known failure: a goal nobody can do parks the set.
+- **The design** (`phantom_chase/missions.py`): a set is one goal about the run, one skill, one thing to
+  try. Finishing a set ranks you up; every rank adds 10% to an ordinary run's score, up to double (never
+  the Daily Run). Goals needing a move are offered only once it is earned; targets climb with rank but
+  are held to 10% past a personal best and a ceiling set from measured runs; an unfinished goal rotates
+  out after 5 runs. The old XP levels carry over as one rank per three missions finished.
+- **The combo** survives a missed coin: a miss starts a 4.5 s clock, drawn draining under it.
+- **PLAY** has the tutorial as a card under Rookie and the missions in the space beside it; **the shop**
+  alone is on a solid page; the free 150 m revive token is gone; the menus' page is darker.
+
+
 ### 8. What this roadmap deliberately does not recommend
 
 Respecting decisions already made, not oversights:

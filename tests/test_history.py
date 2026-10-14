@@ -111,7 +111,7 @@ def test_a_finished_run_is_written_with_the_fields_a_reader_needs(shell, tmp_pat
     r = rows[0]
     for key in ("v", "at", "mode", "seconds", "distance_m", "score", "cause", "cause_text",
                 "district", "coins", "perfect", "hits", "hits_total", "pips_max",
-                "moves_at_start", "abilities", "level"):
+                "moves_at_start", "abilities", "rank"):
         assert key in r, key
     assert r["mode"] in game.MODES
     assert r["distance_m"] >= 0

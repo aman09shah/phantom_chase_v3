@@ -92,3 +92,7 @@ def test_the_ambush_offers_only_the_moves_you_have(g):
 def test_the_guide_promises_no_revive_for_distance(g):
     text = _guide(g)
     assert "to earn a revive token" not in text and "Revival Potion" in text
+
+
+def test_the_guide_gives_the_combos_clock(g):
+    assert f"{game.COMBO_GRACE_FRAMES / 60:g} s to collect the next" in _guide(g)

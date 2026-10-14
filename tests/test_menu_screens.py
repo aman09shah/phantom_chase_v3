@@ -45,7 +45,7 @@ def test_each_screen_has_the_city_behind_it_and_the_heading_in_the_column(g, mon
     getattr(g, opener)()
     g.draw()
     assert headings == [title], screen
-    assert cities, screen
+    assert bool(cities) == (screen != "shop"), screen     # the shop is solid: no city
     assert not grids, f"{screen} still paints the old flat backdrop"
 
 
@@ -116,9 +116,9 @@ def test_the_stats_sit_in_the_menus_margins_under_the_heading():
     assert stats_view.CHART_RECT.right < stats_view.ENDINGS_RECT.left
 
 
-def test_the_stats_caption_counts_runs_and_level(g):
+def test_the_stats_caption_counts_runs_and_rank(g):
     g.stats["runs"] = 1234
-    assert g.stats_caption() == f"1,234 RUNS   LEVEL {g.missions['level']}"
+    assert g.stats_caption() == f"1,234 RUNS   RANK {g.missions['rank']}"
 
 
 # ---- the mode choice ------------------------------------------------------------------
@@ -127,8 +127,8 @@ def test_the_mode_cards_fill_the_menus_margins_under_the_heading(g):
     cards = list(g._mode_cards().values())
     assert cards[0].left == MenuSystem.MENU_LEFT and cards[-1].right <= game.WIDTH - MenuSystem.MENU_LEFT
     assert all(c.top >= MenuSystem.COL_RULE_Y + 36 for c in cards)
-    assert g._missions_plate().top > g._tutorial_bar().bottom
-    assert g._missions_plate().bottom <= game.HEIGHT - 56
+    assert g._missions_block().top > cards[-1].bottom
+    assert g._missions_block().bottom <= game.HEIGHT - 56
     for mode, card in g._mode_cards().items():          # every line of a description inside its card
         for line in game.MODE_INFO[mode][3]:
             assert game.get_font(g.CARD_TEXT_PX).size(line)[0] <= card.w - 24, line
@@ -151,7 +151,7 @@ def test_the_chase_runs_only_where_no_plate_covers_it(g, monkeypatch, screen):
     opener, _ = SCREENS[screen]
     getattr(g, opener)()
     g.draw()
-    assert bool(ran) == (screen == "shop"), screen
+    assert not ran, screen
 
 
 def test_no_menu_is_left_in_the_old_look(g):
@@ -164,7 +164,7 @@ def test_no_menu_is_left_in_the_old_look(g):
     assert not hasattr(MenuSystem, "_draw_buttons")
 
 
-PAGES = {**SCREENS, "settings": ("open_settings", "SETTINGS")}
+PAGES = {**{k: v for k, v in SCREENS.items() if k != "shop"}, "settings": ("open_settings", "SETTINGS")}
 
 
 @pytest.mark.parametrize("screen", sorted(PAGES))
@@ -195,3 +195,15 @@ def test_the_tutorials_end_card_holds_the_course_back_as_the_pause_does(g, monke
 def test_the_menus_page_is_dark_enough_that_the_city_stays_behind_the_text():
     """At 120 of 255 the city still overpowered the lists over it."""
     assert game.MENU_DIM >= 175
+
+
+def test_the_shop_is_completely_opaque(g, monkeypatch):
+    """Just the shop: a solid page, nothing of the city behind it."""
+    cities = []
+    monkeypatch.setattr(MenuSystem, "draw_city", lambda self, *a, **k: cities.append(True))
+    g.open_shop()
+    g.draw()
+    assert not cities
+    surf = game.screen.surface if hasattr(game.screen, "surface") else game.screen
+    corner = surf.get_at((surf.get_width() - 5, 5))[:3]
+    assert tuple(corner) == tuple(game.SHOP_BG)

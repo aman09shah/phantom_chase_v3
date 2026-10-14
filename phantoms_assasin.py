@@ -489,9 +489,6 @@ MODE_INFO = {
                   "off when you are hit often and push",
                   "harder when you are not."]),
 }
-TUTORIAL_INFO = ('TUTORIAL', (0, 255, 100), "Every move, safely",
-                 ["Each move in the game, one at a time, on a course where",
-                  "nothing can end the run. Leave it whenever you like."])
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS',
                   'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SCALING'}
@@ -570,6 +567,11 @@ SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the 
 SHOP_LIST_X, SHOP_LIST_W = 84, 590            # 84: the menus' column, MenuSystem.MENU_LEFT
 SHOP_STATUS_W = 120
 SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
+# What every list, card and panel in the menus sits on: the shop preview's plate.  The lists
+# sat on the menu's scrim alone, which leaves the city showing through them.
+PLATE = (6, 8, 18, 225)
+PLATE_PAD = 18                      # a column's plate reaches this far out from its rows...
+PLATE_TOP = 6                       # ...but only this far above them: the heading's small print is there
 # The guide: its sections listed down the column, the page on a plate beside them
 GUIDE_PLATE = pygame.Rect(440, 170, 1280 - 84 - 440, 720 - 62 - 170)
 GUIDE_PAD = 24                      # the page's text from the plate's left edge (and its right)
@@ -4710,7 +4712,7 @@ class MenuSystem:
             self.reset_hover()
 
     def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0,
-             caption="", keys=()):
+             caption="", keys=(), below=0, wide=0):
         t = pygame.time.get_ticks() / 1000
 
         if is_main_menu:
@@ -4718,7 +4720,7 @@ class MenuSystem:
         else:
             # Every other menu is the column.  The boxed buttons over a flat grid under a
             # centred title, which the pause, settings, stats and the rest used to be, are gone.
-            self.draw_column(surface, title, caption, keys, t)
+            self.draw_column(surface, title, caption, keys, t, below, wide)
 
     # ---- the overlay menus: pause, settings, controls, the tutorial's end card ------------
     # They were stacks of identical outlined boxes down the middle of the screen -- the look
@@ -4747,11 +4749,13 @@ class MenuSystem:
         name, sep, value = text.partition(': ')
         return (name, value) if sep else (text, None)
 
-    def draw_column(self, surface, title, caption="", keys=(), t=None):
-        """The overlay over whatever is already drawn: scrim, heading, list, keys."""
+    def draw_column(self, surface, title, caption="", keys=(), t=None, below=0, wide=0):
+        """The overlay over whatever is already drawn: scrim, heading, list on its plate, keys.
+
+        *below* stretches the plate down over that many px of notes under the rows."""
         t = pygame.time.get_ticks() / 1000 if t is None else t
         self.draw_heading(surface, title, caption)
-        self._draw_column_rows(surface, t, self._menu_cache())
+        self._draw_column_rows(surface, t, self._menu_cache(), below, wide)
         self.draw_key_strip(surface, keys)
 
     def draw_heading(self, surface, title, caption=""):
@@ -4766,7 +4770,21 @@ class MenuSystem:
         if caption:
             gfx.blit(surface, cache['mono'].render(caption, True, (120, 132, 170)), (x + 3, self.COL_RULE_Y + 12))
 
-    def _draw_column_rows(self, surface, t, cache):
+    def column_plate_rect(self, below=0, wide=0):
+        """The plate behind this menu's rows (and *below* px more, *wide* px wide, for notes under them)."""
+        rows = [b['rect'] for b in self.buttons.values() if not b['hidden']]
+        if not rows:
+            return None
+        top = min(r.top for r in rows) - PLATE_TOP
+        bottom = max(r.bottom for r in rows) + PLATE_PAD + below
+        left = min(r.left for r in rows) - PLATE_PAD
+        right = max(max(r.right for r in rows), left + PLATE_PAD + 3 + wide) + PLATE_PAD
+        return pygame.Rect(left, top, right - left, bottom - top)
+
+    def _draw_column_rows(self, surface, t, cache, below=0, wide=0):
+        plate = self.column_plate_rect(below, wide)
+        if plate is not None:
+            gfx.blit(surface, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
         sel_y = self._ease_selector(t)
         chosen = self.buttons.get(self.selected)
         if sel_y is not None:
@@ -7211,9 +7229,7 @@ class Game:
         self.settings_menu.add_button('controls', 'CONTROLS', wide_row(rows), self.open_controls)
         self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(rows + 1), self._press_reset)
         self.settings_menu.add_button('back', 'BACK', wide_row(rows + 2), self.close_settings)
-        self.modes_menu = MenuSystem()          # the modes and the tutorial, as rows; BACK is in the key strip
-        for i, choice in enumerate((*MODES, 'tutorial')):
-            self.modes_menu.add_button(choice, choice.upper(), MenuSystem.column_row(i), None)
+        self.modes_menu = MenuSystem()          # a heading only: the cards are its own, BACK is in the key strip
         self.controls_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
             self.controls_menu.add_button(action, ACTION_LABELS[action], wide_row(i),
@@ -7483,6 +7499,10 @@ class Game:
         rows = [b['rect'] for b in menu.buttons.values()]
         y, width = max(r.bottom for r in rows) + 34, 640       # inside the scrim, few orphaned words
         font = get_font(24)
+        parts = [wrap_text(font, line, width) for line in self.TUTORIAL_END_LINES]
+        h = sum(28 * len(p) + 12 for p in parts) + 2 * 14 - 12
+        gfx.blit(screen, alpha_rect(width + 16 + 2 * PLATE_PAD, h, PLATE, 4),
+                 (MenuSystem.MENU_LEFT - PLATE_PAD, y - 14))        # on a plate, as the list above it is
         for line in self.TUTORIAL_END_LINES:
             gfx.rect(screen, (0, 130, 150), (MenuSystem.MENU_LEFT, y + 3, 2, 18))
             for part in wrap_text(font, line, width):
@@ -8009,7 +8029,7 @@ class Game:
 
     def open_modes(self):
         """PLAY: choose who chases you.  The last mode played is already picked."""
-        self._mode_choice = self.settings['mode']
+        self._mode_choice = self._mode_above = self.settings['mode']
         self.modes_menu.reset_hover()
         self.state = STATE_MODES
 
@@ -8023,123 +8043,135 @@ class Game:
         self._save(bank_coins=False)
         self.start_game(ranked=False, intro=True)
 
-    def _mode_rows(self):
-        """Where each choice's row is: the three modes, and the tutorial under them."""
-        return {name: btn['rect'] for name, btn in self.modes_menu.buttons.items()}
+    # A card's text, from its top: the description's first line, and the footer's room at the bottom
+    CARD_LINES_TOP, CARD_FOOT_UP = 134, 50
+    CARD_TEXT_PX = 24                  # the description: inside a card a third of the margins wide
+    MODES_TOP = 172                    # the cards, under the heading's small print
+    MODES_HINT_Y = 512                 # ...and where the missions start, under the tutorial bar
 
-    def _mode_labels(self):
-        """Each row as a name and what it says beside it: its best, NEW, or why it cannot run."""
-        best = self.stats.get('best_by_mode', {})
-        labels = {}
-        for mode in MODES:
-            name = MODE_INFO[mode][0]
-            if self.mode_unavailable(mode):
-                labels[mode] = f"{name}: UNAVAILABLE"
-            elif mode in best:
-                labels[mode] = f"{name}: {best[mode]:,} m"
-            else:
-                labels[mode] = f"{name}: NEW"
-        labels['tutorial'] = "TUTORIAL: DONE" if self.tutorial_done else "TUTORIAL"
-        return labels
+    def _mode_cards(self):
+        """The three cards across the menus' margins, under the column's heading."""
+        left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, 24, 274
+        w = (right - left - 2 * gap) // 3
+        return {m: pygame.Rect(left + i * (w + gap), self.MODES_TOP, w, h) for i, m in enumerate(MODES)}
 
-    def _mode_choices(self):
-        """What UP and DOWN step through: the modes that can run here, then the tutorial."""
-        return [*self._playable_modes(), 'tutorial']
+    def _tutorial_bar(self):
+        """The tutorial, under the three modes and shared by them: the cards' full width."""
+        cards = list(self._mode_cards().values())
+        return pygame.Rect(cards[0].left, cards[0].bottom + 14, cards[-1].right - cards[0].left, 40)
+
+    def _missions_plate(self):
+        bar = self._tutorial_bar()
+        rows = 34 + 28 * len(self.missions['active'][:3])
+        return pygame.Rect(bar.x, self.MODES_HINT_Y, bar.w, rows + 2 * 10)
 
     def _choose_mode(self, choice):
+        if choice != 'tutorial':
+            self._mode_above = choice
         self._mode_choice = choice
 
-    def _run_choice(self, choice):
-        if choice == 'tutorial':
-            self.start_tutorial()
-        elif not self.mode_unavailable(choice):
-            self.play_mode(choice)
-
     def _handle_modes_event(self, event):
-        choices = self._mode_choices()
+        playable = self._playable_modes()
+        on_bar = self._mode_choice == 'tutorial'
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_UP, pygame.K_w, pygame.K_DOWN, pygame.K_s):
-                step = -1 if event.key in (pygame.K_UP, pygame.K_w) else 1
-                at = choices.index(self._mode_choice) if self._mode_choice in choices else -step
-                self._choose_mode(choices[(at + step) % len(choices)])
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d) and not on_bar:
+                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                at = playable.index(self._mode_choice) if self._mode_choice in playable else 0
+                self._choose_mode(playable[(at + step) % len(playable)])
+                self.sound.play('click')
+            elif event.key in (pygame.K_DOWN, pygame.K_s) and not on_bar:
+                self._choose_mode('tutorial')
+                self.sound.play('click')
+            elif event.key in (pygame.K_UP, pygame.K_w) and on_bar:
+                above = getattr(self, '_mode_above', None)
+                self._choose_mode(above if above in playable else playable[0])
                 self.sound.play('click')
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
-                self._run_choice(self._mode_choice)
+                if on_bar:
+                    self.start_tutorial()
+                else:
+                    self.play_mode(self._mode_choice)
             return
-        rows = self._mode_rows()
         if event.type == pygame.MOUSEMOTION:
-            for choice, rect in rows.items():
-                if rect.collidepoint(event.pos) and choice in choices:
-                    self._choose_mode(choice)
+            for mode, rect in self._mode_cards().items():
+                if rect.collidepoint(event.pos) and mode in playable:
+                    self._choose_mode(mode)
+            if self._tutorial_bar().collidepoint(event.pos):
+                self._choose_mode('tutorial')
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for choice, rect in rows.items():
-                if rect.collidepoint(event.pos) and choice in choices:
+            for mode, rect in self._mode_cards().items():
+                if rect.collidepoint(event.pos):
                     self.sound.play('click')
-                    self._run_choice(choice)
+                    self.play_mode(mode)
                     return
+            if self._tutorial_bar().collidepoint(event.pos):
+                self.sound.play('click')
+                self.start_tutorial()
+                return
 
     def modes_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        return [("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
+        return [("LEFT / RIGHT", "CHOOSE"), ("DOWN", "TUTORIAL"),
                 (pad.label('a', family) if on_pad else "ENTER", "RUN"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
     def _draw_modes(self):
-        """PLAY in the menus' language: the city, the heading, the modes and the tutorial as
-        rows with each one's best set right, and the one chosen described on a plate beside
-        them, with the missions a run can finish under it.
-
-        It was three boxed cards with a boxed TUTORIAL bar under them, over a flat grid."""
-        menu = self.modes_menu
-        for choice, label in self._mode_labels().items():
-            menu.buttons[choice]['text'] = label
-        if self._mode_choice in menu.buttons and menu.selected != self._mode_choice:
-            menu.select(self._mode_choice)
-        self.menu.draw_city(screen)
-        menu.draw_heading(screen, "PLAY", "WHO CHASES YOU?")
-        menu._draw_column_rows(screen, pygame.time.get_ticks() / 1000, menu._menu_cache())
-        self._draw_modes_plate(self._mode_choice)
+        """PLAY: the three modes as cards, the tutorial under them and the missions under that --
+        on plates, over the menu's city, under the column's heading.  The cards were boxes with
+        coloured outlines over a flat grid under a centred title."""
+        self.menu.draw_city(screen, chase=False)        # the missions reach down over the street
+        self.modes_menu.draw_heading(screen, "PLAY", "WHO CHASES YOU?")
+        best = self.stats.get('best_by_mode', {})
+        for mode, card in self._mode_cards().items():
+            name, colour, tagline, lines = MODE_INFO[mode]
+            reason = self.mode_unavailable(mode)
+            chosen = mode == self._mode_choice and not reason
+            gfx.blit(screen, alpha_rect(card.w, card.h, PLATE, 4), card.topleft)
+            if chosen:
+                gfx.blit(screen, edge_glow(card.w, card.h, colour, 40), card.topleft)
+                gfx.rect(screen, colour, card, 2, border_radius=4)
+            bar = colour if chosen else ((60, 62, 80) if reason else tuple(c // 2 for c in colour))
+            gfx.rect(screen, bar, (card.x, card.y + 8, 3, card.h - 16))
+            ink = (110, 110, 125) if reason else (205, 205, 222)
+            title = text_surface(name, 64, (90, 90, 105) if reason else colour)
+            gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 26))
+            sub = text_surface(tagline, 30, (150, 150, 165) if reason else (215, 215, 230))
+            gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 84))
+            y = card.y + self.CARD_LINES_TOP
+            for line in lines:
+                surf = text_surface(line, self.CARD_TEXT_PX, ink)
+                gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
+                y += 28
+            if reason:
+                foot = text_surface(reason, 26, NEON_ORANGE)
+            elif mode in best:
+                foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
+            else:
+                foot = text_surface("Not run yet", 28, (150, 150, 165))
+            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
+        self._draw_tutorial_bar()
+        plate = self._missions_plate()
+        gfx.blit(screen, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
+        self._draw_missions_panel(plate.y + 10, left=plate.x + 24, width=plate.w - 48)
         self._draw_back_strip(self.modes_keys())
 
-    def _draw_modes_plate(self, choice):
-        """The chosen row, said in full: what it is, how it plays, its best -- then the level
-        and the missions, which any run can finish."""
-        if choice == 'tutorial':
-            name, colour, tagline, lines = TUTORIAL_INFO
-        else:
-            name, colour, tagline, lines = MODE_INFO.get(choice, MODE_INFO['rookie'])
-        self._modes_plate_title = name
-        x, top, w = SHOP_PANEL_X, SHOP_PANEL_TOP, SHOP_PANEL_W
-        body = self._wrap(" ".join(lines), 24, w - 40)
-        reason = self.mode_unavailable(choice) if choice != 'tutorial' else ""
-        best = self.stats.get('best_by_mode', {}).get(choice)
-        if reason:
-            foot, foot_col = reason, NEON_ORANGE
-        elif choice == 'tutorial':
-            foot, foot_col = ("Done: run it again any time" if self.tutorial_done
-                              else "A few minutes, and every move is yours to try"), (150, 160, 190)
-        elif best is not None:
-            foot, foot_col = f"Best: {best:,} m", NEON_YELLOW
-        else:
-            foot, foot_col = "Not run yet", (150, 160, 190)
-        missions_h = 34 + 28 * len(self.missions['active'][:3])
-        height = 20 + 46 + 30 + 14 + 28 * len(body) + 14 + 30 + 24 + missions_h + 16
-        gfx.blit(screen, alpha_rect(w, height, (6, 8, 18, 225), 4), (x, top))
-        gfx.rect(screen, colour, (x, top + 8, 3, height - 16))
-        y = top + 20
-        gfx.blit(screen, text_surface(name, 44, colour), (x + 20, y))
-        y += 46
-        gfx.blit(screen, text_surface(tagline, 24, (215, 215, 230)), (x + 20, y))
-        y += 30 + 14
-        for line in body:
-            gfx.blit(screen, text_surface(line, 24, (205, 205, 222)), (x + 20, y))
-            y += 28
-        y += 14
-        gfx.blit(screen, text_surface(foot, 26, foot_col), (x + 20, y))
-        y += 30 + 12
-        gfx.line(screen, (36, 44, 70), (x + 20, y), (x + w - 20, y), 1)
-        self._draw_missions_panel(y + 12, left=x + 20, width=w - 40, px=22)
+    def _draw_tutorial_bar(self):
+        bar, chosen = self._tutorial_bar(), self._mode_choice == 'tutorial'
+        gfx.blit(screen, alpha_rect(bar.w, bar.h, PLATE, 4), bar.topleft)
+        if chosen:
+            gfx.blit(screen, edge_glow(bar.w, bar.h, NEON_GREEN, 40), bar.topleft)
+            gfx.rect(screen, NEON_GREEN, bar, 2, border_radius=4)
+        gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), (bar.x, bar.y + 6, 3, bar.h - 12))
+        label = text_surface("TUTORIAL: EVERY MOVE, SAFELY", 28, WHITE if chosen else (200, 200, 215))
+        gfx.blit(screen, label, (bar.centerx - label.get_width() // 2, bar.centery - label.get_height() // 2))
+        if self.tutorial_done:
+            # A tick drawn, not typed: the font has no check mark
+            done = text_surface("DONE", 24, NEON_GREEN)
+            x = bar.right - done.get_width() - 18
+            gfx.blit(screen, done, (x, bar.centery - done.get_height() // 2))
+            cy = bar.centery
+            gfx.lines(screen, NEON_GREEN, False, [(x - 30, cy), (x - 23, cy + 7), (x - 10, cy - 8)], 3)
 
     # ---- adaptive difficulty (Phase 05) --------------------------------------------
 
@@ -9833,7 +9865,14 @@ class Game:
         return [pygame.Rect(MenuSystem.MENU_LEFT, MenuSystem.COL_TOP + i * step, GUIDE_INDEX_W, GUIDE_INDEX_H)
                 for i in range(n)]
 
+    def guide_index_plate(self):
+        rows = self._guide_index_rows()
+        top, bottom = rows[0].top - PLATE_TOP, rows[-1].bottom + PLATE_PAD
+        return pygame.Rect(rows[0].left - PLATE_PAD, top, GUIDE_INDEX_W + 2 * PLATE_PAD, bottom - top)
+
     def _draw_guide_index(self):
+        plate = self.guide_index_plate()
+        gfx.blit(screen, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
         current, hover = self._guide_current(), mouse_pos()
         for i, ((title, colour, _), r) in enumerate(zip(self._get_guide_sections(), self._guide_index_rows())):
             hot = i == current
@@ -9937,7 +9976,7 @@ class Game:
 
     def _draw_guide_page(self):
         plate = GUIDE_PLATE
-        gfx.blit(screen, alpha_rect(plate.w, plate.h, (6, 8, 18, 225), 4), plate.topleft)
+        gfx.blit(screen, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
         gfx.rect(screen, NEON_CYAN, (plate.x, plate.y + 8, 3, plate.h - 16))      # the shop's plate
         view = pygame.Rect(plate.x, plate.y + 14, plate.w, self._guide_view_h())
         scroll = getattr(self, '_guide_scroll', 0)
@@ -9984,6 +10023,14 @@ class Game:
     def _scroll_guide(self, delta):
         self._guide_scroll = max(0, min(self._guide_max_scroll(), getattr(self, '_guide_scroll', 0) + delta))
 
+    def shop_list_plate(self):
+        """The plate behind the tabs and the list: down to the last row, or the list's foot."""
+        rows = len(self._shop_rows())
+        last = self._shop_row_rect(rows - 1).bottom if rows else SHOP_LIST_TOP
+        bottom = min(SHOP_LIST_BOTTOM, max(SHOP_LIST_TOP, last)) + PLATE_PAD
+        top = SHOP_LIST_TOP - PLATE_TOP       # under the tabs, which head it
+        return pygame.Rect(SHOP_LIST_X - PLATE_PAD, top, SHOP_LIST_W + 2 * PLATE_PAD + 24, bottom - top)
+
     def shop_caption(self):
         avail = self.total_coins + (self.player.coins if self.player else 0)
         return f"{avail:,} COINS TO SPEND"
@@ -10005,8 +10052,8 @@ class Game:
         stepping into it from the menu was stepping into another game."""
         self.menu.draw_city(screen)
         self.menu.draw_heading(screen, "SHOP", self.shop_caption())
-        self._draw_coin_icon(SHOP_LIST_X + 3 + self.menu._menu_cache()['mono'].size(self.shop_caption())[0] + 12,
-                             MenuSystem.COL_RULE_Y + 23, 6)
+        list_plate = self.shop_list_plate()
+        gfx.blit(screen, alpha_rect(list_plate.w, list_plate.h, PLATE, 4), list_plate.topleft)
         self._draw_shop_tabs()
         avail = self.total_coins + (self.player.coins if self.player else 0)
         mono = self.menu._menu_cache()['mono']
@@ -10371,7 +10418,7 @@ class Game:
                   + (10 + 42 * len(changes) if changes else 0)
                   + (52 if view['price'] is not None else 8) + 6)
         panel = self._shop_panel = pygame.Rect(x, top, w, height)
-        gfx.blit(screen, alpha_rect(panel.w, panel.h, (6, 8, 18, 225), 4), panel.topleft)
+        gfx.blit(screen, alpha_rect(panel.w, panel.h, PLATE, 4), panel.topleft)
         gfx.rect(screen, NEON_CYAN, (x, top + 8, 3, panel.h - 16))      # the settings help's plate
 
         gfx.blit(screen, text_surface(view['title'][:26], 30, WHITE), (x + 20, top + 14))
@@ -10741,7 +10788,7 @@ class Game:
         width = max(font.size(line)[0] for line, _ in rows)          # the card fits what it says
         height = 24 * len(rows) + 8 * (len(paragraphs) - 1) + 28
         top = MenuSystem.COL_TOP
-        gfx.blit(screen, alpha_rect(width + 40, height, (6, 8, 18, 215), 4), (x - 16, top))
+        gfx.blit(screen, alpha_rect(width + 40, height, PLATE, 4), (x - 16, top))
         gfx.rect(screen, NEON_CYAN, (x - 16, top + 6, 3, height - 12))
         y, paragraph = top + 14, 0
         for line, i in rows:
@@ -10757,10 +10804,11 @@ class Game:
         if self._controls_view == 'controller':
             self._draw_pad_controls()
             return
-        self.controls_menu.draw(screen, "CONTROLS", caption="KEYBOARD", keys=self.overlay_keys(STATE_CONTROLS))
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
         lines += [("ENTER on an action, then press its new key  (ESC cancels)", (150, 160, 190)),
                   ("CONTROLLER shows your pad, and remaps it", (150, 160, 190))]
+        self.controls_menu.draw(screen, "CONTROLS", caption="KEYBOARD", keys=self.overlay_keys(STATE_CONTROLS),
+                                below=self.column_notes_h(lines), wide=self.column_notes_w(lines))
         self._draw_column_notes(self.controls_menu, lines)
 
     def _draw_back_strip(self, keys):
@@ -10769,20 +10817,32 @@ class Game:
         spans = self.menu.draw_key_strip(screen, keys, hover=mouse_pos())
         self._strip_back = next((r for (key, what), r in zip(keys, spans) if what == "BACK"), None)
 
+    NOTE_H = 26
+
+    @classmethod
+    def column_notes_h(cls, lines):
+        """How far a list's plate reaches down to take *lines* of notes under it."""
+        return 6 + cls.NOTE_H * len(lines) if lines else 0
+
+    @staticmethod
+    def column_notes_w(lines):
+        """...and how wide, to take the longest of them."""
+        return max((get_font(22).size(text)[0] for text, _ in lines), default=0)
+
     def _draw_column_notes(self, menu, lines):
-        """A line or two in an overlay's column, just under its list."""
+        """A line or two in an overlay's column, just under its list (and on its plate)."""
         y = max(b['rect'].bottom for b in menu.buttons.values() if not b['hidden']) + 22
         for text, colour in lines:
             surf = text_surface(text, 22, colour)
             gfx.blit(screen, surf, (MenuSystem.MENU_LEFT + 3, y))
-            y += 26
+            y += self.NOTE_H
 
     def _draw_overlay_world(self):
         """Under settings and controls: the run they were opened from, or the menu's city."""
         if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
             self._draw_paused_world()
-        else:
-            self.menu.draw_city(screen)
+        else:     # the controller page's pad and its caption reach down over the street
+            self.menu.draw_city(screen, chase=not (self.state == STATE_CONTROLS and self._controls_view == 'controller'))
 
     PAUSE_DIM = 120         # of 255: the run held back to a little over half its light
 
@@ -10809,18 +10869,20 @@ class Game:
         return keys
 
     def _draw_pad_controls(self):
-        self.pad_menu.draw(screen, "CONTROLS", caption="CONTROLLER", keys=self.overlay_keys(STATE_CONTROLS))
+        lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
+        if self._pad_rebinding:
+            lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
+        else:
+            lines += [("Select an action, then press its new button.", (150, 160, 190)),
+                      ("START always pauses.", (150, 160, 190))]      # two lines: one ran under the pad's labels
+        self.pad_menu.draw(screen, "CONTROLS", caption="CONTROLLER", keys=self.overlay_keys(STATE_CONTROLS),
+                           below=self.column_notes_h(lines), wide=self.column_notes_w(lines))
         family = self.input.pad_family()
         name = self.input.pad_name()
         self._draw_pad_diagram(570, 150, family)
         heading = (f"{name}" if name else "No controller connected: an Xbox-style pad shown")
         surf = text_surface(heading[:60], 26, NEON_CYAN if name else (150, 150, 170))
         gfx.blit(screen, surf, (570 + 340 - surf.get_width() // 2, 575))
-        lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
-        if self._pad_rebinding:
-            lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
-        else:
-            lines.append(("Select an action, then press its new button.  START always pauses.", (150, 160, 190)))
         self._draw_column_notes(self.pad_menu, lines)
 
     FACE_COLOURS: ClassVar[dict] = {

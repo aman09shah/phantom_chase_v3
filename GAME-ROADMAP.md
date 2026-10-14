@@ -275,9 +275,10 @@ against the run history (53 runs). What it found and what changed, each with its
 
 Left open, for a decision rather than a fix:
 
-- The overlay menus (pause, settings, controls, the end card) are still the old boxed buttons,
-  where the main menu is the redesigned terminal column.
-- The chase music sits about 4 dB quieter than the menu track (RMS -24.5 against -20.9 dBFS).
+- ~~The overlay menus (pause, settings, controls, the end card) are still the old boxed buttons,
+  where the main menu is the redesigned terminal column.~~ Done in 1.5.0 (item 11).
+- ~~The chase music sits about 4 dB quieter than the menu track (RMS -24.5 against -20.9 dBFS).~~
+  Done in 1.5.0 (item 11).
 - The bulkhead's ledge is still waiting for the reward the tuning says will go there.
 
 ### 10. A new intro, THE HUNT, and a logo (2026-10-14)
@@ -301,6 +302,30 @@ Measured at 1080p it holds 60 fps through every visible beat. What that took is 
 frame buffers drawn into rather than allocated, the title's art built in the black, and the
 city always drawn onto the frame itself, because pygame re-encodes its layers for each new
 surface (60 ms) and that stall had landed on the frame the menu takes over on.
+
+### 11. The tester build, 1.5.0 (2026-10-14)
+
+What had to be right before the game went to people who are not Aman:
+
+- **The free revive token says so.** Reaching 150 m gives a token, and a player who had bought
+  no potions was offered a continue with no idea why: the only sign was a word in the HUD's
+  corner turning white for a second. Picking it up now puts REVIVE TOKEN PICKED UP, the
+  distance and what it does in the middle of the screen, queued with the other banners. (For a
+  build, 1.4.1, the token was removed instead; it came back with the banner.)
+- **The chase is as loud as the menu.** Both were levelled to the same peak, and the chase's
+  drums are nearly all peak, so pressing PLAY turned the music down by 2-2.7 LU. A look-ahead
+  limiter holds the hits under a ceiling before levelling; every chase track is now within half
+  a LU of the menu's, measured K-weighted, with the mixer's headroom unchanged.
+- **Crash reports.** One file per crash in `crash_reports/`, saying what the game was doing,
+  the version, the machine and the end of the display log; faults below Python are caught by
+  `faulthandler` and filed on the next launch; the dialog offers to open the folder and the next
+  main menu asks for the report once. The installed build had never shown its crash dialog at
+  all: the handler wrote to a stderr a windowed build does not have, and raised.
+- **One game, not two.** Pause, settings, controls and the tutorial's end card were stacks of
+  outlined boxes. They are the main menu's column now: a heading over its rule, labels with a
+  gliding marker, settings' values set right, a strip naming the keys (or the pad's buttons), and
+  the paused run or the city showing on the right. The game-over and continue cards' buttons are
+  rows with their keys.
 
 ### 8. What this roadmap deliberately does not recommend
 

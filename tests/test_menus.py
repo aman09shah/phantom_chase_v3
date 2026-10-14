@@ -145,49 +145,20 @@ def test_revival_potions_start_a_run_with_revive_tokens(g):
     assert g.revives == 2
 
 
-def _reach_the_token(g):
-    g.sim.player.world_x = game.SPAWN_X + game.REVIVE_EARN_M * game.PX_PER_M
-    g.update(1 / 60)
-
-
-def test_a_run_earns_a_revive_by_getting_far_enough(g):
+def test_no_distance_earns_a_revive_token(g):
+    """Tokens come from Revival Potions only: the free one at 150 m is gone."""
     _play(g)
     assert g.revives == 0
-    _reach_the_token(g)
-    assert g.revives == 1
-    g.update(1 / 60)
-    assert g.revives == 1                                   # once a run
+    for metres in (150, 400, 1000):
+        g.sim.player.world_x = game.SPAWN_X + metres * game.PX_PER_M
+        g.update(1 / 60)
+        assert g.revives == 0
+    assert not hasattr(game, "REVIVE_EARN_M")
 
 
-def test_picking_up_the_revive_says_so_in_the_middle_of_the_screen(g):
-    # It used to be a word turning white in the corner for a second and a half: a player
-    # with no potions was offered a continue and could not tell where the token came from.
-    _play(g)
-    _reach_the_token(g)
-    g.draw()
-    assert g._banner_now == 'revive'
-    head, name, how = g.revive_banner_lines()
-    assert head == "REVIVE TOKEN PICKED UP"
-    assert str(game.REVIVE_EARN_M) in name
-    assert "CONTINUE" in how
-
-
-def test_the_revive_banner_waits_for_a_new_move_rather_than_being_lost(g):
-    _play(g)
-    g._new_move = ('dash', g.game_time)
-    _reach_the_token(g)
-    g.draw()
-    assert g._banner_now == 'new_move'
-    for _ in range(int((g.NEW_MOVE_S + 0.2) * 60)):        # the move has its say, a frame at a time
-        g.sim.game_time += 1 / 60
-        g.draw()
-    assert g._banner_now == 'revive'
-
-
-
-def test_the_tutorial_end_card_says_where_revives_come_from():
+def test_the_tutorial_end_card_says_revives_come_from_the_shop():
     lines = " ".join(game.Game.TUTORIAL_END_LINES)
-    assert f"{game.REVIVE_EARN_M} m" in lines and "shop" in lines
+    assert "shop" in lines and "150 m" not in lines and "yours at" not in lines
 
 
 def test_without_a_token_death_ends_the_run(g):

@@ -87,3 +87,8 @@ def test_the_ambush_offers_only_the_moves_you_have(g):
     p.can_dash = p.can_shoot = True
     _, how = g._setpiece_lines('start', 'ambush')
     assert "DASH" in how and "SHOOT" in how
+
+
+def test_the_guide_promises_no_revive_for_distance(g):
+    text = _guide(g)
+    assert "to earn a revive token" not in text and "Revival Potion" in text

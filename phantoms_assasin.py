@@ -570,7 +570,7 @@ SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
 # The screens opened from the menu darken the whole city behind them evenly, exactly as the
 # pause darkens the run: one layer over the page, not a plate under each list -- plates of
 # different sizes over the city read as patches.
-MENU_DIM = 120          # of 255: a little over half its light
+MENU_DIM = 185          # of 255: at 120 the city still overpowered the lists over it
 CARD_EDGE = (40, 46, 72)            # a card or panel on the dimmed page: its outline, not a fill
 # The guide: its sections listed down the column, the page on a plate beside them
 GUIDE_PLATE = pygame.Rect(440, 170, 1280 - 84 - 440, 720 - 62 - 170)
@@ -7264,11 +7264,8 @@ class Game:
     def reset_game(self):
         self.sim.reset_world_state()
         self.continues_used = 0
-        # Revive tokens: one from each Revival Potion level, one more earned in the run
+        # Revive tokens: one from each Revival Potion level, and no other way
         self.revives = self.loadout.get('revival_potion', 0) if self.revive_allowed() else 0
-        self._revive_earned = False
-        self._revive_at = -99.0
-        self._revive_banner = None      # game time the earned token's banner started, while it waits or shows
         # This run, as the missions read it
         self.run_stats = {'distance': 0, 'coins': 0, 'combo': 0, 'stuns': 0, 'perfect': 0, 'district': 1,
                           'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0}
@@ -7478,7 +7475,7 @@ class Game:
             gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
 
     TUTORIAL_END_LINES = (
-        f"Revive tokens bring a run back once it ends: one is yours at {REVIVE_EARN_M} m, and the shop sells more.",
+        "Revive tokens bring a run back once it ends: the shop sells them as Revival Potions.",
         "The city changes district as you run, and each one has its own streets.",
         "Three missions wait on the PLAY screen: finish them to level up.",
     )
@@ -8608,45 +8605,6 @@ class Game:
             word = text_surface(self._death_word, 110, NEON_RED, alpha)
             gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, int(HEIGHT * 0.32)))
 
-    def _earn_revive(self):
-        """The run's revive token, for getting REVIVE_EARN_M in, and its banner."""
-        if not self._revive_earned and self.player.distance >= REVIVE_EARN_M * PX_PER_M:
-            self._revive_earned = True
-            if self.revive_allowed():
-                self.revives += 1
-                self._revive_at = self._revive_banner = self.game_time
-                self.sound.play('powerup')
-
-    REVIVE_BANNER_S = 3.0
-
-    @staticmethod
-    def revive_banner_lines():
-        return ("REVIVE TOKEN PICKED UP", f"{REVIVE_EARN_M} m:  +1 REVIVE",
-                "If you fall, CONTINUE? brings you back where you fell")
-
-    def _draw_revive_banner(self):
-        """The free token, said where the player is looking: it used to be a word in the
-        corner turning white for a moment, and a player who had bought no potions was then
-        offered a continue with no idea where the token had come from."""
-        if self._banner_now != 'revive' or self.state != STATE_PLAYING or self._revive_banner is None:
-            return
-        age = self.game_time - self._revive_banner
-        alpha = int(255 * min(1.0, age / 0.2, (self.REVIVE_BANNER_S - age) / 0.6)) // 16 * 16
-        if not 0 <= age < self.REVIVE_BANNER_S or alpha <= 0:
-            return
-        head, name, how = self.revive_banner_lines()
-        lines = (text_surface(head, 30, NEON_YELLOW, alpha),
-                 text_surface(name, 64, NEON_GREEN, alpha),
-                 text_surface(how, 30, WHITE, alpha))
-        width = max(s.get_width() for s in lines) + 60
-        height = sum(s.get_height() for s in lines) + 32
-        top = 200                      # where NEW MOVE sits: below the Phantom's banner
-        gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 12), (WIDTH // 2 - width // 2, top))
-        y = top + 12
-        for s in lines:
-            gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, y))
-            y += s.get_height() + 4
-
     def revive_allowed(self):
         """Continues are for ordinary runs; a ranked run has one life."""
         return not getattr(self, 'ranked', False)
@@ -8912,7 +8870,6 @@ class Game:
         for move in events['unlocked']:
             self._move_unlocked(move)
             self._run_moves.append(move)
-        self._earn_revive()
         if events['district'] is not None:
             self._enter_district(events['district'])
         if events['setpiece'] is not None:
@@ -9001,7 +8958,6 @@ class Game:
             self._draw_adrenaline()
             self._draw_mission_news()
             self._draw_new_move_banner()
-            self._draw_revive_banner()
             self._draw_tip()
         self._draw_save_warning()
         present()
@@ -9078,9 +9034,9 @@ class Game:
     # across the play area -- and a player reading any of them is not reading the
     # level.  Some of these are about this moment and are dropped if they cannot
     # have it; the rest are worth saying late, and wait their turn.
-    BANNER_ORDER: ClassVar[tuple] = ('setpiece', 'phantom', 'new_move', 'revive', 'tutorial', 'cue',
+    BANNER_ORDER: ClassVar[tuple] = ('setpiece', 'phantom', 'new_move', 'tutorial', 'cue',
                                      'district', 'mission')
-    BANNER_WAITS: ClassVar[frozenset] = frozenset({'new_move', 'revive', 'district', 'mission'})
+    BANNER_WAITS: ClassVar[frozenset] = frozenset({'new_move', 'district', 'mission'})
     BANNER_MAX_WAIT_S = 6.0         # past this, a waiting banner has missed its moment
     _new_move = None                # (move, game time) of the last move earned mid-run
 
@@ -9097,9 +9053,6 @@ class Game:
             return self.enemy is not None and self.enemy.announce_timer > 0
         if name == 'new_move':
             return bool(self._new_move) and 0 <= now - self._new_move[1] < self.NEW_MOVE_S
-        if name == 'revive':
-            at = getattr(self, '_revive_banner', None)
-            return at is not None and 0 <= now - at < self.REVIVE_BANNER_S
         if name == 'cue':
             return (self.world_ready and self._runin <= 0 and self.state == STATE_PLAYING
                     and 0 <= now < self.RUN_CUE_S and not self.tutorial)
@@ -9128,8 +9081,6 @@ class Game:
         now = self.game_time
         if name == 'new_move' and self._new_move:
             self._new_move = (self._new_move[0], now)
-        elif name == 'revive' and self._revive_banner is not None:
-            self._revive_banner = now
         elif name == 'district' and self._district_card:
             n, d, _ = self._district_card
             self._district_card = (n, d, now)
@@ -9147,8 +9098,6 @@ class Game:
         self._banner_held.pop(name, None)
         if name == 'new_move':
             self._new_move = None
-        elif name == 'revive':
-            self._revive_banner = None
         elif name == 'district':
             self._district_card = None
         elif name == 'mission':
@@ -9378,8 +9327,7 @@ class Game:
                               NEON_GREEN if gap >= 0 else NEON_ORANGE)
             gfx.blit(screen, vs, (tag_x, 40))
         if self.revives > 0:
-            earned = 0 <= self.game_time - self._revive_at < 1.5
-            revive = text_surface(f"REVIVE x{self.revives}", 22, WHITE if earned else NEON_GREEN)
+            revive = text_surface(f"REVIVE x{self.revives}", 22, NEON_GREEN)
             gfx.blit(screen, revive, (tag_x, 40))
         p = self.player
         # Centre: how far, big; the score beneath it -- or, in the tutorial, which section
@@ -9768,8 +9716,8 @@ class Game:
                 "MISSIONS: three at a time, shown on the PLAY screen. They pay XP and coins the moment",
                 "  they are done, and the next of the same kind asks for more. XP raises your level.",
                 "",
-                f"REVIVES: reach {REVIVE_EARN_M} m in a run to earn a revive token. A continue costs a token,",
-                "  never coins. Each Revival Potion level starts every run with one more.",
+                "REVIVES: a continue costs a revive token, never coins. Tokens come from the shop:",
+                "  each Revival Potion level starts every run with one more.",
                 "  In ordinary runs a post marks your best distance in the mode you are playing.",
             ]),
             ("POWER-UPS", NEON_PINK, [

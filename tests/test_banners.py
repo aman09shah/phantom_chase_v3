@@ -26,7 +26,6 @@ def _everything_at_once(g):
     g.enemy.announce_timer = 90
     g.enemy.ability_announce = "RAGE BURST!"
     g._new_move = ('dash', now)
-    g._revive_banner = now
     g._district_card = (1, game.districts.of_chunk(game.districts.DISTRICT_CHUNKS), now)
     g._mission_news = [("COINS 50 DONE", game.NEON_GREEN, now),
                        ("DISTANCE 800 m DONE", game.NEON_GREEN, now)]

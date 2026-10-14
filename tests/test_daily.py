@@ -71,10 +71,9 @@ def test_ranked_rules_same_moves_for_everyone_and_no_upgrades(g):
 
 def test_one_life_and_no_revive_is_earned(g):
     g.start_daily()
-    g.player.world_x = game.SPAWN_X + game.REVIVE_EARN_M * game.PX_PER_M
+    g.player.world_x = game.SPAWN_X + 1000 * game.PX_PER_M
     g.update(1 / 60)
     assert g.revives == 0
-    assert not g._banner_wanted('revive')                       # and no banner saying otherwise
     g.player.health = 0
     g.update(1 / 60)
     assert g.state == game.STATE_GAME_OVER

@@ -190,3 +190,8 @@ def test_the_tutorials_end_card_holds_the_course_back_as_the_pause_does(g, monke
     g.state = game.STATE_TUTORIAL_END
     g.draw()
     assert held
+
+
+def test_the_menus_page_is_dark_enough_that_the_city_stays_behind_the_text():
+    """At 120 of 255 the city still overpowered the lists over it."""
+    assert game.MENU_DIM >= 175

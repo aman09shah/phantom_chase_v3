@@ -297,10 +297,8 @@ COMBO_MISS_PX = 120             # a coin this far behind the player was missed
 
 # ---- continues --------------------------------------------------------------------------
 # A continue costs a revive token, never coins: continues used to take 100, then 200,
-# then 400 from savings, at the moment the player had just failed.  One token is
-# earned each run by getting this far, and announced in the middle of the screen when it
-# is; each Revival Potion level starts a run with one.
-REVIVE_EARN_M = 150
+# then 400 from savings, at the moment the player had just failed.  Tokens come only
+# from the shop: each Revival Potion level starts a run with one.
 # The Daily Run: one level a day, the same for every attempt, on ranked rules --
 # everyone runs with the same moves, nothing that changes the score, and one life.
 DAILY_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1}

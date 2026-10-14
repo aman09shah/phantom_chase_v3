@@ -37,7 +37,7 @@ SCREENS = {"guide": ("open_guide", "GAME GUIDE"), "stats": ("open_stats", "STATS
 def test_each_screen_has_the_city_behind_it_and_the_heading_in_the_column(g, monkeypatch, screen):
     opener, title = SCREENS[screen]
     headings, cities, grids = [], [], []
-    monkeypatch.setattr(MenuSystem, "draw_heading", lambda self, s, t, c="": headings.append(t))
+    monkeypatch.setattr(MenuSystem, "draw_heading", lambda self, s, t, c="", scrim=True: headings.append(t))
     monkeypatch.setattr(MenuSystem, "draw_city", lambda self, s, t=None, **k: cities.append(True))
     real_fill = game.screen.fill
     monkeypatch.setattr(game.screen, "fill", lambda colour, *a, **k: (
@@ -134,35 +134,6 @@ def test_the_mode_cards_fill_the_menus_margins_under_the_heading(g):
             assert game.get_font(g.CARD_TEXT_PX).size(line)[0] <= card.w - 24, line
 
 
-def test_no_plate_covers_the_headings_small_print(g):
-    caption_bottom = MenuSystem.COL_RULE_Y + 12 + 22
-    g.open_shop()
-    plates = [g.shop_list_plate(), g.guide_index_plate()]
-    plates += [m.column_plate_rect() for m in (g.settings_menu, g.controls_menu, g.pause_menu, g.pad_menu)]
-    for plate in plates:
-        assert plate.top >= caption_bottom, plate
-
-
-# ---- one plate under everything -----------------------------------------------------------
-
-def test_every_list_sits_on_a_plate_as_opaque_as_the_preview(g):
-    """The shop's list, the guide's index and the overlays' rows sat on the scrim alone, with the
-    city showing through, beside a preview on a solid plate."""
-    assert game.PLATE[3] >= 220
-    for menu in (g.settings_menu, g.controls_menu, g.pause_menu, g.tutorial_end_menu):
-        plate = menu.column_plate_rect()
-        for b in menu.buttons.values():
-            if not b["hidden"]:
-                assert plate.contains(b["rect"])
-    g.open_shop()
-    plate = g.shop_list_plate()
-    for i in range(min(4, len(g._shop_rows()))):
-        assert plate.contains(g._shop_row_rect(i))
-    g.open_guide()
-    plate = g.guide_index_plate()
-    assert all(plate.contains(r) for r in g._guide_index_rows())
-
-
 def test_the_shop_caption_has_no_coin_floating_after_it(g, monkeypatch):
     drawn = []
     monkeypatch.setattr(g, "_draw_coin_icon", lambda x, y, r: drawn.append((x, y)))
@@ -193,16 +164,29 @@ def test_no_menu_is_left_in_the_old_look(g):
     assert not hasattr(MenuSystem, "_draw_buttons")
 
 
-def test_the_notes_under_a_list_stay_on_its_plate(g):
-    g.open_settings(game.STATE_MENU)
-    g.open_controls()
-    for view, menu in (("keyboard", g.controls_menu), ("controller", g.pad_menu)):
-        g.show_controls(view)
-        g.draw()
-        lines = [("ENTER on an action, then press its new key  (ESC cancels)", None)] if view == "keyboard" else             [("Select an action, then press its new button.  START always pauses.", None)]
-        plate = menu.column_plate_rect(g.column_notes_h(lines), g.column_notes_w(lines))
-        assert plate.right >= MenuSystem.MENU_LEFT + 3 + g.column_notes_w(lines), view
-    g.show_controls("controller")
-    g._pad_rebinding = None
-    shown = [("Select an action, then press its new button.", None), ("START always pauses.", None)]
-    assert g.pad_menu.column_plate_rect(0, g.column_notes_w(shown)).right < 570 + 60   # clear of the pad's labels
+PAGES = {**SCREENS, "settings": ("open_settings", "SETTINGS")}
+
+
+@pytest.mark.parametrize("screen", sorted(PAGES))
+def test_the_page_is_darkened_evenly_as_the_pause_darkens_the_run(g, monkeypatch, screen):
+    """One layer over the whole city, the pause's own -- not a plate under each list, which put
+    patches of different sizes over the city."""
+    pages, fills = [], []
+    real_page, real_alpha = MenuSystem.draw_page, game.alpha_rect
+    monkeypatch.setattr(MenuSystem, "draw_page", lambda self, *a, **k: pages.append(True) or real_page(self, *a, **k))
+    monkeypatch.setattr(game, "alpha_rect", lambda w, h, colour, *a: (
+        fills.append((w, h)) if len(colour) == 4 and colour[3] >= 200 and w * h > 20_000 else None) or real_alpha(w, h, colour, *a))
+    opener, _ = PAGES[screen]
+    getattr(g, opener)(*([game.STATE_MENU] if screen == "settings" else []))
+    g.draw()
+    assert pages == [True], screen
+    assert not fills, f"{screen}: a plate over the page {fills}"
+    assert game.Game.PAUSE_DIM == game.MENU_DIM
+
+
+def test_the_tutorials_end_card_holds_the_course_back_as_the_pause_does(g, monkeypatch):
+    held = []
+    monkeypatch.setattr(g, "_draw_paused_world", lambda: held.append(True))
+    g.state = game.STATE_TUTORIAL_END
+    g.draw()
+    assert held

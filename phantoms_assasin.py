@@ -567,11 +567,11 @@ SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the 
 SHOP_LIST_X, SHOP_LIST_W = 84, 590            # 84: the menus' column, MenuSystem.MENU_LEFT
 SHOP_STATUS_W = 120
 SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
-# What every list, card and panel in the menus sits on: the shop preview's plate.  The lists
-# sat on the menu's scrim alone, which leaves the city showing through them.
-PLATE = (6, 8, 18, 225)
-PLATE_PAD = 18                      # a column's plate reaches this far out from its rows...
-PLATE_TOP = 6                       # ...but only this far above them: the heading's small print is there
+# The screens opened from the menu darken the whole city behind them evenly, exactly as the
+# pause darkens the run: one layer over the page, not a plate under each list -- plates of
+# different sizes over the city read as patches.
+MENU_DIM = 120          # of 255: a little over half its light
+CARD_EDGE = (40, 46, 72)            # a card or panel on the dimmed page: its outline, not a fill
 # The guide: its sections listed down the column, the page on a plate beside them
 GUIDE_PLATE = pygame.Rect(440, 170, 1280 - 84 - 440, 720 - 62 - 170)
 GUIDE_PAD = 24                      # the page's text from the plate's left edge (and its right)
@@ -4712,7 +4712,7 @@ class MenuSystem:
             self.reset_hover()
 
     def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0,
-             caption="", keys=(), below=0, wide=0):
+             caption="", keys=(), scrim=True):
         t = pygame.time.get_ticks() / 1000
 
         if is_main_menu:
@@ -4720,7 +4720,7 @@ class MenuSystem:
         else:
             # Every other menu is the column.  The boxed buttons over a flat grid under a
             # centred title, which the pause, settings, stats and the rest used to be, are gone.
-            self.draw_column(surface, title, caption, keys, t, below, wide)
+            self.draw_column(surface, title, caption, keys, t, scrim)
 
     # ---- the overlay menus: pause, settings, controls, the tutorial's end card ------------
     # They were stacks of identical outlined boxes down the middle of the screen -- the look
@@ -4749,20 +4749,21 @@ class MenuSystem:
         name, sep, value = text.partition(': ')
         return (name, value) if sep else (text, None)
 
-    def draw_column(self, surface, title, caption="", keys=(), t=None, below=0, wide=0):
-        """The overlay over whatever is already drawn: scrim, heading, list on its plate, keys.
-
-        *below* stretches the plate down over that many px of notes under the rows."""
+    def draw_column(self, surface, title, caption="", keys=(), t=None, scrim=True):
+        """The overlay over whatever is already drawn: scrim, heading, list, keys."""
         t = pygame.time.get_ticks() / 1000 if t is None else t
-        self.draw_heading(surface, title, caption)
-        self._draw_column_rows(surface, t, self._menu_cache(), below, wide)
+        self.draw_heading(surface, title, caption, scrim)
+        self._draw_column_rows(surface, t, self._menu_cache())
         self.draw_key_strip(surface, keys)
 
-    def draw_heading(self, surface, title, caption=""):
+    def draw_heading(self, surface, title, caption="", scrim=True):
         """The scrim and the column's heading, rule and small print -- and none of this menu's
-        own rows, for a screen with a list of its own (the shop) under the heading."""
+        own rows, for a screen with a list of its own (the shop) under the heading.  *scrim*
+        False on a page already darkened evenly (draw_page): the scrim would darken it again,
+        down the left only."""
         cache = self._menu_cache()
-        gfx.blit(surface, cache['scrim'], (0, 0))
+        if scrim:
+            gfx.blit(surface, cache['scrim'], (0, 0))
         x = self.MENU_LEFT
         head = text_surface(title, 58, WHITE)
         gfx.blit(surface, head, (x, self.COL_HEAD_Y))
@@ -4770,21 +4771,7 @@ class MenuSystem:
         if caption:
             gfx.blit(surface, cache['mono'].render(caption, True, (120, 132, 170)), (x + 3, self.COL_RULE_Y + 12))
 
-    def column_plate_rect(self, below=0, wide=0):
-        """The plate behind this menu's rows (and *below* px more, *wide* px wide, for notes under them)."""
-        rows = [b['rect'] for b in self.buttons.values() if not b['hidden']]
-        if not rows:
-            return None
-        top = min(r.top for r in rows) - PLATE_TOP
-        bottom = max(r.bottom for r in rows) + PLATE_PAD + below
-        left = min(r.left for r in rows) - PLATE_PAD
-        right = max(max(r.right for r in rows), left + PLATE_PAD + 3 + wide) + PLATE_PAD
-        return pygame.Rect(left, top, right - left, bottom - top)
-
-    def _draw_column_rows(self, surface, t, cache, below=0, wide=0):
-        plate = self.column_plate_rect(below, wide)
-        if plate is not None:
-            gfx.blit(surface, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
+    def _draw_column_rows(self, surface, t, cache):
         sel_y = self._ease_selector(t)
         chosen = self.buttons.get(self.selected)
         if sel_y is not None:
@@ -4844,6 +4831,11 @@ class MenuSystem:
             x += does.get_width() + 30
             spans.append(span)
         return spans
+
+    def draw_page(self, surface, chase=True):
+        """The city, darkened evenly all over: what every screen opened from the menu sits on."""
+        self.draw_city(surface, chase=chase)
+        gfx.blit(surface, dim_overlay(MENU_DIM), (0, 0))
 
     def draw_city(self, surface, t=None, chase=True):
         """The main menu's city and its chase on their own, for the screens opened from it.
@@ -7492,17 +7484,13 @@ class Game:
     )
 
     def _draw_tutorial_end(self):
-        self._draw_game(live=False)
+        self._draw_paused_world()                   # held back as the pause holds the run
         menu = self.tutorial_end_menu
         menu.draw(screen, "THAT'S EVERYTHING", caption="NOW RUN.", keys=self.overlay_keys(STATE_TUTORIAL_END))
         # What is left to learn, under the list in the same column, one thing a paragraph
         rows = [b['rect'] for b in menu.buttons.values()]
         y, width = max(r.bottom for r in rows) + 34, 640       # inside the scrim, few orphaned words
         font = get_font(24)
-        parts = [wrap_text(font, line, width) for line in self.TUTORIAL_END_LINES]
-        h = sum(28 * len(p) + 12 for p in parts) + 2 * 14 - 12
-        gfx.blit(screen, alpha_rect(width + 16 + 2 * PLATE_PAD, h, PLATE, 4),
-                 (MenuSystem.MENU_LEFT - PLATE_PAD, y - 14))        # on a plate, as the list above it is
         for line in self.TUTORIAL_END_LINES:
             gfx.rect(screen, (0, 130, 150), (MenuSystem.MENU_LEFT, y + 3, 2, 18))
             for part in wrap_text(font, line, width):
@@ -8120,17 +8108,18 @@ class Game:
         """PLAY: the three modes as cards, the tutorial under them and the missions under that --
         on plates, over the menu's city, under the column's heading.  The cards were boxes with
         coloured outlines over a flat grid under a centred title."""
-        self.menu.draw_city(screen, chase=False)        # the missions reach down over the street
+        self.menu.draw_page(screen, chase=False)        # the missions reach down over the street
         self.modes_menu.draw_heading(screen, "PLAY", "WHO CHASES YOU?")
         best = self.stats.get('best_by_mode', {})
         for mode, card in self._mode_cards().items():
             name, colour, tagline, lines = MODE_INFO[mode]
             reason = self.mode_unavailable(mode)
             chosen = mode == self._mode_choice and not reason
-            gfx.blit(screen, alpha_rect(card.w, card.h, PLATE, 4), card.topleft)
             if chosen:
                 gfx.blit(screen, edge_glow(card.w, card.h, colour, 40), card.topleft)
                 gfx.rect(screen, colour, card, 2, border_radius=4)
+            else:
+                gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
             bar = colour if chosen else ((60, 62, 80) if reason else tuple(c // 2 for c in colour))
             gfx.rect(screen, bar, (card.x, card.y + 8, 3, card.h - 16))
             ink = (110, 110, 125) if reason else (205, 205, 222)
@@ -8152,16 +8141,16 @@ class Game:
             gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
         self._draw_tutorial_bar()
         plate = self._missions_plate()
-        gfx.blit(screen, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
         self._draw_missions_panel(plate.y + 10, left=plate.x + 24, width=plate.w - 48)
         self._draw_back_strip(self.modes_keys())
 
     def _draw_tutorial_bar(self):
         bar, chosen = self._tutorial_bar(), self._mode_choice == 'tutorial'
-        gfx.blit(screen, alpha_rect(bar.w, bar.h, PLATE, 4), bar.topleft)
         if chosen:
             gfx.blit(screen, edge_glow(bar.w, bar.h, NEON_GREEN, 40), bar.topleft)
             gfx.rect(screen, NEON_GREEN, bar, 2, border_radius=4)
+        else:
+            gfx.rect(screen, CARD_EDGE, bar, 1, border_radius=4)
         gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), (bar.x, bar.y + 6, 3, bar.h - 12))
         label = text_surface("TUTORIAL: EVERY MOVE, SAFELY", 28, WHITE if chosen else (200, 200, 215))
         gfx.blit(screen, label, (bar.centerx - label.get_width() // 2, bar.centery - label.get_height() // 2))
@@ -8978,9 +8967,9 @@ class Game:
         elif self.state == STATE_SETTINGS:
             if self._reset_armed and self.settings_menu.selected != 'reset':
                 self._disarm_reset()
-            self._draw_overlay_world()
+            scrim = self._draw_overlay_world()
             self.settings_menu.draw(screen, "SETTINGS", caption="SOUND, SCREEN AND CONTROLS",
-                                    keys=self.overlay_keys(STATE_SETTINGS))
+                                    keys=self.overlay_keys(STATE_SETTINGS), scrim=scrim)
             self._draw_setting_help()
         elif self.state == STATE_CONTROLS:
             self._draw_controls()
@@ -9845,7 +9834,7 @@ class Game:
 
         It was a centred cyan title with a purple shadow over a flat grid, and every section
         under a coloured bar the width of the screen."""
-        self.menu.draw_city(screen, chase=False)         # the page reaches down over the street
+        self.menu.draw_page(screen, chase=False)         # the page reaches down over the street
         self.menu.draw_heading(screen, "GAME GUIDE", "HOW THE CHASE WORKS")
         self._draw_guide_index()
         self._draw_guide_page()
@@ -9865,14 +9854,7 @@ class Game:
         return [pygame.Rect(MenuSystem.MENU_LEFT, MenuSystem.COL_TOP + i * step, GUIDE_INDEX_W, GUIDE_INDEX_H)
                 for i in range(n)]
 
-    def guide_index_plate(self):
-        rows = self._guide_index_rows()
-        top, bottom = rows[0].top - PLATE_TOP, rows[-1].bottom + PLATE_PAD
-        return pygame.Rect(rows[0].left - PLATE_PAD, top, GUIDE_INDEX_W + 2 * PLATE_PAD, bottom - top)
-
     def _draw_guide_index(self):
-        plate = self.guide_index_plate()
-        gfx.blit(screen, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
         current, hover = self._guide_current(), mouse_pos()
         for i, ((title, colour, _), r) in enumerate(zip(self._get_guide_sections(), self._guide_index_rows())):
             hot = i == current
@@ -9976,7 +9958,6 @@ class Game:
 
     def _draw_guide_page(self):
         plate = GUIDE_PLATE
-        gfx.blit(screen, alpha_rect(plate.w, plate.h, PLATE, 4), plate.topleft)
         gfx.rect(screen, NEON_CYAN, (plate.x, plate.y + 8, 3, plate.h - 16))      # the shop's plate
         view = pygame.Rect(plate.x, plate.y + 14, plate.w, self._guide_view_h())
         scroll = getattr(self, '_guide_scroll', 0)
@@ -10023,14 +10004,6 @@ class Game:
     def _scroll_guide(self, delta):
         self._guide_scroll = max(0, min(self._guide_max_scroll(), getattr(self, '_guide_scroll', 0) + delta))
 
-    def shop_list_plate(self):
-        """The plate behind the tabs and the list: down to the last row, or the list's foot."""
-        rows = len(self._shop_rows())
-        last = self._shop_row_rect(rows - 1).bottom if rows else SHOP_LIST_TOP
-        bottom = min(SHOP_LIST_BOTTOM, max(SHOP_LIST_TOP, last)) + PLATE_PAD
-        top = SHOP_LIST_TOP - PLATE_TOP       # under the tabs, which head it
-        return pygame.Rect(SHOP_LIST_X - PLATE_PAD, top, SHOP_LIST_W + 2 * PLATE_PAD + 24, bottom - top)
-
     def shop_caption(self):
         avail = self.total_coins + (self.player.coins if self.player else 0)
         return f"{avail:,} COINS TO SPEND"
@@ -10050,10 +10023,8 @@ class Game:
         It was the last screen in the old look -- a centred yellow title, rounded tabs, a
         stack of filled boxes with big yellow prices and a boxed BACK over a flat grid -- and
         stepping into it from the menu was stepping into another game."""
-        self.menu.draw_city(screen)
+        self.menu.draw_page(screen)
         self.menu.draw_heading(screen, "SHOP", self.shop_caption())
-        list_plate = self.shop_list_plate()
-        gfx.blit(screen, alpha_rect(list_plate.w, list_plate.h, PLATE, 4), list_plate.topleft)
         self._draw_shop_tabs()
         avail = self.total_coins + (self.player.coins if self.player else 0)
         mono = self.menu._menu_cache()['mono']
@@ -10418,7 +10389,6 @@ class Game:
                   + (10 + 42 * len(changes) if changes else 0)
                   + (52 if view['price'] is not None else 8) + 6)
         panel = self._shop_panel = pygame.Rect(x, top, w, height)
-        gfx.blit(screen, alpha_rect(panel.w, panel.h, PLATE, 4), panel.topleft)
         gfx.rect(screen, NEON_CYAN, (x, top + 8, 3, panel.h - 16))      # the settings help's plate
 
         gfx.blit(screen, text_surface(view['title'][:26], 30, WHITE), (x + 20, top + 14))
@@ -10788,7 +10758,6 @@ class Game:
         width = max(font.size(line)[0] for line, _ in rows)          # the card fits what it says
         height = 24 * len(rows) + 8 * (len(paragraphs) - 1) + 28
         top = MenuSystem.COL_TOP
-        gfx.blit(screen, alpha_rect(width + 40, height, PLATE, 4), (x - 16, top))
         gfx.rect(screen, NEON_CYAN, (x - 16, top + 6, 3, height - 12))
         y, paragraph = top + 14, 0
         for line, i in rows:
@@ -10800,7 +10769,7 @@ class Game:
             y += 24
 
     def _draw_controls(self):
-        self._draw_overlay_world()
+        self._overlay_scrim = self._draw_overlay_world()
         if self._controls_view == 'controller':
             self._draw_pad_controls()
             return
@@ -10808,7 +10777,7 @@ class Game:
         lines += [("ENTER on an action, then press its new key  (ESC cancels)", (150, 160, 190)),
                   ("CONTROLLER shows your pad, and remaps it", (150, 160, 190))]
         self.controls_menu.draw(screen, "CONTROLS", caption="KEYBOARD", keys=self.overlay_keys(STATE_CONTROLS),
-                                below=self.column_notes_h(lines), wide=self.column_notes_w(lines))
+                                scrim=self._overlay_scrim)
         self._draw_column_notes(self.controls_menu, lines)
 
     def _draw_back_strip(self, keys):
@@ -10819,16 +10788,6 @@ class Game:
 
     NOTE_H = 26
 
-    @classmethod
-    def column_notes_h(cls, lines):
-        """How far a list's plate reaches down to take *lines* of notes under it."""
-        return 6 + cls.NOTE_H * len(lines) if lines else 0
-
-    @staticmethod
-    def column_notes_w(lines):
-        """...and how wide, to take the longest of them."""
-        return max((get_font(22).size(text)[0] for text, _ in lines), default=0)
-
     def _draw_column_notes(self, menu, lines):
         """A line or two in an overlay's column, just under its list (and on its plate)."""
         y = max(b['rect'].bottom for b in menu.buttons.values() if not b['hidden']) + 22
@@ -10838,13 +10797,16 @@ class Game:
             y += self.NOTE_H
 
     def _draw_overlay_world(self):
-        """Under settings and controls: the run they were opened from, or the menu's city."""
+        """Under settings and controls: the run they were opened from, or the menu's city,
+        darkened evenly.  True when the column still wants its scrim (over the paused run)."""
         if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
             self._draw_paused_world()
-        else:     # the controller page's pad and its caption reach down over the street
-            self.menu.draw_city(screen, chase=not (self.state == STATE_CONTROLS and self._controls_view == 'controller'))
+            return True
+        # the controller page's pad and its caption reach down over the street
+        self.menu.draw_page(screen, chase=not (self.state == STATE_CONTROLS and self._controls_view == 'controller'))
+        return True
 
-    PAUSE_DIM = 120         # of 255: the run held back to a little over half its light
+    PAUSE_DIM = MENU_DIM    # the run held back to a little over half its light, as the menus' city is
 
     def _draw_paused_world(self):
         """The run, frozen and held back.  Laid straight over it, with nothing between, the
@@ -10876,7 +10838,7 @@ class Game:
             lines += [("Select an action, then press its new button.", (150, 160, 190)),
                       ("START always pauses.", (150, 160, 190))]      # two lines: one ran under the pad's labels
         self.pad_menu.draw(screen, "CONTROLS", caption="CONTROLLER", keys=self.overlay_keys(STATE_CONTROLS),
-                           below=self.column_notes_h(lines), wide=self.column_notes_w(lines))
+                           scrim=self._overlay_scrim)
         family = self.input.pad_family()
         name = self.input.pad_name()
         self._draw_pad_diagram(570, 150, family)
@@ -10994,7 +10956,7 @@ class Game:
         """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py),
         on plates over the menu's city under the column's heading -- not a centred cyan title on
         a flat grid, as it was."""
-        self.menu.draw_city(screen, chase=False)         # the totals reach down over the street
+        self.menu.draw_page(screen, chase=False)         # the totals reach down over the street
         self.stats_menu.draw_heading(screen, "STATS", self.stats_caption())
         on_pad = self.input.last_device == 'pad'
         self._draw_back_strip([(pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])

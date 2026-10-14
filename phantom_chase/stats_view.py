@@ -25,7 +25,7 @@ CHART_RECT = pygame.Rect(84, 260, 664, 280)
 ENDINGS_RECT = pygame.Rect(762, 260, 434, 280)
 STRIP_RECT = pygame.Rect(84, 554, 1112, 44)
 
-PANEL = (6, 8, 18, 225)         # the shop preview's plate
+EDGE = (40, 46, 72)             # a panel on the evenly darkened page: an outline, not a fill
 GRID = (36, 40, 66)
 DIM = (120, 128, 170)
 SOFT = (200, 204, 224)
@@ -97,7 +97,7 @@ def _mono(px):
 
 
 def _panel(surface, rect, title=None):
-    gfx.blit(surface, alpha_rect(rect.w, rect.h, PANEL, 4), rect.topleft)
+    gfx.rect(surface, EDGE, rect, 1, border_radius=4)
     if title:
         gfx.blit(surface, _mono(19).render(title, True, DIM), (rect.x + 18, rect.y + 14))
 

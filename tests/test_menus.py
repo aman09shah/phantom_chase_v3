@@ -144,21 +144,49 @@ def test_revival_potions_start_a_run_with_revive_tokens(g):
     assert g.revives == 2
 
 
-def test_going_far_without_a_potion_earns_no_revive(g):
-    # A free token used to arrive at 150 m: a player with no potion and the shop
-    # reading REVIVE TOKENS 0 was offered a continue anyway, and took it.
-    _play(g)
-    g.sim.player.world_x = game.SPAWN_X + 2000 * game.PX_PER_M
+def _reach_the_token(g):
+    g.sim.player.world_x = game.SPAWN_X + game.REVIVE_EARN_M * game.PX_PER_M
     g.update(1 / 60)
+
+
+def test_a_run_earns_a_revive_by_getting_far_enough(g):
+    _play(g)
     assert g.revives == 0
-    _die(g)
-    assert g.state == game.STATE_GAME_OVER
+    _reach_the_token(g)
+    assert g.revives == 1
+    g.update(1 / 60)
+    assert g.revives == 1                                   # once a run
 
 
-def test_nothing_tells_the_player_a_revive_is_earned():
-    # The tutorial's end card said to "earn one as you go" after the free token went
-    lines = " ".join(game.Game.TUTORIAL_END_LINES).lower()
-    assert "revive" in lines and "earn" not in lines
+def test_picking_up_the_revive_says_so_in_the_middle_of_the_screen(g):
+    # It used to be a word turning white in the corner for a second and a half: a player
+    # with no potions was offered a continue and could not tell where the token came from.
+    _play(g)
+    _reach_the_token(g)
+    g.draw()
+    assert g._banner_now == 'revive'
+    head, name, how = g.revive_banner_lines()
+    assert head == "REVIVE TOKEN PICKED UP"
+    assert str(game.REVIVE_EARN_M) in name
+    assert "CONTINUE" in how
+
+
+def test_the_revive_banner_waits_for_a_new_move_rather_than_being_lost(g):
+    _play(g)
+    g._new_move = ('dash', g.game_time)
+    _reach_the_token(g)
+    g.draw()
+    assert g._banner_now == 'new_move'
+    for _ in range(int((g.NEW_MOVE_S + 0.2) * 60)):        # the move has its say, a frame at a time
+        g.sim.game_time += 1 / 60
+        g.draw()
+    assert g._banner_now == 'revive'
+
+
+
+def test_the_tutorial_end_card_says_where_revives_come_from():
+    lines = " ".join(game.Game.TUTORIAL_END_LINES)
+    assert f"{game.REVIVE_EARN_M} m" in lines and "shop" in lines
 
 
 def test_without_a_token_death_ends_the_run(g):

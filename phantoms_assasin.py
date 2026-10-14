@@ -4643,6 +4643,7 @@ class MenuSystem:
         self.font_lg = get_font(74)
         self.font_md = get_font(48)
         self.font_sm = get_font(36)
+        self.column = False    # drawn as a column in the main menu's language (draw_column)
 
     def add_button(self, name, text, rect, callback, adjust=None):
         """*adjust*, if given, is called with -1 / +1 for LEFT / RIGHT while selected."""
@@ -4669,10 +4670,12 @@ class MenuSystem:
             self.reset_hover()
 
     def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0,
-             backdrop=True):
+             backdrop=True, caption="", keys=()):
         t = pygame.time.get_ticks() / 1000
 
-        if is_main_menu:
+        if self.column:
+            self.draw_column(surface, title, caption, keys, t)
+        elif is_main_menu:
             self._draw_main_menu(surface, title, t, high_score, total_coins, menu_elapsed)
         else:
             # Pause, settings and stats.  backdrop=False draws over whatever is
@@ -4762,6 +4765,112 @@ class MenuSystem:
             if glitch_amount <= 0:
                 cache[key] = btn_surf
             gfx.blit(surface, btn_surf, (draw_rect.x - 10, draw_rect.y - 10))
+
+    # ---- the overlay menus: pause, settings, controls, the tutorial's end card ------------
+    # They were stacks of identical outlined boxes down the middle of the screen -- the look
+    # the main menu left behind -- so stepping from the menu into SETTINGS, or pausing a
+    # run, felt like stepping into another game.  They speak the main menu's language now:
+    # a heading over the same rule with a line of small print, the list as labels with a
+    # bar and a marker that glides between them, a strip of keys along the bottom, and the
+    # world -- the run that is paused, or the city -- left alone on the right.
+    COL_HEAD_Y = 58
+    COL_RULE_Y = 128
+    COL_TOP = 170                       # the first row
+    COL_TIGHT_H, COL_TIGHT_GAP = 32, 5  # settings: a dozen rows, ending above the menu's street
+    ROW_IDLE = (150, 162, 196)          # the main menu's own colours for a row at rest...
+    ROW_BAR = (46, 58, 84)              # ...and the bar beside it
+    STRIP_KEY, STRIP_WHAT = (176, 190, 226), (74, 86, 120)
+
+    @classmethod
+    def column_row(cls, i, tight=False, width=None):
+        """Row *i* of an overlay's list: the main menu's rows, or tighter ones for long lists."""
+        h, gap = (cls.COL_TIGHT_H, cls.COL_TIGHT_GAP) if tight else (cls.MENU_ROW_H, cls.MENU_ROW_GAP)
+        return pygame.Rect(cls.MENU_LEFT, cls.COL_TOP + (h + gap) * i, width or cls.MENU_COL_W, h)
+
+    @staticmethod
+    def split_label(text):
+        """'SOUND: ON' as ('SOUND', 'ON'): a setting reads as a name and its value."""
+        name, sep, value = text.partition(': ')
+        return (name, value) if sep else (text, None)
+
+    def draw_column(self, surface, title, caption="", keys=(), t=None):
+        """The overlay over whatever is already drawn: scrim, heading, list, keys."""
+        t = pygame.time.get_ticks() / 1000 if t is None else t
+        cache = self._menu_cache()
+        gfx.blit(surface, cache['scrim'], (0, 0))
+        x = self.MENU_LEFT
+        head = text_surface(title, 58, WHITE)
+        gfx.blit(surface, head, (x, self.COL_HEAD_Y))
+        gfx.line(surface, (0, 70, 95), (x, self.COL_RULE_Y), (x + self.MENU_COL_W, self.COL_RULE_Y), 2)
+        if caption:
+            gfx.blit(surface, cache['mono'].render(caption, True, (120, 132, 170)), (x + 3, self.COL_RULE_Y + 12))
+        self._draw_column_rows(surface, t, cache)
+        self.draw_key_strip(surface, keys)
+
+    def _draw_column_rows(self, surface, t, cache):
+        sel_y = self._ease_selector(t)
+        chosen = self.buttons.get(self.selected)
+        if sel_y is not None:
+            r = chosen['rect']
+            gfx.blit(surface, edge_glow(r.width, r.height, NEON_CYAN, 60), (r.x, sel_y))
+            gfx.rect(surface, NEON_CYAN, (r.x, sel_y + 4, 4, r.height - 8))
+        for name, btn in self.buttons.items():
+            if btn['hidden']:
+                continue
+            r = btn['rect']
+            hot = name == self.selected or btn['hover']
+            tight = r.height < self.MENU_ROW_H
+            if not (hot and sel_y is not None):
+                gfx.rect(surface, NEON_CYAN if hot else self.ROW_BAR, (r.x, r.y + 4, 4 if hot else 2, r.height - 8))
+            label, value = self.split_label(btn['text'])
+            warn = name == 'reset' and btn['text'] != "RESET PROGRESS"   # armed, or done
+            if warn:
+                label, value = btn['text'], None
+            colour = NEON_RED if warn else WHITE if hot else self.ROW_IDLE
+            words = text_surface(label, 27 if tight else 36, colour)
+            gfx.blit(surface, words, (r.x + 34, r.y + (r.height - words.get_height()) // 2))
+            if value is not None:
+                vs = cache['mono'].render(value, True, NEON_CYAN if hot else (110, 150, 185))
+                vx = r.right - 14 - vs.get_width() - (18 if btn['adjust'] else 0)
+                vy = r.y + (r.height - vs.get_height()) // 2
+                gfx.blit(surface, vs, (vx, vy))
+                if btn['adjust'] and hot:                      # it moves with LEFT and RIGHT
+                    cy = r.y + r.height // 2
+                    for tip, back in ((vx - 14, vx - 7), (r.right - 14, r.right - 21)):
+                        gfx.polygon(surface, NEON_CYAN, ((tip, cy), (back, cy - 5), (back, cy + 5)))
+            if hot:
+                my = (sel_y if sel_y is not None else r.y) + r.height // 2
+                mx = r.x + 14
+                gfx.polygon(surface, NEON_CYAN, ((mx, my - 6), (mx + 10, my), (mx, my + 6)))
+
+    def draw_key_strip(self, surface, keys):
+        """The strip along the bottom, as the main menu's: what to press, and what it does."""
+        if not keys:
+            return
+        mono, y = self._menu_cache()['mono'], HEIGHT - 34
+        gfx.line(surface, (26, 32, 50), (self.MENU_LEFT, y - 14), (WIDTH - self.MENU_LEFT, y - 14), 1)
+        x = self.MENU_LEFT
+        for key, what in keys:
+            tag = mono.render(key, True, self.STRIP_KEY)
+            gfx.blit(surface, tag, (x, y))
+            x += tag.get_width() + 10
+            does = mono.render(what, True, self.STRIP_WHAT)
+            gfx.blit(surface, does, (x, y))
+            x += does.get_width() + 30
+
+    def draw_city(self, surface, t=None):
+        """The main menu's city and its chase on their own, for the screens opened from it."""
+        t = pygame.time.get_ticks() / 1000 if t is None else t
+        cache = self._menu_cache()
+        cam = t * self.MENU_SCROLL
+        self._menu_scene().draw(surface, cam + self._mouse_lean(t), t, game_time=self.MENU_NIGHT,
+                                world_x=self.MENU_DISTRICT_X)
+        self._draw_menu_traffic(surface, t)
+        self._draw_menu_haze(surface, cache)
+        self._draw_menu_street(surface, cam)
+        self._draw_menu_chase(surface, cam, t)
+        self._draw_menu_reflection(surface, t)
+        self._draw_menu_rain(surface, cache, t, cam)
 
     # ---- the main menu ---------------------------------------------------------------
     # The menu is the game, running, with a terminal laid over it.
@@ -4862,19 +4971,10 @@ class MenuSystem:
 
     def _draw_main_menu(self, surface, title, t, high_score, total_coins, menu_elapsed=0.0):
         cache = self._menu_cache()
-        cam = t * self.MENU_SCROLL
-        # === THE CITY ===
+        # === THE CITY, THE STREET AND THE CHASE, AND THE CITY AGAIN IN THE WET ROAD ===
         # Held at night: the neon is the point, and it reads against nothing else.  It
         # leans a little toward the mouse, the near buildings more than the far ones.
-        self._menu_scene().draw(surface, cam + self._mouse_lean(t), t, game_time=self.MENU_NIGHT,
-                                world_x=self.MENU_DISTRICT_X)
-        self._draw_menu_traffic(surface, t)
-        self._draw_menu_haze(surface, cache)
-        # === THE STREET AND THE CHASE, AND THE CITY AGAIN IN THE WET ROAD ===
-        self._draw_menu_street(surface, cam)
-        self._draw_menu_chase(surface, cam, t)
-        self._draw_menu_reflection(surface, t)
-        self._draw_menu_rain(surface, cache, t, cam)
+        self.draw_city(surface, t)
         # === SCRIM AND TITLE ===
         gfx.blit(surface, cache['scrim'], (0, 0))
         self._draw_menu_title(surface, title, t, cache)
@@ -7064,15 +7164,13 @@ class Game:
     # for a full disk or a read-only folder to tell the player.
     save_error = None
 
-    SETTINGS_TOP = 150          # clear of the title, which ends at 133
-    SETTINGS_STEP = 41          # 34 tall, so a 7px gutter, and the last row clears HEIGHT-40
 
     def _setup_menus(self):
         bw, bh = 300, 56; sy = 196; sp = 66
         x = WIDTH // 2 - bw // 2
 
         def row(i):
-            return pygame.Rect(x, sy + sp * i, bw, bh)
+            return MenuSystem.column_row(i)
 
         def menu_row(i):
             """A row of the main menu's list, down the left column beside the city."""
@@ -7103,13 +7201,8 @@ class Game:
         # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
         # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
-            # Thirteen of these have to fit under the title and above the bottom of
-            # the screen.  They used to start at 128, which is inside the title --
-            # SETTINGS is lettered at 74 and stands 50 pixels tall from y=80 -- and
-            # ran at a 42px step with a 38px box, leaving a 4px gutter that read as
-            # one solid slab of buttons.  "ADAPTIVE DIFFICULTY: OFF" is why they are
-            # wider than the standard 300px button.
-            return pygame.Rect(WIDTH // 2 - 260, self.SETTINGS_TOP + self.SETTINGS_STEP * i, 520, 34)
+            # A dozen rows under the heading: tighter than the main menu's
+            return MenuSystem.column_row(i, tight=True)
 
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
@@ -7144,7 +7237,7 @@ class Game:
         self.controls_menu.add_button('back', 'BACK', wide_row(len(ACTIONS) + 2), self.close_controls)
         # The controller page: actions down the left, the pad drawn on the right
         def pad_row(i):
-            return pygame.Rect(40, 140 + 52 * i, 500, 44)
+            return MenuSystem.column_row(i, tight=True)
         self.pad_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
             self.pad_menu.add_button(action, ACTION_LABELS[action], pad_row(i),
@@ -7155,6 +7248,9 @@ class Game:
         self.pad_menu.add_button('back', 'BACK', pad_row(len(ACTIONS) + 2), self.close_controls)
         self.stats_menu = MenuSystem()
         self.stats_menu.add_button('back', 'BACK', pygame.Rect(x, HEIGHT - 110, bw, bh), self.to_menu)
+        for menu in (self.pause_menu, self.tutorial_pause_menu, self.tutorial_end_menu,
+                     self.settings_menu, self.controls_menu, self.pad_menu):
+            menu.column = True
 
     # ---- simulation proxies ----------------------------------------------
     # SimCore owns the world now.  These keep the ~180 existing self.player /
@@ -7393,15 +7489,19 @@ class Game:
 
     def _draw_tutorial_end(self):
         self._draw_game(live=False)
-        gfx.blit(screen, dim_overlay(170), (0, 0))
-        self.tutorial_end_menu.draw(screen, "THAT'S EVERYTHING", backdrop=False)
-        sub_line = text_surface("Now run.", 36, NEON_GREEN)
-        gfx.blit(screen, sub_line, (WIDTH // 2 - sub_line.get_width() // 2, 140))
-        y = 420
+        menu = self.tutorial_end_menu
+        menu.draw(screen, "THAT'S EVERYTHING", caption="NOW RUN.", keys=self.overlay_keys(STATE_TUTORIAL_END))
+        # What is left to learn, under the list in the same column, one thing a paragraph
+        rows = [b['rect'] for b in menu.buttons.values()]
+        y, width = max(r.bottom for r in rows) + 34, 640       # inside the scrim, few orphaned words
+        font = get_font(24)
         for line in self.TUTORIAL_END_LINES:
-            surf = text_surface(line, 26, (205, 205, 220))
-            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
-            y += 34
+            gfx.rect(screen, (0, 130, 150), (MenuSystem.MENU_LEFT, y + 3, 2, 18))
+            for part in wrap_text(font, line, width):
+                surf = text_surface(part, 24, (205, 210, 228))
+                gfx.blit(screen, surf, (MenuSystem.MENU_LEFT + 16, y))
+                y += 28
+            y += 12
 
     def _pause_menu_now(self):
         return self.tutorial_pause_menu if self.tutorial else self.pause_menu
@@ -7805,7 +7905,11 @@ class Game:
         self._settings_return = return_state
         self.settings_menu.reset_hover()
         # Erasing progress mid-run makes no sense: offered from the main menu only
-        self.settings_menu.buttons['reset']['hidden'] = return_state == STATE_PAUSED
+        rows = self.settings_menu.buttons
+        rows['reset']['hidden'] = return_state == STATE_PAUSED
+        # ...and BACK closes up the row it leaves, rather than sitting under a hole
+        rows['back']['rect'] = rows['reset']['rect'].move(
+            0, 0 if rows['reset']['hidden'] else MenuSystem.COL_TIGHT_H + MenuSystem.COL_TIGHT_GAP)
         self._disarm_reset()
         self.state = STATE_SETTINGS
 
@@ -8832,18 +8936,15 @@ class Game:
             self._draw_crash_notice(menu_elapsed)
 
         elif self.state == STATE_PAUSED:
-            self._draw_game()
-            gfx.blit(screen, dim_overlay(150), (0, 0))
-            self._pause_menu_now().draw(screen, "PAUSED", backdrop=False)
+            self._draw_game(live=False)
+            self._pause_menu_now().draw(screen, "PAUSED", caption=self._pause_caption(),
+                                        keys=self.overlay_keys(STATE_PAUSED))
         elif self.state == STATE_SETTINGS:
             if self._reset_armed and self.settings_menu.selected != 'reset':
                 self._disarm_reset()
-            if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
-                self._draw_game()
-                gfx.blit(screen, dim_overlay(170), (0, 0))
-                self.settings_menu.draw(screen, "SETTINGS", backdrop=False)
-            else:
-                self.settings_menu.draw(screen, "SETTINGS")
+            self._draw_overlay_world()
+            self.settings_menu.draw(screen, "SETTINGS", caption="SOUND, SCREEN AND CONTROLS",
+                                    keys=self.overlay_keys(STATE_SETTINGS))
             self._draw_setting_help()
         elif self.state == STATE_CONTROLS:
             self._draw_controls()
@@ -10405,40 +10506,19 @@ class Game:
         rem_surf = self.font_sm.render(rem_text, True, (150, 150, 170))
         gfx.blit(screen, rem_surf, (cx - rem_surf.get_width() // 2, bar_y + 58))
 
-        # === YES / NO Buttons ===
-        btn_w, btn_h = 200, 60
+        # === YES / NO, as rows with their keys, like every other card ===
+        btn_w, btn_h = 220, 56
         btn_y = HEIGHT // 2 + 165
         gap = 40
-
-        # YES button
-        yes_rect = pygame.Rect(cx - btn_w - gap // 2, btn_y, btn_w, btn_h)
         mx, my = mouse_pos()
-        yes_hover = yes_rect.collidepoint(mx, my)
-        yes_bg = (20, 80, 20) if yes_hover else (15, 50, 15)
-        yes_border = NEON_GREEN if yes_hover else (80, 180, 80)
-        gfx.rect(screen, yes_bg, yes_rect, border_radius=12)
-        gfx.rect(screen, yes_border, yes_rect, 3, border_radius=12)
-        # Glow effect on hover
-        if yes_hover:
-            gs = gfx.surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
-            gfx.rect(gs, (*NEON_GREEN, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
-            gfx.blit(screen, gs, (yes_rect.x - 5, yes_rect.y - 5))
-        yes_txt = self.font.render("YES  [Y]", True, NEON_GREEN if yes_hover else WHITE)
-        gfx.blit(screen, yes_txt, yes_txt.get_rect(center=yes_rect.center))
-
-        # NO button
+        on_pad = self.input.last_device == 'pad'
+        family = self.input.pad_family()
+        yes_rect = pygame.Rect(cx - btn_w - gap // 2, btn_y, btn_w, btn_h)
         no_rect = pygame.Rect(cx + gap // 2, btn_y, btn_w, btn_h)
-        no_hover = no_rect.collidepoint(mx, my)
-        no_bg = (80, 20, 20) if no_hover else (50, 15, 15)
-        no_border = NEON_RED if no_hover else (180, 80, 80)
-        gfx.rect(screen, no_bg, no_rect, border_radius=12)
-        gfx.rect(screen, no_border, no_rect, 3, border_radius=12)
-        if no_hover:
-            gs = gfx.surface((btn_w + 10, btn_h + 10), pygame.SRCALPHA)
-            gfx.rect(gs, (*NEON_RED, 25), (0, 0, btn_w + 10, btn_h + 10), border_radius=14)
-            gfx.blit(screen, gs, (no_rect.x - 5, no_rect.y - 5))
-        no_txt = self.font.render("NO  [N]", True, NEON_RED if no_hover else WHITE)
-        gfx.blit(screen, no_txt, no_txt.get_rect(center=no_rect.center))
+        self._draw_card_action(yes_rect, "YES", pad.label('a', family) if on_pad else "Y",
+                               NEON_GREEN, True)
+        self._draw_card_action(no_rect, "NO", pad.label('b', family) if on_pad else "N",
+                               NEON_RED, no_rect.collidepoint(mx, my))
 
         # Store rects for click handling
         self._continue_yes_rect = yes_rect
@@ -10577,8 +10657,10 @@ class Game:
                 gfx.circle(spark_s, (*col, spark_a), (4, 4), 4)
                 gfx.blit(screen, spark_s, (spark_x - 4, spark_y - 4))
 
+    SETTING_HELP_X = MenuSystem.MENU_LEFT + MenuSystem.MENU_COL_W + 56
+
     def _draw_setting_help(self):
-        """What the selected settings row does, in a panel to the right of the menu."""
+        """What the selected settings row does, on a card to the right of the list."""
         menu = self.settings_menu
         key = menu.selected
         if key not in menu.buttons or menu.buttons[key]['hidden']:
@@ -10586,40 +10668,68 @@ class Game:
         paragraphs = [text for text in self._setting_help_lines(key) if text]
         if not paragraphs:
             return
-        x = menu.buttons[key]['rect'].right + 32
-        width = WIDTH - x - 28
+        x = self.SETTING_HELP_X
+        font = get_font(22)
         rows = [(line, i) for i, text in enumerate(paragraphs)
-                for line in wrap_text(self.font_sm, text, width)]
-        height = 22 * len(rows) + 8 * (len(paragraphs) - 1) + 24
-        panel = gfx.surface((width + 24, height), pygame.SRCALPHA)
-        panel.fill((10, 10, 25, 220))
-        gfx.rect(panel, (*NEON_CYAN, 120), panel.get_rect(), 1, border_radius=8)
-        gfx.blit(screen, panel, (x - 12, 140))
-        y, paragraph = 152, 0
+                for line in wrap_text(font, text, WIDTH - x - 48)]
+        width = max(font.size(line)[0] for line, _ in rows)          # the card fits what it says
+        height = 24 * len(rows) + 8 * (len(paragraphs) - 1) + 28
+        top = MenuSystem.COL_TOP
+        gfx.blit(screen, alpha_rect(width + 40, height, (6, 8, 18, 215), 4), (x - 16, top))
+        gfx.rect(screen, NEON_CYAN, (x - 16, top + 6, 3, height - 12))
+        y, paragraph = top + 14, 0
         for line, i in rows:
             if i != paragraph:
                 y += 8
                 paragraph = i
             warning = self.dda_error and key == 'adaptive_difficulty' and i == 0
-            gfx.blit(screen, self.font_sm.render(line, True, NEON_RED if warning else (200, 200, 215)), (x, y))
-            y += 22
+            gfx.blit(screen, text_surface(line, 22, NEON_RED if warning else (200, 210, 235)), (x, y))
+            y += 24
 
     def _draw_controls(self):
+        self._draw_overlay_world()
         if self._controls_view == 'controller':
             self._draw_pad_controls()
             return
-        self.controls_menu.draw(screen, "CONTROLS")
+        self.controls_menu.draw(screen, "CONTROLS", caption="KEYBOARD", keys=self.overlay_keys(STATE_CONTROLS))
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
-        lines += [("ENTER on an action, then press its new key  (ESC cancels)", (130, 130, 160)),
-                  ("CONTROLLER shows your pad, and remaps it", (130, 130, 160))]
-        y = HEIGHT - 60 - 28 * len(lines)
+        lines += [("ENTER on an action, then press its new key  (ESC cancels)", (150, 160, 190)),
+                  ("CONTROLLER shows your pad, and remaps it", (150, 160, 190))]
+        self._draw_column_notes(self.controls_menu, lines)
+
+    def _draw_column_notes(self, menu, lines):
+        """A line or two in an overlay's column, just under its list."""
+        y = max(b['rect'].bottom for b in menu.buttons.values() if not b['hidden']) + 22
         for text, colour in lines:
-            surf = self.font_sm.render(text, True, colour)
-            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
-            y += 28
+            surf = text_surface(text, 22, colour)
+            gfx.blit(screen, surf, (MenuSystem.MENU_LEFT + 3, y))
+            y += 26
+
+    def _draw_overlay_world(self):
+        """Under settings and controls: the run they were opened from, or the menu's city."""
+        if getattr(self, '_settings_return', STATE_MENU) == STATE_PAUSED:
+            self._draw_game(live=False)
+        else:
+            self.menu.draw_city(screen)
+
+    def _pause_caption(self):
+        big, small = self._hud_centre()
+        return f"{big}   {small}" if not self.tutorial else f"TUTORIAL   {big}   {small}"
+
+    def overlay_keys(self, state):
+        """The key strip under an overlay: keys on a keyboard, the pad's own buttons on a pad."""
+        on_pad = self.input.last_device == 'pad'
+        family = self.input.pad_family()
+        leave = {STATE_PAUSED: "RESUME", STATE_TUTORIAL_END: "MAIN MENU"}.get(state, "BACK")
+        keys = [("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
+                (pad.label('a', family) if on_pad else "ENTER", "SELECT")]
+        if state == STATE_SETTINGS:
+            keys.append(("LEFT / RIGHT", "ADJUST"))
+        keys.append((pad.label('b', family) if on_pad else "ESC", leave))
+        return keys
 
     def _draw_pad_controls(self):
-        self.pad_menu.draw(screen, "CONTROLS")
+        self.pad_menu.draw(screen, "CONTROLS", caption="CONTROLLER", keys=self.overlay_keys(STATE_CONTROLS))
         family = self.input.pad_family()
         name = self.input.pad_name()
         self._draw_pad_diagram(570, 150, family)
@@ -10630,12 +10740,8 @@ class Game:
         if self._pad_rebinding:
             lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
         else:
-            lines.append(("Select an action, then press its new button.  START always pauses.", (130, 130, 160)))
-        y = HEIGHT - 30 - 28 * len(lines)
-        for text, colour in lines:
-            surf = self.font_sm.render(text, True, colour)
-            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
-            y += 28
+            lines.append(("Select an action, then press its new button.  START always pauses.", (150, 160, 190)))
+        self._draw_column_notes(self.pad_menu, lines)
 
     FACE_COLOURS: ClassVar[dict] = {
         'xbox': {'a': (90, 200, 90), 'b': (230, 70, 70), 'x': (70, 140, 255), 'y': (240, 200, 60)},
@@ -10949,15 +11055,30 @@ class Game:
         self._draw_missions_panel(560, completed=self._run_completed)
         mx, my = mouse_pos()
         self._gameover_buttons = {}
-        self._gameover_labels = {'again': 'PLAY AGAIN  [SPACE]', 'menu': 'MAIN MENU  [ESC]'}
+        self._gameover_labels = {'again': 'PLAY AGAIN', 'menu': 'MAIN MENU'}
+        on_pad = self.input.last_device == 'pad'
+        family = self.input.pad_family()
         for i, (key, text) in enumerate(self._gameover_labels.items()):
             r = pygame.Rect(cx - 310 + i * 320, 490, 300, 56)
-            hover = r.collidepoint(mx, my)
-            gfx.rect(screen, (30, 30, 60) if hover else (20, 20, 40), r, border_radius=10)
-            gfx.rect(screen, NEON_CYAN if hover else WHITE, r, 3, border_radius=10)
-            txt = text_surface(text, 36, NEON_CYAN if hover else WHITE)
-            gfx.blit(screen, txt, txt.get_rect(center=r.center))
+            hint = pad.label('a' if key == 'again' else 'b', family) if on_pad else self.GAMEOVER_KEYS[key]
+            self._draw_card_action(r, text, hint, NEON_CYAN, r.collidepoint(mx, my) or key == 'again')
             self._gameover_buttons[key] = r
+
+    GAMEOVER_KEYS: ClassVar[dict] = {'again': 'SPACE', 'menu': 'ESC'}
+
+    def _draw_card_action(self, r, text, key, accent, hot):
+        """A button on an end card, in the menus' language: a bar, a label, and its key.
+
+        The cards had the old outlined boxes after every menu had dropped them; the one
+        the key strip calls the default is drawn lit, so SPACE has something to point at.
+        """
+        if hot:
+            gfx.blit(screen, edge_glow(r.width, r.height, accent, 70), r.topleft)
+        gfx.rect(screen, accent if hot else MenuSystem.ROW_BAR, (r.x, r.y + 4, 4 if hot else 2, r.height - 8))
+        words = text_surface(text, 36, WHITE if hot else MenuSystem.ROW_IDLE)
+        gfx.blit(screen, words, (r.x + 22, r.y + (r.height - words.get_height()) // 2))
+        tag = text_surface(key, 22, accent if hot else MenuSystem.STRIP_WHAT)
+        gfx.blit(screen, tag, (r.right - 12 - tag.get_width(), r.y + (r.height - tag.get_height()) // 2))
 
     def _handle_game_over_click(self, pos):
         for key, r in getattr(self, '_gameover_buttons', {}).items():

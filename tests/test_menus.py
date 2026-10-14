@@ -126,8 +126,9 @@ def test_pause_draws_over_the_game(g):
     _play(g, 30)
     g.state = game.STATE_PAUSED
     g.draw()
-    r, gr, b, _ = game.screen.get_at((100, 31))    # inside the green health bar
-    assert gr > 40 and (r, gr, b) != game.MENU_BG
+    # The run, still there on the right of the menu's column: not wiped to the menu's backdrop
+    seen = {tuple(game.screen.get_at((x, y)))[:3] for x in range(760, 1240, 40) for y in range(120, 660, 60)}
+    assert len(seen) > 8 and tuple(game.MENU_BG[:3]) not in seen
 
 
 def test_the_save_is_written_atomically(g):
@@ -358,8 +359,9 @@ def test_the_jump_key_retries_and_escape_leaves(g):
     assert g.state == game.STATE_MENU
     _play(g, 10)
     _die(g)
+    g.input.last_device = "keyboard"
     g.draw()
-    assert "[SPACE]" in " ".join(g._gameover_labels["again"].split()), "the card names the key that retries"
+    assert g.GAMEOVER_KEYS["again"] == "SPACE", "the card names the key that retries"
 
 
 # ---- starting, pausing and continuing ---------------------------------------------

@@ -7152,10 +7152,8 @@ class Game:
     def reset_game(self):
         self.sim.reset_world_state()
         self.continues_used = 0
-        # Revive tokens: one from each Revival Potion level, one more earned in the run
+        # Revive tokens: one from each Revival Potion level (and a Spare Revive), none free
         self.revives = self.loadout.get('revival_potion', 0) if self.revive_allowed() else 0
-        self._revive_earned = False
-        self._revive_at = -99.0
         # This run, as the missions read it
         self.run_stats = {'distance': 0, 'coins': 0, 'combo': 0, 'stuns': 0, 'perfect': 0, 'district': 1,
                           'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0}
@@ -7365,7 +7363,7 @@ class Game:
             gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
 
     TUTORIAL_END_LINES = (
-        "Revive tokens bring a run back once it ends: buy them in the shop, or earn one as you go.",
+        "Revive tokens bring a run back once it ends: Revival Potions in the shop start runs with them.",
         "The city changes district as you run, and each one has its own streets.",
         "Three missions wait on the PLAY screen: finish them to level up.",
     )
@@ -8458,15 +8456,6 @@ class Game:
             word = text_surface(self._death_word, 110, NEON_RED, alpha)
             gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, int(HEIGHT * 0.32)))
 
-    def _earn_revive(self):
-        """The run's revive token, for getting REVIVE_EARN_M in."""
-        if not self._revive_earned and self.player.distance >= REVIVE_EARN_M * PX_PER_M:
-            self._revive_earned = True
-            if self.revive_allowed():
-                self.revives += 1
-                self._revive_at = self.game_time
-                self.sound.play('powerup')
-
     def revive_allowed(self):
         """Continues are for ordinary runs; a ranked run has one life."""
         return not getattr(self, 'ranked', False)
@@ -8732,7 +8721,6 @@ class Game:
         for move in events['unlocked']:
             self._move_unlocked(move)
             self._run_moves.append(move)
-        self._earn_revive()
         if events['district'] is not None:
             self._enter_district(events['district'])
         if events['setpiece'] is not None:
@@ -9144,8 +9132,7 @@ class Game:
                               NEON_GREEN if gap >= 0 else NEON_ORANGE)
             gfx.blit(screen, vs, (tag_x, 40))
         if self.revives > 0:
-            earned = 0 <= self.game_time - self._revive_at < 1.5
-            revive = text_surface(f"REVIVE x{self.revives}", 22, WHITE if earned else NEON_GREEN)
+            revive = text_surface(f"REVIVE x{self.revives}", 22, NEON_GREEN)
             gfx.blit(screen, revive, (tag_x, 40))
         p = self.player
         # Centre: how far, big; the score beneath it -- or, in the tutorial, which section
@@ -9526,8 +9513,8 @@ class Game:
                 "MISSIONS: three at a time, shown on the PLAY screen. They pay XP and coins the moment",
                 "  they are done, and the next of the same kind asks for more. XP raises your level.",
                 "",
-                f"REVIVES: reach {REVIVE_EARN_M} m in a run to earn a revive token. A continue costs a token,",
-                "  never coins. Each Revival Potion level starts every run with one more.",
+                "REVIVES: a continue costs a revive token, never coins. Each Revival Potion level starts",
+                "  every run with one, and a Spare Revive adds one for the next run. None come free.",
                 "  In ordinary runs a post marks your best distance in the mode you are playing.",
             ]),
             ("POWER-UPS", NEON_PINK, [

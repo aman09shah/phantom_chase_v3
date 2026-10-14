@@ -144,14 +144,21 @@ def test_revival_potions_start_a_run_with_revive_tokens(g):
     assert g.revives == 2
 
 
-def test_a_run_earns_a_revive_by_getting_far_enough(g):
+def test_going_far_without_a_potion_earns_no_revive(g):
+    # A free token used to arrive at 150 m: a player with no potion and the shop
+    # reading REVIVE TOKENS 0 was offered a continue anyway, and took it.
     _play(g)
+    g.sim.player.world_x = game.SPAWN_X + 2000 * game.PX_PER_M
+    g.update(1 / 60)
     assert g.revives == 0
-    g.sim.player.world_x = game.SPAWN_X + game.REVIVE_EARN_M * game.PX_PER_M
-    g.update(1 / 60)
-    assert g.revives == 1
-    g.update(1 / 60)
-    assert g.revives == 1                                   # once a run
+    _die(g)
+    assert g.state == game.STATE_GAME_OVER
+
+
+def test_nothing_tells_the_player_a_revive_is_earned():
+    # The tutorial's end card said to "earn one as you go" after the free token went
+    lines = " ".join(game.Game.TUTORIAL_END_LINES).lower()
+    assert "revive" in lines and "earn" not in lines
 
 
 def test_without_a_token_death_ends_the_run(g):

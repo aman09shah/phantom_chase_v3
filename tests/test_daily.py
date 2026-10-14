@@ -69,9 +69,9 @@ def test_ranked_rules_same_moves_for_everyone_and_no_upgrades(g):
     assert g.revives == 0                                       # one life
 
 
-def test_one_life_and_no_revive_is_earned(g):
+def test_one_life_however_far_it_goes(g):
     g.start_daily()
-    g.player.world_x = game.SPAWN_X + game.REVIVE_EARN_M * game.PX_PER_M
+    g.player.world_x = game.SPAWN_X + 2000 * game.PX_PER_M
     g.update(1 / 60)
     assert g.revives == 0
     g.player.health = 0

@@ -569,7 +569,9 @@ SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
 # The screens opened from the menu darken the whole city behind them evenly, exactly as the
 # pause darkens the run: one layer over the page, not a plate under each list -- plates of
 # different sizes over the city read as patches.
-SHOP_BG = (6, 7, 14)    # the shop alone is opaque: its lists and preview on a solid page
+# The shop alone is opaque: its lists and preview on a page of its own, shading from the
+# night sky's indigo down to the plum of the street's glow, as the menu's city does.
+SHOP_BG_TOP, SHOP_BG_BOTTOM = (18, 24, 50), (34, 20, 52)
 MENU_DIM = 185          # of 255: at 120 the city still overpowered the lists over it
 CARD_EDGE = (58, 66, 104)            # a card or panel on the dimmed page: its outline, not a fill
 # The guide: its sections listed down the column, the page on a plate beside them
@@ -9996,6 +9998,18 @@ class Game:
                 (pad.label('a', family) if on_pad else "ENTER", "BUY"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
+    def _shop_page(self):
+        """The shop's page: a gradient from SHOP_BG_TOP to SHOP_BG_BOTTOM, drawn once a scale."""
+        cached = self.__dict__.get('_shop_page_cache')
+        if cached is None or cached[0] != gfx.scale:
+            page = gfx.surface((WIDTH, HEIGHT))
+            for y in range(0, HEIGHT, 2):
+                k = y / (HEIGHT - 2)
+                gfx.rect(page, tuple(round(a + (b - a) * k) for a, b in zip(SHOP_BG_TOP, SHOP_BG_BOTTOM)),
+                         (0, y, WIDTH, 2))
+            cached = self._shop_page_cache = (gfx.scale, page)
+        return cached[1]
+
     def _draw_shop(self):
         """The shop in the menus' language: the city behind it, the heading and the coins in
         the column, the tabs as words, the list as rows with a marker and the price set right,
@@ -10004,8 +10018,8 @@ class Game:
         It was the last screen in the old look -- a centred yellow title, rounded tabs, a
         stack of filled boxes with big yellow prices and a boxed BACK over a flat grid -- and
         stepping into it from the menu was stepping into another game."""
-        screen.fill(SHOP_BG)                    # solid: nothing of the city behind the shop
-        self.menu.draw_heading(screen, "SHOP", self.shop_caption())
+        gfx.blit(screen, self._shop_page(), (0, 0))   # solid: nothing of the city behind the shop
+        self.menu.draw_heading(screen, "SHOP", self.shop_caption(), scrim=False)
         self._draw_shop_tabs()
         avail = self.total_coins + (self.player.coins if self.player else 0)
         mono = self.menu._menu_cache()['mono']

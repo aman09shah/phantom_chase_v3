@@ -205,8 +205,21 @@ def test_the_shop_is_completely_opaque(g, monkeypatch):
     g.draw()
     assert not cities
     surf = game.screen.surface if hasattr(game.screen, "surface") else game.screen
-    corner = surf.get_at((surf.get_width() - 5, 5))[:3]
-    assert tuple(corner) == tuple(game.SHOP_BG)
+    top = surf.get_at((surf.get_width() - 5, 2))[:3]
+    bottom = surf.get_at((surf.get_width() - 5, surf.get_height() - 2))[:3]
+    assert max(abs(a - b) for a, b in zip(top, game.SHOP_BG_TOP)) <= 2, top
+    assert max(abs(a - b) for a, b in zip(bottom, game.SHOP_BG_BOTTOM)) <= 2, bottom
+    left = surf.get_at((2, surf.get_height() // 2))[:3]
+    right = surf.get_at((surf.get_width() - 2, surf.get_height() // 2))[:3]
+    assert max(abs(a - b) for a, b in zip(left, right)) <= 2, (left, right)    # no scrim down the left
+
+
+def test_the_shops_page_is_a_lit_gradient_not_black():
+    """Lighter than the near-black it was, and shading from the sky's indigo to the street's plum."""
+    assert min(sum(game.SHOP_BG_TOP), sum(game.SHOP_BG_BOTTOM)) >= 70
+    assert game.SHOP_BG_TOP != game.SHOP_BG_BOTTOM
+    assert all(max(abs(e - c) for e, c in zip(game.CARD_EDGE, colour)) >= 50     # the rows' edges still read
+               for colour in (game.SHOP_BG_TOP, game.SHOP_BG_BOTTOM))
 
 
 def test_the_daily_run_says_it_is_in_development(g):

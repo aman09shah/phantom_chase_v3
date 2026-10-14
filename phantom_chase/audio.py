@@ -69,6 +69,40 @@ def _fold_loop(wave, length):
     return out
 
 
+CHASE_CEILING = 0.75        # the chase's hits are held to this much of its loudest
+LIMIT_BLOCK = 128           # samples the limiter decides a gain for at a time (~3 ms)
+LIMIT_REACH = 8             # blocks it looks either side: the gain is down before a hit lands
+
+
+def _limit(wave, ceiling):
+    """*wave* with its peaks held to *ceiling* by a gain that moves smoothly, not by clipping.
+
+    For a loop: it reads round the seam, so the end leans on the start and nothing steps
+    there.  Each block's gain is the least any block within LIMIT_REACH needs, then
+    averaged over that same reach, which keeps it at or under what every block needs while
+    turning it into a curve; samples take it interpolated between block centres.
+    """
+    import numpy as np
+    n = len(wave)
+    if float(np.abs(wave).max()) <= ceiling:
+        return wave
+    blocks = -(-n // LIMIT_BLOCK)
+    padded = np.resize(wave, blocks * LIMIT_BLOCK)                  # wraps: the loop goes round
+    peak = np.abs(padded).reshape(blocks, LIMIT_BLOCK).max(axis=1)
+    need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
+    shifts = range(-LIMIT_REACH, LIMIT_REACH + 1)
+    held = np.min([np.roll(need, k) for k in shifts], axis=0)
+    gain = np.mean([np.roll(held, k) for k in shifts], axis=0)
+    centres = (np.arange(blocks) + 0.5) * LIMIT_BLOCK
+    xs = np.concatenate((centres[-1:] - blocks * LIMIT_BLOCK, centres, centres[:1] + blocks * LIMIT_BLOCK))
+    ys = np.concatenate((gain[-1:], gain, gain[:1]))
+    out = wave * np.interp(np.arange(n), xs, ys)
+    # the last partial block wrapped onto the start: hold anything that still pokes over
+    over = np.abs(out) > ceiling
+    out[over] = np.sign(out[over]) * ceiling
+    return out
+
+
 # Audio baked from the synthesis below by tools/bake_audio.py. Loading the files is
 # faster than synthesising at start-up, and needs no numpy. If any file is missing
 # the game synthesises instead.
@@ -431,7 +465,13 @@ class SoundManager:
         # One gain for the chase and every district track built from it, so a district
         # layer reads as something laid ON the chase rather than the whole track being
         # re-levelled around it -- which would flatten the difference between them.
-        self._music_gain = MUSIC_PEAK / (float(np.abs(mix).max()) or 1.0)
+        # Its drums are nearly all peak, so levelled to the menu's peak it sat ~4 dB quieter and
+        # PLAY turned the music down.  The hits are held under a ceiling first, every track on
+        # the same one, and the whole lifted back to the peak: louder, with no less headroom.
+        self._chase_ceiling = float(np.abs(mix).max()) * CHASE_CEILING
+        mix = _limit(mix, self._chase_ceiling)
+        # held hits leave a dense wave, and the Ogg encoder overshoots one by a few per cent
+        self._music_gain = MUSIC_PEAK * 0.97 / (float(np.abs(mix).max()) or 1.0)
         s = _level(mix, MUSIC_PEAK, self._music_gain)
         self.game_music = pygame.sndarray.make_sound(np.column_stack((s, s)))
 
@@ -536,7 +576,7 @@ class SoundManager:
 
         for name, layer in (('game_stacks', stacks), ('game_foundry', foundry),
                             ('game_skyway', skyway), ('game_blackout', blackout)):
-            mix = self._chase * 0.9 + _fold_loop(layer, n)
+            mix = _limit(self._chase * 0.9 + _fold_loop(layer, n), self._chase_ceiling)
             s = _level(mix, MUSIC_PEAK, self._music_gain)
             self.music[name] = pygame.sndarray.make_sound(np.column_stack((s, s)))
 

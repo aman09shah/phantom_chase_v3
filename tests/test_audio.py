@@ -115,6 +115,47 @@ def test_no_music_track_is_clipped():
         assert np.abs(mono).max() <= 0.55, (name, np.abs(mono).max())
 
 
+def _loudness(sound, sr=44100):
+    """Loudness as the ear weighs it (ITU BS.1770's K-weighting, applied to the spectrum):
+    plain RMS is mostly kick drum, and called the chase 1.5 dB quiet when it matched."""
+    import numpy as np
+    a = game.pygame.sndarray.array(sound)[:, 0].astype(float) / 32768
+    f = np.fft.rfftfreq(len(a), 1 / sr)
+    big, q = 10 ** (3.99984 / 40), np.sqrt(10 ** (3.99984 / 40)) / 0.7071752
+    s = 1j * f / 1681.97
+    shelf = np.abs(big * (big * s ** 2 + q * s + 1) / (s ** 2 + q * s + big)) ** 2
+    high_pass = f ** 4 / ((38.1355 ** 2 - f ** 2) ** 2 + (f * 38.1355 / 0.5003270) ** 2 + 1e-30)
+    power = (np.abs(np.fft.rfft(a)) ** 2 * shelf * high_pass).sum() * 2 / len(a) ** 2
+    return -0.691 + 10 * np.log10(power)
+
+
+@pytest.mark.parametrize("name", [n for n in game.MUSIC_NAMES if n.startswith("game")])
+def test_the_chase_is_as_loud_as_the_menu(name):
+    """Pressing PLAY turned the music down: every chase track sat ~2.5 LU under the menu's,
+    both being levelled to the same peak and the chase's drums being all peak.  Nor should
+    it overshoot into the effects."""
+    sounds = game.SoundManager()
+    assert sounds.source == "baked"
+    assert abs(_loudness(sounds.music[name]) - _loudness(sounds.music["menu"])) < 1.0
+
+
+def test_the_limiter_holds_its_ceiling_without_a_step_and_wraps_the_loop():
+    import numpy as np
+    n = 44100 * 2
+    period = 441                                            # 100 Hz: louder stretches start on a zero
+    wave = np.sin(np.arange(n) * 2 * np.pi / period) * 0.3
+    for at in (25, 69):
+        wave[at * period:(at + 5) * period] *= 3
+    wave[-period:] *= 3                                     # and one across the seam
+    wave[:4 * period] *= 3
+    out = audio._limit(wave, 0.35)
+    assert np.abs(out).max() <= 0.35 + 1e-9
+    # a 100 Hz tone at 0.35 moves at most ~0.005 a sample: a step in the gain is a click
+    assert np.abs(np.diff(np.concatenate((out, out[:1])))).max() < 0.0065
+    quiet = audio._limit(wave * 0.1, 0.35)
+    assert np.array_equal(quiet, wave * 0.1)                # under the ceiling: untouched
+
+
 def test_a_track_the_tension_layer_and_an_effect_fit_together():
     """The three things that play at once have to sum below full scale, or the mixer clamps."""
     import numpy as np

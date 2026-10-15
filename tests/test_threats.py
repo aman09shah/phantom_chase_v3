@@ -258,3 +258,27 @@ def test_a_gun_shot_still_hits_a_runner_in_its_way():
         if proj not in sim.cyber_gun.projectiles:
             break
     assert sim.player.health == before - game.CYBER_GUN_DAMAGE
+
+
+# ---- the Heli Bomber's flight ---------------------------------------------------------------
+
+def test_the_heli_holds_its_place_over_the_street_whatever_the_player_does():
+    """It chased a point ahead of the player's speed: a dash threw that point hundreds of
+    px forward and the drone lurched after it, then came back."""
+    sim = _gun_sim()
+    heli = sim.heli_bomber
+    heli.appear_time = 0.0
+    sim.step(1 / 60, Keys())
+    heli.appear_anim = 1.0
+    seen = []
+    for frame in range(240):
+        held = {pg.K_RIGHT} if 40 <= frame < 120 else set()      # a sprint...
+        if frame in (60, 150):
+            held.add(pg.K_LSHIFT)                                 # ...and dashes
+        sim.step(1 / 60, Keys(held))
+        sim.player.health = sim.player.max_health
+        seen.append(heli.world_x - sim.camera.x)
+    steps = [abs(b - a) for a, b in zip(seen, seen[1:])]
+    assert max(steps) <= 1.0, f"it jumped {max(steps):.1f} px on the screen in one frame"
+    assert max(seen) - min(seen) <= 2 * game.HELI_DRIFT_PX + 2, "it wandered across the screen"
+    assert all(sim.player.world_x - sim.camera.x < x < game.WIDTH for x in seen)   # ahead, and in view

@@ -3544,6 +3544,7 @@ class HeliBomber:
         self.appear_anim = 0.0
         self.body_bob = 0.0
         self._difficulty = 0
+        self.screen_x = float(HELI_SCREEN_X)   # where it flies on the screen; world_x follows (place)
 
     def update(self, game_time, player, cam_x, particles, sound, difficulty=0, platforms=()):
         self._difficulty = difficulty
@@ -3551,7 +3552,8 @@ class HeliBomber:
         if not self.active:
             if game_time >= self.appear_time:
                 self.active = True
-                self.world_x = player.world_x
+                self.screen_x = float(HELI_SCREEN_X)
+                self.world_x = cam_x + self.screen_x
                 self.drop_timer = game_time
                 self.appear_anim = 0.0
             else:
@@ -3566,9 +3568,12 @@ class HeliBomber:
         if self.appear_anim < 1.0:
             self.appear_anim = min(1.0, self.appear_anim + 0.015)
 
-        # Track player X position — stay well AHEAD so bombs drop on the path
-        target_x = player.world_x + player.vx * 45 + 250  # Far ahead of player
-        self.world_x += (target_x - self.world_x) * 0.08
+        # Hold a place on the screen ahead of the player, drifting slowly about it.  The
+        # camera already follows smoothly, so a dash carries the drone with the street
+        # instead of flinging it after the player.  Its bombs are aimed where the player
+        # will be, wherever it is (_drop_bomb).
+        drift = HELI_DRIFT_PX * math.sin(2 * math.pi * game_time / HELI_DRIFT_PERIOD_S)
+        self.screen_x += (HELI_SCREEN_X + drift - self.screen_x) * 0.02   # eased: never a jump
         self.body_bob += 0.08
 
         drop_interval = self.drop_interval(difficulty)
@@ -3584,6 +3589,12 @@ class HeliBomber:
             bomb.update(player, particles, sound, cam_x)
             if not bomb.active:
                 self.bombs.remove(bomb)
+
+    def place(self, cam_x):
+        """Put it in the world where it flies on the screen, once the camera has moved this
+        frame: placed before, it was a frame behind the camera, and a dash showed it."""
+        if self.active:
+            self.world_x = cam_x + self.screen_x
 
     def drop_interval(self, difficulty):
         """Seconds between bombs.  Keeps shortening after difficulty 8, when
@@ -6722,7 +6733,7 @@ class SimCore:
 
         # Heli Bomber update
         if self.heli_bomber:
-            self.heli_bomber.update(self.game_time, self.player, self.camera.get_x(),
+            self.heli_bomber.update(self.game_time, self.player, self.camera.x,      # not shaken
                                    self.particles, self.sound, self.threat_difficulty,
                                    platforms=self.world.platforms)
 
@@ -6848,6 +6859,8 @@ class SimCore:
         # with proper sub-step physics to prevent tunneling at high speed
 
         self.camera.update(self.player.world_x, self.player.scroll_speed)
+        if self.heli_bomber:
+            self.heli_bomber.place(self.camera.x)
         self._update_rubble()
         self.particles.update()
 

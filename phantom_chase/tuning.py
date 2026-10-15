@@ -199,6 +199,11 @@ HELI_DROP_INTERVAL_S = 20.0
 HELI_DROP_INTERVAL_MIN_S = 6.0
 HELI_DROP_FASTER_PER_LEVEL = 1.25   # up to level 8
 HELI_DROP_LATE_PER_LEVEL = 0.25     # beyond level 8
+# Where it flies: a place on the screen, ahead of you, drifting slowly either side of it.  It
+# chased a point ahead of your speed, so every dash threw it forward and back again.
+HELI_SCREEN_X = 860           # clear of the distance and score at the top centre
+HELI_DRIFT_PX = 40
+HELI_DRIFT_PERIOD_S = 12
 BOMB_FALL_FRAMES = 60
 BOMB_BLAST_RADIUS = 70
 

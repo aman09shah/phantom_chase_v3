@@ -1514,6 +1514,7 @@ class PowerUp:
         'magnet': {'color': NEON_PINK, 'duration': MAGNET_FRAMES},
         'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': HEAL_PIPS},
     }
+    HEAL_SPAN, HEAL_ARM = 15, 5         # the heal's plus: 30 px across, arms 10 thick
 
     def __init__(self, x, y, ptype, chunk_id=0):
         self.x = x; self.y = y
@@ -1529,15 +1530,19 @@ class PowerUp:
             fy = self.y + math.sin(t*2+self.phase)*8
             col = self.info['color']
             pulse = abs(math.sin(t*3+self.phase))*6
-            gfx.blit(surface, glow_circle(40, int(16+pulse), (*col, 60)), (int(sx-20), int(fy-20)))
             if self.ptype == 'heal':
-                # Green cross/plus symbol for heal
-                cw, ch = 6, 14
-                gfx.rect(surface, col, (int(sx - cw//2), int(fy - ch//2), cw, ch))
-                gfx.rect(surface, col, (int(sx - ch//2), int(fy - cw//2), ch, cw))
-                gfx.rect(surface, WHITE, (int(sx - cw//2), int(fy - ch//2), cw, ch), 1)
-                gfx.rect(surface, WHITE, (int(sx - ch//2), int(fy - cw//2), ch, cw), 1)
+                # A big plus, outlined as one shape: the thing you need when you are low on
+                # pips was the smallest thing on the street, at 14 px against the others' 24.
+                gfx.blit(surface, glow_circle(56, int(22 + pulse), (*col, 70)), (int(sx - 28), int(fy - 28)))
+                a, b = self.HEAL_ARM, self.HEAL_SPAN
+                cross = [(sx - a, fy - b), (sx + a, fy - b), (sx + a, fy - a), (sx + b, fy - a),
+                         (sx + b, fy + a), (sx + a, fy + a), (sx + a, fy + b), (sx - a, fy + b),
+                         (sx - a, fy + a), (sx - b, fy + a), (sx - b, fy - a), (sx - a, fy - a)]
+                cross = [(int(x), int(y)) for x, y in cross]
+                gfx.polygon(surface, col, cross)
+                gfx.polygon(surface, WHITE, cross, 2)
             else:
+                gfx.blit(surface, glow_circle(40, int(16+pulse), (*col, 60)), (int(sx-20), int(fy-20)))
                 pts = [(sx, fy-12), (sx+10, fy), (sx, fy+12), (sx-10, fy)]
                 gfx.polygon(surface, col, [(int(p[0]),int(p[1])) for p in pts])
                 gfx.polygon(surface, WHITE, [(int(p[0]),int(p[1])) for p in pts], 2)
@@ -4095,7 +4100,7 @@ class InfiniteWorldGenerator:
     def _place_powerup(self, chunk_id, ptype):
         """A power-up on one of this chunk's ledges, or on its street, where it is safe to take.
 
-        Clear of walls, spikes and gaps by POWERUP_CLEAR_PX -- one in six stood against
+        Clear of walls, spikes, gaps, launch pads and vents by POWERUP_CLEAR_PX -- one in six stood against
         one, so taking it meant a hit -- and off the coins, at the height a coin floats
         there, so it is run through like one.  It hung 80 px over the street, out of
         reach without a jump, while the coins beside it were not.
@@ -4109,7 +4114,8 @@ class InfiniteWorldGenerator:
         spots = []
         if target is not None and not (target.route or target.sky):    # a run's line is its own
             spots.append(int(target.x + target.width / 2))
-        spots += [cs + int(CHUNK_WIDTH * f) for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.42, 0.58, 0.27, 0.73, 0.12, 0.88)]
+        spots += [cs + int(CHUNK_WIDTH * f) for f in (0.5, 0.35, 0.65, 0.2, 0.8, 0.42, 0.58, 0.27, 0.73, 0.12, 0.88,
+                                                       0.05, 0.95, 0.31, 0.69, 0.16, 0.84, 0.46, 0.54)]
         clear = POWERUP_CLEAR_PX
         for x in spots:
             y = self._coin_height(x)
@@ -4119,6 +4125,9 @@ class InfiniteWorldGenerator:
             if any(a - clear - _ARC_OVERHANG < x < b + clear + _ARC_OVERHANG for a, b in self.gaps):
                 continue
             if any(a <= x <= b for a, b in self.routes):
+                continue
+            # nor over a launch pad or in a vent: taking it meant being thrown to the rooftops
+            if any(a - clear < x < b + clear for a, b in self.columns):
                 continue
             if not all((c.x - x) ** 2 + (c.y - y) ** 2 >= POWERUP_COIN_GAP ** 2 for c in self.coins):
                 continue
@@ -4515,7 +4524,7 @@ class TutorialWorld(InfiniteWorldGenerator):
                     for k in range(n):
                         self._put('coins', Coin(x + k * step, GROUND_Y - height), x + k * step)
                 elif kind == 'powerup':
-                    self._put('powerups', PowerUp(x, GROUND_Y - 30, args[0]), x)
+                    self._put('powerups', PowerUp(x, GROUND_Y - _COIN_Y_ABOVE_SURFACE, args[0]), x)   # as in a run
                 elif kind == 'ledge':
                     height, w = args
                     self._put('platforms', Platform(x, GROUND_Y - height, w, 22), x)

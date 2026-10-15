@@ -48,6 +48,15 @@ def test_power_ups_stand_clear_of_walls_spikes_and_gaps(worlds):
             assert not any(a - g.POWERUP_CLEAR_PX < p.x < b + g.POWERUP_CLEAR_PX for a, b in w.gaps), p.x
 
 
+def test_power_ups_stand_clear_of_launch_pads_and_vents(worlds):
+    """One in ten sat on a launch pad, so taking it threw you to the rooftops; some in a vent."""
+    for w in worlds:
+        spans = [(pad.x - g.PAD_W / 2, pad.x + g.PAD_W / 2) for pad in w.pads]
+        spans += [(v.x - v.width / 2, v.x + v.width / 2) for v in w.vents]
+        for p in w.powerups:
+            assert not any(a - g.POWERUP_CLEAR_PX < p.x < b + g.POWERUP_CLEAR_PX for a, b in spans), (p.ptype, p.x)
+
+
 def test_power_ups_float_where_the_coins_do(worlds):
     """At 80 px over the street they needed a jump, where coins at 45 are run through."""
     for w in worlds:
@@ -69,3 +78,36 @@ POWERUPS_PER_CHUNK_BEFORE = 0.175
 def test_power_ups_come_about_as_often_as_before(worlds):
     per_chunk = sum(len(w.powerups) for w in worlds) / (200 * len(worlds))
     assert per_chunk >= 0.9 * POWERUPS_PER_CHUNK_BEFORE, per_chunk
+
+
+def _drawn_extent(ptype):
+    """How wide and tall a power-up's white outline is drawn, glow left out."""
+    surf = g.pygame.Surface((200, 200), g.pygame.SRCALPHA)
+    pu = g.PowerUp(100, 100, ptype)
+    pu.phase = 0.0
+    pu.draw(surf, 0, 0.0)
+    xs, ys = [], []
+    for x in range(200):
+        for y in range(200):
+            r, gr, b, a = surf.get_at((x, y))
+            if a > 200 and min(r, gr, b) > 230:
+                xs.append(x)
+                ys.append(y)
+    return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+
+
+def test_the_heal_is_drawn_bigger_than_the_other_power_ups():
+    """The one you need when you are low on pips was the smallest thing on the street."""
+    hw, hh = _drawn_extent("heal")
+    for other in ("shield", "speed", "magnet"):
+        ow, oh = _drawn_extent(other)
+        assert hw > ow and hh > oh, (other, (hw, hh), (ow, oh))
+
+
+def test_the_tutorials_power_ups_float_where_a_runs_do():
+    """At 30 px the bigger heal bobbed down to within a few px of the street."""
+    world = g.TutorialWorld()
+    for c in range(0, 60):
+        world.generate_chunk(c)
+    assert world.powerups
+    assert all(p.y == g.GROUND_Y - g._COIN_Y_ABOVE_SURFACE for p in world.powerups)

@@ -139,6 +139,8 @@ def mark_asked(folder, reports):
 
 def open_folder(folder):
     """Show the reports in the file manager, where they can be dragged into a message."""
+    from phantom_chase import paths
+    folder = paths.shown(folder)
     try:
         if os.name == "nt":
             os.startfile(str(folder))                  # noqa: S606 - our own folder

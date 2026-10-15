@@ -328,7 +328,7 @@ def report_crash(exc_type, exc, tb):
     import traceback
     text = "".join(traceback.format_exception(exc_type, exc, tb))
     try:
-        where = str(crash.write_report(CRASH_DIR, exc_type, exc, tb, VERSION, LOG_FILE))
+        where = str(paths.shown(crash.write_report(CRASH_DIR, exc_type, exc, tb, VERSION, LOG_FILE)))
     except Exception:                       # noqa: BLE001 - a report that fails must not hide the error
         where = None
     if sys.stderr is not None:              # a windowed build has none: writing to it raised here,
@@ -7142,7 +7142,7 @@ class Game:
         if reports:
             crash.mark_asked(CRASH_DIR, reports)
             self.crash_notice = (f"{len(reports)} crash report{'s' if len(reports) > 1 else ''} "
-                                 f"saved in {CRASH_DIR}")
+                                 f"saved in {paths.shown(CRASH_DIR)}")
         self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
@@ -9060,7 +9060,7 @@ class Game:
         bar = gfx.surface((WIDTH, 26), pygame.SRCALPHA)
         gfx.fill(bar, (120, 20, 30, 225))
         gfx.line(bar, (255, 90, 110), (0, 25), (WIDTH, 25), 1)
-        text = text_surface(f"PROGRESS IS NOT BEING SAVED  -  {paths.data_dir()}", 15,
+        text = text_surface(f"PROGRESS IS NOT BEING SAVED  -  {paths.shown(paths.data_dir())}", 15,
                             (255, 225, 230))
         gfx.blit(bar, text, ((WIDTH - text.get_width()) // 2, 5))
         gfx.blit(screen, bar, (0, 0))

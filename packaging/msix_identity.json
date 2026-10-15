@@ -1,0 +1,7 @@
+{
+  "_comment": "Partner Center > Phantom Chase > Product management > Product identity. Case-sensitive: the Store refuses a package whose identity does not match exactly. display_name must be the name reserved there.",
+  "name": "AlkuStudios.PhantomChase",
+  "publisher": "CN=6CAC237B-4182-4374-9848-F060FB0085C0",
+  "publisher_display_name": "Alku Studios",
+  "display_name": "Phantom Chase"
+}

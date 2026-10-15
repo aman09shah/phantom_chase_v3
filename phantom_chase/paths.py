@@ -91,6 +91,43 @@ def data_dir():
     return _dir
 
 
+def package_family():
+    """The MSIX package family this copy runs in (the Microsoft Store's build), or None."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        length = ctypes.c_uint32(0)
+        if kernel.GetCurrentPackageFamilyName(ctypes.byref(length), None) != 122:   # too small: packaged
+            return None
+        name = ctypes.create_unicode_buffer(length.value)
+        if kernel.GetCurrentPackageFamilyName(ctypes.byref(length), name) != 0:
+            return None
+        return name.value or None
+    except Exception:  # noqa: BLE001 - nothing here may raise
+        return None
+
+
+def shown(path):
+    """Where *path* really is on disk, to show a player or open in Explorer.
+
+    Packaged as an MSIX, the game's writes under LOCALAPPDATA are redirected by Windows to
+    the package's own folder, ``Packages/<family>/LocalCache/Local``.  The game reads and
+    writes them under the usual name without noticing, but Explorer, outside the package,
+    would open the usual folder and find it empty.
+    """
+    path = Path(path)
+    family, local = package_family(), os.environ.get("LOCALAPPDATA")
+    if not family or not local:
+        return path
+    try:
+        inside = path.relative_to(local)
+    except ValueError:
+        return path
+    return Path(local, "Packages", family, "LocalCache", "Local", inside)
+
+
 def reset():
     """Forget the resolved folder, so a changed environment is read again (tests)."""
     global _dir

@@ -129,3 +129,35 @@ def test_the_installed_game_with_no_console_still_reports_and_asks(monkeypatch):
     _crash()
     assert len(_reports()) == 1
     assert asked and str(_reports()[0]) in asked[0]
+
+
+# ---- in the Microsoft Store's MSIX package ------------------------------------------------
+
+def test_inside_an_msix_package_a_data_path_is_shown_where_windows_really_keeps_it(monkeypatch, tmp_path):
+    """Packaged, the game's writes under LOCALAPPDATA land in the package's own folder, so the
+    path it thinks it wrote to is empty when Explorer opens it."""
+    from phantom_chase import paths
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(paths, "package_family", lambda: "Studio.PhantomChase_abc123")
+    inside = tmp_path / "PhantomChase" / "crash_reports"
+    assert paths.shown(inside) == (tmp_path / "Packages" / "Studio.PhantomChase_abc123" / "LocalCache"
+                                   / "Local" / "PhantomChase" / "crash_reports")
+    assert paths.shown(Path("D:/elsewhere")) == Path("D:/elsewhere")    # only what is redirected
+    monkeypatch.setattr(paths, "package_family", lambda: None)
+    assert paths.shown(inside) == inside                                # not packaged: as it is
+
+
+def test_the_crash_folder_opens_where_the_reports_really_are(monkeypatch, tmp_path):
+    from phantom_chase import paths
+    opened = []
+    monkeypatch.setattr(crash.os, "startfile", lambda p: opened.append(Path(p)), raising=False)
+    monkeypatch.setattr(crash.os, "name", "nt")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(paths, "package_family", lambda: "Fam_1")
+    crash.open_folder(tmp_path / "PhantomChase" / "crash_reports")
+    assert opened == [tmp_path / "Packages" / "Fam_1" / "LocalCache" / "Local" / "PhantomChase" / "crash_reports"]
+
+
+def test_outside_a_package_there_is_no_package_family():
+    from phantom_chase import paths
+    assert paths.package_family() is None          # the suite never runs packaged

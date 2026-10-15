@@ -1,0 +1,91 @@
+# Microsoft Store listing: Phantom Chase
+
+What goes into each field in Partner Center, ready to paste. Images: `python tools/store_art.py`
+writes them to `dist/store/`. Limits are Microsoft's; `tests/test_store_listing.py` holds this
+file to them.
+
+## Short description
+
+Outrun the Phantom through an endless neon city. Earn the double jump, the dash and the blaster as you go, choose who hunts you, and see how far you get.
+
+## Description
+
+Phantom Chase is an endless runner set in a neon city at night, with something on your heels.
+
+You are a droid on a hover rig. Behind you is the Phantom: it jumps, dashes, shoots and ambushes, and every catch costs you a pip of integrity. Keep moving, keep collecting, and see how far you get.
+
+CHOOSE WHO CHASES YOU
+Rookie follows a fixed set of rules you can learn. Hunter is a neural network trained to catch players: it reads when you jump, dash and shoot, and after each run it shows you what it read. Adaptive watches how often you are hit, and eases off or pushes harder to keep the chase close.
+
+EARN YOUR MOVES
+You start with a jump. The double jump, the Phase Dash and the Neural Blaster are earned by distance, the first time you reach each one, and stay yours from then on. Dash just as the Phantom lunges and it staggers. Shoot it and it is stunned. Smash through a bulkhead with Breakthrough and it trips on the rubble.
+
+FIVE DISTRICTS
+Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, hazards and music. Launch pads throw you up to the rooftops, updraft vents let you climb at your own pace, and the longer you last, the more joins the chase: a Cyber Gun at the edge of the screen and a bomber drone overhead.
+
+MORE TO PLAY FOR
+Missions come in sets of three, and every set you finish ranks you up for a bigger score. Coins collected in a row build a combo that multiplies what each one is worth. Spend them in the shop on upgrades, perks and skins: everything is earned in the game, and there are no real-money purchases. A tutorial course teaches every move where nothing can end your run.
+
+Play with a keyboard or a gamepad, with remappable controls. Every sound effect and every note of the soundtrack is made by the game's own code.
+
+## Product features
+
+- Three chasers: the rule-based Rookie, the neural-network Hunter, and Adaptive difficulty
+- Moves earned by distance: double jump, Phase Dash and Neural Blaster
+- Breakthrough: smash through bulkheads and trip the Phantom on the rubble
+- Five districts, each with its own sky, hazards and music
+- Launch pads and updraft vents up to the rooftops
+- Missions that rank you up for a higher score
+- Upgrades, perks and skins, bought with coins earned in the game only
+- A safe tutorial course for every move
+- Keyboard and gamepad, with remappable controls
+- A soundtrack and sound effects synthesised by the game itself
+
+## Search terms
+
+- endless runner
+- runner
+- cyberpunk
+- neon
+- platformer
+- arcade
+- chase
+
+## Screenshot captions
+
+In order; the files are `dist/store/screenshot-*.png`.
+
+1. The Phantom fires as you clear its shot in the Foundry.
+2. Neon Row: take the rooftops, or keep to the street.
+3. Climb the bulkhead for its coins, or smash straight through it.
+4. Skyway: it fades out of sight. Watch and listen.
+5. Blackout, with the Phantom right behind you.
+6. Choose who chases you: Rookie, Hunter or Adaptive.
+7. Upgrades, perks and skins, bought with coins you earn.
+
+## Store logos and art
+
+- 2:3 poster art: `dist/store/poster-2x3.png` (1440 x 2160)
+- 1:1 box art: `dist/store/box-1x1.png` (2160 x 2160)
+- 1:1 app tile icon: `dist/store/tile-icon-300.png` (300 x 300)
+- 16:9 super hero art: `dist/store/hero-16x9.png` (3840 x 2160)
+
+## Other fields
+
+- Copyright and trademark info: (c) 2026 Alku Studios
+- Developed by: Alku Studios
+- Category: Games, Action & adventure
+- Privacy policy URL: not required. The game collects no personal information and makes no network connections. Crash reports are sent only if the player chooses to, from their own email program.
+- Support contact: mclovinmill@gmail.com
+- Game settings: single player; supports controllers
+- System requirements: Windows 10 (version 1809) or later, x64; keyboard or gamepad
+
+## Submission options
+
+Restricted capabilities, runFullTrust:
+
+Phantom Chase is a desktop (Win32) game built with Python and pygame and packaged as MSIX. runFullTrust is required to run its desktop executable; the game uses no other restricted capabilities and makes no network connections.
+
+Notes for certification:
+
+No account or sign-in is needed, and the game runs fully offline. Controls: Right arrow or D to sprint, Space to jump, Shift to dash, F to shoot, B for Breakthrough, Esc to pause; menus work with the arrow keys and Enter, the mouse, or a gamepad. The double jump, dash and blaster unlock by distance during play; the Tutorial on the PLAY screen teaches every move without risk.

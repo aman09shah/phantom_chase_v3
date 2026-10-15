@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
-> **In active development, and in playtesting.** Version 1.7.9 goes out to testers as a
-> Windows installer (see *Building the application*), with 1275 tests passing. It was parked
+> **In active development, and in playtesting.** Version 1.8.0 goes out to testers as a
+> Windows installer (see *Building the application*), with 1278 tests passing. It was parked
 > on 2026-09-27 and picked up again on 2026-10-13 for a polish pass towards release.
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -46,10 +46,11 @@ python tools/build_msix.py                # dist/PhantomChase-<version>.0.msix, 
 The Microsoft Store package is built from that same folder. Its identity comes from
 `packaging/msix_identity.json`, copied from Partner Center's Product identity page, and has
 to match it exactly. The Store signs the package itself; `--sign-test` signs it with a
-throwaway certificate only to install it on this machine first. Packaged, the game's writes
-under `%LOCALAPPDATA%` are redirected by Windows into the package's own folder, so the crash
-dialog and the save warning show that folder (`paths.shown`), and uninstalling the Store
-app removes the save with it.
+throwaway certificate only to install it on this machine first. Packaged, a folder the game
+makes under `%LOCALAPPDATA%` is made by Windows inside the package's own folder instead
+(`Packages\<family>\LocalCache\Local`), while one an earlier installer left there is used in
+place. The crash dialog and the save warning show whichever is real (`paths.shown`). A save in
+the package's folder is removed when the Store app is uninstalled.
 
 It draws `assets/icon.ico` from the runner sprite (`tools/make_icon.py`), writes the
 version resource Windows shows in the file's properties, and builds one folder rather

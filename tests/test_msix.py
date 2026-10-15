@@ -95,3 +95,18 @@ def test_a_store_build_needs_somewhere_for_crash_reports_to_go(monkeypatch):
         msix.require_support_email()
     monkeypatch.setattr(msix, "SUPPORT_EMAIL", "support@example.com")
     msix.require_support_email()
+
+
+def test_the_exe_the_installer_and_the_store_name_one_publisher():
+    identity = json.loads((ROOT / "packaging" / "msix_identity.json").read_text(encoding="utf-8"))
+    spec = importlib.util.spec_from_file_location("build_app", ROOT / "tools" / "build_app.py")
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    iss = (ROOT / "packaging" / "PhantomChase.iss").read_text(encoding="utf-8")
+    assert app.COMPANY == identity["publisher_display_name"] == "Alku Studios"
+    assert f'#define MyAppPublisher "{app.COMPANY}"' in iss
+
+
+def test_crash_reports_go_somewhere():
+    from phantom_chase import SUPPORT_EMAIL
+    assert SUPPORT_EMAIL == "mclovinmill@gmail.com"

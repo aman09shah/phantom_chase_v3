@@ -10,7 +10,7 @@
 #endif
 #define MyAppName "Phantom Chase"
 #define MyAppExeName "PhantomChase.exe"
-#define MyAppPublisher "Aman Shah"
+#define MyAppPublisher "Alku Studios"
 
 [Setup]
 AppId={{8C1F2A64-5E7B-4D3A-9F10-7B2C6E4D8A31}

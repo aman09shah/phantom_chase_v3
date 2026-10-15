@@ -112,10 +112,11 @@ def package_family():
 def shown(path):
     """Where *path* really is on disk, to show a player or open in Explorer.
 
-    Packaged as an MSIX, the game's writes under LOCALAPPDATA are redirected by Windows to
-    the package's own folder, ``Packages/<family>/LocalCache/Local``.  The game reads and
-    writes them under the usual name without noticing, but Explorer, outside the package,
-    would open the usual folder and find it empty.
+    Packaged as an MSIX, a folder the game makes under LOCALAPPDATA is made by Windows in
+    the package's own folder, ``Packages/<family>/LocalCache/Local``, instead.  The game reads
+    and writes it under the usual name without noticing, but Explorer, outside the package,
+    would open the usual folder and find it empty.  A folder that was already there (an
+    earlier installer's) is written in place, so whichever of the two exists is the real one.
     """
     path = Path(path)
     family, local = package_family(), os.environ.get("LOCALAPPDATA")
@@ -125,7 +126,8 @@ def shown(path):
         inside = path.relative_to(local)
     except ValueError:
         return path
-    return Path(local, "Packages", family, "LocalCache", "Local", inside)
+    redirected = Path(local, "Packages", family, "LocalCache", "Local", inside)
+    return redirected if redirected.exists() else path
 
 
 def reset():

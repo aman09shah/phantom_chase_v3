@@ -163,17 +163,30 @@ def test_the_installed_game_with_no_console_still_reports_and_asks(monkeypatch):
 # ---- in the Microsoft Store's MSIX package ------------------------------------------------
 
 def test_inside_an_msix_package_a_data_path_is_shown_where_windows_really_keeps_it(monkeypatch, tmp_path):
-    """Packaged, the game's writes under LOCALAPPDATA land in the package's own folder, so the
-    path it thinks it wrote to is empty when Explorer opens it."""
+    """Packaged, a folder that did not already exist under LOCALAPPDATA is created in the
+    package's own folder instead, so the path the game thinks it wrote to is empty when
+    Explorer opens it."""
     from phantom_chase import paths
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(paths, "package_family", lambda: "Studio.PhantomChase_abc123")
     inside = tmp_path / "PhantomChase" / "crash_reports"
-    assert paths.shown(inside) == (tmp_path / "Packages" / "Studio.PhantomChase_abc123" / "LocalCache"
-                                   / "Local" / "PhantomChase" / "crash_reports")
+    redirected = tmp_path / "Packages" / "Studio.PhantomChase_abc123" / "LocalCache" / "Local" / "PhantomChase" / "crash_reports"
+    redirected.mkdir(parents=True)
+    assert paths.shown(inside) == redirected
     assert paths.shown(Path("D:/elsewhere")) == Path("D:/elsewhere")    # only what is redirected
     monkeypatch.setattr(paths, "package_family", lambda: None)
     assert paths.shown(inside) == inside                                # not packaged: as it is
+
+
+def test_a_folder_that_was_there_before_the_package_stays_where_it_is(monkeypatch, tmp_path):
+    """Windows writes in place to a folder that already existed (an earlier installer's):
+    that one is real, and the package's own is never made."""
+    from phantom_chase import paths
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(paths, "package_family", lambda: "Studio.PhantomChase_abc123")
+    inside = tmp_path / "PhantomChase" / "crash_reports"
+    inside.mkdir(parents=True)
+    assert paths.shown(inside) == inside
 
 
 def test_the_crash_folder_opens_where_the_reports_really_are(monkeypatch, tmp_path):
@@ -183,8 +196,10 @@ def test_the_crash_folder_opens_where_the_reports_really_are(monkeypatch, tmp_pa
     monkeypatch.setattr(crash.os, "name", "nt")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(paths, "package_family", lambda: "Fam_1")
+    redirected = tmp_path / "Packages" / "Fam_1" / "LocalCache" / "Local" / "PhantomChase" / "crash_reports"
+    redirected.mkdir(parents=True)
     crash.open_folder(tmp_path / "PhantomChase" / "crash_reports")
-    assert opened == [tmp_path / "Packages" / "Fam_1" / "LocalCache" / "Local" / "PhantomChase" / "crash_reports"]
+    assert opened == [redirected]
 
 
 def test_outside_a_package_there_is_no_package_family():

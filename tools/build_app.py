@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 
 from phantom_chase import VERSION
 
-COMPANY = "Aman Shah"
+COMPANY = "Alku Studios"
 PRODUCT = "Phantom Chase: Neural Hunter"
 
 # Where Inno Setup puts its compiler, for the common case of not having it on PATH.

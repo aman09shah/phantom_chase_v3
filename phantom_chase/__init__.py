@@ -2,4 +2,4 @@
 
 # The version the executable, the installer and the About line all take their
 # number from.  Bump it here and nowhere else.
-VERSION = "1.7.8"
+VERSION = "1.7.9"

@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **In active development, and in playtesting.** Version 1.8.2 goes out to testers as a
-> Windows installer (see *Building the application*), with 1291 tests passing. It was parked
+> Windows installer (see *Building the application*), with 1298 tests passing. It was parked
 > on 2026-09-27 and picked up again on 2026-10-13 for a polish pass towards release.
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -53,6 +53,10 @@ makes under `%LOCALAPPDATA%` is made by Windows inside the package's own folder 
 place. The crash dialog and the save warning show whichever is real (`paths.shown`). A save in
 the package's folder is removed when the Store app is uninstalled. What goes in each field of the Store listing is in
 `packaging/store_listing.md`, held to Microsoft's limits by `tests/test_store_listing.py`.
+The privacy policy the Store requires is `packaging/privacy/index.html`, published from a
+separate small repository so that this one can stay private; `tests/test_privacy_policy.py`
+fails if the game ever imports a networking module while the policy says it makes no
+network connections.
 
 It draws `assets/icon.ico` from the runner sprite (`tools/make_icon.py`), writes the
 version resource Windows shows in the file's properties, and builds one folder rather

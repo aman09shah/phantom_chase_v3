@@ -54,6 +54,8 @@ POOL = {
     'daily':    Spec('try', "Finish {n} Daily Run{s}", 'daily', 1, 0, 1, True, None, ()),
 }
 STATS = sorted({spec.stat for spec in POOL.values()})
+# The run's best of something, not a count of it: dealt mid-run, it has to be bettered.
+BESTS = {'combo', 'district'}
 FIRST = ('distance', 'combo', 'pads')     # a new player's first set: all doable in a first run
 ROTATE_RUNS = 5                           # runs an unfinished goal stays before it rotates out
 BEST_REACH = 1.1                          # a goal held near a personal best asks at most this much past it
@@ -157,11 +159,31 @@ def text(state, key, bests=None):
     return POOL[key].words.format(n=f"{n:,}", s="" if n == 1 else "s", es="" if n == 1 else "es")
 
 
-def progress(state, mission, run):
-    """How far along *mission* is, counting this run so far (*run* holds its stats)."""
+def _this_run(mission, run):
+    """What this run has done towards *mission*: since it was dealt, if that was mid-run.
+
+    A set finished mid-run used to be followed by one checked against the whole run, so a
+    long run finished it on the spot, and the next, and ranked up several times over."""
     spec = POOL[mission['key']]
     value = run.get(spec.stat, 0)
-    return mission['progress'] + value if spec.total else value
+    since = mission.get('since')
+    if since is None:
+        return value
+    if spec.stat in BESTS:
+        return value if value > since else 0
+    return max(0, value - since)
+
+
+def _settle(state, run):
+    """Mark where this run stood when the set was dealt: the set counts only what follows."""
+    for mission in state['set']:
+        mission['since'] = run.get(POOL[mission['key']].stat, 0)
+
+
+def progress(state, mission, run):
+    """How far along *mission* is, counting this run so far (*run* holds its stats)."""
+    value = _this_run(mission, run)
+    return mission['progress'] + value if POOL[mission['key']].total else value
 
 
 def runs_left(mission):
@@ -182,6 +204,7 @@ def check(state, run, bests=None, owned=None):
         state['rank'] += 1
         ranks.append((state['rank'], set_coins(state['rank'])))
         _deal(state, owned, avoid={m['key'] for m in state['set']})
+        _settle(state, run)
     return done, ranks
 
 
@@ -189,11 +212,13 @@ def bank(state, run, owned=None):
     """At the end of a run: running totals keep what it added, and a goal left unfinished
     for ROTATE_RUNS runs makes way for another of its kind."""
     for i, mission in enumerate(state['set']):
+        counted = _this_run(mission, run)
+        mission.pop('since', None)                  # the next run counts from its own start
         if mission['done']:
             continue
         spec = POOL[mission['key']]
         if spec.total:
-            mission['progress'] += run.get(spec.stat, 0)
+            mission['progress'] += counted
         mission['runs'] += 1
         if mission['runs'] >= ROTATE_RUNS:
             avoid = {m['key'] for m in state['set']}

@@ -33,15 +33,17 @@ def test_a_new_player_starts_with_a_set_they_can_finish_in_a_first_run():
 
 def test_a_set_is_one_of_each_category():
     state = M.fresh()
-    for _ in range(25):
+    for _ in range(25):                                   # run after run, each finishing its set
         assert sorted(M.POOL[k].category for k in _keys(state)) == sorted(M.CATEGORIES)
         M.check(state, {k: 10 ** 6 for k in M.STATS}, owned=EVERYTHING)
+        M.bank(state, {}, owned=EVERYTHING)
 
 
 def test_a_goal_needing_a_move_you_have_not_earned_is_never_offered():
     state = M.fresh()
     for _ in range(25):
         M.check(state, {k: 10 ** 6 for k in M.STATS}, owned={})
+        M.bank(state, {}, owned={})
         for key in _keys(state):
             assert not M.POOL[key].needs, key
 
@@ -63,6 +65,56 @@ def test_finishing_the_set_ranks_up_and_deals_a_new_one():
     assert len(done) == 3 and ranks == [(1, M.set_coins(1))]
     assert state["rank"] == 1 and _keys(state) != first
     assert not any(m["done"] for m in state["set"])
+
+
+def test_one_run_ranks_up_once_on_what_it_had_already_done():
+    """A set dealt mid-run was checked against the whole run: a long run finished it on the
+    spot, and the next, and ranked up three times over in one go."""
+    state = M.fresh()
+    big = {k: 10 ** 6 for k in M.STATS}
+    M.check(state, big, owned=EVERYTHING)
+    assert state["rank"] == 1
+    for _ in range(10):
+        assert M.check(state, big, owned=EVERYTHING) == ([], [])
+    assert state["rank"] == 1
+
+
+def test_a_mission_dealt_mid_run_counts_what_comes_after_it():
+    state = M.fresh()
+    run = {k: 500 for k in M.STATS}
+    state["set"][0] = {"key": "coins", "progress": 0, "runs": 0, "done": False}
+    M._settle(state, run)                                 # dealt now, with 500 coins already in
+    goal = M.target(state, "coins")
+    run["coins"] = 500 + goal - 1
+    assert M.progress(state, state["set"][0], run) == goal - 1 and not M.check(state, run)[0]
+    run["coins"] = 500 + goal
+    assert M.check(state, run)[0]
+
+
+def test_a_best_dealt_mid_run_must_be_beaten_after_it():
+    """A combo or a district is the best of the run, not a count: it has to be bettered."""
+    state = M.fresh()
+    state["set"][1] = {"key": "district", "progress": 0, "runs": 0, "done": False}
+    run = {"district": 3}
+    M._settle(state, run)
+    assert M.progress(state, state["set"][1], run) == 0               # already there: not new
+    run["district"] = 4
+    assert M.progress(state, state["set"][1], run) == 4               # reached since
+
+
+def test_the_next_run_counts_from_its_own_start():
+    state = M.fresh()
+    state["set"][0] = {"key": "coins", "progress": 0, "runs": 0, "done": False}
+    M._settle(state, {"coins": 400})
+    M.bank(state, {"coins": 400})
+    assert M.progress(state, state["set"][0], {"coins": 30}) == 30
+
+
+def test_a_save_made_mid_run_does_not_carry_its_starting_points_over():
+    state = M.fresh()
+    M._settle(state, {k: 300 for k in M.STATS})
+    clean = M.clean(json.loads(json.dumps(state)))
+    assert all(m.get("since", {}) == {} for m in clean["set"])
 
 
 def test_not_enough_is_not_done():

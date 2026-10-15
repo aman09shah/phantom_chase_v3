@@ -152,8 +152,8 @@ class Bot:
             if not (falling and abs(falling[0].target_x - p.world_x) < 260):
                 held.add(SPRINT)
         if s.key == 'threats':
-            sx = p.world_x - sim.camera.x
-            if p.on_ground and self.jump_hold == 0 and any(0 < pr['x'] - sx < 140 for pr in sim.cyber_gun.projectiles):
+            if p.on_ground and self.jump_hold == 0 and any(0 < pr['wx'] - p.world_x < 140
+                                                           for pr in sim.cyber_gun.projectiles):
                 self.jump_hold = 16                 # a full jump: a tap only hops into the shot
         if s.key == 'phantom' and sim.frame % 2 == 0:
             held.add(SHOOT)
@@ -604,8 +604,7 @@ def test_the_threats_section_needs_you_to_get_by_shots_and_a_bomb():
     sim = _at(_sim(), _i('threats'))
     assert not sim.needs_met()
     gun, p = sim.cyber_gun, sim.player
-    sx = p.world_x - sim.camera.x
-    gun.projectiles.append({'x': sx - 60.0, 'y': p.y - 200.0, 'speed': 9, 'life': 100, 'trail': []})
+    gun.projectiles.append(gun.shot(p.world_x - 60, p.y - 200.0, -5.5, life=100))
     sim.step(1 / 60, Keys(set()))
     assert sim.done['dodge_shot'] == 1                          # it went past you
     bomb = game.HeliBomb(p.world_x + 600, 70, p.world_x + 600, game.GROUND_Y)
@@ -615,11 +614,21 @@ def test_the_threats_section_needs_you_to_get_by_shots_and_a_bomb():
     assert sim.done['dodge_bomb'] == 1                          # it came down away from you
 
 
+def test_every_shot_that_goes_by_counts_even_one_made_where_the_last_was_freed():
+    """Counted by id(), a new shot given a freed one's id was taken as already counted, and
+    the section could not be passed however many went by."""
+    sim = _at(_sim(), _i('threats'))
+    gun, p = sim.cyber_gun, sim.player
+    for _ in range(3):
+        gun.projectiles[:] = [gun.shot(p.world_x - 60, p.y - 200.0, -5.5)]
+        sim._count_got_past()
+    assert sim.done['dodge_shot'] == 3
+
+
 def test_a_shot_that_hits_is_not_a_dodge():
     sim = _at(_sim(), _i('threats'))
     p = sim.player
-    sx = p.world_x - sim.camera.x
-    sim.cyber_gun.projectiles.append({'x': sx + 5.0, 'y': p.y - p.height // 2, 'speed': 9, 'life': 100, 'trail': []})
+    sim.cyber_gun.projectiles.append(sim.cyber_gun.shot(p.world_x + 5, p.y - p.height // 2, -5.5, life=100))
     for _ in range(20):
         sim.step(1 / 60, Keys(set()))
     assert sim.done['dodge_shot'] == 0 and p.health < p.max_health

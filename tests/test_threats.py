@@ -207,3 +207,54 @@ def test_stealth_is_heard_readable_and_announced():
     assert bright > 50, f"stealth drew {bright} bright pixels (the old outline drew none)"
     # the banner used to be skipped by stealth's early return
     assert any(surface.get_at((game.WIDTH // 2, y))[:3] != (0, 0, 0) for y in range(74, 80))
+
+
+
+# ---- the Cyber Gun's shots ---------------------------------------------------------------
+
+def _gun_sim():
+    set_seed(0)
+    sim = make_sim({"dash": 1})
+    sim.reset()
+    for _ in range(120):
+        sim.step(1 / 60, Keys())
+    gun = sim.cyber_gun
+    gun.active, gun.appear_anim, gun.appear_time = True, 1.0, 0.0
+    gun._difficulty = 0
+    return sim
+
+
+def _shot(sim):
+    gun = sim.cyber_gun
+    gun.y = sim.player.y - sim.player.height // 2  # level with the runner
+    gun._fire(sim.player, sim.camera.x, sim.sound, sim.particles)
+    gun.last_damage_time = sim.game_time            # and no second one while this is watched
+    return gun.projectiles[-1]
+
+
+def test_a_gun_shot_flies_through_the_world_at_one_pace_whatever_the_player_does():
+    """It lived on the screen: when a dash threw the camera forward, the shot went with it
+    and looked to fly backwards."""
+    sim = _gun_sim()
+    proj = _shot(sim)
+    sim.player.invincible = 10 ** 6                 # let it pass, to watch it the whole way
+    xs = []
+    for frame in range(40):
+        sim.step(1 / 60, Keys({pg.K_LSHIFT} if frame == 3 else ()))
+        xs.append(sim.cyber_gun.world_x(proj))
+    steps = [b - a for a, b in zip(xs, xs[1:])]
+    assert max(steps) < 0, "it moved forward through the city"
+    assert max(steps) - min(steps) < 1e-6, f"its pace changed: {min(steps):.2f} to {max(steps):.2f}"
+
+
+def test_a_gun_shot_still_hits_a_runner_in_its_way():
+    sim = _gun_sim()
+    proj = _shot(sim)
+    sim.player.invincible = 0
+    before = sim.player.health
+    for _ in range(200):
+        sim.player.invincible = 0
+        sim.step(1 / 60, Keys())
+        if proj not in sim.cyber_gun.projectiles:
+            break
+    assert sim.player.health == before - game.CYBER_GUN_DAMAGE

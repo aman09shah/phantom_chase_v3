@@ -3266,7 +3266,7 @@ class CyberGun:
         self.target_y = HEIGHT // 2
         self.width = 50
         self.height = 60
-        self.projectiles = []  # Pure screen-space projectiles
+        self.projectiles = []  # its shots, in the world (see shot())
         self.appear_time = CYBER_GUN_APPEARS_S
         self.base_threshold = CYBER_GUN_THRESHOLD_S
         self.no_damage_threshold = CYBER_GUN_THRESHOLD_S
@@ -3320,20 +3320,17 @@ class CyberGun:
         else:
             self.charge_timer = 0
 
-        # Player screen position for collision
-        player_sx = player.world_x - cam_x
-
-        # Update projectiles (ALL screen-space)
+        # The shots fly through the world at the pace they were fired at.  They used to live
+        # on the screen, so a dash that threw the camera forward carried them with it and
+        # they looked to fly backwards.
         for proj in self.projectiles[:]:
-            proj['x'] -= proj['speed']
+            ahead = proj['wx'] - player.world_x
+            proj['wx'] += proj['vx']
             proj['life'] -= 1
-            proj['trail'].append((proj['x'], proj['y']))
-            if len(proj['trail']) > 12:
-                proj['trail'].pop(0)
-            # Collision — screen-space
-            dx = proj['x'] - player_sx
+            dx = proj['wx'] - player.world_x
             dy = proj['y'] - (player.y - player.height // 2)
-            if abs(dx) < 25 and abs(dy) < 30 and player.invincible == 0:
+            crossed = ahead > 0 >= dx           # went through the runner between two frames
+            if (abs(dx) < 25 or crossed) and abs(dy) < 30 and player.invincible == 0:
                 if player.shield_timer <= 0:
                     player.health -= CYBER_GUN_DAMAGE
                     player.last_hurt_by = 'cyber_gun'
@@ -3343,7 +3340,7 @@ class CyberGun:
                                    10, (255, 0, 80), speed=(2, 6), life=(10, 25), size=(2, 6))
                 self.projectiles.remove(proj)
                 continue
-            if proj['life'] <= 0 or proj['x'] < -100:
+            if proj['life'] <= 0 or proj['wx'] - cam_x < -100:
                 self.projectiles.remove(proj)
 
     def _fire(self, player, cam_x, sound, particles):
@@ -3351,19 +3348,24 @@ class CyberGun:
         # Barrel tip screen X
         gun_x = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim)
         barrel_tip_x = gun_x - 35
-        # Scale projectile speed with difficulty (matches game speed scaling)
+        # Scale projectile speed with difficulty (matches game speed scaling).  Against a
+        # runner at the street's pace it crosses the screen at CYBER_GUN_SHOT_SPEED, as it
+        # always did; that is its pace through the world, and it keeps it.
         speed_mult = speed_factor(self._difficulty)
-        proj = {
-            'x': barrel_tip_x,
-            'y': self.y,
-            'speed': CYBER_GUN_SHOT_SPEED * speed_mult,
-            'life': 200,
-            'trail': []
-        }
-        self.projectiles.append(proj)
+        street = getattr(player, 'scroll_speed', BASE_SCROLL_SPEED * speed_mult)
+        self.projectiles.append(self.shot(barrel_tip_x + cam_x, self.y, street - CYBER_GUN_SHOT_SPEED * speed_mult))
         sound.play('shoot')
         particles.emit(barrel_tip_x + cam_x, self.y, 10, (255, 0, 100),
                        speed=(3, 7), life=(8, 18), size=(2, 6), angles=(150, 210))
+
+    @staticmethod
+    def shot(wx, y, vx, life=200):
+        """A shot at world x *wx*, moving *vx* px a frame through the world."""
+        return {'wx': float(wx), 'y': y, 'vx': vx, 'life': life}
+
+    @staticmethod
+    def world_x(proj):
+        return proj['wx']
 
     def charge(self):
         """How far into its charge it is: 0 idle, 1 about to fire."""
@@ -3412,7 +3414,7 @@ class CyberGun:
         gfx.circle(surface, (120, 60, 180), (gx, gy), 19, 1)
         # Its shots: rings of light, with the ghosts of where they were behind them
         for proj in self.projectiles:
-            px, py = proj['x'], proj['y']
+            px, py = proj['wx'] - cam_x, proj['y']
             if not -60 < px < WIDTH + 200:
                 continue
             for g in range(1, 5):
@@ -6879,7 +6881,6 @@ class TutorialSim(SimCore):
     def reset_world_state(self):
         self.section, self.done, self.retrying, self.finished = 0, Counter(), False, False
         self._at_gate = self._sprinting = 0
-        self._passed = set()            # shots and bombs already counted as got past
         super().reset_world_state()
 
     def _new_world(self):
@@ -6980,14 +6981,15 @@ class TutorialSim(SimCore):
     def _count_got_past(self):
         """Shots that went by and bombs that came down clear of you: what THREATS asks for."""
         p = self.player
-        sx = p.world_x - self.camera.x
+        # Marked on the shot or bomb itself: kept as id()s, a new one given a freed one's id
+        # was taken as counted already, and the section could not be passed.
         for proj in self.cyber_gun.projectiles:
-            if id(proj) not in self._passed and proj['x'] < sx - 30:
-                self._passed.add(id(proj))
+            if not proj.get('counted') and proj['wx'] < p.world_x - 30:
+                proj['counted'] = True
                 self.done['dodge_shot'] += 1
         for bomb in self.heli_bomber.bombs:
-            if bomb.exploded and id(bomb) not in self._passed:
-                self._passed.add(id(bomb))
+            if bomb.exploded and not getattr(bomb, 'counted', False):
+                bomb.counted = True
                 if math.hypot(p.world_x - bomb.world_x, (p.y - p.height // 2) - bomb.y) >= bomb.blast_radius:
                     self.done['dodge_bomb'] += 1
 

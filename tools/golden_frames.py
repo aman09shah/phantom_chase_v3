@@ -87,8 +87,7 @@ def capture(out_dir):
     p.shield_timer, p.speed_boost_timer, p.on_ground, p.vy, p.invincible = 300, 200, False, 4.0, 0
     gun = G.sim.cyber_gun
     gun.active, gun.appear_anim, gun.charge_timer = True, 1.0, 20
-    gun.projectiles.append({"x": 900.0, "y": 500.0, "speed": 9, "life": 100,
-                            "trail": [(960.0, 500.0), (940.0, 500.0), (920.0, 500.0)]})
+    gun.projectiles.append(gun.shot(G.camera.x + 900, 500.0, -5.5, life=100))
     heli = G.sim.heli_bomber
     heli.active, heli.appear_anim, heli.world_x = True, 1.0, p.world_x + 300
     bomb = g.HeliBomb(p.world_x + 300, 70, p.world_x + 420, g.GROUND_Y)

@@ -86,3 +86,12 @@ def test_a_placeholder_identity_is_refused(tmp_path):
                                "publisher_display_name": "PLACEHOLDER", "display_name": "Phantom Chase"}))
     with pytest.raises(SystemExit):
         msix.load_identity(bad)
+
+
+def test_a_store_build_needs_somewhere_for_crash_reports_to_go(monkeypatch):
+    """The crash dialog emails the report to SUPPORT_EMAIL: shipped empty, nobody receives it."""
+    monkeypatch.setattr(msix, "SUPPORT_EMAIL", "")
+    with pytest.raises(SystemExit):
+        msix.require_support_email()
+    monkeypatch.setattr(msix, "SUPPORT_EMAIL", "support@example.com")
+    msix.require_support_email()

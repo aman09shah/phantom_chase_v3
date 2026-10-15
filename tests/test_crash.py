@@ -101,18 +101,47 @@ def test_the_next_launch_asks_for_the_report_once(quiet):
     assert game.Game().crash_notice is None              # asked once, not every launch
 
 
-def test_clicking_the_notice_opens_the_folder(quiet, monkeypatch):
+def test_clicking_the_notice_emails_the_newest_report(quiet, monkeypatch):
     _crash()
     g = game.Game()
     g.state = game.STATE_MENU
     g._menu_enter_time -= 99
     g.draw()
-    opened = []
-    monkeypatch.setattr(crash, "open_folder", opened.append)
+    sent = []
+    monkeypatch.setattr(crash, "send_report", lambda report, version, to: sent.append((report, version, to)))
     at = g.crash_notice_rect().center
     g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=at))
-    assert opened == [Path(game.CRASH_DIR)]
+    newest = max(Path(game.CRASH_DIR).glob("crash-*.txt"))
+    assert sent == [(newest, game.VERSION, game.SUPPORT_EMAIL)]
     assert g.crash_notice is None                         # and it gets out of the way
+
+
+def test_sending_a_report_copies_it_and_opens_an_email_to_ask_for_it(monkeypatch, tmp_path):
+    from urllib.parse import parse_qs, urlsplit
+    report = tmp_path / "crash-20261015-120000.txt"
+    report.write_text("Traceback: the whole report", encoding="utf-8")
+    copied, opened = [], []
+    monkeypatch.setattr(crash, "copy_text", lambda text: copied.append(text) or True)
+    monkeypatch.setattr(crash, "open_url", opened.append)
+    crash.send_report(report, "1.7.9", "help@example.com")
+    assert copied == ["Traceback: the whole report"]
+    url = urlsplit(opened[0])
+    assert url.scheme == "mailto" and url.path == "help@example.com"
+    fields = parse_qs(url.query)
+    assert "1.7.9" in fields["subject"][0]
+    assert "paste" in fields["body"][0].lower() and report.name in fields["body"][0]
+
+
+def test_with_nothing_on_the_clipboard_the_email_says_to_attach_the_file(monkeypatch, tmp_path):
+    from urllib.parse import parse_qs, urlsplit
+    report = tmp_path / "crash-1.txt"
+    report.write_text("x", encoding="utf-8")
+    opened = []
+    monkeypatch.setattr(crash, "copy_text", lambda text: False)
+    monkeypatch.setattr(crash, "open_url", opened.append)
+    crash.send_report(report, "1.7.9", "help@example.com")
+    body = parse_qs(urlsplit(opened[0]).query)["body"][0].lower()
+    assert "attach" in body and "paste" not in body
 
 
 def test_a_tester_who_never_crashed_is_not_asked():

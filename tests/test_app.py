@@ -350,3 +350,51 @@ def test_a_new_install_sets_aside_every_file_the_game_writes():
     # the crash reports are a folder: a fresh install should not ask for the last one's
     folders = set(re.findall(r"Folders\[\d\] := '([^']+)'", iss))
     assert os.path.basename(game.CRASH_DIR) in folders
+
+
+# ---- a save edited by hand ------------------------------------------------------------------
+
+def _edit(path, **changes):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    data.update(changes)
+    Path(path).write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_a_save_the_game_wrote_is_signed_and_loads_as_its_own(shell):
+    shell._save()
+    assert "signature" in json.loads(Path(game.SAVE_FILE).read_text())
+    again = game.Game()
+    assert again.total_coins == 4321 and not again.save_modified
+
+
+def test_a_save_edited_by_hand_still_loads_but_is_marked_as_edited(shell):
+    shell._save()
+    _edit(game.SAVE_FILE, total_coins=999999)
+    again = game.Game()
+    assert again.total_coins == 999999                       # nothing taken away...
+    assert again.save_modified                               # ...but it is known
+    assert "SAVE EDITED" in again.stats_caption()
+
+
+def test_the_mark_outlasts_the_next_save(shell):
+    shell._save()
+    _edit(game.SAVE_FILE, total_coins=999999)
+    edited = game.Game()
+    edited._save()                                           # signed again, by the game
+    assert game.Game().save_modified
+
+
+def test_a_save_from_before_signatures_is_not_taken_for_an_edited_one(shell):
+    Path(game.SAVE_FILE).write_text(json.dumps({"total_coins": 700, "high_score": 50}), encoding="utf-8")
+    old = game.Game()
+    assert old.total_coins == 700 and not old.save_modified
+    old._save()
+    assert not game.Game().save_modified
+
+
+def test_resetting_progress_is_a_fresh_start_for_the_mark_too(shell):
+    shell._save()
+    _edit(game.SAVE_FILE, total_coins=999999)
+    edited = game.Game()
+    edited.reset_progress()
+    assert not edited.save_modified and not game.Game().save_modified

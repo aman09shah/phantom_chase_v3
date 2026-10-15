@@ -137,6 +137,72 @@ def mark_asked(folder, reports):
         pass
 
 
+def copy_text(text):
+    """Put *text* on the clipboard (Windows).  False if it could not be done."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        kernel32.GlobalLock.restype = wintypes.LPVOID
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        data = text.encode("utf-16-le") + b"\0\0"
+        handle = kernel32.GlobalAlloc(0x0002, len(data))            # GMEM_MOVEABLE
+        if not handle:
+            return False
+        ctypes.memmove(kernel32.GlobalLock(handle), data, len(data))
+        kernel32.GlobalUnlock(handle)
+        if not user32.OpenClipboard(None):
+            return False
+        try:
+            user32.EmptyClipboard()
+            return bool(user32.SetClipboardData(13, handle))         # CF_UNICODETEXT
+        finally:
+            user32.CloseClipboard()
+    except Exception:  # noqa: BLE001 - asking for the report must never crash again
+        return False
+
+
+def open_url(url):
+    try:
+        if os.name == "nt":
+            os.startfile(url)                          # noqa: S606 - a mailto: we built
+        else:
+            import webbrowser
+            webbrowser.open(url)
+    except OSError:
+        pass
+
+
+def send_report(report, version, to):
+    """Ask for *report* by email: copied to the clipboard, and an email opened to paste it into.
+
+    An email cannot carry an attachment from a link, and a whole report is too long for one,
+    so the report goes on the clipboard and the email says where the file is as well.  The
+    game itself sends nothing anywhere: the player's own email program does, if they choose.
+    """
+    from urllib.parse import quote, urlencode
+    from phantom_chase import paths
+    report = Path(report)
+    try:
+        text = report.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    where = paths.shown(report)
+    if text and copy_text(text):
+        body = ("The crash report is on your clipboard: paste it here (Ctrl+V).\n\n"
+                f"It is also saved as {where}")
+    else:
+        body = f"Please attach the crash report saved as:\n{where}"
+    body += "\n\nWhat were you doing when it happened? (optional)\n"
+    query = urlencode({"subject": f"Phantom Chase {version} crash report", "body": body}, quote_via=quote)
+    open_url(f"mailto:{to}?{query}")
+
+
 def open_folder(folder):
     """Show the reports in the file manager, where they can be dragged into a message."""
     from phantom_chase import paths

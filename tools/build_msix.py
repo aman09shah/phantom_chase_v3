@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
-from phantom_chase import VERSION
+from phantom_chase import SUPPORT_EMAIL, VERSION
 
 IDENTITY = ROOT / "packaging" / "msix_identity.json"
 APP_DIR = ROOT / "dist" / "PhantomChase"
@@ -57,6 +57,13 @@ def load_identity(path=IDENTITY):
         raise SystemExit(f"{path} still has placeholders: copy the values from Partner Center's "
                          "Product identity page first")
     return identity
+
+
+def require_support_email():
+    """The crash dialog emails reports to SUPPORT_EMAIL: a Store build without one loses them."""
+    if "@" not in (SUPPORT_EMAIL or ""):
+        raise SystemExit("set SUPPORT_EMAIL in phantom_chase/__init__.py first: it is where "
+                         "players' crash reports are sent")
 
 
 def store_version():
@@ -205,6 +212,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     identity = load_identity()
+    require_support_email()
     if not (APP_DIR / EXE).exists():
         raise SystemExit(f"{APP_DIR / EXE} is not there: run tools/build_app.py first")
     if STAGE.exists():

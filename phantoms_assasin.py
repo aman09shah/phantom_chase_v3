@@ -43,9 +43,9 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
 from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, shatter, skyline
+from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import effects, stats_view
-from phantom_chase import VERSION, crash
+from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
@@ -328,9 +328,10 @@ def report_crash(exc_type, exc, tb):
     import traceback
     text = "".join(traceback.format_exception(exc_type, exc, tb))
     try:
-        where = str(paths.shown(crash.write_report(CRASH_DIR, exc_type, exc, tb, VERSION, LOG_FILE)))
+        report = crash.write_report(CRASH_DIR, exc_type, exc, tb, VERSION, LOG_FILE)
+        where = str(paths.shown(report))
     except Exception:                       # noqa: BLE001 - a report that fails must not hide the error
-        where = None
+        report = where = None
     if sys.stderr is not None:              # a windowed build has none: writing to it raised here,
         sys.stderr.write(text)              # before the dialog, so the dialog never came up
     try:                                    # so a dialog is not behind a fullscreen window
@@ -342,25 +343,30 @@ def report_crash(exc_type, exc, tb):
                f"{line}\n\n"
                "Your progress up to the last save is safe.\n\n"
                + (f"A crash report was saved to:\n{where}\n\n"
-                  "Please send that file to whoever gave you the game.\n\n"
-                  "Open the folder now?" if where else "No crash report could be written."))
+                  "Would you send it to us, so it can be fixed?\n\n"
+                  "Yes:  email it (it is copied for you: paste it into the email)\n"
+                  "No:  open the folder it is in\n"
+                  "Cancel:  close" if where else "No crash report could be written."))
     print(message, file=sys.stderr)
-    if crash_dialog(message, ask=bool(where)):
+    answer = crash_dialog(message, ask=bool(where))
+    if answer == 'email':
+        crash.send_report(report, VERSION, SUPPORT_EMAIL)
+    elif answer == 'folder':
         crash.open_folder(Path(CRASH_DIR))
 
 
 def crash_dialog(message, ask):
-    """Say it in a dialog on Windows; True when the player asks to see the folder."""
+    """Say it in a dialog on Windows: 'email' or 'folder' for what the player chose, else None."""
     if os.name != "nt":
-        return False
+        return None
     try:
         import ctypes
-        MB_YESNO, MB_ICONERROR, IDYES = 0x4, 0x10, 6
+        MB_YESNOCANCEL, MB_ICONERROR, IDYES, IDNO = 0x3, 0x10, 6, 7
         answer = ctypes.windll.user32.MessageBoxW(None, message, "Phantom Chase",
-                                                  MB_ICONERROR | (MB_YESNO if ask else 0))
-        return ask and answer == IDYES
+                                                  MB_ICONERROR | (MB_YESNOCANCEL if ask else 0))
+        return {IDYES: 'email', IDNO: 'folder'}.get(answer) if ask else None
     except Exception:                       # noqa: BLE001 - no dialog: the console has it
-        return False
+        return None
 
 
 def present():
@@ -7087,6 +7093,9 @@ class Game:
         self._intro_music = False                     # the intro started the menu's music on its slam
         # Load persistent save data
         self.save_data = self._load_save()
+        # Edited by hand?  It still loads whole; it is only marked, and stays marked.
+        self.save_modified = (bool(self.save_data.get('modified'))
+                              or saveguard.check(self.save_data) == 'edited')
         self.high_score = self.save_data.get('high_score', 0)
         if self.save_data and self.save_data.get('score_version', 1) < SCORE_VERSION:
             # Scored under the old rules (+500 per coin held at death): no run
@@ -7139,6 +7148,7 @@ class Game:
         crash.watch(self.crash_context)
         reports = crash.unseen(CRASH_DIR)
         self.crash_notice = None
+        self._crash_report = max(reports) if reports else None       # the newest: what we ask for
         if reports:
             crash.mark_asked(CRASH_DIR, reports)
             self.crash_notice = (f"{len(reports)} crash report{'s' if len(reports) > 1 else ''} "
@@ -8286,6 +8296,7 @@ class Game:
         self.stats = dict(DEFAULT_STATS)
         self.missions = missions.fresh()      # the rank is worth score: it goes too
         self.daily, self.daily_history = {}, {}
+        self.save_modified = False            # a fresh start in every way
         self._save(bank_coins=False)
 
     # ---- controls ------------------------------------------------------------------
@@ -8828,7 +8839,9 @@ class Game:
                 'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
                 'intro_seen': bool(getattr(self, 'intro_seen', False)),
                 'dda_skill': round(float(getattr(self, 'dda_skill', 0.0)), 3),
+                'modified': bool(getattr(self, 'save_modified', False)),
             }
+            data = saveguard.sign(data)
             # Write a temporary file and swap it in.  Writing in place meant a
             # crash mid-write left a truncated file, which loads as {} and
             # silently wipes every coin and purchase.
@@ -9040,8 +9053,8 @@ class Game:
         gfx.blit(screen, alpha_rect(rect.w, rect.h, (6, 8, 18, 215), 4), rect.topleft)
         gfx.rect(screen, NEON_YELLOW if hot else (200, 150, 40), (rect.x, rect.y + 6, 3, rect.h - 12))
         lines = (("LAST SESSION ENDED IN A CRASH", 17, NEON_YELLOW),
-                 ("A report was saved. Please send it to whoever gave you the game.", 15, (200, 210, 235)),
-                 ("CLICK TO OPEN THE FOLDER", 15, WHITE if hot else (120, 200, 230)))
+                 ("A report was saved. Sending it to us helps get it fixed.", 15, (200, 210, 235)),
+                 ("CLICK TO EMAIL IT TO US  (IT IS COPIED FOR YOU)", 15, WHITE if hot else (120, 200, 230)))
         y = rect.y + 12
         for text, size, colour in lines:
             surf = text_surface(text, size, colour)
@@ -10956,7 +10969,8 @@ class Game:
         return f"{hours} h {rest // 60} m" if hours else f"{rest // 60} m {rest % 60} s"
 
     def stats_caption(self):
-        return f"{self.stats['runs']:,} RUNS   RANK {self.missions['rank']}"
+        edited = "   SAVE EDITED" if self.save_modified else ""
+        return f"{self.stats['runs']:,} RUNS   RANK {self.missions['rank']}{edited}"
 
     def _draw_stats(self):
         """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py),
@@ -11334,7 +11348,7 @@ class Game:
                 return keep_running
             if (self.crash_notice and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                     and self.crash_notice_rect().collidepoint(event.pos)):
-                crash.open_folder(Path(CRASH_DIR))
+                crash.send_report(self._crash_report, VERSION, SUPPORT_EMAIL)
                 self.crash_notice = None
                 return keep_running
             self.menu.handle_event(event, self.sound, menu_elapsed=menu_el)

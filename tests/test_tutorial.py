@@ -333,6 +333,7 @@ def test_playing_the_tutorial_leaves_the_save_as_it_was(shell):
     after = _saved()
     assert after.pop('tutorial_done') is True
     before.pop('tutorial_done', None)
+    after.pop('signature'), before.pop('signature')       # it signs the whole save, tutorial_done too
     assert after == before
     assert not os.path.exists(game.RUNS_FILE)              # no run written to the history
 

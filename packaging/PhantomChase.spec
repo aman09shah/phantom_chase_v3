@@ -12,6 +12,10 @@
 # (phantoms_assasin.py, for Adaptive mode).
 
 import os
+import sys
+
+sys.path.insert(0, SPECPATH)
+from build_rules import MANIFEST, ships
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 ADAPTIVE = os.environ.get('PHANTOM_BUILD_ADAPTIVE', '1') != '0'
@@ -48,6 +52,7 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+a.datas = [entry for entry in a.datas if ships(entry[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -63,6 +68,7 @@ exe = EXE(
     console=False,                  # a game, not a command: no console window behind it
     icon=os.path.join(ROOT, 'assets', 'icon.ico'),
     version=os.path.join(SPECPATH, 'version_info.txt'),
+    manifest=str(MANIFEST),         # per-monitor DPI aware from launch: see build_rules.py
 )
 
 coll = COLLECT(

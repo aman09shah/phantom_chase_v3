@@ -6,7 +6,7 @@ file to them.
 
 ## Short description
 
-Outrun the Phantom through an endless neon city. Earn the double jump, the dash and the blaster as you go, choose who hunts you, and see how far you get.
+Something is on your heels in a neon city at night. Outrun the Phantom, dash past it, shoot it down, and choose a chaser that follows rules, reads how you play, or adapts to you.
 
 ## Description
 
@@ -75,7 +75,7 @@ In order; the files are `dist/store/screenshot-*.png`.
 - Copyright and trademark info: (c) 2026 Alku Studios
 - Developed by: Alku Studios
 - Category: Games, Action & adventure
-- Privacy policy URL: not required. The game collects no personal information and makes no network connections. Crash reports are sent only if the player chooses to, from their own email program.
+- Privacy policy URL: https://aman09shah.github.io/phantom-chase-privacy/ (source: packaging/privacy/index.html; set under Properties)
 - Support contact: mclovinmill@gmail.com
 - Game settings: single player; supports controllers
 - System requirements: Windows 10 (version 1809) or later, x64; keyboard or gamepad

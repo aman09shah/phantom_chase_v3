@@ -474,11 +474,9 @@ STATE_TUTORIAL_END = 13
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': 'auto', 'fullscreen': False, 'sharp_scaling': True,
-                    'debug_readouts': False, 'render_quality': 'balanced',
-                    'adaptive_difficulty': False, 'mode': 'rookie'}
-# Who is chasing: the scripted rules, the learned history chaser, or the scripted
-# rules with difficulty that follows the player.
-MODES = ('rookie', 'hunter', 'adaptive')
+                    'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie'}
+# Who is chasing: the scripted rules, or the learned history chaser.
+MODES = ('rookie', 'hunter')
 # Name, colour, what it is in a few words, and what that means for the player.
 MODE_INFO = {
     'rookie': ('ROOKIE', (0, 255, 255), "Scripted rules",
@@ -488,11 +486,10 @@ MODE_INFO = {
                ["A network trained to catch players,",
                 "reading when you jump, dash and shoot.",
                 "After each run it shows what it read."]),
-    'adaptive': ('ADAPTIVE', (180, 0, 255), "Difficulty that follows you",
-                 ["Scripted rules, with threats that ease",
-                  "off when you are hit often and push",
-                  "harder when you are not."]),
 }
+# Modes that have left the game, and the colour the runs played in them keep on the Stats
+# chart: Adaptive went in 1.9.0, and its runs are still in the player's history.
+RETIRED_MODE_COLOURS = {'adaptive': (180, 0, 255)}
 SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
                   'flash_effects': 'FLASH EFFECTS',
                   'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SCALING'}
@@ -502,10 +499,8 @@ SETTING_WORDS = {'sharp_scaling': ('SMOOTH', 'CRISP')}
 # Settings that are a choice from a list rather than on or off.
 CHOICE_LABELS = {'render_quality': 'QUALITY', 'controls_hint': 'CONTROLS HINT'}
 CHOICE_VALUES = {'render_quality': QUALITY_ORDER, 'controls_hint': ('auto', 'on', 'off')}
-# The Phase 05 flow band and skill model that adaptive difficulty runs on.
-DDA_RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'results', 'phase05')
-# Shown beside the settings menu for the selected row (adaptive difficulty is
-# explained in full by Game._setting_help_lines).
+# Shown beside the settings menu for the selected row (render quality's is worked out
+# for this screen by Game._quality_help_lines).
 SETTING_HELP = {
     'sound': "All sound and music. M toggles it during play.",
     'music_volume': "LEFT / RIGHT change it; ENTER steps it up.",
@@ -3711,7 +3706,6 @@ class InfiniteWorldGenerator:
         self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
-        self.difficulty_offset = 0.0    # set by SimCore's level controller (research only); 0 as shipped
         self.fixed = None               # a seeded level's own random state (the Daily Run); None as usual
 
     def seed_level(self, seed):
@@ -3777,11 +3771,10 @@ class InfiniteWorldGenerator:
         return random.choice(allowed_types)
 
     def get_difficulty(self, chunk_id):
-        # Distance sets a chunk's difficulty; a level controller
-        # can shift it for this player.  Past the knee it goes on climbing at a
+        # Distance sets a chunk's difficulty.  Past the knee it goes on climbing at a
         # quarter speed rather than stopping, so a long run is not generated from
         # the same frozen odds as the kilometre mark.
-        raw = max(0.0, chunk_id / 8.0 + self.difficulty_offset)
+        raw = max(0.0, chunk_id / 8.0)
         if raw > LEVEL_DIFFICULTY_KNEE:
             raw = LEVEL_DIFFICULTY_KNEE + (raw - LEVEL_DIFFICULTY_KNEE) * LEVEL_DIFFICULTY_LATE
         return min(raw, LEVEL_DIFFICULTY_MAX)
@@ -6317,12 +6310,6 @@ class SimCore:
         # --policy runs inject their own.  A factory rather than an instance so
         # every run starts the controller fresh.
         self.controller_factory = controller_factory
-        # Dynamic difficulty adjustment.  Anything with
-        # ``reset()`` and ``offset(sim)``.  None leaves the game as shipped.
-        self.dda = None
-        # The same kind of controller turning the level generator instead of the
-        # threats.  None leaves levels as shipped.
-        self.level_dda = None
         self.reset_world_state()
 
     # ---- lifecycle -------------------------------------------------------
@@ -6345,24 +6332,8 @@ class SimCore:
         self.powerups_taken = 0         # for the missions
         self.vent_frames = 0
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
-        self.dda_offset = 0.0
-        if getattr(self, "dda", None) is not None:
-            self.dda.reset()
-        if getattr(self, "level_dda", None) is not None:
-            self.level_dda.reset()
         self.score = 0; self.world_ready = False
         self._barrier_start_time = random.uniform(*BARRIER_START_S)
-
-    @property
-    def threat_difficulty(self):
-        """How hard the threats are: distance difficulty plus the DDA offset.
-
-        Drives the chaser (speed, ability cadence and unlocks, shooting), the
-        Cyber Gun and the Heli Bomber.  The player's own speed and the level
-        layout stay on :attr:`difficulty`, so a controller changes how hard the
-        game pushes without changing how the player moves or what the level is.
-        """
-        return max(0.0, self.difficulty + self.dda_offset)
 
     def _new_world(self):
         """The street a run is built on: generated, for every run but the tutorial's."""
@@ -6605,12 +6576,6 @@ class SimCore:
 
         # Difficulty scales with distance (slower)
         self.difficulty = self._distance_difficulty()
-        if self.dda is not None:
-            self.dda_offset = float(self.dda.offset(self))
-        if self.level_dda is not None:
-            # Chunks are built a screen or two ahead, so this reshapes terrain
-            # the player reaches a few seconds from now.
-            self.world.difficulty_offset = float(self.level_dda.offset(self))
 
         # Moves earned by distance.  The player has one from this step on; keeping
         # it for later runs is the shell's job (the simulation never saves).
@@ -6654,7 +6619,7 @@ class SimCore:
 
         # Single persistent enemy
         if self.enemy and self.enemy.active:
-            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty),
+            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
                               self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
             if self.enemy.pad_fired is not None:     # it took a pad: heard and seen as the runner's is
                 pad = self.enemy.pad_fired
@@ -6685,7 +6650,7 @@ class SimCore:
                 self.adrenaline(events)
         if self.echo is not None:
             echo = self.echo
-            echo.update(self.player, self.world.platforms, self.particles, int(self.threat_difficulty),
+            echo.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
                         self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
             echo.pad_fired = None
             echo.check_hit(self.player.fireballs, self.particles, self.sound)
@@ -6729,12 +6694,12 @@ class SimCore:
         # Cyber Gun update
         if self.cyber_gun:
             self.cyber_gun.update(self.game_time, self.player, self.camera.get_x(),
-                                 self.particles, self.sound, self.threat_difficulty)
+                                 self.particles, self.sound, self.difficulty)
 
         # Heli Bomber update
         if self.heli_bomber:
             self.heli_bomber.update(self.game_time, self.player, self.camera.x,      # not shaken
-                                   self.particles, self.sound, self.threat_difficulty,
+                                   self.particles, self.sound, self.difficulty,
                                    platforms=self.world.platforms)
 
 
@@ -6970,7 +6935,7 @@ class TutorialSim(SimCore):
         if gun.active:
             gun.last_damage_time = min(gun.last_damage_time, t - gun.no_damage_threshold + self.GUN_EVERY_S)
         if heli.active:
-            heli.drop_timer = min(heli.drop_timer, t - heli.drop_interval(self.threat_difficulty) + self.HELI_EVERY_S)
+            heli.drop_timer = min(heli.drop_timer, t - heli.drop_interval(self.difficulty) + self.HELI_EVERY_S)
 
     def prompt(self):
         """What to do here, as (action or None, words); None once the course is done."""
@@ -7128,8 +7093,9 @@ class Game:
         if isinstance(saved.get('controls_hint'), bool):
             # It was on/off, ON by default: ON is a default nobody chose, so it becomes AUTO
             self.settings['controls_hint'] = 'auto' if saved['controls_hint'] else 'off'
-        if 'mode' not in saved and saved.get('adaptive_difficulty'):
-            self.settings['mode'] = 'adaptive'
+        # Adaptive left in 1.9.0.  Its saves, the mode or the switch it was before modes,
+        # play on Rookie: _apply_settings puts any mode not in MODES there.
+        self.settings.pop('adaptive_difficulty', None)
         if 'render_quality' not in saved:
             # One switch became three settings; off meant draw at 1x.
             self.settings['render_quality'] = 'balanced' if saved.get('full_resolution', True) else 'performance'
@@ -7173,11 +7139,6 @@ class Game:
         # How the window was actually opened at import, so applying the settings
         # that opened it does not close and re-open it for no change.
         self._fullscreen_applied = _display or (False, True)
-        self.dda_dir = DDA_RESULTS_DIR     # --dda DIR points it elsewhere
-        self.dda_error = ""                # why adaptive difficulty could not start, if it could not
-        # What the last runs worked out about this player, so a run does not start over
-        # knowing nothing.  Negative is "this one is having a hard time".
-        self.dda_skill = float(self.save_data.get('dda_skill', 0.0) or 0.0)
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
         self._migrate_to_earned_moves()
         self._apply_settings()
@@ -7233,7 +7194,7 @@ class Game:
         self.settings_menu = MenuSystem()
         order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
                  'controls_hint', 'fullscreen', 'sharp_scaling', 'render_quality')
-        # adaptive difficulty is a mode now, and the debug readouts are F3: for tuning, not playing
+        # the debug readouts are F3: for tuning, not playing
         for i, key in enumerate(order):
             if key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
@@ -7300,13 +7261,11 @@ class Game:
                           'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0,
                           'pads': 0, 'vent_s': 0, 'powerups': 0, 'smashes': 0}
         self._run_ranks = []
-        # For the run history: what hit you and how often, what you earned on the way,
-        # and where adaptive difficulty sat.  Missions read run_stats by key, so the
-        # extra entries here are ignored by everything that does not ask for them.
+        # For the run history: what hit you and how often, and what you earned on the
+        # way.  Missions read run_stats by key, so the extra entries here are ignored by
+        # everything that does not ask for them.
         self._run_hits = {}             # cause -> times it took a pip
         self._run_moves = []            # moves earned during this run
-        self._dda_sum = 0.0             # mean threat offset, over the frames it ran
-        self._dda_frames = 0
         self._ambush_watch = None       # (catches when it began, game time) while an ambush is on
         self._mission_news = []         # [(text, colour, game time)] shown over the run
         self._run_completed = []        # missions finished this run, for the result screen
@@ -7411,13 +7370,12 @@ class Game:
         spent = ()
         if getattr(self, 'ranked', False):
             # Ranked rules: today's level, the same moves for everyone, the scripted
-            # Phantom, no score upgrades, no adaptive difficulty, one life
+            # Phantom, no score upgrades, one life
             seed = daily_seed()
             self.sim.world_seed = seed
             self.loadout = dict(DAILY_LOADOUT)
             self.sim.owned_abilities = self.loadout
             self.sim.controller_factory = None
-            self.sim.dda = None
             random.seed(seed)
         else:
             self.sim.world_seed = None
@@ -7426,11 +7384,6 @@ class Game:
             self._apply_settings()
         self.reset_game(); self._init_world()
         self.player.rank_bonus = 0.0 if getattr(self, 'ranked', False) else missions.score_bonus(self.missions['rank'])
-        if self.sim.dda is not None:
-            # reset() cleared the run, which is right, and the player with it, which is
-            # not: what the last runs learned goes back in before this one starts.
-            self.sim.dda.seed(self.dda_skill)
-            self.sim.dda_offset = self.dda_skill
         for item in spent:
             self._mission_news.append((self.shelf_note(*item), NEON_GREEN, self.game_time))
         if getattr(self, 'ranked', False):
@@ -8003,9 +7956,7 @@ class Game:
         self._refresh_control_labels()
         if self.settings.get('mode') not in MODES:
             self.settings['mode'] = 'rookie'
-        self.settings['adaptive_difficulty'] = self.settings['mode'] == 'adaptive'
         if not getattr(self, 'tutorial', False):     # the tutorial's Phantom is the scripted one, always
-            self._apply_adaptive_difficulty()
             self._apply_mode()
 
     # ---- modes ----------------------------------------------------------------------
@@ -8028,59 +7979,45 @@ class Game:
         self.settings['mode'] = mode
         self._apply_settings()
 
-    def mode_unavailable(self, mode):
-        """Why *mode* cannot be played in this build, or "" if it can."""
-        if mode != 'adaptive':
-            return ""
-        checked = getattr(self, '_adaptive_checked', None)
-        if checked is None or checked[0] != self.dda_dir:
-            try:        # the skill model needs scikit-learn and its saved results
-                from phantom.dda.controller import FlowController
-                FlowController.from_results(self.dda_dir, predictive=True)
-                reason = ""
-            except Exception:       # noqa: BLE001 - whatever stops it loading, the mode cannot run here
-                reason = "Needs the adaptive difficulty results"
-            self._adaptive_checked = checked = (self.dda_dir, reason)
-        return checked[1]
-
     def open_modes(self):
         """PLAY: choose who chases you.  The last mode played is already picked."""
         self._mode_choice = self._mode_above = self.settings['mode']
         self.modes_menu.reset_hover()
         self.state = STATE_MODES
 
-    def _playable_modes(self):
-        return [m for m in MODES if not self.mode_unavailable(m)]
-
     def play_mode(self, mode):
-        if self.mode_unavailable(mode):
-            return
         self.set_mode(mode)
         self._save(bank_coins=False)
         self.start_game(ranked=False, intro=True)
 
     # A card's text, from its top: the description's first line, and the footer's room at the bottom
     CARD_LINES_TOP, CARD_FOOT_UP = 108, 40
-    CARD_TEXT_PX = 24                  # the description: inside a card a third of the margins wide
+    CARD_TEXT_PX = 24                  # the description, inside its card
     MODES_TOP = 172                    # the cards, under the heading's small print
     MODES_ROW_GAP = 14                 # between the cards and the row under them
+    MODES_GAP = 24                     # between cards side by side
 
     def _mode_cards(self):
-        """The three cards across the menus' margins, under the column's heading."""
-        left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, 24, 236
-        w = (right - left - 2 * gap) // 3
+        """A card for each mode across the menus' margins, under the column's heading."""
+        left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, self.MODES_GAP, 236
+        w = (right - left - (len(MODES) - 1) * gap) // len(MODES)
         return {m: pygame.Rect(left + i * (w + gap), self.MODES_TOP, w, h) for i, m in enumerate(MODES)}
 
     def _tutorial_tile(self):
-        """The tutorial, a card like the modes', under Rookie: where a new player starts."""
+        """The tutorial, a card under Rookie's: where a new player starts.
+
+        It takes a third of the row, as it did when there were three modes, and not the half
+        under Rookie: the missions beside it need the other two thirds for their longest goal,
+        its runs-left note and its count, and for the rank's line."""
         rookie = self._mode_cards()['rookie']
-        top = rookie.bottom + self.MODES_ROW_GAP
-        return pygame.Rect(rookie.x, top, rookie.w, rookie.h)
+        w = (WIDTH - 2 * MenuSystem.MENU_LEFT - 2 * self.MODES_GAP) // 3
+        return pygame.Rect(rookie.x, rookie.bottom + self.MODES_ROW_GAP, w, rookie.h)
 
     def _missions_block(self):
-        """The missions, in the space under the other two cards."""
+        """The missions, in the rest of the row beside the tutorial."""
         cards, tut = self._mode_cards(), self._tutorial_tile()
-        return pygame.Rect(cards['hunter'].x, tut.y, cards['adaptive'].right - cards['hunter'].x, tut.h)
+        left = tut.right + self.MODES_GAP
+        return pygame.Rect(left, tut.y, cards[MODES[-1]].right - left, tut.h)
 
     def _choose_mode(self, choice):
         if choice != 'tutorial':
@@ -8088,20 +8025,19 @@ class Game:
         self._mode_choice = choice
 
     def _handle_modes_event(self, event):
-        playable = self._playable_modes()
         on_bar = self._mode_choice == 'tutorial'
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d) and not on_bar:
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
-                at = playable.index(self._mode_choice) if self._mode_choice in playable else 0
-                self._choose_mode(playable[(at + step) % len(playable)])
+                at = MODES.index(self._mode_choice) if self._mode_choice in MODES else 0
+                self._choose_mode(MODES[(at + step) % len(MODES)])
                 self.sound.play('click')
             elif event.key in (pygame.K_DOWN, pygame.K_s) and not on_bar:
                 self._choose_mode('tutorial')
                 self.sound.play('click')
             elif event.key in (pygame.K_UP, pygame.K_w) and on_bar:
                 above = getattr(self, '_mode_above', None)
-                self._choose_mode(above if above in playable else playable[0])
+                self._choose_mode(above if above in MODES else MODES[0])
                 self.sound.play('click')
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
                 if on_bar:
@@ -8111,7 +8047,7 @@ class Game:
             return
         if event.type == pygame.MOUSEMOTION:
             for mode, rect in self._mode_cards().items():
-                if rect.collidepoint(event.pos) and mode in playable:
+                if rect.collidepoint(event.pos):
                     self._choose_mode(mode)
             if self._tutorial_tile().collidepoint(event.pos):
                 self._choose_mode('tutorial')
@@ -8134,7 +8070,7 @@ class Game:
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
     def _draw_modes(self):
-        """PLAY: the three modes as cards, the tutorial under them and the missions under that --
+        """PLAY: the modes as cards, the tutorial under them and the missions under that --
         on plates, over the menu's city, under the column's heading.  The cards were boxes with
         coloured outlines over a flat grid under a centred title."""
         self.menu.draw_page(screen, chase=False)        # the missions reach down over the street
@@ -8142,28 +8078,25 @@ class Game:
         best = self.stats.get('best_by_mode', {})
         for mode, card in self._mode_cards().items():
             name, colour, tagline, lines = MODE_INFO[mode]
-            reason = self.mode_unavailable(mode)
-            chosen = mode == self._mode_choice and not reason
+            chosen = mode == self._mode_choice
             if chosen:
                 gfx.blit(screen, edge_glow(card.w, card.h, colour, 40), card.topleft)
                 gfx.rect(screen, colour, card, 2, border_radius=4)
             else:
                 gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
-            bar = colour if chosen else ((60, 62, 80) if reason else tuple(c // 2 for c in colour))
+            bar = colour if chosen else tuple(c // 2 for c in colour)
             gfx.rect(screen, bar, (card.x, card.y + 8, 3, card.h - 16))
-            ink = (110, 110, 125) if reason else (205, 205, 222)
-            title = text_surface(name, 52, (90, 90, 105) if reason else colour)
+            ink = (205, 205, 222)
+            title = text_surface(name, 52, colour)
             gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-            sub = text_surface(tagline, 28, (150, 150, 165) if reason else (215, 215, 230))
+            sub = text_surface(tagline, 28, (215, 215, 230))
             gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
             y = card.y + self.CARD_LINES_TOP
             for line in lines:
                 surf = text_surface(line, self.CARD_TEXT_PX, ink)
                 gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
                 y += 28
-            if reason:
-                foot = text_surface(reason, 26, NEON_ORANGE)
-            elif mode in best:
+            if mode in best:
                 foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
             else:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
@@ -8205,51 +8138,6 @@ class Game:
             foot = text_surface("Start here", 26, NEON_YELLOW)
             gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - 40))
 
-    # ---- adaptive difficulty (Phase 05) --------------------------------------------
-
-    def _apply_adaptive_difficulty(self):
-        """Attach the flow controller to the simulation, or detach it, to match the setting.
-
-        The predictive controller, because it is the one that works: in the
-        Phase 05 evaluation on this game it narrowed the spread of hit rates
-        across players (ratio 0.71), and feedback alone did not (0.98).
-        """
-        want = bool(self.settings['adaptive_difficulty'])
-        if want and self.sim.dda is None:
-            try:
-                from phantom.dda.controller import FlowController
-                self.sim.dda = FlowController.from_results(
-                    self.dda_dir, predictive=True, band=DDA_BAND,
-                    gain=DDA_GAIN, ease_gain=DDA_EASE_GAIN)
-                self.sim.dda.seed(self.dda_skill)
-                self.dda_error = ""
-            except Exception as error:     # results missing, fitted with another scikit-learn,
-                self.settings['adaptive_difficulty'] = False     # or a build without it
-                self.dda_error = f"Unavailable: {error}"
-                if self.settings.get('mode') == 'adaptive':
-                    self.settings['mode'] = 'rookie'
-        elif not want and self.sim.dda is not None:
-            self.sim.dda = None
-            self.sim.dda_offset = 0.0      # a leftover offset would go on easing or pushing
-
-    def enable_adaptive_difficulty(self, directory):
-        """``--dda DIR``: switch it on with the band and model fitted in *directory*."""
-        self.dda_dir = str(directory)
-        self.sim.dda = None
-        self.settings['mode'] = 'adaptive'
-        self._apply_settings()
-        return self.sim.dda is not None
-
-    def dda_band(self):
-        """The (low, high) hits per minute adaptive difficulty aims for.
-
-        DDA_BAND whenever it is not running, which is the band it is started with: it read
-        the Phase 05 fit off disk instead, 8-11 a minute against the 3-6 the game steers to.
-        """
-        if self.sim.dda is not None:
-            return self.sim.dda.low, self.sim.dda.high
-        return DDA_BAND['low'], DDA_BAND['high']
-
     def _quality_help_lines(self):
         """Each quality as the resolution it draws on this screen, which says more than a name."""
         full = self.settings['fullscreen']
@@ -8268,22 +8156,7 @@ class Game:
     def _setting_help_lines(self, key):
         if key == 'render_quality':
             return self._quality_help_lines()
-        if key != 'adaptive_difficulty':
-            return [SETTING_HELP.get(key, "")]
-        band = self.dda_band()
-        zone = f"{band[0]:.0f}-{band[1]:.0f} hits a minute"
-        lines = [
-            "Watches how often you get hit and adjusts the threats to keep the chase challenging but fair.",
-            f"It aims for {zone}.",
-            "Hit more often: the Phantom slows and uses fewer abilities, and the Cyber Gun and bombs come less often.",
-            "Hit less often: they speed up and come more often.",
-            "In between, it changes nothing.",
-            "It starts 30 s into a run and adjusts once a second, by up to 4 difficulty levels either way.",
-            "Your speed, the level and how score is counted never change.",
-        ]
-        if self.dda_error:
-            lines.insert(0, self.dda_error)
-        return lines
+        return [SETTING_HELP.get(key, "")]
 
     # ---- reset progress ---------------------------------------------------------
 
@@ -8444,9 +8317,6 @@ class Game:
             elif self.enemy.world_x < p.world_x - 60:
                 r['ambush_clean'] += 1                      # past it, untouched
                 self._ambush_watch = None
-        if self.sim.dda is not None:
-            self._dda_sum += self.sim.dda_offset
-            self._dda_frames += 1
         if self.sim.frame % 15 == 0:
             self._pay_missions()
 
@@ -8733,7 +8603,6 @@ class Game:
             'skin': self.owned_abilities.get('skin'),
             'perk': self.owned_abilities.get('perk'),
             'seed': self.sim.world_seed,          # the Daily Run's shared level; None otherwise
-            'dda': (round(self._dda_sum / self._dda_frames, 3) if self._dda_frames else None),
             'new_high_score': bool(getattr(self, '_new_high_score', False)),
             'missions_done': len(getattr(self, '_run_completed', ())),
             'rank': self.missions['rank'],
@@ -8748,28 +8617,11 @@ class Game:
         # which is why "NEW HIGH SCORE" could never appear.
         self._new_high_score = self.score > self.high_score
         self._record_run()
-        self._carry_dda_skill()
         if getattr(self, 'ranked', False):
             self._record_daily()
         self._pay_missions()
         missions.bank(self.missions, self.run_stats, self._moves_owned())
         self._save()
-
-    def _carry_dda_skill(self):
-        """What this run tells the next one about the player.
-
-        A ranked run is the same for everyone and says nothing about anybody, so it is
-        not read.  Otherwise the next run starts from part of where this one finished,
-        and a run that ended early is read as the game having been too hard -- which is
-        the judgement the hit rate alone could never make, because dying is not a hit.
-        """
-        if self.sim.dda is None or getattr(self, 'ranked', False):
-            return
-        carried = DDA_CARRY * float(self.sim.dda.value)
-        if self.game_time < DDA_SHORT_RUN_S:
-            carried -= DDA_DEATH_NUDGE
-        low, high = self.sim.dda.limits
-        self.dda_skill = max(low, min(high, carried))
 
     def restart_game(self):
         self.start_game()
@@ -8851,7 +8703,6 @@ class Game:
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
                 'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
                 'intro_seen': bool(getattr(self, 'intro_seen', False)),
-                'dda_skill': round(float(getattr(self, 'dda_skill', 0.0)), 3),
                 'modified': bool(getattr(self, 'save_modified', False)),
             }
             data = saveguard.sign(data)
@@ -9450,32 +9301,18 @@ class Game:
                 lines.append((f"! CYBER GUN {max(0, threshold - since):.0f}s",
                               NEON_RED if since > threshold - 2 else NEON_ORANGE))
         if self.heli_bomber and self.heli_bomber.active:
-            left = max(0, self.heli_bomber.drop_interval(self.sim.threat_difficulty)
+            left = max(0, self.heli_bomber.drop_interval(self.difficulty)
                        - (self.game_time - self.heli_bomber.drop_timer))
             if left < 5:
                 lines.append((f"! BOMB {left:.0f}s", NEON_RED if left < 2 else NEON_ORANGE))
         return lines
 
     def _draw_hud_rest(self, p, y):
-        """The tuning readouts, adaptive difficulty's line and the key hint."""
+        """The tuning readouts and the key hint."""
         if self.settings.get('debug_readouts'):
-            debug = f"speed {p.scroll_speed:.1f}   difficulty {self.difficulty:.1f}   threat {self.sim.threat_difficulty:.1f}"
+            debug = f"speed {p.scroll_speed:.1f}   difficulty {self.difficulty:.1f}"
             surf = text_surface(debug, 22, (140, 140, 160))
             gfx.blit(screen, surf, (20, HEIGHT - 50))
-        # Adaptive difficulty: what it is doing to the threats right now
-        dda = self.sim.dda
-        if dda is not None:
-            offset = self.sim.dda_offset
-            if dda.tracker.frames < dda.window_frames:
-                text, colour = "Adaptive: reading your play", (150, 150, 150)
-            elif offset <= -0.05:
-                text, colour = f"Adaptive: easing off ({offset:+.1f})", NEON_GREEN
-            elif offset >= 0.05:
-                text, colour = f"Adaptive: pushing harder ({offset:+.1f})", NEON_ORANGE
-            else:
-                text, colour = "Adaptive: steady", (150, 150, 150)
-            surf = self.font_sm.render(text, True, colour)
-            gfx.blit(screen, surf, (WIDTH - 24 - surf.get_width(), max(y + 6, 150)))
 
         # Controls
         alpha = self._hint_bar_alpha()
@@ -9680,8 +9517,6 @@ class Game:
                 "          Learn them and you can stay ahead of them.",
                 "HUNTER    Trained on runners. It reads when you jump, dash and shoot,",
                 "          and it tells you what it read once it has you.",
-                "ADAPTIVE  Not trying to end the run. It holds the pressure where you are",
-                "          working hardest, and watches what you do there.",
                 "",
                 "The districts are not a route you picked. The city opens what it wants you in",
                 "and closes the rest.",
@@ -9773,8 +9608,6 @@ class Game:
                 "  A ring on the street marks it and fills as the bomb falls:",
                 "  sprint, ease off, or jump before it lands.",
             ]),
-            ("ADAPTIVE MODE  (choose it on PLAY)", NEON_PURPLE,
-             self._setting_help_lines('adaptive_difficulty')),
             ("DAILY RUN, MISSIONS AND REVIVES", NEON_YELLOW, [
                 "DAILY RUN (main menu): one level a day, the same on every attempt.",
                 "  Everyone runs with the same moves: no armor, no upgrades, no Score Multiplier, one life.",
@@ -10796,8 +10629,7 @@ class Game:
             if i != paragraph:
                 y += 8
                 paragraph = i
-            warning = self.dda_error and key == 'adaptive_difficulty' and i == 0
-            gfx.blit(screen, text_surface(line, 22, NEON_RED if warning else (200, 210, 235)), (x, y))
+            gfx.blit(screen, text_surface(line, 22, (200, 210, 235)), (x, y))
             y += 24
 
     def _draw_controls(self):
@@ -11019,6 +10851,7 @@ class Game:
                  ("MISSION RANK", f"{self.missions['rank']}  ({self.missions['completed']} missions)")]
         colours = {mode: info[1] for mode, info in MODE_INFO.items()}
         colours['daily'] = NEON_YELLOW
+        colours.update(RETIRED_MODE_COLOURS)        # runs played in a mode the game no longer has
         stats_view.draw(screen, seconds, tiles, runs, stats_view.run_endings(rows[-len(runs):] if runs else []),
                         strip, colours)
 
@@ -11460,24 +11293,14 @@ def main(argv=None):
 
     ap = argparse.ArgumentParser(description="Phantom Chase: Neural Hunter")
     ap.add_argument("--mode", choices=MODES,
-                    help="who chases you: rookie (scripted), hunter (the learned chaser), "
-                         "adaptive (difficulty that follows you); default: the last one played")
-    ap.add_argument("--dda", metavar="DIR",
-                    help="turn adaptive difficulty on with the flow band and skill model "
-                         "fitted in DIR; the in-game setting uses results/phase05")
+                    help="who chases you: rookie (scripted) or hunter (the learned chaser); "
+                         "default: the last one played")
     args = ap.parse_args(argv)
 
     game = Game()
     if args.mode:
         game.set_mode(args.mode)
     print(f"mode: {game.settings['mode']}")
-    if args.dda and not game.enable_adaptive_difficulty(args.dda):
-        raise SystemExit(f"--dda {args.dda}: {game.dda_error}")
-    if game.sim.dda is not None:
-        print(f"adaptive difficulty: on, aiming for {game.sim.dda.low:.1f}-"
-              f"{game.sim.dda.high:.1f} hits/min")
-    else:
-        print("adaptive difficulty: off (choose Adaptive on PLAY)")
     sys.excepthook = report_crash           # for anything outside the loop below
     crash.install_native(CRASH_DIR)         # and anything below Python, in SDL or a driver
     _fine_system_timer()

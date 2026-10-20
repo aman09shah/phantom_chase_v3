@@ -361,7 +361,7 @@ def test_settings_changed_mid_tutorial_leave_its_phantom_alone(shell):
     g.settings['mode'] = 'hunter'
     g.start_tutorial()
     g.toggle_setting('sound')
-    assert g.sim.controller_factory is None and g.sim.dda is None
+    assert g.sim.controller_factory is None
 
 
 def test_a_run_after_the_tutorial_is_an_ordinary_run(shell):

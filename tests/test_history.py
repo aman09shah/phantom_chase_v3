@@ -160,3 +160,27 @@ def test_the_reader_tool_reads_the_history_the_game_writes(tmp_path, monkeypatch
     finally:
         paths.reset()
     assert "1 runs" in capsys.readouterr().out
+
+
+def test_the_reader_tool_still_reads_runs_played_in_adaptive(tmp_path, monkeypatch, capsys):
+    """Adaptive left the game in 1.9.0; the runs played in it are still the player's history."""
+    import importlib
+    import sys
+    from pathlib import Path
+    from phantom_chase import paths
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    monkeypatch.setenv(paths.ENV, str(tmp_path))
+    paths.reset()
+    try:
+        for mode in ("rookie", "adaptive", "adaptive"):
+            history.append({"distance_m": 250, "seconds": 30, "cause": "pit", "mode": mode},
+                           paths.resolve(history.FILE))
+        run_history = importlib.import_module("run_history")
+        run_history._main([])
+        everything = capsys.readouterr().out
+        run_history._main(["--mode", "adaptive"])
+        adaptive = capsys.readouterr().out
+    finally:
+        paths.reset()
+    assert "3 runs" in everything and "adaptive" in everything
+    assert "2 runs" in adaptive

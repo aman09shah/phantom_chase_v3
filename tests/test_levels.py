@@ -1,37 +1,15 @@
-"""The level generator's difficulty: how far it climbs, and as a knob a controller turns."""
+"""The level generator's difficulty: how far it climbs, and what it does to the street."""
 
 import statistics
 
-import pytest
-
-from phantom.dda.dataset import run_session
 from phantom.headless import game
-from phantom.nulls import Keys
-from phantom.players.archetypes import make_profile
-from phantom.runner import make_sim
 from phantom.seeding import set_seed
 
 
-class _Fixed:
-    """A controller that always answers the same offset."""
-
-    def __init__(self, value):
-        self.value, self.resets = value, 0
-
-    def reset(self):
-        self.resets += 1
-
-    def offset(self, sim):
-        return self.value
-
-
-def test_the_offset_shifts_chunk_difficulty_within_its_range():
+def test_distance_sets_a_chunks_difficulty():
     world = game.InfiniteWorldGenerator()
+    assert world.get_difficulty(0) == 0.0
     assert world.get_difficulty(16) == 2.0
-    world.difficulty_offset = 3.0
-    assert world.get_difficulty(16) == 5.0
-    world.difficulty_offset = -4.0
-    assert world.get_difficulty(16) == 0.0
 
 
 def test_the_level_goes_on_getting_harder_past_the_knee():
@@ -67,32 +45,16 @@ def test_a_later_stretch_of_the_same_district_is_denser():
     assert late > early + 1.5
 
 
-def test_the_sim_hands_the_level_controller_to_the_generator_and_not_the_threats():
-    set_seed(0)
-    sim = make_sim()
-    sim.level_dda = _Fixed(-2.5)
-    sim.reset()
-    assert sim.level_dda.resets == 1
-    sim.step(1 / 60, Keys())
-    assert sim.world.difficulty_offset == -2.5
-    assert sim.threat_difficulty == sim.difficulty
-
-
-def _terrain_count(offset, seed=3, chunks=40):
+def _terrain_count(difficulty, seed=3, chunks=40):
+    """Gaps and obstacles in *chunks* chunks all generated at one *difficulty*."""
     set_seed(seed)
     world = game.InfiniteWorldGenerator()
     world.allowed_obstacle_types = ["barrier", "hazard"]
-    world.difficulty_offset = offset
+    world.get_difficulty = lambda chunk_id: difficulty
     for chunk in range(chunks):
         world.generate_chunk(chunk)
     return len(world.gaps) + len(world.obstacles)
 
 
 def test_harder_levels_hold_more_gaps_and_obstacles():
-    assert _terrain_count(4.0) > _terrain_count(0.0) > _terrain_count(-4.0)
-
-
-def test_a_session_reports_the_level_offset():
-    row = run_session(make_profile("dasher", 0), seed=123, cap_frames=300, level_dda=_Fixed(1.5))
-    assert row["mean_level_offset"] == pytest.approx(1.5)
-    assert row["mean_offset"] == 0.0
+    assert _terrain_count(8.0) > _terrain_count(4.0) > _terrain_count(0.0)

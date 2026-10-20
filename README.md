@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
-> October 2026; 1.8.3 is the next update, with 1318 tests passing. It also builds as a Windows
+> October 2026; 1.8.3 is the next update, with 1287 tests passing. It also builds as a Windows
 > installer (see *Building the application*).
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -111,8 +111,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - `packaging/`: The PyInstaller spec and the Inno Setup script the installer is built from.
 - `tools/`: Development tooling — draw benchmarks and per-section profiling, golden frames, a filmstrip of consecutive gameplay frames, simulated careers for balance, audio baking, the run-history summary, the Hunter's trainer (`train_hunter.py`) and the application build.
 - `tests/`: The pytest suite — the simulation, level generation, the moves, the menus and screens, drawing, audio, the chasers and the determinism guards.
-- `phantom/`: The headless simulation: running the game without a display or the 60 fps clock, scripted player archetypes that act as automated playtesters, and Adaptive's signals, skill model and controller, and the Hunter's training (`phantom/training/`: a DQN learning from reward and from the Rookie's rules, against the scripted players). The tests and the tools in `tools/` drive the game through it.
-- `results/phase05/`: The fitted skill model and flow band that Adaptive mode loads.
+- `phantom/`: The headless simulation: running the game without a display or the 60 fps clock, scripted player archetypes that act as automated playtesters, and the Hunter's training (`phantom/training/`: a DQN learning from reward and from the Rookie's rules, against the scripted players). The tests and the tools in `tools/` drive the game through it.
 ### Where the game keeps what it writes
 
 Not beside itself: an installed copy sits somewhere read-only, and a relative name

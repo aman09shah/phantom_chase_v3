@@ -320,27 +320,6 @@ DAILY_HISTORY_DAYS = 14
 DAILY_STREAK_COINS = 100
 DAILY_STREAK_CAP_DAYS = 7
 
-# ---- adaptive difficulty ------------------------------------------------------------------
-# The band the flow controller steers the hit rate into, in pips lost per minute.
-#
-# Phase 05 fitted 8.0 - 10.7 on simulated players, and the shipped game is not that game: a
-# player with four armour pips and three revives loses 2.5 pips a minute cruising and 5.8 in
-# the run where the Phantom caught and killed them.  Every real run therefore read as "too
-# few hits, this is too easy" -- including the ones that ended in death -- so the offset only
-# ever climbed, to its +4 ceiling, and nothing a player did could bring it back down.
-DDA_BAND = {'low': 3.0, 'target': 4.5, 'high': 6.0}
-# Hardening is slow and easing is fast, because they are not symmetric problems.  A bored
-# player is below the band with time to spare; an overwhelmed one is barely above it and is
-# dying while the correction arrives.  At the old gain, coming down from +4 took 152 seconds
-# at 12 hits a minute, and ten pips at that rate is fifty seconds of life.
-DDA_GAIN = 0.05
-DDA_EASE_GAIN = 0.20
-# What the next run starts from.  The controller used to reset to zero every run, so a run
-# that ended in death taught the next one nothing: half of where the last run finished is
-# carried, less a nudge if that run died early.
-DDA_CARRY = 0.5
-DDA_DEATH_NUDGE = 1.0
-DDA_SHORT_RUN_S = 75.0
 # Feel: the world holds still for a few frames when something lands
 TENSION_RISE = 0.04               # the tension layer swells this much a frame towards its level...
 TENSION_FALL = 0.012              # ...and ebbs away slower, so it lingers after an escape

@@ -69,14 +69,46 @@ def _colour_in(rect, colour, tolerance=40):
 
 
 def test_the_screen_draws_a_bar_in_each_runs_mode_colour(shell):
-    for d, mode in ((400, "rookie"), (900, "hunter"), (650, "adaptive")):
+    for d, mode in ((400, "rookie"), (900, "hunter")):
         history.append(_run(d, mode), game.RUNS_FILE)
     shell.open_stats()
     shell._stats_opened_ms -= 10_000                 # past the intro
     shell.draw()
     chart = stats_view.CHART_RECT
-    for mode in ("hunter", "adaptive"):
+    for mode in ("hunter",):
         assert _colour_in(chart, game.MODE_INFO[mode][1]), mode
+
+
+def test_adaptive_runs_in_history_still_list(shell, monkeypatch):
+    """Adaptive left the game in 1.9.0, and the runs played in it stay in the history:
+    each is a bar in Adaptive's own colour, named on the chart's key, and counted."""
+    for d, mode in ((400, "rookie"), (650, "adaptive"), (700, "adaptive")):
+        history.append(_run(d, mode), game.RUNS_FILE)
+    said = []
+    real = stats_view._mono
+    monkeypatch.setattr(stats_view, "_mono", lambda px: _Said(real(px), said))
+    shell.open_stats()
+    shell._stats_opened_ms -= 10_000                 # past the intro
+    shell.draw()
+    runs = stats_view.recent_runs(shell._stats_rows)
+    assert [r.mode for r in runs].count("adaptive") == 2
+    assert sum(c.count for c in stats_view.run_endings(shell._stats_rows)) == 3
+    assert "ADAPTIVE" in said
+    assert _colour_in(stats_view.CHART_RECT, game.RETIRED_MODE_COLOURS["adaptive"])
+
+
+class _Said:
+    """A font that remembers what it was asked to write."""
+
+    def __init__(self, font, said):
+        self.font, self.said = font, said
+
+    def render(self, text, *args):
+        self.said.append(text)
+        return self.font.render(text, *args)
+
+    def __getattr__(self, name):
+        return getattr(self.font, name)
 
 
 def test_a_new_player_is_told_what_will_fill_the_charts(shell, monkeypatch):

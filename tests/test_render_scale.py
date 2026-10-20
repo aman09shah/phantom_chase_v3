@@ -169,8 +169,8 @@ def test_only_fullscreen_switches_while_the_game_runs(monkeypatch, tmp_path):
 def test_the_headless_shim_hands_back_a_running_game(monkeypatch, tmp_path):
     """Loading the shim mid-play must not start a second copy of the game.
 
-    The PLAY screen asks whether Adaptive mode can run, which loads the difficulty
-    controller, which comes through phantom.headless.  Importing the game again
+    The PLAY screen once asked whether Adaptive mode could run, which loaded the
+    difficulty controller through phantom.headless.  Importing the game again
     from there ran its start-up a second time: SDL pointed at the dummy driver,
     the window re-opened at 1280x720 and the render scale dropped to 1 under art
     already built at 1.5.

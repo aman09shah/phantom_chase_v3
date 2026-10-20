@@ -88,7 +88,8 @@ def _main(argv=None):
     # has been written beside the code since the game's files moved out of it.
     ap.add_argument("--file", help="the history to read (default: the one the game writes, run from the code)")
     ap.add_argument("--last", type=int, metavar="N", help="only the last N runs")
-    ap.add_argument("--mode", help="only runs in this mode (rookie/hunter/adaptive/daily)")
+    ap.add_argument("--mode", help="only runs in this mode (rookie/hunter/daily, or adaptive "
+                                   "for runs from before 1.9.0)")
     ap.add_argument("--list", action="store_true", help="one line per run instead of a summary")
     ap.add_argument("--json", action="store_true", help="print the summary as JSON")
     args = ap.parse_args(argv)

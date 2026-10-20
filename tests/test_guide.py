@@ -53,12 +53,12 @@ def test_the_guides_numbers_are_the_games(g):
         assert said in text, said
 
 
-def test_adaptive_is_described_by_the_band_it_steers_to(g):
-    """With Adaptive not running, the guide read the Phase 05 fit (8-11 a minute) off disk,
-    where the game steers to DDA_BAND (3-6), and called a mode 'off by default'."""
-    text = _guide(g)
-    assert f"{game.DDA_BAND['low']:.0f}-{game.DDA_BAND['high']:.0f} hits a minute" in text
-    assert "Off by default" not in text
+def test_the_guide_offers_only_the_modes_the_game_has(g):
+    """Adaptive left in 1.9.0, and the guide had it twice: in the cast list, and a section of its own."""
+    titles = " ".join(title for title, _, _ in g._get_guide_sections())
+    assert "adaptive" not in (titles + _guide(g)).lower()
+    for mode in game.MODES:
+        assert game.MODE_INFO[mode][0] in _guide(g), mode
 
 
 def test_the_shop_summary_for_armour_counts_pips():

@@ -2,9 +2,8 @@
 
 The game itself lives in ``phantoms_assasin.py``.  This package imports that
 simulation without a display, drives it on a fixed timestep, and keeps seeding
-and configuration in one place.  The game ships it because Adaptive mode runs
-on ``phantom.dda``; the test suite and the tools in ``tools/`` drive the game
-through it too.
+and configuration in one place.  The game itself does not import it: the test
+suite, the Hunter's training and the tools in ``tools/`` drive the game through it.
 
     from phantom.runner import run_episode
     print(run_episode()["distance"])

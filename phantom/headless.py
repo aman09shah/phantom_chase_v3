@@ -15,9 +15,9 @@ When the game is *running* -- started as a script, so it lives under ``__main__`
 -- that copy is handed back instead.  Importing the file again would load a
 second copy of it, whose own start-up would point SDL at the dummy driver and
 re-open the display: the player's window would be resized and the frame would
-come out laid out at one scale inside art of another.  Anything the game itself
-loads mid-play (the adaptive difficulty controller, telemetry) comes through
-here, so this is the common case, not a corner of it.
+come out laid out at one scale inside art of another.  Anything loaded into a
+running game that imports it -- a scripted player or telemetry driven from a
+tool that started the game -- gets the game that is already playing.
 """
 
 import os

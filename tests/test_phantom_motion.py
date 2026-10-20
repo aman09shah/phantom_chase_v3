@@ -53,7 +53,7 @@ def _tick(sim, frames=1, player_y=None):
 def _runner_at_a_wall(ahead):
     """A runner *ahead* px short of a wall, the Phantom close behind at a sprint, mid-run."""
     sim = _sim()
-    sim.game_time, sim.dda_offset = 30.0, 3.0
+    sim.game_time = 30.0
     p, e = sim.player, sim.enemy
     p.y, p.on_ground = float(game.GROUND_Y), True
     wall = game.Obstacle(p.world_x + p.width // 2 + ahead + 25, game.GROUND_Y, 'barrier')

@@ -1,4 +1,6 @@
-"""PLAY names the modes: Rookie (scripted), Hunter (learned), Adaptive (follows you)."""
+"""PLAY names the modes: Rookie (scripted) and Hunter (learned)."""
+
+import json
 
 import pytest
 
@@ -51,16 +53,32 @@ def test_escape_goes_back(g):
     assert g.state == game.STATE_MENU
 
 
-def test_an_unavailable_mode_is_shown_but_cannot_be_chosen(g, tmp_path):
-    g.dda_dir = str(tmp_path)                       # as in a build without the adaptive results
-    g.open_modes()
-    assert g.mode_unavailable("adaptive")
-    for _ in range(4):
-        g.handle_event(key(pg.K_RIGHT))
-        assert g._mode_choice != "adaptive"
-    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._mode_cards()["adaptive"].center))
-    assert g.state == game.STATE_MODES
-    g.draw()
+def test_there_are_two_modes():
+    assert game.MODES == ("rookie", "hunter")
+
+
+def _loaded(monkeypatch, tmp_path, settings):
+    """A Game started on a save written by an earlier version, with *settings* in it."""
+    save = tmp_path / "old_save.json"
+    save.write_text(json.dumps({"settings": settings}), encoding="utf-8")
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    return game.Game()
+
+
+def test_an_adaptive_save_loads_on_rookie(monkeypatch, tmp_path):
+    """1.8.x saved the mode it was last played in, and Adaptive was one of them."""
+    shell = _loaded(monkeypatch, tmp_path, {"mode": "adaptive"})
+    assert shell.settings["mode"] == "rookie"
+    assert shell.sim.controller_factory is None              # the scripted Phantom
+
+
+def test_an_old_adaptive_flag_loads_on_rookie(monkeypatch, tmp_path):
+    """Before modes, Adaptive was an on/off setting: a save from then carries the flag."""
+    shell = _loaded(monkeypatch, tmp_path, {"adaptive_difficulty": True})
+    assert shell.settings["mode"] == "rookie"
+    assert "adaptive_difficulty" not in shell.settings
+    shell._save(bank_coins=False)
+    assert "adaptive_difficulty" not in json.loads((tmp_path / "old_save.json").read_text())["settings"]
 
 
 def test_each_mode_keeps_its_own_best(g):
@@ -152,13 +170,13 @@ def test_every_frame_of_the_drop_in_draws(g):
         _frames(g, 1)
 
 
-# ---- the TUTORIAL bar, under the three cards ---------------------------------------
+# ---- the TUTORIAL card, under Rookie's ----------------------------------------------
 
-def test_the_tutorial_is_a_card_under_rookie_and_the_missions_take_the_other_two(g):
+def test_the_tutorial_is_a_card_under_rookie_and_the_missions_take_the_rest_of_the_row(g):
     tut, cards, block = g._tutorial_tile(), g._mode_cards(), g._missions_block()
-    assert tut.size == cards["rookie"].size and tut.x == cards["rookie"].x
+    assert tut.h == cards["rookie"].h and tut.x == cards["rookie"].x and tut.w < cards["rookie"].w
     assert tut.top > cards["rookie"].bottom
-    assert block.left == cards["hunter"].left and block.right == cards["adaptive"].right
+    assert block.left == tut.right + g.MODES_GAP and block.right == cards["hunter"].right
     assert block.top == tut.top and block.bottom == tut.bottom
     assert tut.bottom <= game.HEIGHT - 56
 

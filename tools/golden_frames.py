@@ -134,7 +134,8 @@ def capture(out_dir):
     shot("settings")
     G.open_controls()
     shot("controls")
-    # The stats charts are read off the run history: a fixed one, not whoever's is on this machine
+    # The stats charts are read off the run history: a fixed one, not whoever's is on this machine.
+    # Adaptive left the game in 1.9.0 and its runs stay in players' histories, so it stays here.
     g.RUNS_FILE = os.path.join(os.getcwd(), "runs.jsonl")
     from phantom_chase import history
     causes = ("phantom", "phantom", "cyber_gun", "pit", "phantom", "spikes", "bomb", "phantom_shot")

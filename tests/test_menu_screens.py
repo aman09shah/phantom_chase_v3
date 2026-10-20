@@ -134,6 +134,49 @@ def test_the_mode_cards_fill_the_menus_margins_under_the_heading(g):
             assert game.get_font(g.CARD_TEXT_PX).size(line)[0] <= card.w - 24, line
 
 
+def test_the_two_mode_cards_take_the_width_the_three_did(g):
+    """Adaptive's card went in 1.9.0; Rookie and Hunter spread across the room it left."""
+    rookie, hunter = g._mode_cards()["rookie"], g._mode_cards()["hunter"]
+    assert list(g._mode_cards()) == list(game.MODES)
+    assert rookie.left == MenuSystem.MENU_LEFT and rookie.size == hunter.size
+    assert game.WIDTH - MenuSystem.MENU_LEFT - 1 <= hunter.right <= game.WIDTH - MenuSystem.MENU_LEFT
+
+
+def test_every_mission_fits_the_missions_block_on_play(g):
+    """With two mode cards the block under Hunter alone was 500 px, and the longest goal with its
+    runs-left note and count needed 576, and the rank's line ran past the block's edge."""
+    from phantom_chase import missions
+    width = g._missions_block().w - 44                     # as _draw_modes hands it to the panel
+    size = lambda text, px: game.text_surface(text, px, (255, 255, 255)).get_width()
+    for rank in range(12):
+        state = {"rank": rank, "set": []}
+        for key in missions.POOL:
+            n = missions.target(state, key, {})
+            row = (size(missions.text(state, key, {}), 26) + 14 + size("2 runs left", 20) + 14
+                   + size(f"{n:,} / {n:,}", 26))
+            assert row <= width, (rank, key, row, width)
+    head = size("RANK 0", 30) + 16 + size("finish all three to rank up: every rank adds 10% to your score", 22)
+    assert head <= width - 90 - 8                            # clear of the three pips
+
+
+# ---- settings ---------------------------------------------------------------------------
+
+def test_every_settings_row_explains_itself(g):
+    g.open_settings(game.STATE_MENU)
+    for key in g.settings_menu.buttons:
+        g.settings_menu.select(key)
+        g.draw()
+        if key != "back":
+            assert g._setting_help_lines(key) != [""], key
+    assert "adaptive_difficulty" not in g.settings_menu.buttons
+
+
+def test_the_settings_menu_still_fits_the_screen(g):
+    buttons = g.settings_menu.buttons.values()
+    assert max(b["rect"].bottom for b in buttons) <= game.HEIGHT - 40
+    assert max(b["rect"].right for b in buttons) + 32 < game.WIDTH - 300   # room for the help panel
+
+
 def test_the_shop_caption_has_no_coin_floating_after_it(g, monkeypatch):
     drawn = []
     monkeypatch.setattr(g, "_draw_coin_icon", lambda x, y, r: drawn.append((x, y)))

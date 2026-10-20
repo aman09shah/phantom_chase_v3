@@ -1,0 +1,5051 @@
+[
+ {
+  "seconds": 27.17,
+  "metres": 192.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 27.13
+  },
+  "family": "hopper",
+  "player": 0,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.22,
+  "metres": 300.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 31.15,
+   "shoot": 37.2
+  },
+  "met": {
+   "phantom_stealth": 18.12,
+   "walls": 27.65,
+   "cyber_gun": 30.02,
+   "phantom_rage": 32.12,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 0,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 30.55,
+  "metres": 219.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "phantom_rage": 18.12,
+   "walls": 20.37,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 0,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 30.37,
+  "metres": 219.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 18.5,
+   "phantom_rage": 19.18,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 0,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 39.27,
+  "metres": 307.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_rage": 21.68,
+   "walls": 25.88,
+   "phantom_stealth": 28.65,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 0,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.92,
+  "metres": 283.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_rage": 22.32,
+   "walls": 24.5,
+   "phantom_stealth": 28.85,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 0,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 28.23,
+  "metres": 193.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 22.02
+  },
+  "family": "hopper",
+  "player": 1,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 28.5,
+  "metres": 192.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.65,
+   "walls": 23.15
+  },
+  "family": "hopper",
+  "player": 1,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.52,
+  "metres": 184.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.58
+  },
+  "family": "hopper",
+  "player": 1,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 28.32,
+  "metres": 190.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 20.9
+  },
+  "family": "hopper",
+  "player": 1,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 29.52,
+  "metres": 201.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 20.32
+  },
+  "family": "hopper",
+  "player": 1,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 33.58,
+  "metres": 230.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 23.5,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 1,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 33.7,
+  "metres": 233.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 18.02
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 27.57,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 2,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.15,
+  "metres": 224.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 25.85,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 2,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.97,
+  "metres": 186.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98
+  },
+  "family": "hopper",
+  "player": 2,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.17,
+  "metres": 276.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 32.93
+  },
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 26.77,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 35.68
+  },
+  "family": "hopper",
+  "player": 2,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 34.4,
+  "metres": 249.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 19.12,
+   "walls": 26.42,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 2,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 33.38,
+  "metres": 238.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.85,
+   "phantom_rage": 19.85,
+   "walls": 26.48,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 2,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.72,
+  "metres": 193.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.95
+  },
+  "met": {
+   "phantom_stealth": 11.18,
+   "walls": 25.27
+  },
+  "family": "hopper",
+  "player": 3,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.6,
+  "metres": 251.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 36.38
+  },
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 21.15,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 3,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 35.15,
+  "metres": 267.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.58,
+   "phantom_rage": 19.65,
+   "walls": 23.07,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 3,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.77,
+  "metres": 275.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 18.92,
+   "walls": 25.25,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 3,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.2,
+  "metres": 185.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18,
+   "phantom_rage": 18.92,
+   "walls": 21.57
+  },
+  "family": "hopper",
+  "player": 3,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.55,
+  "metres": 273.1,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.65,
+   "phantom_rage": 18.85,
+   "walls": 24.27,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 36.07
+  },
+  "family": "hopper",
+  "player": 3,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.58,
+  "metres": 191.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.77
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 22.08
+  },
+  "family": "hopper",
+  "player": 4,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 50.43,
+  "metres": 430.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 35.58,
+   "shoot": 39.63
+  },
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 26.15,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 45.53,
+   "phantom_rage": 49.28
+  },
+  "family": "hopper",
+  "player": 4,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 36.35,
+  "metres": 261.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18,
+   "walls": 21.08,
+   "phantom_rage": 21.42,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 4,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 35.6,
+  "metres": 301.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "phantom_rage": 18.85,
+   "walls": 22.6,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 4,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 36.53,
+  "metres": 275.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.92,
+   "phantom_rage": 18.98,
+   "walls": 24.1,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 4,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 24.48,
+  "metres": 176.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 18.05
+  },
+  "family": "hopper",
+  "player": 4,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 34.63,
+  "metres": 235.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 25.23,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 5,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 39.7,
+  "metres": 312.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 30.62,
+   "shoot": 38.22
+  },
+  "met": {
+   "phantom_stealth": 17.85,
+   "walls": 29.55,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 36.68
+  },
+  "family": "hopper",
+  "player": 5,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 44.27,
+  "metres": 348.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "walls": 21.18,
+   "phantom_stealth": 24.05,
+   "cyber_gun": 30.02,
+   "phantom_rage": 31.05,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 5,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 24.33,
+  "metres": 170.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 18.32
+  },
+  "family": "hopper",
+  "player": 5,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 53.55,
+  "metres": 435.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "walls": 27.43,
+   "phantom_stealth": 28.85,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 36.32,
+   "phantom_phase_shift": 45.6,
+   "spikes": 46.63
+  },
+  "family": "hopper",
+  "player": 5,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 40.42,
+  "metres": 288.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 13.35,
+   "phantom_rage": 22.42,
+   "walls": 23.17,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 5,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 33.33,
+  "metres": 226.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.88
+  },
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 27.93,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 6,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 44.78,
+  "metres": 328.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 36.08,
+   "shoot": 41.7
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 22.78,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 38.65,
+   "spikes": 38.82
+  },
+  "family": "hopper",
+  "player": 6,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.6,
+  "metres": 269.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 18.52,
+   "walls": 24.57,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 6,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 40.75,
+  "metres": 298.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 17.82,
+   "phantom_rage": 24.88,
+   "walls": 29.03,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 6,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 45.58,
+  "metres": 384.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 24.35,
+   "walls": 28.02,
+   "cyber_gun": 30.02,
+   "phantom_rage": 30.42,
+   "heli_bomber": 34.02,
+   "spikes": 38.88
+  },
+  "family": "hopper",
+  "player": 6,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 36.43,
+  "metres": 262.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 18.22,
+   "walls": 26.3,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 6,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 28.82,
+  "metres": 190.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 18.13
+  },
+  "met": {
+   "phantom_stealth": 11.52,
+   "walls": 21.28
+  },
+  "family": "hopper",
+  "player": 7,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 32.65,
+  "metres": 220.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 21.85,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 7,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.67,
+  "metres": 270.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 34.17
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 24.3,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "hopper",
+  "player": 7,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.7,
+  "metres": 189.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.65,
+   "phantom_rage": 18.72,
+   "walls": 20.07
+  },
+  "family": "hopper",
+  "player": 7,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 29.42,
+  "metres": 195.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 18.65,
+   "walls": 22.3
+  },
+  "family": "hopper",
+  "player": 7,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 30.37,
+  "metres": 217.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_rage": 18.22,
+   "phantom_stealth": 25.85,
+   "walls": 27.68,
+   "cyber_gun": 30.02
+  },
+  "family": "hopper",
+  "player": 7,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.72,
+  "metres": 189.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.25
+  },
+  "family": "dasher",
+  "player": 0,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 33.83,
+  "metres": 266.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 32.22
+  },
+  "met": {
+   "phantom_stealth": 18.18,
+   "walls": 27.73,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 0,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.07,
+  "metres": 260.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "phantom_rage": 19.58,
+   "walls": 19.95,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 0,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 41.98,
+  "metres": 299.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "walls": 18.0,
+   "phantom_rage": 20.65,
+   "phantom_stealth": 29.92,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 0,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 29.78,
+  "metres": 209.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "phantom_rage": 18.88,
+   "walls": 23.73
+  },
+  "family": "dasher",
+  "player": 0,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 34.38,
+  "metres": 254.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.45,
+   "phantom_rage": 18.48,
+   "walls": 23.52,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 0,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.13,
+  "metres": 207.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 21.92,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 1,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.18,
+  "metres": 205.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 23.45,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 1,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 25.72,
+  "metres": 177.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.58
+  },
+  "family": "dasher",
+  "player": 1,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.55,
+  "metres": 181.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 21.07
+  },
+  "family": "dasher",
+  "player": 1,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.03,
+  "metres": 177.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 20.3
+  },
+  "family": "dasher",
+  "player": 1,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 29.93,
+  "metres": 194.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 23.45
+  },
+  "family": "dasher",
+  "player": 1,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 42.92,
+  "metres": 317.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.83,
+   "dash": 35.52,
+   "shoot": 40.82
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 27.15,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 40.03
+  },
+  "family": "dasher",
+  "player": 2,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 35.22,
+  "metres": 266.2,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.85,
+   "phantom_rage": 19.95,
+   "walls": 23.88,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 2,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 44.75,
+  "metres": 359.9,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.85,
+   "phantom_rage": 18.92,
+   "walls": 26.83,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 2,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 62.22,
+  "metres": 587.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.65,
+   "phantom_rage": 20.08,
+   "walls": 24.87,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 42.73,
+   "phantom_shield_break": 46.1,
+   "phantom_phase_shift": 53.4
+  },
+  "family": "dasher",
+  "player": 2,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.22,
+  "metres": 285.0,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.78,
+   "phantom_rage": 18.85,
+   "walls": 24.97,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 2,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 30.23,
+  "metres": 219.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 12.98,
+   "phantom_rage": 21.18,
+   "walls": 25.52,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 2,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 30.43,
+  "metres": 210.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.78
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 25.1,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 3,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 28.37,
+  "metres": 196.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.85,
+   "walls": 21.02
+  },
+  "family": "dasher",
+  "player": 3,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 38.43,
+  "metres": 302.4,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {
+   "dash": 32.87,
+   "shoot": 38.17
+  },
+  "met": {
+   "phantom_stealth": 11.98,
+   "walls": 23.57,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 3,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 57.48,
+  "metres": 474.8,
+  "died": true,
+  "cause": "bomb",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 18.35,
+   "walls": 24.4,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 42.77,
+   "phantom_phase_shift": 51.27
+  },
+  "family": "dasher",
+  "player": 3,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 31.65,
+  "metres": 246.0,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.78,
+   "walls": 19.55,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 3,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 40.33,
+  "metres": 322.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 14.65,
+   "phantom_rage": 22.82,
+   "walls": 23.7,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 35.2
+  },
+  "family": "dasher",
+  "player": 3,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 36.17,
+  "metres": 247.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.65
+  },
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 21.97,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 4,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 34.35,
+  "metres": 230.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 24.98,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 4,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 32.23,
+  "metres": 219.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 21.05,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 4,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.48,
+  "metres": 285.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 33.85
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 22.5,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 4,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 38.9,
+  "metres": 302.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "shoot": 38.82
+  },
+  "met": {
+   "phantom_stealth": 11.85,
+   "phantom_rage": 19.12,
+   "walls": 23.62,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 35.33
+  },
+  "family": "dasher",
+  "player": 4,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 26.22,
+  "metres": 203.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.78,
+   "phantom_rage": 19.25
+  },
+  "family": "dasher",
+  "player": 4,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 31.33,
+  "metres": 218.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.67
+  },
+  "met": {
+   "phantom_stealth": 11.52,
+   "walls": 25.27,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 5,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 54.93,
+  "metres": 505.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 31.17,
+   "shoot": 36.68
+  },
+  "met": {
+   "phantom_stealth": 17.78,
+   "walls": 27.82,
+   "cyber_gun": 30.02,
+   "phantom_rage": 31.78,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 40.2,
+   "phantom_phase_shift": 45.8
+  },
+  "family": "dasher",
+  "player": 5,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 47.05,
+  "metres": 428.4,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {},
+  "met": {
+   "walls": 21.43,
+   "phantom_stealth": 26.32,
+   "cyber_gun": 30.02,
+   "phantom_rage": 33.08,
+   "heli_bomber": 34.02,
+   "spikes": 35.15
+  },
+  "family": "dasher",
+  "player": 5,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 44.65,
+  "metres": 365.0,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 14.05,
+   "walls": 25.48,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 35.87,
+   "phantom_shield_break": 42.17,
+   "spikes": 42.88
+  },
+  "family": "dasher",
+  "player": 5,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 38.8,
+  "metres": 316.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 13.98,
+   "phantom_rage": 21.05,
+   "walls": 26.53,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 5,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 42.55,
+  "metres": 329.9,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 13.92,
+   "walls": 22.02,
+   "phantom_rage": 22.55,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 5,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.0,
+  "metres": 285.1,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {
+   "double_jump": 17.67,
+   "dash": 34.65
+  },
+  "met": {
+   "phantom_stealth": 11.18,
+   "walls": 27.4,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 36.42
+  },
+  "family": "dasher",
+  "player": 6,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.88,
+  "metres": 270.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18,
+   "phantom_rage": 18.92,
+   "walls": 20.68,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 6,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 40.8,
+  "metres": 326.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "shoot": 38.62
+  },
+  "met": {
+   "phantom_stealth": 14.98,
+   "phantom_rage": 22.05,
+   "walls": 24.73,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 35.35
+  },
+  "family": "dasher",
+  "player": 6,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 27.52,
+  "metres": 207.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 18.35
+  },
+  "family": "dasher",
+  "player": 6,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 41.78,
+  "metres": 344.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 19.72,
+   "walls": 27.32,
+   "phantom_rage": 28.02,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 6,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 33.55,
+  "metres": 244.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_rage": 18.75,
+   "walls": 25.48,
+   "phantom_stealth": 26.08,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 6,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 38.82,
+  "metres": 326.7,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {
+   "double_jump": 17.98,
+   "dash": 32.2,
+   "shoot": 36.98
+  },
+  "met": {
+   "phantom_stealth": 11.65,
+   "walls": 21.05,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 7,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 34.8,
+  "metres": 266.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 12.98,
+   "walls": 19.38,
+   "phantom_rage": 21.32,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 7,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 35.3,
+  "metres": 300.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 14.65,
+   "phantom_rage": 21.68,
+   "walls": 24.82,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 7,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.73,
+  "metres": 290.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 12.85,
+   "walls": 18.92,
+   "phantom_rage": 20.22,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 7,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 35.08,
+  "metres": 268.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_rage": 21.42,
+   "walls": 22.12,
+   "phantom_stealth": 28.65,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "dasher",
+  "player": 7,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 31.15,
+  "metres": 244.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 12.92,
+   "phantom_rage": 21.05,
+   "walls": 26.57,
+   "cyber_gun": 30.02
+  },
+  "family": "dasher",
+  "player": 7,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 26.78,
+  "metres": 189.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.25
+  },
+  "family": "gunner",
+  "player": 0,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 34.4,
+  "metres": 268.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 31.48
+  },
+  "met": {
+   "phantom_stealth": 17.92,
+   "walls": 26.45,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 0,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.28,
+  "metres": 181.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.52,
+   "phantom_rage": 19.82,
+   "walls": 20.95
+  },
+  "family": "gunner",
+  "player": 0,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 34.75,
+  "metres": 247.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.78,
+   "walls": 18.82,
+   "phantom_rage": 18.85,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 0,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 23.95,
+  "metres": 171.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 18.38
+  },
+  "family": "gunner",
+  "player": 0,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.5,
+  "metres": 222.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 19.08,
+   "walls": 25.13,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 0,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 30.47,
+  "metres": 207.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 21.92,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 1,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 30.32,
+  "metres": 205.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.52,
+   "walls": 23.2,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 1,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 29.58,
+  "metres": 209.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.45,
+   "walls": 27.5
+  },
+  "family": "gunner",
+  "player": 1,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 28.22,
+  "metres": 189.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 20.95
+  },
+  "family": "gunner",
+  "player": 1,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 29.92,
+  "metres": 201.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 20.15
+  },
+  "family": "gunner",
+  "player": 1,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 33.6,
+  "metres": 231.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 23.05,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 1,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 49.85,
+  "metres": 381.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63,
+   "dash": 36.07,
+   "shoot": 40.2
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 26.95,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 37.85
+  },
+  "family": "gunner",
+  "player": 2,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 77.87,
+  "metres": 664.9,
+  "died": true,
+  "cause": "bomb",
+  "unlocked": {},
+  "met": {
+   "walls": 25.92,
+   "cyber_gun": 30.02,
+   "phantom_stealth": 31.15,
+   "heli_bomber": 34.02,
+   "spikes": 34.28,
+   "phantom_rage": 39.68
+  },
+  "family": "gunner",
+  "player": 2,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 54.65,
+  "metres": 399.2,
+  "died": true,
+  "cause": "cyber_gun",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 18.72,
+   "walls": 26.65,
+   "cyber_gun": 30.02,
+   "phantom_rage": 33.38,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 2,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 56.33,
+  "metres": 436.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 18.18,
+   "walls": 26.17,
+   "cyber_gun": 30.02,
+   "phantom_rage": 31.92,
+   "heli_bomber": 34.02,
+   "spikes": 36.73,
+   "phantom_phase_shift": 50.35
+  },
+  "family": "gunner",
+  "player": 2,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 54.8,
+  "metres": 394.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 23.02,
+   "walls": 27.03,
+   "cyber_gun": 30.02,
+   "phantom_rage": 31.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 2,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 68.73,
+  "metres": 535.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 15.15,
+   "walls": 26.22,
+   "cyber_gun": 30.02,
+   "phantom_rage": 31.15,
+   "heli_bomber": 34.02,
+   "spikes": 63.33,
+   "phantom_phase_shift": 68.2
+  },
+  "family": "gunner",
+  "player": 2,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 30.5,
+  "metres": 209.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63
+  },
+  "met": {
+   "phantom_stealth": 11.18,
+   "walls": 24.93,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 3,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 64.25,
+  "metres": 510.2,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {
+   "dash": 35.63,
+   "shoot": 41.17
+  },
+  "met": {
+   "phantom_stealth": 11.85,
+   "walls": 21.02,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 35.78,
+   "spikes": 46.2,
+   "phantom_rage": 56.68,
+   "phantom_phase_shift": 62.18
+  },
+  "family": "gunner",
+  "player": 3,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.15,
+  "metres": 287.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 12.75,
+   "walls": 23.25,
+   "phantom_rage": 27.05,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 3,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 47.7,
+  "metres": 375.4,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_rage": 22.95,
+   "walls": 25.57,
+   "phantom_stealth": 29.48,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 44.52,
+   "spikes": 44.9
+  },
+  "family": "gunner",
+  "player": 3,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 49.2,
+  "metres": 356.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "walls": 21.98,
+   "phantom_stealth": 22.58,
+   "phantom_rage": 29.92,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 35.35
+  },
+  "family": "gunner",
+  "player": 3,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 50.77,
+  "metres": 379.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 21.92,
+   "walls": 24.6,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 36.07
+  },
+  "family": "gunner",
+  "player": 3,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 30.5,
+  "metres": 214.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.65
+  },
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 21.97,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 4,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 32.83,
+  "metres": 230.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 24.98,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 4,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 30.45,
+  "metres": 213.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 21.05,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 4,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 29.17,
+  "metres": 205.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 23.15
+  },
+  "family": "gunner",
+  "player": 4,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.43,
+  "metres": 219.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 23.28,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 4,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.4,
+  "metres": 186.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32
+  },
+  "family": "gunner",
+  "player": 4,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 34.83,
+  "metres": 240.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.7
+  },
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 25.3,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 5,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 59.25,
+  "metres": 528.8,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {
+   "dash": 31.37,
+   "shoot": 37.18
+  },
+  "met": {
+   "phantom_stealth": 17.72,
+   "walls": 27.92,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 36.43,
+   "spikes": 55.73,
+   "phantom_shield_break": 57.6
+  },
+  "family": "gunner",
+  "player": 5,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 66.95,
+  "metres": 576.3,
+  "died": true,
+  "cause": "bomb",
+  "unlocked": {},
+  "met": {
+   "walls": 21.57,
+   "phantom_stealth": 24.32,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 36.17,
+   "spikes": 48.6,
+   "phantom_phase_shift": 51.63
+  },
+  "family": "gunner",
+  "player": 5,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 58.8,
+  "metres": 453.7,
+  "died": true,
+  "cause": "bomb",
+  "unlocked": {},
+  "met": {
+   "walls": 27.87,
+   "cyber_gun": 30.02,
+   "phantom_stealth": 31.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 37.05,
+   "spikes": 38.75,
+   "phantom_phase_shift": 55.03
+  },
+  "family": "gunner",
+  "player": 5,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 42.18,
+  "metres": 320.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 13.75,
+   "phantom_rage": 24.68,
+   "walls": 27.53,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 5,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 40.0,
+  "metres": 284.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 13.62,
+   "phantom_rage": 22.15,
+   "walls": 23.2,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 5,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 34.7,
+  "metres": 247.6,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {
+   "double_jump": 18.17
+  },
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 28.08,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 34.65
+  },
+  "family": "gunner",
+  "player": 6,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 40.68,
+  "metres": 284.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 35.92
+  },
+  "met": {
+   "phantom_stealth": 11.05,
+   "walls": 22.45,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 39.2
+  },
+  "family": "gunner",
+  "player": 6,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 28.97,
+  "metres": 199.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 18.52,
+   "walls": 25.22
+  },
+  "family": "gunner",
+  "player": 6,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 28.75,
+  "metres": 203.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.92,
+   "phantom_rage": 18.95,
+   "walls": 27.45
+  },
+  "family": "gunner",
+  "player": 6,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.23,
+  "metres": 262.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "phantom_rage": 18.32,
+   "walls": 27.37,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "gunner",
+  "player": 6,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.95,
+  "metres": 192.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 18.38,
+   "walls": 26.77
+  },
+  "family": "gunner",
+  "player": 6,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 32.53,
+  "metres": 249.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 18.23
+  },
+  "met": {
+   "phantom_stealth": 11.72,
+   "walls": 21.3,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 7,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 32.22,
+  "metres": 223.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 21.53,
+   "cyber_gun": 30.02
+  },
+  "family": "gunner",
+  "player": 7,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 40.03,
+  "metres": 311.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 32.6,
+   "shoot": 38.72
+  },
+  "met": {
+   "phantom_stealth": 11.98,
+   "walls": 25.28,
+   "cyber_gun": 30.02,
+   "phantom_rage": 33.08,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 39.12
+  },
+  "family": "gunner",
+  "player": 7,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 57.75,
+  "metres": 429.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "walls": 21.35,
+   "phantom_stealth": 24.42,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 36.23,
+   "phantom_rage": 41.05
+  },
+  "family": "gunner",
+  "player": 7,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 55.23,
+  "metres": 412.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "walls": 23.85,
+   "phantom_stealth": 27.72,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 34.25,
+   "phantom_shield_break": 40.35,
+   "spikes": 49.95
+  },
+  "family": "gunner",
+  "player": 7,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 56.37,
+  "metres": 424.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "walls": 28.03,
+   "phantom_stealth": 28.45,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 35.58,
+   "spikes": 36.77
+  },
+  "family": "gunner",
+  "player": 7,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 24.03,
+  "metres": 152.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 19.25
+  },
+  "met": {
+   "phantom_stealth": 11.12
+  },
+  "family": "cautious",
+  "player": 0,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 32.38,
+  "metres": 223.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.72,
+   "walls": 27.25,
+   "cyber_gun": 30.02
+  },
+  "family": "cautious",
+  "player": 0,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.25,
+  "metres": 158.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 20.67
+  },
+  "family": "cautious",
+  "player": 0,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.17,
+  "metres": 200.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.92,
+   "walls": 20.57,
+   "cyber_gun": 30.02
+  },
+  "family": "cautious",
+  "player": 0,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 22.92,
+  "metres": 141.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98
+  },
+  "family": "cautious",
+  "player": 0,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.73,
+  "metres": 238.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 26.68,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 0,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.35,
+  "metres": 159.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 20.02
+  },
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 25.23
+  },
+  "family": "cautious",
+  "player": 1,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 40.75,
+  "metres": 248.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 23.88,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 1,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 24.53,
+  "metres": 148.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18
+  },
+  "family": "cautious",
+  "player": 1,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 23.67,
+  "metres": 140.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 22.95
+  },
+  "family": "cautious",
+  "player": 1,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 23.15,
+  "metres": 140.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 23.0
+  },
+  "family": "cautious",
+  "player": 1,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 25.77,
+  "metres": 154.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98
+  },
+  "family": "cautious",
+  "player": 1,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 44.72,
+  "metres": 295.4,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {
+   "double_jump": 19.23,
+   "dash": 39.47
+  },
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 26.88,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 40.08,
+   "spikes": 43.27
+  },
+  "family": "cautious",
+  "player": 2,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 42.18,
+  "metres": 293.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 19.12,
+   "walls": 24.08,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 37.22,
+   "phantom_shield_break": 41.12
+  },
+  "family": "cautious",
+  "player": 2,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.93,
+  "metres": 177.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 19.65
+  },
+  "family": "cautious",
+  "player": 2,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 43.95,
+  "metres": 329.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "shoot": 40.23
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 18.65,
+   "walls": 25.78,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 39.37
+  },
+  "family": "cautious",
+  "player": 2,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 40.93,
+  "metres": 270.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.22,
+   "phantom_rage": 20.15,
+   "walls": 27.47,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 2,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.47,
+  "metres": 244.5,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.55,
+   "phantom_rage": 20.55,
+   "walls": 27.73,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 36.9
+  },
+  "family": "cautious",
+  "player": 2,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 28.28,
+  "metres": 168.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 20.8
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 27.08
+  },
+  "family": "cautious",
+  "player": 3,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.23,
+  "metres": 223.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 21.83,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 3,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.52,
+  "metres": 223.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "walls": 23.93,
+   "cyber_gun": 30.02
+  },
+  "family": "cautious",
+  "player": 3,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 38.05,
+  "metres": 230.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 26.55,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 3,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.8,
+  "metres": 158.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 21.47
+  },
+  "family": "cautious",
+  "player": 3,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 42.77,
+  "metres": 262.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 40.58
+  },
+  "met": {
+   "phantom_stealth": 11.05,
+   "walls": 26.97,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 3,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 24.13,
+  "metres": 128.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 22.48
+  },
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 24.07
+  },
+  "family": "cautious",
+  "player": 4,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.67,
+  "metres": 145.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98
+  },
+  "family": "cautious",
+  "player": 4,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 24.88,
+  "metres": 135.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18,
+   "walls": 23.32
+  },
+  "family": "cautious",
+  "player": 4,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.0,
+  "metres": 147.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 26.22
+  },
+  "family": "cautious",
+  "player": 4,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 23.95,
+  "metres": 135.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18
+  },
+  "family": "cautious",
+  "player": 4,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 22.45,
+  "metres": 130.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12
+  },
+  "family": "cautious",
+  "player": 4,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 32.4,
+  "metres": 203.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 19.43
+  },
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 24.95,
+   "cyber_gun": 30.02
+  },
+  "family": "cautious",
+  "player": 5,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 40.83,
+  "metres": 294.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 35.72
+  },
+  "met": {
+   "phantom_stealth": 11.58,
+   "cyber_gun": 30.02,
+   "walls": 30.72,
+   "heli_bomber": 34.02,
+   "phantom_rage": 38.52
+  },
+  "family": "cautious",
+  "player": 5,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.6,
+  "metres": 266.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18,
+   "phantom_rage": 19.45,
+   "walls": 23.03,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 5,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 22.25,
+  "metres": 144.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 18.95
+  },
+  "family": "cautious",
+  "player": 5,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 39.27,
+  "metres": 251.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "phantom_rage": 18.78,
+   "walls": 26.97,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 5,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.6,
+  "metres": 234.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 19.52,
+   "walls": 24.18,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 5,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 28.98,
+  "metres": 169.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 20.92
+  },
+  "met": {
+   "phantom_stealth": 10.98
+  },
+  "family": "cautious",
+  "player": 6,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 36.85,
+  "metres": 213.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 22.65,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "cautious",
+  "player": 6,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 25.83,
+  "metres": 148.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "walls": 25.13
+  },
+  "family": "cautious",
+  "player": 6,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 26.93,
+  "metres": 149.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98
+  },
+  "family": "cautious",
+  "player": 6,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 30.3,
+  "metres": 181.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.65,
+   "walls": 29.27,
+   "cyber_gun": 30.02
+  },
+  "family": "cautious",
+  "player": 6,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 23.13,
+  "metres": 131.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32
+  },
+  "family": "cautious",
+  "player": 6,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 27.05,
+  "metres": 157.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 20.65
+  },
+  "met": {
+   "phantom_stealth": 11.05,
+   "walls": 21.98
+  },
+  "family": "cautious",
+  "player": 7,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 23.8,
+  "metres": 137.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 22.48
+  },
+  "family": "cautious",
+  "player": 7,
+  "run": 2,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 30.42,
+  "metres": 208.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18,
+   "walls": 26.88,
+   "cyber_gun": 30.02
+  },
+  "family": "cautious",
+  "player": 7,
+  "run": 3,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 31.15,
+  "metres": 180.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 22.83,
+   "cyber_gun": 30.02
+  },
+  "family": "cautious",
+  "player": 7,
+  "run": 4,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 24.7,
+  "metres": 151.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 24.08
+  },
+  "family": "cautious",
+  "player": 7,
+  "run": 5,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 23.93,
+  "metres": 137.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98
+  },
+  "family": "cautious",
+  "player": 7,
+  "run": 6,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 40.27,
+  "metres": 299.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.82,
+   "dash": 35.18
+  },
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 25.18,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 39.08
+  },
+  "family": "panicker",
+  "player": 0,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 53.35,
+  "metres": 491.0,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {
+   "shoot": 36.22
+  },
+  "met": {
+   "phantom_stealth": 18.25,
+   "phantom_rage": 24.78,
+   "walls": 26.62,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_phase_shift": 43.3
+  },
+  "family": "panicker",
+  "player": 0,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 56.78,
+  "metres": 496.3,
+  "died": true,
+  "cause": "bomb",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 20.12,
+   "phantom_rage": 20.72,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_phase_shift": 49.05,
+   "spikes": 50.13
+  },
+  "family": "panicker",
+  "player": 0,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 67.07,
+  "metres": 563.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.72,
+   "walls": 18.27,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 34.5,
+   "phantom_shield_break": 44.75,
+   "phantom_phase_shift": 50.35,
+   "phantom_rage": 64.58
+  },
+  "family": "panicker",
+  "player": 0,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 72.92,
+  "metres": 678.1,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 20.72,
+   "walls": 23.28,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 38.28,
+   "phantom_shield_break": 54.0,
+   "phantom_phase_shift": 64.63
+  },
+  "family": "panicker",
+  "player": 0,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 49.95,
+  "metres": 387.9,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.18,
+   "phantom_rage": 18.25,
+   "walls": 23.92,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 44.13
+  },
+  "family": "panicker",
+  "player": 0,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 36.65,
+  "metres": 262.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 17.63,
+   "dash": 35.6
+  },
+  "met": {
+   "phantom_stealth": 11.32,
+   "walls": 22.02,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 1,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 35.27,
+  "metres": 266.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.45,
+   "phantom_rage": 19.82,
+   "walls": 22.05,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 1,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 38.83,
+  "metres": 295.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.45,
+   "phantom_rage": 20.65,
+   "walls": 28.92,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 1,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 37.3,
+  "metres": 267.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "phantom_rage": 18.32,
+   "walls": 20.1,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 1,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 39.38,
+  "metres": 288.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "walls": 19.28,
+   "phantom_rage": 20.72,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 1,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 34.5,
+  "metres": 256.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 18.35,
+   "walls": 25.58,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 1,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 85.92,
+  "metres": 776.2,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {
+   "double_jump": 17.98,
+   "dash": 35.6,
+   "shoot": 40.95
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 27.52,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 40.07,
+   "spikes": 49.55,
+   "phantom_phase_shift": 64.27
+  },
+  "family": "panicker",
+  "player": 2,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 68.15,
+  "metres": 564.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 24.43,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 37.98,
+   "spikes": 51.45,
+   "phantom_phase_shift": 67.28
+  },
+  "family": "panicker",
+  "player": 2,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 50.37,
+  "metres": 390.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 21.78,
+   "walls": 27.55,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 2,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 42.52,
+  "metres": 332.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 18.18,
+   "walls": 26.72,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 36.78
+  },
+  "family": "panicker",
+  "player": 2,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 81.92,
+  "metres": 708.2,
+  "died": true,
+  "cause": "pit",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 25.23,
+   "cyber_gun": 30.02,
+   "phantom_rage": 33.75,
+   "heli_bomber": 34.02,
+   "phantom_phase_shift": 51.4,
+   "spikes": 53.5
+  },
+  "family": "panicker",
+  "player": 2,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 69.33,
+  "metres": 605.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "walls": 25.53,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 36.88,
+   "phantom_shield_break": 61.58,
+   "phantom_phase_shift": 67.08,
+   "spikes": 67.42
+  },
+  "family": "panicker",
+  "player": 2,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.23,
+  "metres": 269.6,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {
+   "double_jump": 17.63,
+   "dash": 35.33
+  },
+  "met": {
+   "phantom_stealth": 11.18,
+   "walls": 24.93,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 3,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 46.07,
+  "metres": 348.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "shoot": 39.58
+  },
+  "met": {
+   "phantom_stealth": 11.85,
+   "walls": 20.15,
+   "phantom_rage": 20.82,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 3,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 46.73,
+  "metres": 370.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.65,
+   "walls": 22.37,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 38.62
+  },
+  "family": "panicker",
+  "player": 3,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 61.95,
+  "metres": 545.7,
+  "died": true,
+  "cause": "cyber_gun",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 20.35,
+   "walls": 24.13,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 42.27,
+   "spikes": 43.97,
+   "phantom_phase_shift": 48.97
+  },
+  "family": "panicker",
+  "player": 3,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 45.88,
+  "metres": 351.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 20.62,
+   "walls": 21.12,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 34.2
+  },
+  "family": "panicker",
+  "player": 3,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 82.4,
+  "metres": 718.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 19.35,
+   "walls": 24.22,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 35.63
+  },
+  "family": "panicker",
+  "player": 3,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 42.87,
+  "metres": 321.9,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {
+   "double_jump": 17.75,
+   "dash": 35.05,
+   "shoot": 40.33
+  },
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 22.07,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 4,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 69.02,
+  "metres": 635.6,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.25,
+   "phantom_rage": 18.32,
+   "walls": 26.1,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 44.6,
+   "phantom_shield_break": 53.15,
+   "phantom_phase_shift": 58.68
+  },
+  "family": "panicker",
+  "player": 4,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 72.77,
+  "metres": 693.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 19.77,
+   "phantom_rage": 20.98,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_phase_shift": 49.82,
+   "spikes": 61.43
+  },
+  "family": "panicker",
+  "player": 4,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 48.77,
+  "metres": 402.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 19.52,
+   "walls": 22.72,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 39.03,
+   "spikes": 46.17
+  },
+  "family": "panicker",
+  "player": 4,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 72.8,
+  "metres": 637.5,
+  "died": true,
+  "cause": "spikes",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 18.18,
+   "walls": 24.48,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 34.63,
+   "phantom_phase_shift": 52.98
+  },
+  "family": "panicker",
+  "player": 4,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 72.27,
+  "metres": 648.0,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 20.45,
+   "walls": 25.38,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 37.5,
+   "phantom_phase_shift": 42.67
+  },
+  "family": "panicker",
+  "player": 4,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 55.43,
+  "metres": 418.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 18.52,
+   "dash": 37.37,
+   "shoot": 43.6
+  },
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 26.22,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 40.05,
+   "spikes": 41.92
+  },
+  "family": "panicker",
+  "player": 5,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 74.77,
+  "metres": 644.5,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 18.58,
+   "phantom_rage": 27.12,
+   "walls": 27.67,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 47.4,
+   "phantom_phase_shift": 49.23
+  },
+  "family": "panicker",
+  "player": 5,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 58.2,
+  "metres": 483.9,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 20.75,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_rage": 35.85,
+   "spikes": 41.7,
+   "phantom_phase_shift": 57.92
+  },
+  "family": "panicker",
+  "player": 5,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 51.87,
+  "metres": 400.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.12,
+   "phantom_rage": 20.45,
+   "walls": 25.87,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 46.93,
+   "phantom_phase_shift": 51.52
+  },
+  "family": "panicker",
+  "player": 5,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 54.48,
+  "metres": 416.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 20.52,
+   "walls": 25.6,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 44.37,
+   "phantom_phase_shift": 51.37
+  },
+  "family": "panicker",
+  "player": 5,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 49.23,
+  "metres": 387.6,
+  "died": true,
+  "cause": "phantom_shot",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 20.45,
+   "walls": 21.52,
+   "cyber_gun": 30.02,
+   "spikes": 33.07,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 5,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 35.08,
+  "metres": 232.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 19.75
+  },
+  "met": {
+   "phantom_stealth": 11.12,
+   "walls": 27.1,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 6,
+  "run": 1,
+  "owned_after": [
+   "double_jump"
+  ]
+ },
+ {
+  "seconds": 41.9,
+  "metres": 305.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "dash": 35.67,
+   "shoot": 41.28
+  },
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 22.22,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 38.27,
+   "phantom_rage": 39.88
+  },
+  "family": "panicker",
+  "player": 6,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 49.9,
+  "metres": 385.3,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 19.4,
+   "walls": 23.98,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 6,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 50.93,
+  "metres": 416.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.72,
+   "phantom_rage": 18.78,
+   "walls": 28.77,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 49.2
+  },
+  "family": "panicker",
+  "player": 6,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 59.78,
+  "metres": 513.6,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 18.18,
+   "phantom_rage": 26.78,
+   "walls": 27.82,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_phase_shift": 45.97
+  },
+  "family": "panicker",
+  "player": 6,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 67.13,
+  "metres": 601.9,
+  "died": true,
+  "cause": "bomb",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.32,
+   "phantom_rage": 20.92,
+   "walls": 26.48,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 44.8,
+   "spikes": 49.95,
+   "phantom_phase_shift": 55.73
+  },
+  "family": "panicker",
+  "player": 6,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 45.72,
+  "metres": 364.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {
+   "double_jump": 18.2,
+   "dash": 31.55,
+   "shoot": 36.78
+  },
+  "met": {
+   "phantom_stealth": 11.58,
+   "walls": 21.27,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 7,
+  "run": 1,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 57.9,
+  "metres": 482.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 19.05,
+   "walls": 20.73,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 43.5,
+   "spikes": 49.73
+  },
+  "family": "panicker",
+  "player": 7,
+  "run": 2,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 72.67,
+  "metres": 635.7,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.38,
+   "walls": 23.45,
+   "phantom_rage": 29.72,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 35.97,
+   "spikes": 43.62,
+   "phantom_phase_shift": 49.2
+  },
+  "family": "panicker",
+  "player": 7,
+  "run": 3,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 35.83,
+  "metres": 270.4,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 11.05,
+   "phantom_rage": 18.82,
+   "walls": 19.85,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02
+  },
+  "family": "panicker",
+  "player": 7,
+  "run": 4,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 48.28,
+  "metres": 376.2,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "walls": 22.4,
+   "phantom_rage": 24.52,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "phantom_shield_break": 34.05
+  },
+  "family": "panicker",
+  "player": 7,
+  "run": 5,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ },
+ {
+  "seconds": 37.35,
+  "metres": 283.8,
+  "died": true,
+  "cause": "phantom",
+  "unlocked": {},
+  "met": {
+   "phantom_stealth": 10.98,
+   "phantom_rage": 19.82,
+   "walls": 28.25,
+   "cyber_gun": 30.02,
+   "heli_bomber": 34.02,
+   "spikes": 35.92
+  },
+  "family": "panicker",
+  "player": 7,
+  "run": 6,
+  "owned_after": [
+   "dash",
+   "double_jump",
+   "shoot"
+  ]
+ }
+]

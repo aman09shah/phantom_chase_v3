@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 RUNWAY = 400                # clear street at every section start: room to read the prompt
 
-NEED_KINDS = frozenset({'jump', 'sprint', 'double_jump', 'dash', 'aero_dash', 'breakthrough', 'vent',
+NEED_KINDS = frozenset({'jump', 'holdback', 'double_jump', 'dash', 'aero_dash', 'breakthrough', 'vent',
                         'pad', 'combo', 'shield', 'speed', 'magnet', 'heal', 'dodge_shot', 'dodge_bomb',
                         'stun'})
 PIECE_KINDS = frozenset({'wall', 'block', 'bulkhead', 'gap', 'spikes', 'vent', 'pad', 'coins', 'powerup',
@@ -67,12 +67,17 @@ COURSE = (
             ((0, 'jump', "JUMP THE WALL"), (850, 'jump', "AND THE GAP")),
             (('jump', 2),),
             (('wall', 600), ('gap', 1150, 90))),
-    # The gap is wider than a jump at a run reaches (130 px) and inside one at a
-    # sprint (194): sprinting is what gets you over, not just a key to press.
-    Section('sprint', "SPRINT", 1500,
-            ((0, 'holdback', "HOLD TO RUN FASTER: THE GAP IS TOO WIDE TO JUMP AT A RUN"),),
-            (('sprint', 1),),
-            (('gap', 900, 165),)),
+    # A short landing between two pits.  Held back to the street's pace, a jump lands on the
+    # 60 px of ground between them from any take-off over 84 px (25 frames) up to the first
+    # pit's edge.  At full speed the same jump comes down in the second pit from anywhere
+    # within 54 px of the edge; it makes the landing only when taken 10 to 25 frames early,
+    # and in the last coyote frames clears both pits, and the gate still wants the hold.
+    # The second prompt keeps GATE OPEN off the screen until you are past the landing.
+    Section('holdback', "HOLDBACK", 1500,
+            ((0, 'holdback', "HOLD TO EASE OFF: AT FULL SPEED YOU OVERSHOOT THE LANDING"),
+             (750, 'jump', "STILL HOLDING BACK, JUMP ONTO IT")),
+            (('holdback', 1),),
+            (('gap', 900, 70), ('gap', 1030, 95))),
     Section('double_jump', "DOUBLE JUMP", 1800,
             ((0, 'jump', "AGAIN IN MID-AIR: TOO HIGH FOR ONE"),),
             (('double_jump', 2),),
@@ -107,7 +112,7 @@ COURSE = (
             (('shield', 1), ('speed', 1), ('magnet', 1), ('heal', 1)),
             (('powerup', 550, 'shield'), ('powerup', 850, 'speed'),
              ('powerup', 1150, 'magnet'), ('powerup', 1450, 'heal'))),
-    # It asked for nothing, so a sprinting player was through in five seconds -- often
+    # It asked for nothing, so a player flat out was through in five seconds -- often
     # before a shot or a bomb had come down near them.  Now you get by two of each.
     Section('threats', "THREATS", 3000,
             ((0, 'jump', "SHOTS FROM THE RIGHT: JUMP OR DASH THEM"), (1200, None, "BOMBS: GET OUT OF THE RING")),

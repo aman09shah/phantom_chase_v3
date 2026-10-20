@@ -7,7 +7,7 @@ from phantom_chase import tutorial as tut
 # ---- the course, as data ----------------------------------------------------------
 
 def test_the_course_is_the_sections_in_unlock_order():
-    assert [s.key for s in tut.COURSE] == ['jump', 'sprint', 'double_jump', 'dash', 'aero_dash',
+    assert [s.key for s in tut.COURSE] == ['jump', 'holdback', 'double_jump', 'dash', 'aero_dash',
                                           'breakthrough', 'lift', 'combo', 'powerups', 'threats', 'phantom']
 
 
@@ -76,8 +76,7 @@ from phantom.nulls import CountingSound, Keys, NullParticles
 from phantom.seeding import set_seed
 
 pg = game.pygame
-JUMP, SPRINT, DASH, SHOOT, BREAK = pg.K_SPACE, pg.K_RIGHT, pg.K_LSHIFT, pg.K_f, pg.K_b
-HOLDBACK = pg.K_LEFT
+JUMP, HOLDBACK, DASH, SHOOT, BREAK = pg.K_SPACE, pg.K_LEFT, pg.K_LSHIFT, pg.K_f, pg.K_b
 
 
 def _sim():
@@ -124,8 +123,9 @@ class Bot:
             kind, off = piece[0], piece[1]
             if kind == 'wall' and off - 100 <= at < off - 60 and self._once(sim, off):
                 self.jump_hold = 16
-            elif kind == 'gap' and s.key != 'aero_dash' and off - 40 <= at < off - 20 and self._once(sim, off):
-                self.jump_hold = 16
+            elif (kind == 'gap' and s.key != 'aero_dash' and p.on_ground and off - 40 <= at < off - 20
+                  and self._once(sim, off)):
+                self.jump_hold = 16             # from the ground: in mid-air the key is a double jump
             elif kind == 'block' and off - 130 <= at < off - 100 and self._once(sim, off):
                 self.jump_hold = 12
                 self.then_double = 0 if self.skip == 'double_jump' else 15
@@ -163,8 +163,8 @@ class Bot:
             self.dash_in -= 1
             if self.dash_in == 0:
                 held.add(DASH)
-        if s.key in ('sprint', 'aero_dash') and self.skip != 'sprint':
-            held.add(SPRINT)
+        if s.key == 'holdback' and self.skip != 'holdback':
+            held.add(HOLDBACK)
         if s.key == 'threats':
             # change pace under a falling bomb: it is aimed where you would be at this one
             falling = [b for b in sim.heli_bomber.bombs if b.falling]
@@ -240,7 +240,7 @@ def test_no_section_can_wear_you_down_alone():
     assert not [e for e in seen if e[0] in ('respawn', 'retry')], seen
 
 
-@pytest.mark.parametrize("move, key", [('dash', 'dash'), ('double_jump', 'double_jump'),
+@pytest.mark.parametrize("move, key", [('holdback', 'holdback'), ('dash', 'dash'), ('double_jump', 'double_jump'),
                                        ('aero_dash', 'aero_dash'), ('breakthrough', 'breakthrough')])
 def test_each_move_section_needs_its_move(move, key):
     """Without it you never get through: held at the block, or sent back from the gate.
@@ -271,7 +271,7 @@ def test_a_fall_puts_you_back_at_the_section_start_with_full_pips():
     assert sim.player.world_x == pytest.approx(start) and sim.player.health == sim.player.max_health
 
 
-def test_the_threats_section_shows_both_threats_even_sprinting():
+def test_the_threats_section_shows_both_threats_even_at_full_speed():
     sim, bot = _at(_sim(), _i('threats')), Bot()
     shots = bombs = 0
     for _ in range(6000):
@@ -305,7 +305,7 @@ def test_skip_and_restart_section():
     assert sim.section == 1 and tut.section_index_at(sim.player.world_x) == 1
     start = sim.player.world_x
     for _ in range(60):
-        sim.step(1 / 60, Keys({SPRINT}))
+        sim.step(1 / 60, Keys({HOLDBACK}))
     sim.restart_section()
     assert sim.section == 1 and sim.player.world_x == pytest.approx(start) and not sim.done
     _at(sim, len(tut.COURSE) - 1).skip_section()
@@ -371,7 +371,7 @@ def test_no_tip_is_retired_by_the_tutorial(shell):
     g = shell
     g.tips_done = set()
     g.start_tutorial()
-    _drive(g, Bot(), frames=900)                          # jumps, sprints and double jumps
+    _drive(g, Bot(), frames=900)                          # jumps, holds back and double jumps
     assert g.tips_done == set()
 
 
@@ -583,13 +583,72 @@ def test_a_retry_names_what_was_missed():
 
 # ---- what playing it showed was wrong ----------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="Task 7: the runner is always at full speed, so the SPRINT gap "
-                                       "is cleared without the move; the section becomes HOLDBACK")
-def test_the_sprint_gap_needs_the_sprint():
-    """At a run the gap is wider than a jump: you go down it and back to the start."""
-    sim = _at(_sim(), _i('sprint'))
-    seen = _play(sim, Bot(skip='sprint'), frames=900, until=lambda s, ev: ev['tutorial'] == 'respawn')
-    assert seen and seen[-1] == ('respawn', _i('sprint')), seen
+def _island(i):
+    """The short landing in section *i*: the ground between its two gaps, in course x."""
+    x0 = tut.section_start(i)
+    (_, a, w), (_, b, _) = [p for p in tut.COURSE[i].pieces if p[0] == 'gap']
+    return x0 + a + w, x0 + b
+
+
+def _first_jump(sim, bot, frames=900):
+    """Play the section until the runner is back on the ground after its first jump, or has
+    fallen: (where it came down to ground level, 'respawn' or None)."""
+    p, jumps, down_at = sim.player, sim.player.jump_count, None
+    for _ in range(frames):
+        y_before = p.y
+        ev = sim.step(1 / 60, bot(sim))
+        p = sim.player
+        if p.jump_count > jumps and down_at is None and y_before < game.GROUND_Y <= p.y:
+            down_at = p.world_x
+        if ev['tutorial'] == 'respawn':
+            return down_at, 'respawn'
+        if down_at is not None and p.on_ground:
+            return down_at, None
+    return down_at, None
+
+
+def test_the_holdback_section_needs_holdback():
+    """The same jump at the same place: at full speed it overshoots the short landing into the
+    pit beyond and the section starts again; held back from before take-off it lands on it,
+    and the section is passed without a fall or a retry."""
+    i = _i('holdback')
+    left, right = _island(i)
+    sim = _at(_sim(), i)
+    down_at, ev = _first_jump(sim, Bot(skip='holdback'))
+    assert ev == 'respawn' and down_at > right, (down_at, right)    # over it, not short of it
+
+    sim = _at(_sim(), i)
+    down_at, ev = _first_jump(sim, Bot())
+    assert ev is None and left <= down_at <= right, (left, down_at, right)
+    sim = _at(_sim(), i)
+    seen = _play(sim, Bot(), frames=1500, until=lambda s, ev: s.section > i)
+    assert sim.section == i + 1 and seen == [('opened', i)], seen
+
+
+def test_holding_back_counts_after_twenty_frames():
+    """Held for HOLDBACK_FRAMES, as the in-run tip counts it; let go, and the count starts again."""
+    sim = _at(_sim(), _i('holdback'))
+    n = sim.HOLDBACK_FRAMES
+    for _ in range(n - 1):
+        sim.step(1 / 60, Keys({HOLDBACK}))
+    sim.step(1 / 60, Keys(set()))
+    for _ in range(n - 1):
+        sim.step(1 / 60, Keys({HOLDBACK}))
+    assert sim.done['holdback'] == 0
+    sim.step(1 / 60, Keys({HOLDBACK}))
+    assert sim.done['holdback'] == 1 and sim.needs_met()
+    assert game.Game.HOLDBACK_TIP_FRAMES == n
+
+
+def test_no_tip_or_section_mentions_sprint(shell):
+    """Sprint went in 1.9.0: the runner runs at full speed by itself.  The Phantom's own
+    'sprint' is one of its six moves, and the guide line that lists them stays."""
+    course = [str(x) for s in tut.COURSE for x in (s.key, s.title, s.prompts, s.needs)]
+    tips = [str(x) for x in (shell.TIP_ORDER, shell.TIP_TEXT)]
+    phantoms = ", ".join(game.ChaserEnemy.ACTIONS)
+    guide = [line for _, _, lines in shell._get_guide_sections() for line in lines if phantoms not in line]
+    assert 'sprint' not in tut.NEED_KINDS
+    assert not [t for t in course + tips + guide if 'SPRINT' in t.upper()]
 
 
 def test_the_double_jump_blocks_are_walls_you_can_see():

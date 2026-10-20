@@ -9,7 +9,7 @@ from phantom.headless import game
 
 pg = game.pygame
 NO_KEYS = game.ActionKeys(())
-SPRINT = game.ActionKeys((game.DEFAULT_BINDINGS["holdback"],))
+HOLDBACK = game.ActionKeys((pg.K_LEFT,))
 
 
 @pytest.fixture
@@ -50,18 +50,79 @@ def test_nothing_ahead_and_nothing_behind_shows_nothing(g, monkeypatch):
     assert _tick(g) is None
 
 
-def test_the_phantom_close_behind_prompts_a_sprint_until_held(g, monkeypatch):
+def _short_landing_ahead(g, px=300, share=0.6):
+    """A rooftop *px* ahead, one jump up, *share* of the length of a full-speed jump."""
+    p = g.sim.player
+    reach = game._JUMP_AIRTIME * p.scroll_speed * game.FULL_SPEED_MULT
+    roof = game.Platform(p.world_x + px, game.GROUND_Y - game._SAFE_JUMP_HEIGHT, int(reach * share), 25)
+    g.sim.world.platforms.append(roof)
+    return roof
+
+
+def _clear_ahead(g, monkeypatch):
+    """Nothing to jump, and nothing up ahead but what the test puts there."""
     monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 9999)
+    g.sim.world.platforms[:] = [pl for pl in g.sim.world.platforms if pl.is_ground]
+    g.sim.world.pads.clear()
+    g.sim.player.on_ground = True
+    _phantom_behind(g, 900)
+
+
+def test_the_holdback_tip_shows_before_a_short_landing(g, monkeypatch):
+    _clear_ahead(g, monkeypatch)
+    assert _tick(g) is None
+    roof = _short_landing_ahead(g)
+    assert _tick(g) == "holdback"
+    assert g.TIP_TEXT["holdback"][0] == "holdback"         # drawn with the Holdback key's own name
+    roof.width = int(game._JUMP_AIRTIME * g.sim.player.scroll_speed * game.FULL_SPEED_MULT * 1.5)
+    g._tip = None
+    assert _tick(g) is None                                # a full-speed jump cannot overshoot that one
+
+
+def test_the_holdback_tip_shows_before_a_launch_pad(g, monkeypatch):
+    _clear_ahead(g, monkeypatch)
+    g.sim.world.pads.append(game.LaunchPad(g.sim.player.world_x + 300, game.GROUND_Y))
+    assert _tick(g) == "holdback"
+
+
+def test_the_holdback_tip_retires_once_used(g, monkeypatch):
+    _clear_ahead(g, monkeypatch)
+    _short_landing_ahead(g)
+    assert _tick(g) == "holdback"
+    for _ in range(g.HOLDBACK_TIP_FRAMES - 1):
+        _tick(g, HOLDBACK)
+    assert "holdback" not in g.tips_done                   # a tap is not using it
+    _tick(g, HOLDBACK)
+    assert "holdback" in g.tips_done and g._tip is None
+    g._tip_since -= 5
+    assert _tick(g) is None                                # never again
+
+
+def test_the_phantom_close_behind_asks_for_no_holdback(g, monkeypatch):
+    """The tip it replaced said HOLD TO SPRINT: IT'S BEHIND YOU.  Holding back lets it gain."""
+    _clear_ahead(g, monkeypatch)
     _phantom_behind(g, 150)
-    assert _tick(g) == "sprint"
-    for _ in range(g.SPRINT_TIP_FRAMES):
-        _tick(g, SPRINT)
-    assert "sprint" in g.tips_done and g._tip is None
+    assert _tick(g) is None
+
+
+def test_a_save_that_retired_the_sprint_tip_still_gets_the_holdback_tip(tmp_path, monkeypatch):
+    """Seven tips done, one of them sprint's, was every tip done: the new one never showed."""
+    save = tmp_path / "old.json"
+    save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True, "stats": {"runs": 30},
+                                "tips_done": ["vent", "jump", "dash", "shoot", "sprint", "double_jump", "perfect"]}))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    shell = game.Game()
+    assert "sprint" not in shell.tips_done and "holdback" not in shell.tips_done
+    shell.start_game()
+    shell.update(1 / 60)
+    _clear_ahead(shell, monkeypatch)
+    _short_landing_ahead(shell)
+    assert _tick(shell) == "holdback"
 
 
 def test_move_tips_wait_for_the_move(g, monkeypatch):
     monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 9999)
-    g.tips_done.update({"jump", "sprint"})
+    g.tips_done.update({"jump", "holdback"})
     _phantom_behind(g, 200)
     assert _tick(g) is None                            # no dash or blaster yet
     g.sim.player.can_dash = True
@@ -119,7 +180,7 @@ def test_a_save_from_before_tips_skips_what_its_player_knows(tmp_path, monkeypat
     save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True,
                                 "stats": {"runs": 12}, "abilities": {"dash": 2}}))
     monkeypatch.setattr(game, "SAVE_FILE", str(save))
-    assert game.Game().tips_done == {"jump", "sprint", "dash"}
+    assert game.Game().tips_done == {"jump", "dash"}      # Holdback is new to everyone
 
 
 def test_the_key_hint_lists_only_moves_the_player_has(g):
@@ -145,17 +206,18 @@ def test_an_urgent_tip_cuts_in_front_of_a_settled_one(g):
     You are inside a vent for about a second, less than the minimum, so without
     this the one prompt that has to arrive on time never could.
     """
-    g._tip, g._tip_since = "sprint", g.game_time      # freshly shown, inside TIP_MIN_S
+    g._tip, g._tip_since = "holdback", g.game_time    # freshly shown, inside TIP_MIN_S
     g.player.lift, g.player.lifting = 1.0, False
-    assert g.TIP_ORDER.index("vent") < g.TIP_ORDER.index("sprint")
+    assert g.TIP_ORDER.index("vent") < g.TIP_ORDER.index("holdback")
     assert _tick(g) == "vent"
 
 
-def test_a_settled_tip_is_not_replaced_by_a_less_urgent_one(g):
+def test_a_settled_tip_is_not_replaced_by_a_less_urgent_one(g, monkeypatch):
     """The anti-flicker rule still holds in the direction it was written for."""
+    _clear_ahead(g, monkeypatch)
     g._tip, g._tip_since = "vent", g.game_time
     g.player.lift, g.player.lifting = 1.0, False
-    _phantom_behind(g, 100)                           # would otherwise ask for a sprint
+    _short_landing_ahead(g)                           # would otherwise ask you to hold back
     assert _tick(g) == "vent"
 
 

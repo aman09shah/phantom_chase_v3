@@ -6922,10 +6922,12 @@ class TutorialSim(SimCore):
     # x=300 on it): a player who ran from it used to learn to shoot something 20 m away.
     PHANTOM_LEASH_PX = 220
     # The gun and the bomber wait 10s and 6s at the least between shots in a run.
-    # Here they come sooner, or a player sprinting through would never see one.
+    # Here they come sooner, or a player running straight through would never see one.
     GUN_EVERY_S = 1.5
     HELI_EVERY_S = 2.0
-    SPRINT_FRAMES = 20              # held this long counts as having sprinted (the in-run tip's measure)
+    # Held this long counts as having held back, here and for the in-run tip, which reads
+    # it from here: a teaching measure, not a balance number, so not in tuning.py.
+    HOLDBACK_FRAMES = 20
 
     def __init__(self, particles, sound, camera, skin=None):
         self.skin = skin
@@ -6933,7 +6935,7 @@ class TutorialSim(SimCore):
 
     def reset_world_state(self):
         self.section, self.done, self.retrying, self.finished = 0, Counter(), False, False
-        self._at_gate = self._sprinting = 0
+        self._at_gate = self._holding_back = 0
         super().reset_world_state()
 
     def _new_world(self):
@@ -6959,7 +6961,7 @@ class TutorialSim(SimCore):
         p.y, p.on_ground = float(GROUND_Y), True
         p.distance = p.world_x - SPAWN_X
         self.camera.x = p.world_x - SPAWN_X
-        self._at_gate = self._sprinting = 0
+        self._at_gate = self._holding_back = 0
         self._apply_threats()
         # SimCore built chunks 0-4; from section 3 on the runner is past them, and the
         # 3-2-1 after RESTART or SKIP draws the world before any step builds the rest.
@@ -7076,9 +7078,9 @@ class TutorialSim(SimCore):
             self.done['dash'] += 1
             if not grounded:
                 self.done['aero_dash'] += 1
-        self._sprinting = self._sprinting + 1 if keys[pygame.K_RIGHT] else 0
-        if self._sprinting == self.SPRINT_FRAMES:
-            self.done['sprint'] += 1
+        self._holding_back = self._holding_back + 1 if keys[pygame.K_LEFT] else 0
+        if self._holding_back == self.HOLDBACK_FRAMES:
+            self.done['holdback'] += 1
         if p.lifting:
             self.done['vent'] = max(1, self.done['vent'])
         if p.launched:
@@ -7181,10 +7183,12 @@ class Game:
         tips = self.save_data.get('tips_done')
         if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
             # A save from before tips: this player already runs and jumps, and
-            # knows every move they own
+            # knows every move they own.  Holdback is new to everyone.
             abilities = self.save_data.get('abilities', {})
-            tips = ['jump', 'sprint'] + [m for m in Player.MOVE_FLAGS if abilities.get(m)]
-        self.tips_done = set(tips or ())
+            tips = ['jump'] + [m for m in Player.MOVE_FLAGS if abilities.get(m)]
+        # Only the tips there are: a retired sprint tip made seven done of seven, and the
+        # Holdback tip that took its place never showed.
+        self.tips_done = set(tips or ()) & set(self.TIP_ORDER)
         self.tutorial = False           # the tutorial is running (its own sim stands in for the run's)
         self.tutorial_done = bool(self.save_data.get('tutorial_done', False))
         # A save from before this was kept has played runs, so it has seen the intro
@@ -7201,7 +7205,7 @@ class Game:
             crash.mark_asked(CRASH_DIR, reports)
             self.crash_notice = (f"{len(reports)} crash report{'s' if len(reports) > 1 else ''} "
                                  f"saved in {paths.shown(CRASH_DIR)}")
-        self._tip = None; self._tip_since = 0.0; self._sprint_frames = 0
+        self._tip = None; self._tip_since = 0.0; self._holdback_frames = 0
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
         self._reset_armed = False
@@ -7457,7 +7461,7 @@ class Game:
             self._mission_news.append((self.shelf_note(*item), NEON_GREEN, self.game_time))
         if getattr(self, 'ranked', False):
             self._district_card = ('daily', None, 0.0)
-        self._tip = None; self._sprint_frames = 0
+        self._tip = None; self._holdback_frames = 0
         self.state = STATE_PLAYING
         if intro:
             self._runin = self.RUNIN_FRAMES     # beep_go waits for the landing
@@ -7721,20 +7725,21 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'sprint', 'double_jump', 'perfect')
+    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'holdback', 'double_jump', 'perfect')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
         'vent': ('jump', "HOLD TO RIDE IT UP"),
         'double_jump': ('jump', "AGAIN IN MID-AIR"),
         'dash': ('dash', "DASH THROUGH"),
         'shoot': ('shoot', "STUN IT"),
-        'sprint': ('holdback', "HOLD TO SPRINT: IT'S BEHIND YOU"),
+        'holdback': ('holdback', "HOLD TO EASE OFF: DON'T OVERSHOOT"),
         'perfect': ('dash', "NOW! DASH AS IT LUNGES: IT STAGGERS"),
     }
     TIP_MIN_S = 1.2           # a tip stays up at least this long, so it does not flicker
-    SPRINT_TIP_FRAMES = 20    # holding sprint this long counts as having sprinted
+    HOLDBACK_TIP_FRAMES = TutorialSim.HOLDBACK_FRAMES     # holding back this long is using it
     JUMP_TIP_PX = 420         # a wall, spike or pit this close ahead prompts a jump
-    SPRINT_TIP_PX = 260       # the Phantom this close behind prompts a sprint
+    HOLDBACK_TIP_PX = 600     # a short landing or a launch pad this close ahead prompts a holdback
+    DASH_TIP_PX = 320         # the Phantom this close behind prompts a dash
 
     def _tip_snapshot(self):
         p = self.player
@@ -7753,9 +7758,9 @@ class Game:
         jumps_before, grounded_before, dash_before, cooldown_before = before
         if p.jumps_left < jumps_before:
             self._retire_tip('double_jump' if not grounded_before and p.can_double_jump else 'jump')
-        self._sprint_frames = self._sprint_frames + 1 if keys[DEFAULT_BINDINGS['holdback']] else 0
-        if self._sprint_frames >= self.SPRINT_TIP_FRAMES:
-            self._retire_tip('sprint')
+        self._holdback_frames = self._holdback_frames + 1 if keys[pygame.K_LEFT] else 0
+        if self._holdback_frames >= self.HOLDBACK_TIP_FRAMES:
+            self._retire_tip('holdback')
         if p.dash_timer > dash_before:
             self._retire_tip('dash')
         if p.fireball_cooldown > cooldown_before:
@@ -7790,13 +7795,13 @@ class Game:
             return bool(p.lift) and not p.lifting
         if tip == 'jump':
             return p.on_ground and self._hazard_ahead_px() < self.JUMP_TIP_PX
-        if tip == 'sprint':
-            return 0 < behind < self.SPRINT_TIP_PX
+        if tip == 'holdback':
+            return p.on_ground and self._landing_ahead_px() < self.HOLDBACK_TIP_PX
         if tip == 'double_jump':
             return p.can_double_jump and not p.on_ground and p.jumps_left > 0 and p.vy > -6
         if tip == 'dash':
             return (p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
-                    and (0 < behind < self.SPRINT_TIP_PX + 60 or self._hazard_ahead_px() < 260))
+                    and (0 < behind < self.DASH_TIP_PX or self._hazard_ahead_px() < 260))
         if tip == 'shoot':
             return p.can_shoot and p.fireball_cooldown == 0 and 0 < behind < 520
         if tip == 'perfect':
@@ -7806,6 +7811,18 @@ class Game:
                     and enemy is not None and enemy.stunned <= 0
                     and 0 < behind < PERFECT_DASH_PX + 40 and enemy.vx > p.running_speed())
         return False
+
+    def _landing_ahead_px(self, horizon=HOLDBACK_TIP_PX):
+        """How far ahead the next place to hold back for is - a launch pad, or a short landing:
+        a rooftop or ledge one jump up or down, narrower than a full-speed jump is long, so
+        that jump can overshoot it; *horizon* if there is none."""
+        p = self.player
+        front = p.world_x + p.width / 2
+        reach = _JUMP_AIRTIME * p.scroll_speed * FULL_SPEED_MULT
+        ahead = [pl.x - front for pl in self.world.platforms
+                 if not pl.is_ground and pl.width < reach and abs(pl.y - p.y) <= _MAX_JUMP_HEIGHT]
+        ahead += [pad.x - PAD_W / 2 - front for pad in self.world.pads]
+        return min((d for d in ahead if 0 < d < horizon), default=horizon)
 
     def _hazard_ahead_px(self, horizon=JUMP_TIP_PX):
         """How far ahead the next thing to jump is - a wall, spikes, a ledge at body
@@ -9602,7 +9619,9 @@ class Game:
             ]),
             ("CONTROLS", NEON_CYAN, [
                 "SPACE / W / UP  —  Jump  (hold for higher jump)",
-                "RIGHT / D       —  Sprint  (1.5x speed)",
+                f"LEFT / A        —  Holdback: you run at full speed ({FULL_SPEED_MULT:g}x the street's pace)",
+                "                    by yourself. Hold to ease off to the street's pace, on the ground",
+                "                    or in the air: land a short rooftop, line up a pad, let a lunge close.",
                 f"SPACE (in air)  —  Double Jump  (earned at {dict(MOVE_UNLOCKS_M)['double_jump']} m)",
                 f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
                 "                    One per press. Dash again the moment it recharges and it tires:",
@@ -9623,7 +9642,7 @@ class Game:
                 "F11             —  Fullscreen",
                 "REBIND KEYS     —  SETTINGS > CONTROLS",
                 "CONTROLLER      —  A jump, X shoot, LT or RT dash, both triggers Breakthrough,",
-                "                    stick right sprint, START pause",
+                "                    stick or D-pad left holdback, START pause",
                 "                    Remap it, and see what every button does, in Settings > Controls.",
             ]),
             ("GAMEPLAY", NEON_GREEN, [
@@ -9683,7 +9702,7 @@ class Game:
                 f"HELI BOMBER  (appears at {HELI_APPEARS_S:.0f} s)",
                 f"  A violet drone that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
                 "  A ring on the street marks it and fills as the bomb falls:",
-                "  sprint, ease off, or jump before it lands.",
+                "  hold back, let go, or jump before it lands.",
             ]),
             ("DAILY RUN, MISSIONS AND REVIVES", NEON_YELLOW, [
                 "DAILY RUN (main menu): one level a day, the same on every attempt.",
@@ -9747,7 +9766,7 @@ class Game:
                 " on the shelf, and none of them reach the Daily Run.",
             ]),
             ("TIPS & TRICKS", (255, 200, 50), [
-                "1. Sprint (hold RIGHT) to stay ahead of the Phantom.",
+                "1. Hold back (LEFT) only when you need to: the Phantom gains on you while you do.",
                 f"2. Jump early — coyote time gives you {COYOTE_FRAMES} extra frames!",
                 "3. Shoot the Phantom right before it catches you.",
                 "4. Cruising untouched? The Cyber Gun will test you: watch for its reticle on you.",

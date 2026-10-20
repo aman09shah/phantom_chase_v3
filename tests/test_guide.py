@@ -96,3 +96,14 @@ def test_the_guide_promises_no_revive_for_distance(g):
 
 def test_the_guide_gives_the_combos_clock(g):
     assert f"{game.COMBO_GRACE_FRAMES / 60:g} s to collect the next" in _guide(g)
+
+
+def test_the_guide_teaches_holdback_with_the_games_full_speed(g, monkeypatch):
+    """It said RIGHT / D sprints at 1.5x, typed in: the runner is at full speed by itself now,
+    and the number it gives for that comes from the tuning."""
+    controls = next(lines for title, _, lines in g._get_guide_sections() if title == "CONTROLS")
+    assert any(line.startswith("LEFT / A") and "Holdback" in line for line in controls)
+    assert any("left" in line and "holdback" in line.lower() for line in controls if "CONTROLLER" in line
+               or line.startswith(" "))
+    monkeypatch.setattr(game, "FULL_SPEED_MULT", 1.25)
+    assert "1.25x" in "\n".join(next(lines for title, _, lines in g._get_guide_sections() if title == "CONTROLS"))

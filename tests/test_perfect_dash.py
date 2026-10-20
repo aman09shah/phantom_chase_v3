@@ -84,7 +84,7 @@ def test_the_shell_names_it_counts_it_and_teaches_it(monkeypatch, tmp_path):
     g.owned_abilities["dash"] = 1
     g.start_game()
     g.sim.game_time = 20.0
-    g.tips_done.update({"jump", "dash", "shoot", "sprint", "double_jump"})
+    g.tips_done.update({"jump", "dash", "shoot", "holdback", "double_jump"})
     _set_up(g.sim, behind=80)
     assert g._tip_applies("perfect")
     g.input.game_keys = lambda pressed: Keys({pg.K_LSHIFT})

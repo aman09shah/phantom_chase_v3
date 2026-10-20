@@ -24,8 +24,8 @@ def test_the_chaser_keeps_pace_with_the_player_at_every_difficulty(difficulty):
     player = game.Player()
     enemy = game.ChaserEnemy(game.SPAWN_X - 120, game.GROUND_Y)
     enemy.update(player, [], game.ParticleSystem(), difficulty, game_time=60)
-    player_sprint = game.BASE_SCROLL_SPEED * game.speed_factor(difficulty) * 1.5
-    assert enemy.base_speed * enemy.SPRINT_MULT > player_sprint
+    player_full = game.BASE_SCROLL_SPEED * game.speed_factor(difficulty) * game.FULL_SPEED_MULT
+    assert enemy.base_speed * enemy.SPRINT_MULT > player_full
 
 
 # ---- pits ----------------------------------------------------------------------

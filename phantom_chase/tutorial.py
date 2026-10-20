@@ -77,14 +77,17 @@ COURSE = (
             ((0, 'jump', "AGAIN IN MID-AIR: TOO HIGH FOR ONE"),),
             (('double_jump', 2),),
             (('block', 600, 160, 180), ('block', 1250, 160, 180))),
-    Section('dash', "DASH", 2100,
+    # Each dash it asks for comes fresh to a runner at full speed: 1000 px apart, the
+    # second spikes came 45 frames after the dash was ready, a tired one, and the fatigue
+    # carried on until AERO DASH's second gap had no dash to give.
+    Section('dash', "DASH", 2300,
             ((0, 'dash', "DASH THROUGH: YOU CAN'T BE HURT"),),
             (('dash', 2),),
-            (('spikes', 650, 3), ('spikes', 1650, 3))),
-    Section('aero_dash', "AERO DASH", 2200,
+            (('spikes', 650, 3), ('spikes', 1800, 3))),
+    Section('aero_dash', "AERO DASH", 2300,
             ((0, 'dash', "DASH IN MID-AIR TO CROSS: A SHOP UPGRADE"),),
             (('aero_dash', 2),),
-            (('gap', 650, 240), ('gap', 1700, 240))),
+            (('gap', 650, 240), ('gap', 1800, 240))),
     Section('breakthrough', "BREAKTHROUGH", 2600,
             ((0, 'breakthrough', "SMASH THROUGH THE BULKHEAD"),
              (1300, 'jump', "OR CLIMB ONE: THE COINS ARE ON TOP")),

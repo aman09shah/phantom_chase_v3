@@ -111,11 +111,12 @@ def _speeds_after_a_dash(sim, tired=False):
 
 
 def test_a_dash_eases_back_to_running_speed(sim):
-    """It dropped from 3.5x to 1x in one frame, and read as hitting a wall."""
+    """It dropped from 3.5x to 1x in one frame, and read as hitting a wall.  Running is at
+    full speed now, so that is what it eases back to."""
     speeds = _speeds_after_a_dash(sim)
-    assert 1.0 < speeds[0] < game.DASH_SPEED_MULT
-    assert all(b <= a for a, b in zip(speeds, speeds[1:]))
-    assert speeds[game.DASH_EASE_FRAMES] == pytest.approx(1.0)
+    assert game.FULL_SPEED_MULT < speeds[0] < game.DASH_SPEED_MULT
+    assert all(b <= a + 1e-12 for a, b in zip(speeds, speeds[1:]))     # vx / scroll_speed: float noise
+    assert speeds[game.DASH_EASE_FRAMES] == pytest.approx(game.FULL_SPEED_MULT)
 
 
 def test_a_tired_dash_eases_down_to_winded(sim):

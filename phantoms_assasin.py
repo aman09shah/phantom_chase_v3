@@ -663,15 +663,29 @@ def speed_factor(difficulty):
     return 1.0 + SPEED_RAMP_MAX * (1.0 - math.exp(-max(0.0, difficulty) / SPEED_RAMP_SCALE))
 
 
+def smoothstep(t):
+    """0 to 1 as *t* goes 0 to 1, starting and finishing gently: 3t^2 - 2t^3, clamped."""
+    t = min(1.0, max(0.0, t))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _ease_towards(amount, on, rise_s, fall_s):
+    """One frame of an amount easing to 1 over *rise_s* seconds while *on*, back to 0
+    over *fall_s* otherwise (a frame is a sixtieth of a second, as the sim steps)."""
+    if on:
+        return min(1.0, amount + 1.0 / (rise_s * 60))
+    return max(0.0, amount - 1.0 / (fall_s * 60))
+
+
 def hover_px(travelled):
     """How far along its hover cycle the runner moves for *travelled* px of ground.
 
-    One for one up to a sprint at the starting speed; beyond it, easing towards a
+    One for one up to full speed at the starting speed; beyond it, easing towards a
     ceiling.  The cycle was tied to distance alone, one frame per 12 px, so late in a
-    run -- boosted, sprinting, dashing -- the runner covered more than a frame a tick
+    run -- boosted, at full speed, dashing -- the runner covered more than a frame a tick
     and the cycle strobed through itself four times a second.
     """
-    full = BASE_SCROLL_SPEED * SPRINT_MULT
+    full = BASE_SCROLL_SPEED * FULL_SPEED_MULT
     top = HOVER_MAX_FRAMES * RUNNER_STRIDE_PX
     if travelled <= full:
         return travelled
@@ -1739,6 +1753,8 @@ class Player:
         self.land_squash = 0; self.state = "run"
         self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
+        self.holdback = 0.0             # 0 at full speed, 1 held back to the street's pace...
+        self.boost = 0.0                # ...and how far the speed power-up has eased in
         self.combo = 0; self.best_combo = 0   # coins collected in a row...
         self.combo_grace = 0                  # ...and, after a miss, frames left to collect the next
         self.rank_bonus = 0.0                 # the missions' rank, as a share more score (Game.start_game)
@@ -1767,15 +1783,22 @@ class Player:
     def update(self, keys, platforms, difficulty, dt, particles, sound):
         self.dash_started = False       # SimCore judges a dash that starts this frame
         self.launched = False
-        speed_mult = speed_factor(difficulty)
-        if self.speed_boost_timer > 0:
-            speed_mult *= SPEED_BOOST_MULT; self.speed_boost_timer -= 1
+        # The speed power-up eases in and out rather than switching: it jumped by half the
+        # runner's speed in one frame each way.
+        boosted = self.speed_boost_timer > 0
+        if boosted:
+            self.speed_boost_timer -= 1
+        self.boost = _ease_towards(self.boost, boosted, SPEED_BOOST_EASE_S, SPEED_BOOST_EASE_S)
+        speed_mult = speed_factor(difficulty) * (1 + (SPEED_BOOST_MULT - 1) * smoothstep(self.boost))
         self.scroll_speed = BASE_SCROLL_SPEED * speed_mult
 
-        # Auto-forward + optional sprint
-        self.vx = self.scroll_speed
-        if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-            self.vx = self.scroll_speed * SPRINT_MULT
+        # Full speed with nothing held; Holdback eases down to the street's pace, on the
+        # ground or in the air, and letting go eases back up.  A dash holds it where it is.
+        holdback_before = self.holdback
+        if self.dash_timer <= 0:
+            self.holdback = _ease_towards(self.holdback, keys[pygame.K_LEFT],
+                                          HOLDBACK_EASE_DOWN_S, HOLDBACK_EASE_UP_S)
+        self.vx = self.scroll_speed * (1 + (FULL_SPEED_MULT - 1) * (1 - smoothstep(self.holdback)))
         # No backward movement at all
 
         # Dash: on a fresh press.  Holding the key gives one dash, not one every recharge.
@@ -1799,6 +1822,7 @@ class Player:
             self.dash_cooldown = self.dash_cooldown_now
             self.invincible = max(self.invincible, DASH_DURATION)
             self._since_ready = 0
+            self.holdback = holdback_before         # the dash's first frame is the dash's
             sound.play('dash')
         if self.dash_timer > 0:
             # For the whole dash.  The burst was applied on the frame the dash
@@ -3675,10 +3699,10 @@ _PLAYER_W, _PLAYER_H = 30, 50
 # be passed, and there is no way back.
 _JUMP_CLEARANCE = _PLAYER_W + 20
 
-# Frames a full jump spends in the air, and how far past a wall a sprinting
+# Frames a full jump spends in the air, and how far past a wall a full-speed
 # jump over it can come down (with a margin), at the starting speed.
 _JUMP_AIRTIME = 2 * abs(PLAYER_JUMP_POWER) / GRAVITY
-_LANDING_REACH = _JUMP_AIRTIME * BASE_SCROLL_SPEED * 1.5 * 1.2
+_LANDING_REACH = _JUMP_AIRTIME * BASE_SCROLL_SPEED * FULL_SPEED_MULT * 1.2
 
 # Coins sit on one grid anchored to the world: exactly this far apart
 # everywhere, across chunk boundaries and whatever the layout below them.

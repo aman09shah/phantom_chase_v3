@@ -43,7 +43,11 @@ SPEED_RAMP_SCALE = 10.0         # difficulty by which ~63% of that increase has 
 PLAYER_PIPS = 6
 PLAYER_JUMP_POWER = -15
 DOUBLE_JUMP_MULT = 0.85         # a mid-air jump's power, as a share of a ground jump
-SPRINT_MULT = 1.5
+# The runner runs at full speed with nothing held; Holdback eases it down to the street's
+# pace, the speed every gap and threat was tuned against, and letting go eases it back up.
+FULL_SPEED_MULT = 1.5           # full speed, as a multiple of the street's (was the sprint)
+HOLDBACK_EASE_DOWN_S = 0.25     # seconds from full speed down to the street's, held
+HOLDBACK_EASE_UP_S = 0.35       # ...and back up to full once let go
 HOVER_MAX_FRAMES = 0.6          # the hover cycle never runs faster than this many frames a tick
 COYOTE_FRAMES = 6
 JUMP_BUFFER_FRAMES = 6
@@ -222,6 +226,7 @@ HEARTBEAT_FAST_S = 0.34         # ...and when it is on your heels
 SHIELD_FRAMES = 600
 SPEED_BOOST_FRAMES = 480
 SPEED_BOOST_MULT = 1.5
+SPEED_BOOST_EASE_S = 0.3        # the boost eases in and out over this long, not in a frame
 MAGNET_FRAMES = 720
 HEAL_PIPS = 1                   # a heal pickup gives one pip back
 COIN_PICKUP_RADIUS = 40

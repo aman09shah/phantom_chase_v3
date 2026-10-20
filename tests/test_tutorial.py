@@ -34,15 +34,33 @@ def test_sections_are_laid_end_to_end():
     assert tut.section_index_at(-50) == 0               # the drop-in lands a little before x=0
 
 
-def test_dashes_a_section_asks_for_are_never_back_to_back():
+def _fresh_dash_px():
+    """Ground a runner at full speed covers from the start of a dash until the next one
+    would be fresh: the dash's own burst included, which the cooldown alone leaves out."""
+    from phantom.headless import game
+    from phantom.nulls import CountingSound, Keys, NullParticles
+    floor = [game.Platform(-1000, game.GROUND_Y, 100_000, 100)]
+    p = game.Player(0, game.GROUND_Y)
+    p.can_dash = True
+    step = lambda *held: p.update(Keys(held), floor, 0.0, 1 / 60, NullParticles(), CountingSound())
+    for _ in range(10):
+        step()
+    x0 = p.world_x
+    step(game.pygame.K_LSHIFT)
+    while p.dash_cooldown > 0 or p._since_ready <= game.DASH_CHAIN_FRAMES:
+        step()
+    return p.world_x - x0
+
+
+def test_dashes_the_course_asks_for_are_never_back_to_back():
     """Two dashes asked for too close together make the second a tired one: winded, it
-    fell short of the aero pit.  Spaced for a runner sprinting the whole way."""
-    from phantom_chase import tuning as t
-    fresh_px = (t.DASH_COOLDOWN + t.DASH_CHAIN_FRAMES) * t.BASE_SCROLL_SPEED * t.SPRINT_MULT
-    for s in tut.COURSE:
-        if s.key in ('dash', 'aero_dash'):
-            at = [off for kind, off, *_ in s.pieces if kind in ('spikes', 'gap')]
-            assert all(b - a > fresh_px for a, b in zip(at, at[1:])), (s.key, at, fresh_px)
+    fell short of the aero pit.  Spaced for a runner at full speed the whole way, across
+    sections too: a tired dash in DASH left AERO DASH's second gap with none to give."""
+    fresh_px = _fresh_dash_px()
+    at = [tut.section_start(i) + off for i, s in enumerate(tut.COURSE) if s.key in ('dash', 'aero_dash')
+          for kind, off, *_ in s.pieces if kind in ('spikes', 'gap')]
+    assert len(at) == 4
+    assert all(b - a > fresh_px for a, b in zip(at, at[1:])), ([b - a for a, b in zip(at, at[1:])], fresh_px)
 
 
 def test_the_loadout_is_every_move_with_aero_dash_and_nothing_else():
@@ -59,6 +77,7 @@ from phantom.seeding import set_seed
 
 pg = game.pygame
 JUMP, SPRINT, DASH, SHOOT, BREAK = pg.K_SPACE, pg.K_RIGHT, pg.K_LSHIFT, pg.K_f, pg.K_b
+HOLDBACK = pg.K_LEFT
 
 
 def _sim():
@@ -149,8 +168,8 @@ class Bot:
         if s.key == 'threats':
             # change pace under a falling bomb: it is aimed where you would be at this one
             falling = [b for b in sim.heli_bomber.bombs if b.falling]
-            if not (falling and abs(falling[0].target_x - p.world_x) < 260):
-                held.add(SPRINT)
+            if falling and abs(falling[0].target_x - p.world_x) < 260:
+                held.add(HOLDBACK)
         if s.key == 'threats':
             if p.on_ground and self.jump_hold == 0 and any(0 < pr['wx'] - p.world_x < 140
                                                            for pr in sim.cyber_gun.projectiles):
@@ -564,6 +583,8 @@ def test_a_retry_names_what_was_missed():
 
 # ---- what playing it showed was wrong ----------------------------------------------
 
+@pytest.mark.xfail(strict=True, reason="Task 7: the runner is always at full speed, so the SPRINT gap "
+                                       "is cleared without the move; the section becomes HOLDBACK")
 def test_the_sprint_gap_needs_the_sprint():
     """At a run the gap is wider than a jump: you go down it and back to the start."""
     sim = _at(_sim(), _i('sprint'))

@@ -156,8 +156,8 @@ def test_the_hover_cycle_never_skips_frames_however_fast_the_runner():
     top = (game.BASE_SCROLL_SPEED * (1 + game.SPEED_RAMP_MAX) * game.SPEED_BOOST_MULT
            * game.DASH_SPEED_MULT)
     assert _cycle_rate(top) <= 0.6
-    sprint = game.BASE_SCROLL_SPEED * game.SPRINT_MULT
-    assert _cycle_rate(sprint) == pytest.approx(sprint / RUNNER_STRIDE_PX)     # unchanged up to a sprint
+    full = game.BASE_SCROLL_SPEED * game.FULL_SPEED_MULT
+    assert _cycle_rate(full) == pytest.approx(full / RUNNER_STRIDE_PX)         # unchanged up to full speed
 
 
 def test_the_hover_cycle_still_quickens_with_speed():
@@ -170,4 +170,4 @@ def test_the_runner_keeps_its_own_hover_phase():
     before = sim.player.hover_phase
     for _ in range(30):
         sim.step(1 / 60, Keys(set()))
-    assert sim.player.hover_phase - before == pytest.approx(30 * _cycle_rate(sim.player.scroll_speed), rel=0.05)
+    assert sim.player.hover_phase - before == pytest.approx(30 * _cycle_rate(sim.player.vx), rel=0.05)

@@ -70,7 +70,7 @@ COURSE = (
     # The gap is wider than a jump at a run reaches (130 px) and inside one at a
     # sprint (194): sprinting is what gets you over, not just a key to press.
     Section('sprint', "SPRINT", 1500,
-            ((0, 'sprint', "HOLD TO RUN FASTER: THE GAP IS TOO WIDE TO JUMP AT A RUN"),),
+            ((0, 'holdback', "HOLD TO RUN FASTER: THE GAP IS TOO WIDE TO JUMP AT A RUN"),),
             (('sprint', 1),),
             (('gap', 900, 165),)),
     Section('double_jump', "DOUBLE JUMP", 1800,

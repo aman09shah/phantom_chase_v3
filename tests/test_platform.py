@@ -99,6 +99,51 @@ def test_a_rebound_key_drives_the_key_the_simulation_reads(g):
     g.draw()
 
 
+def _holding(state, *keys):
+    """The key codes the simulation sees while *keys* are held."""
+    return {c for c in (pg.K_SPACE, pg.K_LEFT, pg.K_RIGHT, pg.K_LSHIFT, pg.K_f) if state.game_keys(Pressed(*keys))[c]}
+
+
+def test_left_and_a_hold_holdback():
+    state = game.InputState()
+    assert _holding(state, pg.K_LEFT) == _holding(state, pg.K_a) == {pg.K_LEFT}
+    assert _holding(state, pg.K_RIGHT) == _holding(state, pg.K_d) == set()     # sprint is gone
+
+
+def test_a_saved_sprint_binding_is_dropped():
+    state = game.InputState({'sprint': pg.K_RIGHT})
+    assert 'sprint' not in state.bindings and state.bindings['holdback'] == pg.K_LEFT
+    old_save = {'jump': pg.K_SPACE, 'sprint': pg.K_RIGHT, 'dash': pg.K_LSHIFT, 'shoot': pg.K_f}
+    assert game.InputState(old_save).bindings == game.DEFAULT_BINDINGS
+
+
+def test_holdback_finds_a_key_when_left_is_taken():
+    """A save from before Holdback that put jump on Left: jump keeps it, Holdback gets A."""
+    state = game.InputState({'jump': pg.K_LEFT})
+    assert state.bindings['jump'] == pg.K_LEFT and state.bindings['holdback'] == pg.K_a
+    assert _holding(state, pg.K_LEFT) == {pg.K_SPACE}               # Left jumps...
+    assert _holding(state, pg.K_a) == {pg.K_LEFT}                   # ...and A holds back
+
+
+def test_holdback_finds_a_key_when_left_and_a_are_taken():
+    state = game.InputState({'jump': pg.K_LEFT, 'shoot': pg.K_a})
+    assert (state.bindings['jump'], state.bindings['shoot']) == (pg.K_LEFT, pg.K_a)
+    assert state.bindings['holdback'] == pg.K_DOWN
+    assert _holding(state, pg.K_DOWN) == {pg.K_LEFT}
+    crowded = game.InputState({'jump': pg.K_LEFT, 'shoot': pg.K_a, 'dash': pg.K_DOWN})
+    key = crowded.bindings['holdback']
+    assert key not in game.RESERVED_KEYS and list(crowded.bindings.values()).count(key) == 1
+    assert _holding(crowded, key) == {pg.K_LEFT}
+
+
+def test_every_prompt_names_a_key_the_player_has(g):
+    """A tip or tutorial prompt naming an action that is not bound crashes the frame it shows."""
+    actions = {a for a, _ in g.TIP_TEXT.values()}
+    actions |= {a for s in game.tut.COURSE for _, a, _ in s.prompts}
+    for action in actions - {None}:
+        assert g.action_label(action), action
+
+
 def test_taking_another_actions_key_swaps_the_two(g):
     assert g.input.rebind("jump", pg.K_f)
     assert (g.input.bindings["jump"], g.input.bindings["shoot"]) == (pg.K_f, pg.K_SPACE)
@@ -114,9 +159,9 @@ def test_menu_pause_and_sound_keys_cannot_be_taken(g):
 
 def test_escape_cancels_a_rebind(g):
     g.open_controls()
-    g.start_rebind("sprint")
+    g.start_rebind("holdback")
     g.finish_rebind(pg.K_ESCAPE)
-    assert g.input.bindings["sprint"] == pg.K_RIGHT and g._rebinding is None
+    assert g.input.bindings["holdback"] == pg.K_LEFT and g._rebinding is None
 
 
 def test_bindings_survive_a_restart(g):
@@ -126,21 +171,31 @@ def test_bindings_survive_a_restart(g):
 
 
 def test_every_new_label_fits_its_button(g):
-    texts = ["CONFIRM: ERASE ALL?", "PROGRESS ERASED", "MUSIC: 100%", "EFFECTS: 100%", "RESET TO DEFAULTS"]
+    """Measured as the column draws a row: the name on the left at the row's size, the value
+    in mono on the right (it measured the whole text in a 48 px font no row is drawn in)."""
+    menu = g.settings_menu
+    rect = menu.buttons["back"]["rect"]
+    px, mono = menu.label_px(rect), menu._menu_cache()["mono"]
+    whole = ["CONFIRM: ERASE ALL?", "PROGRESS ERASED", "RESET TO DEFAULTS"]      # drawn as one label
+    split = ["MUSIC: 100%", "EFFECTS: 100%"]
     for label in game.ACTION_LABELS.values():
-        texts.append(f"{label}: PRESS A KEY")
-        texts += [f"{label}: {game.key_label(k)}" for k in (pg.K_RSHIFT, pg.K_BACKSPACE, pg.K_RCTRL)]
-    width = g.settings_menu.buttons["back"]["rect"].width - 24
-    for text in texts:
-        assert g.settings_menu.font_md.size(text)[0] <= width, text
+        split += [f"{label}: PRESS A KEY", f"{label}: PRESS A BUTTON", f"{label}: R-STICK RIGHT"]
+        split += [f"{label}: {game.key_label(k)}" for k in (pg.K_RSHIFT, pg.K_BACKSPACE, pg.K_RCTRL)]
+    for text in whole:
+        assert 34 + game.text_surface(text, px, game.WHITE).get_width() <= rect.width - 14, text
+    for text in split:
+        name, value = menu.split_label(text)
+        name_ends = 34 + game.text_surface(name, px, game.WHITE).get_width()
+        value_starts = rect.width - 14 - 18 - mono.size(value)[0]      # 18: an adjustable row's arrows
+        assert name_ends + 16 <= value_starts, text
 
 
 # ---- gamepads ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("pad, held", [
     (FakePad(buttons={0}), "K_SPACE"),
-    (FakePad(hat=(1, 0)), "K_RIGHT"),
-    (FakePad(axes=(0.9, 0, 0, 0, 0, 0)), "K_RIGHT"),
+    (FakePad(hat=(-1, 0)), "K_LEFT"),                          # D-pad left: Holdback
+    (FakePad(axes=(-0.9, 0, 0, 0, 0, 0)), "K_LEFT"),           # stick left: Holdback
     (FakePad(axes=(0, 0, 0, 0, 0, 0.9)), "K_LSHIFT"),         # RT
     (FakePad(buttons={2}), "K_f"),
 ])
@@ -148,7 +203,7 @@ def test_a_gamepad_plays_the_game(g, pad, held):
     g.input.joysticks[7] = pad
     for _ in range(game.pad.CHORD_FRAMES + 1):              # a trigger waits to be sure it is alone
         keys = g.input.game_keys(Pressed())
-    assert [k for k in ("K_SPACE", "K_RIGHT", "K_LSHIFT", "K_f") if keys[getattr(pg, k)]] == [held]
+    assert [k for k in ("K_SPACE", "K_LEFT", "K_RIGHT", "K_LSHIFT", "K_f") if keys[getattr(pg, k)]] == [held]
 
 
 def test_a_gamepad_drives_the_menus(g):

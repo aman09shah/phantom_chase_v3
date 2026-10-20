@@ -9,7 +9,7 @@ from phantom.headless import game
 
 pg = game.pygame
 NO_KEYS = game.ActionKeys(())
-SPRINT = game.ActionKeys((game.DEFAULT_BINDINGS["sprint"],))
+SPRINT = game.ActionKeys((game.DEFAULT_BINDINGS["holdback"],))
 
 
 @pytest.fixture

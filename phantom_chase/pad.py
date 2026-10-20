@@ -7,7 +7,7 @@ controllers are read through its standard mapping, so every brand lands on the
 same names; anything else is read as a raw joystick with Xbox numbering.
 
 Each action has one primary control the player can remap, plus a few extras
-(the D-pad and stick directions for jump and sprint, the other trigger for
+(the D-pad and stick directions for jump and Holdback, the other trigger for
 dash) that work too, unless the player has given that control to another action.
 
 Either trigger dashes; both together are Breakthrough.  So a trigger on its own waits
@@ -28,13 +28,17 @@ CONTROLS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'ls', 'rs', 'back', 'sta
             'ls_up', 'ls_down', 'ls_left', 'ls_right', 'rs_up', 'rs_down', 'rs_left', 'rs_right')
 RESERVED = ('start',)           # START always pauses
 
-PAD_DEFAULTS = {'jump': 'a', 'sprint': 'ls_right', 'dash': 'rt', 'shoot': 'x'}
-PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'sprint': ('dpad_right',),
+PAD_DEFAULTS = {'jump': 'a', 'holdback': 'ls_left', 'dash': 'rt', 'shoot': 'x'}
+PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'holdback': ('dpad_left',),
               'dash': ('lt',), 'shoot': ('y',)}   # both triggers together: Breakthrough
 TRIGGERS = ('lt', 'rt')
 CHORD_FRAMES = 4                # a lone trigger counts after this long: ~67 ms for the other to join
-# Saves before this version had dash on RB by default, with nothing to say the player chose it
-BINDINGS_VERSION = 2
+# Saves from before version 2 had dash on RB by default, with nothing to say the player chose it;
+# version 3 replaced sprint with Holdback
+BINDINGS_VERSION = 3
+# Where an action goes when a save made before it existed has given its default and its
+# extras to other actions: one of these is always free, with only three others to take them
+SPARE_CONTROLS = ('ls_down', 'dpad_down', 'b', 'y')
 
 # ---- names, by the family of pad -----------------------------------------------------
 
@@ -72,15 +76,23 @@ def label(control, family='xbox'):
 def clean_bindings(saved):
     """The player's saved controller bindings, over the defaults; anything unknown dropped.
 
-    A save from before BINDINGS_VERSION with dash on RB had the old default, not a choice:
-    it moves to the triggers with everyone else."""
+    A save from before version 2 with dash on RB had the old default, not a choice:
+    it moves to the triggers with everyone else.  A save from before Holdback has a
+    sprint, which goes; if it gave Holdback's stick-left to another action, that action
+    keeps it and Holdback takes the first control nobody has."""
     saved = dict(saved or {})
-    if saved.get('version') != BINDINGS_VERSION and saved.get('dash') == 'rb':
+    if (saved.get('version') or 1) < 2 and saved.get('dash') == 'rb':
         del saved['dash']
     bindings = dict(PAD_DEFAULTS)
+    chosen = set()
     for action, control in saved.items():
         if action in bindings and control in CONTROLS and control not in RESERVED:
             bindings[action] = control
+            chosen.add(action)
+    for action in (a for a in PAD_DEFAULTS if a not in chosen):
+        taken = {c for other, c in bindings.items() if other != action}
+        if bindings[action] in taken:
+            bindings[action] = next(c for c in (*PAD_EXTRAS[action], *SPARE_CONTROLS) if c not in taken)
     return bindings
 
 
@@ -223,7 +235,7 @@ def part_of(control):
 def callouts(bindings, family='xbox'):
     """{part: text}: what each part of the pad does, for the labels round the diagram."""
     parts = {}
-    for action in ('jump', 'sprint', 'dash', 'shoot'):
+    for action in PAD_DEFAULTS:
         for control in controls_for(bindings, action):
             parts.setdefault(part_of(control), []).append((control, action.upper()))
     parts.setdefault('start', []).append(('start', 'PAUSE'))

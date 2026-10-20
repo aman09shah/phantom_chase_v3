@@ -513,7 +513,7 @@ SETTING_HELP = {
     'sharp_scaling': "How the picture is stretched to fill the screen when it is drawn with fewer "
                      "pixels than the screen has: at PERFORMANCE and BALANCED. SMOOTH blends "
                      "the pixels together. CRISP keeps their hard edges, a little unevenly.",
-    'controls': "Move jump, sprint, dash and shoot to other keys.",
+    'controls': "Move jump, holdback, dash and shoot to other keys.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
 VOLUME_LABELS = {'music_volume': 'MUSIC', 'sfx_volume': 'EFFECTS'}        # percent
@@ -695,13 +695,16 @@ def hover_px(travelled):
 # ---- input -------------------------------------------------------------------
 # Rebindable actions (Settings > Controls).  Each has one bound key, plus fixed
 # alternates that keep working unless another action is bound to them.
-ACTIONS = ('jump', 'sprint', 'dash', 'shoot')
-ACTION_LABELS = {'jump': 'JUMP', 'sprint': 'SPRINT', 'dash': 'DASH', 'shoot': 'SHOOT'}
-DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'sprint': pygame.K_RIGHT,
+ACTIONS = ('jump', 'holdback', 'dash', 'shoot')
+ACTION_LABELS = {'jump': 'JUMP', 'holdback': 'HOLDBACK', 'dash': 'DASH', 'shoot': 'SHOOT'}
+DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'holdback': pygame.K_LEFT,
                     'dash': pygame.K_LSHIFT, 'shoot': pygame.K_f}
-ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'sprint': (pygame.K_d,),
+ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'holdback': (pygame.K_a,),
                   'dash': (pygame.K_RSHIFT,), 'shoot': ()}
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_p, pygame.K_m, pygame.K_F11, pygame.K_RETURN)
+# Where an action goes when a save made before it existed has given its key and its
+# alternates to other actions: one of these is always free, with only three others to take them
+SPARE_KEYS = (pygame.K_DOWN, pygame.K_s)
 
 
 def wrap_text(font, text, width):
@@ -747,7 +750,7 @@ class ActionKeys:
 class InputState:
     """The keyboard, with the player's bindings, and any gamepads.
 
-    SimCore reads fixed key codes -- K_SPACE to jump, K_RIGHT to sprint -- and so
+    SimCore reads fixed key codes -- K_SPACE to jump, K_LEFT to hold back -- and so
     do the telemetry recorder and every scripted player.  Rather than teach all
     of them about bindings, this answers for those codes: "is K_SPACE held"
     means "is whatever jumps held", on the keyboard or a gamepad.
@@ -759,9 +762,17 @@ class InputState:
 
     def __init__(self, bindings=None, pad_bindings=None):
         self.bindings = dict(DEFAULT_BINDINGS)
+        chosen = set()
         for action, key in (bindings or {}).items():
             if action in self.bindings and isinstance(key, int):
                 self.bindings[action] = key
+                chosen.add(action)
+        # A save from before Holdback may have given Left to another action: that action
+        # keeps it, and Holdback takes the first key nobody has (A, then the spares)
+        for action in (a for a in ACTIONS if a not in chosen):
+            taken = {key for other, key in self.bindings.items() if other != action}
+            if self.bindings[action] in taken:
+                self.bindings[action] = next(k for k in (*ALTERNATE_KEYS[action], *SPARE_KEYS) if k not in taken)
         self.pad_bindings = pad.clean_bindings(pad_bindings)
         self.joysticks = {}             # instance id -> a pad (PadDevice, or a raw joystick)
         self._wrapped = {}
@@ -7708,7 +7719,7 @@ class Game:
         'double_jump': ('jump', "AGAIN IN MID-AIR"),
         'dash': ('dash', "DASH THROUGH"),
         'shoot': ('shoot', "STUN IT"),
-        'sprint': ('sprint', "HOLD TO SPRINT: IT'S BEHIND YOU"),
+        'sprint': ('holdback', "HOLD TO SPRINT: IT'S BEHIND YOU"),
         'perfect': ('dash', "NOW! DASH AS IT LUNGES: IT STAGGERS"),
     }
     TIP_MIN_S = 1.2           # a tip stays up at least this long, so it does not flicker
@@ -7733,7 +7744,7 @@ class Game:
         jumps_before, grounded_before, dash_before, cooldown_before = before
         if p.jumps_left < jumps_before:
             self._retire_tip('double_jump' if not grounded_before and p.can_double_jump else 'jump')
-        self._sprint_frames = self._sprint_frames + 1 if keys[DEFAULT_BINDINGS['sprint']] else 0
+        self._sprint_frames = self._sprint_frames + 1 if keys[DEFAULT_BINDINGS['holdback']] else 0
         if self._sprint_frames >= self.SPRINT_TIP_FRAMES:
             self._retire_tip('sprint')
         if p.dash_timer > dash_before:
@@ -7860,7 +7871,7 @@ class Game:
     def _controls_hint_text(self):
         """The key hint along the bottom: only the moves this player has."""
         p, name = self.player, self.action_label
-        parts = [f"{name('sprint')}:Sprint", f"{name('jump')}:Jump"]
+        parts = [f"{name('holdback')}:Holdback", f"{name('jump')}:Jump"]
         if p.can_shoot:
             parts.append(f"{name('shoot')}:Shoot")
         if p.can_dash:

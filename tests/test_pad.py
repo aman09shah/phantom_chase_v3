@@ -86,6 +86,23 @@ def test_the_triggers_dash_by_default():
 def test_a_save_on_the_old_shoulder_dash_moves_to_the_triggers():
     assert pad.clean_bindings({"dash": "rb"})["dash"] == "rt"
     assert pad.clean_bindings(pad.saved_bindings({**pad.PAD_DEFAULTS, "dash": "rb"}))["dash"] == "rb"   # chosen since
+    assert pad.clean_bindings({"dash": "rb", "version": 2})["dash"] == "rb"   # chosen under version 2 too
+
+
+def test_old_pad_save_with_sprint_cleans():
+    b = pad.clean_bindings({"sprint": "ls_right", "version": 2})
+    assert "sprint" not in b and b["holdback"] == "ls_left"
+    assert pad.saved_bindings(b)["version"] == pad.BINDINGS_VERSION == 3
+
+
+def test_holdback_finds_a_control_when_its_default_is_taken():
+    """A save that moved jump to the stick's left: jump keeps it, Holdback takes the D-pad's."""
+    b = pad.clean_bindings({"jump": "ls_left", "version": 2})
+    assert b["jump"] == "ls_left" and b["holdback"] == "dpad_left"
+    b = pad.clean_bindings({"jump": "ls_left", "shoot": "dpad_left", "version": 2})
+    assert (b["jump"], b["shoot"]) == ("ls_left", "dpad_left")
+    assert b["holdback"] not in pad.RESERVED and list(b.values()).count(b["holdback"]) == 1
+    assert pad.clean_bindings(pad.saved_bindings(b)) == b                    # and it stays put
 
 
 # ---- playing with a remapped pad ---------------------------------------------------------
@@ -99,6 +116,42 @@ def test_a_remapped_pad_plays_the_game(g):
     assert held(g) == {"jump"}                              # now it jumps, and no longer shoots
     fake.buttons = {0}
     assert held(g) == {"shoot"}                             # A was jump's: the two swapped
+
+
+def test_pad_stick_left_and_dpad_left_hold_holdback(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    fake.axes[0] = -0.9                                     # left stick, pushed left
+    assert held(g) == {"holdback"}
+    fake.axes[0], fake.hat = 0.0, (-1, 0)                   # D-pad left
+    assert held(g) == {"holdback"}
+    fake.hat = (1, 0)
+    assert held(g) == set()                                 # right does nothing now
+    fake.hat, fake.axes[0] = (0, 0), 0.9
+    assert held(g) == set()
+
+
+def test_the_stick_held_left_holds_back_in_a_run(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    g.start_game()
+    g._countdown_start -= 10
+    fake.axes[0] = -0.9
+    for _ in range(round(game.HOLDBACK_EASE_DOWN_S * 60) + 5):
+        g.update(1 / 60)
+    assert g.state == game.STATE_PLAYING and g.sim.player.holdback == 1.0
+
+
+def test_stick_and_dpad_left_still_step_menus_left(g):
+    def key(kind, playing=False, **fields):
+        return g.input.menu_key(pg.event.Event(kind, instance_id=0, **fields), playing=playing)
+
+    assert key(pg.JOYHATMOTION, value=(-1, 0)) == pg.K_LEFT
+    assert [key(pg.JOYAXISMOTION, axis=0, value=v) for v in (-0.9, 0.0, 0.9)] == [pg.K_LEFT, None, pg.K_RIGHT]
+    assert key(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_DPAD_LEFT) == pg.K_LEFT
+    assert key(pg.CONTROLLERAXISMOTION, axis=pg.CONTROLLER_AXIS_LEFTX, value=-30000) == pg.K_LEFT
+    assert key(pg.JOYHATMOTION, playing=True, value=(-1, 0)) is None          # in a run it is Holdback
+    assert key(pg.CONTROLLERBUTTONDOWN, playing=True, button=pg.CONTROLLER_BUTTON_DPAD_LEFT) is None
 
 
 def test_the_prompts_follow_whatever_the_player_last_used(g):
@@ -184,7 +237,8 @@ def test_the_diagram_says_what_every_bound_button_does():
     texts = pad.callouts(dict(pad.PAD_DEFAULTS))
     assert texts["a"] == "JUMP" and texts["x"] == "SHOOT" and texts["rt"] == texts["lt"] == "DASH"
     assert texts["start"] == "PAUSE" and texts["b"] == "BACK (MENUS)"
-    assert "RIGHT: SPRINT" in texts["ls"] and "UP: JUMP" in texts["dpad"]
+    assert "LEFT: HOLDBACK" in texts["ls"] and "LEFT: HOLDBACK" in texts["dpad"] and "UP: JUMP" in texts["dpad"]
+    assert "SPRINT" not in " ".join(texts.values())
 
 
 @pytest.mark.parametrize("name", ["Xbox Controller", "PS4 Controller", "Nintendo Switch Pro Controller"])

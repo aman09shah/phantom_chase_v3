@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
-> October 2026; 1.8.3 is the next update, with 1344 tests passing. It also builds as a Windows
+> October 2026; 1.8.3 is the next update, with 1346 tests passing. It also builds as a Windows
 > installer (see *Building the application*).
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -10,9 +10,10 @@ Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python w
 
 - **Infinite Procedural World:** an endlessly generated cityscape of platforms, hazards and coins. Launch pads throw you to the rooftops and updraft vents let you climb at your own pace, so the run uses the whole screen rather than one band across the middle.
 - **Five Districts:** the city changes every ~300 m. Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, horizon, hazard mix, platform neon and music, and each opens with a clear stretch of street while the colours blend across and its name comes up. You see the next district coming: its landmarks rise over the horizon before the road reaches it.
-- **Three Ways to Be Chased:** *Rookie* is the Phantom you can learn, following a fixed set of rules. *Hunter* is a network trained to catch players, reading when you jump, dash and shoot, and telling you what it read after the run. *Adaptive* keeps the scripted rules but watches how often you are hit and eases the threats off or pushes them harder to keep you in a flow band. Only the Phantom is learned — the `HeliBomber` and `CyberGun` are scripted.
+- **Two Ways to Be Chased:** *Rookie* is the Phantom you can learn, following a fixed set of rules. *Hunter* is a network trained to catch players, reading when you jump, dash and shoot, and telling you what it read after the run. Only the Phantom is learned — the `HeliBomber` and `CyberGun` are scripted.
+- **Full Speed, and Holdback:** the runner runs flat out on its own. Hold Holdback and it eases down to the street's pace, the speed every gap was built for, for as long as you hold it: a short landing, a launch pad, a bomb you would rather see land ahead. Let go and it eases back up. The tutorial teaches it, and a tip in the run says when it would help.
 - **Moves Earned in the Run:** the double jump arrives at 120 m, the Phase Dash at 250 m and the Neural Blaster at 300 m — the first time you reach each distance, with a "NEW MOVE" moment. From then on the move is yours from the start of every run. The shop sells their later levels, not the moves themselves.
-- **A Tutorial:** under the three modes on the PLAY screen, a hand-built course that teaches every move, Breakthrough, the vents and pads, the combo, the power-ups, the gun, the bomber and the Phantom, one section each, behind a gate that opens once you have done the thing. Nothing in it can end your run or touch your save; it records only that you finished.
+- **A Tutorial:** under the two modes on the PLAY screen, a hand-built course that teaches every move, Breakthrough, the vents and pads, the combo, the power-ups, the gun, the bomber and the Phantom, one section each, behind a gate that opens once you have done the thing. Nothing in it can end your run or touch your save; it records only that you finished.
 - **Bulkheads and Breakthrough:** about every 140 m a four-step bulkhead stands across the street. Climb it for the coins over its steps and along its ledge, or press `B` for Breakthrough, a shoulder charge that smashes it: the pieces fly on and land in the street, and the Phantom trips on that rubble when it gets there. Breakthrough recharges in 10 s.
 - **Adrenaline Rush:** a catch you live through sets off a shockwave around you that throws the Phantom back.
 - **Six Integrity Pips:** every hit costs one, whatever landed it, a fall down a pit included: it puts you back on the street past the pit. Reinforced Armor adds pips; Revival Potion buys tokens to continue where you fell.
@@ -73,14 +74,15 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
    python phantoms_assasin.py
    ```
 2. Watch the intro (the first time through it plays whole; after that `Enter` or `Space` skips it, `A` on a controller) and the main menu.
-3. **PLAY** asks who is chasing you: Rookie, Hunter or Adaptive.
+3. **PLAY** asks who is chasing you: Rookie or Hunter.
 4. Master your jumps, dashes and attacks to outrun and outsmart the Phantom.
 5. Collect coins to purchase upgrades in the shop and push for new high scores!
 
-`--mode rookie|hunter|adaptive` starts in a given mode; the default is the last one you played.
+`--mode rookie|hunter` starts in a given mode; the default is the last one you played.
 
 ## Controls
-- **Sprint:** `Right Arrow` or `D`
+- **Running:** automatic, at full speed.
+- **Holdback:** `Left Arrow` or `A`, held: eases you down to the street's pace, and back up to full speed when you let go
 - **Jump:** `Space`, `W` or `Up Arrow` (hold for a higher jump; press again in mid-air once the double jump is earned, at 120 m)
 - **Dash:** `Shift` (earned at 250 m; its level 2, Aero Dash, holds your height in mid-air)
 - **Shoot backwards:** `F` (earned at 300 m)
@@ -90,8 +92,8 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - **Sound:** `M`
 - **Fullscreen:** `F11`, or Settings. The window can also be resized.
 - **Menus:** arrow keys and `Enter`, the mouse, or a gamepad. Game over: `Space`, `Enter` or `R` to play again, `Esc` for the menu. Continue prompt: `Y` / `N`.
-- **Rebinding:** Settings → Controls moves jump, sprint, dash or shoot to any key.
-- **Gamepad:** `A` jump, `X` shoot, `LT` or `RT` dash, both triggers together for Breakthrough, left stick or d-pad right to sprint, `Start` to pause.
+- **Rebinding:** Settings → Controls moves jump, Holdback, dash or shoot to any key.
+- **Gamepad:** `A` jump, `X` shoot, `LT` or `RT` dash, both triggers together for Breakthrough, left stick or d-pad left for Holdback, `Start` to pause.
 
 ## Scoring and progression
 - **Score:** 10 points per metre and 25 per coin. Coins collected in a row build a combo: 10 in a row doubles what each coin is worth, 20 in a row triples it. Missing one starts a 4.5 s clock, drawn as a red bar under the combo: the next coin before it runs out keeps the combo going. The Score Multiplier doubles everything.
@@ -99,7 +101,6 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - **Threats:** the Cyber Gun charges a shot at players who go a while without being hit. Heli Bomber bombs land where you will be in a second, under a red marker.
 - **Shop:** abilities and upgrades have levels at rising prices. Each continue in a run costs double the last: 100, 200, then 400 coins.
 - **Districts** change the run every ~300 m: The Stacks adds ledges, The Foundry more spikes, Skyway more gaps in the road, Blackout more walls in the dark. Once per district the Phantom does something it never otherwise does — an ambush from ahead, or a split in two.
-- **Adaptive mode** (chosen on PLAY, not in Settings): watches how often you are hit and aims for a flow band of hit rate. Hit too often and the Phantom, Cyber Gun and Heli Bomber ease off; too rarely and they push harder; in between it changes nothing. It starts 30 s into a run, never changes your speed, the level or scoring, and shows what it is doing under the difficulty readout.
 - **Missions and rank:** three at a time on the PLAY screen, one each about the run, a skill and something to try. Each pays coins when done; finishing all three ranks you up, and every rank adds 10% to the score of an ordinary run, up to double (never in the Daily Run). Targets are set from what real runs reach and held near your own bests, a goal needing a move waits until you have earned it, and one left unfinished for 5 runs makes way for another.
 
 ## Project Structure

@@ -6,7 +6,7 @@ file to them.
 
 ## Short description
 
-Something is on your heels in a neon city at night. Outrun the Phantom, dash past it, shoot it down, and choose a chaser that follows rules, reads how you play, or adapts to you.
+Something is on your heels in a neon city at night. Outrun the Phantom, dash past it, shoot it down, and choose a chaser that follows rules or one that reads how you play.
 
 ## Description
 
@@ -15,10 +15,10 @@ Phantom Chase is an endless runner set in a neon city at night, with something o
 You are a droid on a hover rig. Behind you is the Phantom: it jumps, dashes, shoots and ambushes, and every catch costs you a pip of integrity. Keep moving, keep collecting, and see how far you get.
 
 CHOOSE WHO CHASES YOU
-Rookie follows a fixed set of rules you can learn. Hunter is a neural network trained to catch players: it reads when you jump, dash and shoot, and after each run it shows you what it read. Adaptive watches how often you are hit, and eases off or pushes harder to keep the chase close.
+Rookie follows a fixed set of rules you can learn. Hunter is a neural network trained to catch players: it reads when you jump, dash and shoot, and after each run it shows you what it read.
 
 EARN YOUR MOVES
-You start with a jump. The double jump, the Phase Dash and the Neural Blaster are earned by distance, the first time you reach each one, and stay yours from then on. Dash just as the Phantom lunges and it staggers. Shoot it and it is stunned. Smash through a bulkhead with Breakthrough and it trips on the rubble.
+You run flat out from the start. Hold back and you ease down to street pace for as long as you hold it: for a short landing, a launch pad, or a bomb you would rather see land ahead. You start with a jump; the double jump, the Phase Dash and the Neural Blaster are earned by distance, the first time you reach each one, and stay yours from then on. Dash just as the Phantom lunges and it staggers. Shoot it and it is stunned. Smash through a bulkhead with Breakthrough and it trips on the rubble.
 
 FIVE DISTRICTS
 Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, hazards and music. Launch pads throw you up to the rooftops, updraft vents let you climb at your own pace, and the longer you last, the more joins the chase: a Cyber Gun at the edge of the screen and a bomber drone overhead.
@@ -30,7 +30,8 @@ Play with a keyboard or a gamepad, with remappable controls. Every sound effect 
 
 ## Product features
 
-- Three chasers: the rule-based Rookie, the neural-network Hunter, and Adaptive difficulty
+- Two chasers: the rule-based Rookie and the neural-network Hunter
+- Full speed all the way, with Holdback to ease off for short landings and launch pads
 - Moves earned by distance: double jump, Phase Dash and Neural Blaster
 - Breakthrough: smash through bulkheads and trip the Phantom on the rubble
 - Five districts, each with its own sky, hazards and music
@@ -60,7 +61,7 @@ In order; the files are `dist/store/screenshot-*.png`.
 3. Climb the bulkhead for its coins, or smash straight through it.
 4. Skyway: it fades out of sight. Watch and listen.
 5. Blackout, with the Phantom right behind you.
-6. Choose who chases you: Rookie, Hunter or Adaptive.
+6. Choose who chases you: Rookie or Hunter.
 7. Upgrades, perks and skins, bought with coins you earn.
 
 ## Store logos and art
@@ -88,4 +89,4 @@ Phantom Chase is a desktop (Win32) game built with Python and pygame and package
 
 Notes for certification:
 
-No account or sign-in is needed, and the game runs fully offline. Controls: Right arrow or D to sprint, Space to jump, Shift to dash, F to shoot, B for Breakthrough, Esc to pause; menus work with the arrow keys and Enter, the mouse, or a gamepad. The double jump, dash and blaster unlock by distance during play; the Tutorial on the PLAY screen teaches every move without risk.
+No account or sign-in is needed, and the game runs fully offline. The droid runs at full speed on its own. Controls: Space to jump, hold Left arrow or A for Holdback (it eases you off full speed), Shift to dash, F to shoot, B for Breakthrough, Esc to pause; menus work with the arrow keys and Enter, the mouse, or a gamepad. The double jump, dash and blaster unlock by distance during play; the Tutorial on the PLAY screen teaches every move without risk.

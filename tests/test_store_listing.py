@@ -79,3 +79,21 @@ def test_the_listing_names_the_same_publisher_and_support_address_as_the_game():
 def test_the_listing_does_not_sell_what_is_still_being_made():
     """The Daily Run is marked in development in the game: the listing does not promise it."""
     assert "daily" not in LISTING.lower()
+
+
+def test_the_listing_does_not_mention_what_was_removed():
+    """Adaptive left the game in 1.9.0 and sprint became full speed with Holdback: a listing
+    still selling either describes a game nobody can download."""
+    assert "adaptive" not in LISTING.lower()
+    assert "sprint" not in LISTING.lower()
+
+
+def test_the_certification_notes_name_holdback():
+    """The tester plays from these notes: Holdback is named with the keys the game gives it."""
+    from phantom.headless import game
+    notes = _section("Submission options").split("Notes for certification:", 1)[1]
+    controls = notes.split("Controls:", 1)[1].split(";", 1)[0]
+    clause, = [c for c in controls.split(",") if "Holdback" in c]
+    words = set(clause.lower().replace(".", " ").split())
+    keys = (game.DEFAULT_BINDINGS["holdback"], *game.ALTERNATE_KEYS["holdback"])
+    assert {game.key_label(k).lower() for k in keys} <= words

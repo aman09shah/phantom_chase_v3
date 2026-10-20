@@ -163,7 +163,7 @@
 - Modify: `phantom_chase/tuning.py` only where a measure below says so
 - Test: `tests/test_balance.py` (new assertions per retuned number), `tests/test_holdback_worth.py` (new)
 
-- [ ] **Step 1: Measure**: run `sim_careers` for both chasers as in Task 1; `python tools/calibration.py results/calibration/1.8.3-*.json results/calibration/1.9.0-*.json` per chaser.
+- [ ] **Step 1: Measure**: run `sim_careers` for both chasers as in Task 1; `python tools/calibration.py results/calibration/1.8.3-scripted.json results/calibration/1.9.0-scripted.json`, and the same for `-hunter`.
 - [ ] **Step 2: Rule on each flagged line.** Targets: median run seconds per family, end-cause shares, unlock times and threat first-met times within 10% of baseline; Hunter's share of runs ended by the Phantom no lower than baseline. Retune in this order, re-measuring after each: the Phantom (`PHANTOM_BASE_SPEED`, grace, Rookie hysteresis, `HUNTER_SPRINT_MULT`), threat timing, then `DIFFICULTY_STEP_PX`, then `FULL_SPEED_MULT` itself (in steps of 0.05, never below 1.3). Every retuned number gets a `test_balance.py` assertion of the property it was tuned for. Each ruling goes in the ledger with before/after.
 - [ ] **Step 3: Measure Holdback's worth**: in `tests/test_holdback_worth.py`, for each situation in the spec (short landing, launch pad, vent, Phantom lunge -> perfect dash, threat timing, coin arc) a scripted scenario comparing a player that holds back there with one that doesn't. Keep as a test each one where holding back does better; for each where it doesn't, write no test and record the measured result for Aman.
 - [ ] **Step 4: Run** the full suite — PASS.

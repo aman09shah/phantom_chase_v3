@@ -768,11 +768,14 @@ class InputState:
                 self.bindings[action] = key
                 chosen.add(action)
         # A save from before Holdback may have given Left to another action: that action
-        # keeps it, and Holdback takes the first key nobody has (A, then the spares)
+        # keeps it, and Holdback takes the first key nobody has (A, then the spares).  A
+        # hand-edited save can take those too: then any letter nobody has will do.
         for action in (a for a in ACTIONS if a not in chosen):
             taken = {key for other, key in self.bindings.items() if other != action}
             if self.bindings[action] in taken:
-                self.bindings[action] = next(k for k in (*ALTERNATE_KEYS[action], *SPARE_KEYS) if k not in taken)
+                candidates = (*ALTERNATE_KEYS[action], *SPARE_KEYS, *range(pygame.K_a, pygame.K_z + 1))
+                self.bindings[action] = next(k for k in candidates
+                                             if k not in taken and k not in RESERVED_KEYS)
         self.pad_bindings = pad.clean_bindings(pad_bindings)
         self.joysticks = {}             # instance id -> a pad (PadDevice, or a raw joystick)
         self._wrapped = {}
@@ -10730,7 +10733,7 @@ class Game:
         self.menu.draw_page(screen, chase=not (self.state == STATE_CONTROLS and self._controls_view == 'controller'))
         return True
 
-    PAUSE_DIM = MENU_DIM    # the run held back to a little over half its light, as the menus' city is
+    PAUSE_DIM = MENU_DIM    # the run held back to about a quarter of its light, as the menus' city is
 
     def _draw_paused_world(self):
         """The run, frozen and held back.  Laid straight over it, with nothing between, the

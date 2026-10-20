@@ -9,6 +9,7 @@ main menu had left behind, so the game read as two games.
 import pytest
 
 from phantom.headless import game
+from phantom.seeding import set_seed
 
 pg = game.pygame
 MenuSystem = game.MenuSystem
@@ -100,21 +101,27 @@ def _brightness(points):
     return sum(sum(game.screen.get_at(pt)[:3]) for pt in points)
 
 
-def test_the_paused_run_is_dimmed_behind_the_menu(shell):
+def test_the_paused_run_is_dimmed_behind_the_menu(shell, monkeypatch):
     """The pause menu was laid straight over the run with nothing between: on the right of the
-    screen it read as no pause at all.  The run stays visible, but held back."""
+    screen it read as no pause at all.  The run stays visible, but held back.
+
+    Both pictures are of one world at one moment: with the clock running between them a coin's
+    halo pulsing under a sample point moved the ratio by more than the margin the bound had."""
+    set_seed(3)
     shell.start_game()
     shell._countdown_start -= 10
     for _ in range(120):
         shell.update(1 / 60)
     points = [(x, y) for x in range(760, 1240, 60) for y in range(100, 600, 70)]
+    monkeypatch.setattr(pg.time, "get_ticks", lambda: 0)
     shell._draw_game(live=False)
     running = _brightness(points)
     shell.state = game.STATE_PAUSED
     shell.draw()
     paused = _brightness(points)
+    kept = (255 - shell.PAUSE_DIM) / 255            # what the dim layer lets through
     assert paused < running * 0.65, f"the run behind the pause kept {paused / running:.0%} of its light"
-    assert paused > running * 0.25, "but it should still be there to see"
+    assert paused > running * kept * 0.8, "but it should still be there to see"
     shell.open_settings(game.STATE_PAUSED)                   # and the screens opened from it
     shell.draw()
     assert _brightness(points) < running * 0.65

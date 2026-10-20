@@ -252,22 +252,57 @@ def test_a_vent_carries_you_to_the_skyline_if_you_hold_the_key():
         assert peak <= game.SKYLINE_FLOOR, f"vent at {vent.x} only reached {peak:.0f}"
 
 
-def test_letting_go_in_a_vent_drops_you_out_of_it():
-    """Every frame of height is one you asked for: it is not an escalator."""
+VENT_SEED = 69
+CLIMB_FRAMES = LET_GO_FRAMES = 25
+
+
+def _clear_vent(sim):
+    """A vent with nothing to land on in the stretch a climb and a let-go cover, or None.
+
+    Anything below the skyline band in that stretch -- a step ledge off the column, a
+    rooftop on the street -- can catch the runner on the way down, and a landing up there
+    is not a vent still carrying it."""
+    reach = (CLIMB_FRAMES + LET_GO_FRAMES) * sim.player.scroll_speed * game.FULL_SPEED_MULT * 1.5
+    for vent in sim.world.vents:
+        start = vent.x - vent.width // 2 - 30
+        if not any(p.x < start + reach and p.x + p.width > start
+                   and game.SKYLINE_FLOOR < p.y < game.GROUND_Y for p in sim.world.platforms):
+            return vent
+    return None
+
+
+def _let_go_in_a_vent(seed):
+    """Climb a clear vent, then let go: (where it let go, each frame's (y, lifting) after)."""
+    set_seed(seed)
     sim = make_sim()
     sim.reset()
     for chunk in range(80):
         sim.world.generate_chunk(chunk)
-    vent = sim.world.vents[0]
+    vent = _clear_vent(sim)
+    assert vent is not None, f"seed {seed}: no vent in 80 chunks without a ledge in reach"
     sim.player.world_x = float(vent.x - vent.width // 2 - 30)
     sim.player.y, sim.player.vy = float(game.GROUND_Y), 0.0
-    for _ in range(25):
+    for _ in range(CLIMB_FRAMES):
         sim.step(1 / 60, Keys({pg.K_SPACE}))
     climbed = sim.player.y
-    assert climbed < game.GROUND_Y - 40, "it never lifted at all"
-    for _ in range(25):
+    after = []
+    for _ in range(LET_GO_FRAMES):
         sim.step(1 / 60, Keys(set()))               # hands off
-    assert sim.player.y > climbed, "it kept climbing with nothing held"
+        after.append((sim.player.y, sim.player.lifting))
+    return climbed, after
+
+
+def test_letting_go_in_a_vent_drops_you_out_of_it():
+    """Every frame of height is one you asked for: it is not an escalator.
+
+    It used to take whatever vent came first in an unseeded world, so what earlier tests
+    left in the random state decided it: some worlds had no vent at all, and in some a
+    runner coasting up out of the column landed on a step ledge above where it let go."""
+    climbed, after = _let_go_in_a_vent(VENT_SEED)
+    assert climbed < game.GROUND_Y - 40, "it never lifted at all"
+    assert not any(lifting for _, lifting in after), "the vent still carried it with nothing held"
+    highest = min(y for y, _ in after)
+    assert after[-1][0] > highest, "it kept climbing with nothing held"
 
 
 def test_a_vent_never_throws_you_off_the_top_of_the_screen():

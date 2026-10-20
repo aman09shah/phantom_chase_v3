@@ -136,6 +136,21 @@ def test_holdback_finds_a_key_when_left_and_a_are_taken():
     assert _holding(crowded, key) == {pg.K_LEFT}
 
 
+@pytest.mark.parametrize("saved", [
+    {'holdback': pg.K_f, 'jump': pg.K_DOWN, 'dash': pg.K_s},                  # shoot's F, and the spares
+    {'holdback': pg.K_f, 'jump': pg.K_DOWN, 'dash': pg.K_s, 'shoot': None},
+])
+def test_a_hand_edited_save_leaves_no_action_without_a_key(saved):
+    """Every key shoot could fall back on was taken: it raised StopIteration on loading."""
+    state = game.InputState(saved)
+    for action, key in saved.items():
+        if key is not None:
+            assert state.bindings[action] == key, action                  # what was chosen stays
+    keys = [state.bindings[a] for a in game.ACTIONS]
+    assert len(set(keys)) == len(keys) and not set(keys) & set(game.RESERVED_KEYS)
+    assert _holding(state, state.bindings['shoot']) == {pg.K_f}           # and it shoots
+
+
 def test_every_prompt_names_a_key_the_player_has(g):
     """A tip or tutorial prompt naming an action that is not bound crashes the frame it shows."""
     actions = {a for a, _ in g.TIP_TEXT.values()}

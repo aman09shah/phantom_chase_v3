@@ -81,7 +81,10 @@ def clean_bindings(saved):
     sprint, which goes; if it gave Holdback's stick-left to another action, that action
     keeps it and Holdback takes the first control nobody has."""
     saved = dict(saved or {})
-    if (saved.get('version') or 1) < 2 and saved.get('dash') == 'rb':
+    version = saved.get('version')
+    if not isinstance(version, int):
+        version = 1                     # unversioned, or a hand edit that is not a number
+    if version < 2 and saved.get('dash') == 'rb':
         del saved['dash']
     bindings = dict(PAD_DEFAULTS)
     chosen = set()

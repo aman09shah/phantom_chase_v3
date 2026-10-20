@@ -89,6 +89,13 @@ def test_a_save_on_the_old_shoulder_dash_moves_to_the_triggers():
     assert pad.clean_bindings({"dash": "rb", "version": 2})["dash"] == "rb"   # chosen under version 2 too
 
 
+@pytest.mark.parametrize("version", ["2", 2.5, None, [3]])
+def test_a_version_that_is_not_a_number_counts_as_unversioned(version):
+    """A hand-edited "2" raised TypeError comparing a string with a number."""
+    b = pad.clean_bindings({"dash": "rb", "shoot": "y", "version": version})
+    assert b["dash"] == "rt" and b["shoot"] == "y"
+
+
 def test_old_pad_save_with_sprint_cleans():
     b = pad.clean_bindings({"sprint": "ls_right", "version": 2})
     assert "sprint" not in b and b["holdback"] == "ls_left"

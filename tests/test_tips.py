@@ -50,33 +50,62 @@ def test_nothing_ahead_and_nothing_behind_shows_nothing(g, monkeypatch):
     assert _tick(g) is None
 
 
-def _short_landing_ahead(g, px=300, share=0.6):
-    """A rooftop *px* ahead, one jump up, *share* of the length of a full-speed jump."""
+def _reach(g):
+    """How long a full-speed jump is, at the speed being played."""
+    return game._JUMP_AIRTIME * g.sim.player.scroll_speed * game.FULL_SPEED_MULT
+
+
+def _short_landing_ahead(g, px=300, share=0.6, pit=True):
+    """A rooftop *px* ahead, one jump up, *share* of the length of a full-speed jump, with a pit
+    in the street just past its far end (or, *pit* False, unbroken street under it all)."""
     p = g.sim.player
-    reach = game._JUMP_AIRTIME * p.scroll_speed * game.FULL_SPEED_MULT
-    roof = game.Platform(p.world_x + px, game.GROUND_Y - game._SAFE_JUMP_HEIGHT, int(reach * share), 25)
+    roof = game.Platform(p.world_x + px, game.GROUND_Y - game._SAFE_JUMP_HEIGHT, int(_reach(g) * share), 25)
     g.sim.world.platforms.append(roof)
+    if pit:
+        end = roof.x + roof.width
+        g.sim.world.gaps.append((end + 40, end + 140))
     return roof
 
 
 def _clear_ahead(g, monkeypatch):
-    """Nothing to jump, and nothing up ahead but what the test puts there."""
+    """Nothing to jump, nothing up ahead but what the test puts there, the Phantom far off,
+    and the jump tip already retired."""
     monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 9999)
-    g.sim.world.platforms[:] = [pl for pl in g.sim.world.platforms if pl.is_ground]
-    g.sim.world.pads.clear()
-    g.sim.player.on_ground = True
+    w, p = g.sim.world, g.sim.player
+    w.platforms[:] = [pl for pl in w.platforms if pl.is_ground]
+    w.pads.clear()
+    w.gaps[:] = [gp for gp in w.gaps if gp[1] < p.world_x]
+    p.on_ground = True
+    g.tips_done.add("jump")
     _phantom_behind(g, 900)
 
 
-def test_the_holdback_tip_shows_before_a_short_landing(g, monkeypatch):
+def test_the_holdback_tip_shows_before_a_short_landing_with_a_pit_past_it(g, monkeypatch):
     _clear_ahead(g, monkeypatch)
     assert _tick(g) is None
     roof = _short_landing_ahead(g)
     assert _tick(g) == "holdback"
     assert g.TIP_TEXT["holdback"][0] == "holdback"         # drawn with the Holdback key's own name
-    roof.width = int(game._JUMP_AIRTIME * g.sim.player.scroll_speed * game.FULL_SPEED_MULT * 1.5)
+    roof.width = int(_reach(g) * 1.5)
     g._tip = None
     assert _tick(g) is None                                # a full-speed jump cannot overshoot that one
+
+
+def test_no_holdback_tip_over_a_ledge_with_unbroken_street_under_it(g, monkeypatch):
+    """Overshooting it lands you on the street: it was a third of every run, and taught nothing."""
+    _clear_ahead(g, monkeypatch)
+    _short_landing_ahead(g, pit=False)
+    assert _tick(g) is None
+
+
+def test_the_holdback_tip_shows_before_short_ground_between_two_pits(g, monkeypatch):
+    _clear_ahead(g, monkeypatch)
+    x = g.sim.player.world_x
+    g.sim.world.gaps += [(x + 250, x + 330), (x + 330 + _reach(g) * 0.5, x + 430 + _reach(g) * 0.5)]
+    assert _tick(g) == "holdback"
+    g.sim.world.gaps[-1] = (x + 330 + _reach(g) * 1.5, x + 430 + _reach(g) * 1.5)
+    g._tip = None
+    assert _tick(g) is None                                # room to come down at full speed
 
 
 def test_the_holdback_tip_shows_before_a_launch_pad(g, monkeypatch):
@@ -98,11 +127,34 @@ def test_the_holdback_tip_retires_once_used(g, monkeypatch):
     assert _tick(g) is None                                # never again
 
 
-def test_the_phantom_close_behind_asks_for_no_holdback(g, monkeypatch):
-    """The tip it replaced said HOLD TO SPRINT: IT'S BEHIND YOU.  Holding back lets it gain."""
+def test_no_holdback_tip_with_the_phantom_close_behind(g, monkeypatch):
+    """Holding back lets it gain: with it at your back it is the wrong thing to be told.  (The
+    tip it replaced said HOLD TO SPRINT: IT'S BEHIND YOU.)"""
     _clear_ahead(g, monkeypatch)
-    _phantom_behind(g, 150)
+    _short_landing_ahead(g)
+    _phantom_behind(g, g.DASH_TIP_PX - 10)
     assert _tick(g) is None
+    _phantom_behind(g, g.DASH_TIP_PX + 10)
+    assert _tick(g) == "holdback"
+
+
+def test_the_holdback_tip_waits_for_the_jump_tip(g, monkeypatch):
+    """It was the first tip a new player ever saw, five seconds in, before being told to jump."""
+    _clear_ahead(g, monkeypatch)
+    g.tips_done.discard("jump")
+    _short_landing_ahead(g)
+    assert _tick(g) is None
+
+
+def test_the_double_jump_tip_cuts_in_front_of_the_holdback_tip(g, monkeypatch):
+    """The last tip in the order: the moves the player has come first."""
+    _clear_ahead(g, monkeypatch)
+    _short_landing_ahead(g)
+    assert _tick(g) == "holdback"
+    p = g.sim.player
+    p.can_double_jump, p.on_ground, p.jumps_left, p.vy = True, False, 1, 0.0
+    assert _tick(g) == "double_jump"
+    assert g.TIP_ORDER[-1] == "holdback"
 
 
 def test_a_save_that_retired_the_sprint_tip_still_gets_the_holdback_tip(tmp_path, monkeypatch):

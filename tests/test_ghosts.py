@@ -43,7 +43,7 @@ def test_the_same_run_again_keeps_level_with_its_own_ghost(g):
     The ghost is a sample every GHOST_EVERY frames, so even a perfect repeat shows a
     gap: the live runner moves on between samples while the ghost's figure waits for
     the next one.  How big that gets is set by the fastest the runner can travel --
-    the speed ramp, sprinting and a dash on top -- so the bound is computed rather
+    the speed ramp, full speed and a dash on top -- so the bound is computed rather
     than guessed at.  The median is what says the two runs really are the same run.
     """
     _daily_attempt(g)

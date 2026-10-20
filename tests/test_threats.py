@@ -272,7 +272,7 @@ def test_the_heli_holds_its_place_over_the_street_whatever_the_player_does():
     heli.appear_anim = 1.0
     seen = []
     for frame in range(240):
-        held = {pg.K_RIGHT} if 40 <= frame < 120 else set()      # a sprint...
+        held = {pg.K_LEFT} if 40 <= frame < 120 else set()       # holding back...
         if frame in (60, 150):
             held.add(pg.K_LSHIFT)                                 # ...and dashes
         sim.step(1 / 60, Keys(held))

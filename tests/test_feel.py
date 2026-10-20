@@ -151,7 +151,7 @@ def _cycle_rate(vx):
 
 
 def test_the_hover_cycle_never_skips_frames_however_fast_the_runner():
-    """It was one frame per 12 px travelled: late in a run, boosted and sprinting, the
+    """It was one frame per 12 px travelled: late in a run, boosted and at full speed, the
     runner covered more than that in a tick, and the cycle strobed four times a second."""
     top = (game.BASE_SCROLL_SPEED * (1 + game.SPEED_RAMP_MAX) * game.SPEED_BOOST_MULT
            * game.DASH_SPEED_MULT)

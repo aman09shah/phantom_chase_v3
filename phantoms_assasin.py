@@ -2672,8 +2672,8 @@ class ChaserEnemy:
         self.ability_cycle_timer = 0
 
         # Build the set of abilities available at the current difficulty.  Rage waits for the
-        # dash, which is its answer: at 2.5x it outruns a sprint, and before the dash a first
-        # run's opening was rage after rage, every hit in it the Phantom's.
+        # dash, which is its answer: at 2.5x it outruns a runner at full speed, and before the
+        # dash a first run's opening was rage after rage, every hit in it the Phantom's.
         available = {'stealth'}
         if player is None or player.can_dash:
             available.add('rage')
@@ -6936,6 +6936,7 @@ class TutorialSim(SimCore):
     def reset_world_state(self):
         self.section, self.done, self.retrying, self.finished = 0, Counter(), False, False
         self._at_gate = self._holding_back = 0
+        self.fell = None                # ('short' or 'over', offset fallen at) since the last fall
         super().reset_world_state()
 
     def _new_world(self):
@@ -6962,6 +6963,7 @@ class TutorialSim(SimCore):
         p.distance = p.world_x - SPAWN_X
         self.camera.x = p.world_x - SPAWN_X
         self._at_gate = self._holding_back = 0
+        self._stood_at = p.world_x      # where the runner last had ground under it
         self._apply_threats()
         # SimCore built chunks 0-4; from section 3 on the runner is past them, and the
         # 3-2-1 after RESTART or SKIP draws the world before any step builds the rest.
@@ -6971,7 +6973,7 @@ class TutorialSim(SimCore):
         if retrying:
             self.missed = next((k for k, n in tut.COURSE[section].needs if self.done[k] < n), None)
         self.section, self.retrying = section, retrying
-        self.done = Counter()
+        self.done, self.fell = Counter(), None
         self.init_world()
 
     def restart_section(self):
@@ -7014,9 +7016,17 @@ class TutorialSim(SimCore):
             return None
         s = tut.COURSE[self.section]
         at = self.player.world_x - tut.section_start(self.section)
-        if s.needs and self.section not in self.world.gates and at > s.prompts[-1][0] + tut.DONE_AFTER_PX:
-            return None, tut.DONE_WORDS             # done, and nothing left here to teach
+        if self.fell is not None and at <= self.fell[1]:
+            return s.fall_prompts[self.fell[0]]     # which way you missed, until you are back there
         shown = [pr for pr in s.prompts if pr[0] <= max(0, at)][-1]
+        if s.needs and at > s.prompts[-1][0] + tut.DONE_AFTER_PX:
+            if self.section not in self.world.gates:
+                return None, tut.DONE_WORDS         # done, and nothing left here to teach
+            # Past everything it teaches with the gate still shut: what it wants, not the
+            # last thing said, which went on asking to jump onto a landing left behind.
+            missing = next((k for k, n in s.needs if self.done[k] < n), None)
+            if missing is not None:
+                shown = s.prompts[s.need_prompts.get(missing, 0)]
         if self.retrying:
             # Sent back for what was missed: say that, until the course gets to it again
             missed = s.prompts[s.need_prompts.get(getattr(self, 'missed', None), 0)]
@@ -7029,6 +7039,14 @@ class TutorialSim(SimCore):
         if left is not None:
             words = f"{words}  {self.done[left[0]]}/{left[1]}"
         return action, ("AGAIN: " + words) if self.retrying else words
+
+    def _fall_kind(self, fell_x):
+        """'short' for a fall into the first pit ahead of where the runner last stood, 'over'
+        for one past it."""
+        ahead = [g for g in self.world.gaps if g[1] > self._stood_at]
+        if not ahead:
+            return None
+        return 'short' if fell_x <= min(ahead)[1] else 'over'
 
     def needs_met(self):
         return all(self.done[k] >= n for k, n in tut.COURSE[self.section].needs)
@@ -7096,8 +7114,14 @@ class TutorialSim(SimCore):
         self._count_got_past()
         self._leash_phantom()
 
+        if p.on_ground:
+            self._stood_at = p.world_x
         if p.health <= 0:
+            kind = self._fall_kind(p.world_x) if p.last_hurt_by == 'pit' else None
+            fell_at = p.world_x - tut.section_start(self.section)
             self._enter(self.section, self.retrying)
+            if kind in tut.COURSE[self.section].fall_prompts:
+                self.fell = (kind, fell_at)
             events['tutorial'] = 'respawn'
             return events
         gate = self.world.gates.get(self.section)
@@ -7119,7 +7143,7 @@ class TutorialSim(SimCore):
                 self.finished = True
                 events['tutorial'] = 'finished'
             else:
-                self.section, self.retrying, self.done = self.section + 1, False, Counter()
+                self.section, self.retrying, self.done, self.fell = self.section + 1, False, Counter(), None
                 # What you picked up is spent at the gate: a shield from POWER-UPS was
                 # still up through THREATS, and nothing there could touch you.
                 p.shield_timer = p.speed_boost_timer = p.magnet_timer = 0
@@ -7725,7 +7749,7 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'holdback', 'double_jump', 'perfect')
+    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'perfect', 'holdback')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
         'vent': ('jump', "HOLD TO RIDE IT UP"),
@@ -7796,7 +7820,10 @@ class Game:
         if tip == 'jump':
             return p.on_ground and self._hazard_ahead_px() < self.JUMP_TIP_PX
         if tip == 'holdback':
-            return p.on_ground and self._landing_ahead_px() < self.HOLDBACK_TIP_PX
+            # Not before the jump tip, and never with the Phantom at your back: holding back
+            # lets it gain, so there it is the wrong thing to be told.
+            return ('jump' in self.tips_done and p.on_ground and not 0 < behind < self.DASH_TIP_PX
+                    and self._landing_ahead_px() < self.HOLDBACK_TIP_PX)
         if tip == 'double_jump':
             return p.can_double_jump and not p.on_ground and p.jumps_left > 0 and p.vy > -6
         if tip == 'dash':
@@ -7813,14 +7840,25 @@ class Game:
         return False
 
     def _landing_ahead_px(self, horizon=HOLDBACK_TIP_PX):
-        """How far ahead the next place to hold back for is - a launch pad, or a short landing:
-        a rooftop or ledge one jump up or down, narrower than a full-speed jump is long, so
-        that jump can overshoot it; *horizon* if there is none."""
+        """How far ahead the next place to hold back for is: a launch pad, or a short landing
+        that overshooting costs you -- a ledge one jump up or down, shorter than a full-speed
+        jump, with a pit within that jump past its far end, or street between two pits shorter
+        than that jump; *horizon* if there is none.
+
+        Every ledge used to count, and most stand over unbroken street, where overshooting
+        one only puts you back on the road: it was up a third of every run, teaching nothing."""
         p = self.player
         front = p.world_x + p.width / 2
         reach = _JUMP_AIRTIME * p.scroll_speed * FULL_SPEED_MULT
+        gaps = sorted(g for g in self.world.gaps if g[1] > front)
+
+        def pit_past(x):
+            return any(left < x + reach and right > x for left, right in gaps)
+
         ahead = [pl.x - front for pl in self.world.platforms
-                 if not pl.is_ground and pl.width < reach and abs(pl.y - p.y) <= _MAX_JUMP_HEIGHT]
+                 if not pl.is_ground and pl.width < reach and abs(pl.y - p.y) <= _MAX_JUMP_HEIGHT
+                 and pit_past(pl.x + pl.width)]
+        ahead += [r1 - front for (_, r1), (l2, _) in zip(gaps, gaps[1:]) if l2 - r1 < reach]
         ahead += [pad.x - PAD_W / 2 - front for pad in self.world.pads]
         return min((d for d in ahead if 0 < d < horizon), default=horizon)
 

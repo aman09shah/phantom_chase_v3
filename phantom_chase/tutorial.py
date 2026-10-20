@@ -56,10 +56,14 @@ class Section:
     pieces: tuple = ()
     threats: frozenset = frozenset()
     need_prompts: dict = None       # need -> index of the prompt that teaches it, when not the first
+    # After a fall: 'short' -> (action, words) for one into the first pit ahead of where you last
+    # stood, 'over' for one past it.  Shown until you are back where you fell.
+    fall_prompts: dict = None
 
     def __post_init__(self):
-        if self.need_prompts is None:
-            object.__setattr__(self, 'need_prompts', {})
+        for name in ('need_prompts', 'fall_prompts'):
+            if getattr(self, name) is None:
+                object.__setattr__(self, name, {})
 
 
 COURSE = (
@@ -68,16 +72,19 @@ COURSE = (
             (('jump', 2),),
             (('wall', 600), ('gap', 1150, 90))),
     # A short landing between two pits.  Held back to the street's pace, a jump lands on the
-    # 60 px of ground between them from any take-off over 84 px (25 frames) up to the first
-    # pit's edge.  At full speed the same jump comes down in the second pit from anywhere
-    # within 54 px of the edge; it makes the landing only when taken 10 to 25 frames early,
-    # and in the last coyote frames clears both pits, and the gate still wants the hold.
+    # 85 px of ground between them from every take-off over 105 px (31 frames), from 70 px
+    # before the first pit's edge through the last coyote frame past it: at 70 px a jump in the
+    # coyote frames, doing just what is asked, overshot.  At full speed the same jump comes
+    # down in the second pit from anywhere within 28 px of the edge, coyote frames and all; it
+    # makes the landing only when taken 5 to 25 frames early, and the gate still wants the hold.
     # The second prompt keeps GATE OPEN off the screen until you are past the landing.
     Section('holdback', "HOLDBACK", 1500,
             ((0, 'holdback', "HOLD TO EASE OFF: AT FULL SPEED YOU OVERSHOOT THE LANDING"),
              (750, 'jump', "STILL HOLDING BACK, JUMP ONTO IT")),
             (('holdback', 1),),
-            (('gap', 900, 70), ('gap', 1030, 95))),
+            (('gap', 900, 70), ('gap', 1055, 95)),
+            fall_prompts={'short': ('jump', "FELL SHORT: JUMP RIGHT AT THE EDGE"),
+                          'over': ('holdback', "OVERSHOT IT: HOLD BEFORE YOU JUMP, AND KEEP HOLDING")}),
     Section('double_jump', "DOUBLE JUMP", 1800,
             ((0, 'jump', "AGAIN IN MID-AIR: TOO HIGH FOR ONE"),),
             (('double_jump', 2),),
@@ -118,7 +125,7 @@ COURSE = (
             ((0, 'jump', "SHOTS FROM THE RIGHT: JUMP OR DASH THEM"), (1200, None, "BOMBS: GET OUT OF THE RING")),
             (('dodge_shot', 2), ('dodge_bomb', 1)),
             threats=frozenset({'gun', 'heli'}), need_prompts={'dodge_bomb': 1}),
-    # It opened with SPRINT, and a player who did was soon 20 m clear of it: the shot
+    # A player running flat out from its start was soon 20 m clear of it: the shot
     # and the dash were then taught at something off the screen.  It is kept where you
     # can see it now (TutorialSim.PHANTOM_LEASH_PX), and you turn and fight it.
     Section('phantom', "THE PHANTOM", 3200,

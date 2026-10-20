@@ -35,9 +35,9 @@ def _level(seed, keys_for, frames=60 * 40):
 
 def test_everyone_gets_the_same_level_however_they_play():
     seed = game.daily_seed("2026-09-20")
-    sprinter = _level(seed, lambda s: Keys({pg.K_RIGHT} | ({pg.K_SPACE} if s % 40 < 10 else set())
+    sprinter = _level(seed, lambda s: Keys(({pg.K_SPACE} if s % 40 < 10 else set())
                                            | ({pg.K_f} if s % 90 == 0 else set())), frames=60 * 70)
-    stroller = _level(seed, lambda s: Keys(({pg.K_RIGHT} if s % 3 else set()) | ({pg.K_LSHIFT} if s % 150 == 0 else set())
+    stroller = _level(seed, lambda s: Keys(({pg.K_LEFT} if s % 3 else set()) | ({pg.K_LSHIFT} if s % 150 == 0 else set())
                                            | ({pg.K_SPACE} if s % 70 < 12 else set())), frames=60 * 70)
     shared = sorted(set(sprinter) & set(stroller))
     assert len(shared) > 20

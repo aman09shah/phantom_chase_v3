@@ -140,7 +140,7 @@ def test_rooftop_runs_are_fair(seed):
         first = run[0]
         assert game.GROUND_Y - first.y <= game._SAFE_JUMP_HEIGHT        # one safe jump up
         for a, b in pairwise(run):
-            assert 0 < b.x - (a.x + a.width) <= 90                      # gaps a sprint jump clears
+            assert 0 < b.x - (a.x + a.width) <= 90                      # gaps a full-speed jump clears
             assert abs(a.y - b.y) <= 20
         for roof in run:
             # high enough to walk under, and no wall or spike below

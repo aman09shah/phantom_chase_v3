@@ -607,22 +607,99 @@ def _first_jump(sim, bot, frames=900):
     return down_at, None
 
 
+class EdgeJumper:
+    """Jumps the first pit once, a full jump, on frame *at* or else as its front reaches the
+    edge; holds back from the start of the section, or never."""
+
+    def __init__(self, hold, at=None):
+        self.hold, self.at, self.frame, self.jump_hold, self.took_off = hold, at, 0, 0, None
+
+    def __call__(self, sim):
+        p = sim.player
+        edge = _island(sim.section)[0] - next(w for k, o, w in tut.COURSE[sim.section].pieces if k == 'gap')
+        go = self.frame == self.at if self.at is not None else p.world_x + p.width / 2 >= edge
+        if self.took_off is None and go:
+            self.took_off = (p.world_x, p.on_ground or p.coyote_timer > 0)
+            self.jump_hold = 16
+        self.frame += 1
+        held = {HOLDBACK} if self.hold else set()
+        if self.jump_hold > 0:
+            held.add(JUMP)
+            self.jump_hold -= 1
+        return Keys(held)
+
+
 def test_the_holdback_section_needs_holdback():
-    """The same jump at the same place: at full speed it overshoots the short landing into the
-    pit beyond and the section starts again; held back from before take-off it lands on it,
-    and the section is passed without a fall or a retry."""
+    """The same jump at the same place, as the runner reaches the first pit's edge: at full
+    speed it overshoots the short landing into the pit beyond and the section starts again;
+    held back from before take-off it lands on it, and the section is passed without a fall
+    or a retry."""
     i = _i('holdback')
     left, right = _island(i)
     sim = _at(_sim(), i)
-    down_at, ev = _first_jump(sim, Bot(skip='holdback'))
+    down_at, ev = _first_jump(sim, EdgeJumper(hold=False))
     assert ev == 'respawn' and down_at > right, (down_at, right)    # over it, not short of it
 
     sim = _at(_sim(), i)
-    down_at, ev = _first_jump(sim, Bot())
+    down_at, ev = _first_jump(sim, EdgeJumper(hold=True))
     assert ev is None and left <= down_at <= right, (left, down_at, right)
     sim = _at(_sim(), i)
     seen = _play(sim, Bot(), frames=1500, until=lambda s, ev: s.section > i)
     assert sim.section == i + 1 and seen == [('opened', i)], seen
+
+
+def test_held_back_every_jump_up_to_the_last_coyote_frame_lands():
+    """Doing what the section teaches never fails at the edge: held back, every jump from where
+    a jump at the street's pace first reaches the landing, through the coyote frames after the
+    edge, comes down on it.  The landing was 70 px, and a jump in the coyote frames overshot it."""
+    i = _i('holdback')
+    left, right = _island(i)
+    reach = game._JUMP_AIRTIME * game.BASE_SCROLL_SPEED
+    half = game.Player(0, game.GROUND_Y).width / 2
+    landed, frame = [], 0
+    while True:
+        sim, jumper = _at(_sim(), i), EdgeJumper(hold=True, at=frame)
+        down_at, ev = _first_jump(sim, jumper)
+        x, from_ground = jumper.took_off
+        if not from_ground:
+            break                                       # past the last coyote frame
+        if x >= left - reach:
+            assert ev is None and left - half <= down_at <= right + half, (x, down_at, ev)   # feet on it
+            landed.append(x)
+        frame += 1
+    assert len(landed) >= 20, landed                    # a third of a second, at the least
+
+
+def _fall(sim, jumper):
+    _first_jump(sim, jumper)
+    return sim.prompt()
+
+
+def test_a_fall_says_whether_it_was_short_or_over():
+    """Sent back from a pit, you are told which way you missed: past the landing at full
+    speed, or short of it by jumping too soon."""
+    i = _i('holdback')
+    s = tut.COURSE[i]
+    sim = _at(_sim(), i)
+    assert _fall(sim, EdgeJumper(hold=False)) == s.fall_prompts['over']
+    edge = _island(i)[0] - next(w for k, o, w in s.pieces if k == 'gap')
+    early = (edge + _island(i)[0]) / 2 - game._JUMP_AIRTIME * game.BASE_SCROLL_SPEED   # comes down mid-pit
+    sim = _at(_sim(), i)
+    while sim.player.world_x < early:
+        sim.step(1 / 60, Keys({HOLDBACK}))
+    assert _fall(sim, EdgeJumper(hold=True, at=0)) == s.fall_prompts['short']
+    sim.player.world_x = _island(i)[1] + 200                # past where it fell: the section's own words
+    assert sim.prompt() != s.fall_prompts['short']
+
+
+def test_waiting_at_a_shut_gate_asks_for_what_it_wants():
+    """It went on saying STILL HOLDING BACK, JUMP ONTO IT to someone past both pits."""
+    i = _i('holdback')
+    s = tut.COURSE[i]
+    sim = _at(_sim(), i)
+    sim.player.world_x = tut.section_start(i + 1) - 80
+    sim.step(1 / 60, Keys(set()))
+    assert sim.prompt() == s.prompts[0][1:]
 
 
 def test_holding_back_counts_after_twenty_frames():

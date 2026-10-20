@@ -2,7 +2,6 @@
 
     python tools/build_app.py                 # the application folder
     python tools/build_app.py --installer     # and the Windows installer
-    python tools/build_app.py --no-adaptive   # without scikit-learn (a much smaller build)
 
 What it does, in order: draws the icon from the game's own sprite, writes the
 version resource Windows reads out of the executable, runs PyInstaller against
@@ -88,8 +87,6 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--installer", action="store_true",
                     help="also build the Windows setup program (needs Inno Setup 6)")
-    ap.add_argument("--no-adaptive", action="store_true",
-                    help="leave out scikit-learn; Adaptive mode then says it is unavailable")
     ap.add_argument("--clean", action="store_true", help="throw away the previous build first")
     args = ap.parse_args(argv)
 
@@ -103,13 +100,12 @@ def main(argv=None):
     run([sys.executable, str(ROOT / "tools" / "make_icon.py")])
     print(f"version resource: {write_version_info()}")
 
-    env = dict(os.environ, PHANTOM_BUILD_ADAPTIVE="0" if args.no_adaptive else "1")
     command = [sys.executable, "-m", "PyInstaller", "--noconfirm",
                "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build"),
                str(PACKAGING / "PhantomChase.spec")]
     if args.clean:
         command.insert(3, "--clean")
-    run(command, cwd=str(ROOT), env=env)
+    run(command, cwd=str(ROOT))
 
     app = ROOT / "dist" / "PhantomChase"
     size = sum(f.stat().st_size for f in app.rglob("*") if f.is_file())

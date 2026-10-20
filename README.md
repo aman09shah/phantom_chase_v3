@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
-> October 2026; 1.8.3 is the next update, with 1287 tests passing. It also builds as a Windows
+> October 2026; 1.8.3 is the next update, with 1282 tests passing. It also builds as a Windows
 > installer (see *Building the application*).
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -39,14 +39,13 @@ a folder with an executable in it, through PyInstaller and (optionally) Inno Set
 pip install -r requirements-build.txt
 python tools/build_app.py                 # dist/PhantomChase/PhantomChase.exe
 python tools/build_app.py --installer     # and dist/PhantomChase-<version>-setup.exe
-python tools/build_app.py --no-adaptive   # without scikit-learn, for a much smaller build
 python tools/build_msix.py                # dist/PhantomChase-<version>.0.msix, for the Microsoft Store
 python tools/store_art.py                 # the Store listing's screenshots and art, in dist/store
 ```
 
 Both are built from `packaging/PhantomChase.spec`. What it embeds and leaves out is in
 `packaging/build_rules.py`: a manifest declaring the executable per-monitor DPI aware from
-launch, which the Windows App Certification Kit reads, and none of scikit-learn's bundled datasets.
+launch, which the Windows App Certification Kit reads.
 
 The Microsoft Store package is built from that same folder. Its identity comes from
 `packaging/msix_identity.json`, copied from Partner Center's Product identity page, and has

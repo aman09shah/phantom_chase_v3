@@ -4,9 +4,11 @@ what is left out of the folder beside it.
 The Windows App Certification Kit warned that the executable declared no DPI awareness.  The game
 was aware all along -- SDL sets it when the display opens -- but only once Python and pygame had
 started, so the kit, which reads the manifest, could not see it.  It also listed scikit-learn's
-bundled datasets and their tests, which the game never opens.
+bundled datasets and their tests; scikit-learn was there only for Adaptive mode, which is gone, and
+now never goes in at all.
 """
 
+import ast
 import importlib.util
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -51,21 +53,50 @@ def test_the_manifest_keeps_everything_pyinstallers_own_had(embedded):
     assert level.get("level") == "asInvoker"
 
 
-@pytest.mark.parametrize("dest", [
-    "sklearn/datasets/data/digits.csv.gz",
-    "sklearn\\datasets\\descr\\iris.rst",
-    "sklearn/datasets/tests/data/openml/id_61/data-v1-dl-61.arff.gz",
-])
-def test_scikit_learns_datasets_are_left_out(dest):
-    assert not rules.ships(dest)
+def _spec():
+    text = (PACKAGING / "PhantomChase.spec").read_text(encoding="utf-8")
+    return text, ast.parse(text)
 
 
-@pytest.mark.parametrize("dest", [
-    "assets/audio/game.ogg",
-    "results/phase05/skill_model.pkl",
-    "phantom_chase/hunter_policy.json",
-    "sklearn/utils/_typedefs.pxd",
-    "sklearn/ensemble/_hist_gradient_boosting/common.pxd",
-])
-def test_everything_else_ships(dest):
-    assert rules.ships(dest)
+def _assignments(tree, name):
+    """Every statement anywhere in the spec that sets or extends the list called *name*."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AugAssign):
+            targets = [node.target]
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+            found.append(node)
+    return found
+
+
+def test_scikit_learn_never_ships():
+    """Adaptive mode was the only thing that unpickled a scikit-learn model.  With it gone there
+    is no switch to bring the library back in: one unconditional list of excludes names it and
+    the two libraries it drags along, and nothing asks for any of its modules."""
+    text, tree = _spec()
+    assert "PHANTOM_BUILD_ADAPTIVE" not in text
+    sets = _assignments(tree, "excludes")
+    assert len(sets) == 1 and isinstance(sets[0], ast.Assign) and sets[0] in tree.body
+    assert {"sklearn", "scipy", "joblib"} <= set(ast.literal_eval(sets[0].value))
+    for node in _assignments(tree, "hiddenimports"):
+        assert "sklearn" not in ast.unparse(node.value)
+
+
+def test_the_build_carries_no_results_data():
+    """results/phase05 held Adaptive's flow band and skill model, and has been deleted; a build
+    that still asked for it would stop at PyInstaller's first look for the folder."""
+    text, tree = _spec()
+    assert "results" not in {c.value for c in ast.walk(tree)
+                             if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+    assert "phase05" not in text
+
+
+def test_nothing_asks_for_scikit_learn():
+    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+    assert "scikit-learn" not in requirements
+    build_app = (ROOT / "tools" / "build_app.py").read_text(encoding="utf-8")
+    assert "--no-adaptive" not in build_app and "PHANTOM_BUILD_ADAPTIVE" not in build_app

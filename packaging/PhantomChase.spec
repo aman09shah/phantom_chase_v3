@@ -5,20 +5,21 @@
 # directory on every launch, which adds seconds to a game that already spends
 # twelve on its boot sequence, and trips antivirus scanners besides.
 #
-# The data below is laid out the way the game looks for it.  Three modules find
+# The data below is laid out the way the game looks for it.  Two modules find
 # their files relative to their own __file__, which under PyInstaller means the
-# unpacked folder: assets/ beside phantom_chase/ (audio.py), hunter_policy.json
-# inside it (hunter.py), and results/phase05/ beside the main script
-# (phantoms_assasin.py, for Adaptive mode).
+# unpacked folder: assets/ beside phantom_chase/ (audio.py), and hunter_policy.json
+# inside it (hunter.py).
+#
+# scikit-learn, and the scipy and joblib it pulls in, are left out always: they
+# were there only to unpickle Adaptive mode's skill model, and Adaptive is gone.
 
 import os
 import sys
 
 sys.path.insert(0, SPECPATH)
-from build_rules import MANIFEST, ships
+from build_rules import MANIFEST
 
 ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
-ADAPTIVE = os.environ.get('PHANTOM_BUILD_ADAPTIVE', '1') != '0'
 
 datas = [
     (os.path.join(ROOT, 'assets', 'audio'), 'assets/audio'),
@@ -29,17 +30,8 @@ datas = [
     (os.path.join(ROOT, 'phantom_chase', 'hunter_policy.json'), 'phantom_chase'),
 ]
 hiddenimports = []
-excludes = ['tkinter', 'matplotlib', 'torch', 'pytest', 'IPython', 'PIL']
-
-if ADAPTIVE:
-    # The flow band and the fitted skill model, and the library that unpickles it.
-    datas += [(os.path.join(ROOT, 'results', 'phase05'), 'results/phase05')]
-    hiddenimports += ['sklearn.ensemble', 'sklearn.linear_model',
-                      'sklearn.ensemble._hist_gradient_boosting',
-                      'sklearn.utils._typedefs', 'sklearn.utils._heap',
-                      'sklearn.tree._partitioner']
-else:
-    excludes += ['sklearn', 'scipy', 'joblib']
+excludes = ['tkinter', 'matplotlib', 'torch', 'pytest', 'IPython', 'PIL',
+            'sklearn', 'scipy', 'joblib']
 
 a = Analysis(
     [os.path.join(ROOT, 'phantoms_assasin.py')],
@@ -52,7 +44,6 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
-a.datas = [entry for entry in a.datas if ships(entry[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(

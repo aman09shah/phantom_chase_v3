@@ -51,7 +51,7 @@ HOLDBACK_EASE_UP_S = 0.35       # ...and back up to full once let go
 HOVER_MAX_FRAMES = 0.6          # the hover cycle never runs faster than this many frames a tick
 COYOTE_FRAMES = 6
 JUMP_BUFFER_FRAMES = 6
-DASH_DURATION = 14              # with DASH_SPEED_MULT: ~140px over running (was 12 x 3.5, ~97px)
+DASH_DURATION = 14              # with DASH_SPEED_MULT: ~120px over full speed, ~150px over the street's pace
 DASH_SPEED_MULT = 4.0
 DASH_COOLDOWN = 120
 DASH_EASE_FRAMES = 8            # out of a dash over this many frames, not in one
@@ -64,6 +64,7 @@ DASH_FATIGUE_MAX = 2            # (at most 2 s -> 3 s -> 4 s)
 DASH_REST_FRAMES = 180          # this long without dashing and it is fresh again
 DASH_WINDED_FRAMES = 30         # after a tired dash, winded this long...
 DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming gains little ground
+DASH_WINDED_EASE_S = 0.35       # ...and back up to running over this long, not in a frame
 # Breakthrough (experimental): a shoulder charge that smashes a bulkhead.  Its own
 # recharge, separate from the dash and the blaster, so using it costs nothing else.
 BREAKTHROUGH_DURATION = 15     # with the mult: ~69px over running, 40% more than 14 x 2.5

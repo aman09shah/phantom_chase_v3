@@ -211,3 +211,21 @@ def test_debug_readouts_are_not_a_players_setting_and_f3_toggles_them(g):
     before = g.settings["debug_readouts"]
     g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_F3, mod=0, unicode="", scancode=0))
     assert g.settings["debug_readouts"] != before
+
+
+def _perfect_ready(g, closing_at):
+    g.tips_done.add("dash")
+    p, e = g.sim.player, g.sim.enemy
+    p.can_dash, p.dash_cooldown, p.dash_timer = True, 0, 0
+    p._since_ready = game.PERFECT_READY_FRAMES
+    e.stunned = 0
+    _phantom_behind(g, 80)
+    e.vx = p.scroll_speed * closing_at
+
+
+def test_the_perfect_tip_waits_for_the_phantom_to_outpace_the_runner(g):
+    """Faster than the street but slower than a runner at full speed, it is falling behind."""
+    _perfect_ready(g, (1 + game.FULL_SPEED_MULT) / 2)
+    assert not g._tip_applies("perfect")
+    _perfect_ready(g, game.FULL_SPEED_MULT * 1.2)
+    assert g._tip_applies("perfect")

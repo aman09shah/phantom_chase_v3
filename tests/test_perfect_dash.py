@@ -100,3 +100,27 @@ def test_the_perfect_window_reaches_further_back(sim):
     assert game.PERFECT_DASH_PX >= 150
     _set_up(sim, behind=130)
     assert _dash(sim)["perfect"]
+
+
+# ---- "lunging" is closing on the runner, not outpacing the street ------------------------
+
+def test_a_phantom_only_faster_than_the_street_is_not_lunging(sim):
+    """At full speed the runner outpaces the street by FULL_SPEED_MULT: a Phantom between
+    the two is falling behind, and dashing then is no answer to anything."""
+    p, e = _set_up(sim, behind=80)
+    e.vx = p.scroll_speed * (1 + game.FULL_SPEED_MULT) / 2
+    assert not _dash(sim)["perfect"]
+
+
+def test_a_phantom_faster_than_the_runner_is_lunging(sim):
+    p, e = _set_up(sim, behind=80)
+    e.vx = p.scroll_speed * game.FULL_SPEED_MULT * 1.2
+    assert _dash(sim)["perfect"]
+
+
+def test_against_a_held_back_runner_less_is_lunging(sim):
+    """Held back to the street's pace, a Phantom a little faster than the street is closing."""
+    p, e = _set_up(sim, behind=80)
+    p.holdback = 1.0
+    e.vx = p.scroll_speed * (1 + game.FULL_SPEED_MULT) / 2
+    assert sim.step(1 / 60, Keys({pg.K_LSHIFT, pg.K_LEFT}))["perfect"]

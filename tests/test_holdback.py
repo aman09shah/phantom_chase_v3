@@ -89,14 +89,19 @@ class Runner:
         self.p.y = game.GROUND_Y
         self.difficulty = difficulty
         self.particles, self.sound = NullParticles(), CountingSound()
-        self.vx, self.dashing, self.holdback, self.boost, self.scroll = [], [], [], [], []
+        self.vx, self.holdback, self.boost, self.scroll, self.winded = [], [], [], [], []
+        self.burst, self.easing = [], []     # a dash or charge under way; easing out of one
         self.step()                                          # onto the floor
 
     def step(self, *held):
         p = self.p
         p.update(Keys(held), FLOOR, self.difficulty, 1 / 60, self.particles, self.sound)
-        self.vx.append(p.vx); self.dashing.append(p.dash_timer > 0 or p.dash_ease > 0 or p.winded > 0)
-        self.holdback.append(p.holdback); self.boost.append(p.boost); self.scroll.append(p.scroll_speed)
+        self.vx.append(p.vx); self.scroll.append(p.scroll_speed)
+        self.holdback.append(p.holdback); self.boost.append(p.boost)
+        self.winded.append(getattr(p, 'windedness', 0.0))
+        self.burst.append('dash' if p.dash_timer > 0 else 'charge' if p.breakthrough_timer > 0 else None)
+        self.easing.append('dash' if p.dash_ease > 0 else
+                           'charge' if getattr(p, 'breakthrough_ease', 0) > 0 else None)
         return p
 
     def run(self, n, *held):
@@ -119,9 +124,12 @@ def _ease_bounds(difficulty):
 
 def test_no_speed_change_is_a_snap():
     """Holdback in and out, a speed power-up starting and ending, Holdback pressed while it
-    eases, and a difficulty step: no frame moves vx by more than the eases themselves allow.
-    Before, Right and the power-up switched speed in one frame: 1.75 and 2.6 px a frame."""
-    r = Runner(difficulty=2.99)
+    eases, a difficulty step, a tired dash's winded spell and recovery, and the end of a
+    Breakthrough charge: no frame moves vx by more than the eases themselves allow.  Only
+    a dash's or a charge's own burst is a jump, and that is what it is for.
+    Before, Right and the power-up switched speed in one frame (1.75 and 2.6 px a frame),
+    and the winded spell and the charge ended in one."""
+    r = Runner({'dash': 1}, difficulty=2.99)
     hb_bound, boost_bound = _ease_bounds(4.0)
     r.run(30)
     r.run(40, pg.K_LEFT)                                     # holdback in
@@ -140,27 +148,49 @@ def test_no_speed_change_is_a_snap():
         r.difficulty = d
         r.run(3, pg.K_LEFT)
     r.run(30)
+    r.p.dash_fatigue, r.p._since_ready = 1, 1                # a tired dash...
+    r.step(pg.K_LSHIFT)
+    r.run(120)                                               # ...winded, and back up
+    assert any(w == 1.0 for w in r.winded) or not hasattr(r.p, 'windedness')
+    r.step(pg.K_b)                                           # a Breakthrough charge
+    r.run(60)
     street = game.BASE_SCROLL_SPEED
     difficulty_step = street * F * game.SPEED_BOOST_MULT * max(
         game.speed_factor(b) - game.speed_factor(a) for a, b in zip(levels, levels[1:]))
+    # Out of a burst over N frames, k = (e / (N + 1))^2 of the way back each frame: the
+    # largest single step is the first, 1 - ((N - 1) / (N + 1))^2 of the burst's margin
+    # over what the runner is easing to (at least a winded runner for a dash, at least
+    # the street for a charge).
+    n = game.DASH_EASE_FRAMES
+    first = 1 - ((n - 1) / (n + 1)) ** 2
+    margin = {'dash': game.DASH_SPEED_MULT - game.DASH_WINDED_SPEED,
+              'charge': game.BREAKTHROUGH_SPEED_MULT - 1}
 
     worst = 0.0
     for i in range(1, len(r.vx)):
-        if r.dashing[i] or r.dashing[i - 1]:
-            continue
+        if r.burst[i]:
+            continue                                         # a burst is meant to be one
+        scroll = max(r.scroll[i], r.scroll[i - 1])
         allowed = difficulty_step
         if r.holdback[i] != r.holdback[i - 1]:
             allowed += hb_bound
         if r.boost[i] != r.boost[i - 1]:
             allowed += boost_bound
+        if r.winded[i] != r.winded[i - 1]:
+            allowed += 1.5 * scroll * F * (1 - game.DASH_WINDED_SPEED) / (game.DASH_WINDED_EASE_S * 60)
+        kind = r.burst[i - 1] or r.easing[i - 1] or r.easing[i]
+        if kind:
+            allowed += first * scroll * margin[kind]
         jump = abs(r.vx[i] - r.vx[i - 1])
         assert jump <= allowed + 1e-9, (i, r.vx[i - 1], r.vx[i], allowed)
-        worst = max(worst, jump)
+        if not kind:
+            worst = max(worst, jump)
     assert worst > 0                                         # the speed did change
     assert worst < street * (F - 1) / 2                      # under half the old snap at the slowest street
     # every amount reached both ends: the eases ran their course
     assert max(r.holdback) == pytest.approx(1.0) and min(r.holdback[1:]) == 0.0
     assert max(r.boost) == pytest.approx(1.0) and r.boost[-1] == 0.0
+    assert 'charge' in r.burst and 'charge' in r.easing     # the charge happened, and eased out
 
 
 def test_the_speed_power_up_eases_in_and_out():
@@ -243,3 +273,39 @@ def test_nothing_still_names_sprint_mult():
     from phantom_chase import tuning
     assert not hasattr(tuning, 'SPRINT_MULT')
     assert not hasattr(game, 'SPRINT_MULT')
+
+
+# ---- the power-up's look follows its speed out -------------------------------------------
+
+def _drawn(boost, timer=0):
+    """The runner drawn alone on black, *boost* eased in, *timer* frames of power-up left."""
+    p = game.Player(400, 500)
+    p.on_ground, p.boost, p.speed_boost_timer = True, boost, timer
+    surface = pg.Surface((game.WIDTH, game.HEIGHT))
+    surface.fill((0, 0, 0))
+    game.VFX_RNG.seed(1)
+    p.draw(surface, 0, 1.0)
+    return surface
+
+
+def _yellow_left_of_the_runner(surface):
+    """The speed streaks: yellow pixels behind the sprite (x 364 on is the bot itself)."""
+    return sum(1 for x in range(320, 362) for y in range(420, 510)
+               if (c := surface.get_at((x, y))).r > 100 and c.g > 100 and c.b < 60)
+
+
+def _mean_red(surface):
+    """The hull's red: 0 in cyan, full in the power-up's yellow (away from the streaks)."""
+    px = [surface.get_at((x, y)).r for x in range(390, 436) for y in range(420, 505)]
+    return sum(px) / len(px)
+
+
+def test_the_streaks_last_as_long_as_the_speed():
+    """They went with the timer, while the speed took SPEED_BOOST_EASE_S more to ease down."""
+    assert _yellow_left_of_the_runner(_drawn(1.0, timer=0)) > 0
+    assert _yellow_left_of_the_runner(_drawn(0.0)) == 0
+
+
+def test_the_tint_fades_with_the_speed():
+    off, half, on = (_mean_red(_drawn(b)) for b in (0.0, 0.5, 1.0))
+    assert off < half < on

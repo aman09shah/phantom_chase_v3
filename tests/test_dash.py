@@ -72,7 +72,7 @@ def test_a_tired_dash_leaves_you_winded(sim):
         frames(sim, 1)
     assert p.winded > 0
     frames(sim, game.DASH_EASE_FRAMES)                     # eased down to it, not dropped
-    assert p.vx == pytest.approx(p.scroll_speed * game.DASH_WINDED_SPEED)
+    assert p.vx == pytest.approx(p.running_speed() * game.DASH_WINDED_SPEED)
 
 
 def test_a_fresh_dash_does_not(sim):
@@ -95,7 +95,7 @@ def test_the_hud_shows_the_recharge(monkeypatch, tmp_path):
 
 # ---- coming out of a dash ---------------------------------------------------------
 
-def _speeds_after_a_dash(sim, tired=False):
+def _speeds_after_a_dash(sim, tired=False, after=game.DASH_EASE_FRAMES + 3):
     sim.enemy.active = False
     if tired:
         sim.player.dash_fatigue = 1                       # a back-to-back dash: it winds you
@@ -104,7 +104,7 @@ def _speeds_after_a_dash(sim, tired=False):
     while sim.player.dash_timer > 0:
         frames(sim, 1)
     out = []
-    for _ in range(game.DASH_EASE_FRAMES + 3):             # from the first frame after it
+    for _ in range(after):                                  # from the first frame after it
         frames(sim, 1)
         out.append(sim.player.vx / sim.player.scroll_speed)
     return out
@@ -120,9 +120,21 @@ def test_a_dash_eases_back_to_running_speed(sim):
 
 
 def test_a_tired_dash_eases_down_to_winded(sim):
+    """Winded is a share of the runner's running speed, full speed with nothing held."""
+    winded = game.DASH_WINDED_SPEED * game.FULL_SPEED_MULT
     speeds = _speeds_after_a_dash(sim, tired=True)
-    assert game.DASH_WINDED_SPEED < speeds[0] < game.DASH_SPEED_MULT
-    assert speeds[game.DASH_EASE_FRAMES] == pytest.approx(game.DASH_WINDED_SPEED)
+    assert winded < speeds[0] < game.DASH_SPEED_MULT
+    assert speeds[game.DASH_EASE_FRAMES] == pytest.approx(winded)
+
+
+def test_winded_eases_back_up_to_running_speed(sim):
+    """It ended in one frame, from 0.6x the street's pace to full speed: the runner lurched."""
+    speeds = _speeds_after_a_dash(sim, tired=True, after=game.DASH_WINDED_FRAMES
+                                  + round(game.DASH_WINDED_EASE_S * 60) + 5)
+    recovery = speeds[game.DASH_WINDED_FRAMES - 1:]
+    assert all(b >= a - 1e-12 for a, b in zip(recovery, recovery[1:]))
+    assert max(b - a for a, b in zip(recovery, recovery[1:])) < (1 - game.DASH_WINDED_SPEED) * game.FULL_SPEED_MULT / 4
+    assert speeds[-1] == pytest.approx(game.FULL_SPEED_MULT)
 
 
 def _ground(dash):

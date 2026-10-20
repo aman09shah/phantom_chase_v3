@@ -1735,8 +1735,10 @@ class Player:
         self.dash_fatigue = 0           # back-to-back dashes: each one recharges slower
         self.dash_cooldown_now = DASH_COOLDOWN   # the recharge of the dash just taken, for the HUD
         self._dash_held = False; self._since_ready = DASH_REST_FRAMES + 1   # the first dash is fresh
-        self.winded = 0                 # frames of slow recovery after a tired dash
+        self.winded = 0                 # frames of slow recovery after a tired dash...
+        self.windedness = 0.0           # ...and how winded, 1 through them, easing to 0 after
         self.breakthrough_timer = 0; self.breakthrough_cooldown = 0
+        self.breakthrough_ease = 0      # frames left of easing out of a charge, as out of a dash
         self._breakthrough_held = False
         self.aim = -1                   # which way the blaster fires: at the Phantom (SimCore sets it)
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
@@ -1780,6 +1782,12 @@ class Player:
         self.coyote_timer = 0
         self.state = "jump"
 
+    def running_speed(self):
+        """What the runner runs at with no dash, charge or winded spell: full speed, eased
+        down towards the street's pace by Holdback.  A dash holds holdback where it was, so
+        this is still the runner's own pace on the frame a dash starts."""
+        return self.scroll_speed * (1 + (FULL_SPEED_MULT - 1) * (1 - smoothstep(self.holdback)))
+
     def update(self, keys, platforms, difficulty, dt, particles, sound):
         self.dash_started = False       # SimCore judges a dash that starts this frame
         self.launched = False
@@ -1798,7 +1806,15 @@ class Player:
         if self.dash_timer <= 0:
             self.holdback = _ease_towards(self.holdback, keys[pygame.K_LEFT],
                                           HOLDBACK_EASE_DOWN_S, HOLDBACK_EASE_UP_S)
-        self.vx = self.scroll_speed * (1 + (FULL_SPEED_MULT - 1) * (1 - smoothstep(self.holdback)))
+        # Winded after a tired dash: a share of that running speed, and eased back out of,
+        # where it used to end in one frame and the runner lurched forward.
+        if self.winded > 0 and self.dash_timer <= 0:
+            self.windedness = 1.0
+            self.winded -= 1
+            particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
+        else:
+            self.windedness = _ease_towards(self.windedness, False, DASH_WINDED_EASE_S, DASH_WINDED_EASE_S)
+        self.vx = self.running_speed() * (1 - (1 - DASH_WINDED_SPEED) * smoothstep(self.windedness))
         # No backward movement at all
 
         # Dash: on a fresh press.  Holding the key gives one dash, not one every recharge.
@@ -1833,10 +1849,6 @@ class Player:
                 self.dash_ease = DASH_EASE_FRAMES
                 if self.dash_fatigue:
                     self.winded = DASH_WINDED_FRAMES    # a tired dash: catch your breath
-        elif self.winded > 0:
-            self.vx = self.scroll_speed * DASH_WINDED_SPEED
-            self.winded -= 1
-            particles.emit_trail(self.world_x, self.y - self.height//2, NEON_CYAN, 2)
         if self.dash_timer == 0 and self.dash_ease > 0:
             # Out of a dash over a few frames, down to whatever the runner is doing now:
             # it dropped from 3.5x to 1x in one frame, and read as running into a wall.
@@ -1853,10 +1865,19 @@ class Player:
             self.breakthrough_timer = BREAKTHROUGH_DURATION
             self.breakthrough_cooldown = BREAKTHROUGH_COOLDOWN
             sound.play('dash')
+        charge = self.scroll_speed * BREAKTHROUGH_SPEED_MULT
         if self.breakthrough_timer > 0:
-            self.vx = max(self.vx, self.scroll_speed * BREAKTHROUGH_SPEED_MULT)
+            self.vx = max(self.vx, charge)
             self.breakthrough_timer -= 1
+            if self.breakthrough_timer == 0:
+                self.breakthrough_ease = DASH_EASE_FRAMES
             particles.emit_trail(self.world_x, self.y - self.height // 2, NEON_ORANGE, 3)
+        if self.breakthrough_timer == 0 and self.breakthrough_ease > 0:
+            # Out of a charge as out of a dash: it dropped to running speed in one frame.
+            k = (self.breakthrough_ease / (DASH_EASE_FRAMES + 1)) ** 2
+            if charge > self.vx:
+                self.vx += (charge - self.vx) * k
+            self.breakthrough_ease -= 1
         if self.breakthrough_cooldown > 0: self.breakthrough_cooldown -= 1
 
         # Coyote time
@@ -2043,7 +2064,10 @@ class Player:
             accent = NEON_PINK
             body_fill = (18, 18, 30)
             if self.shield_timer > 0: color = (100, 200, 255); accent = (180, 230, 255)
-            if self.speed_boost_timer > 0: color = NEON_YELLOW; accent = (255, 180, 0)
+            # The power-up's look comes and goes with its speed, eased, not with its timer
+            boosted = smoothstep(self.boost)
+            if boosted > 0:
+                color, accent = hl.mix(color, NEON_YELLOW, boosted), hl.mix(accent, (255, 180, 0), boosted)
             if self.invincible > 0: color = WHITE; accent = NEON_CYAN
 
             cx = int(sx)
@@ -2127,13 +2151,13 @@ class Player:
                 gfx.blit(surface, ss, (int(sx - rad - 5), int(by + dh // 2 - rad - 5)))
 
             # ─── SPEED BOOST LINES ───
-            if self.speed_boost_timer > 0:
+            if boosted > 0:
                 for _ in range(4):
                     # Visual stream: drawing must never move the world's RNG.
                     lx = cx - VFX_RNG.randint(15, 40)
                     ly = int(by + VFX_RNG.randint(5, dh - 5))
                     ll = VFX_RNG.randint(8, 22)
-                    la = VFX_RNG.randint(100, 200)
+                    la = int(VFX_RNG.randint(100, 200) * boosted)
                     line_s = gfx.surface((ll, 2), pygame.SRCALPHA)
                     line_s.fill((*NEON_YELLOW[:3], la))
                     gfx.blit(surface, line_s, (lx - ll, ly))
@@ -3373,9 +3397,10 @@ class CyberGun:
         # Barrel tip screen X
         gun_x = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim)
         barrel_tip_x = gun_x - 35
-        # Scale projectile speed with difficulty (matches game speed scaling).  Against a
-        # runner at the street's pace it crosses the screen at CYBER_GUN_SHOT_SPEED, as it
-        # always did; that is its pace through the world, and it keeps it.
+        # Scale projectile speed with difficulty (matches game speed scaling).  Its pace
+        # through the world is set against the street's: a runner held back to the street's
+        # pace sees it cross the screen at CYBER_GUN_SHOT_SPEED, as it always did, and a
+        # runner at full speed meets it faster, by the gap between full speed and the street.
         speed_mult = speed_factor(self._difficulty)
         street = getattr(player, 'scroll_speed', BASE_SCROLL_SPEED * speed_mult)
         self.projectiles.append(self.shot(barrel_tip_x + cam_x, self.y, street - CYBER_GUN_SHOT_SPEED * speed_mult))
@@ -6461,7 +6486,7 @@ class SimCore:
             return False
         behind = p.world_x - e.world_x
         level = abs(p.y - e.y) < PERFECT_DASH_DY
-        lunging = 0 < behind < PERFECT_DASH_PX and level and e.vx > p.scroll_speed
+        lunging = 0 < behind < PERFECT_DASH_PX and level and e.vx > p.running_speed()
         reading = bool(e.telegraph) and 0 < behind < PERFECT_TELL_PX
         if not (lunging or reading):
             return False
@@ -7759,7 +7784,7 @@ class Game:
             return ('dash' in self.tips_done and p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
                     and p._since_ready >= PERFECT_READY_FRAMES
                     and enemy is not None and enemy.stunned <= 0
-                    and 0 < behind < PERFECT_DASH_PX + 40 and enemy.vx > p.scroll_speed)
+                    and 0 < behind < PERFECT_DASH_PX + 40 and enemy.vx > p.running_speed())
         return False
 
     def _hazard_ahead_px(self, horizon=JUMP_TIP_PX):

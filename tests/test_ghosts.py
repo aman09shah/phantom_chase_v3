@@ -70,6 +70,33 @@ def test_yesterdays_ghost_is_not_raced(g, monkeypatch):
     assert g._ghost() is None and g.ghost_gap_m() is None
 
 
+def test_a_ghost_carries_the_movement_it_was_run_with(g):
+    _daily_attempt(g, limit=60 * 10)
+    assert g.daily["movement"] == game.MOVEMENT_VERSION
+
+
+@pytest.mark.parametrize("stored", ["missing", "older"])
+def test_a_ghost_from_the_old_movement_is_not_raced(g, stored):
+    """A ghost run before full speed and Holdback is not a run this runner could match."""
+    _daily_attempt(g, limit=60 * 10)
+    g.daily.pop("movement", None)
+    if stored == "older":
+        g.daily["movement"] = game.MOVEMENT_VERSION - 1
+    g.start_daily()
+    assert g._ghost() is None and g.ghost_gap_m() is None
+
+
+def test_a_ghost_from_the_old_movement_is_replaced_by_the_next_attempt(g):
+    """Even by a shorter one: the old ghost's distance was run at another speed."""
+    _daily_attempt(g, limit=60 * 60)
+    g.daily.pop("movement", None)
+    _daily_attempt(g, limit=60 * 5)
+    assert g.daily["ghost"] == g._ghost_trace
+    assert g.daily["movement"] == game.MOVEMENT_VERSION
+    g.start_daily()
+    assert g._ghost() == g.daily["ghost"]
+
+
 def test_the_ghost_and_the_gap_draw(g):
     _daily_attempt(g, limit=60 * 10)
     g.start_daily()

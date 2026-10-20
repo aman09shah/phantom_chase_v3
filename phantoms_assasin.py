@@ -726,6 +726,12 @@ def key_label(key):
     return pygame.key.name(key).upper() or f"KEY {key}"
 
 
+# How the runner moves, for the Daily Run's ghost: a ghost run under other movement is
+# not a run this one could match.  1 (never stored) was sprint on Right; 2 is full
+# speed with Holdback.  A version, like SCORE_VERSION, not a balance number.
+MOVEMENT_VERSION = 2
+
+
 def daily_date():
     """Today, as the Daily Run counts days: the player's local date."""
     return datetime.datetime.now().astimezone().date().isoformat()
@@ -8472,7 +8478,13 @@ class Game:
 
     def _ghost(self):
         """Today's best Daily Run, as positions, while racing it; None otherwise."""
-        if not getattr(self, 'ranked', False) or self.daily.get('date') != daily_date():
+        if not getattr(self, 'ranked', False):
+            return None
+        return self._todays_ghost()
+
+    def _todays_ghost(self):
+        """Today's stored ghost, unless it was run under movement other than this build's."""
+        if self.daily.get('date') != daily_date() or self.daily.get('movement') != MOVEMENT_VERSION:
             return None
         return self.daily.get('ghost') or None
 
@@ -8549,8 +8561,9 @@ class Game:
         yesterday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=1)).isoformat()
         streak = d['streak'] if d['last_day'] == today else (d['streak'] + 1 if d['last_day'] == yesterday else 1)
         self._daily_new_best = metres > d['best_m']
-        ghost = self.daily.get('ghost') if self.daily.get('date') == today else None
-        if self._daily_new_best:
+        ghost = self._todays_ghost()
+        stale = self.daily.get('date') == today and self.daily.get('ghost') and ghost is None
+        if self._daily_new_best or stale:
             ghost = list(self._ghost_trace)                   # the run to beat, from now on
         # The streak pays on the day it is kept, and only on the first run of that day:
         # later attempts are for the leaderboard, not for the coins.
@@ -8558,7 +8571,8 @@ class Game:
                                      if d['last_day'] != today else 0)
         self.total_coins += self._daily_streak_reward
         self.daily = {'date': today, 'best_m': max(d['best_m'], metres), 'best_score': max(d['best_score'], self.score),
-                      'attempts': d['attempts'] + 1, 'streak': streak, 'last_day': today, 'ghost': ghost}
+                      'attempts': d['attempts'] + 1, 'streak': streak, 'last_day': today, 'ghost': ghost,
+                      'movement': MOVEMENT_VERSION}
         history = dict(self.daily_history)
         history[today] = self.daily['best_m']
         self.daily_history = dict(sorted(history.items())[-DAILY_HISTORY_DAYS:])

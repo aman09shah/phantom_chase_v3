@@ -55,15 +55,20 @@ def idle_policy(sim, step):
 
 
 def sprinter_policy(sim, step):
-    """Hold right, jump whenever grounded.  Crude, but covers ground fast."""
-    held = {game.pygame.K_RIGHT}
-    if sim.player.on_ground:
-        held.add(game.pygame.K_SPACE)
-    return Keys(held)
+    """Never hold back, jump whenever grounded.  Crude, but covers ground fast.
+
+    It used to hold Right to sprint; the runner is at full speed with nothing
+    held now, so all it holds is jump.
+    """
+    return Keys({game.pygame.K_SPACE} if sim.player.on_ground else ())
 
 
-def random_policy(seed=0, jump_p=0.04, right_p=0.7):
+def random_policy(seed=0, jump_p=0.04, holdback_p=0.3):
     """Uniform-random button mashing, as a behavioural floor.
+
+    Holds back on ``holdback_p`` of frames: the share it once spent not
+    sprinting.  The holdback draw comes first and the jump second, as the sprint
+    and jump draws did, so a seed still jumps on the frames it always did.
 
     Returns a *policy*, not a decision — its RNG is separate from the world's so
     that changing the policy cannot shift world generation.
@@ -72,8 +77,8 @@ def random_policy(seed=0, jump_p=0.04, right_p=0.7):
 
     def policy(sim, step):
         held = set()
-        if rng.random() < right_p:
-            held.add(game.pygame.K_RIGHT)
+        if rng.random() < holdback_p:
+            held.add(game.pygame.K_LEFT)
         if rng.random() < jump_p:
             held.add(game.pygame.K_SPACE)
         return Keys(held)

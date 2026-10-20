@@ -37,13 +37,15 @@ from phantom.players.perception import PERCEPTION_FIELDS, perceive
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
 
-FORMAT_VERSION = 1
+# Format 1's first key column was sprint held (Right or D).  Holdback replaced sprint
+# and means the opposite, so a format-1 recording is refused rather than converted.
+FORMAT_VERSION = 2
 EVENTS = ("jump", "dash", "shoot")
-KEY_FIELDS = ("forward", "jump", "dash", "shoot")
+KEY_FIELDS = ("holdback", "jump", "dash", "shoot")
 
 pg = game.pygame
 _KEY_GROUPS = (
-    (pg.K_RIGHT, pg.K_d),
+    (pg.K_LEFT, pg.K_a),
     (pg.K_SPACE, pg.K_w, pg.K_UP),
     (pg.K_LSHIFT, pg.K_RSHIFT),
     (pg.K_f,),
@@ -54,7 +56,7 @@ _KEY_GROUPS = (
 
 
 def keys_vector(keys):
-    """Held keys as (forward, jump, dash, shoot), from real or scripted input."""
+    """Held keys as (holdback, jump, dash, shoot), from real or scripted input."""
     return tuple(int(any(keys[k] for k in group)) for group in _KEY_GROUPS)
 
 

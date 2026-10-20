@@ -25,7 +25,7 @@ from phantom.nulls import Keys
 from phantom.players.perception import perceive
 
 pg = game.pygame
-K_FORWARD, K_JUMP, K_DASH, K_SHOOT = pg.K_RIGHT, pg.K_SPACE, pg.K_LSHIFT, pg.K_f
+K_HOLDBACK, K_JUMP, K_DASH, K_SHOOT = pg.K_LEFT, pg.K_SPACE, pg.K_LSHIFT, pg.K_f
 
 # Every archetype has every ability, so all four classes of the prediction task
 # can occur for every player and the families differ in *style*, not in what
@@ -71,7 +71,7 @@ FAMILIES = {
     "gunner": _family(reaction=I(6, 20), lookahead=U(50, 130), jump_hold=I(6, 14),
                       threat_shoot_rate=U(0.05, 0.4), shoot_range=U(150, 450),
                       hit_dash=U(0.0, 0.4)),
-    # Looks far ahead, eases off the throttle, fires only when the chaser is
+    # Looks far ahead, holds back now and then, fires only when the chaser is
     # close, dashes mostly after being hit.  Slow to react.
     "cautious": _family(reaction=I(10, 25), lookahead=U(100, 190), jump_hold=I(8, 16),
                         threat_shoot_rate=U(0.01, 0.05), shoot_range=U(100, 250),
@@ -164,12 +164,13 @@ class ArchetypePlayer:
                     and seen["health_frac"] < self._prev_health)
         self._prev_health = seen["health_frac"]
 
-        # throttle
+        # throttle: the runner is at full speed with nothing held, so an idle
+        # moment -- easing off, which used to be letting go of sprint -- holds back
         if self._idle > 0:
             self._idle -= 1
-            forward = False
+            holding_back = True
         else:
-            forward = True
+            holding_back = False
             if t["idle_rate"] and rng.random() < t["idle_rate"]:
                 self._idle = int(t["idle_len"])
 
@@ -213,7 +214,7 @@ class ArchetypePlayer:
         if t["random_ability"] and rng.random() < t["random_ability"]:
             self._want(rng.choice(("dash", "shoot")), player)
 
-        held = {K_FORWARD} if forward else set()
+        held = {K_HOLDBACK} if holding_back else set()
         for action, key in (("jump", K_JUMP), ("dash", K_DASH), ("shoot", K_SHOOT)):
             if self._hold[action] > 0:
                 held.add(key)

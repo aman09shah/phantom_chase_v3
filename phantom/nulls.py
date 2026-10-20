@@ -73,7 +73,7 @@ class Keys:
     Indexable by any pygame key constant; anything not held reads ``False``.
     Construct one per frame from the set of held constants::
 
-        Keys({pygame.K_SPACE, pygame.K_RIGHT})
+        Keys({pygame.K_SPACE, pygame.K_LEFT})
     """
 
     __slots__ = ("_held",)

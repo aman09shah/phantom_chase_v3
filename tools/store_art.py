@@ -35,11 +35,11 @@ SEED, STYLE = 1234, "gunner"
 LOADOUT = {"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2}
 # (seconds into the run, file name, caption: 200 characters at most)
 SCREENSHOTS = [
-    (104, "1-foundry", "The Phantom fires as you clear its shot in the Foundry."),
+    (211.1, "1-foundry", "The Phantom fires as you clear its shot in the Foundry."),
     (20, "2-neon-row", "Neon Row: take the rooftops, or keep to the street."),
     (68, "3-the-stacks", "Climb the bulkhead for its coins, or smash straight through it."),
-    (122, "4-skyway", "Skyway: it fades out of sight. Watch and listen."),
-    (158, "5-blackout", "Blackout, with the Phantom right behind you."),
+    (111, "4-skyway", "Skyway: it fades out of sight. Watch and listen."),
+    (157.5, "5-blackout", "Blackout, with the Phantom right behind you."),
 ]
 SIZES = {"screenshot": (1920, 1080), "hero": (3840, 2160), "poster": (1440, 2160),
          "box": (2160, 2160), "tile": (300, 300)}
@@ -127,7 +127,8 @@ def _staged(scale, gap, droid_y, phantom_y):
     _run(game, ART_AT_S)
     p, e = game.sim.player, game.sim.enemy
     p.y, p.vy, p.on_ground, p.state = float(droid_y), -2.0, False, "jump"
-    p.speed_boost_timer = p.shield_timer = p.magnet_timer = 0   # its own colours, untinted
+    p.speed_boost_timer = p.shield_timer = p.magnet_timer = 0   # its own colours, untinted:
+    p.boost = 0.0                       # the speed tint follows the boost's ease, not its timer
     e.world_x, e.y = p.world_x - gap, float(phantom_y)
     # The high ledges are cut off by any crop, half under the title: not in the picture
     game.sim.world.platforms = [pl for pl in game.sim.world.platforms if pl.y >= 260]

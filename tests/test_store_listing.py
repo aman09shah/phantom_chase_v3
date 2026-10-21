@@ -97,3 +97,80 @@ def test_the_certification_notes_name_holdback():
     words = set(clause.lower().replace(".", " ").split())
     keys = (game.DEFAULT_BINDINGS["holdback"], *game.ALTERNATE_KEYS["holdback"])
     assert {game.key_label(k).lower() for k in keys} <= words
+
+
+def test_each_screenshot_moment_shows_what_its_caption_says():
+    """The screenshots are moments of one scripted run, picked by the second.  Anything that
+    moves the run (1.9.0's full speed did) slides each moment off what its caption describes:
+    the Foundry shot lost its Phantom shot, the Skyway one its stealth, and the Blackout one
+    drew the Phantom ahead of the droid.  So play the tool's own run, without drawing it,
+    and check each moment for what its caption promises."""
+    import random
+    from phantom.headless import game as g
+    from phantom.players.archetypes import make_player
+    from phantom.seeding import set_seed
+    from phantom_chase import districts
+
+    shots = {name: mark for mark, name, _ in _tool_constant("SCREENSHOTS")}
+    seed, style = next(  # SEED, STYLE = ... is one statement in the tool
+        ast.literal_eval(node.value)
+        for node in ast.parse((ROOT / "tools" / "store_art.py").read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Tuple)
+        and [t.id for t in node.targets[0].elts] == ["SEED", "STYLE"])
+    random.seed(2024)
+    g.VFX_RNG.seed(2024)
+    game = g.Game()
+    game._save = lambda *a, **k: None
+    game.owned_abilities.update(_tool_constant("LOADOUT"))
+    set_seed(seed)
+    game.start_game()
+    game.state = g.STATE_PLAYING
+    player = make_player(style, 3)
+
+    seen = {}
+    frame = 0
+    for name, mark in sorted(shots.items(), key=lambda item: item[1]):
+        while frame < mark * 60:
+            game.sim.step(1 / 60, player(game.sim, frame))
+            game.sim.player.health = game.sim.player.max_health
+            frame += 1
+        p, e, cam = game.sim.player, game.sim.enemy, game.camera.x
+        on_screen = lambda x: 0 <= x - cam <= g.WIDTH
+        seen[name] = {
+            "district": districts.of_chunk(districts.chunk_at(p.world_x)).key,
+            "stealth": e.current_ability == "stealth",
+            "phantom_behind": on_screen(e.world_x) and e.world_x < p.world_x,
+            "shot": any(fb.active and on_screen(fb.x) for fb in e.fireballs),
+        }
+
+    assert seen["1-foundry"]["district"] == "foundry"
+    assert seen["1-foundry"]["shot"], "the Phantom fires"
+    assert seen["1-foundry"]["phantom_behind"] and not seen["1-foundry"]["stealth"]
+    assert seen["2-neon-row"]["district"] == "neon_row"
+    assert seen["3-the-stacks"]["district"] == "stacks"
+    assert seen["4-skyway"]["district"] == "skyway"
+    assert seen["4-skyway"]["stealth"], "it fades out of sight"
+    assert seen["5-blackout"]["district"] == "blackout"
+    assert seen["5-blackout"]["phantom_behind"], "the Phantom right behind you"
+
+
+def test_the_staged_art_draws_the_droid_in_its_own_colours():
+    """The hero, poster and box art clear the power-ups so the droid is drawn untinted.  The
+    speed power-up's tint follows how far its ease has run (``boost``), not its timer, since
+    1.9.0: clearing the timer alone left the art's droid olive, half way out of yellow.
+    Run in a child process, because importing the tool moves the data folder."""
+    import subprocess
+    import sys
+    probe = (
+        "import sys; sys.path.insert(0, sys.argv[1])\n"
+        "import store_art as sa\n"
+        "made = []\n"
+        "build = sa._game\n"
+        "sa._game = lambda scale: made.append(build(scale)) or made[-1]\n"
+        "sa._staged(1.0, 260, 420, 520)\n"
+        "p = made[-1].sim.player\n"
+        "print(p.speed_boost_timer, p.boost, p.shield_timer, p.magnet_timer)\n")
+    out = subprocess.run([sys.executable, "-c", probe, str(ROOT / "tools")], cwd=ROOT,
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert [float(v) for v in out.stdout.split()[-4:]] == [0, 0, 0, 0]

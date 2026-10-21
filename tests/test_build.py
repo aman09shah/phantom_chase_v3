@@ -100,3 +100,13 @@ def test_nothing_asks_for_scikit_learn():
     assert "scikit-learn" not in requirements
     build_app = (ROOT / "tools" / "build_app.py").read_text(encoding="utf-8")
     assert "--no-adaptive" not in build_app and "PHANTOM_BUILD_ADAPTIVE" not in build_app
+
+
+def test_the_readme_names_the_version_being_shipped():
+    """1.9.0 changed how the game plays, and the README still called 1.8.3 the next update: the
+    build reads VERSION (the version resource and the package are written from it), the README
+    is typed by hand."""
+    from phantom_chase import VERSION
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    header = " ".join(readme.split("\n\n", 2)[1].split())       # the note under the title
+    assert f"{VERSION} is the next update" in header

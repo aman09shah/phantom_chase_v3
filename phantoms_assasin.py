@@ -3666,6 +3666,12 @@ class HeliBomber:
         return max(HELI_DROP_INTERVAL_MIN_S, self.base_drop_interval - HELI_DROP_FASTER_PER_LEVEL * min(difficulty, 8.0)
                    - HELI_DROP_LATE_PER_LEVEL * max(0.0, difficulty - 8.0))
 
+    def next_drop_in(self, game_time, difficulty):
+        """Seconds until it lets go of its next bomb; inf while it is not up."""
+        if not self.active:
+            return float('inf')
+        return self.drop_interval(difficulty) - (game_time - self.drop_timer)
+
     def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
         """Bomb the spot the player will reach in HeliBomb.FALL_FRAMES at their current
         speed, on the highest surface there that is not above their feet."""
@@ -3791,6 +3797,27 @@ class InfiniteWorldGenerator:
     def landing_reach(self):
         """How far past a wall a jump over it can land, at the speed being played."""
         return int(_LANDING_REACH * self.speed_factor)
+
+    # Two of the places Holdback pays (tests/test_holdback_worth.py measures them, and the
+    # in-run Holdback tip fires before them): one definition of each, read by both.
+    def rooftop_runs(self):
+        """Each rooftop run, its roofs left to right: the roofs a full-speed jump overshoots.
+        Not the skyline past a pad or a vent, which is laid out for a full-speed throw."""
+        runs = {}
+        for roof in sorted((p for p in self.platforms if p.route), key=lambda p: p.x):
+            runs.setdefault(roof.chunk_id, []).append(roof)
+        return list(runs.values())
+
+    def coin_arcs(self):
+        """Each gap's arc of coins, as ((left, right) of the arc, (left, right) of its gap):
+        a jump flatter and shorter than a full-speed one, traced in coins."""
+        out = []
+        for left, right in self.trails:
+            coins = [c for c in self.coins if c.kind == 'trail' and left <= c.x <= right]
+            gap = next(((l, r) for l, r in self.gaps if left <= l and r <= right), None)
+            if coins and gap:
+                out.append(((left, right), gap))
+        return out
 
     def _clear_of_gaps(self, x, otype='barrier'):
         """Can an obstacle of this type, centred on x, sit on the ground here?
@@ -7229,7 +7256,8 @@ class Game:
             crash.mark_asked(CRASH_DIR, reports)
             self.crash_notice = (f"{len(reports)} crash report{'s' if len(reports) > 1 else ''} "
                                  f"saved in {paths.shown(CRASH_DIR)}")
-        self._tip = None; self._tip_since = 0.0; self._holdback_frames = 0
+        self._tip = None; self._tip_since = 0.0; self._holdback_frames = 0; self._holdback_why = None
+        self._holdback_asked = set()
         self._rebinding = None; self._controls_message = ""
         self._pad_rebinding = None; self._controls_view = 'keyboard'
         self._reset_armed = False
@@ -7485,7 +7513,8 @@ class Game:
             self._mission_news.append((self.shelf_note(*item), NEON_GREEN, self.game_time))
         if getattr(self, 'ranked', False):
             self._district_card = ('daily', None, 0.0)
-        self._tip = None; self._holdback_frames = 0
+        self._tip = None; self._holdback_frames = 0; self._holdback_why = None
+        self._holdback_asked = set()     # what the Holdback tip has asked about this run
         self.state = STATE_PLAYING
         if intro:
             self._runin = self.RUNIN_FRAMES     # beep_go waits for the landing
@@ -7757,12 +7786,19 @@ class Game:
         'dash': ('dash', "DASH THROUGH"),
         'shoot': ('shoot', "STUN IT"),
         'holdback': ('holdback', "HOLD TO EASE OFF: DON'T OVERSHOOT"),
+        # holdback's own tip, worded for a bomb: eased off long before the drop, it is aimed
+        # at the slower runner and lands on you
+        'holdback_bomb': ('holdback', "HOLD AS IT DROPS: IT LANDS AHEAD"),
         'perfect': ('dash', "NOW! DASH AS IT LUNGES: IT STAGGERS"),
     }
     TIP_MIN_S = 1.2           # a tip stays up at least this long, so it does not flicker
     HOLDBACK_TIP_FRAMES = TutorialSim.HOLDBACK_FRAMES     # holding back this long is using it
     JUMP_TIP_PX = 420         # a wall, spike or pit this close ahead prompts a jump
-    HOLDBACK_TIP_PX = 600     # a short landing or a launch pad this close ahead prompts a holdback
+    HOLDBACK_TIP_PX = 600     # a rooftop run or a gap's arc of coins this close ahead prompts a holdback
+    # A bomb's holdback tip comes up TIP_MIN_S before the drop, long enough to be read by
+    # then, and stays while easing off still lets the bomb land ahead: from the drop, about
+    # the time the ease down takes (tests/test_holdback_worth.py)
+    BOMB_TIP_AFTER_FRAMES = round(HOLDBACK_EASE_DOWN_S * 60)
     DASH_TIP_PX = 320         # the Phantom this close behind prompts a dash
 
     def _tip_snapshot(self):
@@ -7804,7 +7840,23 @@ class Game:
         if settled and not self._outranks(wanted, self._tip):
             return
         if wanted != self._tip:
+            if self._tip == 'holdback':
+                self._holdback_asked.add(self._holdback_why)
             self._tip, self._tip_since = wanted, self.game_time
+        if self._tip == 'holdback':
+            # what it is asking about: a place not yet asked about this run before one that was
+            why = self._holdback_for(self._holdback_asked) or self._holdback_for() or self._holdback_why
+            if why != self._holdback_why and self._holdback_why is not None:
+                self._holdback_asked.add(self._holdback_why)
+            self._holdback_why = why
+
+    def _tip_shown(self):
+        """The key and words of the tip that is up, or None."""
+        if self._tip is None:
+            return None
+        if self._tip == 'holdback' and self._holdback_why == 'bomb':
+            return self.TIP_TEXT['holdback_bomb']
+        return self.TIP_TEXT[self._tip]
 
     def _outranks(self, tip, showing):
         """Does *tip* come before *showing* in TIP_ORDER?"""
@@ -7822,8 +7874,11 @@ class Game:
         if tip == 'holdback':
             # Not before the jump tip, and never with the Phantom at your back: holding back
             # lets it gain, so there it is the wrong thing to be told.
-            return ('jump' in self.tips_done and p.on_ground and not 0 < behind < self.DASH_TIP_PX
-                    and self._landing_ahead_px() < self.HOLDBACK_TIP_PX)
+            # And once a run for each of the places it is for, until it is used: asked
+            # before every rooftop run, coin arc and bomb, it was up a fifth of a long run.
+            asked = () if self._tip == 'holdback' else self._holdback_asked
+            return ('jump' in self.tips_done and not 0 < behind < self.DASH_TIP_PX
+                    and self._holdback_for(asked) is not None)
         if tip == 'double_jump':
             return p.can_double_jump and not p.on_ground and p.jumps_left > 0 and p.vy > -6
         if tip == 'dash':
@@ -7839,28 +7894,38 @@ class Game:
                     and 0 < behind < PERFECT_DASH_PX + 40 and enemy.vx > p.running_speed())
         return False
 
-    def _landing_ahead_px(self, horizon=HOLDBACK_TIP_PX):
-        """How far ahead the next place to hold back for is: a launch pad, or a short landing
-        that overshooting costs you -- a ledge one jump up or down, shorter than a full-speed
-        jump, with a pit within that jump past its far end, or street between two pits shorter
-        than that jump; *horizon* if there is none.
+    def _holdback_for(self, asked=()):
+        """What there is to hold back for, where Holdback was measured to pay
+        (tests/test_holdback_worth.py), leaving out the places in *asked*: 'bomb', the
+        bomber's next bomb about to drop, or one just dropped while easing off still lands it
+        ahead; 'roofs', a rooftop run within HOLDBACK_TIP_PX; 'coins', a gap's arc of coins
+        within it; or None.
 
-        Every ledge used to count, and most stand over unbroken street, where overshooting
-        one only puts you back on the road: it was up a third of every run, teaching nothing."""
+        It used to fire before launch pads, ledges with a pit past them and the ground between
+        two pits, where overshooting looked as if it should cost.  Measured, holding back
+        there gained nothing, and at a pad it did worse: the skyline is laid out for a
+        full-speed throw."""
         p = self.player
+        heli = getattr(self, 'heli_bomber', None)
+        if heli is not None and 'bomb' not in asked:
+            # Its interval shortens with distance, so its clock runs fast as you go: judged at
+            # the difficulty you will have run to TIP_MIN_S on, the tip is up a real TIP_MIN_S
+            then = self.difficulty + self.TIP_MIN_S * 60 * max(p.vx, p.scroll_speed) / DIFFICULTY_STEP_PX
+            if (heli.next_drop_in(self.game_time, self.difficulty) > 0
+                    and heli.next_drop_in(self.game_time, then) <= self.TIP_MIN_S):
+                return 'bomb'
+            if any(b.falling and b.frame < self.BOMB_TIP_AFTER_FRAMES for b in heli.bombs):
+                return 'bomb'
+        if not (p.on_ground and p.y >= GROUND_Y):
+            return None             # both are run from the street: from a ledge over it, neither
         front = p.world_x + p.width / 2
-        reach = _JUMP_AIRTIME * p.scroll_speed * FULL_SPEED_MULT
-        gaps = sorted(g for g in self.world.gaps if g[1] > front)
-
-        def pit_past(x):
-            return any(left < x + reach and right > x for left, right in gaps)
-
-        ahead = [pl.x - front for pl in self.world.platforms
-                 if not pl.is_ground and pl.width < reach and abs(pl.y - p.y) <= _MAX_JUMP_HEIGHT
-                 and pit_past(pl.x + pl.width)]
-        ahead += [r1 - front for (_, r1), (l2, _) in zip(gaps, gaps[1:]) if l2 - r1 < reach]
-        ahead += [pad.x - PAD_W / 2 - front for pad in self.world.pads]
-        return min((d for d in ahead if 0 < d < horizon), default=horizon)
+        if 'roofs' not in asked and any(0 < run[0].x - front < self.HOLDBACK_TIP_PX
+                                        for run in self.world.rooftop_runs()):
+            return 'roofs'
+        if 'coins' not in asked and any(0 < gap[0] - front < self.HOLDBACK_TIP_PX
+                                        for _, gap in self.world.coin_arcs()):
+            return 'coins'
+        return None
 
     def _hazard_ahead_px(self, horizon=JUMP_TIP_PX):
         """How far ahead the next thing to jump is - a wall, spikes, a ledge at body
@@ -7891,7 +7956,7 @@ class Game:
         if self.tutorial:
             shown, since = self.sim.prompt(), self._prompt_since
         else:
-            shown = self.TIP_TEXT[self._tip] if self._tip is not None else None
+            shown = self._tip_shown()
             since = self._tip_since
         if shown is None:
             return
@@ -7903,20 +7968,25 @@ class Game:
         alpha = min(255, int(255 * (self.game_time - since) / 0.15)) // 32 * 32
         if alpha <= 0:
             return
-        self._draw_prompt(*shown, alpha)
+        # The Holdback tip is about what is just ahead -- a coin arc's line, the roof to come
+        # down on, a bomb's mark -- and, centred, it covered them.  It is only up with the
+        # Phantom well back, so behind the runner is clear: it ends at the runner instead.
+        self._draw_prompt(*shown, alpha, behind=not self.tutorial and self._tip == 'holdback')
 
-    def _prompt_at(self, width, height):
+    def _prompt_at(self, width, height, behind=False):
         """Where a prompt *width* x *height* goes: over the runner's head -- or, up on the
         skyline, under their feet, out of the band the Phantom's banner and the mission
-        news are drawn in, where it used to land on top of them."""
+        news are drawn in, where it used to land on top of them.  *behind*: ending at the
+        runner's front, as far as the screen's edge allows, rather than centred on them."""
         px = int(self.player.world_x - self.camera.get_x())
-        x = max(10, min(WIDTH - width - 10, px - width // 2))
+        left = px + self.player.width // 2 - width if behind else px - width // 2
+        x = max(10, min(WIDTH - width - 10, left))
         y = int(self.player.y - self.player.height) - height - 24
         if y < ChaserEnemy.BANNER_Y + ChaserEnemy.BANNER_H:
             y = int(self.player.y) + 12
         return x, y
 
-    def _draw_prompt(self, action, words, alpha=255):
+    def _draw_prompt(self, action, words, alpha=255, behind=False):
         """A key and a few words over the runner's head; words alone when no key is meant."""
         label = text_surface(words, 26, NEON_CYAN, alpha)
         if action is None:
@@ -7925,7 +7995,7 @@ class Game:
             key = text_surface(self.action_label(action), 26, WHITE, alpha)
             cap_w, cap_h = key.get_width() + 18, key.get_height() + 10
         width, height = cap_w + label.get_width() + 40, cap_h + 12
-        x, y = self._prompt_at(width, height)
+        x, y = self._prompt_at(width, height, behind)
         gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 10), (x, y))
         if key is not None:
             gfx.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)

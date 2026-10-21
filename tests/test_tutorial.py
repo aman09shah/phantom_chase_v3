@@ -418,7 +418,7 @@ def _running(g):
 def test_the_tutorial_prompt_is_drawn_over_the_runner(shell, monkeypatch):
     g = _running(shell)
     drawn = []
-    monkeypatch.setattr(g, "_draw_prompt", lambda action, words, alpha=255: drawn.append((action, words)))
+    monkeypatch.setattr(g, "_draw_prompt", lambda action, words, alpha=255, behind=False: drawn.append((action, words)))
     g._prompt_since -= 1                       # past its fade-in
     g.draw()
     assert drawn == [tut.COURSE[0].prompts[0][1:]]
@@ -430,7 +430,7 @@ def test_a_retry_prompt_says_again(shell, monkeypatch):
     g.update(1 / 60)
     g._prompt_since -= 1                       # a changed prompt fades in afresh; past that
     drawn = []
-    monkeypatch.setattr(g, "_draw_prompt", lambda action, words, alpha=255: drawn.append(words))
+    monkeypatch.setattr(g, "_draw_prompt", lambda action, words, alpha=255, behind=False: drawn.append(words))
     g.draw()
     assert drawn and drawn[0].startswith("AGAIN: ")
 

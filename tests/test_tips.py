@@ -67,28 +67,98 @@ def _short_landing_ahead(g, px=300, share=0.6, pit=True):
     return roof
 
 
+def _rooftop_run_ahead(g, px=300):
+    """A rooftop run starting *px* ahead, laid out as the world lays one: three roofs one safe
+    jump up, the steps between them inside a jump."""
+    x, y = g.sim.player.world_x + px, game.GROUND_Y - game._SAFE_JUMP_HEIGHT
+    roofs = []
+    for width, step in ((130, 75), (120, 70), (140, 0)):
+        roof = game.Platform(x, y, width, 25, chunk_id=999)
+        roof.route = True
+        roofs.append(roof)
+        x += width + step
+    g.sim.world.platforms.extend(roofs)
+    return roofs
+
+
+def _gap_ahead(g, px=300, coins=True):
+    """A pit *px* ahead, with the world's own arc of coins traced over it (or, *coins* False,
+    none)."""
+    left = g.sim.player.world_x + px
+    gap = (left, left + 120)
+    g.sim.world.gaps.append(gap)
+    if coins:
+        g.sim.world._arc(*gap, game.GROUND_Y, 999)
+    return gap
+
+
 def _clear_ahead(g, monkeypatch):
-    """Nothing to jump, nothing up ahead but what the test puts there, the Phantom far off,
-    and the jump tip already retired."""
+    """The runner on the street, nothing to jump, nothing up ahead but what the test puts
+    there, the Phantom far off, and the jump tip already retired."""
     monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 9999)
     w, p = g.sim.world, g.sim.player
     w.platforms[:] = [pl for pl in w.platforms if pl.is_ground]
     w.pads.clear()
     w.gaps[:] = [gp for gp in w.gaps if gp[1] < p.world_x]
-    p.on_ground = True
+    w.obstacles[:] = [o for o in w.obstacles if o.x < p.world_x]
+    p.on_ground, p.y = True, float(game.GROUND_Y)       # on the street
     g.tips_done.add("jump")
     _phantom_behind(g, 900)
 
 
-def test_the_holdback_tip_shows_before_a_short_landing_with_a_pit_past_it(g, monkeypatch):
+# ---- where the Holdback tip fires: where Holdback was measured to pay ------------------------
+# tests/test_holdback_worth.py measured it: it pays on a rooftop run, over a gap's arc of coins
+# and under a falling bomb; at a launch pad it does worse, and on a ledge with a pit past it
+# (or the ground between two pits, which the world never lays) it gains nothing.
+
+def test_the_holdback_tip_shows_before_a_rooftop_run(g, monkeypatch):
+    """A full-speed jump off one roof carries past the next: held back, you stay up there."""
     _clear_ahead(g, monkeypatch)
     assert _tick(g) is None
-    roof = _short_landing_ahead(g)
+    _rooftop_run_ahead(g)
     assert _tick(g) == "holdback"
     assert g.TIP_TEXT["holdback"][0] == "holdback"         # drawn with the Holdback key's own name
-    roof.width = int(_reach(g) * 1.5)
     g._tip = None
-    assert _tick(g) is None                                # a full-speed jump cannot overshoot that one
+    g.sim.world.platforms[:] = [pl for pl in g.sim.world.platforms if pl.is_ground]
+    _rooftop_run_ahead(g, px=g.HOLDBACK_TIP_PX + 50)
+    assert _tick(g) is None                                # not yet: too far off to matter
+
+
+def test_the_holdback_tip_shows_before_a_gap_with_an_arc_of_coins(g, monkeypatch):
+    """The arc traces a jump flatter and shorter than a full-speed one: held back, you take it."""
+    _clear_ahead(g, monkeypatch)
+    _gap_ahead(g, coins=False)
+    assert _tick(g) is None                                # a bare pit is a jump, not a holdback
+    _clear_ahead(g, monkeypatch)
+    _gap_ahead(g)
+    assert any(c.kind == "trail" for c in g.sim.world.coins), "the world laid no arc to test with"
+    assert _tick(g) == "holdback"
+
+
+def test_no_holdback_tip_for_the_street_from_a_ledge_over_it(g, monkeypatch):
+    """A rooftop run and a gap's arc are run from the street: up on a ledge over it, holding
+    back for them is no help (the tip came up there, on the skyline, over a street arc)."""
+    _clear_ahead(g, monkeypatch)
+    _rooftop_run_ahead(g)
+    _gap_ahead(g, px=500)
+    g.sim.player.y = float(game.GROUND_Y - game._SAFE_JUMP_HEIGHT)
+    assert _tick(g) is None
+    g.sim.player.y = float(game.GROUND_Y)
+    assert _tick(g) == "holdback"
+
+
+def test_no_holdback_tip_before_a_launch_pad(g, monkeypatch):
+    """The skyline past a pad is laid out for a full-speed throw: held back, you fall short."""
+    _clear_ahead(g, monkeypatch)
+    g.sim.world.pads.append(game.LaunchPad(g.sim.player.world_x + 300, game.GROUND_Y))
+    assert _tick(g) is None
+
+
+def test_no_holdback_tip_before_a_ledge_with_a_pit_past_it(g, monkeypatch):
+    """Landing on it held back gained no coins and saved no falls."""
+    _clear_ahead(g, monkeypatch)
+    _short_landing_ahead(g)
+    assert _tick(g) is None
 
 
 def test_no_holdback_tip_over_a_ledge_with_unbroken_street_under_it(g, monkeypatch):
@@ -98,25 +168,83 @@ def test_no_holdback_tip_over_a_ledge_with_unbroken_street_under_it(g, monkeypat
     assert _tick(g) is None
 
 
-def test_the_holdback_tip_shows_before_short_ground_between_two_pits(g, monkeypatch):
+def test_no_holdback_tip_before_short_ground_between_two_pits(g, monkeypatch):
     _clear_ahead(g, monkeypatch)
     x = g.sim.player.world_x
     g.sim.world.gaps += [(x + 250, x + 330), (x + 330 + _reach(g) * 0.5, x + 430 + _reach(g) * 0.5)]
-    assert _tick(g) == "holdback"
-    g.sim.world.gaps[-1] = (x + 330 + _reach(g) * 1.5, x + 430 + _reach(g) * 1.5)
-    g._tip = None
-    assert _tick(g) is None                                # room to come down at full speed
+    assert _tick(g) is None
 
 
-def test_the_holdback_tip_shows_before_a_launch_pad(g, monkeypatch):
+def _heli_due(g, in_s):
+    """The bomber up, its next bomb *in_s* seconds off."""
+    heli = g.sim.heli_bomber
+    heli.active, heli.appear_anim = True, 1.0
+    heli.drop_timer = g.game_time - (heli.drop_interval(g.difficulty) - in_s)
+    return heli
+
+
+def test_the_holdback_tip_shows_before_a_bomb_drops(g, monkeypatch):
+    """Up long enough before the drop to be read, and saying when: eased off long before it
+    lets go, the bomb is aimed at the slower runner, and lands on you."""
     _clear_ahead(g, monkeypatch)
-    g.sim.world.pads.append(game.LaunchPad(g.sim.player.world_x + 300, game.GROUND_Y))
+    _heli_due(g, g.TIP_MIN_S * 2)
+    assert _tick(g) is None                                # not yet
+    _heli_due(g, g.TIP_MIN_S - 1 / 60)
     assert _tick(g) == "holdback"
+    action, words = g._tip_shown()
+    assert action == "holdback" and words != g.TIP_TEXT["holdback"][1]
+    assert g.TIP_TEXT["holdback_bomb"] == (action, words)
+
+
+def _under_the_bomber(g, monkeypatch, ease_off_at):
+    """A clear street at full speed, the bomber's next bomb 2 x TIP_MIN_S off, played by a runner who
+    eases off *ease_off_at* frames after it drops and has not learnt the tip: (the frames the
+    tip is up, the frame the bomb dropped, whether it hit)."""
+    _clear_ahead(g, monkeypatch)
+    sim = g.sim
+    w = sim.world
+    w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
+    for name in ("gaps", "obstacles", "pads", "vents", "coins", "powerups", "trails"):
+        getattr(w, name)[:] = []
+    w.update = lambda *a, **k: None
+    sim.enemy.active = False
+    sim.cyber_gun.appear_time = sim.heli_bomber.appear_time = float("inf")
+    for _ in range(60):                                         # up to full speed
+        sim.step(1 / 60, NO_KEYS)
+    heli = _heli_due(g, 2 * g.TIP_MIN_S)
+    monkeypatch.setattr(g, "_retire_tip", lambda tip: None)
+    up, dropped, hp = [], None, sim.player.health
+    for frame in range(int(4 * g.TIP_MIN_S * 60) + game.BOMB_FALL_FRAMES):
+        keys = HOLDBACK if dropped is not None and frame - dropped >= ease_off_at else NO_KEYS
+        before = g._tip_snapshot()
+        sim.step(1 / 60, keys)
+        g._update_tips(before, keys)
+        if dropped is None and heli.bombs:
+            dropped = frame
+        if g._tip == "holdback":
+            up.append(frame)
+    assert dropped is not None, "no bomb fell"
+    return up, dropped, sim.player.health < hp
+
+
+def test_the_bomb_tip_stays_up_while_easing_off_still_lets_it_land_ahead(g, monkeypatch, tmp_path):
+    """Played: it comes up TIP_MIN_S before the drop, is still up when the bomb lets go, and
+    comes down while easing off still works -- the frame after it goes, easing off is not hit."""
+    up, dropped, hit = _under_the_bomber(g, monkeypatch, 1)
+    assert not hit, "eased off as it dropped, and hit all the same"
+    assert up[0] <= dropped - round(g.TIP_MIN_S * 60) + 1, (up[0], dropped)
+    assert up == list(range(up[0], up[-1] + 1)) and up[-1] > dropped, "it went before the drop"
+    assert up[-1] < dropped + game.BOMB_FALL_FRAMES
+    last = up[-1] - dropped
+    late = game.Game()
+    late.start_game()
+    late.update(1 / 60)
+    assert not _under_the_bomber(late, monkeypatch, last + 1)[2], "up past the last moment easing off works"
 
 
 def test_the_holdback_tip_retires_once_used(g, monkeypatch):
     _clear_ahead(g, monkeypatch)
-    _short_landing_ahead(g)
+    _rooftop_run_ahead(g)
     assert _tick(g) == "holdback"
     for _ in range(g.HOLDBACK_TIP_FRAMES - 1):
         _tick(g, HOLDBACK)
@@ -131,25 +259,54 @@ def test_no_holdback_tip_with_the_phantom_close_behind(g, monkeypatch):
     """Holding back lets it gain: with it at your back it is the wrong thing to be told.  (The
     tip it replaced said HOLD TO SPRINT: IT'S BEHIND YOU.)"""
     _clear_ahead(g, monkeypatch)
-    _short_landing_ahead(g)
+    _rooftop_run_ahead(g)
     _phantom_behind(g, g.DASH_TIP_PX - 10)
     assert _tick(g) is None
     _phantom_behind(g, g.DASH_TIP_PX + 10)
     assert _tick(g) == "holdback"
 
 
+def test_no_bomb_tip_with_the_phantom_close_behind(g, monkeypatch):
+    _clear_ahead(g, monkeypatch)
+    _heli_due(g, g.TIP_MIN_S / 2)
+    _phantom_behind(g, g.DASH_TIP_PX - 10)
+    assert _tick(g) is None
+    _phantom_behind(g, g.DASH_TIP_PX + 10)
+    assert _tick(g) == "holdback"
+
+
+def test_the_holdback_tip_asks_once_a_run_for_each_place_it_is_for(g, monkeypatch):
+    """Asked before every rooftop run, coin arc and bomb of a run, a player who had not yet
+    used it saw it a fifth of a long run, eight times a minute."""
+    _clear_ahead(g, monkeypatch)
+    _rooftop_run_ahead(g)
+    assert _tick(g) == "holdback"
+    g.sim.world.platforms[:] = [pl for pl in g.sim.world.platforms if pl.is_ground]
+    g._tip_since -= g.TIP_MIN_S
+    assert _tick(g) is None                                # past it, not taken
+    _rooftop_run_ahead(g)
+    assert _tick(g) is None                                # not again for a rooftop run this run
+    _gap_ahead(g)
+    assert _tick(g) == "holdback"                          # a coin arc is asked about in its own right
+    g.start_game()
+    g.update(1 / 60)
+    _clear_ahead(g, monkeypatch)
+    _rooftop_run_ahead(g)
+    assert _tick(g) == "holdback"                          # and the next run asks again
+
+
 def test_the_holdback_tip_waits_for_the_jump_tip(g, monkeypatch):
     """It was the first tip a new player ever saw, five seconds in, before being told to jump."""
     _clear_ahead(g, monkeypatch)
     g.tips_done.discard("jump")
-    _short_landing_ahead(g)
+    _rooftop_run_ahead(g)
     assert _tick(g) is None
 
 
 def test_the_double_jump_tip_cuts_in_front_of_the_holdback_tip(g, monkeypatch):
     """The last tip in the order: the moves the player has come first."""
     _clear_ahead(g, monkeypatch)
-    _short_landing_ahead(g)
+    _rooftop_run_ahead(g)
     assert _tick(g) == "holdback"
     p = g.sim.player
     p.can_double_jump, p.on_ground, p.jumps_left, p.vy = True, False, 1, 0.0
@@ -168,7 +325,7 @@ def test_a_save_that_retired_the_sprint_tip_still_gets_the_holdback_tip(tmp_path
     shell.start_game()
     shell.update(1 / 60)
     _clear_ahead(shell, monkeypatch)
-    _short_landing_ahead(shell)
+    _rooftop_run_ahead(shell)
     assert _tick(shell) == "holdback"
 
 
@@ -214,6 +371,26 @@ def test_a_tip_never_sits_in_the_banners_band(g, feet):
     over = y + 44 <= p.y - p.height
     under = y >= p.y
     assert over or under, "the tip is drawn across the runner"
+
+
+def test_the_holdback_tip_ends_at_the_runner_clear_of_what_is_ahead(g, monkeypatch):
+    """Centred over the runner it reached half its width ahead, over the coin arc, the roof or
+    the bomb's mark it was asking about.  It is only up with the Phantom well back, so it is
+    drawn behind instead; the other prompts stay centred."""
+    p = g.sim.player
+    g.camera.x, g.camera.shake = p.world_x - game.WIDTH / 2, 0      # mid-screen: no edge in the way
+    front = p.world_x + p.width / 2 - g.camera.x
+    x, _ = g._prompt_at(400, 44, behind=True)
+    assert x + 400 <= front + 1
+    x, _ = g._prompt_at(400, 44)
+    assert x + 400 > front                                     # centred, it reaches ahead
+    drawn = []
+    monkeypatch.setattr(g, "_draw_prompt", lambda *a, behind=False: drawn.append(behind))
+    g.state = game.STATE_PLAYING
+    for tip in ("holdback", "jump"):
+        g._tip, g._tip_since = tip, g.game_time - 1
+        g._draw_tip()
+    assert drawn == [True, False]
 
 
 def test_the_hazard_probe_runs_on_the_real_world(g):
@@ -269,7 +446,7 @@ def test_a_settled_tip_is_not_replaced_by_a_less_urgent_one(g, monkeypatch):
     _clear_ahead(g, monkeypatch)
     g._tip, g._tip_since = "vent", g.game_time
     g.player.lift, g.player.lifting = 1.0, False
-    _short_landing_ahead(g)                           # would otherwise ask you to hold back
+    _rooftop_run_ahead(g)                             # would otherwise ask you to hold back
     assert _tick(g) == "vent"
 
 

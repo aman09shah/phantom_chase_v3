@@ -89,11 +89,9 @@ ROOF_LOOKAHEADS = (45, 75, 105)
 
 
 def _rooftop_runs(sim):
-    roofs = sorted((p for p in sim.world.platforms if p.route), key=lambda p: p.x)
-    runs = {}
-    for r in roofs:
-        runs.setdefault(r.chunk_id, []).append(r)
-    return [rs for rs in runs.values() if rs[0].x > 6 * game.CHUNK_WIDTH]
+    """The world's rooftop runs -- the ones the in-run Holdback tip fires before -- past the
+    opening chunks."""
+    return [rs for rs in sim.world.rooftop_runs() if rs[0].x > 6 * game.CHUNK_WIDTH]
 
 
 def _ride_rooftops(seed, index, lookahead, hold_back):
@@ -162,13 +160,9 @@ ARC_LOOKAHEADS = (40, 70, 100, 130)
 
 
 def _arcs(sim):
-    out = []
-    for left, right in sim.world.trails:
-        coins = [c for c in sim.world.coins if c.kind == 'trail' and left <= c.x <= right]
-        gap = next(((l, r) for l, r in sim.world.gaps if left <= l and r <= right), None)
-        if coins and gap and left > 6 * game.CHUNK_WIDTH:
-            out.append(((left, right), gap))
-    return out
+    """The world's arcs of coins over a gap -- the ones the in-run Holdback tip fires before --
+    past the opening chunks."""
+    return [(span, gap) for span, gap in sim.world.coin_arcs() if span[0] > 6 * game.CHUNK_WIDTH]
 
 
 def _jump_an_arc(seed, index, lookahead, hold_back):

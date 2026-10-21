@@ -68,7 +68,7 @@ def test_it_catches_a_runner_who_runs_into_a_wall_instead_of_jumping_onto_it():
     sim, wall = _runner_at_a_wall(ahead=70)
     hp = sim.player.health
     for _ in range(600):
-        sim.step(1 / 60, Keys({game.pygame.K_RIGHT}))
+        sim.step(1 / 60, Keys())                # nothing held: it runs on into the wall
         if sim.player.health < hp:
             return
     e = sim.enemy

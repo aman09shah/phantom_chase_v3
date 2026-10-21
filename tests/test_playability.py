@@ -26,10 +26,10 @@ SEEDS = (0, 1, 2, 3, 4, 5)
 # chaser is visible while the gap is under 400px.
 VISIBLE_GAP = 400.0
 
-HOLDING_FORWARD = Keys({game.pygame.K_RIGHT})   # the common way to play
+FULL_SPEED = Keys()   # nothing held: the runner runs at full speed, as holding Right once did
 
 
-def chase_stats(seed, keys=HOLDING_FORWARD, max_steps=3600):
+def chase_stats(seed, keys=FULL_SPEED, max_steps=3600):
     set_seed(seed)
     sim = make_sim()
     sim.reset()
@@ -85,7 +85,7 @@ def test_the_chaser_eventually_catches_a_forward_running_player(seed):
 
 
 def test_an_idle_player_is_caught_quickly():
-    """Standing still should be punished well inside a normal run."""
+    """Doing nothing at all -- not a jump, not a dash -- should be punished well inside a normal run."""
     stats = chase_stats(0, keys=Keys(), max_steps=7200)
     assert stats["died"]
     assert stats["steps"] < 3600
@@ -102,7 +102,7 @@ def test_sprint_can_out_pace_a_forward_running_player():
     sim = make_sim()
     sim.reset()
     for _ in range(1200):                      # past the opening grace
-        sim.step(1 / 60, HOLDING_FORWARD)
+        sim.step(1 / 60, FULL_SPEED)
 
     enemy, player = sim.enemy, sim.player
     sprint_speed = enemy.speed * enemy.SPRINT_MULT
@@ -124,7 +124,7 @@ def test_sprint_can_out_pace_a_forward_running_player():
 LONG_SEEDS = tuple(range(8))
 
 
-def immortal_chase(seed, steps=7200, keys=HOLDING_FORWARD):
+def immortal_chase(seed, steps=7200, keys=FULL_SPEED):
     set_seed(seed)
     sim = make_sim()
     sim.reset()

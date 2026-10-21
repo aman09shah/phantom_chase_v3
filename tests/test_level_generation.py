@@ -212,12 +212,12 @@ def test_no_ledge_you_can_walk_under_reaches_a_gap(seed):
 
 
 def _careful_jumper():
-    """Hold forward; jump a wall or gap within 90px, holding the key for a full jump."""
+    """Run at full speed; jump a wall or gap within 90px, holding the key for a full jump."""
     pg = game.pygame
     state = {"hold": 0, "rest": 0}
 
     def act(sim, step):
-        held = {pg.K_RIGHT}
+        held = set()
         p = sim.player
         if state["hold"]:
             held.add(pg.K_SPACE)

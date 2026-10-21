@@ -143,7 +143,7 @@ def _ground(dash):
     sim.reset()
     x0 = sim.player.world_x
     for f in range(40):
-        sim.step(1 / 60, Keys({pg.K_RIGHT, pg.K_LSHIFT} if dash and f == 0 else {pg.K_RIGHT}))
+        sim.step(1 / 60, Keys({pg.K_LSHIFT} if dash and f == 0 else ()))     # nothing held: full speed
     return sim.player.world_x - x0
 
 
@@ -158,7 +158,7 @@ def _charge_ground(charge):
     sim.reset()
     x0 = sim.player.world_x
     for f in range(40):
-        sim.step(1 / 60, Keys({pg.K_RIGHT, pg.K_b} if charge and f == 0 else {pg.K_RIGHT}))
+        sim.step(1 / 60, Keys({pg.K_b} if charge and f == 0 else ()))
     return sim.player.world_x - x0
 
 

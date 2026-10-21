@@ -9729,7 +9729,7 @@ class Game:
                 "SPACE / W / UP  —  Jump  (hold for higher jump)",
                 f"LEFT / A        —  Holdback: you run at full speed ({FULL_SPEED_MULT:g}x the street's pace)",
                 "                    by yourself. Hold to ease off to the street's pace, on the ground",
-                "                    or in the air: land a short rooftop, line up a pad, let a lunge close.",
+                "                    or in the air: stay on the roofs, keep a coin line, let a bomb land ahead.",
                 f"SPACE (in air)  —  Double Jump  (earned at {dict(MOVE_UNLOCKS_M)['double_jump']} m)",
                 f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
                 "                    One per press. Dash again the moment it recharges and it tires:",

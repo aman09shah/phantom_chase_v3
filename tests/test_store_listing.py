@@ -7,6 +7,7 @@ The tool is read, not imported: importing it moves the data folder to a throwawa
 
 import ast
 import json
+import re
 from pathlib import Path
 
 from phantom_chase import SUPPORT_EMAIL
@@ -86,6 +87,20 @@ def test_the_listing_does_not_mention_what_was_removed():
     still selling either describes a game nobody can download."""
     assert "adaptive" not in LISTING.lower()
     assert "sprint" not in LISTING.lower()
+
+
+_PAD = re.compile(r"(?<![\w-])pads?\b")       # a launch pad, not a d-pad
+
+
+def test_holdback_is_not_sold_for_launch_pads():
+    """Holdback onto a launch pad lands fewer rooftops than full speed (the skyline is laid out for
+    a full-speed throw), and the in-run tip no longer points at pads; the listing and the README
+    both told the player to hold back for one."""
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for text in (LISTING, readme):
+        for line in text.splitlines():
+            if "hold back" in line.lower() or "holdback" in line.lower():
+                assert not _PAD.search(line.lower()), line
 
 
 def test_the_certification_notes_name_holdback():

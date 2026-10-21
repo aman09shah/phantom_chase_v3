@@ -7,6 +7,8 @@ killed outright, armour worth "+25 max HP", and nothing at all about bulkheads o
 it gives a number, the number comes from the tuning, so it cannot drift again.
 """
 
+import re
+
 import pytest
 
 from phantom.headless import game
@@ -107,3 +109,17 @@ def test_the_guide_teaches_holdback_with_the_games_full_speed(g, monkeypatch):
                or line.startswith(" "))
     monkeypatch.setattr(game, "FULL_SPEED_MULT", 1.25)
     assert "1.25x" in "\n".join(next(lines for title, _, lines in g._get_guide_sections() if title == "CONTROLS"))
+
+
+def test_the_guide_does_not_send_holdback_to_a_pad(g):
+    """Holdback onto a launch pad lands fewer rooftops than full speed: the guide said to hold back
+    to line one up."""
+    controls = next(lines for title, _, lines in g._get_guide_sections() if title == "CONTROLS")
+    start = next(i for i, line in enumerate(controls) if line.startswith("LEFT / A"))
+    block = [controls[start]]
+    for line in controls[start + 1:]:
+        if not line.startswith(" "):
+            break
+        block.append(line)
+    assert len(block) > 1
+    assert not any(re.search(r"(?<![\w-])pads?\b", line.lower()) for line in block), block

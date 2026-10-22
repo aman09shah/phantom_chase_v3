@@ -61,10 +61,21 @@ def texts(layout):
 
 def test_the_key_labels_follow_a_rebinding(g):
     words = texts(draw(g))
-    assert words['dash_key'] == game.key_label(g.input.bindings['dash'])
-    assert words['bt_key'] == game.key_label(game.BREAKTHROUGH_KEY)
+    assert words['dash_key'] == game.short_key_label(g.input.bindings['dash'])
+    assert words['bt_key'] == game.short_key_label(game.BREAKTHROUGH_KEY)
     g.input.bindings['dash'] = pg.K_RSHIFT
-    assert texts(draw(g))['dash_key'] == game.key_label(pg.K_RSHIFT) == "RIGHT SHIFT"
+    assert texts(draw(g))['dash_key'] == game.short_key_label(pg.K_RSHIFT) == "R SHIFT"
+
+
+@pytest.mark.parametrize("key, cap", [(pg.K_LSHIFT, "SHIFT"), (pg.K_RSHIFT, "R SHIFT"), (pg.K_LCTRL, "CTRL"),
+                                      (pg.K_RALT, "R ALT"), (pg.K_RETURN, "ENTER"), (pg.K_b, "B"),
+                                      (pg.K_LEFT, "LEFT"), (pg.K_SPACE, "SPACE")])
+def test_the_keycaps_use_short_key_names(g, key, cap):
+    """The keycaps said LEFT SHIFT where a keyboard says SHIFT: Aman asked for the short names, the
+    ones printed on the keys.  Only the left/right twins and RETURN shorten; an arrow keeps its name."""
+    g.input.last_device = 'keyboard'
+    g.input.bindings['dash'] = key
+    assert texts(draw(g))['dash_key'] == cap
 
 
 def test_breakthrough_s_key_is_named_from_its_binding_not_typed_in(g, monkeypatch):
@@ -79,7 +90,7 @@ def test_the_key_labels_name_the_pad_when_it_was_the_last_thing_used(g):
     assert words['dash_key'] == g.input.pad_label('dash')
     assert words['bt_key'] == f"{game.pad.label('lt', 'playstation')}+{game.pad.label('rt', 'playstation')}" == "L2+R2"
     g.input.last_device = 'keyboard'
-    assert texts(draw(g))['dash_key'] == game.key_label(g.input.bindings['dash'])
+    assert texts(draw(g))['dash_key'] == game.short_key_label(g.input.bindings['dash'])
 
 
 def test_without_the_dash_there_is_no_dash_row(g):

@@ -729,6 +729,17 @@ def key_label(key):
     return pygame.key.name(key).upper() or f"KEY {key}"
 
 
+def short_key_label(key):
+    """A key as its keycap prints it, for the HUD: LEFT SHIFT is SHIFT, RIGHT SHIFT is R SHIFT,
+    RETURN is ENTER.  Arrow keys keep their names (they have no LEFT/RIGHT twin to tell apart)."""
+    name = key_label(key)
+    if name.startswith("LEFT ") and len(name) > 5:
+        return name[5:]
+    if name.startswith("RIGHT ") and len(name) > 6:
+        return "R " + name[6:]
+    return "ENTER" if name == "RETURN" else name
+
+
 # How the runner moves, for the Daily Run's ghost: a ghost run under other movement is
 # not a run this one could match.  1 (never stored) was sprint on Right; 2 is full
 # speed with Holdback.  A version, like SCORE_VERSION, not a balance number.
@@ -8469,17 +8480,19 @@ class Game:
         self._refresh_control_labels()
         self._save(bank_coins=False)
 
-    def action_label(self, action):
-        """The key or button for *action*, on whatever the player is using."""
+    def action_label(self, action, short=False):
+        """The key or button for *action*, on whatever the player is using; *short* names a key as
+        its keycap prints it (the HUD's keycaps)."""
+        name = short_key_label if short else key_label
         if action == 'breakthrough':                # not rebindable yet: B, or both triggers
             on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
             if not on_pad:
-                return key_label(BREAKTHROUGH_KEY)
+                return name(BREAKTHROUGH_KEY)
             family = self.input.pad_family()
             return f"{pad.label('lt', family)}+{pad.label('rt', family)}"
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
             return self.input.pad_label(action)
-        return key_label(self.input.bindings[action])
+        return name(self.input.bindings[action])
 
     def reset_bindings(self):
         self.input.bindings = dict(DEFAULT_BINDINGS)
@@ -9402,11 +9415,11 @@ class Game:
         if p.can_dash:
             ready = p.dash_cooldown <= 0 and p.dash_timer <= 0
             frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)))
-            dash = hud.Gauge(self.action_label('dash'), frac, hud.blocks(DASH_COOLDOWN, HUD_DASH_BLOCK_S),
+            dash = hud.Gauge(self.action_label('dash', short=True), frac, hud.blocks(DASH_COOLDOWN, HUD_DASH_BLOCK_S),
                              ready, hud.DASH_COLOUR, hud.DASH_LIT, fatigue=bool(p.dash_fatigue) and not ready)
         ready = p.breakthrough_cooldown <= 0
         frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN))
-        bt = hud.Gauge(self.action_label('breakthrough'), frac,
+        bt = hud.Gauge(self.action_label('breakthrough', short=True), frac,
                        hud.blocks(BREAKTHROUGH_COOLDOWN, HUD_BREAKTHROUGH_BLOCK_S), ready, hud.BT_COLOUR, hud.BT_LIT)
         # Holdback lights the gauges by as much as it is speeding them, which is nothing at 1x
         hold = p.catching_breath if HOLDBACK_RECHARGE_MULT > 1 else 0.0

@@ -7049,6 +7049,7 @@ class SimCore:
         self.player.lift = max((v.lift_for(body) for v in self.world.vents), default=0.0)
         if self.enemy is not None and self.enemy.active:
             self.player.aim = 1 if self.enemy.world_x > self.player.world_x else -1
+        ran_from = self.player.world_x         # how far the runner goes this frame: the magnet's pull follows it
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
         if self.player.dash_started and self._perfect_dash():
             events['perfect'] = True
@@ -7144,6 +7145,7 @@ class SimCore:
 
         # Coin collection
         base_collect = COIN_PICKUP_RADIUS_UPGRADED if self.owned_abilities.get('magnet_upgrade') else COIN_PICKUP_RADIUS
+        ran = max(0.0, self.player.world_x - ran_from)
         for coin in self.world.coins:
             if not coin.collected:
                 dx = coin.x - self.player.world_x
@@ -7151,7 +7153,16 @@ class SimCore:
                 collect_range = base_collect * 2 if self.player.magnet_timer > 0 else base_collect
                 magnet_pull = MAGNET_PULL_RADIUS_UPGRADED if self.owned_abilities.get('magnet_upgrade') else MAGNET_PULL_RADIUS
                 if self.player.magnet_timer > 0 and math.hypot(dx, dy) < magnet_pull:
-                    coin.x += (-dx * 0.1); coin.y += (-dy * 0.1)
+                    # A tenth of the way in, each frame -- in the runner's frame for a coin behind
+                    # it, so it comes along as far as the runner went as well.  Pulled in the world
+                    # alone it closed only while a tenth of its distance beat the runner's speed,
+                    # and at the speed power-up or in a dash it hung 100-150 px behind, in the
+                    # pull and out of reach, and floated along through the chase.
+                    if dx < 0:
+                        coin.x = min(coin.x + ran - dx * 0.1, self.player.world_x)
+                    else:
+                        coin.x -= dx * 0.1
+                    coin.y += (-dy * 0.1)
                 if math.hypot(dx, dy) < collect_range:
                     coin.collected = True; self.player.coins += 1
                     self.player.coins_collected += 1

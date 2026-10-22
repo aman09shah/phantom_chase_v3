@@ -26,9 +26,7 @@ LOADOUTS = [
     {"shoot": 1, "dash": 1},
     {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "revival_potion": 3,
      "magnet_upgrade": 1, "score_mult": 1},
-    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "overclock"},
-    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "featherweight"},
-    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "ironclad"},
+    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "ironclad"},     # a save from when perks were sold
 ]
 
 
@@ -39,7 +37,6 @@ def test_the_numbers_shown_are_the_numbers_played_with(abilities):
     player = sim.player
     assert shown["INTEGRITY PIPS"] == player.max_health
     assert shown["DOUBLE JUMP"] == player.can_double_jump
-    assert shown["PERFECT DASH STUN"] == sim.perfect_stun_mult
     if "DASH RECHARGE" in shown:
         assert shown["DASH RECHARGE"] == player.dash_cooldown_max
     if "BLASTER RECHARGE" in shown:
@@ -64,13 +61,10 @@ def test_buying_a_level_moves_exactly_what_it_says():
     assert (stun.was, stun.now, stun.direction) == ("1.5 s", "2.5 s", 1)
 
 
-def test_a_trade_shows_both_halves():
-    """A skin that buys pips with the double jump has one of each, and says so."""
-    worn = {"armor_level": 4, "double_jump": 1, "perk": "overclock"}
-    moved = _moved(worn, {**worn, "perk": "ironclad"})
-    assert moved["INTEGRITY PIPS"].direction == 1
-    assert moved["DOUBLE JUMP"].direction == -1
-    assert moved["PERFECT DASH STUN"].direction == -1
+def test_a_move_the_new_loadout_cannot_make_reads_as_lost():
+    """compare() still says what a change costs, as well as what it buys."""
+    lost = _moved({"dash": 1}, {})["DASH RECHARGE"]
+    assert (lost.now, lost.direction, lost.now_part) == ("-", -1, 0.0)
 
 
 def test_a_bar_is_fuller_when_the_stat_is_better():
@@ -90,12 +84,11 @@ def test_every_stat_has_a_length_it_can_be_drawn_at():
             assert stat.label in loadout.FULL, stat.label
 
 
-def test_a_cooldown_that_only_looks_the_same_still_counts_as_a_change():
-    """Rounding the value before comparing would have hidden this one."""
-    worn = {"dash": 3, "perk": "featherweight"}
-    faster = _stat(worn, "DASH RECHARGE")
-    plain = _stat({"dash": 3}, "DASH RECHARGE")
-    assert faster.value < plain.value and faster.text != plain.text
+def test_a_cooldown_is_compared_in_frames_not_in_its_text():
+    """Rounding the value before comparing would hide a change of a frame or two."""
+    faster = _stat({"dash": 3}, "DASH RECHARGE")
+    plain = _stat({"dash": 1}, "DASH RECHARGE")
+    assert (faster.value, plain.value) == (game.DASH_COOLDOWN_FAST, game.DASH_COOLDOWN)
 
 
 def test_nothing_changes_reads_as_nothing():
@@ -113,3 +106,10 @@ def test_the_shop_prose_agrees_with_the_constants():
         assert len(moved) == 1, desc
         assert moved[0].was.replace(".0 s", " s") == was, (desc, moved[0].was)
         assert moved[0].now.replace(".0 s", " s") == now, (desc, moved[0].now)
+
+
+@pytest.mark.parametrize("perk", ["overclock", "featherweight", "ironclad"])
+def test_a_saved_perk_changes_no_number_the_shop_shows(perk):
+    """The perks are out of the game for now: one left equipped in a save reads as none."""
+    plain = {"armor_level": 2, "dash": 3, "double_jump": 1}
+    assert loadout.stats({**plain, "perk": perk}) == loadout.stats(plain)

@@ -51,8 +51,8 @@ def test_the_shop_is_three_tabs_that_hold_everything_once(g):
         tabs[tab] = [r["key"] for r in g._shop_rows()]
     assert tabs["abilities"] == ["shoot", "dash", "double_jump"]
     assert tabs["skins"] == [k for k, *_ in game.SKINS]
-    assert set(tabs["perks"]) == ({"armor_level", "revival_potion", "magnet_upgrade", "score_mult"}
-                                  | {k for k, *_ in game.PERKS} | {c[0] for c in game.CONSUMABLES})
+    assert set(tabs["upgrades"]) == ({"armor_level", "revival_potion", "magnet_upgrade", "score_mult"}
+                                     | {c[0] for c in game.CONSUMABLES})
     everything = [k for keys in tabs.values() for k in keys]
     assert sorted(everything) == sorted(r["key"] for r in g._all_shop_rows())
 
@@ -60,13 +60,13 @@ def test_the_shop_is_three_tabs_that_hold_everything_once(g):
 def test_left_and_right_change_tabs_and_start_the_list_over(g):
     g._shop_selected, g._shop_scroll = 2, 0
     g._handle_shop_key(pg.K_RIGHT)
-    assert g._shop_tab == "perks" and g._shop_selected is None
+    assert g._shop_tab == "upgrades" and g._shop_selected is None
     g._handle_shop_key(pg.K_RIGHT)
     assert g._shop_tab == "skins"
     g._handle_shop_key(pg.K_RIGHT)                      # it stops at the end rather than wrapping
     assert g._shop_tab == "skins"
     g._handle_shop_key(pg.K_LEFT)
-    assert g._shop_tab == "perks"
+    assert g._shop_tab == "upgrades"
 
 
 def test_clicking_a_tab_opens_it(g):
@@ -128,12 +128,13 @@ def test_something_is_for_sale_within_two_first_runs():
 def test_the_shop_works_from_the_keyboard(g):
     g.total_coins = 160
     g.owned_abilities["shoot"] = 1
-    g._open_shop_tab("perks")
+    g._open_shop_tab("skins")                          # the one tab long enough to scroll
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == 0
     g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
     assert g._shop_selected == len(g._shop_rows()) - 1
     assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view
+    g._handle_shop_key(pg.K_LEFT)
     g._handle_shop_key(pg.K_LEFT)
     blaster = next(i for i, r in enumerate(g._shop_rows()) if r["key"] == "shoot")
     g._handle_shop_key(pg.K_DOWN)
@@ -208,19 +209,12 @@ def test_every_row_can_be_previewed(g):
 
 
 def test_the_preview_measures_against_what_you_are_carrying(g):
-    """'+2 pips' means nothing without the nine you already have."""
-    g.owned_abilities.update({"armor_level": 4, "double_jump": 1, "perk": "overclock"})
-    view = g._shop_preview(_row(g, "ironclad"))
-    assert view["against"] == "vs Overclock (equipped)"
-    pips = next(c for c in view["changes"] if c.label == "INTEGRITY PIPS")
-    assert (pips.was, pips.now, pips.direction) == ("9", "12", 1)
-
-
-def test_taking_a_perk_off_shows_what_it_was_trading(g):
-    """Overclock trades a pip for perfect-dash stun, so going without it is a change."""
-    g.owned_abilities.update({"armor_level": 4, "perk": "overclock", "owned_perks": ["overclock"]})
-    moved = dict((c[0], c[3]) for c in g._shop_preview(_row(g, "overclock"))["changes"])
-    assert moved["INTEGRITY PIPS"] == 1 and moved["PERFECT DASH STUN"] == -1
+    """'+1 pip' means nothing without the nine you already have."""
+    g.owned_abilities.update({"armor_level": 3})
+    pips = next(c for c in g._shop_preview(_row(g, "armor_level"))["changes"] if c.label == "INTEGRITY PIPS")
+    per = game.ARMOR_PIPS_PER_LEVEL
+    assert (pips.was, pips.now, pips.direction) == (str(game.PLAYER_PIPS + 3 * per),
+                                                    str(game.PLAYER_PIPS + 4 * per), 1)
 
 
 def test_a_maxed_row_promises_nothing(g):
@@ -401,21 +395,13 @@ def test_a_continue_never_touches_banked_coins(g):
     g._continue_revive()                                    # no token: nothing happens
     assert g.continues_used == 2
 
-# ---- perks: trades, one worn at a time --------------------------------------------
-# Overclock, Featherweight and Ironclad were skins that also changed how you played.
-# They are perks now: bought once, one equipped at a time, and the look is the skin's.
+# ---- skins: a look, and nothing else ------------------------------------------------
 
 def _run_with(shell, abilities, ranked=False):
     shell.owned_abilities = dict(abilities)
     shell.start_game(ranked=ranked)
-    return int(shell.player.max_health), shell.sim.perfect_stun_mult
-
-
-def test_overclock_trades_a_pip_for_a_longer_perfect_stun(shell):
-    plain_pips, plain_stun = _run_with(shell, {"armor_level": 2})
-    over_pips, over_stun = _run_with(shell, {"armor_level": 2, "perk": "overclock"})
-    assert over_pips == plain_pips - 1
-    assert over_stun == plain_stun * 2.0
+    p = shell.player
+    return int(p.max_health), p.dash_cooldown_max, p.can_double_jump
 
 
 def test_a_skin_changes_nothing_but_the_colour(shell):
@@ -424,40 +410,9 @@ def test_a_skin_changes_nothing_but_the_colour(shell):
         assert _run_with(shell, {"armor_level": 2, "skin": skin}) == plain, skin
 
 
-def test_a_perk_never_reaches_the_daily_run(shell):
-    # A ranked run swaps the whole loadout for DAILY_LOADOUT, which carries no perk,
-    # so the shared seed stays fair without the daily needing to know about them.
-    ranked_plain = _run_with(shell, {"armor_level": 4}, ranked=True)
-    ranked_over = _run_with(shell, {"armor_level": 4, "perk": "overclock"}, ranked=True)
-    assert ranked_over == ranked_plain
-    shell.start_game(ranked=False)
-
-
-def test_a_perk_can_never_leave_a_runner_with_no_pips(shell):
-    pips, _ = _run_with(shell, {"perk": "overclock", "armor_level": 0})
-    assert pips >= 1
-
-
-def test_featherweight_trades_a_pip_for_a_faster_dash(shell):
-    plain_pips, _ = _run_with(shell, {"armor_level": 2, "dash": 1})
-    plain_cooldown = shell.player.dash_cooldown_max
-    light_pips, _ = _run_with(shell, {"armor_level": 2, "dash": 1, "perk": "featherweight"})
-    assert light_pips == plain_pips - 1
-    assert shell.player.dash_cooldown_max < plain_cooldown
-
-
-def test_ironclad_trades_the_double_jump_for_two_pips(shell):
-    plain_pips, _ = _run_with(shell, {"armor_level": 2, "double_jump": 1})
-    assert shell.player.can_double_jump
-    clad_pips, _ = _run_with(shell, {"armor_level": 2, "double_jump": 1, "perk": "ironclad"})
-    assert clad_pips == plain_pips + 2
-    assert not shell.player.can_double_jump
-
-
 def test_the_trait_skins_are_no_longer_skins():
     skins = {key for key, *_ in game.SKINS}
-    assert not skins & set(game.PERK_TRAITS)
-    assert {key for key, *_ in game.PERKS} == set(game.PERK_TRAITS)
+    assert not skins & set(game.RETIRED_PERKS)
 
 
 def test_every_skin_on_sale_is_drawn_in_a_colour_of_its_own():
@@ -466,25 +421,6 @@ def test_every_skin_on_sale_is_drawn_in_a_colour_of_its_own():
     missing = [key for key in sold if key not in game.SKIN_COLOURS]
     assert not missing, missing
     assert len({game.SKIN_COLOURS[key] for key in sold}) == len(sold)
-
-
-def test_every_perk_trait_is_read_by_the_run():
-    # A trait nothing reads is a trait that does nothing, which is worse than no trait.
-    reads = {"pips", "perfect_stun_mult", "dash_cooldown_mult", "no_double_jump"}
-    for perk, trait in game.PERK_TRAITS.items():
-        assert set(trait) <= reads, perk
-
-
-def test_perks_buy_equip_and_come_off(g):
-    g.total_coins = 5_000
-    assert g._buy(_row(g, "overclock"))
-    assert g.owned_abilities["perk"] == "overclock" and "overclock" in g.owned_abilities["owned_perks"]
-    assert g._buy(_row(g, "ironclad")) and g.owned_abilities["perk"] == "ironclad"   # one at a time
-    assert _row(g, "overclock")["state"] == "equip" and _row(g, "ironclad")["state"] == "equipped"
-    coins = g.total_coins
-    assert g._buy(_row(g, "ironclad"))                     # pressed again: taken off
-    assert "perk" not in g.owned_abilities and g.total_coins == coins
-    assert _row(g, "ironclad")["state"] == "equip"
 
 
 @pytest.mark.parametrize("worn", ["overclock", "pink"])
@@ -502,9 +438,73 @@ def test_a_save_that_bought_a_trait_skin_keeps_it_as_a_perk(tmp_path, monkeypatc
         assert owned["skin"] == "pink" and "perk" not in owned
 
 
+# ---- the perks, taken out for now -------------------------------------------------
+# Overclock, Featherweight and Ironclad were trades: a pip for a longer perfect stun, a pip
+# for a faster dash, the double jump for two pips.  They are out of the game for now and
+# may come back with the economy rework.  A save that bought or equipped one still holds
+# its keys, untouched and unrefunded; the run reads none of them.
+
+RETIRED_PERKS = ("overclock", "featherweight", "ironclad")
+
+
+def test_the_shop_lists_no_perk(g):
+    g.total_coins = 20_000
+    g.owned_abilities.update({"perk": "overclock", "owned_perks": list(RETIRED_PERKS)})
+    for _, row in _each_row(g):
+        assert row["key"] not in RETIRED_PERKS and row["category"] != "perk", row["key"]
+    assert "perks" not in {tab for tab, _ in game.SHOP_TABS}
+    guide = " ".join(line for _, _, lines in g._get_guide_sections() for line in lines)
+    for word in ("perk", "Perk", "Overclock", "Featherweight", "Ironclad"):
+        assert word not in guide, word
+
+
+def _perfect_stun(sim):
+    """The stun a perfect dash lands, set up by hand: the Phantom winding up close behind."""
+    p, e = sim.player, sim.enemy
+    e.active, e.stunned = True, 0
+    p._ready_for, p._fatigue_before = game.PERFECT_READY_FRAMES, p.dash_fatigue
+    e.world_x, e.y = p.world_x - 40, p.y
+    e.telegraph = "rage"
+    assert sim._perfect_dash()
+    return e.stunned
+
+
+def _played(shell, abilities):
+    shell.owned_abilities = dict(abilities)
+    shell.start_game(ranked=False)
+    p = shell.player
+    return (int(p.max_health), p.dash_cooldown_max, p.can_double_jump, _perfect_stun(shell.sim))
+
+
+@pytest.mark.parametrize("perk", RETIRED_PERKS)
+def test_a_saved_equipped_perk_plays_as_no_perk(shell, perk):
+    plain = {"armor_level": 2, "dash": 3, "double_jump": 1}
+    assert _played(shell, {**plain, "perk": perk, "owned_perks": [perk]}) == _played(shell, plain)
+
+
+def test_an_old_save_with_perks_loads_and_saves_with_nothing_lost(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    abilities = {"armor_level": 2, "dash": 3, "double_jump": 1, "skin": "pink", "owned_skins": ["pink"],
+                 "perk": "featherweight", "owned_perks": ["overclock", "featherweight"],
+                 "consumables": {"spare_pip": 2}}
+    with open(game.SAVE_FILE, "w") as f:
+        json.dump({"score_version": game.SCORE_VERSION, "high_score": 5678, "total_coins": 1234,
+                   "abilities": abilities, "stats": {"runs": 7, "best_distance_m": 900},
+                   "moves_earned": True}, f)
+    loaded = game.Game()
+    assert loaded.owned_abilities == abilities and loaded.total_coins == 1234     # kept, no refund
+    loaded._save(bank_coins=False)
+    with open(game.SAVE_FILE) as f:
+        data = json.load(f)
+    assert data["abilities"] == abilities
+    assert (data["total_coins"], data["high_score"]) == (1234, 5678)
+    assert (data["stats"]["runs"], data["stats"]["best_distance_m"]) == (7, 900)
+
+
 def test_a_pad_or_the_arrows_reach_the_tabs_through_the_game(g):
     g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT, mod=0, unicode="", scancode=0))
-    assert g._shop_tab == "perks"
+    assert g._shop_tab == "upgrades"
     g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(1, 0), instance_id=0, joy=0, hat=0))
     assert g._shop_tab == "skins"
 

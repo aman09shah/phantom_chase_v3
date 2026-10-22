@@ -152,13 +152,14 @@ def capture(out_dir):
     # dash and jump were snapping mid-cycle, and neither showed up in the lone "shop"
     # frame above.  Each row is sampled across its own period instead -- the blaster's
     # arc runs 1.2 s, the jump's two hops 2 s, the pose cycle 3 s.
+    # The perk keys are a save from when perks were sold: they must change nothing drawn.
     G.total_coins = 20_000
     G.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
                               "revival_potion": 1, "skin": "acid", "perk": "overclock",
                               "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     G.open_shop()
     for key in ("shoot", "dash", "double_jump", "magnet_upgrade", "armor_level",
-                "revival_potion", "score_mult", "ironclad", "acid"):
+                "revival_potion", "score_mult", "spare_pip", "acid"):
         row = next(r for r in G._all_shop_rows() if r["key"] == key)
         G._open_shop_tab(G._shop_tab_of(row))
         G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)

@@ -24,7 +24,7 @@ FIVE DISTRICTS
 Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, hazards and music. Launch pads throw you up to the rooftops, updraft vents let you climb at your own pace, and the longer you last, the more joins the chase: a Cyber Gun at the edge of the screen and a bomber drone overhead.
 
 MORE TO PLAY FOR
-Missions come in sets of three, and every set you finish ranks you up for a bigger score. Coins collected in a row build a combo that multiplies what each one is worth. Spend them in the shop on upgrades, perks and skins: everything is earned in the game, and there are no real-money purchases. A tutorial course teaches every move where nothing can end your run.
+Missions come in sets of three, and every set you finish ranks you up for a bigger score. Coins collected in a row build a combo that multiplies what each one is worth. Spend them in the shop on upgrades and skins: everything is earned in the game, and there are no real-money purchases. A tutorial course teaches every move where nothing can end your run.
 
 Play with a keyboard or a gamepad, with remappable controls. Every sound effect and every note of the soundtrack is made by the game's own code.
 
@@ -37,7 +37,7 @@ Play with a keyboard or a gamepad, with remappable controls. Every sound effect 
 - Five districts, each with its own sky, hazards and music
 - Launch pads and updraft vents up to the rooftops
 - Missions that rank you up for a higher score
-- Upgrades, perks and skins, bought with coins earned in the game only
+- Upgrades and skins, bought with coins earned in the game only
 - A safe tutorial course for every move
 - Keyboard and gamepad, with remappable controls
 - A soundtrack and sound effects synthesised by the game itself
@@ -62,7 +62,7 @@ In order; the files are `dist/store/screenshot-*.png`.
 4. Skyway: it fades out of sight. Watch and listen.
 5. Blackout, with the Phantom right behind you.
 6. Choose who chases you: Rookie or Hunter.
-7. Upgrades, perks and skins, bought with coins you earn.
+7. Upgrades and skins, bought with coins you earn.
 
 ## Store logos and art
 

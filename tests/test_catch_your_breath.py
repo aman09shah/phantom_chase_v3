@@ -74,7 +74,7 @@ def _dash_rates(abilities, holding, tired=False):
     return during, after
 
 
-DASH_LOADOUTS = [{"dash": 1}, {"dash": 3}, {"dash": 3, "perk": "featherweight"}]
+DASH_LOADOUTS = [{"dash": 1}, {"dash": 3}]
 
 
 @pytest.mark.parametrize("abilities", DASH_LOADOUTS)

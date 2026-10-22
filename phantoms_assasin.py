@@ -559,9 +559,9 @@ def score_breakdown(player, owned_abilities):
 # left, the tabs under them, the list down the left and the preview on the right.
 SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending above the menu's street
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
-SHOP_TABS = (('abilities', 'ABILITIES'), ('perks', 'PERKS'), ('skins', 'SKINS'))
+SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'), ('skins', 'SKINS'))
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
-SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the rest of SHOP_ITEMS are perks
+SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
 # The list sits to the left so the preview can have the other half: the row text is written
 # to fit 420px, after the marker's 34 and before a status column of SHOP_STATUS_W.
 SHOP_LIST_X, SHOP_LIST_W = 84, 590            # 84: the menus' column, MenuSystem.MENU_LEFT
@@ -583,7 +583,7 @@ GUIDE_HEAD_PX, GUIDE_HEAD_H = 26, 40
 GUIDE_GAP_H, GUIDE_SECTION_GAP = 10, 18
 GUIDE_INDEX_W, GUIDE_INDEX_H, GUIDE_INDEX_GAP = 330, 30, 4
 SHOP_PANEL_TOP = 128                  # level with the heading's rule (MenuSystem.COL_RULE_Y): the right is open
-# What the preview figure does, and for how long: the moves a trait changes are worth
+# What the preview figure does, and for how long: the moves a level changes are worth
 # seeing rather than reading, and a skin standing still is not what it looks like.
 PREVIEW_POSES = (('run', 1.7), ('jump', 0.65), ('dash', 0.65))
 # What each thing in the shop is, in the preview's own words.  No numbers: the stat rows under
@@ -612,12 +612,6 @@ SHOP_BLURBS = {
                            "them in from wider still.",
     ('score_mult', 1): "Doubles the score of every run, except the Daily Run, which stays the "
                        "same for everyone.",
-    ('overclock', 1): "A trade: one pip less, and a perfect dash, timed as the Phantom lunges, "
-                      "stuns it twice as long. For players who read the lunge.",
-    ('featherweight', 1): "A trade: one pip less, and Phase Dash recharges far faster. Dash more, "
-                          "and survive a little less.",
-    ('ironclad', 1): "A trade: two more pips, and no double jump. Heavier, harder to bring down, "
-                     "and stuck closer to the street.",
     ('spare_pip', 1): "One more pip, for the next run only. It waits on the shelf until a run "
                       "uses it, and can be bought again.",
     ('spare_revive', 1): "One more revive token, for the next run only. It waits on the shelf "
@@ -6483,14 +6477,6 @@ class SimCore:
         if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
         if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
         self.player.max_health += self.owned_abilities.get('armor_level', 0) * ARMOR_PIPS_PER_LEVEL
-        trait = PERK_TRAITS.get(self.owned_abilities.get('perk'), {})
-        self.player.max_health = max(1, self.player.max_health + trait.get('pips', 0))
-        self.perfect_stun_mult = trait.get('perfect_stun_mult', 1.0)
-        if trait.get('no_double_jump'):
-            self.player.can_double_jump = False
-        if 'dash_cooldown_mult' in trait:
-            self.player.dash_cooldown_max = max(1, int(self.player.dash_cooldown_max
-                                                       * trait['dash_cooldown_mult']))
         self.player.health = self.player.max_health
         # Apply skin color
         self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
@@ -6563,7 +6549,7 @@ class SimCore:
         reading = bool(e.telegraph) and 0 < behind < PERFECT_TELL_PX
         if not (lunging or reading):
             return False
-        e.stunned = int(PERFECT_DASH_STUN * getattr(self, 'perfect_stun_mult', 1.0))
+        e.stunned = PERFECT_DASH_STUN
         e.stun_count += 1                       # a stun like any other, to whoever counts them
         e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
         # Timing, not spamming: a perfect dash never tires
@@ -7719,14 +7705,15 @@ class Game:
         return loadout, spent
 
     def _migrate_trait_skins(self):
-        """Overclock, Featherweight and Ironclad were skins; they are perks now.
+        """Overclock, Featherweight and Ironclad were skins, and then perks.
 
-        Whoever bought one keeps it as a perk, and whoever was wearing one keeps its
-        trait equipped -- the look goes back to the default, since it was never a skin
-        of its own to keep.
+        Whoever bought one keeps it on the perk record, and whoever was wearing one keeps
+        it as the perk equipped -- the look goes back to the default, since it was never a
+        skin of its own to keep.  The perks are out of the game for now (RETIRED_PERKS), so
+        the record is kept and read by nothing: no refund, and nothing lost if they return.
         """
         owned = self.owned_abilities
-        perks = {k for k, *_ in PERKS}
+        perks = set(RETIRED_PERKS)
         skins = list(owned.get('owned_skins') or [])
         moved = [k for k in skins if k in perks]
         if moved:
@@ -8832,7 +8819,6 @@ class Game:
             'moves_earned': list(self._run_moves),
             'abilities': dict(self.sim.owned_abilities),
             'skin': self.owned_abilities.get('skin'),
-            'perk': self.owned_abilities.get('perk'),
             'seed': self.sim.world_seed,          # the Daily Run's shared level; None otherwise
             'new_high_score': bool(getattr(self, '_new_high_score', False)),
             'missions_done': len(getattr(self, '_run_completed', ())),
@@ -9532,8 +9518,8 @@ class Game:
         """The open tab's rows, in the order they are listed."""
         tab = getattr(self, '_shop_tab', 'abilities')
         rows = [r for r in self._all_shop_rows() if self._shop_tab_of(r) == tab]
-        if tab == 'perks':                  # owned for good first, then the trades, then the one-run shelf
-            order = {'upgrade': 0, 'ability': 0, 'perk': 1, 'consumable': 2}
+        if tab == 'upgrades':               # owned for good first, then the one-run shelf
+            order = {'upgrade': 0, 'ability': 0, 'consumable': 1}
             rows.sort(key=lambda r: order[r['category']])
         return rows
 
@@ -9541,7 +9527,7 @@ class Game:
     def _shop_tab_of(row):
         if row['category'] == 'skin':
             return 'skins'
-        return 'abilities' if row['key'] in SHOP_MOVES else 'perks'
+        return 'abilities' if row['key'] in SHOP_MOVES else 'upgrades'
 
     def _open_shop_tab(self, tab):
         self._shop_tab, self._shop_selected, self._shop_scroll = tab, None, 0
@@ -9601,12 +9587,6 @@ class Game:
                 desc = 'Fully upgraded' if maxed else f"Lv {level + 1}: {levels[level][1]}"
             rows.append({'key': key, 'label': label, 'desc': desc, 'category': category,
                          'price': None if maxed else levels[level][0], 'state': state})
-        owned_perks = self.owned_abilities.get('owned_perks', [])
-        equipped = self.owned_abilities.get('perk', '')
-        for perk, name, desc, price in PERKS:
-            state = 'equipped' if equipped == perk else 'equip' if perk in owned_perks else 'buy'
-            rows.append({'key': perk, 'label': name, 'desc': desc, 'category': 'perk',
-                         'price': price, 'state': state})
         owned_skins = self.owned_abilities.get('owned_skins', [])
         worn = self.owned_abilities.get('skin', '')
         for skin, name, desc, price in SKINS:
@@ -9624,9 +9604,6 @@ class Game:
             return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
         if category == 'skin':
             return None if owned.get('skin') == key else {**owned, 'skin': key}
-        if category == 'perk':                  # equipped: pressing it takes it off
-            return ({k: v for k, v in owned.items() if k != 'perk'} if owned.get('perk') == key
-                    else {**owned, 'perk': key})
         if row['state'] != 'buy':
             return None
         return {**owned, key: int(owned.get(key, 0) or 0) + 1}
@@ -9644,10 +9621,6 @@ class Game:
         against = ""
         if row['category'] == 'skin' and after:
             against = next((f"vs {n} (worn)" for k, n, _, _ in SKINS if k == worn), "")
-        elif row['category'] == 'perk':
-            on = self.owned_abilities.get('perk')
-            against = ("equipped: choose it again to take it off" if on == row['key'] else
-                       next((f"vs {n} (equipped)" for k, n, _, _ in PERKS if k == on), ""))
         elif row['category'] == 'consumable':
             against = "for one run"
         price = row['price'] if row['state'] == 'buy' else None
@@ -9662,18 +9635,14 @@ class Game:
     def _buy(self, row):
         """Buy the next level of a row, or equip a skin.  True if anything changed."""
         avail = self.total_coins + (self.player.coins if self.player else 0)
-        slot = 'perk' if row['category'] == 'perk' else 'skin'
         if row['state'] == 'equip':
-            self.owned_abilities[slot] = row['key']
-            self.sound.play('click')
-        elif row['state'] == 'equipped' and slot == 'perk':
-            self.owned_abilities.pop('perk', None)          # a trade can always be undone
+            self.owned_abilities['skin'] = row['key']
             self.sound.play('click')
         elif row['state'] == 'buy' and avail >= row['price']:
             self.total_coins -= row['price']
-            if row['category'] in ('skin', 'perk'):
-                self.owned_abilities.setdefault(f'owned_{slot}s', []).append(row['key'])
-                self.owned_abilities[slot] = row['key']
+            if row['category'] == 'skin':
+                self.owned_abilities.setdefault('owned_skins', []).append(row['key'])
+                self.owned_abilities['skin'] = row['key']
             elif row['category'] == 'consumable':
                 held = dict(self.owned_abilities.get('consumables') or {})
                 held[row['key']] = held.get(row['key'], 0) + 1
@@ -9742,7 +9711,7 @@ class Game:
             ("GAMEPLAY", NEON_GREEN, [
                 "You are a droid on a hover rig, tearing through an infinite cyberpunk city.",
                 "The Phantom (red enemy) chases you from behind — don't let it catch you!",
-                "Your moves are earned by distance. Coins buy upgrades, perks and skins in the Shop.",
+                "Your moves are earned by distance. Coins buy upgrades and skins in the Shop.",
                 "Your integrity pips are at the top-left. Every hit costs one; lose them all and you die.",
                 "A fall down a pit costs a pip too, and puts you back on the street past it.",
                 "The game gets harder the further you run — speed increases,",
@@ -9849,9 +9818,6 @@ class Game:
                 for key, name, _, levels in SHOP_ITEMS
             ] + [
                 f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  how you look, and nothing else.",
-                (f"Perks  ({min(p[3] for p in PERKS)}-{max(p[3] for p in PERKS)})  —  "
-                 f"{', '.join(n for _, n, _, _ in PERKS)}, one equipped at a time:"),
-                "  each is a trade, never an upgrade, and none of them reach the Daily Run.",
             ] + [
                 f"{name}  ({price})  —  {desc.lower()}; buy it again for the next one"
                 for _, name, desc, price, _ in CONSUMABLES
@@ -10106,7 +10072,7 @@ class Game:
             else:
                 status, status_col = f"{price:,}", (220, 90, 100)
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
-                       'perk': NEON_ORANGE, 'consumable': NEON_YELLOW}[row['category']]
+                       'consumable': NEON_YELLOW}[row['category']]
             gfx.rect(screen, CARD_EDGE, r, 1, border_radius=4)          # each row its own, quietly
             if focus:
                 gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)

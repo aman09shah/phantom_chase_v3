@@ -18,7 +18,7 @@ from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, COIN_PICKUP_RADIUS,
                                   DASH_COOLDOWN_FAST, FIREBALL_COOLDOWN_FAST,
                                   FIREBALL_COOLDOWN_MAX, FIREBALL_STUN, FIREBALL_STUN_LONG,
                                   MAGNET_PULL_RADIUS, MAGNET_PULL_RADIUS_UPGRADED,
-                                  PERK_TRAITS, PLAYER_PIPS)
+                                  PLAYER_PIPS)
 
 FPS = 60
 
@@ -33,7 +33,6 @@ FULL = {
     'BLASTER STUN': FIREBALL_STUN_LONG,
     'DASH RECHARGE': DASH_COOLDOWN,
     'AERO DASH': 1, 'DOUBLE JUMP': 1,
-    'PERFECT DASH STUN': 2.0,
     'REVIVE TOKENS': 4,
     'COIN PICKUP': COIN_PICKUP_RADIUS_UPGRADED,
     'COIN MAGNET': MAGNET_PULL_RADIUS_UPGRADED,
@@ -64,13 +63,9 @@ def stats(abilities):
     blaster = int(abilities.get('shoot', 0) or 0)
     dash = int(abilities.get('dash', 0) or 0)
     armour = int(abilities.get('armor_level', 0) or 0)
-    trait = PERK_TRAITS.get(abilities.get('perk'), {})
-
-    pips = max(1, PLAYER_PIPS + armour * ARMOR_PIPS_PER_LEVEL + trait.get('pips', 0))
-    double_jump = bool(abilities.get('double_jump')) and not trait.get('no_double_jump')
+    pips = PLAYER_PIPS + armour * ARMOR_PIPS_PER_LEVEL
+    double_jump = bool(abilities.get('double_jump'))
     dash_frames = DASH_COOLDOWN_FAST if dash >= 3 else DASH_COOLDOWN
-    if 'dash_cooldown_mult' in trait:
-        dash_frames = max(1, int(dash_frames * trait['dash_cooldown_mult']))
     magnet = bool(abilities.get('magnet_upgrade'))
 
     out = [Stat('INTEGRITY PIPS', pips, str(pips), True)]
@@ -83,8 +78,6 @@ def stats(abilities):
         out.append(Stat('DASH RECHARGE', dash_frames, _seconds(dash_frames), False))
         out.append(Stat('AERO DASH', dash >= 2, _yes_no(dash >= 2), True))
     out.append(Stat('DOUBLE JUMP', double_jump, _yes_no(double_jump), True))
-    perfect = trait.get('perfect_stun_mult', 1.0)
-    out.append(Stat('PERFECT DASH STUN', perfect, f"x{perfect:g}", True))
     revives = int(abilities.get('revival_potion', 0) or 0)
     out.append(Stat('REVIVE TOKENS', revives, str(revives), True))
     out.append(Stat('COIN PICKUP', COIN_PICKUP_RADIUS_UPGRADED if magnet else COIN_PICKUP_RADIUS,
@@ -100,8 +93,8 @@ def compare(before, after):
     """Every stat that moves, as :class:`Change`.
 
     direction is +1 where the change is an improvement and -1 where it costs something,
-    which is what makes a trade legible: a skin that buys two pips with the double jump
-    has one of each, and saying so is the whole point of showing it before it is bought.
+    which is what makes a trade legible: a loadout that buys one thing with another has
+    one of each, and saying so is the whole point of showing it before it is bought.
     """
     was = {s.label: s for s in stats(before)}
     now = {s.label: s for s in stats(after)}

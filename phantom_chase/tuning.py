@@ -400,16 +400,12 @@ SHOP_ITEMS = (
     ('score_mult', 'Score Multiplier', 'upgrade', (
         (200, 'Doubles your score (not in the Daily Run)'),)),
 )
-# Perks: they change how you play.  Each is a trade, not an upgrade -- everyone who takes one
-# gives something up -- so the roster is a choice of build and never a ladder of power, and
-# only one is equipped at a time.  They were skins once, which tied a trade to a colour.  A
-# perk never reaches the Daily Run, because a ranked run swaps the whole loadout for
-# DAILY_LOADOUT, which carries none -- so the shared seed stays fair without a special case.
-PERK_TRAITS = {
-    'overclock': {'pips': -1, 'perfect_stun_mult': 2.0},
-    'featherweight': {'pips': -1, 'dash_cooldown_mult': 0.6},
-    'ironclad': {'pips': 2, 'no_double_jump': True},
-}
+# Perks -- Overclock, Featherweight and Ironclad, each a trade of one thing for another --
+# are out of the game for now, and may come back with the economy rework (their tables and
+# the code that read them are in git, at 3d28796).  A save that bought or equipped one keeps
+# those keys as they are, unrefunded, and nothing in a run reads them.  These are the keys,
+# kept only so a save from when they were skins can still be sorted (Game._migrate_trait_skins).
+RETIRED_PERKS = ('overclock', 'featherweight', 'ironclad')
 
 SKINS = (  # (skin, name, description, price)
     ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300),
@@ -421,12 +417,6 @@ SKINS = (  # (skin, name, description, price)
     ('acid', 'Acid Lime', 'Corrosive lime burn', 900),
     ('cobalt', 'Cobalt Surge', 'Deep electric blue', 1100),
     ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 1400),
-)
-
-PERKS = (  # (perk, name, description, price)
-    ('overclock', 'Overclock', 'One less pip. Perfect dashes stun twice as long', 600),
-    ('featherweight', 'Featherweight', 'One less pip. Phase Dash recharges far faster', 1200),
-    ('ironclad', 'Ironclad', 'Two more pips. No double jump', 1500),
 )
 
 # ---- the shelf that never empties ---------------------------------------------------------

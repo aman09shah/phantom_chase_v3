@@ -111,7 +111,7 @@ def screenshots():
     written.append(_save(g.screen, "screenshot-6-play", "screenshot"))
     game.total_coins = 2400
     game.open_shop()
-    game._shop_tab, game._shop_selected, game._shop_scroll = "perks", 1, 0
+    game._shop_tab, game._shop_selected, game._shop_scroll = "upgrades", 1, 0
     game.draw()
     written.append(_save(g.screen, "screenshot-7-shop", "screenshot"))
     return written

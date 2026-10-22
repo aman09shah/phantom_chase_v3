@@ -220,6 +220,31 @@ HELI_DRIFT_PERIOD_S = 12
 BOMB_FALL_FRAMES = 60
 BOMB_BLAST_RADIUS = 70
 
+# ---- the laser gate --------------------------------------------------------------------------
+# Holdback had nothing that asked for it.  A laser gate is two pylons across the street with a
+# beam between them, too tall to jump, blinking on and off on a steady rhythm and flickering
+# before each ON.  It is timed as it comes on screen from when the runner would reach it at
+# full speed: the beam goes off LASER_GATE_MARGIN frames after that, so full speed meets it
+# live and easing off for about LASER_GATE_HOLDBACK_S meets it in the gap.  The dash goes
+# through it; a live beam costs a pip, and zaps a Phantom that runs into it.
+LASER_GATE_ON_FRAMES = 48       # 0.8 s live...
+LASER_GATE_OFF_FRAMES = 60      # ...1 s off, of which the last
+LASER_GATE_TELL_FRAMES = 40     # ...flickers, at no more than HUD_MAX_FLASH_HZ flashes a second
+LASER_GATE_PERIOD = LASER_GATE_ON_FRAMES + LASER_GATE_OFF_FRAMES
+LASER_GATE_HOLDBACK_S = 0.5     # the ease-off it is timed for, held from that long before the gate
+# How much later that ease-off arrives than full speed does, in frames.  Held from H frames out,
+# the runner eases down over R = HOLDBACK_EASE_DOWN_S at an average of (k + 1) / 2 of the street's
+# pace (k = FULL_SPEED_MULT) and covers the rest at the street's pace: (k - 1)(H - R / 2) late.
+LASER_GATE_HOLDBACK_DELAY = (FULL_SPEED_MULT - 1) * (LASER_GATE_HOLDBACK_S - HOLDBACK_EASE_DOWN_S / 2) * 60
+LASER_GATE_MARGIN = round(LASER_GATE_HOLDBACK_DELAY / 2)    # off this long after full speed meets it
+# Too tall to jump: the beam stands higher than a jump with a double jump on top of it reaches.
+LASER_GATE_HEIGHT = int((PLAYER_JUMP_POWER ** 2 + (PLAYER_JUMP_POWER * DOUBLE_JUMP_MULT) ** 2)
+                        / (2 * GRAVITY)) + 60
+LASER_GATE_FROM_DISTRICT = 1    # from the second district, The Stacks (a run's 0 is Neon Row)
+LASER_GATE_CHANCE = 0.15        # a chunk's chance of trying for one, where it fits
+LASER_GATE_DAMAGE = 1
+LASER_GATE_STAGGER = 75         # a Phantom that runs into a live beam is zapped this long
+
 # ---- the HUD (phantom_chase/hud.py) ---------------------------------------------------------
 # The heli bomber's rotors reach ~110 px either side of where it hovers: the HUD's right side
 # keeps this far right of the furthest it drifts, above HUD_HELI_BOTTOM_PX, so it never covers it.

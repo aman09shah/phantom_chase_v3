@@ -39,6 +39,7 @@ CAUSES = {
     'cyber_gun': ("The Cyber Gun", (255, 140, 0)),
     'bomb': ("A bomb blast", (255, 225, 40)),
     'spikes': ("Spikes", (0, 220, 160)),
+    'laser_gate': ("A laser gate", (170, 100, 255)),
     'pit': ("A fall", (80, 140, 255)),
     'other': ("Something else", (130, 130, 160)),
 }

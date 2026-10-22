@@ -52,6 +52,18 @@ def fade_up(w, h, rgb, power=2.2):
 
 
 @functools.lru_cache(maxsize=64)
+def side_glow(w, h, rgb, power=2.0):
+    """Light falling off to either side of a line down its middle, black where there is none:
+    blit it added.  A laser gate's beam glows like this."""
+    surf = d.surface((max(1, w), max(1, h)))
+    rows, cols = pygame.Surface.get_height(surf), pygame.Surface.get_width(surf)
+    half = cols / 2
+    for c in range(cols):
+        pygame.Surface.fill(surf, mul(rgb, max(0.0, 1 - abs(c + 0.5 - half) / half) ** power), (c, 0, 1, rows))
+    return surf
+
+
+@functools.lru_cache(maxsize=64)
 def soft_dot(r, rgb):
     """A round glow, black outside it: blit it added."""
     surf = d.surface((r * 2, r * 2))
@@ -139,7 +151,7 @@ def add(surface, src, pos, src_area=None):
     d.blit(surface, src, pos, src_area, pygame.BLEND_RGB_ADD)
 
 
-_BUILT = (fade_down, fade_up, soft_dot, circuit_tile, rotor_disc, marker_ring, scan_block)
+_BUILT = (fade_down, fade_up, side_glow, soft_dot, circuit_tile, rotor_disc, marker_ring, scan_block)
 
 
 def clear_caches():

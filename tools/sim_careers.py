@@ -42,6 +42,8 @@ def threats_in_view(sim):
     for obs in sim.world.obstacles:
         if obs.active and abs(obs.x - x) < NEAR_PX:
             seen.add("walls" if obs.otype == "barrier" else "spikes")
+    if any(abs(gate.x - x) < NEAR_PX for gate in sim.world.lasers):
+        seen.add("laser_gate")
     if sim.cyber_gun is not None and sim.cyber_gun.active:
         seen.add("cyber_gun")
     if sim.heli_bomber is not None and sim.heli_bomber.active:

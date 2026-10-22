@@ -174,6 +174,13 @@ class ArchetypePlayer:
             if t["idle_rate"] and rng.random() < t["idle_rate"]:
                 self._idle = int(t["idle_len"])
 
+        # a laser gate: every play style holds back on its strip, which powers it down.  A
+        # reflex rather than a trait: without it every gate cost every scripted player a pip,
+        # and the sims would measure a player no one is (tests/test_players.py)
+        front = player.world_x + player.width / 2
+        if any(gate.can_open and gate.in_zone(front) for gate in sim.world.lasers):
+            holding_back = True
+
         # terrain: jump what is coming, as late as this player perceives it
         obstacle = min(seen["gap_distance"], seen["wall_distance"])
         if seen["on_ground"] and obstacle < t["lookahead"]:

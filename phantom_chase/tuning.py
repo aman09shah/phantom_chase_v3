@@ -222,26 +222,32 @@ BOMB_BLAST_RADIUS = 70
 
 # ---- the laser gate --------------------------------------------------------------------------
 # Holdback had nothing that asked for it.  A laser gate is two pylons across the street with a
-# beam between them, too tall to jump, blinking on and off on a steady rhythm and flickering
-# before each ON.  It is timed as it comes on screen from when the runner would reach it at
-# full speed: the beam goes off LASER_GATE_MARGIN frames after that, so full speed meets it
-# live and easing off for about LASER_GATE_HOLDBACK_S meets it in the gap.  The dash goes
-# through it; a live beam costs a pip, and zaps a Phantom that runs into it.
-LASER_GATE_ON_FRAMES = 48       # 0.8 s live...
-LASER_GATE_OFF_FRAMES = 60      # ...1 s off, of which the last
-LASER_GATE_TELL_FRAMES = 40     # ...flickers, at no more than HUD_MAX_FLASH_HZ flashes a second
-LASER_GATE_PERIOD = LASER_GATE_ON_FRAMES + LASER_GATE_OFF_FRAMES
-LASER_GATE_HOLDBACK_S = 0.5     # the ease-off it is timed for, held from that long before the gate
-# How much later that ease-off arrives than full speed does, in frames.  Held from H frames out,
-# the runner eases down over R = HOLDBACK_EASE_DOWN_S at an average of (k + 1) / 2 of the street's
-# pace (k = FULL_SPEED_MULT) and covers the rest at the street's pace: (k - 1)(H - R / 2) late.
-LASER_GATE_HOLDBACK_DELAY = (FULL_SPEED_MULT - 1) * (LASER_GATE_HOLDBACK_S - HOLDBACK_EASE_DOWN_S / 2) * 60
-LASER_GATE_MARGIN = round(LASER_GATE_HOLDBACK_DELAY / 2)    # off this long after full speed meets it
+# beam between them, too tall to jump.  It is ARMED -- live, and flickering to say so -- from the
+# moment it comes on screen, and a runner who reaches it armed meets a live beam every time: a
+# pip, unless the dash goes through it or a shield takes it.  Holding back in the trigger zone,
+# a strip lit on the street before it, powers it down until the runner is past; then it re-arms,
+# and zaps the Phantom behind if it runs into it.  No rhythm and no timing: no luck either way.
+LASER_GATE_TRIGGER = 0.9        # Holdback eased in this far (Player.holdback, 0-1) counts as held...
+LASER_GATE_POWER_DOWN_FRAMES = 18   # ...and the beams power down over this long, 0.3 s
+LASER_GATE_REACT_S = 0.5        # the zone starts this long after the gate comes on screen, at top pace
+# The fastest a run's full speed gets, the speed power-up aside: the zone is laid out against it,
+# so it is generous at every slower pace.
+LASER_GATE_TOP_PACE = BASE_SCROLL_SPEED * (1 + SPEED_RAMP_MAX) * FULL_SPEED_MULT
+# The zone ends this far before the beam, so a power-down started at its last pixel has played
+# out before even the top pace reaches the beam.  Where it starts depends on the screen's width
+# and where the camera keeps the runner: LASER_ZONE_FAR, beside LaserGate in the game.
+LASER_GATE_ZONE_NEAR = LASER_GATE_TOP_PACE * LASER_GATE_POWER_DOWN_FRAMES
+LASER_GATE_REARM_PX = 12        # re-armed once the runner's back is this far past the beam
+LASER_GATE_REARM_FRAMES = 12    # ...with a surge of light over this long
 # Too tall to jump: the beam stands higher than a jump with a double jump on top of it reaches.
 LASER_GATE_HEIGHT = int((PLAYER_JUMP_POWER ** 2 + (PLAYER_JUMP_POWER * DOUBLE_JUMP_MULT) ** 2)
                         / (2 * GRAVITY)) + 60
 LASER_GATE_FROM_DISTRICT = 1    # from the second district, The Stacks (a run's 0 is Neon Row)
-LASER_GATE_CHANCE = 0.15        # a chunk's chance of trying for one, where it fits
+# A chunk's chance of one, where its run-up fits (a gate is only planned where it does); its
+# spot is picked from every LASER_GATE_SPOT_STEP px that fits.  Set to keep the gates as frequent
+# (~9% of eligible chunks, tests/test_laser_gate.py) as they were before the trigger zone.
+LASER_GATE_CHANCE = 0.2
+LASER_GATE_SPOT_STEP = 10
 LASER_GATE_DAMAGE = 1
 LASER_GATE_STAGGER = 75         # a Phantom that runs into a live beam is zapped this long
 

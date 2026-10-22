@@ -154,7 +154,7 @@ def test_holding_back_keeps_you_on_a_rooftop_run():
 
 # ---- a gap's arc of coins ---------------------------------------------------------------
 
-ARC_SEEDS = range(3)
+ARC_SEEDS = range(4)            # 3 gave 28 attempts once the laser gate got a trigger zone
 ARC_CHUNKS = 40
 ARC_LOOKAHEADS = (40, 70, 100, 130)
 

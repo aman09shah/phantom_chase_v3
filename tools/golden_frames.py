@@ -106,14 +106,22 @@ def capture(out_dir):
         blast.age = age
         shot(f"effects_adrenaline_{age:02d}")
     G.sim.blasts.clear()
-    # A laser gate just ahead, live, in a lit beat of its warning flicker, and off; then gone,
-    # so every frame after this one is as it was.
-    gate = g.LaserGate(p.world_x + 260, 0)
-    gate.synced = True
+    # A laser gate ahead, the runner on its trigger strip: armed on a lit and a dark beat of
+    # its flicker, the strip lit, powering down a third and two thirds in, off, and re-armed in
+    # its surge; then gone, so every frame after this one is as it was.
+    gate = g.LaserGate(p.world_x + 600, 0)
     G.sim.world.lasers.append(gate)
-    for state, at in (("on", 20), ("tell", g.LASER_GATE_PERIOD - 5), ("off", g.LASER_GATE_ON_FRAMES + 5)):
+    down = g.LASER_GATE_POWER_DOWN_FRAMES
+    for name, at, in_zone in (("armed_lit", 0, False), ("armed_dark", 10, False), ("zone_lit", 0, True)):
+        gate.now, gate.runner_in_zone = at, in_zone
+        shot(f"laser_gate_{name}")
+    gate.power_down(0)
+    for name, at in (("down_a", down // 3), ("down_b", 2 * down // 3), ("open", down + 5)):
         gate.now = at
-        shot(f"laser_gate_{state}")
+        shot(f"laser_gate_{name}")
+    gate.rearm(100)
+    gate.now = 102
+    shot("laser_gate_rearmed")
     G.sim.world.lasers.remove(gate)
 
     G.state = g.STATE_PAUSED

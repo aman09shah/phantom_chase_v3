@@ -1735,12 +1735,13 @@ class LaserGate:
     """Two pylons across the street with a beam between them, too tall to jump: the obstacle
     that asks for Holdback.
 
-    It blinks on a steady rhythm -- LASER_GATE_ON_FRAMES live, then LASER_GATE_OFF_FRAMES off,
-    the last LASER_GATE_TELL_FRAMES of which flicker as the warning -- counted from *t0*, a
-    frame of the run.  SimCore sets *t0* once, as the gate comes on screen (sync), so that a
-    runner who keeps to full speed meets it live and one who eases off meets it in the gap;
-    from then on it keeps its rhythm whatever the runner does.  *now* is the run's frame,
-    which SimCore keeps up to date: drawing reads the beam from it, never from the clock.
+    It is ARMED from the start -- live, flickering to say so -- and stays armed on its own:
+    there is no rhythm, so a runner who reaches it armed meets a live beam every time.  Holding
+    back in its trigger zone (zone(): where the runner's front has to be, a strip lit on the
+    street) powers it down (power_down) over LASER_GATE_POWER_DOWN_FRAMES, and it stays off
+    until the runner is past; then SimCore re-arms it (rearm), for the Phantom behind.  *now*
+    is the run's frame and *runner_in_zone* whether the runner is on the strip, both kept up
+    to date by SimCore: drawing reads them, never the clock.
     """
 
     PYLON_W = 8                     # each pylon's width
@@ -1749,46 +1750,66 @@ class LaserGate:
     BEAM_HALF = 6                   # what a live beam hits: this far either side of x
     NODES = 7                       # emitter nodes up each pylon
     CAP = 14                        # the pylons stand this far above the top of the beam
+    CHEVRON_EVERY = 44              # the strip's chevrons, pointing back: ease off
+    OPEN_RGB = (70, 255, 190)       # the strip once Holdback has opened the gate
+    STRIP_H = 18                    # how high the strip's light rises off the street
 
     def __init__(self, x, chunk_id=0, span=None):
         self.x = x
         self.chunk_id = chunk_id
         self.span = span or (x, x)  # (left, right): the street it keeps clear (its run-up, and past it)
-        self.t0 = 0
-        self.synced = False
         self.now = 0
+        self.opened_at = None       # the frame Holdback powered it down
+        self.rearmed_at = None      # ...and the frame it re-armed behind the runner
+        self.passed = False         # the runner is past it, opened or not
+        self.runner_in_zone = False
         self.zapped = set()         # the Phantoms it has zapped: each once
 
+    @property
+    def rearmed(self):
+        return self.rearmed_at is not None
+
+    @property
+    def can_open(self):
+        """Still waiting for a runner to hold back for it."""
+        return self.opened_at is None and not self.passed
+
     def state(self, frame):
-        """'on' (live), 'tell' (the flicker before it comes on) or 'off'."""
-        p = (frame - self.t0) % LASER_GATE_PERIOD
-        if p < LASER_GATE_ON_FRAMES:
-            return 'on'
-        return 'tell' if p >= LASER_GATE_PERIOD - LASER_GATE_TELL_FRAMES else 'off'
+        """'armed' (live), 'down' (powering down: off) or 'open' (off until the runner is past)."""
+        if self.opened_at is None or self.rearmed_at is not None:
+            return 'armed'
+        return 'down' if frame - self.opened_at < LASER_GATE_POWER_DOWN_FRAMES else 'open'
 
     def live(self, frame):
-        return (frame - self.t0) % LASER_GATE_PERIOD < LASER_GATE_ON_FRAMES
+        return self.state(frame) == 'armed'
 
     def flicker_lit(self, frame):
-        """Whether the warning flicker shows on *frame*: a beat lit, a beat dark, at
-        HUD_MAX_FLASH_HZ, ending lit as the beam comes on."""
-        left = LASER_GATE_PERIOD - (frame - self.t0) % LASER_GATE_PERIOD     # frames to ON
-        if left > LASER_GATE_TELL_FRAMES:
-            return False
+        """The armed flicker: a beat lit, a beat dark, at HUD_MAX_FLASH_HZ flashes a second."""
         beat = 60 / HUD_MAX_FLASH_HZ / 2
-        return int((left - 1) // beat) % 2 == 0
+        return int(frame // beat) % 2 == 0
 
-    def sync(self, frame, frames_to_contact):
-        """Time the rhythm so its ON ends LASER_GATE_MARGIN frames after a runner at full speed,
-        *frames_to_contact* frames from *frame*, first touches the beam."""
-        self.t0 = int(frame + math.ceil(frames_to_contact) + LASER_GATE_MARGIN - LASER_GATE_ON_FRAMES)
-        self.synced = True
+    def power_down(self, frame):
+        self.opened_at = frame
+
+    def rearm(self, frame):
+        self.rearmed_at = frame
+        self.passed = True
+
+    def zone(self):
+        """(left, right): where the runner's front has to be, holding back, to open it."""
+        beam = self.x - self.BEAM_HALF
+        return beam - LASER_ZONE_FAR, beam - LASER_GATE_ZONE_NEAR
+
+    def in_zone(self, front):
+        left, right = self.zone()
+        return left <= front <= right
 
     def beam_rect(self):
         return pygame.Rect(int(self.x) - self.BEAM_HALF, GROUND_Y - LASER_GATE_HEIGHT,
                            2 * self.BEAM_HALF, LASER_GATE_HEIGHT)
 
     def draw(self, surface, cam_x, t):
+        self._draw_zone(surface, cam_x)
         sx = self.x - cam_x
         if not -80 < sx < WIDTH + 80:
             return
@@ -1799,23 +1820,55 @@ class LaserGate:
         # edge up and across to the far one's.
         band = [(near + self.PYLON_W // 2, GROUND_Y), (near + self.PYLON_W // 2, top),
                 (far - self.PYLON_W // 2, top - self.RISE), (far - self.PYLON_W // 2, GROUND_Y - self.RISE)]
-        lit = state == 'on' or (state == 'tell' and self.flicker_lit(frame))
-        if state == 'on':
-            self._draw_live(surface, sx, top, band, frame)
-        elif lit:
-            self._draw_warning(surface, sx, top, band, frame)
-        else:                           # off: the emitter line, dim, so the gate still stands there
+        lit, power = False, 1.0     # power: how much of each pylon, from the ground up, still has it
+        if state == 'armed':
+            lit = self.flicker_lit(frame)
+            surge = 0.0
+            if self.rearmed_at is not None and frame - self.rearmed_at < LASER_GATE_REARM_FRAMES:
+                surge, lit = 1 - (frame - self.rearmed_at) / LASER_GATE_REARM_FRAMES, True
+            self._draw_live(surface, sx, top, band, frame, lit, surge)
+        else:                       # off: the emitter line, dim, so the gate still stands there
             gfx.line(surface, hl.mul(hl.DANGER, 0.5), band[0], band[1], 1)
             gfx.line(surface, hl.mul(hl.DANGER, 0.35), band[3], band[2], 1)
-        self._draw_pylon(surface, far, top - self.RISE, GROUND_Y - self.RISE, 0.55, state, lit)
-        self._draw_pylon(surface, near, top, GROUND_Y + 2, 1.0, state, lit)
+            power = 0.0
+            if state == 'down':
+                power = 1 - (frame - self.opened_at) / LASER_GATE_POWER_DOWN_FRAMES
+                self._draw_power_down(surface, sx, top, band, power)
+        self._draw_pylon(surface, far, top - self.RISE, GROUND_Y - self.RISE, 0.55, lit, power)
+        self._draw_pylon(surface, near, top, GROUND_Y + 2, 1.0, lit, power)
 
-    def _draw_live(self, surface, sx, top, band, frame):
-        """Live: a sheet of light between the pylons, a white-hot core crackling down it."""
+    def _draw_zone(self, surface, cam_x):
+        """The trigger zone: a strip of light along the street before the gate, chevrons in it
+        pointing back.  Dim while it waits, bright with the runner on it, mint once Holdback has
+        opened the gate; gone once the runner is past."""
+        if self.passed:
+            return
+        left, right = self.zone()
+        sl, sr = int(left - cam_x), int(right - cam_x)
+        if sr < 0 or sl > WIDTH:
+            return
+        if self.opened_at is not None:
+            rgb, k = self.OPEN_RGB, 0.8
+        elif self.runner_in_zone:
+            rgb, k = hl.mix(hl.DANGER, WHITE, 0.25), 1.0
+        else:
+            rgb, k = hl.DANGER, 0.45
+        w, h = sr - sl, self.STRIP_H
+        hl.add(surface, hl.fade_up(w, h, hl.mul(rgb, 0.55 * k)), (sl, GROUND_Y - h))
+        gfx.line(surface, hl.mul(rgb, k), (sl, GROUND_Y - 1), (sr, GROUND_Y - 1), 2)
+        for cx in range(sl + self.CHEVRON_EVERY // 2, sr - 6, self.CHEVRON_EVERY):
+            gfx.lines(surface, hl.mul(rgb, k), False,
+                      [(cx + 5, GROUND_Y - 13), (cx - 3, GROUND_Y - 8), (cx + 5, GROUND_Y - 3)], 2)
+
+    def _draw_live(self, surface, sx, top, band, frame, lit, surge=0.0):
+        """Live: a sheet of light between the pylons, a white-hot core crackling down it.  The
+        armed flicker brightens it on its lit beats and dims it on its dark ones, but it is a
+        filled sheet on every frame: a live beam is never drawn as anything but one."""
         h = LASER_GATE_HEIGHT + self.RISE
-        hl.add(surface, hl.side_glow(72, h, hl.mul(hl.DANGER, 0.8), 1.6), (int(sx) - 36, top - self.RISE))
-        gfx.polygon(surface, (255, 70, 100), band)
-        hl.add(surface, hl.fade_up(90, 26, hl.mul(hl.DANGER, 0.9)), (int(sx) - 45, GROUND_Y - 22))
+        hl.add(surface, hl.side_glow(72, h, hl.mul(hl.DANGER, (0.8 if lit else 0.45) + 0.2 * surge), 1.6),
+               (int(sx) - 36, top - self.RISE))
+        gfx.polygon(surface, hl.mix((255, 70, 100), WHITE, 0.6 * surge) if lit else (200, 45, 75), band)
+        hl.add(surface, hl.fade_up(90, 26, hl.mul(hl.DANGER, 0.9 if lit else 0.55)), (int(sx) - 45, GROUND_Y - 22))
         rng = random.Random((frame // 3) * 7919 + int(self.x))
         for _ in range(2):
             bolt, y = [], top - self.RISE // 2
@@ -1828,39 +1881,56 @@ class LaserGate:
         for i in range(self.NODES):                           # a rung of light at every node
             k = (i + 0.5) / self.NODES
             y = GROUND_Y - (LASER_GATE_HEIGHT - 6) * k
-            gfx.line(surface, WHITE, (band[0][0], y), (band[3][0], y - self.RISE), 1)
+            gfx.line(surface, WHITE if lit else (255, 160, 175), (band[0][0], y), (band[3][0], y - self.RISE),
+                     2 if lit else 1)
+        if lit:                                               # its edges in hard light, on the lit beat
+            gfx.line(surface, (255, 220, 228), band[0], band[1], 2)
+            gfx.line(surface, (255, 220, 228), band[3], band[2], 2)
+        if surge > 0:                                         # re-armed: a flash the height of it
+            hl.add(surface, hl.side_glow(120, h, hl.mul(WHITE, 0.6 * surge), 2.0), (int(sx) - 60, top - self.RISE))
 
-    def _draw_warning(self, surface, sx, top, band, frame):
-        """The flicker before it comes on: the band's edges and its rungs in thin light, the
-        sheet itself not filled -- a frame of what is coming, never mistaken for the beam."""
-        gfx.line(surface, (255, 150, 170), band[0], band[1], 1)
-        gfx.line(surface, (255, 150, 170), band[3], band[2], 1)
-        for i in range(self.NODES):
-            k = (i + 0.5) / self.NODES
-            y = GROUND_Y - (LASER_GATE_HEIGHT - 6) * k
-            gfx.line(surface, (255, 220, 228), (band[0][0], y), (band[3][0], y - self.RISE), 2)
-        hl.add(surface, hl.side_glow(40, LASER_GATE_HEIGHT, hl.mul(hl.DANGER, 0.3), 2.0), (int(sx) - 20, top))
+    def _draw_power_down(self, surface, sx, top, band, power):
+        """Powering down: the sheet sinks into the street with a white-hot edge on it, the nodes
+        above that edge gone dark, fading as it goes -- off before the runner gets there."""
+        if power <= 0:
+            return
+        edge = GROUND_Y - (GROUND_Y - top) * power ** 1.5
+        sheet = [band[0], (band[0][0], edge), (band[3][0], edge - self.RISE), band[3]]
+        if GROUND_Y - edge > 2:
+            hl.add(surface, hl.side_glow(72, int(GROUND_Y - edge) + self.RISE, hl.mul(hl.DANGER, 0.8 * power), 1.6),
+                   (int(sx) - 36, int(edge) - self.RISE))
+            gfx.polygon(surface, hl.mix((60, 10, 20), (255, 70, 100), power), sheet)
+        gfx.line(surface, WHITE, (band[0][0], edge), (band[3][0], edge - self.RISE), 3)
+        hl.add(surface, hl.soft_dot(14, hl.mul(WHITE, power)), (int(sx) - 14, int(edge) - self.RISE // 2 - 14))
+        if power > 0.8:                                       # the cut itself: a flash the height of it
+            hl.add(surface, hl.side_glow(110, LASER_GATE_HEIGHT, hl.mul(WHITE, (power - 0.8) * 2.5), 2.2),
+                   (int(sx) - 55, top))
 
-    def _draw_pylon(self, surface, cx, top, bottom, k, state, lit):
-        """A pylon: a dark mast in a frame of light, with an emitter node at each rung and a cap."""
+    def _draw_pylon(self, surface, cx, top, bottom, k, lit, power=1.0):
+        """A pylon: a dark mast in a frame of light, with an emitter node at each rung and a cap.
+        *power*: how much of it, from the ground up, still has power (1 armed, 0 off)."""
         w = self.PYLON_W
         r = pygame.Rect(cx - w // 2, top - self.CAP, w, bottom - top + self.CAP)
         gfx.rect(surface, hl.mix((16, 14, 30), (0, 0, 0), 1 - k), r)
-        edge = hl.mul(hl.DANGER, (0.95 if lit else 0.55) * k)
+        edge = hl.mul(hl.DANGER, (0.95 if lit else 0.55 if power > 0 else 0.35) * k)
         gfx.rect(surface, edge, r, 1)
-        node = hl.mix(hl.DANGER, WHITE, 0.6) if lit else hl.mul(hl.DANGER, 0.5)
+        on = hl.mix(hl.DANGER, WHITE, 0.6) if lit else hl.mul(hl.DANGER, 0.7)
         for i in range(self.NODES):
-            y = bottom - (LASER_GATE_HEIGHT - 6) * (i + 0.5) / self.NODES
-            gfx.rect(surface, hl.mul(node, k), (cx - 2, int(y) - 2, 4, 4))
+            f = (i + 0.5) / self.NODES
+            y = bottom - (LASER_GATE_HEIGHT - 6) * f
+            gfx.rect(surface, hl.mul(on if f < power else (40, 20, 30), k), (cx - 2, int(y) - 2, 4, 4))
         cap = pygame.Rect(cx - w // 2 - 2, top - self.CAP - 6, w + 4, 6)
-        gfx.rect(surface, hl.mul((255, 220, 225) if lit else hl.DANGER, k), cap)
+        gfx.rect(surface, hl.mul((255, 220, 225) if lit else hl.DANGER if power >= 1 else (90, 30, 45), k), cap)
         if lit:
             hl.add(surface, hl.soft_dot(10, hl.mul(hl.DANGER, 0.8 * k)), (cx - 10, top - self.CAP - 13))
 
 
-# A gate is timed as it comes on screen: the camera keeps the runner SPAWN_X from its left edge,
-# so the screen's right edge is this far ahead of the runner, and the pylons are just past it.
-LASER_SYNC_PX = WIDTH - SPAWN_X + 2 * LaserGate.DEPTH
+# The camera keeps the runner SPAWN_X from the screen's left edge, so a gate comes on screen --
+# its pylons just past the right edge -- this far ahead of the runner.
+LASER_SEEN_PX = WIDTH - SPAWN_X + 2 * LaserGate.DEPTH
+# Its trigger zone starts where a runner at the top pace is LASER_GATE_REACT_S after that: time to
+# see it and press at the fastest a run goes, and the strip is on screen well before it is reached.
+LASER_ZONE_FAR = LASER_SEEN_PX - LASER_GATE_TOP_PACE * 60 * LASER_GATE_REACT_S
 
 
 # ============================================================================
@@ -4083,9 +4153,11 @@ class InfiniteWorldGenerator:
                    and (BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS))
         # A laser gate wants a chunk of plain street to itself, as an overdue bulkhead does: whole
         # ground, nothing overhead, no pad or vent.  Drawn from the level's stream only from its
-        # district on, so the first district is built exactly as it was.
+        # district on, so the first district is built exactly as it was; and only where its run-up
+        # fits on what the chunks before have laid down, so a chunk does not give up its rooftops
+        # and its pads for a gate that then finds no room.
         gate_due = (districts.number(chunk_id) >= LASER_GATE_FROM_DISTRICT and not breather and not overdue
-                    and random.random() < LASER_GATE_CHANCE)
+                    and random.random() < LASER_GATE_CHANCE and bool(self._laser_gate_spots(chunk_id, True)))
         has_full_ground = chunk_id < 3 or breather or overdue or gate_due or random.random() > gap_chance
         gap_span = None
         if not has_full_ground:
@@ -4613,44 +4685,64 @@ class InfiniteWorldGenerator:
             return True
         return False
 
-    def _place_laser_gate(self, chunk_id):
-        """A laser gate on this chunk's street, alone on it, or nothing.
+    def _laser_gate_run_up(self):
+        """(before, after): how much street a gate keeps clear either side of it."""
+        reach, clear = self.landing_reach(), _JUMP_CLEARANCE
+        return max(reach + clear, math.ceil(LASER_ZONE_FAR + LaserGate.BEAM_HALF + clear)), reach
 
-        Before it, its run-up: a landing reach and a jump's clearance of whole, empty street,
-        where the runner can see it coming and ease off -- so nothing lands a jump into it (a
-        pit, a wall, a coin arc), nothing hangs over it, and no pad or vent is on the way.
-        Past it, a landing reach with no gap, pad or vent.  The span is kept clear (keep_clear)
-        for what the chunks after it lay down.  One gate is passed before the next comes on
-        screen: each is timed as it does, against a runner who is not easing off for another.
+    def _laser_gate_spots(self, chunk_id, planned=False):
+        """Where on this chunk's street a laser gate could stand, every LASER_GATE_SPOT_STEP px.
+
+        Before it, its run-up: the whole of its trigger zone and a jump's clearance before that
+        (never less than a landing reach and a clearance) of whole, empty street, where the
+        runner sees it coming and eases off -- so nothing lands a jump into it (a pit, a wall, a
+        coin arc), nothing hangs over the strip, and no pad or vent is on the way.  Past it, a
+        landing reach with no gap, pad or vent.  One gate is passed before the next comes on
+        screen, so its strip is never taken for another's.  *planned*: asked before the chunk
+        is built, as the whole, empty street a gate's chunk is given.
         """
         cs = chunk_id * CHUNK_WIDTH
-        reach, clear = self.landing_reach(), _JUMP_CLEARANCE
-        before, after = reach + clear, reach
-        ground = [p for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
+        clear = _JUMP_CLEARANCE
+        before, after = self._laser_gate_run_up()
+        road = [(p.x, p.x + p.width) for p in self.platforms if p.is_ground]
+        if planned:
+            road.append((cs, cs + CHUNK_WIDTH + 50))
+            ground = [(cs, cs + CHUNK_WIDTH + 50)]
+        else:
+            ground = [(p.x, p.x + p.width) for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
         arc = _ARC_OVERHANG + _COIN_CLEARANCE           # a gap's arc of coins reaches this far past it
-        for _ in range(8):
-            x = cs + random.randint(150, CHUNK_WIDTH - 150)
+        spots = []
+        for x in range(cs + 150, cs + CHUNK_WIDTH - clear - 10 + 1, LASER_GATE_SPOT_STEP):
             left, right = x - before, x + after
-            if not any(p.x <= x - clear and x + clear <= p.x + p.width for p in ground):
+            if not any(a <= x - clear and x + clear <= b for a, b in ground):
                 continue                                # the gate itself on whole ground...
-            road = [p for p in self.platforms if p.is_ground]
-            if not all(any(p.x <= at <= p.x + p.width for p in road) for at in range(int(left), x + clear, 10)):
+            if not all(any(a <= at <= b for a, b in road) for at in range(int(left), x + clear, 10)):
                 continue                                # ...and its run-up too
             if (any(a - arc < right and b + arc > left for a, b in self.gaps)
                     or any(a < right and b > left for a, b in self.trails + self.routes + self.keep_clear)
                     or any(a - PAD_COLUMN < right and b + PAD_COLUMN > left for a, b in self.columns)
                     or any(p.x - PAD_COLUMN < right and p.x + PAD_COLUMN > left for p in self.pads)
-                    or any(abs(g.x - x) < LASER_SYNC_PX + before for g in self.lasers)
+                    or any(abs(g.x - x) < LASER_SEEN_PX + before for g in self.lasers)
                     or any(abs(pu.x - x) <= POWERUP_CLEAR_PX for pu in self.powerups)):
                 continue
             if any(o.active and o.get_rect().left < right and o.get_rect().right > left for o in self.obstacles):
                 continue
             if any(p.height < 100 and p.x < right and p.x + p.width > left for p in self.platforms):
                 continue                                # a ledge or a roof over it: off the street
-            self.lasers.append(LaserGate(x, chunk_id, (left, right)))
-            self.keep_clear.append((left, right))
-            return True
-        return False
+            spots.append(x)
+        return spots
+
+    def _place_laser_gate(self, chunk_id):
+        """A laser gate on this chunk's street, alone on it (_laser_gate_spots), or nothing.  Its
+        span is kept clear (keep_clear) for what the chunks after it lay down."""
+        spots = self._laser_gate_spots(chunk_id)
+        if not spots:
+            return False
+        x = random.choice(spots)
+        before, after = self._laser_gate_run_up()
+        self.lasers.append(LaserGate(x, chunk_id, (x - before, x + after)))
+        self.keep_clear.append((x - before, x + after))
+        return True
 
     def generate_obstacles(self, chunk_id, allowed_types, diff, district=None):
         """Generate obstacles for a chunk, only the allowed types.
@@ -6787,18 +6879,29 @@ class SimCore:
         self.sound.play('damage')
 
     def _update_lasers(self):
-        """The laser gates: each timed as it comes on screen, then a live beam costs the runner
-        a pip as spikes do (the dash's invincibility goes through it, a shield takes it) and
-        zaps a Phantom that runs into it, once a gate."""
+        """The laser gates.  Each is armed until the runner holds back on its strip (Holdback
+        eased in to LASER_GATE_TRIGGER with the runner's front in its zone), which powers it
+        down until the runner is past; then it re-arms.  Armed, its beam costs the runner a pip
+        as spikes do (the dash's invincibility goes through it, a shield takes it) and zaps a
+        Phantom that runs into it, once a gate."""
         p, frame = self.player, self.frame
-        front = p.world_x + p.width / 2
+        front, back = p.world_x + p.width / 2, p.world_x - p.width / 2
         pr = p.get_rect()
         for gate in self.world.lasers:
             gate.now = frame
             beam = gate.beam_rect()
-            if not gate.synced and gate.x - p.world_x <= LASER_SYNC_PX:
-                full = p.scroll_speed * FULL_SPEED_MULT
-                gate.sync(frame, max(0.0, beam.left - front) / full)
+            gate.runner_in_zone = gate.can_open and gate.in_zone(front)
+            if gate.runner_in_zone and p.holdback >= LASER_GATE_TRIGGER:
+                gate.power_down(frame)
+                self.sound.play('static_click')
+                self.particles.emit(gate.x, GROUND_Y - LASER_GATE_HEIGHT // 2, 14, (255, 200, 210),
+                                    speed=(1, 4), life=(8, 18), size=(1, 3))
+            if not gate.passed and back > beam.right + LASER_GATE_REARM_PX:
+                if gate.opened_at is None:
+                    gate.passed = True          # went through it armed: nothing to re-arm
+                else:
+                    gate.rearm(frame)           # past: armed again, for the Phantom behind
+                    self.sound.play('static_click')
             if not gate.live(frame):
                 continue
             if pr.colliderect(beam) and p.invincible == 0:
@@ -10031,10 +10134,11 @@ class Game:
                 "  Walls never spawn directly below elevated platforms.",
                 f"SPIKES  (red and live, from {HAZARD_START_S:.0f} s) — A pip and a bounce. Jump them, or dash through.",
                 "  They block nothing, and the Phantom ignores them.",
-                (f"LASER GATE  (from {districts.DISTRICTS[LASER_GATE_FROM_DISTRICT].name}) — A beam too tall to jump:"
-                 f" on {LASER_GATE_ON_FRAMES / 60:g} s, off {LASER_GATE_OFF_FRAMES / 60:g} s."),
-                "  It flickers before it comes on, and a live beam costs a pip. Hold back to reach it",
-                "  as it goes off, or dash through. A Phantom that runs into it live is zapped.",
+                (f"LASER GATE  (from {districts.DISTRICTS[LASER_GATE_FROM_DISTRICT].name}) — A beam too tall to jump,"
+                 " armed as it comes on screen."),
+                "  Hold back on the strip lit before it and it powers down until you are past. Reach",
+                "  it armed and it costs a pip, or dash through. It re-arms behind you: a Phantom",
+                f"  that runs into it is zapped for {LASER_GATE_STAGGER / 60:g} s.",
                 "BULKHEAD  (amber, cracked, four steps up to a ledge) — Every so often one stands",
                 "  across the street. Climb it for the coins over its steps and along its ledge,",
                 "  or press B for Breakthrough and smash it: the Phantom trips on the rubble.",

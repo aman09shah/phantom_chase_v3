@@ -79,6 +79,32 @@ def test_a_player_that_never_idles_never_holds_back():
     assert not any(k[pg.K_LEFT] or k[pg.K_RIGHT] for k in keys)
 
 
+@pytest.mark.parametrize("family", sorted(archetypes.FAMILIES))
+def test_every_play_style_holds_back_on_a_laser_gate_s_strip(family):
+    """A reflex, not a trait: on a gate's trigger strip every scripted player holds back, which
+    powers the gate down; off it, a hopper still holds nothing."""
+    from phantom.headless import game
+    set_seed(4)
+    sim = make_sim(archetypes.ALL_ABILITIES)
+    sim.reset()
+    p = sim.player
+    gate = game.LaserGate(p.world_x + 2_000, 30)
+    sim.world.lasers.append(gate)
+    left, right = gate.zone()
+    player = archetypes.make_player(family, 0)
+    on_strip = []
+    for step in range(600):
+        front = p.world_x + p.width / 2
+        keys = player(sim, step)
+        if gate.can_open and left <= front <= right:
+            on_strip.append(keys[pg.K_LEFT])
+        sim.step(1 / 60, keys)
+        if not gate.can_open:
+            break
+    assert on_strip and all(on_strip)
+    assert gate.opened_at is not None
+
+
 def test_an_archetype_never_draws_from_the_world_rng():
     player = archetypes.make_player("panicker", 0)
     set_seed(5)

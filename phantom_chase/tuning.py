@@ -220,6 +220,20 @@ HELI_DRIFT_PERIOD_S = 12
 BOMB_FALL_FRAMES = 60
 BOMB_BLAST_RADIUS = 70
 
+# ---- the HUD (phantom_chase/hud.py) ---------------------------------------------------------
+# The heli bomber's rotors reach ~110 px either side of where it hovers: the HUD's right side
+# keeps this far right of the furthest it drifts, above HUD_HELI_BOTTOM_PX, so it never covers it.
+HUD_HELI_MARGIN_PX = 120
+HUD_HELI_BOTTOM_PX = 100
+# A gauge is a row of blocks, each this much of the plain recharge, so a glance reads how long
+HUD_DASH_BLOCK_S = 0.5
+HUD_BREAKTHROUGH_BLOCK_S = 1.0
+# Flashing stays under the accessibility limit of three a second
+HUD_MAX_FLASH_HZ = 3
+HUD_THREAT_WARN_S = 5.0         # a bomb or the Cyber Gun is announced this long before it fires...
+HUD_THREAT_BLINK_S = 2.0        # ...and its chip blinks only through the last of it...
+HUD_THREAT_BLINK_HZ = 2         # ...this many times a second
+
 # ---- feeling the Phantom behind you -------------------------------------------------------
 # The chase should be read off the gap, not off a health bar: the screen's left
 # edge burns, a marker names the gap once it is off-screen, and the heartbeat

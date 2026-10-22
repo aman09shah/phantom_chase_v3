@@ -1,0 +1,872 @@
+"""The in-run HUD: direction A, "Console" (docs/research/2026-10-22-rework-research.md, section 2).
+
+Three clusters that stay where they are, each on a dark translucent plate.  Only the plates
+are dark: the world behind them is never dimmed.
+
+* Left, the droid's status: the integrity pips, then the dash and Breakthrough, each a keycap
+  naming the player's own binding and a gauge of blocks, one per stretch of the recharge.  A
+  strip under the plate names the mode, the revives left and the Daily's gap to the best.
+* Centre: the distance, big, and the score under it (in the tutorial, its section).
+* Right, the run's loot: the coins, the combo as a multiplier in a ring that drains with its
+  grace clock, and each power-up and threat as a chip.
+
+The game fills a State each frame (Game._hud_state); this module only reads it, so the HUD
+can be drawn and tested without a run.  Watch turns what changed since the last frame into
+the ages of the moments that animate (a coin picked up, a pip lost, a move ready).  draw()
+returns a Layout of what went where, which the tests read.
+
+Every surface that does not change from frame to frame is built once and cached, and the
+caches are emptied if the render scale changes.
+"""
+
+import functools
+import math
+from dataclasses import dataclass, field
+
+import pygame
+
+from phantom_chase import draw as gfx
+from phantom_chase.render import text_surface
+from phantom_chase.screen import FPS, WIDTH
+from phantom_chase.tuning import (
+    HELI_DRIFT_PX,
+    HELI_SCREEN_X,
+    HUD_HELI_BOTTOM_PX,
+    HUD_HELI_MARGIN_PX,
+    HUD_MAX_FLASH_HZ,
+    HUD_THREAT_BLINK_HZ,
+    HUD_THREAT_BLINK_S,
+)
+
+VOID = (8, 8, 18)
+WHITE = (255, 255, 255)
+NEON_CYAN = (0, 255, 255)
+NEON_PINK = (255, 0, 128)
+NEON_GREEN = (0, 255, 100)
+NEON_YELLOW = (255, 255, 0)
+NEON_RED = (255, 50, 50)
+NEON_ORANGE = (255, 100, 0)
+NEON_BLUE = (0, 120, 255)
+
+DASH_COLOUR, DASH_LIT = NEON_CYAN, (170, 255, 255)
+BT_COLOUR, BT_LIT = (255, 150, 40), (255, 215, 130)     # the bulkhead amber Breakthrough smashes
+FATIGUE = NEON_ORANGE
+EFFECT_COLOUR = {'shield': (60, 150, 255), 'speed': NEON_YELLOW, 'magnet': NEON_PINK,
+                 'bomb': NEON_ORANGE, 'gun': NEON_RED}
+
+# Nothing on the right reaches left of this above HELI_BOTTOM, or it covers the heli bomber
+HELI_CLEAR_X = HELI_SCREEN_X + HELI_DRIFT_PX + HUD_HELI_MARGIN_PX
+HELI_BOTTOM = HUD_HELI_BOTTOM_PX
+
+PLATE = (8, 8, 18, 205)
+EDGE = (70, 78, 120, 255)
+SS = 4                          # supersampling for the anti-aliased shapes
+RING_STEPS = 120                # a ring's fill is drawn to the nearest of this many steps
+
+# The left plate
+LEFT_X, TOP, PAD = 12, 10, 12
+PIPS_W, PIPS_H, PIP_GAP = 288, 24, 4
+ROW_Y0, ROW_STEP, KEY_H = 42, 30, 26    # the first row's top inside the plate, the step to the next
+KEY_MIN_W, KEY_MAX_W, KEY_SIZES = 76, 132, (15, 13, 12, 11)
+SLOT_W, SLOT_GAP = 38, 6
+STRIP_GAP, STRIP_H, STRIP_SIZE = 4, 24, 18
+# The right side
+RIGHT = pygame.Rect(HELI_CLEAR_X, TOP, WIDTH - 12 - HELI_CLEAR_X, 66)
+COIN_SIZES = (48, 42, 36, 30, 26)
+COIN_ICON = 34
+COMBO_R = 36
+CHIP, CHIP_GAP = 52, 8
+# The combo sits under the coins, and the chips beside it start below the heli's clearance
+CHIP_TOP = max(RIGHT.bottom + 12 + COMBO_R - CHIP // 2, HELI_BOTTOM + 4)
+COMBO_C = (WIDTH - 12 - COMBO_R - 2, CHIP_TOP + CHIP // 2)
+
+# The motion, in seconds
+FLY_S = 0.3                     # the "+1" flying into the coin...
+FLY_FADE_S = 0.15               # ...and fading as it lands
+LAND_S = 0.24                   # when it lands: the count pulses
+PULSE_S = 0.3
+PIP_FLASH_S = 0.12              # a lost pip goes white once...
+PIP_BREAK_S = 0.45              # ...then breaks off
+HIT_S = 0.3                     # the plate answers a hit
+READY_LIT_S, READY_GLOW_S = 0.25, 0.45
+COMBO_UP_S = 0.4
+
+
+# ---- what the game hands over ---------------------------------------------------------------
+
+def blocks(cooldown_frames, block_s):
+    """How many blocks a gauge is cut into: one per *block_s* of a plain recharge."""
+    return max(1, round(cooldown_frames / (FPS * block_s)))
+
+
+@dataclass
+class Gauge:
+    key: str                    # the binding, as the controls name it, for whatever is in hand
+    frac: float                 # recharged, 0..1
+    blocks: int                 # how many blocks the gauge is cut into
+    ready: bool
+    colour: tuple
+    lit: tuple
+    fatigue: bool = False       # back-to-back dashes: amber while it recharges slower
+
+
+@dataclass
+class Effect:
+    kind: str                   # shield / speed / magnet / bomb / gun
+    secs: float                 # seconds left
+    frac: float                 # of its whole time left, 0..1, for the ring
+    threat: bool = False
+    label: str = ""             # a threat's name...
+    detail: str = ""            # ...and what it is doing: "2s", "CHARGING 40%"
+    detail_colour: tuple = WHITE
+
+    def blinking(self):
+        return self.threat and self.secs <= HUD_THREAT_BLINK_S
+
+
+@dataclass
+class Slot:
+    """A socket on the status plate for what is coming next (the trap charge, jet-boot fuel).
+    Nothing in the game fills one yet: State.slots stays empty, and the plate is as wide as its
+    pips until something does."""
+    label: str
+    frac: float
+    colour: tuple
+
+
+@dataclass
+class State:
+    pips: int
+    max_pips: int
+    dash: Gauge | None          # None until the dash is owned
+    bt: Gauge
+    hold: float = 0.0           # how far Holdback is speeding the recharges, 0..1
+    hold_rate: float = 1.0      # the recharge rate it gives, as a multiple of the plain one
+    slots: tuple = ()
+    tags: tuple = ()            # (words, colour) for the strip: the mode, revives, the Daily's gap
+    mode_colour: tuple = WHITE
+    big: str = ""
+    small: str = ""
+    big_size: int = 56
+    coins: int = 0
+    combo: int = 0
+    mult: int = 1
+    combo_clock: float = 1.0    # the grace left before the combo breaks, 0..1 (1: nothing missed)
+    combo_next: float | None = None     # the way to the next multiplier, 0..1; None at the top
+    effects: list = field(default_factory=list)
+
+
+@dataclass
+class Moments:
+    """How long ago each thing that animates happened, in seconds; None if not lately."""
+    coin_age: float | None = None
+    coin_gain: int = 0
+    lost_age: float | None = None
+    lost: range = range(0)      # which pips were just lost
+    dash_ready_age: float | None = None
+    bt_ready_age: float | None = None
+    combo_up_age: float | None = None
+
+
+class Watch:
+    """Turns successive States into Moments, against the run's clock.
+
+    A coin restarts the pickup's motion at most HUD_MAX_FLASH_HZ times a second: coins that
+    come in faster, off a magnet, add to the "+N" already in flight instead.  A pip lost within
+    that time of the last joins its flash rather than flashing again.
+    """
+
+    LONG_AGO = 99.0
+
+    def __init__(self):
+        self.run = None
+        self.seen = None
+        self.at = {}
+        self.gain = 0
+        self.lost = range(0)
+
+    def observe(self, run, st, now):
+        if run is not self.run or self.seen is None:
+            self.run, self.at, self.gain, self.lost = run, {}, 0, range(0)
+            self.seen = self._snapshot(st)
+            return Moments()
+        coins, pips, dash, bt, mult = self.seen
+        gap = 1 / HUD_MAX_FLASH_HZ
+        if st.coins > coins:
+            if now - self.at.get('coin', -self.LONG_AGO) >= gap:
+                self.at['coin'], self.gain = now, st.coins - coins
+            else:
+                self.gain += st.coins - coins
+        if st.pips < pips:
+            if now - self.at.get('lost', -self.LONG_AGO) >= gap:
+                self.at['lost'], self.lost = now, range(st.pips, pips)
+            else:
+                self.lost = range(st.pips, max(pips, self.lost.stop))
+        if st.dash is not None and st.dash.ready and not dash:
+            self.at['dash'] = now
+        if st.bt.ready and not bt:
+            self.at['bt'] = now
+        if st.mult > mult:
+            self.at['combo'] = now
+        self.seen = self._snapshot(st)
+
+        def age(key):
+            when = self.at.get(key)
+            return None if when is None else max(0.0, now - when)
+        return Moments(coin_age=age('coin'), coin_gain=self.gain, lost_age=age('lost'), lost=self.lost,
+                       dash_ready_age=age('dash'), bt_ready_age=age('bt'), combo_up_age=age('combo'))
+
+    @staticmethod
+    def _snapshot(st):
+        return (st.coins, st.pips, st.dash is not None and st.dash.ready, st.bt.ready, st.mult)
+
+
+@dataclass
+class Layout:
+    """What draw() put where, in the game's coordinates."""
+    rects: dict = field(default_factory=dict)
+    texts: list = field(default_factory=list)       # (name, words, ink rect, the plate it sits on)
+    blocks: dict = field(default_factory=dict)      # gauge name -> blocks drawn
+    pip_rects: list = field(default_factory=list)
+    pulse: float = 1.0                              # the coin count's scale this frame
+    moments: Moments = field(default_factory=Moments)
+    t: float = 0.0
+
+
+# ---- easing --------------------------------------------------------------------------------
+
+def clamp(v, lo=0.0, hi=1.0):
+    return max(lo, min(hi, v))
+
+
+def out_cubic(t):
+    return 1 - (1 - clamp(t)) ** 3
+
+
+def mix(a, b, t):
+    t = clamp(t)
+    return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def pop(age, length, amount):
+    """1 and a little more, once, just after something happened: a pulse, never a strobe."""
+    if age is None or age >= length:
+        return 1.0
+    u = age / length
+    return 1 + amount * math.sin(u * math.pi) * (1 - u)
+
+
+# ---- cached shapes ---------------------------------------------------------------------------
+
+_CACHED = []
+
+
+def cached(maxsize):
+    def wrap(fn):
+        fn = functools.lru_cache(maxsize=maxsize)(fn)
+        _CACHED.append(fn)
+        return fn
+    return wrap
+
+
+def clear_caches():
+    for fn in _CACHED:
+        fn.cache_clear()
+
+
+gfx.on_scale_change(clear_caches)
+
+
+def _canvas(w, h, painter):
+    """Paint at SS times the real pixels, then smooth down into a Canvas of (w, h) game units."""
+    k = gfx.scale * SS
+    big = pygame.Surface((max(1, round(w * k)), max(1, round(h * k))), pygame.SRCALPHA)
+    painter(big, k)
+    out = gfx.surface((w, h), pygame.SRCALPHA)
+    pygame.transform.smoothscale(big, pygame.Surface.get_size(out), out)
+    return out
+
+
+def _arc_points(cx, cy, r, a0, a1, steps):
+    return [(cx + r * math.cos(a), cy + r * math.sin(a))
+            for a in (a0 + (a1 - a0) * i / steps for i in range(steps + 1))]
+
+
+def ring(r, width, frac, colour):
+    return _ring(r, width, round(clamp(frac) * RING_STEPS), colour)
+
+
+@cached(512)
+def _ring(r, width, steps, colour):
+    """A ring of outer radius *r*, filled clockwise from the top for steps/RING_STEPS of the way."""
+    frac = steps / RING_STEPS
+    box = 2 * r + 2
+
+    def paint(s, k):
+        cx = cy = box * k / 2
+        if frac >= 1:
+            pygame.draw.circle(s, colour, (cx, cy), r * k, round(width * k))
+        elif frac > 0:
+            a0 = -math.pi / 2
+            a1 = a0 + 2 * math.pi * frac
+            n = max(6, int(90 * frac))
+            pygame.draw.polygon(s, colour, _arc_points(cx, cy, r * k, a0, a1, n)
+                                + _arc_points(cx, cy, (r - width) * k, a1, a0, n))
+    return _canvas(box, box, paint)
+
+
+@cached(64)
+def disc(r, rgba):
+    box = 2 * r + 2
+    return _canvas(box, box, lambda s, k: pygame.draw.circle(s, rgba, (box * k / 2, box * k / 2), r * k))
+
+
+@cached(128)
+def rounded(w, h, rgba, radius, edge=None, edge_w=1):
+    surf = gfx.surface((w, h), pygame.SRCALPHA)
+    gfx.rect(surf, rgba, (0, 0, w, h), border_radius=radius)
+    if edge:
+        gfx.rect(surf, edge, (0, 0, w, h), edge_w, border_radius=radius)
+    return surf
+
+
+def plate(surf, rect, rgba=PLATE, radius=10, edge=None, edge_w=1):
+    """A dark translucent backing behind the HUD only: the world past it is never dimmed."""
+    x, y, w, h = rect
+    gfx.blit(surf, rounded(w, h, rgba, radius, edge, edge_w), (x, y))
+
+
+@cached(64)
+def _glow_box(w, h, colour, spread, radius):
+    surf = pygame.Surface(gfx.sized((w + 2 * spread, h + 2 * spread)), pygame.SRCALPHA)
+    pygame.draw.rect(surf, (*colour, 255), pygame.Rect(gfx.px(spread), gfx.px(spread), gfx.px(w), gfx.px(h)),
+                     border_radius=gfx.px(radius))
+    return gfx.wrap(pygame.transform.gaussian_blur(surf, max(1, gfx.px(spread // 2))))
+
+
+def glow(surf, rect, colour, alpha, spread=8, radius=6):
+    """A soft halo round *rect*: built once at full strength, faded with surface alpha."""
+    if alpha <= 0:
+        return
+    x, y, w, h = rect
+    img = _glow_box(w, h, colour, spread, radius)
+    img.set_alpha(min(255, int(alpha)))
+    gfx.blit(surf, img, (x - spread, y - spread))
+
+
+@cached(32)
+def _glow_disc(r, colour, spread):
+    box = 2 * (r + spread)
+    surf = pygame.Surface(gfx.sized((box, box)), pygame.SRCALPHA)
+    pygame.draw.circle(surf, (*colour, 255), (gfx.px(box / 2), gfx.px(box / 2)), gfx.px(r))
+    return gfx.wrap(pygame.transform.gaussian_blur(surf, max(1, gfx.px(spread // 2))))
+
+
+def glow_disc(surf, centre, r, colour, alpha, spread=8):
+    if alpha <= 0:
+        return
+    img = _glow_disc(r, colour, spread)
+    img.set_alpha(min(255, int(alpha)))
+    blit_centred(surf, img, centre)
+
+
+def blit_centred(surf, img, centre, scale=1.0):
+    if scale != 1.0:
+        w, h = pygame.Surface.get_size(img)
+        img = gfx.wrap(pygame.transform.smoothscale(img, (max(1, round(w * scale)), max(1, round(h * scale)))))
+    w, h = img.get_size()
+    gfx.blit(surf, img, (round(centre[0] - w / 2), round(centre[1] - h / 2)))
+
+
+# ---- text ------------------------------------------------------------------------------------
+
+@cached(256)
+def _shadow(words, size, colour, alpha):
+    mask = pygame.mask.from_surface(text_surface(words, size, colour))
+    return gfx.wrap(mask.to_surface(setcolor=(0, 0, 0, alpha), unsetcolor=(0, 0, 0, 0)))
+
+
+@cached(512)
+def ink(words, size):
+    """The rect the letters cover inside text_surface's box: what lines up with an icon beside it."""
+    return text_surface(words, size, WHITE).get_bounding_rect()
+
+
+def ink_width(words, size):
+    return ink(words, size).w
+
+
+def fit(words, sizes, width):
+    """The largest of *sizes* at which *words* is no wider than *width*."""
+    return next((s for s in sizes if ink_width(words, s) <= width), sizes[-1])
+
+
+def text_ink(surf, words, size, colour, x, mid_y, anchor='left', shadow=170, scale=1.0):
+    """Text whose ink (not its line box) is centred on *mid_y*; returns the ink's rect."""
+    img = text_surface(words, size, colour)
+    box = ink(words, size)
+    if scale != 1.0:
+        w, h = pygame.Surface.get_size(img)
+        img = gfx.wrap(pygame.transform.smoothscale(img, (max(1, round(w * scale)), max(1, round(h * scale)))))
+        box = pygame.Rect(box.x * scale, box.y * scale, box.w * scale, box.h * scale)
+    top = mid_y - box.y - box.h / 2
+    left = {'left': x - box.x, 'right': x - box.x - box.w}.get(anchor, x - box.x - box.w / 2)
+    if shadow:
+        sh = _shadow(words, size, colour, shadow)
+        if scale != 1.0:
+            w, h = pygame.Surface.get_size(sh)
+            sh = gfx.wrap(pygame.transform.smoothscale(sh, (max(1, round(w * scale)), max(1, round(h * scale)))))
+        gfx.blit(surf, sh, (round(left + 2), round(top + 2)))
+    gfx.blit(surf, img, (round(left), round(top)))
+    return pygame.Rect(round(left + box.x), round(top + box.y), round(box.w), round(box.h))
+
+
+def text_at(surf, words, size, colour, pos, anchor='midtop'):
+    """Text placed by its line box, with the drop shadow the HUD's open text always had."""
+    img = text_surface(words, size, colour)
+    r = img.get_rect(**{anchor: pos})
+    gfx.blit(surf, _shadow(words, size, colour, 170), (r.x + 2, r.y + 2))
+    gfx.blit(surf, img, r.topleft)
+    b = ink(words, size)
+    return pygame.Rect(r.x + b.x, r.y + b.y, b.w, b.h)
+
+
+# ---- icons -----------------------------------------------------------------------------------
+
+def _coin(c, s, S):
+    m = S / 2
+    pygame.draw.circle(s, NEON_YELLOW, (m, m), S * 0.46)
+    pygame.draw.circle(s, WHITE, (m, m), S * 0.46, max(1, round(S * 0.09)))
+    pygame.draw.circle(s, NEON_RED, (m, m), S * 0.2)
+
+
+def _shield(c, s, S):
+    p = [(x * S, y * S) for x, y in ((0.5, 0.06), (0.88, 0.2), (0.84, 0.56), (0.5, 0.94), (0.16, 0.56), (0.12, 0.2))]
+    pygame.draw.polygon(s, (*c, 120), p)
+    pygame.draw.polygon(s, c, p, max(1, round(S * 0.09)))
+    pygame.draw.line(s, WHITE, (0.5 * S, 0.22 * S), (0.5 * S, 0.74 * S), max(1, round(S * 0.07)))
+
+
+def _speed(c, s, S):
+    p = [(x * S, y * S) for x, y in ((0.58, 0.04), (0.18, 0.56), (0.46, 0.56), (0.38, 0.96), (0.84, 0.4),
+                                     (0.54, 0.4), (0.66, 0.04))]
+    pygame.draw.polygon(s, c, p)
+    pygame.draw.polygon(s, WHITE, p, max(1, round(S * 0.04)))
+
+
+def _magnet(c, s, S):
+    w, cx, cy, r = S * 0.2, S / 2, S * 0.44, S * 0.32
+    pygame.draw.circle(s, c, (cx, cy), r, round(w), draw_top_left=True, draw_top_right=True)
+    pygame.draw.rect(s, c, (cx - r, cy - 1, w, S * 0.3))
+    pygame.draw.rect(s, c, (cx + r - w, cy - 1, w, S * 0.3))
+    pygame.draw.rect(s, WHITE, (cx - r, cy + S * 0.24, w, S * 0.18))
+    pygame.draw.rect(s, WHITE, (cx + r - w, cy + S * 0.24, w, S * 0.18))
+
+
+def _bomb(c, s, S):
+    pygame.draw.circle(s, (30, 22, 30), (S * 0.46, S * 0.58), S * 0.34)
+    pygame.draw.circle(s, c, (S * 0.46, S * 0.58), S * 0.34, max(1, round(S * 0.08)))
+    pygame.draw.line(s, c, (S * 0.66, S * 0.3), (S * 0.8, S * 0.14), max(1, round(S * 0.08)))
+    pygame.draw.circle(s, NEON_YELLOW, (S * 0.84, S * 0.11), S * 0.09)
+    pygame.draw.rect(s, WHITE, (S * 0.42, S * 0.4, S * 0.08, S * 0.2))
+    pygame.draw.rect(s, WHITE, (S * 0.42, S * 0.66, S * 0.08, S * 0.08))
+
+
+def _gun(c, s, S):
+    w = max(1, round(S * 0.08))
+    pygame.draw.circle(s, c, (S / 2, S / 2), S * 0.34, w)
+    for a, b in (((0.5, 0.04), (0.5, 0.3)), ((0.5, 0.7), (0.5, 0.96)), ((0.04, 0.5), (0.3, 0.5)),
+                 ((0.7, 0.5), (0.96, 0.5))):
+        pygame.draw.line(s, c, (a[0] * S, a[1] * S), (b[0] * S, b[1] * S), w)
+    pygame.draw.circle(s, WHITE, (S / 2, S / 2), S * 0.08)
+
+
+ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun}
+ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED}
+
+
+@cached(32)
+def icon(kind, size):
+    paint = ICONS[kind]
+    colour = ICON_COLOUR.get(kind, WHITE)
+    return _canvas(size, size, lambda big, k: paint(colour, big, k * size))
+
+
+# ---- the left plate: the droid's status -------------------------------------------------------
+
+def pip_colour(left, total, t):
+    """Green, yellow under half, and the last one pulsing red (at under 2 Hz)."""
+    if left == 1:
+        p = round(abs(math.sin(t * 6)) * 12) / 12           # in steps, so each is built once
+        return (255, int(60 + 80 * p), int(60 + 60 * p))
+    return NEON_GREEN if left > total // 2 else NEON_YELLOW
+
+
+@cached(64)
+def _pip(w, h, col):
+    """A whole pip: its face, the shade along its foot and the glint along its top."""
+    surf = gfx.surface((w, h), pygame.SRCALPHA)
+    gfx.rect(surf, col, (0, 0, w, h), border_radius=3)
+    gfx.rect(surf, mix(col, VOID, 0.45), (0, h - 6, w, 6), border_bottom_left_radius=3, border_bottom_right_radius=3)
+    if w > 8:
+        gfx.rect(surf, mix(col, WHITE, 0.6), (3, 3, w - 6, 3), border_radius=1)
+    return surf
+
+
+@cached(8)
+def _socket(w, h):
+    """Where a pip was."""
+    surf = gfx.surface((w, h), pygame.SRCALPHA)
+    gfx.rect(surf, (44, 14, 24), (0, 0, w, h), border_radius=3)
+    gfx.rect(surf, (110, 36, 56), (0, 0, w, h), 2, border_radius=3)
+    return surf
+
+
+def left_rect(st):
+    rows = 1 + (st.dash is not None)
+    w = PAD + PIPS_W + PAD + len(st.slots) * (SLOT_W + SLOT_GAP)
+    return pygame.Rect(LEFT_X, TOP, w, ROW_Y0 + rows * ROW_STEP - 4 + 6)
+
+
+def _pips(surf, st, mo, t, box, out):
+    x0, y0, n = box.x + PAD, box.y + 10, max(1, st.max_pips)
+    bw = (PIPS_W - PIP_GAP * (n - 1)) / n
+    breaking = mo.lost_age is not None and mo.lost_age < PIP_FLASH_S + PIP_BREAK_S
+    for i in range(n):
+        x = round(x0 + i * (bw + PIP_GAP))
+        r = pygame.Rect(x, y0, round(x0 + (i + 1) * (bw + PIP_GAP) - PIP_GAP) - x, PIPS_H)
+        out.pip_rects.append(r)
+        if i < st.pips:
+            gfx.blit(surf, _pip(r.w, r.h, pip_colour(st.pips, n, t)), r.topleft)
+        else:
+            gfx.blit(surf, _socket(r.w, r.h), r.topleft)
+        if breaking and i in mo.lost:              # one white flash, then it breaks off its socket
+            a = mo.lost_age
+            if a < PIP_FLASH_S:
+                gfx.rect(surf, WHITE, r.inflate(4, 4), border_radius=4)
+            else:
+                u = clamp((a - PIP_FLASH_S) / PIP_BREAK_S)
+                k = 1 - 0.7 * out_cubic(u)
+                core = r.inflate(-round(r.w * (1 - k)), -round(r.h * (1 - k)))
+                if core.w > 0 and core.h > 0:
+                    img = rounded(core.w, core.h, (*NEON_RED, 255), 2)
+                    img.set_alpha(int(255 * (1 - u)))
+                    gfx.blit(surf, img, core.topleft)
+                    img.set_alpha(None)
+                ring_r = r.inflate(round(14 * out_cubic(u)), round(10 * out_cubic(u)))
+                halo = rounded(ring_r.w, ring_r.h, (0, 0, 0, 0), 5, (*WHITE, 255), 2)
+                halo.set_alpha(int(230 * (1 - u)))
+                gfx.blit(surf, halo, ring_r.topleft)
+                halo.set_alpha(None)
+
+
+def _keycap(surf, words, x, y, w, colour, lit, plate_rect, out, name):
+    size = fit(words, KEY_SIZES, w - 10)
+    if lit:
+        plate(surf, (x, y, w, KEY_H), (*colour, 255), 5)
+        r = text_ink(surf, words, size, VOID, x + w / 2, y + KEY_H / 2, anchor='centre', shadow=0)
+    else:
+        plate(surf, (x, y, w, KEY_H), (8, 8, 18, 200), 5, (*colour, 255), 2)
+        r = text_ink(surf, words, size, colour, x + w / 2, y + KEY_H / 2, anchor='centre', shadow=0)
+    key = pygame.Rect(x, y, w, KEY_H)
+    out.rects[name] = key
+    out.texts.append((name, words, r, key))
+
+
+def key_width(st):
+    """One width for both keycaps, so their gauges start together: as wide as the longer label."""
+    keys = [g.key for g in (st.dash, st.bt) if g is not None]
+    need = max(ink_width(k, KEY_SIZES[0]) + round(KEY_H * 0.7) for k in keys)
+    return int(clamp(need, KEY_MIN_W, KEY_MAX_W))
+
+
+GAUGE_GAP = 3
+
+
+def _block_rects(w, h, segs):
+    """Where a gauge's blocks sit, inside a gauge at (0, 0)."""
+    sw = (w - 4 - GAUGE_GAP * (segs - 1)) / segs
+    out = []
+    for i in range(segs):
+        sx = 2 + i * (sw + GAUGE_GAP)
+        out.append(pygame.Rect(round(sx), 2, round(sx + sw) - round(sx), h - 4))
+    return out
+
+
+@cached(16)
+def _track(w, h, segs):
+    """A gauge with nothing in it: the groove and its empty blocks, drawn once."""
+    surf = gfx.surface((w, h), pygame.SRCALPHA)
+    gfx.rect(surf, (22, 22, 40), (0, 0, w, h), border_radius=3)
+    for seg in _block_rects(w, h, segs):
+        gfx.rect(surf, (38, 38, 62), seg, border_radius=2)
+    return surf
+
+
+def _gauge(surf, x, y, w, h, g, hold, hold_rate, t, ready_age):
+    segs = max(1, g.blocks)
+    colour = FATIGUE if g.fatigue else g.colour
+    lit = g.lit
+    held = hold > 0 and not g.ready
+    if held:                                        # Holdback is hurrying it: brighter, with a halo
+        glow(surf, (x, y, w, h), lit, 150 * hold, 9, 4)
+        colour = mix(colour, lit, hold)
+    fresh = ready_age is not None and ready_age < READY_LIT_S
+    gfx.blit(surf, _track(w, h, segs), (x, y))
+    for i, seg in enumerate(_block_rects(w, h, segs)):
+        fill = clamp(g.frac * segs - i)
+        if fill <= 0:
+            break
+        seg = seg.move(x, y)
+        part = pygame.Rect(seg.x, seg.y, max(2, round(seg.w * fill)), seg.h)
+        gfx.rect(surf, lit if g.ready and fresh else colour, part, border_radius=2)
+        if fill < 1:                                # the filling edge, white-hot
+            gfx.rect(surf, WHITE, (part.right - 2, part.y, 2, part.h))
+    if held:                                        # chevrons marching through what is left
+        left = x + 2 + g.frac * (w - 4)
+        span = x + w - 4 - left
+        if span > 14:
+            clip = surf.get_clip()
+            gfx.set_clip(surf, pygame.Rect(round(left) + 2, y, round(span), h))
+            step = 14
+            off = (t * 30 * hold_rate) % step
+            for k in range(int(span // step) + 2):
+                cx = left + k * step + off - step
+                gfx.lines(surf, mix(lit, (40, 40, 60), 0.15), False,
+                          [(cx, y + 4), (cx + 5, y + h / 2), (cx, y + h - 4)], 2)
+            gfx.set_clip(surf, clip)
+    if g.ready and ready_age is not None and ready_age < READY_GLOW_S:    # the "ready" pop, once
+        u = ready_age / READY_GLOW_S
+        glow(surf, (x, y, w, h), lit, 220 * (1 - u), 6 + int(10 * u), 4)
+    return segs
+
+
+def _row(surf, st, g, y, kw, ready_age, box, out, name):
+    kx = box.x + PAD
+    keycol = FATIGUE if g.fatigue else g.colour
+    if g.ready and pop(ready_age, 0.35, 0.18) != 1.0:
+        glow(surf, (kx, y, kw, KEY_H), g.lit, 160, 6, 5)
+    _keycap(surf, g.key, kx, y, kw, keycol, g.ready, box, out, f'{name}_key')
+    gx = kx + kw + 8
+    rect = pygame.Rect(gx, y + 2, box.x + PAD + PIPS_W - gx, KEY_H - 4)
+    out.blocks[name] = _gauge(surf, *rect, g, st.hold, st.hold_rate, out.t, ready_age)
+    out.rects[f'{name}_gauge'] = rect
+
+
+def _slot(surf, x, y, w, h, slot, box, out, i):
+    """A socket on the plate: a dashed outline, filled from the bottom by how charged it is."""
+    gfx.rect(surf, (16, 16, 30), (x, y, w, h), border_radius=5)
+    if slot.frac > 0:
+        fill = round((h - 24) * clamp(slot.frac))
+        gfx.rect(surf, slot.colour, (x + 4, y + h - 20 - fill, w - 8, fill), border_radius=3)
+    dash = (70, 70, 100)
+    for sx in range(x + 3, x + w - 3, 7):
+        gfx.line(surf, dash, (sx, y), (min(sx + 3, x + w - 3), y), 2)
+        gfx.line(surf, dash, (sx, y + h - 1), (min(sx + 3, x + w - 3), y + h - 1), 2)
+    for sy in range(y + 3, y + h - 3, 7):
+        gfx.line(surf, dash, (x, sy), (x, min(sy + 3, y + h - 3)), 2)
+        gfx.line(surf, dash, (x + w - 1, sy), (x + w - 1, min(sy + 3, y + h - 3)), 2)
+    size = fit(slot.label, (13, 11, 10), w - 6)
+    r = text_ink(surf, slot.label, size, (100, 100, 130), x + w / 2, y + h - 10, anchor='centre', shadow=0)
+    rect = pygame.Rect(x, y, w, h)
+    out.rects[f'slot_{i}'] = rect
+    out.texts.append((f'slot_{i}', slot.label, r, rect))
+
+
+def draw_left(surf, st, mo, t, out):
+    box = left_rect(st)
+    out.rects['left'] = box
+    hit = mo.lost_age is not None and mo.lost_age < HIT_S
+    if hit:                                         # the plate answers the hit once: a red halo
+        glow(surf, box, NEON_RED, 200 * (1 - mo.lost_age / HIT_S), 12, 10)
+    plate(surf, box, PLATE, 10, (*NEON_RED, 255) if hit else EDGE, 3 if hit else 2)
+    gfx.rect(surf, st.mode_colour, (box.x + 2, box.y + 8, 3, box.h - 16), border_radius=2)   # the mode's spine
+    _pips(surf, st, mo, t, box, out)
+    kw = key_width(st)
+    y = box.y + ROW_Y0
+    if st.dash is not None:
+        _row(surf, st, st.dash, y, kw, mo.dash_ready_age, box, out, 'dash')
+        y += ROW_STEP
+    _row(surf, st, st.bt, y, kw, mo.bt_ready_age, box, out, 'bt')
+    sx = box.x + PAD + PIPS_W + PAD
+    for i, slot in enumerate(st.slots):             # the seam: nothing fills one yet
+        _slot(surf, sx + i * (SLOT_W + SLOT_GAP), box.y + 10, SLOT_W, box.h - 20, slot, box, out, i)
+    _strip(surf, st, box, out)
+
+
+def _strip(surf, st, box, out):
+    """The mode, the revives left and the Daily's gap to the best, in small type under the plate."""
+    if not st.tags:
+        return
+    w = sum(ink_width(words, STRIP_SIZE) for words, _ in st.tags) + 18 * len(st.tags) + 4
+    strip = pygame.Rect(box.x, box.bottom + STRIP_GAP, w, STRIP_H)
+    plate(surf, strip, PLATE, 6)
+    out.rects['strip'] = strip
+    x = strip.x + 10
+    for i, (words, colour) in enumerate(st.tags):
+        r = text_ink(surf, words, STRIP_SIZE, colour, x, strip.y + STRIP_H / 2, shadow=0)
+        out.texts.append((f'tag_{i}', words, r, strip))
+        x = r.right + 18
+
+
+# ---- the centre --------------------------------------------------------------------------------
+
+def draw_centre(surf, st, out):
+    r = text_at(surf, st.big, st.big_size, WHITE, (WIDTH // 2, 12))
+    out.texts.append(('centre_big', st.big, r, surf.get_rect()))
+    r = text_at(surf, st.small, 26, (170, 180, 210), (WIDTH // 2, 58))
+    out.texts.append(('centre_small', st.small, r, surf.get_rect()))
+
+
+# ---- the right side: the run's loot --------------------------------------------------------------
+
+def _coins(surf, st, mo, out):
+    box = RIGHT
+    right, mid = box.right - 14, box.y + box.h // 2
+    words = f"{st.coins:,}"
+    room = box.w - 14 - 14 - COIN_ICON - 14 - 6          # both margins, the icon and the gap to it
+    size = fit(words, COIN_SIZES, room)
+    landed = None if mo.coin_age is None or mo.coin_age < LAND_S else mo.coin_age - LAND_S
+    s = pop(landed, PULSE_S, 0.16)
+    out.pulse = s
+    # The count's own room, unscaled, so a pulse never pushes the coin or the "+1" about
+    rest = ink(words, size)
+    ix = right - rest.w - 14 - COIN_ICON // 2
+    num = text_ink(surf, words, size, NEON_YELLOW, right, mid, anchor='right', scale=s)
+    out.texts.append(('coins', words, num, box))
+    if landed is not None and landed < PULSE_S:     # a ring flung off the coin as the "+1" lands
+        u = landed / PULSE_S
+        blit_centred(surf, ring(int(COIN_ICON / 2 + 12 * u), 2, 1.0, NEON_YELLOW), (ix, mid))
+    blit_centred(surf, icon('coin', COIN_ICON), (ix, mid), scale=s)
+    out.rects['coin_icon'] = pygame.Rect(ix - COIN_ICON // 2, mid - COIN_ICON // 2, COIN_ICON, COIN_ICON)
+    if mo.coin_age is not None and mo.coin_age < FLY_S + FLY_FADE_S:
+        _fly_in(surf, mo, ix, mid, box, out)
+
+
+def _fly_in(surf, mo, ix, mid, box, out):
+    """The "+1" flies along the plate into the coin, with a short trail, and fades as it lands."""
+    words = f"+{mo.coin_gain}"
+    half = ink_width(words, 26) / 2
+    start = max(ix - 92, box.x + 8 + half)
+    end = ix - 26
+    u = clamp(mo.coin_age / FLY_S)
+    e = out_cubic(u)
+    x, y = start + (end - start) * e, mid - 14 * math.sin(e * math.pi)
+    alpha = 255 if mo.coin_age < FLY_S else int(255 * (1 - (mo.coin_age - FLY_S) / FLY_FADE_S))
+    for k in (3, 2, 1):                             # its trail
+        te = out_cubic(max(0.0, u - k * 0.06))
+        dot = disc(3, (*NEON_YELLOW, 255))
+        dot.set_alpha(int(alpha * 0.22 * (4 - k)))
+        blit_centred(surf, dot, (max(box.x + 6, start + (end - start) * te - 16), mid - 14 * math.sin(te * math.pi)))
+        dot.set_alpha(None)
+    img = text_surface(words, 26, WHITE)
+    img.set_alpha(alpha)
+    r = img.get_rect(center=(round(x), round(y)))
+    gfx.blit(surf, img, r.topleft)
+    img.set_alpha(None)
+    b = ink(words, 26)
+    out.texts.append(('plus', words, pygame.Rect(r.x + b.x, r.y + b.y, b.w, b.h), box))
+
+
+def combo_colour(clock):
+    """The combo's clock: orange while there is time, red as it runs out (in a few steps)."""
+    if clock > 0.4:
+        return NEON_ORANGE
+    return mix(NEON_RED, NEON_ORANGE, round(clock / 0.4 * 8) / 8)
+
+
+def _combo(surf, st, mo, t, out):
+    cx, cy = COMBO_C
+    r = COMBO_R
+    on = st.combo > 1
+    col = combo_colour(st.combo_clock) if on else (70, 70, 96)
+    if on and st.combo_clock < 0.4:                 # running out: a glow breathes behind it (~1.3 Hz)
+        glow_disc(surf, (cx, cy), r + 2, col, 90 + 70 * abs(math.sin(t * 4)), 10)
+    blit_centred(surf, disc(r, (10, 8, 20, 235)), (cx, cy))
+    blit_centred(surf, ring(r - 3, 7, 1.0, (44, 34, 56)), (cx, cy))
+    if on:
+        blit_centred(surf, ring(r - 3, 7, st.combo_clock, col), (cx, cy))
+        if st.combo_next is not None and st.combo_next > 0:    # the way to the next multiplier
+            blit_centred(surf, ring(r - 12, 2, st.combo_next, mix(col, VOID, 0.35)), (cx, cy))
+    plate_r = pygame.Rect(cx - r, cy - r, 2 * r, 2 * r)
+    out.rects['combo'] = plate_r
+    inner = pygame.Rect(0, 0, 2 * (r - 14), 2 * (r - 14))
+    inner.center = (cx, cy)
+    words = f"x{st.mult}"
+    size = fit(words, (34, 30, 26, 22, 18), inner.w - 2)
+    s = pop(mo.combo_up_age, COMBO_UP_S, 0.3)
+    text_ink(surf, words, size, WHITE if on else (110, 110, 140), cx, cy - 5, anchor='centre',
+                     shadow=0, scale=s)
+    out.texts.append(('combo_mult', words, text_box(words, size, cx, cy - 5), inner))
+    sub = f"{st.combo}" if on else "COMBO"
+    size = fit(sub, (14, 12, 11, 10), inner.w - 6)
+    r2 = text_ink(surf, sub, size, mix(col, WHITE, 0.3) if on else (90, 90, 120), cx, cy + 17, anchor='centre',
+                  shadow=0)
+    out.texts.append(('combo_count', sub, r2, plate_r.inflate(-14, -6)))
+
+
+def text_box(words, size, cx, mid_y):
+    """Where text_ink puts *words* centred on (cx, mid_y), unscaled."""
+    b = ink(words, size)
+    return pygame.Rect(round(cx - b.w / 2), round(mid_y - b.h / 2), b.w, b.h)
+
+
+THREAT_SIZE = 19
+
+
+def chip_width(e):
+    if not e.threat:
+        return CHIP
+    return CHIP + max(ink_width(f"! {e.label}", THREAT_SIZE), ink_width(e.detail, THREAT_SIZE)) + 10
+
+
+def _chip(surf, x, y, e, t, out):
+    """A power-up as an icon in a ring that drains; a threat as a red chip that says what it is."""
+    col = EFFECT_COLOUR[e.kind]
+    w = chip_width(e)
+    rect = pygame.Rect(x, y, w, CHIP)
+    out.rects[f'chip_{e.kind}'] = rect
+    if e.threat:
+        on = not e.blinking() or (t * HUD_THREAT_BLINK_HZ) % 1 < 0.6
+        plate(surf, rect, (70, 6, 14, 225), 9)
+        gfx.rect(surf, NEON_RED if on else (120, 20, 30), rect, 3, border_radius=9)
+        cx, cy = x + CHIP / 2, y + CHIP / 2
+        blit_centred(surf, ring(19, 4, 1.0, (90, 30, 40)), (cx, cy))
+        blit_centred(surf, ring(19, 4, e.frac, col), (cx, cy))
+        blit_centred(surf, icon(e.kind, 24), (cx, cy))
+        label = f"! {e.label}"
+        r = text_ink(surf, label, THREAT_SIZE, WHITE, x + CHIP - 2, y + 17, shadow=0)
+        out.texts.append((f'chip_{e.kind}_label', label, r, rect))
+        r = text_ink(surf, e.detail, THREAT_SIZE, e.detail_colour, x + CHIP - 2, y + 36, shadow=0)
+        out.texts.append((f'chip_{e.kind}_detail', e.detail, r, rect))
+        return
+    plate(surf, rect, PLATE, 9, mix(col, VOID, 0.55), 2)
+    cx, cy = x + CHIP / 2 - 4, y + CHIP / 2 - 4
+    blit_centred(surf, ring(17, 4, 1.0, (40, 40, 60)), (cx, cy))
+    blit_centred(surf, ring(17, 4, e.frac, col), (cx, cy))
+    blit_centred(surf, icon(e.kind, 20), (cx, cy))
+    words = f"{e.secs:.0f}"
+    r = text_ink(surf, words, 15, WHITE, x + CHIP - 5, y + CHIP - 9, anchor='right', shadow=200)
+    out.texts.append((f'chip_{e.kind}_secs', words, r, rect))
+
+
+def draw_right(surf, st, mo, t, out):
+    plate(surf, RIGHT, PLATE, 10, EDGE, 2)
+    gfx.rect(surf, NEON_YELLOW, (RIGHT.right - 5, RIGHT.y + 8, 3, RIGHT.h - 16), border_radius=2)
+    out.rects['coins'] = RIGHT
+    _coins(surf, st, mo, out)
+    _combo(surf, st, mo, t, out)
+    x = COMBO_C[0] - COMBO_R - 10                   # the chips run left from the combo...
+    for e in sorted(st.effects, key=lambda e: not e.threat):   # ...a threat nearest it
+        x -= chip_width(e)
+        _chip(surf, x, CHIP_TOP, e, t, out)
+        x -= CHIP_GAP
+
+
+def draw(surf, st, mo, t):
+    """Draw the whole HUD for *st*, with *mo*'s motion, at time *t* (seconds, for what cycles)."""
+    out = Layout(moments=mo, t=t)
+    draw_left(surf, st, mo, t, out)
+    draw_centre(surf, st, out)
+    draw_right(surf, st, mo, t, out)
+    return out

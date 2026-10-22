@@ -44,7 +44,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import effects, stats_view
+from phantom_chase import effects, hud, stats_view
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
@@ -699,6 +699,9 @@ ACTIONS = ('jump', 'holdback', 'dash', 'shoot')
 ACTION_LABELS = {'jump': 'JUMP', 'holdback': 'HOLDBACK', 'dash': 'DASH', 'shoot': 'SHOOT'}
 DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'holdback': pygame.K_LEFT,
                     'dash': pygame.K_LSHIFT, 'shoot': pygame.K_f}
+# Breakthrough is not in ACTIONS yet (it cannot be rebound while it is being tried out), but
+# what names it reads this, so nothing types its key in
+BREAKTHROUGH_KEY = pygame.K_b
 ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'holdback': (pygame.K_a,),
                   'dash': (pygame.K_RSHIFT,), 'shoot': ()}
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_p, pygame.K_m, pygame.K_F11, pygame.K_RETURN)
@@ -822,7 +825,7 @@ class InputState:
                 held.append(DEFAULT_BINDINGS[action])
         # Breakthrough (experimental): B, or both triggers together on a pad.  It is
         # not in ACTIONS yet, so it cannot be rebound while it is being tried out.
-        if pressed[pygame.K_b] or self._pad_chord(('lt', 'rt')):
+        if pressed[BREAKTHROUGH_KEY] or self._pad_chord(('lt', 'rt')):
             held.append(pygame.K_b)
         return ActionKeys(held)
 
@@ -8471,7 +8474,7 @@ class Game:
         if action == 'breakthrough':                # not rebindable yet: B, or both triggers
             on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
             if not on_pad:
-                return "B"
+                return key_label(BREAKTHROUGH_KEY)
             family = self.input.pad_family()
             return f"{pad.label('lt', family)}+{pad.label('rt', family)}"
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
@@ -9373,74 +9376,6 @@ class Game:
 
     PIP_W, PIP_H, PIP_GAP = 26, 14, 7
 
-    def _draw_pips(self, t):
-        """Integrity: a pip for every hit you can still take, the last one pulsing."""
-        pips, left = int(self.player.max_health), int(max(0, self.player.health))
-        for i in range(pips):
-            rect = pygame.Rect(20 + i * (self.PIP_W + self.PIP_GAP), 20, self.PIP_W, self.PIP_H)
-            if i >= left:
-                gfx.rect(screen, (50, 18, 26), rect, border_radius=3)
-            elif left == 1:
-                pulse = abs(math.sin(t * 6))
-                gfx.rect(screen, (255, int(60 + 80 * pulse), int(60 + 60 * pulse)), rect, border_radius=3)
-            else:
-                gfx.rect(screen, NEON_GREEN if left > pips // 2 else NEON_YELLOW, rect, border_radius=3)
-            gfx.rect(screen, WHITE, rect, 2, border_radius=3)
-
-    def _draw_dash_meter(self):
-        """Dash recharge under the pips: cyan when ready, amber while back-to-back dashes tire it."""
-        p = self.player
-        if not p.can_dash:
-            return
-        width = int(p.max_health) * (self.PIP_W + self.PIP_GAP) - self.PIP_GAP
-        rect = pygame.Rect(20, 20 + self.PIP_H + 5, width, 5)
-        gfx.rect(screen, (30, 30, 50), rect, border_radius=2)
-        if p.dash_cooldown <= 0 and p.dash_timer <= 0:
-            gfx.rect(screen, NEON_CYAN, rect, border_radius=2)
-            return
-        done = 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)
-        colour = NEON_ORANGE if p.dash_fatigue else (0, 150, 170)
-        self._recharge_bar(rect, done, colour, (255, 230, 120) if p.dash_fatigue else (150, 255, 255))
-
-    def _draw_breakthrough_meter(self):
-        """Breakthrough's recharge under the dash's: amber, and full when B will smash."""
-        p = self.player
-        width = int(p.max_health) * (self.PIP_W + self.PIP_GAP) - self.PIP_GAP
-        rect = pygame.Rect(20, 20 + self.PIP_H + 14, width, 5)
-        gfx.rect(screen, (30, 30, 50), rect, border_radius=2)
-        done = 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN
-        if done >= 1:
-            gfx.rect(screen, (255, 150, 40), rect, border_radius=2)
-            return
-        self._recharge_bar(rect, done, (130, 80, 30), (255, 200, 110))
-
-    def _recharge_bar(self, rect, done, colour, lit):
-        """A recharge filling, and while Holdback is catching your breath (Player.catching_breath)
-        lit up by as much as it is: a halo round the bar and the fill burning towards *lit*, so
-        a player can see that easing off is bringing it back sooner."""
-        glow = self.player.catching_breath
-        if glow > 0:
-            halo = gfx.surface((rect.w + 6, rect.h + 6), pygame.SRCALPHA)
-            gfx.rect(halo, (*lit, int(70 * glow)), halo.get_rect(), border_radius=5)
-            gfx.rect(halo, (*lit, int(220 * glow)), halo.get_rect(), 1, border_radius=5)
-            gfx.blit(screen, halo, (rect.x - 3, rect.y - 3))
-            colour = districts.mix(colour, lit, glow)
-        gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
-
-    _SHADOWS: ClassVar[dict] = {}
-
-    def _shadowed(self, surf, pos):
-        """Blit HUD text with a dark drop shadow, so it reads over a bright sky or the sun."""
-        shadow = self._SHADOWS.get(id(surf))
-        if shadow is None or shadow[0] is not surf:
-            mask = pygame.mask.from_surface(surf)
-            shadow = (surf, mask.to_surface(setcolor=(0, 0, 0, 170), unsetcolor=(0, 0, 0, 0)))
-            if len(self._SHADOWS) > 256:
-                self._SHADOWS.clear()
-            self._SHADOWS[id(surf)] = shadow
-        gfx.blit(screen, shadow[1], (pos[0] + 2, pos[1] + 2))
-        gfx.blit(screen, surf, pos)
-
     def _mode_tag(self):
         """What the HUD calls this run, and in what colour, beside the pips."""
         if self.tutorial:
@@ -9458,86 +9393,95 @@ class Game:
             return tut.COURSE[i].title, f"{i + 1} / {len(tut.COURSE)}"
         return f"{int(self.player.distance / PX_PER_M):,} m", f"SCORE {self.score:,}"
 
-    def _draw_hud(self, t):
-        self._draw_pips(t)
-        self._draw_dash_meter()
-        self._draw_breakthrough_meter()
+    def _hud_state(self):
+        """What the HUD shows this frame (phantom_chase/hud.py), every figure read from the run
+        or derived from tuning.py, and every key named as the player has it bound."""
+        p = self.player
+        mult = combo_multiplier(p.combo)
+        dash = None
+        if p.can_dash:
+            ready = p.dash_cooldown <= 0 and p.dash_timer <= 0
+            frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)))
+            dash = hud.Gauge(self.action_label('dash'), frac, hud.blocks(DASH_COOLDOWN, HUD_DASH_BLOCK_S),
+                             ready, hud.DASH_COLOUR, hud.DASH_LIT, fatigue=bool(p.dash_fatigue) and not ready)
+        ready = p.breakthrough_cooldown <= 0
+        frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN))
+        bt = hud.Gauge(self.action_label('breakthrough'), frac,
+                       hud.blocks(BREAKTHROUGH_COOLDOWN, HUD_BREAKTHROUGH_BLOCK_S), ready, hud.BT_COLOUR, hud.BT_LIT)
+        # Holdback lights the gauges by as much as it is speeding them, which is nothing at 1x
+        hold = p.catching_breath if HOLDBACK_RECHARGE_MULT > 1 else 0.0
         name, colour = self._mode_tag()
-        tag = text_surface(name, 26, colour)
-        pips = int(self.player.max_health)
-        tag_x = 20 + pips * (self.PIP_W + self.PIP_GAP) + 8
-        gfx.blit(screen, tag, (tag_x, 18))
+        tags = [(name, colour)]
+        if self.revives > 0:
+            tags.append((f"REVIVE x{self.revives}", NEON_GREEN))
         gap = self.ghost_gap_m() if getattr(self, 'ranked', False) else None
         if gap is not None:
-            vs = text_surface(f"{'+' if gap >= 0 else ''}{gap:.0f} m vs best", 22,
-                              NEON_GREEN if gap >= 0 else NEON_ORANGE)
-            gfx.blit(screen, vs, (tag_x, 40))
-        if self.revives > 0:
-            revive = text_surface(f"REVIVE x{self.revives}", 22, NEON_GREEN)
-            gfx.blit(screen, revive, (tag_x, 40))
-        p = self.player
-        # Centre: how far, big; the score beneath it -- or, in the tutorial, which section
+            tags.append((f"{'+' if gap >= 0 else ''}{gap:.0f} m vs best", NEON_GREEN if gap >= 0 else NEON_ORANGE))
         big, small = self._hud_centre()
-        dist = text_surface(big, 56 if not self.tutorial else 40, WHITE)
-        self._shadowed(dist, (WIDTH // 2 - dist.get_width() // 2, 12))
-        score = text_surface(small, 26, (170, 180, 210))
-        self._shadowed(score, (WIDTH // 2 - score.get_width() // 2, 58))
+        return hud.State(
+            pips=int(max(0, p.health)), max_pips=int(p.max_health), dash=dash, bt=bt,
+            hold=hold, hold_rate=1 + (HOLDBACK_RECHARGE_MULT - 1) * hold,
+            tags=tuple(tags), mode_colour=colour,
+            big=big, small=small, big_size=40 if self.tutorial else 56,
+            coins=p.coins, combo=p.combo, mult=mult,
+            combo_clock=p.combo_grace / COMBO_GRACE_FRAMES if p.combo_grace else 1.0,
+            combo_next=(p.combo % COMBO_STEP) / COMBO_STEP if mult < COMBO_MAX_MULT else None,
+            effects=self._hud_effects())
 
-        # Right: coins, and the combo filling towards its next multiplier
-        right = WIDTH - 24
-        coins = text_surface(f"{p.coins:,}", 44, NEON_YELLOW)
-        self._shadowed(coins, (right - coins.get_width(), 14))
-        self._draw_coin_icon(right - coins.get_width() - 20, 30, 11)
-        y = 56
-        combo = p.combo
-        if combo > 1:
-            mult = combo_multiplier(combo)
-            label = text_surface(f"COMBO {combo}  x{mult}", 26, NEON_ORANGE)
-            self._shadowed(label, (right - label.get_width(), y))
-            if p.combo_grace:                   # missed one: the time left to keep it, draining
-                frac = p.combo_grace / COMBO_GRACE_FRAMES
-                gfx.rect(screen, (70, 10, 20), (right - 150, y + 22, 150, 5), border_radius=2)
-                gfx.rect(screen, NEON_RED, (right - 150, y + 22, int(150 * frac), 5), border_radius=2)
-            elif mult < COMBO_MAX_MULT:
-                frac = (combo % COMBO_STEP) / COMBO_STEP
-                gfx.rect(screen, (70, 35, 0), (right - 150, y + 22, 150, 5), border_radius=2)
-                gfx.rect(screen, NEON_ORANGE, (right - 150, y + 22, int(150 * frac), 5), border_radius=2)
-            y += 34
+    def _draw_hud(self, t):
+        st = self._hud_state()
+        watch = self.__dict__.get('_hud_watch')
+        if watch is None:
+            watch = self._hud_watch = hud.Watch()
+        self._hud_layout = hud.draw(screen, st, watch.observe(self.player, st, self.game_time), t)
+        self._draw_hud_rest(self.player)
 
-        # Power-ups running, and what is about to hit you: a line each, right-aligned
-        for words, colour in self._hud_alerts():
-            surf = text_surface(words, 24, colour)
-            self._shadowed(surf, (right - surf.get_width(), y))
-            y += 24
+    HUD_POWER_UPS: ClassVar[tuple] = (('shield', 'shield_timer', SHIELD_FRAMES, "SHIELD", NEON_BLUE),
+                                      ('speed', 'speed_boost_timer', SPEED_BOOST_FRAMES, "SPEED", NEON_YELLOW),
+                                      ('magnet', 'magnet_timer', MAGNET_FRAMES, "MAGNET", NEON_PINK))
 
-        # Readouts for tuning, behind Settings > DEBUG READOUTS
-        self._draw_hud_rest(p, y)
+    def _hud_effects(self):
+        """A hud.Effect for each power-up running and each threat about to fire."""
+        p = self.player
+        out = []
+        for kind, attr, full, _, _ in self.HUD_POWER_UPS:
+            timer = getattr(p, attr)
+            if timer > 0:
+                out.append(hud.Effect(kind, timer // 60 + 1, min(1.0, timer / full)))
+        gun = self.cyber_gun
+        if gun and gun.active:
+            since = self.game_time - gun.last_damage_time
+            threshold = gun.no_damage_threshold
+            if gun.charge_timer > 0:
+                done = gun.charge_timer / gun.charge_max
+                out.append(hud.Effect('gun', (gun.charge_max - gun.charge_timer) / FPS, 1 - done, True,
+                                      "CYBER GUN", f"CHARGING {int(done * 100)}%", NEON_RED))
+            elif since > max(HUD_THREAT_WARN_S, threshold - HUD_THREAT_WARN_S):
+                left = max(0, threshold - since)
+                out.append(hud.Effect('gun', left, min(1.0, left / HUD_THREAT_WARN_S), True, "CYBER GUN",
+                                      f"{left:.0f}s", NEON_RED if left < HUD_THREAT_BLINK_S else NEON_ORANGE))
+        heli = self.heli_bomber
+        if heli and heli.active:
+            left = max(0, heli.drop_interval(self.difficulty) - (self.game_time - heli.drop_timer))
+            if left < HUD_THREAT_WARN_S:
+                out.append(hud.Effect('bomb', left, left / HUD_THREAT_WARN_S, True, "BOMB", f"{left:.0f}s",
+                                      NEON_RED if left < HUD_THREAT_BLINK_S else NEON_ORANGE))
+        return out
 
     def _hud_alerts(self):
-        """(words, colour) for each power-up running and each threat about to fire."""
-        p = self.player
+        """(words, colour) for each power-up running and each threat about to fire: the HUD's
+        chips, said as a line each."""
+        names = {kind: (name, colour) for kind, _, _, name, colour in self.HUD_POWER_UPS}
         lines = []
-        for timer, name, colour in ((p.shield_timer, "SHIELD", NEON_BLUE), (p.speed_boost_timer, "SPEED", NEON_YELLOW),
-                                    (p.magnet_timer, "MAGNET", NEON_PINK)):
-            if timer > 0:
-                lines.append((f"{name} {timer // 60 + 1}s", colour))
-        if self.cyber_gun and self.cyber_gun.active:
-            since = self.game_time - self.cyber_gun.last_damage_time
-            threshold = self.cyber_gun.no_damage_threshold
-            if self.cyber_gun.charge_timer > 0:
-                pct = int(self.cyber_gun.charge_timer / self.cyber_gun.charge_max * 100)
-                lines.append((f"! CYBER GUN CHARGING {pct}%", NEON_RED))
-            elif since > max(5, threshold - 5):
-                lines.append((f"! CYBER GUN {max(0, threshold - since):.0f}s",
-                              NEON_RED if since > threshold - 2 else NEON_ORANGE))
-        if self.heli_bomber and self.heli_bomber.active:
-            left = max(0, self.heli_bomber.drop_interval(self.difficulty)
-                       - (self.game_time - self.heli_bomber.drop_timer))
-            if left < 5:
-                lines.append((f"! BOMB {left:.0f}s", NEON_RED if left < 2 else NEON_ORANGE))
+        for e in self._hud_effects():
+            if e.threat:
+                lines.append((f"! {e.label} {e.detail}", e.detail_colour))
+            else:
+                name, colour = names[e.kind]
+                lines.append((f"{name} {e.secs:.0f}s", colour))
         return lines
 
-    def _draw_hud_rest(self, p, y):
+    def _draw_hud_rest(self, p):
         """The tuning readouts and the key hint."""
         if self.settings.get('debug_readouts'):
             debug = f"speed {p.scroll_speed:.1f}   difficulty {self.difficulty:.1f}"

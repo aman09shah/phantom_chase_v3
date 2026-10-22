@@ -265,14 +265,17 @@ def test_the_hud_s_recharge_bars_light_up_while_catching_your_breath(g):
     p = g.player
     p.dash_cooldown, p.dash_cooldown_now, p.breakthrough_cooldown = 90, 180, 300
 
+    def at(x, y):
+        return sum(game.screen.get_at((game.gfx.px(x), game.gfx.px(y)))[:3])
+
     def bars(lit):
         p.catching_breath = lit
         game.screen.fill((0, 0, 0))
         g._draw_hud(0.0)
-        dash = game.screen.get_at((game.gfx.px(24), game.gfx.px(20 + g.PIP_H + 7)))
-        charge = game.screen.get_at((game.gfx.px(24), game.gfx.px(20 + g.PIP_H + 16)))
-        halo = game.screen.get_at((game.gfx.px(18), game.gfx.px(20 + g.PIP_H + 7)))
-        return sum(dash[:3]), sum(charge[:3]), sum(halo[:3])
+        dash, charge = g._hud_layout.rects['dash_gauge'], g._hud_layout.rects['bt_gauge']
+        plate = g._hud_layout.rects['left']
+        halo = at(dash.right + 3, dash.centery) - at(dash.right + 3, plate.y + 38)   # against the bare plate
+        return at(dash.x + 4, dash.centery), at(charge.x + 4, charge.centery), halo
 
     dark, half, lit = bars(0.0), bars(0.5), bars(1.0)
     assert all(a < b < c for a, b, c in zip(dark, half, lit)), (dark, half, lit)

@@ -1,5 +1,7 @@
 """What a loadout comes to in numbers, and the shop's promise that those are the numbers."""
 
+import re
+
 import pytest
 
 from phantom.headless import game
@@ -101,15 +103,13 @@ def test_nothing_changes_reads_as_nothing():
 
 
 def test_the_shop_prose_agrees_with_the_constants():
-    """The levels describe themselves in sentences with the figures written in."""
-    quoted = {
-        ("shoot", 1): ("2.5 s", "1.7 s"),
-        ("shoot", 2): ("1.5 s", "2.5 s"),
-        ("dash", 2): ("2 s", "1.2 s"),
-    }
-    for (key, index), (was, now) in quoted.items():
+    """The levels describe themselves in sentences with the figures in them ("3 s -> 1.8 s"),
+    and those figures are the stat rows' was and now.  They were quoted here by hand, which
+    checked nothing against the sentence itself."""
+    for key, index in (("shoot", 1), ("shoot", 2), ("dash", 2)):
         desc = dict((k, levels) for k, _n, _c, levels in game.SHOP_ITEMS)[key][index][1]
+        was, now = re.search(r"([\d.]+ s) -> ([\d.]+ s)", desc).groups()
         moved = loadout.compare({key: index}, {key: index + 1})
         assert len(moved) == 1, desc
         assert moved[0].was.replace(".0 s", " s") == was, (desc, moved[0].was)
-        assert moved[0].now == now, (desc, moved[0].now)
+        assert moved[0].now.replace(".0 s", " s") == now, (desc, moved[0].now)

@@ -48,19 +48,27 @@ DOUBLE_JUMP_MULT = 0.85         # a mid-air jump's power, as a share of a ground
 FULL_SPEED_MULT = 1.5           # full speed, as a multiple of the street's (was the sprint)
 HOLDBACK_EASE_DOWN_S = 0.25     # seconds from full speed down to the street's, held
 HOLDBACK_EASE_UP_S = 0.35       # ...and back up to full once let go
+# Catch your breath: easing off recharges the Phase Dash and Breakthrough this many times as
+# fast at full Holdback, ramping with the same eased amount the speed follows.  The blaster's
+# recharge is its own and does not change, and a dash or charge in progress gets nothing.
+HOLDBACK_RECHARGE_MULT = 2.0
 HOVER_MAX_FRAMES = 0.6          # the hover cycle never runs faster than this many frames a tick
 COYOTE_FRAMES = 6
 JUMP_BUFFER_FRAMES = 6
 DASH_DURATION = 14              # with DASH_SPEED_MULT: ~120px over full speed, ~150px over the street's pace
 DASH_SPEED_MULT = 4.0
-DASH_COOLDOWN = 120
+DASH_COOLDOWN = 180             # 3 s: at 2 s it came back too soon to be worth saving (HOLDBACK_RECHARGE_MULT)
 DASH_EASE_FRAMES = 8            # out of a dash over this many frames, not in one
-DASH_COOLDOWN_FAST = 72         # Phase Dash level 3
+DASH_COOLDOWN_FAST = 108        # Phase Dash level 3: 0.6 of DASH_COOLDOWN, as it has always been
+# The tutorial's course spaces the dashes it asks for by the 2 s recharge it was built on, so it
+# keeps that recharge until the course is reworked: at 3 s a runner doing as it says came to the
+# next dash with none, and was put back.
+TUTORIAL_DASH_COOLDOWN = 120
 # A dash takes a fresh press, and dashing again as soon as it is ready tires it:
-# holding Shift re-dashed every 2 s and made the Phantom all but harmless.
+# holding Shift re-dashed every recharge and made the Phantom all but harmless.
 DASH_CHAIN_FRAMES = 60          # dashing within this long of it being ready is back-to-back...
 DASH_FATIGUE_STEP = 0.5         # ...and adds this share of the cooldown to the next one
-DASH_FATIGUE_MAX = 2            # (at most 2 s -> 3 s -> 4 s)
+DASH_FATIGUE_MAX = 2            # (at most 1x -> 1.5x -> 2x the recharge)
 DASH_REST_FRAMES = 180          # this long without dashing and it is fresh again
 DASH_WINDED_FRAMES = 30         # after a tired dash, winded this long...
 DASH_WINDED_SPEED = 0.6         # ...at this share of running speed: spamming gains little ground
@@ -348,17 +356,25 @@ REVIVE_PHANTOM_STUN = 120
 # ---- shop ---------------------------------------------------------------------------------
 # (save key, name, category, levels). Each level is (price, what it adds). The save
 # stores the level reached under the key; saves from before levels stored True,
-# which reads as level 1.
+# which reads as level 1.  A level that names a number names it from the constant: these
+# were hand-typed ("2 s -> 1.2 s") and would have kept saying so after a retune.
+
+
+def seconds_text(frames):
+    """A duration as the shop's words give it: 3 s, 1.8 s."""
+    return f"{round(frames / 60, 1):g} s"
+
+
 SHOP_ITEMS = (
     # A price of None is a level earned by distance (MOVE_UNLOCKS_M), not bought
     ('shoot', 'Neural Blaster', 'ability', (
         (None, 'Shoot fireballs backward (F)'),
-        (150, 'Faster recharge: 2.5 s -> 1.7 s'),
-        (300, 'Longer stun: 1.5 s -> 2.5 s'))),
+        (150, f'Faster recharge: {seconds_text(FIREBALL_COOLDOWN_MAX)} -> {seconds_text(FIREBALL_COOLDOWN_FAST)}'),
+        (300, f'Longer stun: {seconds_text(FIREBALL_STUN)} -> {seconds_text(FIREBALL_STUN_LONG)}'))),
     ('dash', 'Phase Dash', 'ability', (
         (None, 'SHIFT: a burst of speed, invincible'),
         (200, 'Aero Dash: a mid-air dash holds your height'),
-        (300, 'Faster recharge: 2 s -> 1.2 s'))),
+        (300, f'Faster recharge: {seconds_text(DASH_COOLDOWN)} -> {seconds_text(DASH_COOLDOWN_FAST)}'))),
     ('double_jump', 'Anti-Grav Boots', 'ability', (
         (None, 'Jump again in mid-air'),)),
     ('armor_level', 'Reinforced Armor', 'upgrade',

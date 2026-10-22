@@ -42,6 +42,7 @@ def _fresh_dash_px():
     floor = [game.Platform(-1000, game.GROUND_Y, 100_000, 100)]
     p = game.Player(0, game.GROUND_Y)
     p.can_dash = True
+    p.dash_cooldown_max = game.TUTORIAL_DASH_COOLDOWN      # the tutorial's own recharge (TutorialSim)
     step = lambda *held: p.update(Keys(held), floor, 0.0, 1 / 60, NullParticles(), CountingSound())
     for _ in range(10):
         step()

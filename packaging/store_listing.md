@@ -18,7 +18,7 @@ CHOOSE WHO CHASES YOU
 Rookie follows a fixed set of rules you can learn. Hunter is a neural network trained to catch players: it reads when you jump, dash and shoot, and after each run it shows you what it read.
 
 EARN YOUR MOVES
-You run flat out from the start. Hold back and you ease down to street pace for as long as you hold it: to stay up on a run of rooftops, keep to a line of coins over a gap, or see a bomb land ahead of you. You start with a jump; the double jump, the Phase Dash and the Neural Blaster are earned by distance, the first time you reach each one, and stay yours from then on. Dash just as the Phantom lunges and it staggers. Shoot it and it is stunned. Smash through a bulkhead with Breakthrough and it trips on the rubble.
+You run flat out from the start. Hold back and you ease down to street pace for as long as you hold it: to stay up on a run of rooftops, keep to a line of coins over a gap, or see a bomb land ahead of you, and your dash and Breakthrough recharge faster while you do. You start with a jump; the double jump, the Phase Dash and the Neural Blaster are earned by distance, the first time you reach each one, and stay yours from then on. Dash just as the Phantom lunges and it staggers. Shoot it and it is stunned. Smash through a bulkhead with Breakthrough and it trips on the rubble.
 
 FIVE DISTRICTS
 Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, hazards and music. Launch pads throw you up to the rooftops, updraft vents let you climb at your own pace, and the longer you last, the more joins the chase: a Cyber Gun at the edge of the screen and a bomber drone overhead.

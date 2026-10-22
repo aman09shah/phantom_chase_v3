@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
-> October 2026; 1.9.0 is the next update, with 1363 tests passing. It also builds as a Windows
+> October 2026; 1.9.0 is the next update, with 1384 tests passing. It also builds as a Windows
 > installer (see *Building the application*).
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -11,7 +11,7 @@ Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python w
 - **Infinite Procedural World:** an endlessly generated cityscape of platforms, hazards and coins. Launch pads throw you to the rooftops and updraft vents let you climb at your own pace, so the run uses the whole screen rather than one band across the middle.
 - **Five Districts:** the city changes every ~300 m. Neon Row, The Stacks, The Foundry, Skyway and Blackout each bring their own sky, horizon, hazard mix, platform neon and music, and each opens with a clear stretch of street while the colours blend across and its name comes up. You see the next district coming: its landmarks rise over the horizon before the road reaches it.
 - **Two Ways to Be Chased:** *Rookie* is the Phantom you can learn, following a fixed set of rules. *Hunter* is a network trained to catch players, reading when you jump, dash and shoot, and telling you what it read after the run. Only the Phantom is learned — the `HeliBomber` and `CyberGun` are scripted.
-- **Full Speed, and Holdback:** the runner runs flat out on its own. Hold Holdback and it eases down to the street's pace, the speed every gap was built for, for as long as you hold it: a run of rooftops, a line of coins over a gap, a bomb you would rather see land ahead. Let go and it eases back up. The tutorial teaches it, and a tip in the run says when it would help.
+- **Full Speed, and Holdback:** the runner runs flat out on its own. Hold Holdback and it eases down to the street's pace, the speed every gap was built for, for as long as you hold it: a run of rooftops, a line of coins over a gap, a bomb you would rather see land ahead. Easing off also recharges the dash and Breakthrough faster. Let go and it eases back up. The tutorial teaches it, and a tip in the run says when it would help.
 - **Moves Earned in the Run:** the double jump arrives at 120 m, the Phase Dash at 250 m and the Neural Blaster at 300 m — the first time you reach each distance, with a "NEW MOVE" moment. From then on the move is yours from the start of every run. The shop sells their later levels, not the moves themselves.
 - **A Tutorial:** under the two modes on the PLAY screen, a hand-built course that teaches every move, Breakthrough, the vents and pads, the combo, the power-ups, the gun, the bomber and the Phantom, one section each, behind a gate that opens once you have done the thing. Nothing in it can end your run or touch your save; it records only that you finished.
 - **Bulkheads and Breakthrough:** about every 140 m a four-step bulkhead stands across the street. Climb it for the coins over its steps and along its ledge, or press `B` for Breakthrough, a shoulder charge that smashes it: the pieces fly on and land in the street, and the Phantom trips on that rubble when it gets there. Breakthrough recharges in 10 s.
@@ -82,7 +82,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 
 ## Controls
 - **Running:** automatic, at full speed.
-- **Holdback:** `Left Arrow` or `A`, held: eases you down to the street's pace, and back up to full speed when you let go
+- **Holdback:** `Left Arrow` or `A`, held: eases you down to the street's pace, recharging the dash and Breakthrough faster, and back up to full speed when you let go
 - **Jump:** `Space`, `W` or `Up Arrow` (hold for a higher jump; press again in mid-air once the double jump is earned, at 120 m)
 - **Dash:** `Shift` (earned at 250 m; its level 2, Aero Dash, holds your height in mid-air)
 - **Shoot backwards:** `F` (earned at 300 m)

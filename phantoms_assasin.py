@@ -1777,6 +1777,7 @@ class Player:
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
         self.holdback = 0.0             # 0 at full speed, 1 held back to the street's pace...
         self.boost = 0.0                # ...and how far the speed power-up has eased in
+        self.catching_breath = 0.0      # how far Holdback is speeding the dash's and charge's recharge, 0-1
         self.combo = 0; self.best_combo = 0   # coins collected in a row...
         self.combo_grace = 0                  # ...and, after a miss, frames left to collect the next
         self.rank_bonus = 0.0                 # the missions' rank, as a share more score (Game.start_game)
@@ -1860,6 +1861,10 @@ class Player:
             self._since_ready = 0
             self.holdback = holdback_before         # the dash's first frame is the dash's
             sound.play('dash')
+        # Catch your breath: easing off recharges the dash and Breakthrough faster, by the same
+        # eased amount the speed follows, so it ramps in and out.  Not during a dash or a charge.
+        extra = (HOLDBACK_RECHARGE_MULT - 1) * smoothstep(self.holdback)
+        dashing = self.dash_timer > 0
         if self.dash_timer > 0:
             # For the whole dash.  The burst was applied on the frame the dash
             # started and nowhere else, so a dash moved the player about 9px.
@@ -1875,7 +1880,9 @@ class Player:
             k = (self.dash_ease / (DASH_EASE_FRAMES + 1)) ** 2
             self.vx += (self.scroll_speed * DASH_SPEED_MULT - self.vx) * k
             self.dash_ease -= 1
-        if self.dash_cooldown > 0: self.dash_cooldown -= 1
+        if self.dash_cooldown > 0:
+            bursting = dashing or self.breakthrough_timer > 0
+            self.dash_cooldown = max(0, self.dash_cooldown - (1 if bursting else 1 + extra))
 
         # Breakthrough: a shoulder charge on a fresh press of B.  It does not phase like
         # the dash: it only smashes bulkheads (SimCore), and spikes still hurt during it.
@@ -1886,6 +1893,7 @@ class Player:
             self.breakthrough_cooldown = BREAKTHROUGH_COOLDOWN
             sound.play('dash')
         charge = self.scroll_speed * BREAKTHROUGH_SPEED_MULT
+        charging = self.breakthrough_timer > 0
         if self.breakthrough_timer > 0:
             self.vx = max(self.vx, charge)
             self.breakthrough_timer -= 1
@@ -1898,7 +1906,11 @@ class Player:
             if charge > self.vx:
                 self.vx += (charge - self.vx) * k
             self.breakthrough_ease -= 1
-        if self.breakthrough_cooldown > 0: self.breakthrough_cooldown -= 1
+        if self.breakthrough_cooldown > 0:
+            self.breakthrough_cooldown = max(0, self.breakthrough_cooldown
+                                             - (1 if dashing or charging else 1 + extra))
+        # How far that is in, 0 to 1, for the HUD's recharge bars to light up by
+        self.catching_breath = 0.0 if dashing or charging else smoothstep(self.holdback)
 
         # Coyote time
         if self.on_ground:
@@ -6985,6 +6997,7 @@ class TutorialSim(SimCore):
         p = self.player
         if self.skin:
             p.skin_color = self.skin            # the look is theirs; the traits are not
+        p.dash_cooldown_max = TUTORIAL_DASH_COOLDOWN   # what the course's dashes are spaced for
         p.world_x = float(tut.section_start(self.section) + self.RESPAWN_AT)
         p.y, p.on_ground = float(GROUND_Y), True
         p.distance = p.world_x - SPAWN_X
@@ -9387,7 +9400,7 @@ class Game:
             return
         done = 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)
         colour = NEON_ORANGE if p.dash_fatigue else (0, 150, 170)
-        gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
+        self._recharge_bar(rect, done, colour, (255, 230, 120) if p.dash_fatigue else (150, 255, 255))
 
     def _draw_breakthrough_meter(self):
         """Breakthrough's recharge under the dash's: amber, and full when B will smash."""
@@ -9396,7 +9409,22 @@ class Game:
         rect = pygame.Rect(20, 20 + self.PIP_H + 14, width, 5)
         gfx.rect(screen, (30, 30, 50), rect, border_radius=2)
         done = 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN
-        colour = (255, 150, 40) if done >= 1 else (130, 80, 30)
+        if done >= 1:
+            gfx.rect(screen, (255, 150, 40), rect, border_radius=2)
+            return
+        self._recharge_bar(rect, done, (130, 80, 30), (255, 200, 110))
+
+    def _recharge_bar(self, rect, done, colour, lit):
+        """A recharge filling, and while Holdback is catching your breath (Player.catching_breath)
+        lit up by as much as it is: a halo round the bar and the fill burning towards *lit*, so
+        a player can see that easing off is bringing it back sooner."""
+        glow = self.player.catching_breath
+        if glow > 0:
+            halo = gfx.surface((rect.w + 6, rect.h + 6), pygame.SRCALPHA)
+            gfx.rect(halo, (*lit, int(70 * glow)), halo.get_rect(), border_radius=5)
+            gfx.rect(halo, (*lit, int(220 * glow)), halo.get_rect(), 1, border_radius=5)
+            gfx.blit(screen, halo, (rect.x - 3, rect.y - 3))
+            colour = districts.mix(colour, lit, glow)
         gfx.rect(screen, colour, (rect.x, rect.y, int(rect.w * done), rect.h), border_radius=2)
 
     _SHADOWS: ClassVar[dict] = {}
@@ -9730,9 +9758,10 @@ class Game:
                 f"LEFT / A        —  Holdback: you run at full speed ({FULL_SPEED_MULT:g}x the street's pace)",
                 "                    by yourself. Hold to ease off to the street's pace, on the ground",
                 "                    or in the air: stay on the roofs, keep a coin line, let a bomb land ahead.",
+                f"                    Holding back also recharges the dash and Breakthrough {HOLDBACK_RECHARGE_MULT:g}x as fast.",
                 f"SPACE (in air)  —  Double Jump  (earned at {dict(MOVE_UNLOCKS_M)['double_jump']} m)",
                 f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
-                "                    One per press. Dash again the moment it recharges and it tires:",
+                f"                    One per press: it recharges in {seconds_text(DASH_COOLDOWN)}. Dash again the moment it does and it tires:",
                 "                    a longer recharge (amber bar), and a moment winded after.",
                 "                    PERFECT DASH: dash just as the Phantom closes in (or winds up",
                 "                    close by) and it staggers for a second. A perfect dash never tires,",

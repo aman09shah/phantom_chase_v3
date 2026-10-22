@@ -70,6 +70,10 @@ WINDOW_SIZE = (1600, 900)        # the window the game asks for, where the scree
 # Everything the game writes lives in the per-user data folder, not next to the
 # game: an installed copy sits somewhere read-only, and a relative name follows
 # whatever folder the game was started from.  See phantom_chase/paths.py.
+# Local versus (--versus, phantom_chase/versus.py) plays on a throwaway data folder, fixed
+# before anything below asks where the save is: it must never read or write the real one.
+if __name__ == "__main__" and "--versus" in sys.argv[1:]:
+    paths.scratch("phantom_versus_")
 SAVE_FILE = paths.resolve("phantom_chase_save.json")
 RUNS_FILE = paths.resolve(history.FILE)   # one line per finished run, for reading play back
 LOG_FILE = paths.resolve("phantom_chase_display.log")
@@ -2683,17 +2687,7 @@ class ChaserEnemy:
         # --- the policy asked and the cooldown allows it ----------------------
         self.ability_cycle_timer = 0
 
-        # Build the set of abilities available at the current difficulty.  Rage waits for the
-        # dash, which is its answer: at 2.5x it outruns a runner at full speed, and before the
-        # dash a first run's opening was rage after rage, every hit in it the Phantom's.
-        available = {'stealth'}
-        if player is None or player.can_dash:
-            available.add('rage')
-        # Only when there is a shield to break: it used to fill the screen with
-        # "YOUR SHIELD IS NULLIFIED!" at players who had no shield.
-        if difficulty > SHIELD_BREAK_FROM_LEVEL and (player is None or player.shield_timer > 0):
-            available.add('shield_break')
-        if difficulty > PHASE_SHIFT_FROM_LEVEL: available.add('phase_shift')
+        available = self.available_abilities(difficulty, player)
 
         # Walk the master cycle to find the next available ability
         chosen = None
@@ -2713,6 +2707,30 @@ class ChaserEnemy:
         self.telegraph = chosen
         self.telegraph_timer = PHANTOM_TELL_FRAMES
         self.tell_started = chosen
+
+    def available_abilities(self, difficulty, player=None):
+        """The abilities the cycle may pick at *difficulty*, against this *player*."""
+        # Rage waits for the dash, which is its answer: at 2.5x it outruns a runner at full
+        # speed, and before the dash a first run's opening was rage after rage, every hit in
+        # it the Phantom's.
+        available = {'stealth'}
+        if player is None or player.can_dash:
+            available.add('rage')
+        # Only when there is a shield to break: it used to fill the screen with
+        # "YOUR SHIELD IS NULLIFIED!" at players who had no shield.
+        if difficulty > SHIELD_BREAK_FROM_LEVEL and (player is None or player.shield_timer > 0):
+            available.add('shield_break')
+        if difficulty > PHASE_SHIFT_FROM_LEVEL: available.add('phase_shift')
+        return available
+
+    def next_ability(self, difficulty, player=None):
+        """The ability the next 'ability' action would wind up to, without using it."""
+        available = self.available_abilities(difficulty, player)
+        for i in range(len(self.ABILITY_CYCLE)):
+            candidate = self.ABILITY_CYCLE[(self.ability_cycle_index + i) % len(self.ABILITY_CYCLE)]
+            if candidate in available:
+                return candidate
+        return None
 
     def _charge_shot(self, cooldown):
         """Begin charging a shot: it leaves PHANTOM_SHOT_TELL_FRAMES from now."""
@@ -2759,7 +2777,7 @@ class ChaserEnemy:
                 # Shoot while in stealth mode -- once its shots have started (can_shoot), like
                 # every other shot it fires: this one used to skip that, 11 s into a first run
                 d, dx, dy = self.get_dist(player)
-                if (self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
+                if (self.auto_shoot and self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
                         and random.random() < STEALTH_SHOT_CHANCE):
                     self._charge_shot(STEALTH_SHOT_COOLDOWN)
             elif self.current_ability == 'rage':
@@ -2829,7 +2847,8 @@ class ChaserEnemy:
         self.difficulty = difficulty
 
         # --- Grace period: less hostile for first 15 seconds ---
-        grace = max(0.0, 1.0 - game_time / PHANTOM_GRACE_S)  # 1.0 at the start, 0 once it has passed
+        # 1.0 at the start, 0 once it has passed (none at all with grace_s 0: local versus)
+        grace = max(0.0, 1.0 - game_time / self.grace_s) if self.grace_s > 0 else 0.0
         self.grace = grace   # exposed so the training env can build the same observation
         speed_mult = 1.0 - grace * PHANTOM_GRACE_SLOWDOWN  # slow at first, ramping to full speed
 
@@ -2838,7 +2857,7 @@ class ChaserEnemy:
         self.base_speed = PHANTOM_BASE_SPEED * speed_factor(difficulty) * speed_mult
         if not self.rage_active:
             self.speed = self.base_speed
-        self.can_shoot = difficulty >= PHANTOM_SHOOTS_FROM_LEVEL and not self.is_echo
+        self.can_shoot = difficulty >= self.shoots_from_level and not self.is_echo
 
         # Ability cycling: timer always ticks; activation gated by grace
         self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
@@ -2884,9 +2903,12 @@ class ChaserEnemy:
                 self._ride_vent(player, vents)
 
             # Shooting: decided now, fired once the charge has run (the tell)
+            # A human Phantom (auto_shoot off: local versus) fires when its player asks
             if (self.can_shoot and self.fireball_cooldown <= 0 and not self.shot_charge
-                    and d < PHANTOM_SHOT_RANGE and random.random() < PHANTOM_SHOT_CHANCE):
+                    and ((d < PHANTOM_SHOT_RANGE and random.random() < PHANTOM_SHOT_CHANCE)
+                         if self.auto_shoot else self.shot_requested)):
                 self._charge_shot(PHANTOM_SHOT_COOLDOWN)
+            self.shot_requested = False
             if self.shot_charge:
                 self.shot_charge -= 1
                 if not self.shot_charge:
@@ -3212,6 +3234,12 @@ class ChaserEnemy:
     # Pulsing colours are stepped, so the baked frames stay a small, fixed set.
     PULSE_STEPS = 6
     is_echo = False     # the split's second Phantom: it chases and catches, nothing more
+    # Local versus (phantom_chase/versus.py) hands the Phantom to a person: no opening grace,
+    # the gun from the start, and it shoots only when asked to (shot_requested).
+    grace_s = PHANTOM_GRACE_S
+    shoots_from_level = PHANTOM_SHOOTS_FROM_LEVEL
+    auto_shoot = True
+    shot_requested = False
 
     def _palette(self, t):
         """(body, edge) colours for its current state — distinct per mode."""
@@ -11528,12 +11556,22 @@ def main(argv=None):
     ap.add_argument("--mode", choices=MODES,
                     help="who chases you: rookie (scripted) or hunter (the learned chaser); "
                          "default: the last one played")
+    ap.add_argument("--versus", action="store_true",
+                    help="local versus on one PC: the runner on the controller, the Phantom on "
+                         "the keyboard (on a throwaway save)")
+    ap.add_argument("--swap", action="store_true", help="with --versus: the runner on the keyboard instead")
     args = ap.parse_args(argv)
 
-    game = Game()
-    if args.mode:
-        game.set_mode(args.mode)
-    print(f"mode: {game.settings['mode']}")
+    if args.versus:
+        from phantom_chase import versus
+        game = versus.VersusGame(swap=args.swap)
+        print(f"local versus: runner on the {'keyboard' if args.swap else 'controller'}; "
+              f"data in {paths.data_dir()}")
+    else:
+        game = Game()
+        if args.mode:
+            game.set_mode(args.mode)
+        print(f"mode: {game.settings['mode']}")
     sys.excepthook = report_crash           # for anything outside the loop below
     crash.install_native(CRASH_DIR)         # and anything below Python, in SDL or a driver
     _fine_system_timer()

@@ -71,6 +71,27 @@ def test_remapping_swaps_and_start_always_pauses():
     assert not pad.rebind(b, "shoot", "start")
 
 
+def test_b_is_always_breakthrough_so_nothing_else_can_take_it():
+    """Breakthrough is not rebindable, so its button is kept for it as START is for pausing:
+    an action remapped onto B would have fired both at once."""
+    b = dict(pad.PAD_DEFAULTS)
+    assert not pad.rebind(b, "jump", "b") and b == pad.PAD_DEFAULTS
+    assert pad.BREAKTHROUGH in pad.RESERVED
+    assert pad.clean_bindings({"jump": "b", "version": 3})["jump"] == pad.PAD_DEFAULTS["jump"]
+    assert pad.BREAKTHROUGH not in pad.SPARE_CONTROLS
+    assert pad.BREAKTHROUGH not in {c for extras in pad.PAD_EXTRAS.values() for c in extras}
+
+
+def test_a_refused_b_says_why(g):
+    g.input.joysticks[1] = FakePad("PS5 Controller")
+    g._pad_rebinding = "jump"
+    g.finish_pad_rebind("b")
+    assert g._controls_message == "CIRCLE is always Breakthrough"
+    g._pad_rebinding = "jump"
+    g.finish_pad_rebind("start")
+    assert g._controls_message == "OPTIONS always pauses"
+
+
 def test_an_extra_stops_working_once_another_action_claims_it():
     b = dict(pad.PAD_DEFAULTS)
     assert "lt" in pad.controls_for(b, "dash")
@@ -235,7 +256,7 @@ def test_remapping_needs_a_controller(g):
 
 
 def test_reset_to_defaults(g):
-    g.input.rebind_pad("jump", "b")
+    g.input.rebind_pad("jump", "lb")
     g.reset_pad_bindings()
     assert g.input.pad_bindings == pad.PAD_DEFAULTS
 
@@ -243,7 +264,7 @@ def test_reset_to_defaults(g):
 def test_the_diagram_says_what_every_bound_button_does():
     texts = pad.callouts(dict(pad.PAD_DEFAULTS))
     assert texts["a"] == "JUMP" and texts["x"] == "SHOOT" and texts["rt"] == texts["lt"] == "DASH"
-    assert texts["start"] == "PAUSE" and texts["b"] == "BACK (MENUS)"
+    assert texts["start"] == "PAUSE" and texts["b"] == "BREAKTHROUGH"
     assert "LEFT: HOLDBACK" in texts["ls"] and "LEFT: HOLDBACK" in texts["dpad"] and "UP: JUMP" in texts["dpad"]
     assert "SPRINT" not in " ".join(texts.values())
 
@@ -303,45 +324,66 @@ def test_plugging_a_pad_in_makes_it_the_one_the_prompts_name(g, monkeypatch):
     assert g.input.last_device == 'pad'
 
 
-def test_breakthrough_is_named_for_the_pad_in_hand(g):
-    """The prompt said LT+RT on a PlayStation pad, where the bar under it said L2+R2."""
-    g.input.joysticks[1] = FakePad("PS5 Controller")
+@pytest.mark.parametrize("name, label", [("Xbox Controller", "B"), ("PS5 Controller", "CIRCLE"),
+                                         ("Nintendo Switch Pro Controller", "B")])
+def test_breakthrough_is_named_for_the_pad_in_hand(g, name, label):
+    """On B: Circle on a PlayStation pad, B on the others."""
+    g.start_game()
+    g.input.joysticks[1] = FakePad(name)
     g.input.last_device = 'pad'
-    assert g.action_label('breakthrough') == "L2+R2"
+    assert g.action_label('breakthrough') == label
+    assert f"{label}:Breakthrough" in g._controls_hint_text()
+    assert "+" not in g._controls_hint_text()           # no trigger chord named anywhere
 
 
-# ---- the triggers: either one dashes, both together are Breakthrough ------------------------
+def test_the_guide_names_b_for_breakthrough_on_a_pad(g):
+    text = "\n".join(line for _, _, lines in g._get_guide_sections() for line in lines)
+    assert "B Breakthrough" in text and "both triggers" not in text
 
-LT, RT = 4, 5
+
+# ---- B is Breakthrough; the triggers only dash -------------------------------------------------
+# Breakthrough was both triggers together, but the dash is on both triggers too (RT, and LT as
+# an extra), so holding both to dash fired Breakthrough by accident, and a lone trigger waited
+# CHORD_FRAMES before it dashed in case the other was coming.
+
+LT, RT, B = 4, 5, 1
 
 
-def _frames(g, fake, axes, n):
-    """Hold *axes* for *n* frames; what each frame handed the sim: (dash, breakthrough)."""
+def _frames(g, fake, axes, n, buttons=()):
+    """Hold *axes* and *buttons* for *n* frames; what each frame handed the sim: (dash, breakthrough)."""
     seen = []
     for _ in range(n):
         fake.axes = [0.0] * 6
         for i in axes:
             fake.axes[i] = 1.0
+        fake.buttons = set(buttons)
         keys = g.input.game_keys(NoKeys())
         seen.append((keys[game.DEFAULT_BINDINGS["dash"]], keys[pg.K_b]))
     return seen
 
 
-def test_one_trigger_dashes_once_it_is_clearly_not_half_of_both(g):
+def test_pad_b_fires_breakthrough(g):
     fake = FakePad()
     g.input.joysticks[1] = fake
-    for trigger in (LT, RT):
-        seen = _frames(g, fake, [trigger], pad.CHORD_FRAMES + 3)
-        assert not any(d for d, _ in seen[:pad.CHORD_FRAMES])
-        assert all(d for d, _ in seen[pad.CHORD_FRAMES:]) and not any(b for _, b in seen)
+    g.input.last_device = 'keyboard'
+    seen = _frames(g, fake, [], 3, buttons=[B])
+    assert all(b for _, b in seen) and not any(d for d, _ in seen)
+    assert g.input.last_device == 'pad'
+    assert not any(b for _, b in _frames(g, fake, [], 2))
+
+
+def test_either_trigger_dashes_at_once_and_both_never_break_through(g):
+    fake = FakePad()
+    g.input.joysticks[1] = fake
+    for axes in ([LT], [RT], [LT, RT]):
+        seen = _frames(g, fake, axes, 6)
+        assert all(d for d, _ in seen), axes             # from the first frame: no wait for a chord
+        assert not any(b for _, b in seen), axes
         _frames(g, fake, [], 1)
 
 
-def test_both_triggers_together_break_through_without_a_dash(g):
-    fake = FakePad()
-    g.input.joysticks[1] = fake
-    seen = _frames(g, fake, [RT], 2) + _frames(g, fake, [RT, LT], 10)
-    seen += _frames(g, fake, [LT], 20)                      # one let go first: still no dash
-    assert any(b for _, b in seen) and not any(d for d, _ in seen)
-    _frames(g, fake, [], 1)
-    assert _frames(g, fake, [RT], pad.CHORD_FRAMES + 1)[-1][0]   # a fresh press dashes again
+def test_b_in_a_run_is_not_a_menu_key(g):
+    """In a menu B is BACK; in a run it is Breakthrough and nothing else (START pauses)."""
+    for event in (pg.event.Event(pg.CONTROLLERBUTTONDOWN, instance_id=0, button=pg.CONTROLLER_BUTTON_B),
+                  pg.event.Event(pg.JOYBUTTONDOWN, instance_id=1, joy=1, button=B)):
+        assert g.input.menu_key(event, playing=True) is None

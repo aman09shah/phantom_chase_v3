@@ -88,7 +88,7 @@ def test_the_key_labels_name_the_pad_when_it_was_the_last_thing_used(g):
     g.input.last_device = 'pad'
     words = texts(draw(g))
     assert words['dash_key'] == g.input.pad_label('dash')
-    assert words['bt_key'] == f"{game.pad.label('lt', 'playstation')}+{game.pad.label('rt', 'playstation')}" == "L2+R2"
+    assert words['bt_key'] == game.pad.label(game.pad.BREAKTHROUGH, 'playstation') == "CIRCLE"
     g.input.last_device = 'keyboard'
     assert texts(draw(g))['dash_key'] == game.short_key_label(g.input.bindings['dash'])
 

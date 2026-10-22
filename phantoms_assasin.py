@@ -796,9 +796,6 @@ class InputState:
         self._axis_side = {}
         self.last_device = 'keyboard'   # what the player last used, for the prompts on screen
         self._capture_prev = None
-        self._trigger_frames = 0        # a lone trigger held this many frames...
-        self._chorded = False           # ...or both were, and neither counts until both are let go
-        self._trigger_live = set()      # the triggers that count as pressed this frame
 
     # ---- keyboard ----------------------------------------------------------
     def keys_for(self, action):
@@ -817,7 +814,6 @@ class InputState:
 
     def game_keys(self, pressed):
         """The keys to hand the simulation this frame."""
-        self._update_triggers()
         held = []
         for action in ACTIONS:
             on_keys = any(pressed[k] for k in self.keys_for(action))
@@ -828,42 +824,20 @@ class InputState:
                 self.last_device = 'keyboard'
             if on_keys or on_pad:
                 held.append(DEFAULT_BINDINGS[action])
-        # Breakthrough (experimental): B, or both triggers together on a pad.  It is
-        # not in ACTIONS yet, so it cannot be rebound while it is being tried out.
-        if pressed[BREAKTHROUGH_KEY] or self._pad_chord(('lt', 'rt')):
+        # Breakthrough (experimental): B on the keyboard, B (Circle) on a pad.  It is not in
+        # ACTIONS yet, so it cannot be rebound while it is being tried out: the pad's B is kept
+        # for it (pad.RESERVED).  It was both triggers together, which the dash is on as well.
+        on_pad = self._pad_any(pad.BREAKTHROUGH)
+        if on_pad:
+            self.last_device = 'pad'
+        if pressed[BREAKTHROUGH_KEY] or on_pad:
             held.append(pygame.K_b)
         return ActionKeys(held)
-
-    def _update_triggers(self):
-        """Which triggers count as pressed this frame.  Both together are Breakthrough, so one
-        alone waits pad.CHORD_FRAMES to be sure the other is not on its way, and after both,
-        neither counts again until both are let go: the chord leaks no dash at either end."""
-        held = {c for c in pad.TRIGGERS if self._pad_any(c)}
-        if held:
-            self.last_device = 'pad'
-        if len(held) == len(pad.TRIGGERS):
-            self._chorded = True
-        if not held:
-            self._chorded, self._trigger_frames = False, 0
-        elif not self._chorded:
-            self._trigger_frames += 1
-        live = not self._chorded and self._trigger_frames > pad.CHORD_FRAMES
-        self._trigger_live = held if live else set()
 
     def _pad_any(self, control):
         for device in self.pads():
             try:
                 if device.held(control):
-                    return True
-            except pygame.error:
-                pass
-        return False
-
-    def _pad_chord(self, controls):
-        for device in self.pads():
-            try:
-                if all(device.held(c) for c in controls):
-                    self.last_device = 'pad'
                     return True
             except pygame.error:
                 pass
@@ -893,9 +867,6 @@ class InputState:
 
     def _pad_held(self, action):
         controls = pad.controls_for(self.pad_bindings, action)
-        if any(c in self._trigger_live for c in controls):
-            return True
-        controls = [c for c in controls if c not in pad.TRIGGERS]   # answered by _update_triggers
         for device in self.pads():
             try:
                 if any(device.held(c) for c in controls):
@@ -8369,9 +8340,9 @@ class Game:
             parts.append(f"{name('dash')}:Dash")
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
             family = self.input.pad_family()
-            parts.append(f"{pad.label('lt', family)}+{pad.label('rt', family)}:Breakthrough")
+            parts.append(f"{name('breakthrough')}:Breakthrough")
             return "  ".join(parts + [f"{pad.label('start', family)}:Pause"])
-        parts.append("B:Breakthrough")
+        parts.append(f"{name('breakthrough')}:Breakthrough")
         return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
 
     NEW_MOVE_S = 3.5
@@ -8800,7 +8771,8 @@ class Game:
             if self.input.rebind_pad(action, control):
                 self._save(bank_coins=False)
             else:
-                self._controls_message = f"{pad.label(control, self.input.pad_family())} always pauses"
+                why = pad.RESERVED_WHY.get(control, "is kept")
+                self._controls_message = f"{pad.label(control, self.input.pad_family())} {why}"
         self._refresh_control_labels()
 
     def reset_pad_bindings(self):
@@ -8814,12 +8786,11 @@ class Game:
         """The key or button for *action*, on whatever the player is using; *short* names a key as
         its keycap prints it (the HUD's keycaps)."""
         name = short_key_label if short else key_label
-        if action == 'breakthrough':                # not rebindable yet: B, or both triggers
+        if action == 'breakthrough':                # not rebindable yet: B, on a keyboard or a pad
             on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
             if not on_pad:
                 return name(BREAKTHROUGH_KEY)
-            family = self.input.pad_family()
-            return f"{pad.label('lt', family)}+{pad.label('rt', family)}"
+            return pad.label(pad.BREAKTHROUGH, self.input.pad_family())
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
             return self.input.pad_label(action)
         return name(self.input.bindings[action])
@@ -10042,13 +10013,13 @@ class Game:
                 "                    SPLIT: an echo of it chases too for 8 s. It catches, but cannot shoot.",
                 f"F               —  Shoot at the Phantom to stun it  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
                 "B               —  Breakthrough: a shoulder charge that smashes a bulkhead",
-                f"                    (recharges in {BREAKTHROUGH_COOLDOWN / 60:.0f} s; both triggers on a gamepad)",
+                f"                    (recharges in {BREAKTHROUGH_COOLDOWN / 60:.0f} s; B on a gamepad too)",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
                 "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
                 "F11             —  Fullscreen",
                 "REBIND KEYS     —  SETTINGS > CONTROLS",
-                "CONTROLLER      —  A jump, X shoot, LT or RT dash, both triggers Breakthrough,",
+                "CONTROLLER      —  A jump, X shoot, LT or RT dash, B Breakthrough,",
                 "                    stick or D-pad left holdback, START pause",
                 "                    Remap it, and see what every button does, in Settings > Controls.",
             ]),
@@ -11201,14 +11172,15 @@ class Game:
 
     def _draw_pad_controls(self):
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
+        family = self.input.pad_family()
         if self._pad_rebinding:
             lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
         else:
+            kept = f"{pad.label('start', family)} pauses, {pad.label(pad.BREAKTHROUGH, family)} is Breakthrough."
             lines += [("Select an action, then press its new button.", (150, 160, 190)),
-                      ("START always pauses.", (150, 160, 190))]      # two lines: one ran under the pad's labels
+                      (kept, (150, 160, 190))]      # two lines: one ran under the pad's labels
         self.pad_menu.draw(screen, "CONTROLS", caption="CONTROLLER", keys=self.overlay_keys(STATE_CONTROLS),
                            scrim=self._overlay_scrim)
-        family = self.input.pad_family()
         name = self.input.pad_name()
         self._draw_pad_diagram(570, 150, family)
         heading = (f"{name}" if name else "No controller connected: an Xbox-style pad shown")

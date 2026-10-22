@@ -213,12 +213,13 @@ def test_every_new_label_fits_its_button(g):
     (FakePad(axes=(-0.9, 0, 0, 0, 0, 0)), "K_LEFT"),           # stick left: Holdback
     (FakePad(axes=(0, 0, 0, 0, 0, 0.9)), "K_LSHIFT"),         # RT
     (FakePad(buttons={2}), "K_f"),
+    (FakePad(buttons={1}), "K_b"),                            # B: Breakthrough
+    (FakePad(axes=(0, 0, 0, 0, 0.9, 0.9)), "K_LSHIFT"),       # both triggers: still just the dash
 ])
 def test_a_gamepad_plays_the_game(g, pad, held):
     g.input.joysticks[7] = pad
-    for _ in range(game.pad.CHORD_FRAMES + 1):              # a trigger waits to be sure it is alone
-        keys = g.input.game_keys(Pressed())
-    assert [k for k in ("K_SPACE", "K_LEFT", "K_RIGHT", "K_LSHIFT", "K_f") if keys[getattr(pg, k)]] == [held]
+    keys = g.input.game_keys(Pressed())                     # on the first frame: a trigger waits for nothing
+    assert [k for k in ("K_SPACE", "K_LEFT", "K_RIGHT", "K_LSHIFT", "K_f", "K_b") if keys[getattr(pg, k)]] == [held]
 
 
 def test_a_gamepad_drives_the_menus(g):

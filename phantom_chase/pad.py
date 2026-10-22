@@ -10,8 +10,9 @@ Each action has one primary control the player can remap, plus a few extras
 (the D-pad and stick directions for jump and Holdback, the other trigger for
 dash) that work too, unless the player has given that control to another action.
 
-Either trigger dashes; both together are Breakthrough.  So a trigger on its own waits
-CHORD_FRAMES to be sure the other is not on its way (InputState in the game).
+Either trigger dashes, and B is Breakthrough.  Breakthrough was both triggers together, but
+with the dash on both triggers, holding both to dash fired it by accident; and it is not
+rebindable yet, so B is kept for it as START is kept for pausing.
 """
 
 try:
@@ -26,19 +27,20 @@ DEADZONE = 0.5
 CONTROLS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'ls', 'rs', 'back', 'start',
             'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right',
             'ls_up', 'ls_down', 'ls_left', 'ls_right', 'rs_up', 'rs_down', 'rs_left', 'rs_right')
-RESERVED = ('start',)           # START always pauses
+BREAKTHROUGH = 'b'              # Breakthrough's button: B, Circle on a PlayStation pad
+RESERVED = ('start', BREAKTHROUGH)
+RESERVED_WHY = {'start': "always pauses", BREAKTHROUGH: "is always Breakthrough"}
 
 PAD_DEFAULTS = {'jump': 'a', 'holdback': 'ls_left', 'dash': 'rt', 'shoot': 'x'}
 PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'holdback': ('dpad_left',),
-              'dash': ('lt',), 'shoot': ('y',)}   # both triggers together: Breakthrough
+              'dash': ('lt',), 'shoot': ('y',)}
 TRIGGERS = ('lt', 'rt')
-CHORD_FRAMES = 4                # a lone trigger counts after this long: ~67 ms for the other to join
 # Saves from before version 2 had dash on RB by default, with nothing to say the player chose it;
 # version 3 replaced sprint with Holdback
 BINDINGS_VERSION = 3
 # Where an action goes when a save made before it existed has given its default and its
 # extras to other actions: one of these is always free, with only three others to take them
-SPARE_CONTROLS = ('ls_down', 'dpad_down', 'b', 'y')
+SPARE_CONTROLS = ('ls_down', 'dpad_down', 'lb', 'y')
 
 # ---- names, by the family of pad -----------------------------------------------------
 
@@ -252,6 +254,5 @@ def callouts(bindings, family='xbox'):
             texts[part] = "  ".join(bits)
         else:
             texts[part] = " / ".join(action for _, action in entries)
-    if 'b' not in texts:
-        texts['b'] = "BACK (MENUS)"
+    texts[BREAKTHROUGH] = "BREAKTHROUGH"     # and BACK in the menus, which the strip along their foot says
     return texts

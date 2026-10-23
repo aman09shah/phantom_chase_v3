@@ -9160,6 +9160,7 @@ class Game:
         self.total_coins = 0
         self.high_score = self.legacy_high_score = 0
         self.owned_abilities.clear()          # the sim holds this same dict
+        self.owned_abilities.update(STARTER_LOADOUT)   # a new player's start: every move, as a new save has
         self.stats = dict(DEFAULT_STATS)
         self.missions = missions.fresh()      # the rank is worth score: it goes too
         self.daily, self.daily_history = {}, {}

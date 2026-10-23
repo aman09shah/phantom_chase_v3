@@ -249,7 +249,18 @@ def test_reset_progress_takes_a_second_press(g):
     assert g.settings_menu.buttons["reset"]["text"] == "CONFIRM: ERASE ALL?"
     g.settings_menu.activate("reset")
     assert (g.total_coins, g.high_score, g.stats["runs"]) == (0, 0, 0)
-    assert g.owned_abilities == {} and g.sim.owned_abilities is g.owned_abilities
+    assert g.owned_abilities == game.STARTER_LOADOUT and g.sim.owned_abilities is g.owned_abilities
+
+
+def test_a_reset_starts_over_with_every_move_at_its_starter_level(g):
+    """A fresh start is a new player's start: every move from the first run, as a new save has.
+    It used to empty the moves, leaving jump and Breakthrough alone."""
+    g.owned_abilities.update(dash=4, shoot=3, trap=2)
+    g.reset_progress()
+    assert g.owned_abilities == game.STARTER_LOADOUT
+    assert game.Game().owned_abilities == game.STARTER_LOADOUT        # and so is the save
+    g.start_game()
+    assert all(g.player.has_move(m) for m in ("double_jump", "dash", "shoot", "trap"))
 
 
 def test_reset_progress_takes_the_mission_rank_and_the_daily_runs_with_it(g):

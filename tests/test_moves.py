@@ -95,7 +95,8 @@ def test_the_shop_shows_where_a_move_is_earned_and_sells_its_upgrades(g):
     g.owned_abilities["double_jump"] = 1
     rows = {r["key"]: r for r in g._shop_rows()}
     assert rows["dash"]["state"] == "buy" and rows["dash"]["label"].endswith("Lv 1/3")
-    assert rows["double_jump"]["state"] == "earned"
+    # the boots' level 1 is earned, and Jet Boots and more fuel are sold after it
+    assert rows["double_jump"]["state"] == "buy" and rows["double_jump"]["label"].endswith("Lv 1/3")
     g.open_shop()
     g.draw()
 

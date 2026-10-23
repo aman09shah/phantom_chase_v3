@@ -6,7 +6,8 @@ are dark: the world behind them is never dimmed.
 * Left, the droid's status: the integrity pips, then the dash and Breakthrough, each a keycap
   naming the player's own binding and a gauge of blocks, one per stretch of the recharge.  In the
   seam past the pips, a slot for the trap once it is earned: its charge filling from the foot,
-  and the key that throws it.  A strip under the plate names the mode, the revives left and the
+  and the key that throws it; and one for Jet Boots' fuel once they are bought, draining as it
+  burns, amber when low and red when dry.  A strip under the plate names the mode, the revives left and the
   Daily's gap to the best.
 * Centre: the distance, big, and the score under it (in the tutorial, its section).
 * Right, the run's loot: the coins, the combo as a multiplier in a ring that drains with its
@@ -55,6 +56,8 @@ DASH_COLOUR, DASH_LIT = NEON_CYAN, (170, 255, 255)
 BT_COLOUR, BT_LIT = (255, 150, 40), (255, 215, 130)     # the bulkhead amber Breakthrough smashes
 FATIGUE = NEON_ORANGE
 TRAP_COLOUR = trap_colour      # the trap's lime
+# Jet Boots' fuel: the droid's own thrust pink, amber once it runs low, red when the tank is dry
+JET_COLOUR, JET_LOW_COLOUR, JET_EMPTY = (255, 90, 200), (255, 170, 40), (255, 70, 80)
 EFFECT_COLOUR = {'shield': (60, 150, 255), 'speed': NEON_YELLOW, 'magnet': NEON_PINK,
                  'bomb': NEON_ORANGE, 'gun': NEON_RED, 'jam': TRAP_COLOUR}
 
@@ -133,8 +136,8 @@ class Effect:
 
 @dataclass
 class Slot:
-    """A socket on the status plate: the trap's charge (and, later, jet-boot fuel).  The plate is
-    as wide as its pips until something fills one."""
+    """A socket on the status plate: the trap's charge, and Jet Boots' fuel.  The plate is as wide
+    as its pips until something fills one."""
     label: str
     frac: float                 # charged, 0..1
     colour: tuple
@@ -509,6 +512,20 @@ def _trap(c, s, S):
     pygame.draw.circle(s, WHITE, (S * 0.5, S * 0.46), S * 0.06)
 
 
+def _jet(c, s, S):
+    """Jet Boots: a boot, side on, with thrust flaring from its sole."""
+    w = max(1, round(S * 0.08))
+    boot = [(S * 0.3, S * 0.12), (S * 0.56, S * 0.12), (S * 0.56, S * 0.4), (S * 0.86, S * 0.48),
+            (S * 0.86, S * 0.62), (S * 0.24, S * 0.62)]
+    pygame.draw.polygon(s, (14, 18, 30), boot)
+    pygame.draw.polygon(s, c, boot, w)
+    for x0, x1, tip in ((0.3, 0.5, 0.95), (0.56, 0.76, 0.86)):
+        flame = [(S * x0, S * 0.68), (S * x1, S * 0.68), (S * (x0 + x1) / 2, S * tip)]
+        pygame.draw.polygon(s, c, flame)
+        pygame.draw.polygon(s, WHITE, [(S * (x0 + 0.05), S * 0.68), (S * (x1 - 0.05), S * 0.68),
+                                       (S * (x0 + x1) / 2, S * (0.68 + (tip - 0.68) * 0.55))])
+
+
 def _jam(c, s, S):
     """Jammed: a signal broken by static -- a wave, torn in two, and a bar across it."""
     w = max(1, round(S * 0.09))
@@ -521,9 +538,9 @@ def _jam(c, s, S):
 
 
 ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun,
-         'trap': _trap, 'jam': _jam}
+         'trap': _trap, 'jam': _jam, 'jet': _jet}
 ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED,
-               'trap': TRAP_COLOUR, 'jam': TRAP_COLOUR}
+               'trap': TRAP_COLOUR, 'jam': TRAP_COLOUR, 'jet': JET_COLOUR}
 
 
 @cached(32)

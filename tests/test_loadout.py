@@ -27,6 +27,7 @@ LOADOUTS = [
     {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "revival_potion": 3,
      "magnet_upgrade": 1, "score_mult": 1},
     {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "ironclad"},     # a save from when perks were sold
+    {"double_jump": 2}, {"double_jump": 3}, {"double_jump": True},          # Jet Boots, and a save from before levels
 ]
 
 
@@ -37,6 +38,7 @@ def test_the_numbers_shown_are_the_numbers_played_with(abilities):
     player = sim.player
     assert shown["INTEGRITY PIPS"] == player.max_health
     assert shown["DOUBLE JUMP"] == player.can_double_jump
+    assert shown.get("JET FUEL", 0) == player.jet_fuel_max
     if "DASH RECHARGE" in shown:
         assert shown["DASH RECHARGE"] == player.dash_cooldown_max
     if "BLASTER RECHARGE" in shown:

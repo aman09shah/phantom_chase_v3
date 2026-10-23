@@ -230,6 +230,12 @@ class ArchetypePlayer:
                     self._rest[action] = REST_FRAMES
             elif self._rest[action] > 0:
                 self._rest[action] -= 1
+        # Jet Boots: every play style hovers when it is falling with its jumps spent and nothing under
+        # it -- falling short of a landing.  A reflex, as the laser gate's is; a player without them
+        # holds nothing more than it did (tests/test_jet_boots.py)
+        if (getattr(player, "jet_fuel_max", 0) and player.jet_fuel > 0 and not player.on_ground
+                and player.jumps_left == 0 and player.vy > 0 and not _ground_below(sim, player)):
+            held.add(K_JUMP)
         # Holding back with a trap in hand, the dash and shoot keys throw it.  No play style here
         # throws traps, so one that means to dash or shoot lets go of Holdback for the press,
         # rather than throwing by accident (tests/test_players.py)
@@ -237,6 +243,12 @@ class ArchetypePlayer:
         if trap_in_hand and K_HOLDBACK in held and held & {K_DASH, K_SHOOT}:
             held.discard(K_HOLDBACK)
         return Keys(held)
+
+
+def _ground_below(sim, player):
+    """Is there anything under the runner's feet to come down on?"""
+    x = player.world_x
+    return any(p.x <= x <= p.x + p.width and p.y >= player.y - 1 for p in sim.world.platforms)
 
 
 def make_player(family, seed):

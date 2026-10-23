@@ -33,6 +33,7 @@ Play with a keyboard or a gamepad, with remappable controls. Every sound effect 
 - Two chasers: the rule-based Rookie and the neural-network Hunter
 - Full speed all the way, with Holdback to ease off for rooftops, coin lines and bombs
 - Moves earned by distance: double jump, Phase Dash and Neural Blaster
+- Jet Boots: hold jump in the air to hover over a gap on a small tank of fuel
 - Breakthrough: smash through bulkheads and trip the Phantom on the rubble
 - Five districts, each with its own sky, hazards and music
 - Launch pads and updraft vents up to the rooftops

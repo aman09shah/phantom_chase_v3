@@ -174,6 +174,7 @@ def _main(argv=None):
                     help="override a tuning constant for this run, e.g. HELI_APPEARS_S=45")
     ap.add_argument("--chaser", choices=("scripted", "hunter"), default="scripted",
                     help="the Phantom's driver: the scripted rules (Rookie) or the learned chaser (Hunter)")
+    ap.add_argument("--owned", help="start every career owning these levels, e.g. double_jump=2,dash=1")
     ap.add_argument("--json", help="write every run's result here")
     args = ap.parse_args(argv)
 
@@ -184,12 +185,14 @@ def _main(argv=None):
         move_unlocks = tuple((k, float(v)) for k, v in (item.split("=") for item in args.unlocks.split(",")))
     overrides = {name: ast.literal_eval(value) for name, value in (item.split("=", 1) for item in args.set)}
     max_steps = int(args.max_seconds * FPS)
-    jobs = [(family, index, args.runs, max_steps, move_unlocks, overrides, None, args.chaser)
+    owned = {k: int(v) for k, v in (item.split("=") for item in args.owned.split(","))} if args.owned else None
+    jobs = [(family, index, args.runs, max_steps, move_unlocks, overrides, owned, args.chaser)
             for family in FAMILIES for index in range(args.players)]
     with ProcessPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 2))) as pool:   # a laptop stays usable
         results = [r for rs in pool.map(career, *zip(*jobs)) for r in rs]
     print(f"unlocks: {', '.join(f'{m} at {d:g} m' for m, d in move_unlocks) or 'none'}")
     print(f"chaser: {args.chaser}")
+    print(f"owned from the start: {owned or 'nothing'}")
     print(f"tuning: {overrides or 'as shipped'}\n")
     print(summarise(results, args.runs))
     if args.json:

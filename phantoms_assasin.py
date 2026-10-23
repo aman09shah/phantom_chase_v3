@@ -616,6 +616,10 @@ SHOP_BLURBS = {
                  "spent without one.",
     ('double_jump', 1): "Jump again in mid-air: over walls too tall for one jump, and out of "
                         "trouble after a jump that was mistimed. Earned by distance.",
+    ('double_jump', 2): "Jet Boots: with both jumps spent, hold jump as you fall and the boots hold "
+                        "you up on a small tank of fuel. Let go and you drop. It refuels on landing.",
+    ('double_jump', 3): "A bigger tank for the Jet Boots: a longer hover, to carry a jump over a "
+                        "wider gap or to hang back in the air while something passes.",
     ('armor_level', 1): "Plating that takes one more hit before a run ends. Every hit costs a "
                         "pip, whatever landed it, so each one is a mistake you can afford.",
     ('revival_potion', 1): "A revive token at the start of every run. When a run ends, spend it "
@@ -650,7 +654,7 @@ SHOP_BLURBS = {
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
     'shoot': 'shoot at the Phantom, then faster recharge, then a longer stun',
     'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
-    'double_jump': 'jump again in mid-air',
+    'double_jump': 'jump again in mid-air, then Jet Boots to hover, then more fuel',
     'armor_level': f'+{ARMOR_PIPS_PER_LEVEL} integrity pip per level',
     'revival_potion': '+1 revive token each run per level',
     'magnet_upgrade': 'wider coin collection range',
@@ -1943,6 +1947,28 @@ LASER_ZONE_FAR = LASER_SEEN_PX - LASER_GATE_TOP_PACE * 60 * LASER_GATE_REACT_S
 # PLAYER — Forward-only endless runner
 # ============================================================================
 
+def jet_flames(surface, cx, top, strength, low, colour, scale=1.0, spread=7):
+    """Jet Boots' thrust: a flame under each boot, *top* the soles, as long as *strength* (0-1, the
+    eased thrust) -- ragged, and all but cutting out now and then as *low* (0-1, how near empty the
+    tank is) rises.  The run's droid and the shop's scene both draw it."""
+    if strength <= 0:
+        return
+    # The light it throws, added rather than laid over: over a dark sky a laid-on glow read as a
+    # dull maroon disc wherever the flames were short
+    k = int(strength * 10) / 10 * 0.45
+    gfx.blit(surface, glow_circle(int(40 * scale), int(13 * scale), tuple(int(c * k) for c in colour[:3]) + (255,)),
+             (int(cx - 20 * scale), int(top - 8 * scale)), special_flags=pygame.BLEND_RGB_ADD)
+    for side in (-1, 1):
+        flick = VFX_RNG.uniform(0.75, 1.0)
+        if low > 0 and VFX_RNG.random() < 0.45 * low:
+            flick *= VFX_RNG.uniform(0.15, 0.45)        # a sputter: the flame all but goes out
+        length = (10 + 16 * flick) * strength * scale
+        half, x = 4.5 * scale, cx + side * spread * scale
+        gfx.polygon(surface, colour, [(x - half, top), (x + half, top), (x, top + length)])
+        gfx.polygon(surface, hl.mix(colour, WHITE, 0.55), [(x - half * 0.6, top), (x + half * 0.6, top),
+                                                           (x, top + length * 0.7)])
+        gfx.polygon(surface, WHITE, [(x - half * 0.3, top), (x + half * 0.3, top), (x, top + length * 0.4)])
+
 class Player:
     # Each earnable move, as the flag the movement code reads
     MOVE_FLAGS: ClassVar[dict] = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot',
@@ -1953,6 +1979,13 @@ class Player:
 
     def grant_move(self, move):
         setattr(self, self.MOVE_FLAGS[move], True)
+
+    def fit_boots(self, level):
+        """Anti-Grav Boots of *level*: the double jump from level 1, and Jet Boots' tank of fuel
+        from JET_BOOTS_LEVEL (none below it).  A save from before levels stored True: level 1."""
+        level = int(level or 0)
+        self.can_double_jump = level >= 1
+        self.jet_fuel_max = self.jet_fuel = jet_fuel_frames(level)
 
     def __init__(self, x=SPAWN_X, y=SPAWN_Y):
         self.world_x = float(x); self.y = float(y)
@@ -1990,6 +2023,11 @@ class Player:
         self.launched = False           # a pad fired this frame, for SimCore's sound and dust
         self.coyote_timer = 0; self.jump_buffer = 0; self.prev_on_ground = False
         self._jump_consumed = False
+        # Jet Boots (fit_boots): a tank of hover, in frames, and how far the thrust is eased in
+        self.jet_fuel_max = 0; self.jet_fuel = 0
+        self.jet = 0.0                  # 0-1, eased: the thrust is smoothstep(jet) of a full one
+        self.jetting = False            # hovering this frame, burning fuel
+        self._jet_held = False          # the jump key has been the hover's since it was last let go
         self.land_squash = 0; self.state = "run"
         self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
@@ -2035,6 +2073,13 @@ class Player:
         self.jumps_left = 2 if self.can_double_jump else 1
         self.coyote_timer = 0
         self.state = "jump"
+
+    def jet_thrust(self):
+        """Jet Boots' push up this frame: at full thrust it cancels gravity and takes JET_BRAKE of
+        the fall above JET_SINK, so the fall eases to JET_SINK and is never turned into a climb."""
+        if self.jet <= 0:
+            return 0.0
+        return smoothstep(self.jet) * max(0.0, GRAVITY + JET_BRAKE * (self.vy - JET_SINK))
 
     def running_speed(self):
         """What the runner runs at with no dash, charge or winded spell: full speed, eased
@@ -2146,15 +2191,21 @@ class Player:
         self.catching_breath = 0.0 if dashing or charging else smoothstep(self.holdback)
 
         # Coyote time
+        jump_pressed = keys[pygame.K_SPACE] or keys[pygame.K_w] or keys[pygame.K_UP]
+        if not jump_pressed:
+            self._jet_held = False
         if self.on_ground:
             self.coyote_timer = COYOTE_FRAMES
             self.jumps_left = 2 if self.can_double_jump else 1
-            self._jump_consumed = False  # Allow new jumps from ground
+            # Allow new jumps from ground -- but a hover held all the way down to a landing does
+            # not bounce straight back up: that key was the hover's, so let go first
+            self._jump_consumed = self._jet_held
+            # Jet Boots refuel on the ground, quickly rather than at once
+            self.jet_fuel = min(self.jet_fuel_max, self.jet_fuel + self.jet_fuel_max / (JET_REFILL_S * 60))
         elif self.coyote_timer > 0:
             self.coyote_timer -= 1
 
         # Jump buffer
-        jump_pressed = keys[pygame.K_SPACE] or keys[pygame.K_w] or keys[pygame.K_UP]
         if jump_pressed and not self._jump_consumed:
             self.jump_buffer = JUMP_BUFFER_FRAMES
         elif not jump_pressed:
@@ -2200,6 +2251,21 @@ class Player:
         elif self.lift and self.vy > 0:
             self.vy *= UPDRAFT_DRAG
 
+        # Jet Boots.  With the jumps spent, the jump key held while falling hovers on the tank:
+        # never in a dash (its frames are the dash's) or a vent (holding the key there is riding
+        # it), and only falling, so the thrust that holds the fall at JET_SINK never climbs.
+        self.jetting = (self.jet_fuel > 0 and jump_pressed and not self.on_ground and self.jumps_left == 0
+                        and not dashing and self.dash_timer <= 0 and not self.lift and self.vy >= 0)
+        if self.jetting:
+            self.jet_fuel -= 1
+            self._jet_held = True
+            if self.jet_fuel < self.jet_fuel_max * JET_LOW and VFX_RNG.random() < 0.3:
+                particles.emit_trail(self.world_x, self.y + 4, (120, 120, 140), 1, 4)   # it sputters
+        if self.on_ground or dashing or self.dash_timer > 0:
+            self.jet = 0.0              # landed, or dashing: the thrust is off with the stop
+        else:
+            self.jet = _ease_towards(self.jet, self.jetting, JET_EASE_IN_S, JET_EASE_OUT_S)
+
         if self.launch_lock > 0:
             # A pad's throw is not a jump and the player did not ask for it, so the
             # variable-height cut below must not apply: without this, a player who
@@ -2225,7 +2291,7 @@ class Player:
         if self.aero_dash and self.dash_timer > 0 and not self.on_ground:
             self.vy = 0.0   # Aero Dash: a dash in mid-air holds its height, across a pit
         else:
-            self.vy += GRAVITY
+            self.vy += GRAVITY - self.jet_thrust()
         # Break movement into sub-steps so we never move more than MAX_STEP pixels
         # per step. This prevents the player from phasing through platform edges.
         MAX_STEP = 4.0
@@ -2370,8 +2436,13 @@ class Player:
                     ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
                     gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
 
+            # ─── JET BOOTS: the hover's thrust, sputtering as the tank runs dry ───
+            if self.jet > 0:
+                fuel = self.jet_fuel / self.jet_fuel_max if self.jet_fuel_max else 0.0
+                low = 1.0 if fuel <= 0 else max(0.0, 1.0 - fuel / JET_LOW)
+                jet_flames(surface, cx, btm + 1, smoothstep(self.jet), low, accent, spread=max(5, dw // 4))
             # ─── JET EXHAUST (when falling) ───
-            if not self.on_ground and self.vy > 0:
+            elif not self.on_ground and self.vy > 0:
                 for side in [-1, 1]:
                     jx = cx + side * (dw // 4)
                     jy = btm + 1
@@ -6832,7 +6903,7 @@ class SimCore:
         self.player.can_dash = dash >= 1
         self.player.aero_dash = dash >= 2
         if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
-        if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
+        self.player.fit_boots(self.owned_abilities.get('double_jump', 0))   # the double jump, and Jet Boots
         if self.owned_abilities.get('trap'): self.player.can_trap = True
         self.player.max_health += self.owned_abilities.get('armor_level', 0) * ARMOR_PIPS_PER_LEVEL
         self.player.health = self.player.max_health
@@ -8462,7 +8533,7 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'perfect', 'trap', 'holdback')
+    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'trap', 'holdback')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
         'vent': ('jump', "HOLD TO RIDE IT UP"),
@@ -8511,6 +8582,8 @@ class Game:
             self._retire_tip('shoot')
         if p.lifting:
             self._retire_tip('vent')
+        if p.jetting:
+            self._retire_tip('hover')
         if len(self.tips_done) >= len(self.TIP_ORDER):
             return
         wanted = next((t for t in self.TIP_ORDER if t not in self.tips_done and self._tip_applies(t)), None)
@@ -8540,6 +8613,8 @@ class Game:
             return None
         if self._tip == 'holdback' and self._holdback_why == 'bomb':
             return self.TIP_TEXT['holdback_bomb']
+        if self._tip == 'hover':                    # the key is named in the words: it is held, not pressed
+            return None, f"HOLD {self.action_label('jump')} IN THE AIR TO HOVER"
         if self._tip == 'trap':                     # two controls, so no one keycap: both named
             hold, throw = self._trap_keys()
             return None, f"HOLD {hold}, AIM, {throw} TO THROW A TRAP"
@@ -8568,6 +8643,10 @@ class Game:
                     and self._holdback_for(asked) is not None)
         if tip == 'double_jump':
             return p.can_double_jump and not p.on_ground and p.jumps_left > 0 and p.vy > -6
+        if tip == 'hover':
+            # Jet Boots bought, both jumps spent and falling with fuel in the tank: hold now
+            return (p.jet_fuel_max > 0 and p.jet_fuel > 0 and not p.on_ground and p.jumps_left == 0
+                    and p.vy > 0 and not p.lift)
         if tip == 'dash':
             return (p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
                     and (0 < behind < self.DASH_TIP_PX or self._hazard_ahead_px() < 260))
@@ -10114,11 +10193,17 @@ class Game:
         if gap is not None:
             tags.append((f"{'+' if gap >= 0 else ''}{gap:.0f} m vs best", NEON_GREEN if gap >= 0 else NEON_ORANGE))
         big, small = self._hud_centre()
-        slots = ()
+        slots = []
         if p.can_trap:
             charge = self.sim.trap_charge
-            slots = (hud.Slot("TRAP", charge.frac, traps.COLOUR, self._trap_keys_short()[1], charge.ready,
-                              self.sim.trap_aiming),)
+            slots.append(hud.Slot("TRAP", charge.frac, traps.COLOUR, self._trap_keys_short()[1], charge.ready,
+                                  self.sim.trap_aiming))
+        if p.jet_fuel_max > 0:                      # Jet Boots' tank: it glows while it burns
+            fuel = max(0.0, min(1.0, p.jet_fuel / p.jet_fuel_max))
+            tank = hud.JET_EMPTY if fuel <= 0 else hud.JET_LOW_COLOUR if fuel < JET_LOW else hud.JET_COLOUR
+            slots.append(hud.Slot("JET", fuel, tank, self.action_label('jump', short=True), fuel >= 1.0,
+                                  p.jetting))
+        slots = tuple(slots)
         return hud.State(
             pips=int(max(0, p.health)), max_pips=int(p.max_health), dash=dash, bt=bt,
             hold=hold, hold_rate=1 + (HOLDBACK_RECHARGE_MULT - 1) * hold, slots=slots,
@@ -10401,6 +10486,11 @@ class Game:
                 "                    or in the air: stay on the roofs, keep a coin line, let a bomb land ahead.",
                 f"                    Holding back also recharges the dash and Breakthrough {HOLDBACK_RECHARGE_MULT:g}x as fast.",
                 f"SPACE (in air)  —  Double Jump  (earned at {dict(MOVE_UNLOCKS_M)['double_jump']} m)",
+                f"HOLD SPACE      —  Jet Boots (Anti-Grav Boots Lv {JET_BOOTS_LEVEL}): hover for "
+                f"{seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL))} ({seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL + 1))}"
+                f" at Lv {JET_BOOTS_LEVEL + 1}),",
+                "                    holding jump as you fall once both jumps are spent. It never climbs,",
+                "                    and refuels when you land. Not in the Daily Run.",
                 f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
                 f"                    One per press: it recharges in {seconds_text(DASH_COOLDOWN)}. Dash again the moment it does and it tires:",
                 "                    a longer recharge (amber bar), and a moment winded after.",
@@ -10924,6 +11014,90 @@ class Game:
         s, x2 = p - dash_at - dash_for, x1 + dash_speed * dash_for
         return x2 + run * s, max(0.0, h - 0.5 * 1400 * s * s)
 
+    PREVIEW_JET_PIT = (-110, 95)        # the pit a double jump falls into and Jet Boots hover over
+    JET_SCENE_S = 3.2                   # the Jet Boots scene's own period
+    JET_SCENE_HOVER_S = 0.55            # its hover at level 2: longer at 3, by the ratio of the tanks
+    JET_SCENE_SINK = 12.0               # px a second, hovering
+    JET_SCENE_RUN, JET_SCENE_GRAV = 170.0, 900.0
+
+    @classmethod
+    def _jet_path(cls, t, level, hover=True):
+        """(x, lift, thrust) of a runner who jumps at the pit's edge, jumps again at the top and hovers
+        across on Jet Boots of *level*; thrust is how hard the boots fire, 0-1.  *hover* False: the same
+        jumps without them, which come down in the pit (lift below 0 there, for the scene's dots)."""
+        run, grav, hop, hop2 = cls.JET_SCENE_RUN, cls.JET_SCENE_GRAV, cls.PREVIEW_HOP, cls.PREVIEW_HOP2
+        p = t % cls.JET_SCENE_S
+        jump_at = (cls.PREVIEW_JET_PIT[0] - 40 + 240) / run         # 40 px short of the edge
+        x = -240 + run * p
+        s = p - jump_at
+        v1, v2 = math.sqrt(2 * grav * hop), math.sqrt(2 * grav * (hop2 - hop))
+        up1, up2 = v1 / grav, v2 / grav
+        hold = cls.JET_SCENE_HOVER_S * jet_fuel_frames(level) / jet_fuel_frames(JET_BOOTS_LEVEL) if hover else 0.0
+        if s < 0:
+            lift, thrust = 0.0, 0.0
+        elif s < up1:
+            lift, thrust = v1 * s - 0.5 * grav * s * s, 0.0
+        elif s < up1 + up2:
+            s -= up1
+            lift, thrust = hop + v2 * s - 0.5 * grav * s * s, 0.0
+        elif s < up1 + up2 + hold:
+            s -= up1 + up2
+            lift, thrust = hop2 - cls.JET_SCENE_SINK * s, smoothstep(min(1.0, s / 0.1, (hold - s) / 0.12))
+        else:
+            s -= up1 + up2 + hold
+            lift, thrust = hop2 - cls.JET_SCENE_SINK * hold - cls.JET_SCENE_SINK * s - 0.5 * grav * s * s, 0.0
+        left, right = cls.PREVIEW_JET_PIT
+        if not (left < x < right and not hover):
+            lift = max(0.0, lift)
+        return x, lift, thrust
+
+    def _jet_fuel_left(self, t, level):
+        """How full the scene's tank is, 0-1: drained by the hover, refilled quickly once down."""
+        hold = self.JET_SCENE_HOVER_S * jet_fuel_frames(level) / jet_fuel_frames(JET_BOOTS_LEVEL)
+        burnt, landed_at = 0.0, None
+        step = 1 / 60
+        for i in range(int((t % self.JET_SCENE_S) / step) + 1):
+            _, lift, thrust = self._jet_path(i * step, level)
+            if thrust > 0:
+                burnt += step
+            elif burnt and lift == 0:
+                landed_at = i * step if landed_at is None else landed_at
+        fuel = 1 - min(1.0, burnt / hold)
+        if landed_at is not None:
+            fuel = min(1.0, fuel + ((t % self.JET_SCENE_S) - landed_at) / JET_REFILL_S)
+        return fuel
+
+    def _draw_jet_scene(self, area, ground, mid, colour, t, frame, level):
+        """Jet Boots: up, up again, and the hover that carries the double jump over a pit it falls into."""
+        left, right = self.PREVIEW_JET_PIT
+        gfx.rect(screen, (70, 70, 100), (area.x, ground, mid + left - area.x, 3))
+        gfx.rect(screen, (70, 70, 100), (mid + right, ground, area.right - mid - right, 3))
+        gfx.rect(screen, (8, 8, 16), (mid + left, ground + 3, right - left, 20))
+        # Where the double jump alone comes down: in it
+        for i in range(60):
+            gx, gy, _ = self._jet_path(i * 0.03, level, hover=False)
+            if gx > left - 30 and -30 < gy and i % 2 == 0:
+                gfx.circle(screen, (90, 90, 120), (int(mid + gx), int(ground - gy)), 2)
+        x, lift, thrust = self._jet_path(t, level)
+        fuel = self._jet_fuel_left(t, level)
+        low = 1.0 if fuel <= 0 else max(0.0, 1.0 - fuel / JET_LOW)
+        gfx.blit(screen, alpha_ellipse(max(26, int(56 - lift * 0.3)), 10, (0, 0, 0, 70)),
+                 (int(mid + x) - max(26, int(56 - lift * 0.3)) // 2, ground - 4))
+        jet_flames(screen, mid + x, ground - lift + 1, thrust, low if thrust else 0.0, NEON_PINK, 1.35, 7)
+        self._preview_runner((mid + x, ground - lift), colour, 'jump' if lift > 0 else 'run', frame, scale=1.35)
+        # The tank, in the stage's corner as the HUD shows it, to scale: level 3's is longer, with
+        # level 2's end marked on it (over the bot's head it ran off the top of the stage)
+        full = 120 * jet_fuel_frames(level) / jet_fuel_frames(99)
+        label = text_surface("FUEL", 16, (200, 200, 220))
+        bar = pygame.Rect(area.right - 16 - int(full), area.y + 16, int(full), 8)
+        gfx.blit(screen, label, (bar.x - label.get_width() - 8, bar.centery - label.get_height() // 2))
+        fill = hud.JET_EMPTY if fuel <= 0 else hud.JET_LOW_COLOUR if fuel < JET_LOW else hud.JET_COLOUR
+        gfx.rect(screen, (40, 40, 60), bar, border_radius=3)
+        gfx.rect(screen, fill, (bar.x, bar.y, int(bar.w * fuel), bar.h), border_radius=3)
+        if level > JET_BOOTS_LEVEL:
+            tick = bar.x + int(bar.w * jet_fuel_frames(JET_BOOTS_LEVEL) / jet_fuel_frames(level))
+            gfx.rect(screen, WHITE, (tick, bar.y - 2, 2, bar.h + 4))
+
     @staticmethod
     def _magnet_rings():
         """(the reach now, the reach with Magnet+), in stage pixels, in their true proportion."""
@@ -11018,6 +11192,9 @@ class Game:
                     bar = pygame.Rect(int(mid + x) - 30, ground - 128, 60, 6)
                     gfx.rect(screen, (40, 40, 60), bar, border_radius=3)
                     gfx.rect(screen, NEON_CYAN, (bar.x, bar.y, int(bar.w * full), bar.h), border_radius=3)
+        elif key == 'double_jump' and min(int(self.owned_abilities.get('double_jump', 0) or 0) + 1, 3) >= JET_BOOTS_LEVEL:
+            self._draw_jet_scene(area, ground, mid, colour, t, frame,
+                                 min(int(self.owned_abilities.get('double_jump', 0) or 0) + 1, 3))
         elif key == 'double_jump':
             # Up, and up again, over a wall one jump does not clear: the second is what is sold.
             gfx.rect(screen, (70, 70, 100), (area.x, ground, area.w, 3))

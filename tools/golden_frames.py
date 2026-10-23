@@ -153,6 +153,15 @@ def capture(out_dir):
     e.jammed, e.exposed, e.world_x, e.y = 0, False, jx, jy
     G._jam_word, G._mouse_aim, g.mouse_pos, p.can_trap = None, False, mouse, can_trap
 
+    # Jet Boots: hovering with a full tank, low and sputtering, and dry -- the droid's thrust and
+    # the HUD's fuel slot together; then taken off again, so the frames after this are as they were.
+    jet_state = (p.jet_fuel_max, p.jet_fuel, p.jet, p.jetting, p.on_ground, p.vy, p.y)
+    p.jet_fuel_max, p.on_ground, p.vy, p.y = g.jet_fuel_frames(3), False, 0.5, p.y - 120
+    for name, fuel, jet, jetting in (("full", 1.0, 1.0, True), ("low", 0.15, 1.0, True), ("dry", 0.0, 0.4, False)):
+        p.jet_fuel, p.jet, p.jetting = p.jet_fuel_max * fuel, jet, jetting
+        shot(f"jet_hover_{name}")
+    p.jet_fuel_max, p.jet_fuel, p.jet, p.jetting, p.on_ground, p.vy, p.y = jet_state
+
     G.state = g.STATE_PAUSED
     shot("pause")
     G.state = g.STATE_CONTINUE
@@ -204,13 +213,24 @@ def capture(out_dir):
                               "revival_potion": 1, "skin": "acid", "perk": "overclock",
                               "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     G.open_shop()
+    # Jet Boots' scene runs its own 3.2 s (Game.JET_SCENE_S): sampled across that, not the others'.
+    jet_times = tuple(int(g.Game.JET_SCENE_S * 1000 * i / 4) for i in range(4))
     for key in ("shoot", "dash", "double_jump", "magnet_upgrade", "armor_level",
                 "revival_potion", "score_mult", "spare_pip", "acid"):
         row = next(r for r in G._all_shop_rows() if r["key"] == key)
         G._open_shop_tab(G._shop_tab_of(row))
         G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)
-        for ms in (0, 600, 1_200, 1_900):
+        for ms in jet_times if key == "double_jump" else (0, 600, 1_200, 1_900):
             shot(f"shop_{key}_{ms:05d}ms", ms)
+    # ...the boots' other levels: the double jump over its wall (2.4 s), and Jet Boots' bigger tank
+    for owned, name, times in ((0, "double_jump_lv1", (0, 600, 1_200, 1_900)), (2, "double_jump_lv3", jet_times)):
+        G.owned_abilities["double_jump"] = owned
+        G.open_shop()
+        G._open_shop_tab("abilities")
+        G._shop_selected = [r["key"] for r in G._shop_rows()].index("double_jump")
+        for ms in times:
+            shot(f"shop_{name}_{ms:05d}ms", ms)
+    G.owned_abilities["double_jump"] = 1
 
     # The tutorial: its bar on the mode screen, each section a second in, with its
     # card and first prompt up, and the end card.

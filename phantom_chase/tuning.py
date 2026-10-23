@@ -120,6 +120,30 @@ FIREBALL_STUN_LONG = 150        # Neural Blaster level 3
 MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 250), ('shoot', 300), ('trap', 400))
 ARMOR_PIPS_PER_LEVEL = 1
 
+# ---- Jet Boots: the Anti-Grav Boots' level 2 and 3 ------------------------------------------
+# Once the jumps are spent, holding jump while falling hovers on a small tank of fuel, which
+# refills on the ground.  Yoshi's flutter jump is the reference (docs/research/
+# 2026-10-22-rework-research.md, section 6): only in the air, over when the key is let go, it
+# carries a jump further and can rescue a fall -- and it never climbs, so nothing out of a
+# double jump's reach (a bulkhead's ledge, the skyline, a laser gate's beam) comes into it.
+# The fuel is a stat of the boots' level, so a level is a number here and nowhere else.
+JET_BOOTS_LEVEL = 2             # the boots' level that hovers...
+JET_FUEL_S = (0.75, 1.1)        # ...and a tank's seconds of hover at level 2, 3, ...
+JET_SINK = 0.5                  # px a frame: the hover's very slow sink, against gravity's 0.8 a frame per frame
+JET_BRAKE = 0.3                 # at full thrust, this share of the fall above JET_SINK goes each frame
+JET_EASE_IN_S = 0.1             # the thrust eases in over this long (any longer and the fall builds first)...
+JET_EASE_OUT_S = 0.15           # ...and out, let go or out of fuel: no snap either way
+JET_REFILL_S = 0.3              # empty to full on the ground: quick, but a bounce does not refill it
+JET_LOW = 0.3                   # under this share of a tank it sputters, and its gauge goes amber
+
+
+def jet_fuel_frames(level):
+    """A tank's frames of hover for Anti-Grav Boots of *level*: none below JET_BOOTS_LEVEL."""
+    level = int(level or 0)
+    if level < JET_BOOTS_LEVEL:
+        return 0
+    return round(JET_FUEL_S[min(level - JET_BOOTS_LEVEL, len(JET_FUEL_S) - 1)] * 60)
+
 # ---- the trap -----------------------------------------------------------------------------
 # Held only while holding back: Holdback aims it, the shoot or dash input throws it, and letting
 # go puts it away.  It flies on the game's gravity, sticks where it lands, and the Phantom (or
@@ -453,7 +477,7 @@ def seconds_text(frames):
 # The price list.  Half the shop went in two or three good runs: levels at 75-480 against a
 # median run of 667 coins, every upgrade 2,965 in all (docs/research/2026-10-22-rework-research.md).
 # Now the moves are still earned by distance; the first paid level of each line costs about one
-# run, each level after it twice the last, and every upgrade comes to ~45 runs.  Measured
+# run, each level after it twice the last, and every upgrade comes to ~49 runs (32,400).  Measured
 # (tools/sim_careers.py, 2026-10-23), a run banks:
 #   Aman's own runs (5 min)                          667, plus ~160 from missions (24% of income)
 #   the scripted players, 5-min runs                 ~520, plus ~150 from missions
@@ -489,7 +513,10 @@ SHOP_ITEMS = (
             'Aero Dash: a mid-air dash holds your height',
             f'Faster recharge: {seconds_text(DASH_COOLDOWN)} -> {seconds_text(DASH_COOLDOWN_FAST)}')))),
     ('double_jump', 'Anti-Grav Boots', 'ability', (
-        (None, 'Jump again in mid-air'),)),
+        (None, 'Jump again in mid-air'),
+        *zip(level_prices(2), (
+            f'Jet Boots: hold jump in the air, {seconds_text(jet_fuel_frames(2))} of hover',
+            f'More fuel: {seconds_text(jet_fuel_frames(2))} -> {seconds_text(jet_fuel_frames(3))} of hover')))),
     ('armor_level', 'Reinforced Armor', 'upgrade',
      tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in level_prices(4))),
     ('revival_potion', 'Revival Potion', 'upgrade',
@@ -521,7 +548,7 @@ SKINS = (  # (skin, name, description, price)
 
 # ---- the shelf that never empties ---------------------------------------------------------
 # Everything above is bought once and owned for good, so the shop closes behind a player who
-# keeps at it: all of it comes to some 61,000 coins, ~90 runs, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
+# keeps at it: all of it comes to some 63,000 coins, ~94 runs, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
 # left with nowhere to spend.  A consumable is bought again for every run, which is the only
 # shape of spend that cannot run out.
 #

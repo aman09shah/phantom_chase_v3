@@ -18,7 +18,7 @@ from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, COIN_PICKUP_RADIUS,
                                   DASH_COOLDOWN_FAST, FIREBALL_COOLDOWN_FAST,
                                   FIREBALL_COOLDOWN_MAX, FIREBALL_STUN, FIREBALL_STUN_LONG,
                                   MAGNET_PULL_RADIUS, MAGNET_PULL_RADIUS_UPGRADED,
-                                  PLAYER_PIPS)
+                                  PLAYER_PIPS, jet_fuel_frames)
 
 FPS = 60
 
@@ -33,6 +33,7 @@ FULL = {
     'BLASTER STUN': FIREBALL_STUN_LONG,
     'DASH RECHARGE': DASH_COOLDOWN,
     'AERO DASH': 1, 'DOUBLE JUMP': 1,
+    'JET FUEL': jet_fuel_frames(99),
     'REVIVE TOKENS': 4,
     'COIN PICKUP': COIN_PICKUP_RADIUS_UPGRADED,
     'COIN MAGNET': MAGNET_PULL_RADIUS_UPGRADED,
@@ -64,7 +65,8 @@ def stats(abilities):
     dash = int(abilities.get('dash', 0) or 0)
     armour = int(abilities.get('armor_level', 0) or 0)
     pips = PLAYER_PIPS + armour * ARMOR_PIPS_PER_LEVEL
-    double_jump = bool(abilities.get('double_jump'))
+    boots = int(abilities.get('double_jump', 0) or 0)
+    double_jump = boots >= 1
     dash_frames = DASH_COOLDOWN_FAST if dash >= 3 else DASH_COOLDOWN
     magnet = bool(abilities.get('magnet_upgrade'))
 
@@ -78,6 +80,9 @@ def stats(abilities):
         out.append(Stat('DASH RECHARGE', dash_frames, _seconds(dash_frames), False))
         out.append(Stat('AERO DASH', dash >= 2, _yes_no(dash >= 2), True))
     out.append(Stat('DOUBLE JUMP', double_jump, _yes_no(double_jump), True))
+    if double_jump:                                 # Jet Boots' tank: none until level 2
+        fuel = jet_fuel_frames(boots)
+        out.append(Stat('JET FUEL', fuel, _seconds(fuel) if fuel else "none", True))
     revives = int(abilities.get('revival_potion', 0) or 0)
     out.append(Stat('REVIVE TOKENS', revives, str(revives), True))
     out.append(Stat('COIN PICKUP', COIN_PICKUP_RADIUS_UPGRADED if magnet else COIN_PICKUP_RADIUS,

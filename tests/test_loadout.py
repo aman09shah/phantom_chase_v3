@@ -23,11 +23,13 @@ def _sim(abilities):
 
 LOADOUTS = [
     {},
-    {"shoot": 1, "dash": 1},
-    {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "revival_potion": 3,
+    {"shoot": 1, "dash": 1, "double_jump": 1, "trap": 1},                    # a new player's: STARTER_LOADOUT
+    {"shoot": 2, "dash": 2},
+    {"shoot": 4, "dash": 4, "double_jump": 1, "trap": 3, "armor_level": 4, "revival_potion": 3,
      "magnet_upgrade": 1, "score_mult": 1},
-    {"armor_level": 2, "dash": 3, "double_jump": 1, "perk": "ironclad"},     # a save from when perks were sold
+    {"armor_level": 2, "dash": 4, "double_jump": 1, "perk": "ironclad"},     # a save from when perks were sold
     {"double_jump": 2}, {"double_jump": 3}, {"double_jump": True},          # Jet Boots, and a save from before levels
+    {"shoot": 3, "dash": 3, "trap": 2},
 ]
 
 
@@ -44,12 +46,18 @@ def test_the_numbers_shown_are_the_numbers_played_with(abilities):
     if "BLASTER RECHARGE" in shown:
         assert shown["BLASTER RECHARGE"] == player.fireball_cooldown_max
         assert shown["BLASTER STUN"] == player.fireball_stun
+    if "AERO DASH" in shown:
         assert shown["AERO DASH"] == player.aero_dash
+    assert ("TRAP RECHARGE" in shown) == player.can_trap
+    if "TRAP RECHARGE" in shown:
+        assert shown["TRAP RECHARGE"] == sim.trap_charge.full
+        assert shown["TRAP JAM"] == sim.trap_jam_frames
 
 
 def test_a_move_you_do_not_own_is_not_described():
     labels = {s.label for s in loadout.stats({})}
     assert "BLASTER RECHARGE" not in labels and "DASH RECHARGE" not in labels
+    assert "TRAP RECHARGE" not in labels
 
 
 def _moved(before, after):
@@ -57,10 +65,21 @@ def _moved(before, after):
 
 
 def test_buying_a_level_moves_exactly_what_it_says():
-    recharge = _moved({"shoot": 1}, {"shoot": 2})["BLASTER RECHARGE"]
+    first = _moved({"shoot": 1}, {"shoot": 2})
+    assert (first["BLASTER RECHARGE"].was, first["BLASTER RECHARGE"].now) == ("4.0 s", "2.5 s")
+    assert (first["BLASTER STUN"].was, first["BLASTER STUN"].now) == ("1.0 s", "1.5 s")
+    recharge = _moved({"shoot": 2}, {"shoot": 3})["BLASTER RECHARGE"]
     assert (recharge.was, recharge.now, recharge.direction) == ("2.5 s", "1.7 s", 1)
-    stun = _moved({"shoot": 2}, {"shoot": 3})["BLASTER STUN"]
+    stun = _moved({"shoot": 3}, {"shoot": 4})["BLASTER STUN"]
     assert (stun.was, stun.now, stun.direction) == ("1.5 s", "2.5 s", 1)
+    dash = _moved({"dash": 1}, {"dash": 2})["DASH RECHARGE"]
+    assert (dash.was, dash.now, dash.direction) == ("5.0 s", "3.0 s", 1)
+    aero = _moved({"dash": 2}, {"dash": 3})
+    assert list(aero) == ["AERO DASH"]
+    trap = _moved({"trap": 1}, {"trap": 2})
+    assert list(trap) == ["TRAP RECHARGE"] and (trap["TRAP RECHARGE"].was, trap["TRAP RECHARGE"].now) == ("25.0 s", "15.0 s")
+    jam = _moved({"trap": 2}, {"trap": 3})
+    assert list(jam) == ["TRAP JAM"] and (jam["TRAP JAM"].was, jam["TRAP JAM"].now) == ("5.0 s", "7.0 s")
 
 
 def test_a_move_the_new_loadout_cannot_make_reads_as_lost():
@@ -71,7 +90,7 @@ def test_a_move_the_new_loadout_cannot_make_reads_as_lost():
 
 def test_a_bar_is_fuller_when_the_stat_is_better():
     """Lower is better for a cooldown, so its bar has to fill the other way."""
-    quick = _moved({"dash": 2}, {"dash": 3})["DASH RECHARGE"]
+    quick = _moved({"dash": 3}, {"dash": 4})["DASH RECHARGE"]
     assert quick.now_part > quick.was_part and quick.direction == 1
     pips = _moved({"armor_level": 1}, {"armor_level": 2})["INTEGRITY PIPS"]
     assert pips.now_part > pips.was_part
@@ -88,8 +107,8 @@ def test_every_stat_has_a_length_it_can_be_drawn_at():
 
 def test_a_cooldown_is_compared_in_frames_not_in_its_text():
     """Rounding the value before comparing would hide a change of a frame or two."""
-    faster = _stat({"dash": 3}, "DASH RECHARGE")
-    plain = _stat({"dash": 1}, "DASH RECHARGE")
+    faster = _stat({"dash": 4}, "DASH RECHARGE")
+    plain = _stat({"dash": 2}, "DASH RECHARGE")
     assert (faster.value, plain.value) == (game.DASH_COOLDOWN_FAST, game.DASH_COOLDOWN)
 
 
@@ -101,17 +120,18 @@ def test_the_shop_prose_agrees_with_the_constants():
     """The levels describe themselves in sentences with the figures in them ("3 s -> 1.8 s"),
     and those figures are the stat rows' was and now.  They were quoted here by hand, which
     checked nothing against the sentence itself."""
-    for key, index in (("shoot", 1), ("shoot", 2), ("dash", 2)):
+    for key, index in (("shoot", 1), ("shoot", 2), ("shoot", 3), ("dash", 1), ("dash", 3), ("trap", 1), ("trap", 2)):
         desc = dict((k, levels) for k, _n, _c, levels in game.SHOP_ITEMS)[key][index][1]
-        was, now = re.search(r"([\d.]+ s) -> ([\d.]+ s)", desc).groups()
+        pairs = re.findall(r"([\d.]+ s) -> ([\d.]+ s)", desc)
         moved = loadout.compare({key: index}, {key: index + 1})
-        assert len(moved) == 1, desc
-        assert moved[0].was.replace(".0 s", " s") == was, (desc, moved[0].was)
-        assert moved[0].now.replace(".0 s", " s") == now, (desc, moved[0].now)
+        assert pairs and len(moved) == len(pairs), desc       # every figure a stat that moves, and no more
+        for (was, now), change in zip(pairs, moved):
+            assert change.was.replace(".0 s", " s") == was, (desc, change.was)
+            assert change.now.replace(".0 s", " s") == now, (desc, change.now)
 
 
 @pytest.mark.parametrize("perk", ["overclock", "featherweight", "ironclad"])
 def test_a_saved_perk_changes_no_number_the_shop_shows(perk):
     """The perks are out of the game for now: one left equipped in a save reads as none."""
-    plain = {"armor_level": 2, "dash": 3, "double_jump": 1}
+    plain = {"armor_level": 2, "dash": 4, "double_jump": 1}
     assert loadout.stats({**plain, "perk": perk}) == loadout.stats(plain)

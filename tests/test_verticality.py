@@ -236,7 +236,11 @@ def _vent_world(chunks=80):
 
 
 def test_a_vent_carries_you_to_the_skyline_if_you_hold_the_key():
-    """The pad's bargain is instant and fixed; the vent's is held and yours to stop."""
+    """The pad's bargain is instant and fixed; the vent's is held and yours to stop.
+
+    Seeded: unseeded it played whatever level the tests before it in the worker left the global
+    random in, and one of those (seed 18) lays a vent that does not reach the skyline."""
+    set_seed(0)
     sim = make_sim()
     sim.reset()
     for chunk in range(80):

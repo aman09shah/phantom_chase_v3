@@ -129,7 +129,7 @@ def test_no_speed_change_is_a_snap():
     a dash's or a charge's own burst is a jump, and that is what it is for.
     Before, Right and the power-up switched speed in one frame (1.75 and 2.6 px a frame),
     and the winded spell and the charge ended in one."""
-    r = Runner({'dash': 1}, difficulty=2.99)
+    r = Runner({'dash': 2}, difficulty=2.99)
     hb_bound, boost_bound = _ease_bounds(4.0)
     r.run(30)
     r.run(40, pg.K_LEFT)                                     # holdback in
@@ -228,7 +228,7 @@ def test_holdback_works_in_the_air():
 
 def test_a_dash_ignores_holdback_and_hands_back_to_it():
     def dash(*held):
-        r = Runner({'dash': 1})
+        r = Runner({'dash': 2})
         r.run(60, *held)                                     # fully held back, or not
         before = r.p.holdback
         start = len(r.vx)
@@ -249,7 +249,7 @@ def test_a_dash_ignores_holdback_and_hands_back_to_it():
 
 
 def test_a_dash_mid_ease_freezes_holdback_and_resumes_without_a_snap():
-    r = Runner({'dash': 1})
+    r = Runner({'dash': 2})
     r.run(30)
     r.run(DOWN // 2, pg.K_LEFT)
     mid = r.p.holdback

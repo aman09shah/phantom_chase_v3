@@ -65,7 +65,7 @@ def test_dashes_the_course_asks_for_are_never_back_to_back():
 
 
 def test_the_loadout_is_every_move_with_aero_dash_and_nothing_else():
-    assert tut.LOADOUT == {'shoot': 1, 'dash': 2, 'double_jump': 1}
+    assert tut.LOADOUT == {'shoot': 2, 'dash': 3, 'double_jump': 1}
 
 
 # ---- the simulation: TutorialWorld and TutorialSim -------------------------------
@@ -393,7 +393,8 @@ def test_a_run_after_the_tutorial_is_an_ordinary_run(shell):
     g.play_mode('rookie')
     assert type(g.sim) is game.SimCore
     assert g.sim.cyber_gun.appear_time == game.CYBER_GUN_APPEARS_S
-    assert not g.player.aero_dash and not g.player.can_double_jump      # this save owns neither
+    # the save's own starter loadout, not the course's: no Aero Dash, and the starter recharge
+    assert not g.player.aero_dash and g.player.dash_cooldown_max == game.DASH_COOLDOWN_STARTER
 
 
 def test_the_tutorial_never_offers_a_continue(shell):
@@ -545,14 +546,6 @@ def test_a_section_entered_from_the_pause_menu_has_its_street_at_once():
         x = sim.player.world_x
         assert any(pl.x <= x <= pl.x + pl.width and pl.y == game.GROUND_Y for pl in sim.world.platforms), i
         assert sim.world.gates.get(i) in sim.world.platforms, i
-
-
-def test_a_move_banner_from_the_last_run_does_not_replay_in_the_tutorial(shell):
-    g = shell
-    g.start_game()
-    g._new_move = ('dash', 0.5)
-    g.start_tutorial()
-    assert g._new_move is None
 
 
 def test_a_daily_run_before_the_tutorial_leaves_no_ghost_or_best_in_it(shell, monkeypatch):

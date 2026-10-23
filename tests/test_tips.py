@@ -14,12 +14,36 @@ HOLDBACK = game.ActionKeys((pg.K_LEFT,))
 
 @pytest.fixture
 def g(monkeypatch, tmp_path):
+    """A run with nothing but the jump in hand.  Every player has every move from the first run
+    now, so these take them away and a test that is about a move's tip gives it back: what is
+    under test is the order and the moment, which a move in hand would only crowd."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    shell = game.Game()
+    shell.start_game()
+    p = shell.sim.player
+    p.can_dash = p.can_shoot = p.can_double_jump = p.can_trap = False
+    shell.update(1 / 60)
+    shell._tip = None           # the Phantom starts close behind: start each test with no tip up
+    return shell
+
+
+def test_a_new_players_first_run_teaches_the_moves_it_has(monkeypatch, tmp_path):
+    """Every move from the first run, so its tips come in the first run: the Phantom close behind
+    asks for the dash, and then, once that is done, the blaster."""
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     shell = game.Game()
     shell.start_game()
     shell.update(1 / 60)
-    shell._tip = None           # the Phantom starts close behind: start each test with no tip up
-    return shell
+    monkeypatch.setattr(shell, "_hazard_ahead_px", lambda horizon=None: 9999)
+    shell.tips_done.update({"jump", "holdback"})
+    shell._tip = None
+    _phantom_behind(shell, 200)
+    assert _tick(shell) == "dash"
+    before = shell._tip_snapshot()
+    shell.sim.player.dash_timer = game.DASH_DURATION
+    _tick(shell, before=before)
+    shell._tip_since -= 5
+    assert "dash" in shell.tips_done and _tick(shell) == "shoot"
 
 
 def _tick(g, keys=NO_KEYS, before=None):
@@ -289,6 +313,8 @@ def test_the_holdback_tip_asks_once_a_run_for_each_place_it_is_for(g, monkeypatc
     _gap_ahead(g)
     assert _tick(g) == "holdback"                          # a coin arc is asked about in its own right
     g.start_game()
+    p = g.sim.player
+    p.can_dash = p.can_shoot = p.can_double_jump = p.can_trap = False     # as the fixture has it
     g.update(1 / 60)
     _clear_ahead(g, monkeypatch)
     _rooftop_run_ahead(g)
@@ -322,6 +348,7 @@ def test_a_save_that_retired_the_sprint_tip_still_gets_the_holdback_tip(tmp_path
     monkeypatch.setattr(game, "SAVE_FILE", str(save))
     shell = game.Game()
     assert "sprint" not in shell.tips_done and "holdback" not in shell.tips_done
+    shell.tips_done.add("trap")             # the starter trap's own tip comes first; this is Holdback's
     shell.start_game()
     shell.update(1 / 60)
     _clear_ahead(shell, monkeypatch)
@@ -469,13 +496,10 @@ def test_auto_shows_the_hint_while_a_player_is_new(g, runs, shown):
     assert (g._hint_bar_alpha() > 0) == shown
 
 
-def test_auto_brings_the_hint_back_after_a_move_is_earned_then_lets_it_fade(g):
-    g.stats["runs"] = 40
-    g._new_move = ("dash", g.game_time)
+def test_auto_shows_the_hint_for_the_first_runs_only(g):
+    g.stats["runs"] = game.HINT_AUTO_RUNS - 1
     assert g._hint_bar_alpha() == 1.0
-    g._new_move = ("dash", g.game_time - game.HINT_AFTER_MOVE_S + 0.5)
-    assert 0 < g._hint_bar_alpha() < 1.0, "it fades rather than vanishing"
-    g._new_move = ("dash", g.game_time - game.HINT_AFTER_MOVE_S - 0.1)
+    g.stats["runs"] = game.HINT_AUTO_RUNS
     assert g._hint_bar_alpha() == 0
 
 

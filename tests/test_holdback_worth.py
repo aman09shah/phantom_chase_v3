@@ -26,7 +26,6 @@ def _level(seed, chunks):
     """A run's level, each chunk built for the speed it will be played at, as a run builds it."""
     set_seed(seed)
     sim = make_sim()
-    sim.move_unlocks = ()               # a fixed loadout: nothing earned mid-scenario
     sim.reset()
     for c in range(chunks):
         ahead = max(0.0, (c * game.CHUNK_WIDTH - 2 * game.WIDTH - game.SPAWN_X) / game.DIFFICULTY_STEP_PX)
@@ -214,7 +213,6 @@ def _under_a_bomb(metres, reaction, hold_back):
     """Is a runner on a clear street hit by a bomb dropped where it will be?"""
     set_seed(0)
     sim = make_sim()
-    sim.move_unlocks = ()
     sim.reset()
     _flat_street(sim)
     sim.enemy.active = False
@@ -251,8 +249,7 @@ def _chase(seed, hold_back):
     """(perfect dashes, catches) on an endless clear street against the Rookie, dashing the
     moment a dash would be perfect, and never dying, so every catch is counted."""
     set_seed(seed)
-    sim = make_sim({'dash': 1})
-    sim.move_unlocks = ()
+    sim = make_sim({'dash': 2})
     sim.reset()
     _flat_street(sim)
     sim.game_time = game.PHANTOM_GRACE_S        # past its slow start

@@ -306,7 +306,7 @@ def g(monkeypatch, tmp_path):
 
 
 def test_no_hover_in_the_daily_run(g):
-    g.owned_abilities.update({"double_jump": 3, "dash": 1, "shoot": 1})
+    g.owned_abilities.update({"double_jump": 3, "dash": 2, "shoot": 2})
     g.start_daily()
     p = g.player
     assert p.can_double_jump and p.jet_fuel_max == 0
@@ -433,7 +433,7 @@ class FakePad:
 
 @pytest.mark.parametrize("case", ["full", "draining", "empty", "with_trap", "longest_key", "pad"])
 def test_the_fuel_gauge_fits_its_plate(g, case):
-    g.owned_abilities.update({"double_jump": 3, "dash": 1})
+    g.owned_abilities.update({"double_jump": 3, "dash": 2})
     g.start_game()
     p = g.player
     if case == "draining":
@@ -478,7 +478,7 @@ def test_the_hover_tip_comes_once_jet_boots_are_bought(g):
     assert g._tip_shown() == (None, f"HOLD {g.action_label('jump')} IN THE AIR TO HOVER")
     g.player.jetting = True
     g._update_tips(g._tip_snapshot(), Keys({JUMP}))
-    assert "hover" in g.tips_done and g._tip is None
+    assert "hover" in g.tips_done and g._tip != "hover"     # retired (another move's tip may follow)
 
 
 # ---- the scripted players ----------------------------------------------------------------------------

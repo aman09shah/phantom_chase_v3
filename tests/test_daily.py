@@ -54,7 +54,7 @@ def test_each_day_has_its_own_level():
 def g(monkeypatch, tmp_path):
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     shell = game.Game()
-    shell.owned_abilities.update({"armor_level": 3, "score_mult": 1, "revival_potion": 2, "dash": 3})
+    shell.owned_abilities.update({"armor_level": 3, "score_mult": 1, "revival_potion": 2, "dash": 4})
     shell.set_mode("hunter")
     return shell
 

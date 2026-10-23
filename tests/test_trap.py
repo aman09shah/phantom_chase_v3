@@ -19,8 +19,7 @@ from phantom_chase import trap as tp
 pg = game.pygame
 STEP = 1 / 60
 LEFT, F, SHIFT, RSHIFT = pg.K_LEFT, pg.K_f, pg.K_LSHIFT, pg.K_RSHIFT
-TRAP_M = dict(game.MOVE_UNLOCKS_M)["trap"]
-ALL = {"double_jump": 1, "dash": 1, "shoot": 1, "trap": 1}
+ALL = {"double_jump": 1, "dash": 2, "shoot": 2, "trap": 2}
 
 
 def _flat(sim, pieces=((-3000, 9000),)):
@@ -35,7 +34,6 @@ def _flat(sim, pieces=((-3000, 9000),)):
 def sim():
     set_seed(0)
     s = make_sim(ALL, sound=CountingSound())
-    s.move_unlocks = ()
     s.reset()
     s.game_time = 20.0
     _flat(s)
@@ -414,17 +412,7 @@ def test_it_is_no_longer_exposed_once_the_jam_ends(sim):
     assert not step(sim, SHIFT)["trap_payout"]
 
 
-# ---- earning it, and its charge ------------------------------------------------------------------
-
-def test_the_trap_is_earned_past_the_blaster():
-    set_seed(3)
-    s = make_sim().reset()
-    assert TRAP_M > dict(game.MOVE_UNLOCKS_M)["shoot"]
-    s.player.distance = (TRAP_M - 1) * game.PX_PER_M
-    assert "trap" not in s.step(STEP, Keys(set()))["unlocked"] and not s.player.can_trap
-    s.player.distance = TRAP_M * game.PX_PER_M
-    assert "trap" in s.step(STEP, Keys(set()))["unlocked"] and s.player.can_trap
-
+# ---- owning it, and its charge -------------------------------------------------------------------
 
 def test_it_recharges_on_its_timer(sim):
     hold_back(sim)
@@ -446,31 +434,25 @@ def g(monkeypatch, tmp_path):
     return shell
 
 
-def test_earned_in_a_run_it_is_kept_announced_and_named(g):
-    g.sim.player.distance = TRAP_M * game.PX_PER_M
-    g.update(STEP)
-    assert g.owned_abilities["trap"] == 1 and "trap" in g._run_moves
-    assert json.loads(Path(game.SAVE_FILE).read_text())["abilities"]["trap"] == 1
-    assert g._new_move[0] == "trap"
-    name, how = g.NEW_MOVE_TEXT["trap"]
-    assert name == "TRAP"
+def test_a_new_player_has_one_from_the_first_run(g):
+    assert g.owned_abilities["trap"] == 1 and g.sim.player.can_trap
+    assert g.sim.trap_charge.full == tuning.TRAP_COOLDOWN_STARTER
+    assert g._hud_state().slots and g._hud_state().slots[0].label == "TRAP"
     g.draw()
-    g.start_game()
-    assert g.sim.player.can_trap
 
 
-def test_the_daily_run_has_no_trap_and_does_not_earn_one(g):
+def test_the_daily_run_has_no_trap(g):
     assert "trap" not in game.DAILY_LOADOUT
     g.start_game(ranked=True)
     assert not g.sim.player.can_trap
-    g.sim.player.distance = TRAP_M * game.PX_PER_M
+    g.sim.player.distance = 2_000 * game.PX_PER_M
     g.update(STEP)
-    assert not g.sim.player.can_trap and not g.owned_abilities.get("trap")
+    assert not g.sim.player.can_trap and g.owned_abilities["trap"] == 1
     g.start_game(ranked=False)
-    assert ("trap", TRAP_M) in g.sim.move_unlocks
+    assert g.sim.player.can_trap
 
 
-def test_an_old_save_loads_without_a_trap(tmp_path, monkeypatch):
+def test_an_old_save_without_a_trap_gets_the_starter_trap(tmp_path, monkeypatch):
     save = tmp_path / "old.json"
     save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True,
                                 "abilities": {"dash": 1, "shoot": 1, "double_jump": 1},
@@ -480,7 +462,8 @@ def test_an_old_save_loads_without_a_trap(tmp_path, monkeypatch):
     monkeypatch.setattr(game, "SAVE_FILE", str(save))
     shell = game.Game()
     shell.start_game()
-    assert not shell.sim.player.can_trap and not shell._hud_state().slots
+    assert shell.sim.player.can_trap and shell.owned_abilities["trap"] == 1
+    assert shell.owned_abilities["dash"] == 2 and shell.owned_abilities["shoot"] == 2    # moved up
     assert shell.input.bindings["holdback"] == pg.K_a
     assert "lb" in pad.controls_for(shell.input.pad_bindings, "holdback")
 
@@ -562,8 +545,9 @@ def test_the_mouse_aims_once_it_has_moved(g, monkeypatch):
 
 # ---- seeing it -----------------------------------------------------------------------------------
 
-def test_the_hud_has_a_trap_slot_only_once_it_is_earned(g):
+def test_the_hud_has_a_trap_slot_only_with_a_trap(g):
     p = g.sim.player
+    p.can_trap = False
     assert not g._hud_state().slots
     p.can_trap = True
     slot, = g._hud_state().slots
@@ -572,7 +556,7 @@ def test_the_hud_has_a_trap_slot_only_once_it_is_earned(g):
     for _ in range(30):
         g.sim.trap_charge.tick()
     slot, = g._hud_state().slots
-    assert not slot.ready and slot.frac == pytest.approx(30 / tuning.TRAP_COOLDOWN)
+    assert not slot.ready and slot.frac == pytest.approx(30 / tuning.TRAP_COOLDOWN_STARTER)
 
 
 def test_on_a_pad_the_slot_names_the_throw_trigger(g):
@@ -628,8 +612,9 @@ def test_the_jam_static_changes_no_faster_than_the_flash_limit():
     assert changes <= tuning.HUD_MAX_FLASH_HZ * 4           # a tear moving, not a strobe
 
 
-def test_the_trap_tip_shows_once_earned_until_the_first_throw(g):
+def test_the_trap_tip_shows_with_a_trap_until_the_first_throw(g):
     p = g.sim.player
+    p.can_trap = False
     g.tips_done.update(t for t in g.TIP_ORDER if t != "trap")
     g.sim.enemy.world_x = p.world_x - 900
     g._update_tips(g._tip_snapshot(), game.ActionKeys(()))
@@ -675,8 +660,9 @@ def test_the_hint_bar_shows_the_trap_while_aiming(g):
 def test_the_guide_names_the_trap_from_the_constants(g):
     sections = {title: " ".join(lines) for title, _, lines in g._get_guide_sections()}
     controls = sections["CONTROLS"]
-    assert "TRAP" in controls and f"{TRAP_M} m" in controls
-    assert tuning.seconds_text(tuning.TRAP_COOLDOWN) in controls
+    assert "TRAP" in controls and " m)" not in controls          # nothing is earned at a distance
+    assert (f"recharging in {tuning.seconds_text(tuning.TRAP_COOLDOWN_STARTER)}"
+            f" ({tuning.seconds_text(tuning.TRAP_COOLDOWN)} from Lv 2)") in controls
     assert f"+{tuning.TRAP_PAYOUT_COINS} coins" in controls
     phantom = next(text for title, text in sections.items() if title.startswith("ENEMY AI"))
     assert "JAMMED" in phantom and f"{tuning.TRAP_JAM_S:g} s" in phantom
@@ -711,7 +697,6 @@ def test_no_scripted_player_throws_a_trap_by_accident():
     for family in sorted(FAMILIES):
         set_seed(5)
         s = make_sim(ALL)
-        s.move_unlocks = ()
         s.reset()
         player = make_player(family, 1)
         pressed = 0

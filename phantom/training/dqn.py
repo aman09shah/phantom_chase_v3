@@ -160,7 +160,7 @@ def _worker(conn, seed, n_step, gamma, overrides):
             for family, player, run, seconds in games:
                 chooser = ep.Chooser(random.Random(0), weights) if weights is not None else None
                 e = ep.Episode(random.Random(0), chooser, n_step, gamma, family=family, player=player,
-                               owned={"shoot": 1, "dash": 1, "double_jump": 1},
+                               owned={"shoot": 2, "dash": 2, "double_jump": 1},
                                seed=10_000 * (player + 1) + run, seconds=seconds)
                 while not e.step():
                     pass

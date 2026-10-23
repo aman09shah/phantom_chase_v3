@@ -15,7 +15,7 @@ import pytest
 from phantom.headless import game
 from phantom_chase import missions as M
 
-EVERYTHING = {"double_jump": 1, "dash": 1, "shoot": 1}
+EVERYTHING = {"double_jump": 1, "dash": 2, "shoot": 2}
 
 
 def _keys(state):

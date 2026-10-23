@@ -23,7 +23,6 @@ pg = game.pygame
 def _street(abilities=None):
     set_seed(3)
     sim = make_sim(abilities or {})
-    sim.move_unlocks = ()
     sim.reset()
     w = sim.world
     w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
@@ -82,7 +81,7 @@ def test_a_pulled_coin_reaches_the_runner_with_the_speed_power_up(dx, dy):
 
 @pytest.mark.parametrize("dx,dy", SPOTS)
 def test_a_pulled_coin_reaches_the_runner_through_a_dash(dx, dy):
-    sim = _street({'dash': 1})
+    sim = _street({'dash': 2})
     p = sim.player
     p.speed_boost_timer, p.boost = game.SPEED_BOOST_FRAMES, 1.0
     for _ in range(5):

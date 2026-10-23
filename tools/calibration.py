@@ -44,7 +44,7 @@ def _shares(keyed, runs):
 
 
 def _summarise(runs):
-    unlock_s, unlock_n = _medians(r["unlocked"] for r in runs)
+    unlock_s, unlock_n = _medians(r.get("unlocked", {}) for r in runs)   # none since moves came from run one
     met_s, met_n = _medians(r["met"] for r in runs)
     last = max(r["run"] for r in runs)
     return {
@@ -53,7 +53,7 @@ def _summarise(runs):
         "causes": _shares(lambda r: [r["cause"]], runs),
         "unlock_s": unlock_s,
         "met_s": met_s,
-        "unlock_share": _shares(lambda r: r["unlocked"], runs),
+        "unlock_share": _shares(lambda r: r.get("unlocked", {}), runs),
         "met_share": _shares(lambda r: r["met"], runs),
         "owned_run1": _shares(lambda r: r["owned_after"], [r for r in runs if r["run"] == 1]),
         "owned_last": _shares(lambda r: r["owned_after"], [r for r in runs if r["run"] == last]),

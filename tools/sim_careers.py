@@ -1,13 +1,16 @@
-"""Simulated careers: scripted players start from an empty save and play run after run.
+"""Simulated careers: scripted players start from a new save and play run after run.
 
     python tools/sim_careers.py                       # 5 play styles x 8 players x 6 runs
     python tools/sim_careers.py --players 4 --runs 3 --json out.json
     python tools/sim_careers.py --set HAZARD_START_S=25 --set "BARRIER_START_S=(4, 8)"
+    python tools/sim_careers.py --newcomer off        # the Rookie as it is from a player's 10th run
 
-Moves earned in a run carry into the next, as in the game; nothing is bought.
-For each run number it reports how long runs last and how far they get, what
-ends them, when each move unlocks, and when each threat is first met - so a
-balance change can be checked against every play style in a minute.
+A career starts as a new save does, with every move at its starter level
+(STARTER_LOADOUT), and the Rookie eases off for a newcomer by the run's number,
+as it does in the game (newcomer_ease); nothing is bought.  For each run number
+it reports how long runs last, how far they get and what they bank, what ends
+them, and when each threat is first met - so a balance change can be checked
+against every play style in a minute.
 
 The players are the capstone's scripted archetypes: stand-ins for people, good
 for seeing where the design pushes, not for predicting how people will play.
@@ -56,7 +59,7 @@ def threats_in_view(sim):
 def play_run(sim, player, max_steps):
     """One run to death or the cap.  Returns what happened in it."""
     sim.reset()
-    met, unlocked = {}, {}
+    met = {}
     died = False
     perfect = 0
     breaks = Counter()
@@ -67,8 +70,6 @@ def play_run(sim, player, max_steps):
         if combo and combo[0] == "lost":
             breaks[combo[1]] += 1
         t = round(sim.game_time, 2)
-        for move in events["unlocked"]:
-            unlocked[move] = t
         for threat in threats_in_view(sim):
             met.setdefault(threat, t)
         if events["died"]:
@@ -79,7 +80,6 @@ def play_run(sim, player, max_steps):
         "metres": round(sim.player.distance / game.PX_PER_M, 1),
         "died": died,
         "cause": (sim.player.last_hurt_by or "unknown") if died else "survived",
-        "unlocked": unlocked,
         "met": met,
         # What the run earned and how its combo went, for the combo and the shop's prices
         "coins": sim.player.coins,                  # banked at the end of the run
@@ -98,8 +98,9 @@ def play_run(sim, player, max_steps):
     }
 
 
-def career(family, index, runs, max_steps, move_unlocks, overrides=None, owned=None, chaser="scripted"):
-    """One scripted player's first *runs* runs, carrying earned moves between them.
+def career(family, index, runs, max_steps, overrides=None, owned=None, chaser="scripted", newcomer=True):
+    """One scripted player's first *runs* runs, from a new save's loadout (or *owned*), with the
+    Rookie's newcomer ease by run number unless *newcomer* is off.
 
     *overrides* sets tuning constants first (in this process: workers do not
     inherit the parent's).
@@ -108,19 +109,18 @@ def career(family, index, runs, max_steps, move_unlocks, overrides=None, owned=N
         if not hasattr(game, name):
             raise ValueError(f"no tuning constant {name}")
         setattr(game, name, value)
-    owned = dict(owned or {})
+    owned = {**game.STARTER_LOADOUT, **(owned or {})}
     player = make_player(family, index)
     results = []
     for run in range(runs):
         set_seed(10_000 * (index + 1) + run)
         sim = make_sim(owned)
-        sim.move_unlocks = tuple(move_unlocks)
+        sim.runs_played = run if newcomer else None      # the runs behind this one, as the save counts them
         if chaser == "hunter":
             sim.controller_factory = lambda: HunterController(game.ChaserEnemy.ACTIONS)
         result = play_run(sim, player, max_steps)
-        for move in result["unlocked"]:
-            owned[move] = max(1, int(owned.get(move, 0)))
-        result.update(family=family, player=index, run=run + 1, owned_after=sorted(k for k, v in owned.items() if v))
+        result.update(family=family, player=index, run=run + 1, ease=game.newcomer_ease(sim.runs_played),
+                      owned_after=sorted(k for k, v in owned.items() if v))
         results.append(result)
     return results
 
@@ -130,16 +130,13 @@ def summarise(results, runs):
     by_run = defaultdict(list)
     for r in results:
         by_run[r["run"]].append(r)
-    moves = list(game.Player.MOVE_FLAGS)
-    lines.append(f"{'run':>3} {'median s':>9} {'median m':>9}  "
-                 + "  ".join(f"{m + ' by now':>18}" for m in moves) + "   top causes of death")
+    lines.append(f"{'run':>3} {'ease':>5} {'median s':>9} {'median m':>9} {'coins':>6}   top causes of death")
     for run in range(1, runs + 1):
         rs = by_run[run]
-        owned = [sum(move in r["owned_after"] for r in rs) / len(rs) for move in moves]
         causes = Counter(r["cause"] for r in rs).most_common(3)
-        lines.append(f"{run:>3} {statistics.median(r['seconds'] for r in rs):>9.0f} "
-                     f"{statistics.median(r['metres'] for r in rs):>9.0f}  "
-                     + "  ".join(f"{share:>18.0%}" for share in owned)
+        lines.append(f"{run:>3} {rs[0].get('ease', 0):>5.2f} {statistics.median(r['seconds'] for r in rs):>9.0f} "
+                     f"{statistics.median(r['metres'] for r in rs):>9.0f} "
+                     f"{statistics.median(r['coins'] for r in rs):>6.0f}"
                      + "   " + ", ".join(f"{c} {n}" for c, n in causes))
 
     firsts_m = sorted(r["metres"] for r in results if r["run"] == 1)
@@ -169,30 +166,25 @@ def _main(argv=None):
     ap.add_argument("--players", type=int, default=8, help="players per play style")
     ap.add_argument("--runs", type=int, default=6, help="runs per career")
     ap.add_argument("--max-seconds", type=float, default=300)
-    ap.add_argument("--unlocks", help="override distances, e.g. double_jump=150,dash=350,shoot=600, or none")
+    ap.add_argument("--newcomer", choices=("on", "off"), default="on",
+                    help="the Rookie's newcomer ease by run number (on, as in the game), or off")
     ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
                     help="override a tuning constant for this run, e.g. HELI_APPEARS_S=45")
     ap.add_argument("--chaser", choices=("scripted", "hunter"), default="scripted",
                     help="the Phantom's driver: the scripted rules (Rookie) or the learned chaser (Hunter)")
-    ap.add_argument("--owned", help="start every career owning these levels, e.g. double_jump=2,dash=1")
+    ap.add_argument("--owned", help="start every career at these levels instead, e.g. double_jump=2,dash=2")
     ap.add_argument("--json", help="write every run's result here")
     args = ap.parse_args(argv)
 
-    move_unlocks = game.MOVE_UNLOCKS_M
-    if args.unlocks == "none":
-        move_unlocks = ()
-    elif args.unlocks:
-        move_unlocks = tuple((k, float(v)) for k, v in (item.split("=") for item in args.unlocks.split(",")))
     overrides = {name: ast.literal_eval(value) for name, value in (item.split("=", 1) for item in args.set)}
     max_steps = int(args.max_seconds * FPS)
     owned = {k: int(v) for k, v in (item.split("=") for item in args.owned.split(","))} if args.owned else None
-    jobs = [(family, index, args.runs, max_steps, move_unlocks, overrides, owned, args.chaser)
+    jobs = [(family, index, args.runs, max_steps, overrides, owned, args.chaser, args.newcomer == "on")
             for family in FAMILIES for index in range(args.players)]
     with ProcessPoolExecutor(max_workers=max(1, min(8, (os.cpu_count() or 2) - 2))) as pool:   # a laptop stays usable
         results = [r for rs in pool.map(career, *zip(*jobs)) for r in rs]
-    print(f"unlocks: {', '.join(f'{m} at {d:g} m' for m, d in move_unlocks) or 'none'}")
-    print(f"chaser: {args.chaser}")
-    print(f"owned from the start: {owned or 'nothing'}")
+    print(f"chaser: {args.chaser}, newcomer ease {args.newcomer}")
+    print(f"owned from the start: {({**game.STARTER_LOADOUT, **(owned or {})})}")
     print(f"tuning: {overrides or 'as shipped'}\n")
     print(summarise(results, args.runs))
     if args.json:

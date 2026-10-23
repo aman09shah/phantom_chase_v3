@@ -137,6 +137,7 @@ def test_each_screenshot_moment_shows_what_its_caption_says():
     game = g.Game()
     game._save = lambda *a, **k: None
     game.owned_abilities.update(_tool_constant("LOADOUT"))
+    game.stats["runs"] = _tool_constant("RUNS_PLAYED")
     set_seed(seed)
     game.start_game()
     game.state = g.STATE_PLAYING

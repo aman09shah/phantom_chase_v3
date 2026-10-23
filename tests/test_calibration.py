@@ -136,3 +136,11 @@ def test_compare_prints_the_sample_size_beside_each_median():
     assert _line(lines, "unlock_s.dash").endswith("n=1/0")
     assert _line(lines, "runner.unlock_s.double_jump").endswith("n=2")
     assert "n=" not in _line(lines, "unlock_share.double_jump")
+
+
+def test_a_run_from_after_moves_were_earned_has_nothing_unlocked():
+    """tools/sim_careers.py stopped writing "unlocked" once every move came from the first run:
+    such a run summarises as unlocking nothing, so a new career compares against an old baseline."""
+    now = {k: v for k, v in _run("runner", 70.0, 600.0, "phantom", met={"spikes": 6.0}).items() if k != "unlocked"}
+    s = calibration.summary(RUNS + [now])
+    assert s["median_m"] == 550.0 and s["unlock_share"]["double_jump"] == pytest.approx(3 / 4)

@@ -98,7 +98,6 @@ def _street(abilities=None, start=None):
     runner at full speed before the gate comes on screen."""
     set_seed(7)
     sim = make_sim(abilities or {})
-    sim.move_unlocks = ()
     sim.reset()
     w = sim.world
     w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
@@ -198,7 +197,7 @@ def test_a_jump_does_not_clear_a_live_beam():
 
 
 def test_the_dash_goes_through_a_live_beam():
-    sim, gate = _street({'dash': 1})
+    sim, gate = _street({'dash': 2})
     dashed = []
 
     def dash(sim, gate):
@@ -427,7 +426,6 @@ class Jumper:
 def _level(seed):
     set_seed(seed)
     sim = make_sim()
-    sim.move_unlocks = ()
     sim.reset()
     for c in range(HOLD_CHUNKS):
         ahead = max(0.0, (c * game.CHUNK_WIDTH - 2 * game.WIDTH - game.SPAWN_X) / game.DIFFICULTY_STEP_PX)

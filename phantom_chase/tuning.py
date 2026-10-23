@@ -59,7 +59,11 @@ DASH_DURATION = 14              # with DASH_SPEED_MULT: ~120px over full speed, 
 DASH_SPEED_MULT = 4.0
 DASH_COOLDOWN = 180             # 3 s: at 2 s it came back too soon to be worth saving (HOLDBACK_RECHARGE_MULT)
 DASH_EASE_FRAMES = 8            # out of a dash over this many frames, not in one
-DASH_COOLDOWN_FAST = 108        # Phase Dash level 3: 0.6 of DASH_COOLDOWN, as it has always been
+DASH_COOLDOWN_FAST = 108        # Phase Dash level 4: 0.6 of DASH_COOLDOWN, as it has always been
+# Phase Dash level 1, the one every player starts with: slower to come back, so the first thing
+# the shop sells (level 2, DASH_COOLDOWN) is a dash that is there when it is wanted.
+DASH_COOLDOWN_STARTER = 300     # 5 s
+DASH_AERO_LEVEL = 3             # Aero Dash from this level
 # The tutorial's course spaces the dashes it asks for by the 2 s recharge it was built on, so it
 # keeps that recharge until the course is reworked: at 3 s a runner doing as it says came to the
 # next dash with none, and was put back.
@@ -107,17 +111,12 @@ SETPIECE_WARN_FRAMES = 75       # warned this long before, like any tell
 AMBUSH_AHEAD_PX = 760           # the ambush: it reappears this far ahead, coming at you
 SPLIT_FRAMES = 480              # the split: a second Phantom chases for 8 s
 PERFECT_READY_FRAMES = 30       # only a dash held in reserve this long: firing it the moment it recharges is spam
-FIREBALL_COOLDOWN_MAX = 150
-FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 2
-FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom
-FIREBALL_STUN_LONG = 150        # Neural Blaster level 3
-# Moves are earned, not bought: each unlocks for good the first time a run gets
-# this far (metres).  The shop sells what comes after: Aero Dash, faster
-# recharges, a longer stun.
-# Set with tools/sim_careers.py against how far a first run gets: double jump
-# early in everyone's first run, dash within the first run or two, the blaster
-# by the third or fourth.
-MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 250), ('shoot', 300), ('trap', 400))
+FIREBALL_COOLDOWN_MAX = 150     # Neural Blaster level 2
+FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 3
+FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom, from level 2
+FIREBALL_STUN_LONG = 150        # Neural Blaster level 4
+FIREBALL_COOLDOWN_STARTER = 240     # Neural Blaster level 1: 4 s...
+FIREBALL_STUN_STARTER = 60          # ...and a 1 s stun
 ARMOR_PIPS_PER_LEVEL = 1
 
 # ---- Jet Boots: the Anti-Grav Boots' level 2 and 3 ------------------------------------------
@@ -154,6 +153,9 @@ def jet_fuel_frames(level):
 TRAP_COOLDOWN = 900             # 15 s from a throw to the next trap, at the most
 TRAP_JAM_S = 5.0                # jammed (and exposed) this long
 TRAP_JAM_FRAMES = round(TRAP_JAM_S * 60)
+TRAP_COOLDOWN_STARTER = 1500    # the trap's level 1: 25 s (level 2 is TRAP_COOLDOWN)
+TRAP_JAM_LONG_S = 7.0           # the trap's level 3: jammed (and exposed) this long
+TRAP_JAM_LONG_FRAMES = round(TRAP_JAM_LONG_S * 60)
 TRAP_PAYOUT_COINS = 10          # an exposed perfect dash pays this, and refills the dash and Breakthrough
 TRAP_GRAVITY = GRAVITY          # it falls as everything else in the world does
 TRAP_HAND_PX = 34               # it leaves the runner's hand this far above its feet
@@ -170,6 +172,55 @@ TRAP_PREVIEW_FRAMES = 180       # the aim's arc is followed this far at most
 TRAP_TRIGGER_PX = 22            # a Phantom's body this near either side of it sets it off...
 TRAP_TRIGGER_H = 16             # ...over this much height above where it sits
 TRAP_BLINK_HZ = 2               # armed, it blinks this often: under HUD_MAX_FLASH_HZ
+
+# ---- every move from the first run --------------------------------------------------------
+# Nothing is earned by distance any more.  A new player had nothing but a jump for the first
+# runs, and those runs were over within a minute: Aman, playing as one, "would quit in 2 runs".
+# So every move is the player's from run one, the dash, the blaster and the trap at a weaker
+# level 1, and the shop sells the rest.  Each table is a line's numbers at level 1, 2, ...; what
+# was level 1 before is level 2 now, and a save is moved up to match (Game._migrate_to_starter_levels).
+# The double jump stays whole at level 1: the level generator's pits are built for it.
+STARTER_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1, 'trap': 1}
+DASH_COOLDOWN_BY_LEVEL = (DASH_COOLDOWN_STARTER, DASH_COOLDOWN, DASH_COOLDOWN, DASH_COOLDOWN_FAST)
+FIREBALL_COOLDOWN_BY_LEVEL = (FIREBALL_COOLDOWN_STARTER, FIREBALL_COOLDOWN_MAX,
+                              FIREBALL_COOLDOWN_FAST, FIREBALL_COOLDOWN_FAST)
+FIREBALL_STUN_BY_LEVEL = (FIREBALL_STUN_STARTER, FIREBALL_STUN, FIREBALL_STUN, FIREBALL_STUN_LONG)
+TRAP_COOLDOWN_BY_LEVEL = (TRAP_COOLDOWN_STARTER, TRAP_COOLDOWN, TRAP_COOLDOWN)
+TRAP_JAM_BY_LEVEL = (TRAP_JAM_FRAMES, TRAP_JAM_FRAMES, TRAP_JAM_LONG_FRAMES)
+
+
+def at_level(table, level):
+    """A line's number at *level* (1 is the first entry), held at the top past the last.  A save
+    from before levels stored True, which reads as level 1."""
+    level = max(1, min(int(level or 0), len(table)))
+    return table[level - 1]
+
+
+# ---- a gentler Rookie for a newcomer -------------------------------------------------------
+# A first run against today's Phantom lasted about a minute.  For a player's first runs the
+# Rookie Phantom eases off -- slower at the top, a longer grace, longer between its tricks, and
+# its shots thinned to none -- by an amount that starts full on the first run and falls the same
+# step every run to nothing by the NEWCOMER_RUNS-th: no run is a jump from the one before.  The
+# Hunter, the Daily Run and the tutorial never have it.  Set with tools/sim_careers.py
+# (2026-10-24, 40 scripted players): with the starter loadout a first run goes from 52 s to 78 s
+# (634 m, 120 coins), easing back to 49 s by run 10, where it is the shipped Phantom.  It cannot
+# carry them much further on its own: a Phantom slowed until it is off the screen most of the
+# time (a 0.4 cut) still leaves a first run at ~105 s, as spikes and bombs take over.  Any bigger
+# speed cut than this one drops it out of sight for half the run, and the chase is the game.
+NEWCOMER_RUNS = 10
+NEWCOMER_SPEED_CUT = 0.12       # its speed, top included, is this much lower at full ease...
+NEWCOMER_GRACE_MULT = 2.5       # ...its slow start this many times as long (37.5 s)...
+NEWCOMER_ABILITY_MULT = 2.0     # ...and the gap between its tricks this many times as long
+
+
+def newcomer_ease(runs_played):
+    """How much the Rookie eases off for a player with *runs_played* runs behind them: 1 on the
+    first run, falling linearly to 0 on the NEWCOMER_RUNS-th.  None (no player: a measurement,
+    the Daily Run) is 0."""
+    if runs_played is None:
+        return 0.0
+    return max(0.0, 1.0 - max(0, int(runs_played)) / (NEWCOMER_RUNS - 1))
+
 
 # ---- getting hit ------------------------------------------------------------------------
 PHANTOM_CONTACT_DAMAGE = 1      # every hit costs one pip
@@ -432,7 +483,8 @@ COMBO_STYLE_GATE = 3            # a laser gate got through by holding back
 # from the shop: each Revival Potion level starts a run with one.
 # The Daily Run: one level a day, the same for every attempt, on ranked rules --
 # everyone runs with the same moves, nothing that changes the score, and one life.
-DAILY_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1}   # no trap yet: it is still being tried out
+# The levels that play as the moves did before the starter levels: dash and blaster level 2.
+DAILY_LOADOUT = {'double_jump': 1, 'dash': 2, 'shoot': 2}   # no trap yet: it is still being tried out
 DAILY_WALLS_FROM_CHUNK = 6       # a seeded level unlocks hazards by distance, not time...
 DAILY_SPIKES_FROM_CHUNK = 11     # ...(about where 13 s and 26 s fall in an ordinary run)
 DAILY_HISTORY_DAYS = 14
@@ -453,11 +505,8 @@ DEATH_MOMENT_FRAMES = 36         # the death moment, before the result card (0.6
 GHOST_EVERY = 2                  # a ghost keeps the runner's position every this many frames
 GHOST_MAX_POINTS = 18_000        # ...for up to 10 minutes
 CONTINUE_TIMER_SECONDS = 10
-# The key hint along the bottom, on AUTO: shown for a new player's first few runs, and
-# again for a while after a move is earned, fading out at the end of it.
+# The key hint along the bottom, on AUTO: shown for a new player's first few runs.
 HINT_AUTO_RUNS = 3
-HINT_AFTER_MOVE_S = 10.0
-HINT_FADE_S = 1.0
 REVIVE_INVINCIBLE_FRAMES = 120
 REVIVE_PHANTOM_GAP = 350        # the Phantom is put back this far behind a revived player
 REVIVE_PHANTOM_STUN = 120
@@ -476,9 +525,11 @@ def seconds_text(frames):
 
 # The price list.  Half the shop went in two or three good runs: levels at 75-480 against a
 # median run of 667 coins, every upgrade 2,965 in all (docs/research/2026-10-22-rework-research.md).
-# Now the moves are still earned by distance; the first paid level of each line costs about one
-# run, each level after it twice the last, and every upgrade comes to ~49 runs (32,400).  Measured
-# (tools/sim_careers.py, 2026-10-23), a run banks:
+# The first paid level of each line costs about one run, each level after it twice the last.
+# Every move is owned from the start at a starter level, so the dash and blaster lines gained a
+# level and the trap a line of its own (2026-10-24): at 700 a first level, that took every upgrade
+# to 60.1 runs (40,100), past the 40-60 the shop is built for, so the first price came down to 600
+# and every upgrade comes to ~54 runs (35,800).  Measured (tools/sim_careers.py, 2026-10-23), a run banks:
 #   Aman's own runs (5 min)                          667, plus ~160 from missions (24% of income)
 #   the scripted players, 5-min runs                 ~520, plus ~150 from missions
 #   the scripted players, as they play (~1 min)      ~95, plus ~50 from missions (~70 a run over 40 runs)
@@ -488,7 +539,7 @@ def seconds_text(frames):
 # suit a one-minute player and a five-minute one.
 SHOP_REFERENCE_RUN_COINS = 667  # Aman's median run: what "a run" means here
 NEW_PLAYER_RUN_COINS = 250      # a scripted player's first five runs, missions included
-SHOP_FIRST_PRICE = 700          # the first paid level of every line: about a run
+SHOP_FIRST_PRICE = 600          # the first paid level of every line: about a run (was 700)
 SHOP_PRICE_GROWTH = 2           # and each level after it, twice the one before
 
 
@@ -501,22 +552,38 @@ SCORE_MULT_PRICE = 10_000       # it doubles the score and nothing else: a long 
 
 
 SHOP_ITEMS = (
-    # A price of None is a level earned by distance (MOVE_UNLOCKS_M), not bought
+    # A price of None is a level every player starts with (STARTER_LOADOUT), not bought.  Each
+    # level's figures come from the same tables the run reads (at_level), so they cannot drift.
     ('shoot', 'Neural Blaster', 'ability', (
         (None, 'Shoot fireballs backward (F)'),
-        *zip(level_prices(2), (
-            f'Faster recharge: {seconds_text(FIREBALL_COOLDOWN_MAX)} -> {seconds_text(FIREBALL_COOLDOWN_FAST)}',
-            f'Longer stun: {seconds_text(FIREBALL_STUN)} -> {seconds_text(FIREBALL_STUN_LONG)}')))),
+        *zip(level_prices(3), (
+            f'Recharge {seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 1))} -> '
+            f'{seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 2))}, stun '
+            f'{seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 1))} -> {seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 2))}',
+            f'Faster recharge: {seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 2))} -> '
+            f'{seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 3))}',
+            f'Longer stun: {seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 3))} -> '
+            f'{seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 4))}')))),
     ('dash', 'Phase Dash', 'ability', (
         (None, 'SHIFT: a burst of speed, invincible'),
-        *zip(level_prices(2), (
+        *zip(level_prices(3), (
+            f'Faster recharge: {seconds_text(at_level(DASH_COOLDOWN_BY_LEVEL, 1))} -> '
+            f'{seconds_text(at_level(DASH_COOLDOWN_BY_LEVEL, 2))}',
             'Aero Dash: a mid-air dash holds your height',
-            f'Faster recharge: {seconds_text(DASH_COOLDOWN)} -> {seconds_text(DASH_COOLDOWN_FAST)}')))),
+            f'Faster recharge: {seconds_text(at_level(DASH_COOLDOWN_BY_LEVEL, 3))} -> '
+            f'{seconds_text(at_level(DASH_COOLDOWN_BY_LEVEL, 4))}')))),
     ('double_jump', 'Anti-Grav Boots', 'ability', (
         (None, 'Jump again in mid-air'),
         *zip(level_prices(2), (
             f'Jet Boots: hold jump in the air, {seconds_text(jet_fuel_frames(2))} of hover',
             f'More fuel: {seconds_text(jet_fuel_frames(2))} -> {seconds_text(jet_fuel_frames(3))} of hover')))),
+    ('trap', 'Trap', 'ability', (
+        (None, 'Hold Holdback, aim, throw: it jams the Phantom'),
+        *zip(level_prices(2), (
+            f'Faster recharge: {seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 1))} -> '
+            f'{seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 2))}',
+            f'Longer jam: {seconds_text(at_level(TRAP_JAM_BY_LEVEL, 2))} -> '
+            f'{seconds_text(at_level(TRAP_JAM_BY_LEVEL, 3))}')))),
     ('armor_level', 'Reinforced Armor', 'upgrade',
      tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in level_prices(4))),
     ('revival_potion', 'Revival Potion', 'upgrade',
@@ -548,7 +615,7 @@ SKINS = (  # (skin, name, description, price)
 
 # ---- the shelf that never empties ---------------------------------------------------------
 # Everything above is bought once and owned for good, so the shop closes behind a player who
-# keeps at it: all of it comes to some 63,000 coins, ~94 runs, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
+# keeps at it: all of it comes to some 66,300 coins, ~99 runs, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
 # left with nowhere to spend.  A consumable is bought again for every run, which is the only
 # shape of spend that cannot run out.
 #

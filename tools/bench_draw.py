@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 BUDGET_MS = 1000 / 60
-LOADOUT = {"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2}
+LOADOUT = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 2}
 PLAY_MARKS_S = (5, 35, 65)
 
 

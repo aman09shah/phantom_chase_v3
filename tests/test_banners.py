@@ -25,7 +25,6 @@ def _everything_at_once(g):
     g._setpiece_banner = ('warn', 'split', now)
     g.enemy.announce_timer = 90
     g.enemy.ability_announce = "RAGE BURST!"
-    g._new_move = ('dash', now)
     g._district_card = (1, game.districts.of_chunk(game.districts.DISTRICT_CHUNKS), now)
     g._mission_news = [("COINS 50 DONE", game.NEON_GREEN, now),
                        ("DISTANCE 800 m DONE", game.NEON_GREEN, now)]
@@ -52,20 +51,20 @@ def test_the_order_is_urgency_first(shell):
 
 
 def test_a_banner_that_loses_the_slot_waits_rather_than_expiring_unseen(shell):
-    """A new move teaches a control; missing it costs the player the move."""
+    """A district's name says where the run has got to; missing it costs the player that."""
     now = shell.game_time
-    shell._new_move = ('dash', now)
+    shell._district_card = (1, game.districts.of_chunk(0), now)
     shell._setpiece_banner = ('warn', 'split', now)
     assert shell._resolve_banner() == 'setpiece'
 
     for _ in range(60):                                   # a second of being held back
         shell.advance(game.Game.STEP)
         shell._resolve_banner()
-    assert shell._banner_wanted('new_move')               # still has its full turn in hand
-    assert shell._new_move[1] == pytest.approx(shell.game_time, abs=0.05)
+    assert shell._banner_wanted('district')               # still has its full turn in hand
+    assert shell._district_card[2] == pytest.approx(shell.game_time, abs=0.05)
 
     shell._setpiece_banner = None
-    assert shell._resolve_banner() == 'new_move'          # and it plays once the slot is free
+    assert shell._resolve_banner() == 'district'          # and it plays once the slot is free
 
 
 def test_a_banner_held_too_long_is_let_go(shell):

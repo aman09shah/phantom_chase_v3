@@ -14,11 +14,11 @@ loadout cannot use are left out: a player with no Phase Dash is not told its coo
 import collections
 
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, COIN_PICKUP_RADIUS,
-                                  COIN_PICKUP_RADIUS_UPGRADED, DASH_COOLDOWN,
-                                  DASH_COOLDOWN_FAST, FIREBALL_COOLDOWN_FAST,
-                                  FIREBALL_COOLDOWN_MAX, FIREBALL_STUN, FIREBALL_STUN_LONG,
-                                  MAGNET_PULL_RADIUS, MAGNET_PULL_RADIUS_UPGRADED,
-                                  PLAYER_PIPS, jet_fuel_frames)
+                                  COIN_PICKUP_RADIUS_UPGRADED, DASH_AERO_LEVEL,
+                                  DASH_COOLDOWN_BY_LEVEL, FIREBALL_COOLDOWN_BY_LEVEL,
+                                  FIREBALL_STUN_BY_LEVEL, MAGNET_PULL_RADIUS,
+                                  MAGNET_PULL_RADIUS_UPGRADED, PLAYER_PIPS, TRAP_COOLDOWN_BY_LEVEL,
+                                  TRAP_JAM_BY_LEVEL, at_level, jet_fuel_frames)
 
 FPS = 60
 
@@ -29,9 +29,12 @@ Change = collections.namedtuple('Change', 'label was now direction was_part now_
 # are the top of the range the game can reach, not the top of what one loadout has.
 FULL = {
     'INTEGRITY PIPS': PLAYER_PIPS + 4 * ARMOR_PIPS_PER_LEVEL + 2,
-    'BLASTER RECHARGE': FIREBALL_COOLDOWN_MAX,
-    'BLASTER STUN': FIREBALL_STUN_LONG,
-    'DASH RECHARGE': DASH_COOLDOWN,
+    # A recharge's bar is full at the slowest it gets, the starter level's, and fills as it shortens
+    'BLASTER RECHARGE': max(FIREBALL_COOLDOWN_BY_LEVEL),
+    'BLASTER STUN': max(FIREBALL_STUN_BY_LEVEL),
+    'DASH RECHARGE': max(DASH_COOLDOWN_BY_LEVEL),
+    'TRAP RECHARGE': max(TRAP_COOLDOWN_BY_LEVEL),
+    'TRAP JAM': max(TRAP_JAM_BY_LEVEL),
     'AERO DASH': 1, 'DOUBLE JUMP': 1,
     'JET FUEL': jet_fuel_frames(99),
     'REVIVE TOKENS': 4,
@@ -63,26 +66,31 @@ def stats(abilities):
     """Every number a loadout decides, in the order the shop shows them."""
     blaster = int(abilities.get('shoot', 0) or 0)
     dash = int(abilities.get('dash', 0) or 0)
+    trap = int(abilities.get('trap', 0) or 0)
     armour = int(abilities.get('armor_level', 0) or 0)
     pips = PLAYER_PIPS + armour * ARMOR_PIPS_PER_LEVEL
     boots = int(abilities.get('double_jump', 0) or 0)
     double_jump = boots >= 1
-    dash_frames = DASH_COOLDOWN_FAST if dash >= 3 else DASH_COOLDOWN
     magnet = bool(abilities.get('magnet_upgrade'))
 
     out = [Stat('INTEGRITY PIPS', pips, str(pips), True)]
     if blaster >= 1:
-        recharge = FIREBALL_COOLDOWN_FAST if blaster >= 2 else FIREBALL_COOLDOWN_MAX
-        stun = FIREBALL_STUN_LONG if blaster >= 3 else FIREBALL_STUN
+        recharge = at_level(FIREBALL_COOLDOWN_BY_LEVEL, blaster)
+        stun = at_level(FIREBALL_STUN_BY_LEVEL, blaster)
         out.append(Stat('BLASTER RECHARGE', recharge, _seconds(recharge), False))
         out.append(Stat('BLASTER STUN', stun, _seconds(stun), True))
     if dash >= 1:
+        dash_frames = at_level(DASH_COOLDOWN_BY_LEVEL, dash)
         out.append(Stat('DASH RECHARGE', dash_frames, _seconds(dash_frames), False))
-        out.append(Stat('AERO DASH', dash >= 2, _yes_no(dash >= 2), True))
+        out.append(Stat('AERO DASH', dash >= DASH_AERO_LEVEL, _yes_no(dash >= DASH_AERO_LEVEL), True))
     out.append(Stat('DOUBLE JUMP', double_jump, _yes_no(double_jump), True))
     if double_jump:                                 # Jet Boots' tank: none until level 2
         fuel = jet_fuel_frames(boots)
         out.append(Stat('JET FUEL', fuel, _seconds(fuel) if fuel else "none", True))
+    if trap >= 1:
+        recharge, jam = at_level(TRAP_COOLDOWN_BY_LEVEL, trap), at_level(TRAP_JAM_BY_LEVEL, trap)
+        out.append(Stat('TRAP RECHARGE', recharge, _seconds(recharge), False))
+        out.append(Stat('TRAP JAM', jam, _seconds(jam), True))
     revives = int(abilities.get('revival_potion', 0) or 0)
     out.append(Stat('REVIVE TOKENS', revives, str(revives), True))
     out.append(Stat('COIN PICKUP', COIN_PICKUP_RADIUS_UPGRADED if magnet else COIN_PICKUP_RADIUS,

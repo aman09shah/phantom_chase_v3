@@ -25,8 +25,7 @@ NOTHING = Keys(set())
 def sim():
     """One endless street with nothing on it, the Phantom far behind and no threat coming."""
     set_seed(3)
-    s = make_sim({"double_jump": 1, "dash": 1, "shoot": 1, "trap": 1}, sound=CountingSound())
-    s.move_unlocks = ()
+    s = make_sim({"double_jump": 1, "dash": 2, "shoot": 2, "trap": 2}, sound=CountingSound())
     s.reset()
     w = s.world
     w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]

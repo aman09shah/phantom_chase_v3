@@ -214,7 +214,7 @@ def test_stealth_is_heard_readable_and_announced():
 
 def _gun_sim():
     set_seed(0)
-    sim = make_sim({"dash": 1})
+    sim = make_sim({"dash": 2})
     sim.reset()
     for _ in range(120):
         sim.step(1 / 60, Keys())

@@ -58,7 +58,7 @@ def test_the_shop_is_three_tabs_that_hold_everything_once(g):
     for tab, _ in game.SHOP_TABS:
         g._open_shop_tab(tab)
         tabs[tab] = [r["key"] for r in g._shop_rows()]
-    assert tabs["abilities"] == ["shoot", "dash", "double_jump"]
+    assert tabs["abilities"] == ["shoot", "dash", "double_jump", "trap"]
     assert tabs["skins"] == [k for k, *_ in game.SKINS]
     assert set(tabs["upgrades"]) == ({"armor_level", "revival_potion", "magnet_upgrade", "score_mult"}
                                      | {c[0] for c in game.CONSUMABLES})
@@ -94,23 +94,32 @@ def test_the_shop_opens_on_abilities(g):
 def test_a_save_from_before_levels_reads_as_level_one(g):
     g.owned_abilities.update({"shoot": True, "dash": True, "score_mult": True})
     blaster = _row(g, "shoot")
-    assert blaster["label"].endswith("Lv 1/3") and blaster["price"] == _price("shoot", 1)
+    assert blaster["label"].endswith("Lv 1/4") and blaster["price"] == _price("shoot", 1)
     assert _row(g, "score_mult")["state"] == "owned"
 
 
 def test_levels_cost_more_each_time_and_stop_at_the_top(g):
     g.total_coins = 10_000
-    g.owned_abilities["shoot"] = 1                     # level 1 is earned by distance
+    g.owned_abilities["shoot"] = 1                     # level 1 is every player's from the start
     prices = []
     while _row(g, "shoot")["state"] == "buy":
         row = _row(g, "shoot")
         prices.append(row["price"])
         assert g._buy(row)
-    assert len(prices) == 2 and prices == sorted(set(prices))
+    assert len(prices) == 3 and prices == sorted(set(prices))
     assert g.total_coins == 10_000 - sum(prices)
     assert _row(g, "shoot")["state"] == "max"
     assert not g._buy(_row(g, "shoot"))
-    assert g.owned_abilities["shoot"] == 3
+    assert g.owned_abilities["shoot"] == 4
+
+
+def test_a_move_the_save_lacks_is_sold_from_its_starter_level(g):
+    """A save is given every starter level on load; the shop never sells a move's free level."""
+    assert "dash" not in g.owned_abilities
+    row = _row(g, "dash")
+    assert row["label"].endswith("Lv 1/4") and row["price"] == _price("dash", 1)
+    g.total_coins = row["price"]
+    assert g._buy(row) and g.owned_abilities["dash"] == 2
 
 
 def test_progression_lasts_several_times_longer_than_it_did():
@@ -161,7 +170,6 @@ def test_every_shop_text_fits_its_row(g):
         texts.append(f"{name}   Lv {len(levels)}/{len(levels)}")
         texts += [f"Lv {i + 1}: {desc}" for i, (_, desc) in enumerate(levels)] + [levels[0][1]]
     texts += [desc for _, _, desc, _ in game.SKINS]
-    texts += [f"Earned by reaching {metres} m in a run" for _, metres in game.MOVE_UNLOCKS_M]
     for _, name, desc, _, _ in game.CONSUMABLES:
         texts += [desc, f"{name}   x{game.CONSUMABLE_MAX_STOCK} ready"]
     for text in texts:
@@ -226,6 +234,15 @@ def test_the_preview_measures_against_what_you_are_carrying(g):
     per = game.ARMOR_PIPS_PER_LEVEL
     assert (pips.was, pips.now, pips.direction) == (str(game.PLAYER_PIPS + 3 * per),
                                                     str(game.PLAYER_PIPS + 4 * per), 1)
+
+
+def test_the_preview_measures_a_move_from_its_starter_level(g):
+    """A save that lacks a move is given its starter level, so that is what the first paid level
+    is measured against: the preview showed no stat at all when the key was missing."""
+    assert "shoot" not in g.owned_abilities
+    moved = {c.label: c for c in g._shop_preview(_row(g, "shoot"))["changes"]}
+    assert set(moved) == {"BLASTER RECHARGE", "BLASTER STUN"}
+    assert moved["BLASTER RECHARGE"].was == f"{game.FIREBALL_COOLDOWN_STARTER / 60:.1f} s"
 
 
 def test_a_maxed_row_promises_nothing(g):
@@ -339,8 +356,8 @@ def _sim(owned):
 
 
 def test_each_level_reaches_the_player():
-    base = _sim({"shoot": 1, "dash": 1}).player
-    top = _sim({"shoot": 3, "dash": 3}).player
+    base = _sim({"shoot": 2, "dash": 2}).player
+    top = _sim({"shoot": 4, "dash": 4}).player
     assert base.fireball_cooldown_max == game.FIREBALL_COOLDOWN_MAX and not base.aero_dash
     assert top.fireball_cooldown_max == game.FIREBALL_COOLDOWN_FAST
     assert top.fireball_stun == game.FIREBALL_STUN_LONG
@@ -379,18 +396,17 @@ def test_neural_blaster_level_three_stuns_longer():
     assert enemy.stunned == game.FIREBALL_STUN_LONG
 
 
-def test_shooting_is_earned_at_its_distance_in_metres_not_pixels():
-    # The free blaster this replaced compared pixels with metres and came at 60 m.
-    earned_at = dict(game.MOVE_UNLOCKS_M)["shoot"]
+def test_no_distance_hands_over_a_move():
+    """The blaster used to arrive at 300 m; now a loadout without it never gets it in a run."""
     sim = _sim({})
     p = sim.player
-    for metres, expected in ((earned_at / game.PX_PER_M + 1, False), (earned_at - 10, False), (earned_at + 1, True)):
+    for metres in (60, 300, 1_000):
         p.world_x = game.SPAWN_X + metres * game.PX_PER_M
         p.distance = p.world_x - game.SPAWN_X
         sim.camera.x = p.distance
         p.y, p.vy, p.health = game.GROUND_Y - 300, 0, p.max_health
         sim.step(1 / 60, Keys())
-        assert p.can_shoot is expected, metres
+        assert not p.can_shoot, metres
 
 
 # ---- continues -----------------------------------------------------------------------------
@@ -505,6 +521,7 @@ def test_an_old_save_with_perks_loads_and_saves_with_nothing_lost(tmp_path, monk
                    "abilities": abilities, "stats": {"runs": 7, "best_distance_m": 900},
                    "moves_earned": True}, f)
     loaded = game.Game()
+    abilities = {**abilities, "dash": 4, "shoot": 1, "trap": 1}     # moved up to the starter numbering
     assert loaded.owned_abilities == abilities and loaded.total_coins == 1234     # kept, no refund
     loaded._save(bank_coins=False)
     with open(game.SAVE_FILE) as f:
@@ -545,11 +562,12 @@ def test_every_row_describes_itself(g, monkeypatch):
 def test_every_skin_and_level_has_words_of_its_own(g):
     skins = [g._shop_preview(_row(g, k))["blurb"] for k, *_ in game.SKINS]
     assert len(set(skins)) == len(skins)
-    levels = []
-    for owned in range(3):
-        g.owned_abilities["dash"] = owned
-        levels.append(g._shop_preview(_row(g, "dash"))["blurb"])
-    assert len(set(levels)) == 3                      # Aero Dash is not the faster recharge
+    for key, count in (("dash", 4), ("shoot", 4), ("trap", 3), ("double_jump", 3)):
+        levels = []
+        for owned in range(1, count):                   # each level on sale, from the first paid one
+            g.owned_abilities[key] = owned
+            levels.append(g._shop_preview(_row(g, key))["blurb"])
+        assert len(set(levels)) == count - 1, key       # Aero Dash is not the faster recharge
 
 
 def test_the_words_carry_no_numbers_the_stats_already_show(g):
@@ -594,6 +612,29 @@ def test_the_aero_dash_scene_holds_its_height_over_the_pit():
     assert lifts[-1] - lifts[0] <= 2                               # level across the middle
 
 
+def test_the_trap_scene_throws_a_trap_and_jams_the_phantom(g):
+    """Lime is the trap's and nothing else's (trap.COLOUR): the scene shows it, thrown and sprung,
+    and the Phantom it jams, across its own TRAP_SCENE_S."""
+    from phantom_chase import trap as tp
+    pygame = game.pygame
+    row = _row(g, "trap")
+    g._open_shop_tab(g._shop_tab_of(row))
+    g._shop_selected = [r["key"] for r in g._shop_rows()].index("trap")
+    lime, red = [], []
+    for i in range(8):
+        ms = int(game.Game.TRAP_SCENE_S * 1000 * i / 8)
+        was, pygame.time.get_ticks = pygame.time.get_ticks, lambda: ms
+        try:
+            g.draw()
+        finally:
+            pygame.time.get_ticks = was
+        st = g._shop_stage
+        px = [game.screen.get_at((x, y)) for x in range(st.x, st.right, 2) for y in range(st.y, st.bottom, 2)]
+        lime.append(sum(1 for c in px if abs(c[0] - tp.COLOUR[0]) < 40 and c[1] > 200 and c[2] < 120))
+        red.append(sum(1 for c in px if c[0] > 200 and c[1] < 90 and c[2] < 90))
+    assert max(lime) > 20 and max(red) > 20, (lime, red)
+
+
 def test_the_magnet_scene_draws_its_reach_to_scale():
     inner, outer = game.Game._magnet_rings()
     assert outer / inner == pytest.approx(game.MAGNET_PULL_RADIUS_UPGRADED / game.MAGNET_PULL_RADIUS, rel=0.02)
@@ -618,7 +659,7 @@ def _red_in_stage(g, key, ms_list=(0, 400, 800, 1200, 1600, 2000)):
     return best
 
 
-@pytest.mark.parametrize("owned", [0, 2])           # selling the dash itself, and its faster recharge
+@pytest.mark.parametrize("owned", [1, 3])           # selling its first faster recharge, and its second
 def test_the_dash_scene_goes_through_spikes(g, owned):
     g.owned_abilities.update({"dash": owned})
     assert _red_in_stage(g, "dash") > 20

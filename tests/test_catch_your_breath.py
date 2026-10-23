@@ -29,7 +29,7 @@ FULL_HOLD = int(game.HOLDBACK_EASE_DOWN_S * 60) + 5        # frames to be eased 
 
 def _sim(abilities=None):
     set_seed(0)
-    sim = make_sim(dict(abilities or {"dash": 1}))
+    sim = make_sim(dict(abilities or {"dash": 2}))
     sim.reset()
     sim.enemy.active = False            # nothing catches or is staggered: only the recharge moves
     return sim
@@ -74,7 +74,7 @@ def _dash_rates(abilities, holding, tired=False):
     return during, after
 
 
-DASH_LOADOUTS = [{"dash": 1}, {"dash": 3}]
+DASH_LOADOUTS = [{"dash": 2}, {"dash": 4}]
 
 
 @pytest.mark.parametrize("abilities", DASH_LOADOUTS)
@@ -88,12 +88,12 @@ def test_without_holdback_the_dash_recharges_as_it_always_has(abilities):
 
 
 def test_a_tired_dash_s_longer_recharge_is_caught_up_on_too():
-    assert _dash_rates({"dash": 1}, holding=True, tired=True)[1] == pytest.approx(game.HOLDBACK_RECHARGE_MULT)
-    assert _dash_rates({"dash": 1}, holding=False, tired=True)[1] == 1
+    assert _dash_rates({"dash": 2}, holding=True, tired=True)[1] == pytest.approx(game.HOLDBACK_RECHARGE_MULT)
+    assert _dash_rates({"dash": 2}, holding=False, tired=True)[1] == 1
 
 
 def test_a_dash_in_progress_gets_no_breather():
-    assert _dash_rates({"dash": 1}, holding=True)[0] == 1
+    assert _dash_rates({"dash": 2}, holding=True)[0] == 1
 
 
 def test_the_whole_recharge_comes_back_sooner_held_back():
@@ -192,14 +192,17 @@ def _secs(frames):
     return f"{round(frames / 60, 1):g} s"
 
 
-def _dash_level_text(items):
+def _dash_level_text(items, level=4):
+    """The words for the dash's *level* (4: the fast recharge, after Aero Dash at 3)."""
     levels = next(levels for key, _, _, levels in items if key == "dash")
-    return levels[2][1]
+    return levels[level - 1][1]
 
 
 def test_the_shop_s_faster_recharge_names_the_recharges_a_run_plays_with():
-    slow, fast = _sim({"dash": 1}).player.dash_cooldown_max, _sim({"dash": 3}).player.dash_cooldown_max
+    starter, slow, fast = (_sim({"dash": level}).player.dash_cooldown_max for level in (1, 3, 4))
     assert _dash_level_text(game.SHOP_ITEMS) == f"Faster recharge: {_secs(slow)} -> {_secs(fast)}"
+    plain = _sim({"dash": 2}).player.dash_cooldown_max
+    assert _dash_level_text(game.SHOP_ITEMS, 2) == f"Faster recharge: {_secs(starter)} -> {_secs(plain)}"
 
 
 def _retuned_shop(**values):
@@ -214,17 +217,28 @@ def _retuned_shop(**values):
 
 
 def test_retuning_the_dash_retunes_the_shop_s_words():
-    text = _dash_level_text(_retuned_shop(DASH_COOLDOWN=240, DASH_COOLDOWN_FAST=90))
-    assert text == "Faster recharge: 4 s -> 1.5 s"
+    items = _retuned_shop(DASH_COOLDOWN=240, DASH_COOLDOWN_FAST=90, DASH_COOLDOWN_STARTER=420)
+    assert _dash_level_text(items) == "Faster recharge: 4 s -> 1.5 s"
+    assert _dash_level_text(items, 2) == "Faster recharge: 7 s -> 4 s"
     assert _dash_level_text(_retuned_shop()) == _dash_level_text(tuning.SHOP_ITEMS)
 
 
 def test_retuning_the_blaster_retunes_the_shop_s_words():
     levels = next(lv for key, _, _, lv in _retuned_shop(FIREBALL_COOLDOWN_MAX=180, FIREBALL_COOLDOWN_FAST=120,
-                                                         FIREBALL_STUN=60, FIREBALL_STUN_LONG=180)
+                                                         FIREBALL_STUN=60, FIREBALL_STUN_LONG=180,
+                                                         FIREBALL_COOLDOWN_STARTER=300, FIREBALL_STUN_STARTER=30)
                   if key == "shoot")
-    assert levels[1][1] == "Faster recharge: 3 s -> 2 s"
-    assert levels[2][1] == "Longer stun: 1 s -> 3 s"
+    assert levels[1][1] == "Recharge 5 s -> 3 s, stun 0.5 s -> 1 s"
+    assert levels[2][1] == "Faster recharge: 3 s -> 2 s"
+    assert levels[3][1] == "Longer stun: 1 s -> 3 s"
+
+
+def test_retuning_the_trap_retunes_the_shop_s_words():
+    levels = next(lv for key, _, _, lv in _retuned_shop(TRAP_COOLDOWN=600, TRAP_COOLDOWN_STARTER=1200,
+                                                         TRAP_JAM_S=4.0, TRAP_JAM_LONG_S=6.5)
+                  if key == "trap")
+    assert levels[1][1] == "Faster recharge: 20 s -> 10 s"
+    assert levels[2][1] == "Longer jam: 4 s -> 6.5 s"
 
 
 @pytest.fixture
@@ -240,12 +254,13 @@ def _controls(g):
 def test_the_guide_says_holding_back_recharges_the_dash_and_breakthrough(g, monkeypatch):
     text = _controls(g)
     assert f"recharges the dash and Breakthrough {game.HOLDBACK_RECHARGE_MULT:g}x as fast" in text
-    assert f"recharges in {_secs(game.DASH_COOLDOWN)}" in text
+    assert (f"recharges in {_secs(game.DASH_COOLDOWN_STARTER)} ({_secs(game.DASH_COOLDOWN)} from Lv 2)"
+            in text)
     monkeypatch.setattr(game, "HOLDBACK_RECHARGE_MULT", 3.0)
-    monkeypatch.setattr(game, "DASH_COOLDOWN", 240)
+    monkeypatch.setattr(game, "DASH_COOLDOWN_BY_LEVEL", (360, 240, 240, 108))
     text = _controls(g)
     assert "recharges the dash and Breakthrough 3x as fast" in text
-    assert "recharges in 4 s" in text
+    assert "recharges in 6 s (4 s from Lv 2)" in text
 
 
 def test_the_tutorial_keeps_the_recharge_its_course_was_spaced_for():

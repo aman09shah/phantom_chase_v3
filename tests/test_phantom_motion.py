@@ -227,7 +227,7 @@ def test_running_under_a_runner_overhead_it_arrives_rather_than_overshooting():
     crossings = 0
     for family, seed in (("panicker", 1), ("hopper", 2)):
         set_seed(seed)
-        sim = make_sim({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 3})
+        sim = make_sim({"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 3})
         sim.reset()
         player, before = make_player(family, seed), None
         for frame in range(60 * 120):
@@ -253,7 +253,7 @@ def test_in_the_air_it_only_ever_falls_like_a_jump_does(seed):
     runner up -- a pad, a vent -- and otherwise gravity is all that changes how fast it climbs
     or falls, until it lands or bumps its head."""
     set_seed(seed)
-    sim = make_sim({"shoot": 1, "dash": 1, "double_jump": 1})
+    sim = make_sim({"shoot": 2, "dash": 2, "double_jump": 1})
     sim.reset()
     policy = random_policy(seed)
     e = sim.enemy

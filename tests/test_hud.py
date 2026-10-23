@@ -107,10 +107,12 @@ def _blocks(cooldown, block_s):
 
 
 def test_the_gauges_have_a_block_per_stretch_of_the_recharge_from_the_constants(g, monkeypatch):
+    """The dash's blocks are its own recharge's, at the level it is played at: a starter dash's
+    5 s reads longer than the 3 s the shop's next level brings."""
     layout = draw(g)
-    assert layout.blocks['dash'] == _blocks(game.DASH_COOLDOWN, game.HUD_DASH_BLOCK_S)
+    assert layout.blocks['dash'] == _blocks(game.DASH_COOLDOWN_STARTER, game.HUD_DASH_BLOCK_S)
     assert layout.blocks['bt'] == _blocks(game.BREAKTHROUGH_COOLDOWN, game.HUD_BREAKTHROUGH_BLOCK_S)
-    monkeypatch.setattr(game, "DASH_COOLDOWN", 240)
+    g.player.dash_cooldown_max = 240
     monkeypatch.setattr(game, "BREAKTHROUGH_COOLDOWN", 900)
     layout = draw(g)
     assert layout.blocks['dash'] == _blocks(240, game.HUD_DASH_BLOCK_S) == 8
@@ -393,10 +395,11 @@ def test_the_combo_shows_its_count_its_multiplier_and_the_way_to_the_next(g):
 
 def test_a_slot_widens_the_status_plate_and_sits_inside_it(g):
     st = g._hud_state()
+    st.slots = ()                                       # the starter trap's slot, taken out
     plain = hud.draw(game.screen, st, hud.Moments(), 0.0)
     st.slots = (hud.Slot("TRAP", 0.5, (150, 150, 180)),)
     slotted = hud.draw(game.screen, st, hud.Moments(), 0.0)
     assert slotted.rects['left'].w > plain.rects['left'].w
     assert slotted.rects['left'].contains(slotted.rects['slot_0'])
     _fits(slotted)
-    assert not g._hud_state().slots                            # the trap fills one, once earned (test_trap.py)
+    assert [slot.label for slot in g._hud_state().slots] == ["TRAP"]   # the starter trap fills one (test_trap.py)

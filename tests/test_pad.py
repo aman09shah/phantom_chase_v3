@@ -334,7 +334,9 @@ def test_breakthrough_is_named_for_the_pad_in_hand(g, name, label):
     g.input.last_device = 'pad'
     assert g.action_label('breakthrough') == label
     assert f"{label}:Breakthrough" in g._controls_hint_text()
-    assert "+" not in g._controls_hint_text()           # no trigger chord named anywhere
+    hold, throw = g._trap_keys()                        # the trap is hold-and-press, and says so...
+    assert f"{hold}+{throw}:Trap" in g._controls_hint_text()
+    assert "+" not in g._controls_hint_text().replace(f"{hold}+{throw}:Trap", "")   # ...and nothing else is a chord
 
 
 def test_the_guide_names_b_for_breakthrough_on_a_pad(g):

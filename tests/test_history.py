@@ -77,7 +77,7 @@ def shell(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     set_seed(7)
     g = game.Game()
-    g.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1})
+    g.owned_abilities.update({"shoot": 2, "dash": 2, "double_jump": 1})
     g.start_game()
     g.state = game.STATE_PLAYING
     return g

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 FROZEN_WALL = 1_000_000.0
-LOADOUT = {"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2}
+LOADOUT = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 2}
 
 
 def capture(out_dir):
@@ -209,28 +209,34 @@ def capture(out_dir):
     # arc runs 1.2 s, the jump's two hops 2 s, the pose cycle 3 s.
     # The perk keys are a save from when perks were sold: they must change nothing drawn.
     G.total_coins = 20_000
-    G.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
+    G.owned_abilities.update({"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2,
                               "revival_potion": 1, "skin": "acid", "perk": "overclock",
                               "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     G.open_shop()
     # Jet Boots' scene runs its own 3.2 s (Game.JET_SCENE_S): sampled across that, not the others'.
     jet_times = tuple(int(g.Game.JET_SCENE_S * 1000 * i / 4) for i in range(4))
-    for key in ("shoot", "dash", "double_jump", "magnet_upgrade", "armor_level",
+    # ...and the trap's its own 3 s (Game.TRAP_SCENE_S): thrown, armed, sprung, jammed
+    trap_times = tuple(int(g.Game.TRAP_SCENE_S * 1000 * i / 6) for i in range(6))
+    own_times = {"double_jump": jet_times, "trap": trap_times}
+    for key in ("shoot", "dash", "double_jump", "trap", "magnet_upgrade", "armor_level",
                 "revival_potion", "score_mult", "spare_pip", "acid"):
         row = next(r for r in G._all_shop_rows() if r["key"] == key)
         G._open_shop_tab(G._shop_tab_of(row))
         G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)
-        for ms in jet_times if key == "double_jump" else (0, 600, 1_200, 1_900):
+        for ms in own_times.get(key, (0, 600, 1_200, 1_900)):
             shot(f"shop_{key}_{ms:05d}ms", ms)
-    # ...the boots' other levels: the double jump over its wall (2.4 s), and Jet Boots' bigger tank
-    for owned, name, times in ((0, "double_jump_lv1", (0, 600, 1_200, 1_900)), (2, "double_jump_lv3", jet_times)):
-        G.owned_abilities["double_jump"] = owned
+    # ...the other levels of each move line: the dash's first faster recharge (selling level 2)
+    # and its last (4), Jet Boots' bigger tank, and the trap's longer jam
+    for key, owned, times in (("dash", 1, (0, 600, 1_200, 1_900)), ("dash", 3, (0, 600, 1_200, 1_900)),
+                              ("double_jump", 2, jet_times), ("trap", 2, trap_times)):
+        was = G.owned_abilities.get(key)
+        G.owned_abilities[key] = owned
         G.open_shop()
         G._open_shop_tab("abilities")
-        G._shop_selected = [r["key"] for r in G._shop_rows()].index("double_jump")
+        G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)
         for ms in times:
-            shot(f"shop_{name}_{ms:05d}ms", ms)
-    G.owned_abilities["double_jump"] = 1
+            shot(f"shop_{key}_lv{owned + 1}_{ms:05d}ms", ms)
+        G.owned_abilities[key] = was
 
     # The tutorial: its bar on the mode screen, each section a second in, with its
     # card and first prompt up, and the end card.

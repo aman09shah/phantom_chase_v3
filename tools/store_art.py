@@ -32,7 +32,11 @@ from phantom_chase import draw as gfx, render, sprites  # noqa: E402
 pg = g.pygame
 OUT = ROOT / "dist" / "store"
 SEED, STYLE = 1234, "gunner"
-LOADOUT = {"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2}
+# A seasoned player's run: the trap at its level 2 (the one the run used to earn at 400 m), and
+# past the newcomer runs, so the Rookie plays as shipped (newcomer_ease).  Its moments are picked
+# by the second: change the run and they slide off their captions (tests/test_store_listing.py).
+LOADOUT = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 2, "trap": 2}
+RUNS_PLAYED = 40
 # (seconds into the run, file name, caption: 200 characters at most)
 SCREENSHOTS = [
     (220.9, "1-foundry", "The Phantom fires as you clear its shot in the Foundry."),
@@ -64,6 +68,7 @@ def _game(scale):
 def _run(game, until_s, marks=(), on_mark=None):
     """The fixed run, played to *until_s*; *on_mark(seconds)* at each of *marks*."""
     game.owned_abilities.update(LOADOUT)
+    game.stats["runs"] = RUNS_PLAYED
     set_seed(SEED)
     _clock["t"] = 0
     game.start_game()

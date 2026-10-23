@@ -532,6 +532,10 @@ DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_
 # Version 3: the combo breaks on a hit and pays in COMBO_TIERS, up to x5, where it never broke
 # and paid x3 from 20 coins on -- so a version 2 high score is kept apart as well.
 SCORE_VERSION = 3
+# How a save numbers its levels.  Version 2: every move owned from the first run, with a weaker
+# level 1 for the dash, the blaster and the trap, so a version 1 save's levels of those move up
+# by one (Game._migrate_to_starter_levels).  A save with no version is version 1.
+LOADOUT_VERSION = 2
 
 
 def combo_multiplier(streak):
@@ -573,7 +577,7 @@ SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
 SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'), ('skins', 'SKINS'))
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
-SHOP_MOVES = ('shoot', 'dash', 'double_jump')          # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
+SHOP_MOVES = ('shoot', 'dash', 'double_jump', 'trap')  # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
 # The list sits to the left so the preview can have the other half: the row text is written
 # to fit 420px, after the marker's 34 and before a status column of SHOP_STATUS_W.
 SHOP_LIST_X, SHOP_LIST_W = 84, 590            # 84: the menus' column, MenuSystem.MENU_LEFT
@@ -601,25 +605,28 @@ PREVIEW_POSES = (('run', 1.7), ('jump', 0.65), ('dash', 0.65))
 # What each thing in the shop is, in the preview's own words.  No numbers: the stat rows under
 # them are derived from the constants, and a number written into a sentence drifts the
 # first time one is retuned.  A move's levels each have their own, since each adds
-# something different; (key, level) is the level the row is selling, 1 for the first.
+# something different; (key, level) is the level the row is selling, 1 for the first.  A move's
+# level 1 is every player's from the start, so it is never on sale and has none.
 SHOP_BLURBS = {
-    ('shoot', 1): "A fireball, fired back at whatever is chasing you. A hit stuns the Phantom "
-                  "for a moment: time to open the gap. Earned by distance, never bought.",
-    ('shoot', 2): "The blaster recharges faster, so a missed shot costs you less and the next "
+    ('shoot', 2): "A blaster that comes back sooner and holds the Phantom for longer: the stun "
+                  "becomes a real gap, and a miss costs you less.",
+    ('shoot', 3): "The blaster recharges faster, so a missed shot costs you less and the next "
                   "stun comes sooner.",
-    ('shoot', 3): "Every hit holds the Phantom still for longer: more ground from each shot that lands.",
-    ('dash', 1): "A burst forward that nothing can hurt. Dash through spikes, shots and the "
-                 "Phantom's reach. Earned by distance, never bought.",
-    ('dash', 2): "Aero Dash: a dash in mid-air holds your height, so a pit too wide to jump "
+    ('shoot', 4): "Every hit holds the Phantom still for longer: more ground from each shot that lands.",
+    ('dash', 2): "The dash comes back much sooner: one for the spikes and another for the "
+                 "Phantom, where before you had to choose.",
+    ('dash', 3): "Aero Dash: a dash in mid-air holds your height, so a pit too wide to jump "
                  "can still be crossed.",
-    ('dash', 3): "Phase Dash recharges faster: more dashes in every run, and less time "
+    ('dash', 4): "Phase Dash recharges faster: more dashes in every run, and less time "
                  "spent without one.",
-    ('double_jump', 1): "Jump again in mid-air: over walls too tall for one jump, and out of "
-                        "trouble after a jump that was mistimed. Earned by distance.",
     ('double_jump', 2): "Jet Boots: with both jumps spent, hold jump as you fall and the boots hold "
                         "you up on a small tank of fuel. Let go and you drop. It refuels on landing.",
     ('double_jump', 3): "A bigger tank for the Jet Boots: a longer hover, to carry a jump over a "
                         "wider gap or to hang back in the air while something passes.",
+    ('trap', 2): "The trap comes back much sooner, so there is one in hand for every stretch "
+                 "where the Phantom is pressing.",
+    ('trap', 3): "A jammed Phantom stays jammed for longer: more ground, and more time to "
+                 "line up the perfect dash it is open to.",
     ('armor_level', 1): "Plating that takes one more hit before a run ends. Every hit costs a "
                         "pip, whatever landed it, so each one is a mistake you can afford.",
     ('revival_potion', 1): "A revive token at the start of every run. When a run ends, spend it "
@@ -652,9 +659,10 @@ SHOP_BLURBS = {
                    "nothing else.",
 }
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
-    'shoot': 'shoot at the Phantom, then faster recharge, then a longer stun',
-    'dash': 'invincible dash, then Aero Dash over pits, then faster recharge',
+    'shoot': 'shoot at the Phantom, then a quicker, longer stun, then faster recharge, then a longer stun',
+    'dash': 'invincible dash, then faster recharge, then Aero Dash over pits, then faster still',
     'double_jump': 'jump again in mid-air, then Jet Boots to hover, then more fuel',
+    'trap': 'throw a trap that jams the Phantom, then faster recharge, then a longer jam',
     'armor_level': f'+{ARMOR_PIPS_PER_LEVEL} integrity pip per level',
     'revival_potion': '+1 revive token each run per level',
     'magnet_upgrade': 'wider coin collection range',
@@ -2703,6 +2711,10 @@ class ChaserEnemy:
         self.shot_charge_started = False    # ...it began this frame, for the sound cue
         self.shot_landed = False        # a shot hit the runner this frame, for the sim's feedback
         self.grace = 1.0
+        # A newcomer's Rookie (ease_for_newcomer): how much it eases off, 0-1, and the share of
+        # its shots it still takes
+        self.newcomer = 0.0
+        self.shot_share = 1.0
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
         self.jammed = 0
@@ -2972,6 +2984,9 @@ class ChaserEnemy:
         # nothing, because abilities came out on a timer regardless.
         self.ability_cycle_interval = max(PHANTOM_ABILITY_INTERVAL_MIN, PHANTOM_ABILITY_INTERVAL
                                           - int(difficulty * PHANTOM_ABILITY_INTERVAL_PER_LEVEL))
+        if self.newcomer:
+            self.ability_cycle_interval = int(self.ability_cycle_interval
+                                              * (1.0 + self.newcomer * (NEWCOMER_ABILITY_MULT - 1.0)))
         requested = self.ability_requested
         self.ability_requested = False
         if self.jammed > 0:
@@ -3071,7 +3086,7 @@ class ChaserEnemy:
                 # every other shot it fires: this one used to skip that, 11 s into a first run
                 d, dx, dy = self.get_dist(player)
                 if (self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
-                        and random.random() < STEALTH_SHOT_CHANCE):
+                        and random.random() < STEALTH_SHOT_CHANCE * self.shot_share):
                     self._charge_shot(STEALTH_SHOT_COOLDOWN)
             elif self.current_ability == 'rage':
                 self.speed = self.base_speed * RAGE_SPEED_MULT
@@ -3153,14 +3168,22 @@ class ChaserEnemy:
                 self.pad_fired = pad
                 return
 
+    def ease_for_newcomer(self, ease):
+        """Ease off by *ease* (newcomer_ease: 1 on a player's first run, 0 from their
+        NEWCOMER_RUNS-th): slower, a longer slow start, longer between tricks, fewer shots."""
+        self.newcomer = float(ease)
+        self.shot_share = 1.0 - self.newcomer
+
     def update(self, player, platforms, particles, difficulty, game_time=0, obstacles=None,
                pads=None, vents=None):
         self.difficulty = difficulty
 
-        # --- Grace period: less hostile for first 15 seconds ---
-        grace = max(0.0, 1.0 - game_time / PHANTOM_GRACE_S)  # 1.0 at the start, 0 once it has passed
+        # --- Grace period: less hostile for first 15 seconds (longer for a newcomer) ---
+        grace_s = PHANTOM_GRACE_S * (1.0 + self.newcomer * (NEWCOMER_GRACE_MULT - 1.0))
+        grace = max(0.0, 1.0 - game_time / grace_s)  # 1.0 at the start, 0 once it has passed
         self.grace = grace   # exposed so the training env can build the same observation
         speed_mult = 1.0 - grace * PHANTOM_GRACE_SLOWDOWN  # slow at first, ramping to full speed
+        speed_mult *= 1.0 - self.newcomer * NEWCOMER_SPEED_CUT
 
         # In proportion to the player's speed, so sprint out-paces a running
         # player at every difficulty (the old +0.2/level fell behind +8%/level).
@@ -3214,7 +3237,7 @@ class ChaserEnemy:
 
             # Shooting: decided now, fired once the charge has run (the tell).  Not while jammed.
             if (self.can_shoot and not self.jammed and self.fireball_cooldown <= 0 and not self.shot_charge
-                    and d < PHANTOM_SHOT_RANGE and random.random() < PHANTOM_SHOT_CHANCE):
+                    and d < PHANTOM_SHOT_RANGE and random.random() < PHANTOM_SHOT_CHANCE * self.shot_share):
                 self._charge_shot(PHANTOM_SHOT_COOLDOWN)
             if self.shot_charge:
                 self.shot_charge -= 1
@@ -6829,11 +6852,12 @@ class SimCore:
     """
 
     def __init__(self, particles, sound, camera, owned_abilities=None,
-                 controller_factory=None, move_unlocks=MOVE_UNLOCKS_M):
+                 controller_factory=None, runs_played=None):
         self.particles = particles
-        # (move, metres): each move a run earns the first time it gets that far.
-        # Empty keeps a fixed loadout, for experiments that want one.
-        self.move_unlocks = tuple(move_unlocks)
+        # How many runs the player has behind them, for the Rookie's newcomer ease
+        # (newcomer_ease).  The shell passes it from the save; None, the default, is no
+        # ease at all, so a measurement plays the Phantom as shipped.  Never read from the save here.
+        self.runs_played = runs_played
         self.sound = sound
         self.camera = camera
         self.owned_abilities = {} if owned_abilities is None else owned_abilities
@@ -6870,6 +6894,7 @@ class SimCore:
         # holds); trap_aiming is the sim's answer, for the shell to draw the arc by.
         self.trap = None
         self.trap_charge = traps.Charge(TRAP_COOLDOWN)
+        self.trap_jam_frames = TRAP_JAM_FRAMES     # init_world sets both from the trap's level
         self.trap_aim = None
         self.trap_aiming = False
         self._trap_keys = frozenset()   # the throw keys held last frame, to find a fresh press
@@ -6895,16 +6920,24 @@ class SimCore:
         for i in range(5):
             self.world.generate_chunk(i)
         self.player = Player(SPAWN_X, SPAWN_Y)
-        blaster = int(self.owned_abilities.get('shoot', 0))
-        dash = int(self.owned_abilities.get('dash', 0))
+        # Each move's numbers at its level (the *_BY_LEVEL tables, which the shop reads too).
+        # A move not owned keeps the body's defaults: it cannot be used anyway.
+        blaster = int(self.owned_abilities.get('shoot', 0) or 0)
+        dash = int(self.owned_abilities.get('dash', 0) or 0)
+        trap = int(self.owned_abilities.get('trap', 0) or 0)
         self.player.can_shoot = blaster >= 1
-        if blaster >= 2: self.player.fireball_cooldown_max = FIREBALL_COOLDOWN_FAST
-        if blaster >= 3: self.player.fireball_stun = FIREBALL_STUN_LONG
+        if blaster >= 1:
+            self.player.fireball_cooldown_max = at_level(FIREBALL_COOLDOWN_BY_LEVEL, blaster)
+            self.player.fireball_stun = at_level(FIREBALL_STUN_BY_LEVEL, blaster)
         self.player.can_dash = dash >= 1
-        self.player.aero_dash = dash >= 2
-        if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
+        self.player.aero_dash = dash >= DASH_AERO_LEVEL
+        if dash >= 1:
+            self.player.dash_cooldown_max = at_level(DASH_COOLDOWN_BY_LEVEL, dash)
         self.player.fit_boots(self.owned_abilities.get('double_jump', 0))   # the double jump, and Jet Boots
-        if self.owned_abilities.get('trap'): self.player.can_trap = True
+        self.player.can_trap = trap >= 1
+        if trap >= 1:
+            self.trap_charge = traps.Charge(at_level(TRAP_COOLDOWN_BY_LEVEL, trap))
+            self.trap_jam_frames = at_level(TRAP_JAM_BY_LEVEL, trap)
         self.player.max_health += self.owned_abilities.get('armor_level', 0) * ARMOR_PIPS_PER_LEVEL
         self.player.health = self.player.max_health
         # Apply skin color
@@ -6918,6 +6951,9 @@ class SimCore:
                 self.enemy.sprint_mult = HUNTER_SPRINT_MULT
                 self.enemy.catch_stun = HUNTER_CATCH_STUN_FRAMES
                 self.enemy.pace_near, self.enemy.pace_ramp = HUNTER_PACE_NEAR, HUNTER_PACE_RAMP
+        # A newcomer's Rookie eases off; the Hunter never does
+        hunter = getattr(self.enemy.controller, 'is_hunter', False)
+        self.enemy.ease_for_newcomer(0.0 if hunter else newcomer_ease(self.runs_played))
         self.particles.clear()
         self.world_ready = True
 
@@ -6961,6 +6997,7 @@ class SimCore:
         e = self.enemy
         echo = ChaserEnemy(e.world_x - 140, e.y, e.difficulty, eid=1, controller=ScriptedChaser())
         echo.is_echo = True
+        echo.ease_for_newcomer(e.newcomer)          # as gentle as the Phantom it split from
         echo.life = SPLIT_FRAMES
         echo.stunned = 20                           # a beat to separate before it runs
         self.echo = echo
@@ -7123,7 +7160,7 @@ class SimCore:
     def _jam(self, e, events):
         """A trap sprung on *e*.  A set piece being warned is called off, and can come again
         in this district once the jam is over: it is a trick like the rest."""
-        e.jam(TRAP_JAM_FRAMES)
+        e.jam(self.trap_jam_frames)
         self.jams += 1
         self._feed_combo(COMBO_STYLE_JAM, events)
         events['jammed'] = 'echo' if e.is_echo else 'phantom'
@@ -7296,7 +7333,7 @@ class SimCore:
         Returns an event dict for the shell to react to.  The simulation never
         changes game state and never touches the save file.
         """
-        events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False, 'setpiece': None,
+        events = {'died': False, 'district': None, 'perfect': False, 'setpiece': None,
                   'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
                   'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
         for blast in self.blasts:
@@ -7312,19 +7349,11 @@ class SimCore:
         # Difficulty scales with distance (slower)
         self.difficulty = self._distance_difficulty()
 
-        # Moves earned by distance.  The player has one from this step on; keeping
-        # it for later runs is the shell's job (the simulation never saves).
         here = districts.number(districts.chunk_at(self.player.world_x))
         if here != getattr(self, 'district', 0):
             self.district = here
             events['district'] = here             # the shell names it and changes the music
         self._update_setpiece(events)
-        for move, metres in self.move_unlocks:
-            if self.player.distance >= metres * PX_PER_M and not self.player.has_move(move):
-                self.player.grant_move(move)
-                self.sound.play('level_up')
-                events['unlocked'].append(move)
-
 
         # --- Obstacle type unlocking (time-based) ---
         # Must be set BEFORE world.update() because generate_chunk() uses it.
@@ -7620,7 +7649,7 @@ class TutorialSim(SimCore):
 
     def __init__(self, particles, sound, camera, skin=None):
         self.skin = skin
-        super().__init__(particles, sound, camera, dict(tut.LOADOUT), move_unlocks=())
+        super().__init__(particles, sound, camera, dict(tut.LOADOUT))
 
     def reset_world_state(self):
         self.section, self.done, self.retrying, self.finished = 0, Counter(), False, False
@@ -7871,6 +7900,11 @@ class Game:
         self.total_coins = self.save_data.get('total_coins', 0)
         self.owned_abilities = self.save_data.get('abilities', {})
         self._migrate_trait_skins()
+        # The moves this player had before every move came from the first run: a save from before
+        # tips knows those, and the starter moves it is given now are news to it (the tips below)
+        known_moves = [m for m in Player.MOVE_FLAGS if self.owned_abilities.get(m)]
+        # Every move from the first run: written back once the rest of the save is read (below)
+        moved_up = self._migrate_to_starter_levels()
         # What this run plays with: what you own, plus any consumable it spent.  A
         # consumable must never reach owned_abilities, or one run's pip would be kept.
         self.loadout = self.owned_abilities
@@ -7899,8 +7933,7 @@ class Game:
         if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
             # A save from before tips: this player already runs and jumps, and
             # knows every move they own.  Holdback is new to everyone.
-            abilities = self.save_data.get('abilities', {})
-            tips = ['jump'] + [m for m in Player.MOVE_FLAGS if abilities.get(m)]
+            tips = ['jump'] + known_moves
         # Only the tips there are: a retired sprint tip made seven done of seven, and the
         # Holdback tip that took its place never showed.
         self.tips_done = set(tips or ()) & set(self.TIP_ORDER)
@@ -7929,7 +7962,8 @@ class Game:
         # that opened it does not close and re-open it for no change.
         self._fullscreen_applied = _display or (False, True)
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
-        self._migrate_to_earned_moves()
+        if moved_up:
+            self._save(bank_coins=False)        # at once: a save moved up is never moved up again
         self._apply_settings()
         self._shop_scroll = 0
         self._menu_enter_time = time.time()  # Track when menu was entered
@@ -8054,7 +8088,6 @@ class Game:
         # way.  Missions read run_stats by key, so the extra entries here are ignored by
         # everything that does not ask for them.
         self._run_hits = {}             # cause -> times it took a pip
-        self._run_moves = []            # moves earned during this run
         self._ambush_watch = None       # (catches when it began, game time) while an ambush is on
         self._mission_news = []         # [(text, colour, game time)] shown over the run
         self._run_completed = []        # missions finished this run, for the result screen
@@ -8075,7 +8108,6 @@ class Game:
         self._adrenaline_at = -99.0     # when the last catch set off an Adrenaline Rush
         self._setpiece_banner = None    # (phase, kind, game time) of the last set piece news
         self._banner_now = None         # which banner owns the middle of the screen
-        self._new_move = None           # a move earned last run is not news in this one
         self._banner_held = {}          # name -> seconds it has been waiting for the slot
         self._mouse_aim = False         # the mouse has moved this run: it aims the trap
         self._jam_word = None           # ('phantom' or 'echo', game time) of the last trap sprung
@@ -8166,19 +8198,16 @@ class Game:
             seed = daily_seed()
             self.sim.world_seed = seed
             self.loadout = dict(DAILY_LOADOUT)
-            # ...and no move earned on the way that the loadout does not have: the trap is not in it
-            if getattr(self, '_unranked_unlocks', None) is None:
-                self._unranked_unlocks = self.sim.move_unlocks
-            self.sim.move_unlocks = tuple((m, d) for m, d in self._unranked_unlocks if m in DAILY_LOADOUT)
             self.sim.owned_abilities = self.loadout
             self.sim.controller_factory = None
+            self.sim.runs_played = None             # the same Phantom for everyone: no newcomer ease
             random.seed(seed)
         else:
             self.sim.world_seed = None
-            if getattr(self, '_unranked_unlocks', None) is not None:
-                self.sim.move_unlocks, self._unranked_unlocks = self._unranked_unlocks, None
             self.loadout, spent = self._spend_consumables()
             self.sim.owned_abilities = self.loadout
+            # A newcomer's Rookie eases off over their first runs (the Hunter never does: SimCore)
+            self.sim.runs_played = int(self.stats.get('runs', 0) or 0)
             self._apply_settings()
         self.reset_game(); self._init_world()
         self.player.rank_bonus = 0.0 if getattr(self, 'ranked', False) else missions.score_bonus(self.missions['rank'])
@@ -8384,19 +8413,37 @@ class Game:
             owned['perk'] = owned.pop('skin')
 
     LEGACY_MOVE_PRICES: ClassVar[dict] = {'shoot': 30, 'dash': 100, 'double_jump': 150}   # level 1, when moves were bought
+    # The lines that gained a weaker level 1 when every move came from the first run: a level
+    # owned before is one up now (the boots kept their numbering: their level 1 is unchanged)
+    STARTER_SHIFTED: ClassVar[tuple] = ('dash', 'shoot', 'trap')
 
-    def _migrate_to_earned_moves(self):
-        """A save from when moves were bought: refund what level 1 cost, and hand
-        over every move its best run has already reached.  Runs once per save."""
-        if not self.save_data or self.save_data.get('moves_earned'):
-            return
-        for move, price in self.LEGACY_MOVE_PRICES.items():
-            if int(self.owned_abilities.get(move, 0)) >= 1:
-                self.total_coins += price
-        for move, metres in MOVE_UNLOCKS_M:
-            if self.stats.get('best_distance_m', 0) >= metres:
-                self.owned_abilities[move] = max(1, int(self.owned_abilities.get(move, 0)))
-        self._save(bank_coins=False)
+    def _migrate_to_starter_levels(self):
+        """Give the save every move at least at its starter level, and move an older save's levels
+        up to the numbering with a starter level 1.  True if anything changed.
+
+        A save from when moves were bought is refunded what level 1 cost, first, as it always
+        was.  A save from before LOADOUT_VERSION has each dash, blaster and trap level it owns
+        moved up by one -- what was level 1 is level 2 now -- and a move it never had starts at 1.
+        The version is written with the save, so a save is moved up once, however often it loads.
+        """
+        owned, data = self.owned_abilities, self.save_data
+        changed = False
+        if data and not data.get('moves_earned'):
+            for move, price in self.LEGACY_MOVE_PRICES.items():
+                if int(owned.get(move, 0) or 0) >= 1:
+                    self.total_coins += price
+            changed = True
+        old = bool(data) and int(data.get('loadout_version', 1) or 1) < LOADOUT_VERSION
+        tops = {key: len(levels) for key, _n, _c, levels in SHOP_ITEMS}
+        for move in STARTER_LOADOUT:
+            level = int(owned.get(move, 0) or 0)      # a save from before levels stored True: 1
+            if old and level >= 1 and move in self.STARTER_SHIFTED:
+                level = min(level + 1, tops[move])
+            level = max(STARTER_LOADOUT[move], level)
+            if owned.get(move) != level:
+                owned[move] = level
+                changed = True
+        return bool(data) and (changed or old)
 
     # ---- the trap: what the shell reads for it and says about it ---------------------------
 
@@ -8795,46 +8842,6 @@ class Game:
             return "  ".join(parts + [f"{pad.label('start', family)}:Pause"])
         parts.append(f"{name('breakthrough')}:Breakthrough")
         return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
-
-    NEW_MOVE_S = 3.5
-    NEW_MOVE_TEXT: ClassVar[dict] = {   # the banner: the move's name, then how to use it
-        'double_jump': ("DOUBLE JUMP", "Press {jump} again in mid-air"),
-        'dash': ("PHASE DASH", "Press {dash}: a burst forward, untouchable"),
-        'shoot': ("NEURAL BLASTER", "Press {shoot}: it fires at the Phantom and stuns it"),
-        'trap': ("TRAP", "Hold {holdback}, aim, press {shoot}: it jams the Phantom"),
-    }
-
-    def _draw_new_move_banner(self):
-        """NEW MOVE, its name and how to use it, for a few seconds after it is earned."""
-        if self._banner_now != 'new_move' or self.state != STATE_PLAYING:
-            return
-        move, at = self._new_move
-        age = self.game_time - at
-        if not 0 <= age < self.NEW_MOVE_S:
-            return
-        alpha = int(255 * min(1.0, age / 0.2, (self.NEW_MOVE_S - age) / 0.6)) // 16 * 16
-        if alpha <= 0:
-            return
-        name, how = self.NEW_MOVE_TEXT[move]
-        keys = {action: self.action_label(action) for action in self.input.bindings}
-        lines = (text_surface("NEW MOVE", 30, NEON_YELLOW, alpha),
-                 text_surface(name, 72, NEON_CYAN, alpha),
-                 text_surface(how.format(**keys), 34, WHITE, alpha))
-        width = max(s.get_width() for s in lines) + 60
-        height = sum(s.get_height() for s in lines) + 32
-        top = 200                      # below the Phantom's ability banner, above the action
-        gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 12), (WIDTH // 2 - width // 2, top))
-        y = top + 12
-        for s in lines:
-            gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, y))
-            y += s.get_height() + 4
-
-    def _move_unlocked(self, move):
-        """A move earned mid-run: kept for good at once, and marked with a moment."""
-        self.owned_abilities[move] = max(1, int(self.owned_abilities.get(move, 0)))
-        self._save(bank_coins=False)
-        self.level_up_flash = 60
-        self._new_move = (move, self.game_time)
 
     def _begin_countdown(self):
         """3, 2, 1 over the frozen world, so a player coming back from a pause or a
@@ -9561,7 +9568,7 @@ class Game:
         history is a cost worth paying to never end a run in a traceback.
         """
         p, r = self.player, self.run_stats
-        moves = [m for m, _ in MOVE_UNLOCKS_M]
+        moves = list(Player.MOVE_FLAGS)
         record = {
             'v': history.VERSION,
             'at': datetime.datetime.now().astimezone().isoformat(timespec='seconds'),
@@ -9583,7 +9590,7 @@ class Game:
             'pips_max': p.max_health,
             'continues': self.continues_used,
             'moves_at_start': [m for m in moves if m in self.sim.owned_abilities],
-            'moves_earned': list(self._run_moves),
+            'moves_earned': [],                   # nothing is earned in a run any more
             'abilities': dict(self.sim.owned_abilities),
             'skin': self.owned_abilities.get('skin'),
             'seed': self.sim.world_seed,          # the Daily Run's shared level; None otherwise
@@ -9684,6 +9691,7 @@ class Game:
                 'daily': getattr(self, 'daily', {}),
                 'daily_history': getattr(self, 'daily_history', {}),
                 'moves_earned': True,
+                'loadout_version': LOADOUT_VERSION,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
                 'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
                 'intro_seen': bool(getattr(self, 'intro_seen', False)),
@@ -9770,9 +9778,6 @@ class Game:
             cause = self.player.last_hurt_by or 'unknown'
             self._run_hits[cause] = self._run_hits.get(cause, 0) + 1
 
-        for move in events['unlocked']:
-            self._move_unlocked(move)
-            self._run_moves.append(move)
         if events['district'] is not None:
             self._enter_district(events['district'])
         if events['setpiece'] is not None:
@@ -9862,7 +9867,6 @@ class Game:
             self._draw_adrenaline()
             self._draw_jam_words()
             self._draw_mission_news()
-            self._draw_new_move_banner()
             self._draw_tip()
         self._draw_save_warning()
         present()
@@ -9939,11 +9943,9 @@ class Game:
     # across the play area -- and a player reading any of them is not reading the
     # level.  Some of these are about this moment and are dropped if they cannot
     # have it; the rest are worth saying late, and wait their turn.
-    BANNER_ORDER: ClassVar[tuple] = ('setpiece', 'phantom', 'new_move', 'tutorial', 'cue',
-                                     'district', 'mission')
-    BANNER_WAITS: ClassVar[frozenset] = frozenset({'new_move', 'district', 'mission'})
+    BANNER_ORDER: ClassVar[tuple] = ('setpiece', 'phantom', 'tutorial', 'cue', 'district', 'mission')
+    BANNER_WAITS: ClassVar[frozenset] = frozenset({'district', 'mission'})
     BANNER_MAX_WAIT_S = 6.0         # past this, a waiting banner has missed its moment
-    _new_move = None                # (move, game time) of the last move earned mid-run
 
     def _banner_wanted(self, name):
         """Has this banner something to say right now, slot or no slot?"""
@@ -9956,8 +9958,6 @@ class Game:
             return 0 <= now - since < span
         if name == 'phantom':
             return self.enemy is not None and self.enemy.announce_timer > 0
-        if name == 'new_move':
-            return bool(self._new_move) and 0 <= now - self._new_move[1] < self.NEW_MOVE_S
         if name == 'cue':
             return (self.world_ready and self._runin <= 0 and self.state == STATE_PLAYING
                     and 0 <= now < self.RUN_CUE_S and not self.tutorial)
@@ -9984,9 +9984,7 @@ class Game:
             return
         self._banner_held[name] = waited
         now = self.game_time
-        if name == 'new_move' and self._new_move:
-            self._new_move = (self._new_move[0], now)
-        elif name == 'district' and self._district_card:
+        if name == 'district' and self._district_card:
             n, d, _ = self._district_card
             self._district_card = (n, d, now)
         elif name == 'mission':
@@ -9997,13 +9995,11 @@ class Game:
 
         Letting it simply stop waiting would hand it back to its own timer
         part-used, so it would appear already half faded.  Nothing is lost that
-        matters: the move is earned, the mission is paid, the district is drawn
-        all around the player -- only the notice goes.
+        matters: the mission is paid, the district is drawn all around the
+        player -- only the notice goes.
         """
         self._banner_held.pop(name, None)
-        if name == 'new_move':
-            self._new_move = None
-        elif name == 'district':
+        if name == 'district':
             self._district_card = None
         elif name == 'mission':
             self._mission_news = []
@@ -10177,7 +10173,7 @@ class Game:
         if p.can_dash:
             ready = p.dash_cooldown <= 0 and p.dash_timer <= 0
             frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)))
-            dash = hud.Gauge(self.action_label('dash', short=True), frac, hud.blocks(DASH_COOLDOWN, HUD_DASH_BLOCK_S),
+            dash = hud.Gauge(self.action_label('dash', short=True), frac, hud.blocks(p.dash_cooldown_max, HUD_DASH_BLOCK_S),
                              ready, hud.DASH_COLOUR, hud.DASH_LIT, fatigue=bool(p.dash_fatigue) and not ready)
         ready = p.breakthrough_cooldown <= 0
         frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN))
@@ -10243,7 +10239,7 @@ class Game:
         jammed = self._jammed_phantoms() if self.world_ready else []
         if jammed:                                  # a trap sprung: how long the Phantom stays jammed
             left = max(e.jammed for e in jammed)
-            out.append(hud.Effect('jam', left // 60 + 1, min(1.0, left / TRAP_JAM_FRAMES)))
+            out.append(hud.Effect('jam', left // 60 + 1, min(1.0, left / self.sim.trap_jam_frames)))
         gun = self.cyber_gun
         if gun and gun.active:
             since = self.game_time - gun.last_damage_time
@@ -10298,21 +10294,14 @@ class Game:
     def _hint_bar_alpha(self):
         """How strongly the key hint shows, 0 to 1.  ON and OFF say; AUTO decides.
 
-        AUTO shows it for a new player's first HINT_AUTO_RUNS runs, and for
-        HINT_AFTER_MOVE_S after a move is earned, fading over the last HINT_FADE_S.
+        AUTO shows it for a new player's first HINT_AUTO_RUNS runs, and while a trap is aimed.
         """
         mode = self.settings.get('controls_hint', 'auto')
         if mode == 'off':
             return 0.0
         if mode == 'on' or (self.world_ready and self.sim.trap_aiming):
             return 1.0                  # aiming a trap, the bar says how
-        if self.stats.get('runs', 0) < HINT_AUTO_RUNS:
-            return 1.0
-        earned = getattr(self, '_new_move', None)
-        if earned is None:
-            return 0.0
-        left = HINT_AFTER_MOVE_S - (self.game_time - earned[1])
-        return max(0.0, min(1.0, left / HINT_FADE_S))
+        return 1.0 if self.stats.get('runs', 0) < HINT_AUTO_RUNS else 0.0
 
     def _shop_rows(self):
         """The open tab's rows, in the order they are listed."""
@@ -10356,9 +10345,9 @@ class Game:
     def _all_shop_rows(self):
         """Every shop row as it stands now: what the next purchase is, and its state.
 
-        state is 'buy', 'locked' (a move not yet earned), 'owned' or 'earned'
-        (single-level item), 'max' (every level bought), 'equip' (skin owned,
-        not worn) or 'equipped'.
+        state is 'buy', 'owned' (single-level item), 'max' (every level bought),
+        'equip' (skin owned, not worn) or 'equipped'.  Every move is owned from the
+        first run, so a move's row always has a level to show.
         """
         rows = []
         # The shelf goes first: for a player who has bought everything else, it is
@@ -10369,18 +10358,12 @@ class Game:
             rows.append({'key': key, 'category': 'consumable', 'state': 'max' if full else 'buy',
                          'label': f"{name}   x{held} ready" if held else name,
                          'desc': desc, 'price': None if full else price})
-        earned_at = dict(MOVE_UNLOCKS_M)
         for key, name, category, levels in SHOP_ITEMS:
-            level = min(int(self.owned_abilities.get(key, 0)), len(levels))
+            level = min(self._owned_level(key), len(levels))
             maxed = level >= len(levels)
-            if key in earned_at and level == 0:
-                rows.append({'key': key, 'label': name, 'category': category, 'price': None,
-                             'desc': f"Earned by reaching {earned_at[key]} m in a run",
-                             'state': 'locked', 'status': f"{earned_at[key]} m"})
-                continue
             if len(levels) == 1:
                 label, desc = name, levels[0][1]
-                state = ('earned' if key in earned_at else 'owned') if maxed else 'buy'
+                state = 'owned' if maxed else 'buy'
             else:
                 label = f"{name}   Lv {level}/{len(levels)}"
                 state = 'max' if maxed else 'buy'
@@ -10395,9 +10378,24 @@ class Game:
                          'price': price, 'state': state})
         return rows
 
+    def _owned_level(self, key):
+        """The level of *key* the shop counts from: what the save holds, and never below the
+        starter level every player has (STARTER_LOADOUT), which the save is given on load."""
+        return max(int(self.owned_abilities.get(key, 0) or 0), STARTER_LOADOUT.get(key, 0))
+
+    def _carried(self):
+        """What this player carries into a run, as the shop measures it: the save, with every
+        move at least at its starter level (_owned_level)."""
+        return {**self.owned_abilities, **{m: self._owned_level(m) for m in STARTER_LOADOUT}}
+
+    @staticmethod
+    def _levels_of(key):
+        """A shop line's levels, from SHOP_ITEMS: () for anything that is not a line."""
+        return next((levels for k, _n, _c, levels in SHOP_ITEMS if k == key), ())
+
     def _row_loadout(self, row):
         """What you would be carrying if you bought this row, or None if it changes nothing."""
-        owned = dict(self.owned_abilities)
+        owned = self._carried()
         key, category = row['key'], row['category']
         if category == 'consumable':
             slot, amount = next(c[4] for c in CONSUMABLES if c[0] == key)
@@ -10406,7 +10404,7 @@ class Game:
             return None if owned.get('skin') == key else {**owned, 'skin': key}
         if row['state'] != 'buy':
             return None
-        return {**owned, key: int(owned.get(key, 0) or 0) + 1}
+        return {**owned, key: self._owned_level(key) + 1}
 
     def _shop_preview(self, row):
         """The panel beside the list: what this row looks like, and what it would change.
@@ -10416,7 +10414,7 @@ class Game:
         measured against the one being worn -- only one can be, so that is the choice.
         """
         after = self._row_loadout(row)
-        changes = loadout.compare(self.owned_abilities, after) if after else []
+        changes = loadout.compare(self._carried(), after) if after else []
         worn = self.owned_abilities.get('skin')
         against = ""
         if row['category'] == 'skin' and after:
@@ -10425,7 +10423,7 @@ class Game:
             against = "for one run"
         price = row['price'] if row['state'] == 'buy' else None
         levels = next((lv for k, _, _, lv in SHOP_ITEMS if k == row['key']), None)
-        level = 1 if not levels else min(int(self.owned_abilities.get(row['key'], 0) or 0) + 1, len(levels))
+        level = 1 if not levels else min(self._owned_level(row['key']) + 1, len(levels))
         return {'title': row['label'].split('   ')[0].upper(), 'against': against,
                 'blurb': SHOP_BLURBS.get((row['key'], level), ''),
                 'skin': row['key'] if row['category'] == 'skin' else worn,
@@ -10448,7 +10446,7 @@ class Game:
                 held[row['key']] = held.get(row['key'], 0) + 1
                 self.owned_abilities['consumables'] = held
             else:
-                self.owned_abilities[row['key']] = int(self.owned_abilities.get(row['key'], 0)) + 1
+                self.owned_abilities[row['key']] = self._owned_level(row['key']) + 1
             self.sound.play('powerup')
         else:
             return False
@@ -10485,15 +10483,16 @@ class Game:
                 "                    by yourself. Hold to ease off to the street's pace, on the ground",
                 "                    or in the air: stay on the roofs, keep a coin line, let a bomb land ahead.",
                 f"                    Holding back also recharges the dash and Breakthrough {HOLDBACK_RECHARGE_MULT:g}x as fast.",
-                f"SPACE (in air)  —  Double Jump  (earned at {dict(MOVE_UNLOCKS_M)['double_jump']} m)",
+                "SPACE (in air)  —  Double Jump",
                 f"HOLD SPACE      —  Jet Boots (Anti-Grav Boots Lv {JET_BOOTS_LEVEL}): hover for "
                 f"{seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL))} ({seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL + 1))}"
                 f" at Lv {JET_BOOTS_LEVEL + 1}),",
                 "                    holding jump as you fall once both jumps are spent. It never climbs,",
                 "                    and refuels when you land. Not in the Daily Run.",
-                f"SHIFT           —  Dash, an invincible burst  (earned at {dict(MOVE_UNLOCKS_M)['dash']} m)",
-                f"                    One per press: it recharges in {seconds_text(DASH_COOLDOWN)}. Dash again the moment it does and it tires:",
-                "                    a longer recharge (amber bar), and a moment winded after.",
+                "SHIFT           —  Dash, an invincible burst",
+                f"                    One per press: it recharges in {seconds_text(at_level(DASH_COOLDOWN_BY_LEVEL, 1))}"
+                f" ({seconds_text(at_level(DASH_COOLDOWN_BY_LEVEL, 2))} from Lv 2). Dash again the moment",
+                "                    it does and it tires: a longer recharge (amber bar), and a moment winded after.",
                 "                    PERFECT DASH: dash just as the Phantom closes in (or winds up",
                 "                    close by) and it staggers for a second. A perfect dash never tires,",
                 "                    but only a dash you have held in reserve counts.",
@@ -10501,12 +10500,13 @@ class Game:
                 "ONCE A DISTRICT   The Phantom breaks pattern, after a warning:",
                 "                    AMBUSH: it slips ahead and comes at you. Jump it, dash through, or shoot.",
                 "                    SPLIT: an echo of it chases too for 8 s. It catches, but cannot shoot.",
-                f"F               —  Shoot at the Phantom to stun it  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
+                "F               —  Shoot at the Phantom to stun it",
                 "B               —  Breakthrough: a shoulder charge that smashes a bulkhead",
                 f"                    (recharges in {BREAKTHROUGH_COOLDOWN / 60:.0f} s; B on a gamepad too)",
-                f"LEFT + MOUSE, F —  TRAP  (earned at {dict(MOVE_UNLOCKS_M)['trap']} m): hold Holdback and aim with",
+                "LEFT + MOUSE, F —  TRAP: hold Holdback and aim with",
                 "                    the mouse; F or SHIFT throws it, and letting go of Holdback puts it away.",
-                f"                    One at a time, recharging in {seconds_text(TRAP_COOLDOWN)}. It sticks where it lands,",
+                f"                    One at a time, recharging in {seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 1))}"
+                f" ({seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 2))} from Lv 2). It sticks where it lands,",
                 "                    and the Phantom that runs into it is JAMMED. Your next dash into it",
                 f"                    is a PERFECT DASH: +{TRAP_PAYOUT_COINS} coins, and the dash and Breakthrough recharged.",
                 "ESC / P         —  Pause game",
@@ -10522,7 +10522,7 @@ class Game:
             ("GAMEPLAY", NEON_GREEN, [
                 "You are a droid on a hover rig, tearing through an infinite cyberpunk city.",
                 "The Phantom (red enemy) chases you from behind — don't let it catch you!",
-                "Your moves are earned by distance. Coins buy upgrades and skins in the Shop.",
+                "Every move is yours from the first run. Coins buy upgrades and skins in the Shop.",
                 "Your integrity pips are at the top-left. Every hit costs one; lose them all and you die.",
                 "A fall down a pit costs a pip too, and puts you back on the street past it.",
                 "The game gets harder the further you run — speed increases,",
@@ -10639,7 +10639,7 @@ class Game:
             ]),
             ("SHOP ITEMS", NEON_GREEN, [
                 # Prices come from SHOP_ITEMS, so the guide cannot drift from the shop.
-                f"{name}  ({' / '.join(str(price) if price else 'earned' for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
+                f"{name}  ({' / '.join(str(price) if price else 'yours' for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
                 for key, name, _, levels in SHOP_ITEMS
             ] + [
                 f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  how you look, and nothing else.",
@@ -10656,9 +10656,9 @@ class Game:
                 "3. Shoot the Phantom right before it catches you.",
                 "4. Cruising untouched? The Cyber Gun will test you: watch for its reticle on you.",
                 "5. Use barriers strategically — the enemy gets blocked too!",
-                "6. Jumped short of a pit? Aero Dash (Phase Dash level 2) can carry you over.",
+                f"6. Jumped short of a pit? Aero Dash (Phase Dash level {DASH_AERO_LEVEL}) can carry you over.",
                 "7. The day/night cycle is cosmetic — it doesn't affect gameplay.",
-                "8. Double jump, dash and shooting are earned by distance, and kept for good.",
+                "8. Every move is yours from the first run. The Shop makes each one stronger.",
             ]),
         ]
 
@@ -10885,13 +10885,11 @@ class Game:
             focus = i == selected
             state, price = row['state'], row['price']
             affordable = price is not None and avail >= price
-            if state == 'locked':
-                status, status_col = row['status'], (130, 140, 175)
-            elif state == 'equip':
+            if state == 'equip':
                 status, status_col = "EQUIP", NEON_CYAN
             elif state != 'buy':
                 status_col = NEON_GREEN
-                status = {'owned': "OWNED", 'earned': "EARNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
+                status = {'owned': "OWNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
             elif affordable:
                 status, status_col = f"{price:,}", NEON_YELLOW
             else:
@@ -11067,6 +11065,37 @@ class Game:
             fuel = min(1.0, fuel + ((t % self.JET_SCENE_S) - landed_at) / JET_REFILL_S)
         return fuel
 
+    TRAP_SCENE_S = 3.0              # the trap scene's own period: thrown, armed, sprung, jammed
+
+    def _draw_trap_scene(self, area, ground, mid, colour, t, frame, shadow):
+        """Thrown back on a lob, it sticks in the street; the Phantom runs onto it and is torn by
+        static, JAMMED, while the runner keeps running."""
+        gfx.rect(screen, (70, 70, 100), (area.x, ground, area.w, 3))
+        p = t % self.TRAP_SCENE_S
+        rx, tx = mid + 110, mid - 40                   # the runner, and where the trap lands
+        hand = (rx - 10, ground - 34)
+        throw, land, sprung = 0.15, 0.75, 1.55          # seconds into the cycle
+        if throw <= p < land:                           # in flight: a lob back over the street
+            k = (p - throw) / (land - throw)
+            x = hand[0] + (tx - hand[0]) * k
+            y = hand[1] + (ground - hand[1]) * k - 95 * math.sin(math.pi * k)
+            fly = traps.Trap(x, y, (tx - hand[0]) / 36, -6 + 12 * k)
+            fly.age = int(p * 60)
+            traps.draw_trap(screen, fly, 0)
+        elif land <= p < sprung:
+            traps.draw_trap(screen, traps.Trap.armed_at(tx, ground), 0)
+        # The Phantom comes on from the left, onto the trap, and is held there
+        px = area.x - 40 + (tx - area.x + 40) * min(1.0, max(0.0, (p - 0.4) / (sprung - 0.4)))
+        if p >= 0.4:
+            shadow(px, 50)
+            phantom_big(screen, (px, ground), 1.3, int(t * PHANTOM_FPS) % PHANTOM_FRAMES)
+        if p >= sprung:
+            traps.draw_static(screen, px, ground, 52, 60, int(t * 60))
+            word = text_surface("JAMMED", 22, traps.COLOUR)
+            gfx.blit(screen, word, (int(px) - word.get_width() // 2, ground - 112))
+        shadow(rx, 46)
+        self._preview_runner((rx, ground), colour, 'run', frame, scale=1.4)
+
     def _draw_jet_scene(self, area, ground, mid, colour, t, frame, level):
         """Jet Boots: up, up again, and the hover that carries the double jump over a pit it falls into."""
         left, right = self.PREVIEW_JET_PIT
@@ -11142,10 +11171,11 @@ class Game:
             gfx.circle(screen, NEON_YELLOW, (int(bx), by), 9)
             gfx.circle(screen, WHITE, (int(bx), by), 4)
         elif key == 'dash':
-            # What the level on sale adds: through spikes, across a pit, or again sooner.
-            level = min(int(self.owned_abilities.get('dash', 0) or 0) + 1, 3)
+            # What the level on sale adds: through spikes, again sooner, or across a pit.
+            on_sale = min(self._owned_level('dash') + 1, len(self._levels_of('dash')))
+            scene = 'aero' if on_sale == DASH_AERO_LEVEL else 'spikes' if on_sale <= 1 else 'recharge'
             floor = (area.x, ground, area.w, 3)
-            if level == 2:
+            if scene == 'aero':
                 left, right = self.PREVIEW_PIT
                 gfx.rect(screen, (70, 70, 100), (area.x, ground, mid + left - area.x, 3))
                 gfx.rect(screen, (70, 70, 100), (mid + right, ground, area.right - mid - right, 3))
@@ -11167,9 +11197,9 @@ class Game:
                                      frame, scale=1.4)
             else:
                 gfx.rect(screen, (70, 70, 100), floor)
-                cycle = 1.6 if level == 3 else 2.2
+                cycle = 1.6 if scene == 'recharge' else 2.2
                 p = t % cycle
-                rows = (-70, 90) if level == 3 else (10,)
+                rows = (-70, 90) if scene == 'recharge' else (10,)
                 x = -230 + 150 * p
                 dash_s = 0.0
                 for sx in rows:                         # a dash starts 70 px before each row of spikes
@@ -11186,15 +11216,14 @@ class Game:
                     gfx.blit(screen, alpha_ellipse(100, 40, (*NEON_CYAN, 60)), (int(mid + x) - 50, ground - 70))
                 shadow(mid + x)
                 self._preview_runner((mid + x, ground), colour, 'dash' if dashing else 'run', frame, scale=1.6)
-                if level == 3:                          # the recharge, refilling between the two
+                if scene == 'recharge':                 # the recharge, refilling between the two
                     since = min(p - (rows[0] - 70 + 230) / 150, 99) if p > (rows[0] - 70 + 230) / 150 else 99
                     full = min(1.0, max(0.0, since / 0.9))
                     bar = pygame.Rect(int(mid + x) - 30, ground - 128, 60, 6)
                     gfx.rect(screen, (40, 40, 60), bar, border_radius=3)
                     gfx.rect(screen, NEON_CYAN, (bar.x, bar.y, int(bar.w * full), bar.h), border_radius=3)
-        elif key == 'double_jump' and min(int(self.owned_abilities.get('double_jump', 0) or 0) + 1, 3) >= JET_BOOTS_LEVEL:
-            self._draw_jet_scene(area, ground, mid, colour, t, frame,
-                                 min(int(self.owned_abilities.get('double_jump', 0) or 0) + 1, 3))
+        elif key == 'double_jump' and min(self._owned_level('double_jump') + 1, 3) >= JET_BOOTS_LEVEL:
+            self._draw_jet_scene(area, ground, mid, colour, t, frame, min(self._owned_level('double_jump') + 1, 3))
         elif key == 'double_jump':
             # Up, and up again, over a wall one jump does not clear: the second is what is sold.
             gfx.rect(screen, (70, 70, 100), (area.x, ground, area.w, 3))
@@ -11216,6 +11245,8 @@ class Game:
                              (mid + x + r1 * math.cos(a), ground - lift + 6 + r1 * math.sin(a)), 2)
             shadow(mid + x, max(26, int(56 - lift * 0.3)))
             self._preview_runner((mid + x, ground - lift), colour, 'jump' if lift > 0 else 'run', frame, scale=1.35)
+        elif key == 'trap':
+            self._draw_trap_scene(area, ground, mid, colour, t, frame, shadow)
         elif key == 'magnet_upgrade':
             # The reach now and the reach with Magnet+, to scale; what only the wider one
             # takes in is pulled across, so the difference is the thing you watch.

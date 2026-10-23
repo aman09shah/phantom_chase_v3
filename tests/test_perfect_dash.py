@@ -13,7 +13,7 @@ pg = game.pygame
 @pytest.fixture
 def sim():
     set_seed(0)
-    sim = make_sim({"dash": 1}, sound=CountingSound())
+    sim = make_sim({"dash": 2}, sound=CountingSound())
     sim.reset()
     sim.game_time = 20.0
     return sim

@@ -16,7 +16,7 @@ C = D.DISTRICT_CHUNKS
 @pytest.fixture
 def sim():
     set_seed(0)
-    sim = make_sim({"dash": 1, "shoot": 1}, sound=CountingSound())
+    sim = make_sim({"dash": 2, "shoot": 2}, sound=CountingSound())
     sim.reset()
     sim.game_time = 30.0
     return sim

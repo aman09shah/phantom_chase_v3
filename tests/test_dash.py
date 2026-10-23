@@ -13,7 +13,7 @@ pg = game.pygame
 @pytest.fixture
 def sim():
     set_seed(0)
-    sim = make_sim({"dash": 1}, sound=CountingSound())
+    sim = make_sim({"dash": 2}, sound=CountingSound())
     sim.reset()
     return sim
 
@@ -139,7 +139,7 @@ def test_winded_eases_back_up_to_running_speed(sim):
 
 def _ground(dash):
     set_seed(0)
-    sim = make_sim({"dash": 1}, sound=CountingSound())
+    sim = make_sim({"dash": 2}, sound=CountingSound())
     sim.reset()
     x0 = sim.player.world_x
     for f in range(40):
@@ -154,7 +154,7 @@ def test_a_dash_carries_you_well_clear():
 
 def _charge_ground(charge):
     set_seed(0)
-    sim = make_sim({"dash": 1}, sound=CountingSound())
+    sim = make_sim({"dash": 2}, sound=CountingSound())
     sim.reset()
     x0 = sim.player.world_x
     for f in range(40):

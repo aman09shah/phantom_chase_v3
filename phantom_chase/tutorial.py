@@ -45,7 +45,7 @@ DONE_AFTER_PX = 400         # ...once past the last prompt by this much: what it
 # The same for everyone, whatever the save holds: every move, Aero Dash included
 # (Phase Dash level 2), the default pips, no skin trait.  The player's own loadout
 # would break sections for some -- Aero Dash is bought, and Ironclad has no double jump.
-LOADOUT = {'shoot': 1, 'dash': 2, 'double_jump': 1}
+LOADOUT = {'shoot': 2, 'dash': 3, 'double_jump': 1}
 
 
 @dataclass(frozen=True)

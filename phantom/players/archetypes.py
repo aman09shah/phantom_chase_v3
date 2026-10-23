@@ -30,7 +30,7 @@ K_HOLDBACK, K_JUMP, K_DASH, K_SHOOT = pg.K_LEFT, pg.K_SPACE, pg.K_LSHIFT, pg.K_f
 # Every archetype has every ability, so all four classes of the prediction task
 # can occur for every player and the families differ in *style*, not in what
 # they are allowed to do.
-ALL_ABILITIES = {"shoot": 1, "dash": 1, "double_jump": 1}
+ALL_ABILITIES = {"shoot": 2, "dash": 2, "double_jump": 1}
 
 # Frames a dash or shoot key is held, and the release enforced after any press
 # (the game ignores a held jump key until it has been released).

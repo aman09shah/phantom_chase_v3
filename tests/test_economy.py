@@ -3,8 +3,8 @@
 Half the shop was bought after two or three good runs: the levels cost 75-480 against Aman's
 median run of 667 coins, and every upgrade came to 2,965 (docs/research/2026-10-22-rework-research.md,
 sections 1 and 4).  Now the first paid level of each line costs about one run, each level after it
-twice the last, and the whole set takes some 40-60 runs.  The moves themselves are still earned
-by distance.
+twice the last, and the whole set takes some 40-60 runs.  Every move is owned from the first run at
+a starter level, and the shop sells the levels after it.
 """
 
 import json
@@ -23,9 +23,9 @@ def _lines():
             for key, _name, _cat, levels in game.SHOP_ITEMS}
 
 
-def test_the_moves_are_still_earned_by_distance():
-    earned = {key for key, _n, _c, levels in game.SHOP_ITEMS if levels[0][0] is None}
-    assert earned == {'shoot', 'dash', 'double_jump'}
+def test_every_move_starts_at_a_level_no_one_pays_for():
+    free = {key for key, _n, _c, levels in game.SHOP_ITEMS if levels[0][0] is None}
+    assert free == {'shoot', 'dash', 'double_jump', 'trap'} == set(tuning.STARTER_LOADOUT)
 
 
 def test_the_first_paid_level_of_every_line_costs_about_one_run():
@@ -67,16 +67,18 @@ def test_skins_are_long_term_goals():
 
 
 def test_a_save_keeps_every_level_and_every_coin_it_had(tmp_path, monkeypatch):
-    """Levels bought at the old prices stay bought: nothing refunded, nothing taken."""
+    """Levels bought at the old prices stay bought: nothing refunded, nothing taken.  The dash
+    and blaster gained a starter level 1 since, so theirs read one up (tests/test_new_player.py)."""
     owned = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "revival_potion": 3,
              "magnet_upgrade": 1, "score_mult": 1, "skin": "gold", "owned_skins": ["gold"]}
+    now = {**owned, "shoot": 4, "dash": 4, "trap": 1}
     save = tmp_path / "rich.json"
     save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True, "total_coins": 1234,
                                 "abilities": owned}))
     monkeypatch.setattr(game, "SAVE_FILE", str(save))
     g = game.Game()
     assert g.total_coins == 1234
-    for key, level in owned.items():
+    for key, level in now.items():
         assert g.owned_abilities[key] == level, key
     g._save()
     again = json.loads(save.read_text())
@@ -86,7 +88,6 @@ def test_a_save_keeps_every_level_and_every_coin_it_had(tmp_path, monkeypatch):
 def test_the_shop_asks_the_price_in_the_table(tmp_path, monkeypatch):
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "s.json"))
     g = game.Game()
-    g.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1})
     g.open_shop()
     for key, _name, _cat, levels in game.SHOP_ITEMS:
         row = next(r for r in g._all_shop_rows() if r["key"] == key)

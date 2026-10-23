@@ -37,7 +37,7 @@ def test_an_exported_network_is_the_network_the_game_runs(tmp_path):
 def test_training_sees_and_chooses_exactly_as_the_shipped_hunter_does():
     """The same run, once with the game's HunterController and once as a training episode."""
     weights = dqn.read_policy(hunter.POLICY_FILE)
-    owned = {"shoot": 1, "dash": 1, "double_jump": 1}
+    owned = {"shoot": 2, "dash": 2, "double_jump": 1}
 
     set_seed(77)
     sim = make_sim(owned)
@@ -102,7 +102,7 @@ def _survival(weights):
         for player in (0, 1):
             chooser = ep.Chooser(random.Random(0), weights) if weights is not None else None
             e = ep.Episode(random.Random(0), chooser, 3, 0.99, family=family, player=player,
-                           owned={"shoot": 1, "dash": 1, "double_jump": 1},
+                           owned={"shoot": 2, "dash": 2, "double_jump": 1},
                            seed=10_000 * (player + 1), seconds=150)
             while not e.step():
                 pass

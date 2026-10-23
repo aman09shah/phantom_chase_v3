@@ -622,3 +622,11 @@ def _red_in_stage(g, key, ms_list=(0, 400, 800, 1200, 1600, 2000)):
 def test_the_dash_scene_goes_through_spikes(g, owned):
     g.owned_abilities.update({"dash": owned})
     assert _red_in_stage(g, "dash") > 20
+
+
+def test_a_decimal_in_the_preview_reads_as_a_decimal():
+    """The preview read "2.5 s -> 17 s": at 20 px the UI font tucks a full stop under the 7,
+    adding 2 px, so 1.7 looked like 17.  Its figures are drawn so the point takes a visible gap."""
+    with_point = game.shop_value_surface("1.7 s", game.WHITE).get_width()
+    without = game.shop_value_surface("17 s", game.WHITE).get_width()
+    assert with_point - without >= 5

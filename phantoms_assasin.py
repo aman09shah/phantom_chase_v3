@@ -735,6 +735,17 @@ def key_label(key):
     return pygame.key.name(key).upper() or f"KEY {key}"
 
 
+_SHOP_VALUE_FONT = []
+
+
+def shop_value_surface(text, colour):
+    """A figure in the shop's preview (2.5 s, 1.7 s), in the monospaced face: at 20 px the UI
+    font tucks a full stop under the next digit, so 1.7 read as 17."""
+    if not _SHOP_VALUE_FONT:
+        _SHOP_VALUE_FONT.append(MonoFont(20))
+    return _SHOP_VALUE_FONT[0].render(text, True, colour)
+
+
 def short_key_label(key):
     """A key as its keycap prints it, for the HUD: LEFT SHIFT is SHIFT, RIGHT SHIFT is R SHIFT,
     RETURN is ENTER.  Arrow keys keep their names (they have no LEFT/RIGHT twin to tell apart)."""
@@ -11154,8 +11165,8 @@ class Game:
         for change in changes:
             colour = NEON_GREEN if change.direction > 0 else NEON_RED
             gfx.blit(screen, text_surface(change.label, 20, (185, 185, 205)), (x + 20, y))
-            gfx.blit(screen, text_surface(f"{change.was}  ->", 20, (140, 140, 165)), (x + 300, y))
-            gfx.blit(screen, text_surface(change.now, 20, colour), (x + 418, y))
+            gfx.blit(screen, shop_value_surface(f"{change.was}  ->", (140, 140, 165)), (x + 300, y + 3))
+            gfx.blit(screen, shop_value_surface(change.now, colour), (x + 418, y + 3))
             self._draw_preview_bar(x + 20, y + 24, w - 40, change)
             y += 42
 

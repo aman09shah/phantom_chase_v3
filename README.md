@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
-> October 2026; 1.9.0 is the next update, with 1533 tests passing. It also builds as a Windows
+> October 2026; 1.9.0 is the next update, with 1564 tests passing. It also builds as a Windows
 > installer (see *Building the application*).
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -97,7 +97,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
 - **Gamepad:** `A` jump, `X` shoot, `LT` or `RT` dash, `B` for Breakthrough, left stick, d-pad left or `LB` for Holdback, the right stick to aim a trap, `Start` to pause.
 
 ## Scoring and progression
-- **Score:** 10 points per metre and 25 per coin. Coins collected in a row build a combo: 10 in a row doubles what each coin is worth, 20 in a row triples it. Missing one starts a 4.5 s clock, drawn as a red bar under the combo: the next coin before it runs out keeps the combo going. The Score Multiplier doubles everything.
+- **Score:** 10 points per metre and 25 per coin. Coins collected in a row build a combo, and it pays in tiers: x2 from 25 in a row, x3 from 75, x4 from 150, x5 from 300, each new tier refilling the trap. Missing a coin starts a 1.75 s clock, drawn as the ring around the combo: the next coin before it runs out keeps it going. A hit that costs a pip ends it (one the shield takes, or a dash goes through, does not), and the badge shatters with COMBO LOST. Style feeds it: a coin over a gap or off a launch pad counts 2, a perfect dash adds 5, a trap that jams the Phantom 5, a laser gate powered down on its strip 3. The Score Multiplier doubles everything.
 - **Speed** rises towards 1.9× the starting speed and levels off. Pressure keeps growing after that: the Heli Bomber drops more often, and spikes, which join the walls about half a minute in, make up a growing share of obstacles.
 - **Threats:** the Cyber Gun charges a shot at players who go a while without being hit. Heli Bomber bombs land where you will be in a second, under a red marker.
 - **Shop:** abilities and upgrades have levels at rising prices. Each continue in a run costs double the last: 100, 200, then 400 coins.

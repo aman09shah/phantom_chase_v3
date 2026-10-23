@@ -94,7 +94,9 @@ PIP_FLASH_S = 0.12              # a lost pip goes white once...
 PIP_BREAK_S = 0.45              # ...then breaks off
 HIT_S = 0.3                     # the plate answers a hit
 READY_LIT_S, READY_GLOW_S = 0.25, 0.45
-COMBO_UP_S = 0.4
+COMBO_UP_S = 0.4                # a new tier: the multiplier pops and a ring bursts from the badge
+COMBO_LOST_S = 0.9              # a lost combo: the badge's ring shatters and COMBO LOST fades under it
+LOST_RED = (255, 70, 80)
 
 
 # ---- what the game hands over ---------------------------------------------------------------
@@ -173,6 +175,8 @@ class Moments:
     dash_ready_age: float | None = None
     bt_ready_age: float | None = None
     combo_up_age: float | None = None
+    combo_lost_age: float | None = None
+    combo_lost: int = 0         # how long the combo that was lost was
 
 
 class Watch:
@@ -191,13 +195,14 @@ class Watch:
         self.at = {}
         self.gain = 0
         self.lost = range(0)
+        self.combo_lost = 0
 
     def observe(self, run, st, now):
         if run is not self.run or self.seen is None:
-            self.run, self.at, self.gain, self.lost = run, {}, 0, range(0)
+            self.run, self.at, self.gain, self.lost, self.combo_lost = run, {}, 0, range(0), 0
             self.seen = self._snapshot(st)
             return Moments()
-        coins, pips, dash, bt, mult = self.seen
+        coins, pips, dash, bt, mult, combo = self.seen
         gap = 1 / HUD_MAX_FLASH_HZ
         if st.coins > coins:
             if now - self.at.get('coin', -self.LONG_AGO) >= gap:
@@ -215,17 +220,21 @@ class Watch:
             self.at['bt'] = now
         if st.mult > mult:
             self.at['combo'] = now
+        # Lost: it only ever goes down by breaking, and a coin the same frame starts it at 1
+        if combo > 1 and st.combo < combo and st.combo <= 2:
+            self.at['combo_lost'], self.combo_lost = now, combo
         self.seen = self._snapshot(st)
 
         def age(key):
             when = self.at.get(key)
             return None if when is None else max(0.0, now - when)
         return Moments(coin_age=age('coin'), coin_gain=self.gain, lost_age=age('lost'), lost=self.lost,
-                       dash_ready_age=age('dash'), bt_ready_age=age('bt'), combo_up_age=age('combo'))
+                       dash_ready_age=age('dash'), bt_ready_age=age('bt'), combo_up_age=age('combo'),
+                       combo_lost_age=age('combo_lost'), combo_lost=self.combo_lost)
 
     @staticmethod
     def _snapshot(st):
-        return (st.coins, st.pips, st.dash is not None and st.dash.ready, st.bt.ready, st.mult)
+        return (st.coins, st.pips, st.dash is not None and st.dash.ready, st.bt.ready, st.mult, st.combo)
 
 
 @dataclass
@@ -870,6 +879,63 @@ def _combo(surf, st, mo, t, out):
     r2 = text_ink(surf, sub, size, mix(col, WHITE, 0.3) if on else (90, 90, 120), cx, cy + 17, anchor='centre',
                   shadow=0)
     out.texts.append(('combo_count', sub, r2, plate_r.inflate(-14, -6)))
+    if mo.combo_up_age is not None and mo.combo_up_age < COMBO_UP_S:
+        _combo_burst(surf, mo.combo_up_age / COMBO_UP_S, col, out)
+    if mo.combo_lost_age is not None and mo.combo_lost_age < COMBO_LOST_S:
+        _combo_lost(surf, mo.combo_lost_age / COMBO_LOST_S, mo.combo_lost, out)
+
+
+def _combo_burst(surf, u, col, out):
+    """A new tier: one ring swells out of the badge and fades.  Once, never a strobe."""
+    cx, cy = COMBO_C
+    r = round(COMBO_R + 4 + 22 * out_cubic(u))
+    a = int(230 * (1 - u))
+    img = ring(r, 4, 1.0, (*mix(col, WHITE, 0.4), 255))
+    img.set_alpha(a)
+    blit_centred(surf, img, (cx, cy))
+    img.set_alpha(None)
+    out.rects['combo_burst'] = pygame.Rect(cx - r, cy - r, 2 * r, 2 * r)
+
+
+SHARDS = 8
+SHARD_SHARE = 0.5              # the shards fly for this share of COMBO_LOST_S...
+SHARD_END = (150, 40, 55)
+LOST_HOLD = 0.45               # ...and the words hold for this share before they fade
+
+
+def _combo_lost(surf, u, n, out):
+    """A lost combo: the ring's pieces fly off and fall, and COMBO LOST fades under the badge."""
+    cx, cy = COMBO_C
+    fade = 1.0 if u < LOST_HOLD else 1 - (u - LOST_HOLD) / (1 - LOST_HOLD)   # read first, then gone
+    v = u / SHARD_SHARE
+    if v < 1:                                       # the ring's pieces are gone before the words
+        for i in range(SHARDS):
+            a = 2 * math.pi * (i + 0.5) / SHARDS
+            d = COMBO_R - 3 + 24 * out_cubic(v)
+            x, y = cx + d * math.cos(a), cy + d * math.sin(a) + 16 * v * v
+            tx, ty = -math.sin(a + 2 * v), math.cos(a + 2 * v)
+            half = 7 * (1 - 0.6 * v)
+            gfx.line(surf, mix(LOST_RED, SHARD_END, v), (x - tx * half, y - ty * half),
+                     (x + tx * half, y + ty * half), 4)
+    words = "COMBO LOST"
+    y = cy + COMBO_R + 16
+    alpha = int(255 * fade)
+    img = text_surface(words, 18, LOST_RED)
+    img.set_alpha(alpha)
+    r = img.get_rect(midtop=(cx, round(y)))
+    r.right = min(r.right, WIDTH - 6)
+    plate(surf, r.inflate(14, 6), (8, 8, 18, int(190 * fade)), 6)
+    gfx.blit(surf, img, r.topleft)
+    img.set_alpha(None)
+    out.texts.append(('combo_lost', words, r, r.inflate(14, 6)))
+    if n:
+        count = f"{n:,}"
+        img = text_surface(count, 15, WHITE)
+        img.set_alpha(alpha)
+        r2 = img.get_rect(midtop=(r.centerx, r.bottom + 4))
+        gfx.blit(surf, img, r2.topleft)
+        img.set_alpha(None)
+        out.texts.append(('combo_lost_count', count, r2, r2.inflate(14, 6)))
 
 
 def text_box(words, size, cx, mid_y):

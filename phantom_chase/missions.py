@@ -32,7 +32,8 @@ CATEGORIES = ('run', 'skill', 'try')
 Spec = namedtuple('Spec', 'category words stat base step ceiling total best needs')
 
 # The first asks and ceilings come from what runs actually do (scripted players, 150 s cap, 60
-# runs: median 380-460 m, 90-100 coins, 75-coin combos, 4-6 launch pads, 2 power-ups, district 2,
+# runs: median 380-460 m, 90-100 coins, 30-coin combos (75 before a hit broke them), 4-6 launch pads,
+# 2 power-ups, district 2,
 # 0-1 perfect dashes, 2-4 stuns): a first ask most runs reach, a ceiling a good run reaches.
 POOL = {
     'distance': Spec('run', "Run {n} m in one run", 'distance', 250, 100, 2500, False, 'best_distance_m', ()),

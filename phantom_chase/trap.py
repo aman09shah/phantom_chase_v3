@@ -154,7 +154,7 @@ def static_seed(frame):
 
 class Charge:
     """The one trap held: ready, or recharging on its timer.  Where the charge comes from is
-    here and nowhere else, so the combo rework can earn it another way."""
+    here and nowhere else: the timer, and a refill for every new combo tier."""
 
     def __init__(self, full):
         self.full = full
@@ -174,6 +174,10 @@ class Charge:
 
     def spend(self):
         self.left = self.full
+
+    def refill(self):
+        """Ready at once: a new combo tier earns it, whatever the timer says."""
+        self.left = 0
 
 
 # ---- how it looks ------------------------------------------------------------------------------

@@ -529,12 +529,23 @@ DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_
 # Scores used to add 500 for every coin still held at death, which was worth
 # three times the run itself and made the high score a count of coins not
 # spent.  Saves scored that way have no score_version (see Game.__init__).
-SCORE_VERSION = 2
+# Version 3: the combo breaks on a hit and pays in COMBO_TIERS, up to x5, where it never broke
+# and paid x3 from 20 coins on -- so a version 2 high score is kept apart as well.
+SCORE_VERSION = 3
 
 
 def combo_multiplier(streak):
     """What a coin is worth, in COIN_POINTS, when it makes the streak *streak* long."""
-    return min(COMBO_MAX_MULT, 1 + streak // COMBO_STEP)
+    return 1 + sum(streak >= at for at in COMBO_TIERS)
+
+
+def combo_progress(streak):
+    """How far *streak* is from the tier it is in to the next, 0..1; None at the top."""
+    tier = combo_multiplier(streak) - 1
+    if tier >= len(COMBO_TIERS):
+        return None
+    lo = COMBO_TIERS[tier - 1] if tier else 0
+    return (streak - lo) / (COMBO_TIERS[tier] - lo)
 
 
 def score_breakdown(player, owned_abilities):
@@ -1976,6 +1987,8 @@ class Player:
         self.catching_breath = 0.0      # how far Holdback is speeding the dash's and charge's recharge, 0-1
         self.combo = 0; self.best_combo = 0   # coins collected in a row...
         self.combo_grace = 0                  # ...and, after a miss, frames left to collect the next
+        self.combo_broke = None               # (why, how long) when it ended this frame, for SimCore
+        self.pad_flight = False               # in the air off a launch pad, until landing: style
         self.rank_bonus = 0.0                 # the missions' rank, as a share more score (Game.start_game)
         self.coin_points = 0                   # points from coins, at the combo value of each pickup
         self.distance = 0.0
@@ -1984,6 +1997,18 @@ class Player:
     def get_rect(self):
         return pygame.Rect(int(self.world_x) - self.width//2,
                            int(self.y) - self.height, self.width, self.height)
+
+    def take_hit(self, damage, cause):
+        """Every hit that costs a pip comes through here, and it ends the combo.  A hit the shield
+        takes or the dash goes through never gets here: it costs nothing."""
+        self.health -= damage
+        self.last_hurt_by = cause
+        self.break_combo('hit')
+
+    def break_combo(self, why):
+        if self.combo:
+            self.combo_broke = (why, self.combo)
+        self.combo, self.combo_grace = 0, 0
 
     def launch(self, power=LAUNCH_POWER):
         """Thrown upwards by a pad.
@@ -1995,6 +2020,7 @@ class Player:
         self.on_ground = False
         self.launch_lock = LAUNCH_LOCK_FRAMES
         self.launched = True
+        self.pad_flight = True
         self.jumps_left = 2 if self.can_double_jump else 1
         self.coyote_timer = 0
         self.state = "jump"
@@ -3283,8 +3309,7 @@ class ChaserEnemy:
             pdy = fb.y - (player.y - player.height//2)
             if fb.active and math.hypot(pdx, pdy) < 25 and player.invincible == 0:
                 if player.shield_timer <= 0:
-                    player.health -= PHANTOM_FIREBALL_DAMAGE; player.invincible = SHOT_INVINCIBLE_FRAMES
-                    player.last_hurt_by = 'phantom_shot'
+                    player.take_hit(PHANTOM_FIREBALL_DAMAGE, 'phantom_shot'); player.invincible = SHOT_INVINCIBLE_FRAMES
                     self.shot_landed = True
                 fb.active = False
             if not fb.active: self.fireballs.remove(fb)
@@ -3307,8 +3332,7 @@ class ChaserEnemy:
         if d < 40 and player.invincible == 0:
             self.contact_count += 1   # reward signal (env diffs this)
             if player.shield_timer <= 0:
-                player.health -= PHANTOM_CONTACT_DAMAGE
-                player.last_hurt_by = 'phantom'
+                player.take_hit(PHANTOM_CONTACT_DAMAGE, 'phantom')
                 sound.play('damage')
                 camera.add_shake(8)
                 particles.emit(player.world_x, player.y - player.height//2, 8, NEON_RED,
@@ -3644,8 +3668,7 @@ class CyberGun:
             crossed = ahead > 0 >= dx           # went through the runner between two frames
             if (abs(dx) < 25 or crossed) and abs(dy) < 30 and player.invincible == 0:
                 if player.shield_timer <= 0:
-                    player.health -= CYBER_GUN_DAMAGE
-                    player.last_hurt_by = 'cyber_gun'
+                    player.take_hit(CYBER_GUN_DAMAGE, 'cyber_gun')
                     player.invincible = SHOT_INVINCIBLE_FRAMES
                     sound.play('damage')
                     particles.emit(player.world_x, player.y - player.height // 2,
@@ -3794,8 +3817,7 @@ class HeliBomb:
         dy = (player.y - player.height // 2) - self.y
         if math.hypot(dx, dy) < self.blast_radius and player.invincible == 0:
             if player.shield_timer <= 0:
-                player.health -= self.damage
-                player.last_hurt_by = 'bomb'
+                player.take_hit(self.damage, 'bomb')
                 player.invincible = SHOT_INVINCIBLE_FRAMES
                 sound.play('damage')
 
@@ -6933,7 +6955,7 @@ class SimCore:
         return traps.flight(x, y, *traps.aim_velocity(self.trap_aim), self._trap_solids())
 
     def _charge_trap(self):
-        """The trap's charge, from the one place it comes from: a timer, for now."""
+        """The trap's charge, from its timer (a new combo tier refills it: _feed_combo)."""
         if self.player.can_trap:
             self.trap_charge.tick()
 
@@ -7003,11 +7025,25 @@ class SimCore:
         if t.x < self.camera.x - WIDTH:
             self.trap = None                            # far behind: the chase has left it
 
+    def _feed_combo(self, n, events):
+        """*n* more on the combo -- a coin, or a move with style -- and its clock stopped.  A new
+        tier is an event, and refills the trap at once."""
+        p = self.player
+        before = combo_multiplier(p.combo)
+        p.combo += n
+        p.combo_grace = 0
+        p.best_combo = max(p.best_combo, p.combo)
+        after = combo_multiplier(p.combo)
+        if after > before:
+            events['combo'] = ('tier', after)
+            self.trap_charge.refill()
+
     def _jam(self, e, events):
         """A trap sprung on *e*.  A set piece being warned is called off, and can come again
         in this district once the jam is over: it is a trick like the rest."""
         e.jam(TRAP_JAM_FRAMES)
         self.jams += 1
+        self._feed_combo(COMBO_STYLE_JAM, events)
         events['jammed'] = 'echo' if e.is_echo else 'phantom'
         if e is self.enemy and self.setpiece is not None:
             kind = self.setpiece[0]
@@ -7057,7 +7093,7 @@ class SimCore:
         self.camera.add_shake(10)
         self.sound.play('damage')
 
-    def _update_lasers(self):
+    def _update_lasers(self, events):
         """The laser gates.  Each is armed until the runner holds back on its strip (Holdback
         eased in to LASER_GATE_TRIGGER with the runner's front in its zone), which powers it
         down until the runner is past; then it re-arms.  Armed, its beam costs the runner a pip
@@ -7081,12 +7117,12 @@ class SimCore:
                 else:
                     gate.rearm(frame)           # past: armed again, for the Phantom behind
                     self.sound.play('static_click')
+                    self._feed_combo(COMBO_STYLE_GATE, events)  # got through by holding back
             if not gate.live(frame):
                 continue
             if pr.colliderect(beam) and p.invincible == 0:
                 if p.shield_timer <= 0:
-                    p.health -= LASER_GATE_DAMAGE
-                    p.last_hurt_by = 'laser_gate'
+                    p.take_hit(LASER_GATE_DAMAGE, 'laser_gate')
                     self.sound.play('damage')
                     self.camera.add_shake(6)
                     self.particles.emit(p.world_x, p.y - p.height // 2, 12, (255, 90, 120),
@@ -7133,8 +7169,7 @@ class SimCore:
         """Down a pit: a pip, like any hit, and back on the street past it -- or, on the last
         pip, the end of the run.  It used to be the end of the run whatever was left."""
         p = self.player
-        p.health -= PIT_DAMAGE
-        p.last_hurt_by = 'pit'
+        p.take_hit(PIT_DAMAGE, 'pit')
         self.sound.play('damage')
         self.camera.add_shake(6)
         if p.health > 0:
@@ -7180,7 +7215,8 @@ class SimCore:
         changes game state and never touches the save file.
         """
         events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False, 'setpiece': None,
-                  'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0}
+                  'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
+                  'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
         for blast in self.blasts:
             blast.age += 1
         self.blasts = [b for b in self.blasts if b.age < ADRENALINE_FRAMES]
@@ -7235,6 +7271,8 @@ class SimCore:
             events['perfect'] = True
         if self.player.dash_started and self._perfect_dash():
             events['perfect'] = True
+        if events['perfect']:
+            self._feed_combo(COMBO_STYLE_PERFECT, events)
         if self.player.y > HEIGHT + PIT_FALL_PX:
             self._fell()
 
@@ -7327,6 +7365,8 @@ class SimCore:
 
 
         # Coin collection
+        if self.player.on_ground:
+            self.player.pad_flight = False      # landed: the flight off a pad is over
         base_collect = COIN_PICKUP_RADIUS_UPGRADED if self.owned_abilities.get('magnet_upgrade') else COIN_PICKUP_RADIUS
         ran = max(0.0, self.player.world_x - ran_from)
         for coin in self.world.coins:
@@ -7349,9 +7389,9 @@ class SimCore:
                 if math.hypot(dx, dy) < collect_range:
                     coin.collected = True; self.player.coins += 1
                     self.player.coins_collected += 1
-                    self.player.combo += 1
-                    self.player.combo_grace = 0
-                    self.player.best_combo = max(self.player.best_combo, self.player.combo)
+                    # In the air over a gap, or in the flight off a pad, a coin is style
+                    air = not self.player.on_ground and (coin.kind == 'trail' or self.player.pad_flight)
+                    self._feed_combo(COMBO_STYLE_AIR if air else 1, events)
                     self.player.coin_points += COIN_POINTS * combo_multiplier(self.player.combo)
                     self.sound.play('coin')
                     self.particles.emit(coin.x, coin.y, 6, NEON_YELLOW,
@@ -7366,7 +7406,7 @@ class SimCore:
         if self.player.combo_grace:             # the clock a miss started
             self.player.combo_grace -= 1
             if not self.player.combo_grace:
-                self.player.combo = 0
+                self.player.break_combo('clock')
 
         # Launch pads — checked before the power-ups so a pad under one still fires
         body = self.player.get_rect()
@@ -7413,8 +7453,7 @@ class SimCore:
                 # Spikes hurt and bounce the player off; they block nothing
                 if pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0:
                     if self.player.shield_timer <= 0:
-                        self.player.health -= obs.info['damage']
-                        self.player.last_hurt_by = 'spikes'
+                        self.player.take_hit(obs.info['damage'], 'spikes')
                         self.sound.play('damage')
                         self.camera.add_shake(6)
                         self.particles.emit(self.player.world_x, self.player.y, 8, NEON_RED,
@@ -7452,7 +7491,7 @@ class SimCore:
                         self.player.vx = 0
 
 
-        self._update_lasers()
+        self._update_lasers(events)
 
         # Enemy obstacle collision is now handled inside ChaserEnemy.update()
         # with proper sub-step physics to prevent tunneling at high speed
@@ -7467,6 +7506,9 @@ class SimCore:
         if watch:
             watch(body_before, hunter_body_state(self.player))
 
+        if self.player.combo_broke is not None:  # a hit or the clock ended it this frame
+            events['combo'] = ('lost', *self.player.combo_broke)
+            self.player.combo_broke = None
         events['died'] = self.player.health <= 0
         return events
 
@@ -7737,9 +7779,10 @@ class Game:
                               or saveguard.check(self.save_data) == 'edited')
         self.high_score = self.save_data.get('high_score', 0)
         if self.save_data and self.save_data.get('score_version', 1) < SCORE_VERSION:
-            # Scored under the old rules (+500 per coin held at death): no run
-            # under the current rules could ever beat it.  Kept on the Stats screen.
-            self.legacy_high_score = self.high_score
+            # Scored under old rules (+500 per coin held at death, or a combo that never broke):
+            # no run under the current rules could fairly be held to it.  Kept on the Stats
+            # screen, the higher of it and any older one, as both are old scoring.
+            self.legacy_high_score = max(self.high_score, self.save_data.get('legacy_high_score', 0))
             self.high_score = 0
         else:
             self.legacy_high_score = self.save_data.get('legacy_high_score', 0)
@@ -10072,7 +10115,7 @@ class Game:
             big=big, small=small, big_size=40 if self.tutorial else 56,
             coins=p.coins, combo=p.combo, mult=mult,
             combo_clock=p.combo_grace / COMBO_GRACE_FRAMES if p.combo_grace else 1.0,
-            combo_next=(p.combo % COMBO_STEP) / COMBO_STEP if mult < COMBO_MAX_MULT else None,
+            combo_next=combo_progress(p.combo),
             effects=self._hud_effects())
 
     def _trap_keys_short(self):
@@ -10484,7 +10527,12 @@ class Game:
             ("SCORING", NEON_YELLOW, [
                 "10 points per metre, plus 25 points per coin collected.",
                 f"COMBO — coins collected in a row. Miss one and you have {COMBO_GRACE_FRAMES / 60:g} s to collect the next, or it resets.",
-                "  10 in a row doubles what each coin is worth; 20 in a row triples it.",
+                "  A hit that costs a pip ends it; one your shield takes, or a dash goes through, does not.",
+                "  " + ", ".join(f"x{i + 2} from {at}" for i, at in enumerate(COMBO_TIERS))
+                + " in a row: what each coin is worth. Each new tier refills your trap.",
+                f"  STYLE: a coin over a gap or off a launch pad counts {COMBO_STYLE_AIR}; a perfect dash adds"
+                f" {COMBO_STYLE_PERFECT},",
+                f"  a trap that jams the Phantom {COMBO_STYLE_JAM}, a laser gate you hold back through {COMBO_STYLE_GATE}.",
                 "Spending coins in the shop never lowers your score.",
                 "Score Multiplier (shop) doubles the whole score.",
             ]),

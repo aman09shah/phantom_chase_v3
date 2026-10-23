@@ -212,12 +212,12 @@ def test_every_text_fits_its_plate(g, monkeypatch, case):
         g.input.bindings['dash'] = max((getattr(pg, k) for k in dir(pg) if k.startswith("K_")),
                                        key=lambda key: len(game.key_label(key)))
     elif case == "combo_x5":
-        monkeypatch.setattr(game, "COMBO_MAX_MULT", 5)
-        p.combo = 5 * game.COMBO_STEP + 777
-        assert game.combo_multiplier(p.combo) == 5
+        p.combo = game.COMBO_TIERS[-1] + 777          # the real top tier, with a long count
+        assert game.combo_multiplier(p.combo) == game.COMBO_MAX_MULT == 5
     elif case == "combo_x100":
-        monkeypatch.setattr(game, "COMBO_MAX_MULT", 100)
-        p.combo = 100 * game.COMBO_STEP + 7777
+        monkeypatch.setattr(game, "COMBO_TIERS", tuple(range(1, 100)))
+        p.combo = 7777
+        assert game.combo_multiplier(p.combo) == 100
     elif case == "threats":
         _busy(g)
     elif case == "daily_and_revives":
@@ -379,12 +379,13 @@ def test_every_power_up_and_threat_has_a_chip(g):
 
 def test_the_combo_shows_its_count_its_multiplier_and_the_way_to_the_next(g):
     p = g.player
-    p.combo = 14
+    lo, hi = game.COMBO_TIERS[0], game.COMBO_TIERS[1]
+    p.combo = lo + 7
     layout = draw(g)
     words = texts(layout)
-    assert words['combo_mult'] == f"x{game.combo_multiplier(14)}" and words['combo_count'] == "14"
-    assert g._hud_state().combo_next == pytest.approx((14 % game.COMBO_STEP) / game.COMBO_STEP)
-    p.combo = game.COMBO_STEP * game.COMBO_MAX_MULT + 3
+    assert words['combo_mult'] == "x2" and words['combo_count'] == f"{lo + 7}"
+    assert g._hud_state().combo_next == pytest.approx(7 / (hi - lo))
+    p.combo = game.COMBO_TIERS[-1] + 3
     assert g._hud_state().combo_next is None                   # at the top there is no next
 
 

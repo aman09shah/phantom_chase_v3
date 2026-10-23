@@ -27,6 +27,8 @@ Pieces are placed by their offset from the section's start:
 
 from dataclasses import dataclass
 
+from phantom_chase.tuning import COMBO_TIERS
+
 RUNWAY = 400                # clear street at every section start: room to read the prompt
 
 NEED_KINDS = frozenset({'jump', 'holdback', 'double_jump', 'dash', 'aero_dash', 'breakthrough', 'vent',
@@ -111,7 +113,7 @@ COURSE = (
             (('vent', 550), ('ledge', 780, 260, 260), ('pad', 1400)),
             need_prompts={'pad': 1}),
     Section('combo', "COINS AND THE COMBO", 2300,
-            ((0, None, "10 IN A ROW RAISES EVERY COIN: MISS ONE AND IT RESETS"),),
+            ((0, None, f"{COMBO_TIERS[0]} IN A ROW DOUBLES EVERY COIN: A HIT ENDS IT"),),
             (('combo', 10),),
             (('coins', 500, 12, 60, 25), ('coins', 1400, 12, 60, 25))),
     Section('powerups', "POWER-UPS", 1900,

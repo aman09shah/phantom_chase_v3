@@ -58,8 +58,14 @@ def play_run(sim, player, max_steps):
     sim.reset()
     met, unlocked = {}, {}
     died = False
+    perfect = 0
+    breaks = Counter()
     for step in range(1, max_steps + 1):
         events = sim.step(1 / FPS, player(sim, step))
+        perfect += bool(events["perfect"])
+        combo = events.get("combo")
+        if combo and combo[0] == "lost":
+            breaks[combo[1]] += 1
         t = round(sim.game_time, 2)
         for move in events["unlocked"]:
             unlocked[move] = t
@@ -75,6 +81,20 @@ def play_run(sim, player, max_steps):
         "cause": (sim.player.last_hurt_by or "unknown") if died else "survived",
         "unlocked": unlocked,
         "met": met,
+        # What the run earned and how its combo went, for the combo and the shop's prices
+        "coins": sim.player.coins,                  # banked at the end of the run
+        "coins_collected": sim.player.coins_collected,
+        "best_combo": sim.player.best_combo,
+        "breaks": dict(breaks),                     # combos lost, by 'hit' or 'clock'
+        "score": sim.score,
+        "perfect": perfect,
+        "district": sim.district + 1,
+        # ...and the rest of what the missions read (Game._track_run)
+        "stuns": sim.enemy.stun_count if sim.enemy is not None else 0,
+        "pads": sim.pads_taken,
+        "vent_s": sim.vent_frames // FPS,
+        "powerups": sim.powerups_taken,
+        "smashes": sim.bulkheads_broken,
     }
 
 

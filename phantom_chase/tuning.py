@@ -126,9 +126,8 @@ ARMOR_PIPS_PER_LEVEL = 1
 # its split echo) that touches it is JAMMED -- no stealth, rage, shield break, phase or shots,
 # and an active one ends at once -- and EXPOSED: the next dash that meets it is a perfect one,
 # whatever its timing, and pays.  docs/research/2026-10-22-rework-research.md, section 7.
-# Its charge is a timer for now, in one place (SimCore._charge_trap): the combo rework is to
-# earn it from combo tiers instead.
-TRAP_COOLDOWN = 900             # 15 s from a throw to the next trap
+# Its charge is a timer, in one place (trap.Charge), and every new combo tier refills it at once.
+TRAP_COOLDOWN = 900             # 15 s from a throw to the next trap, at the most
 TRAP_JAM_S = 5.0                # jammed (and exposed) this long
 TRAP_JAM_FRAMES = round(TRAP_JAM_S * 60)
 TRAP_PAYOUT_COINS = 10          # an exposed perfect dash pays this, and refills the dash and Breakthrough
@@ -383,12 +382,25 @@ COIN_MIN_GAP = 40               # no coin nearer another than this
 POWERUP_COIN_GAP = 45           # ...or a power-up
 POWERUP_CLEAR_PX = 60           # a power-up stands this far clear of walls, spikes and gaps
 COIN_POINTS = 25
-COMBO_STEP = 10                 # every 10 coins in a row raises what a coin is worth...
-COMBO_MAX_MULT = 3              # ...up to three times
+# The combo: coins in a row.  It never broke -- a 4.5 s clock after a miss, coins too dense for
+# it to run out, no hit touching it, and x3 from 20 coins on, so a 1,000-coin combo paid what a
+# 20-coin one did (docs/research/2026-10-22-rework-research.md, sections 1 and 3).  Now a hit
+# that costs a pip ends it (a shield's or a dash's does not), the clock is short, the tiers
+# climb, and a few deliberate moves feed it more than a coin.
+COMBO_TIERS = (25, 75, 150, 300)    # x2 from 25 in a row, x3 from 75, x4 from 150, x5 from 300
+COMBO_MAX_MULT = 1 + len(COMBO_TIERS)
 COMBO_MISS_PX = 120             # a coin this far behind the player was missed...
-COMBO_GRACE_FRAMES = 270        # ...and starts a 4.5 s clock: a coin before it runs out keeps the combo.
-                                # One miss used to end it outright; 4.5 s reaches the next street
-                                # line of coins (STREET_LINE_EVERY) even at the slowest speed.
+COMBO_GRACE_S = 1.75            # ...and starts this clock: a coin before it runs out keeps the combo.
+COMBO_GRACE_FRAMES = round(COMBO_GRACE_S * 60)
+# Sized for full speed, which the runner is at by itself: miss a street line's last coin at the
+# slowest full speed (the run's start) and the next line is still in reach.  Drift back to the
+# street's pace after a miss and it is not -- the old 4.5 s was sized for that pace.
+# Style: what a few deliberate moves add to the combo, where a coin adds 1.
+COMBO_STYLE_AIR = 2             # a coin taken in the air over a gap, or in the flight off a launch pad
+COMBO_STYLE_PERFECT = 5         # a perfect dash
+COMBO_STYLE_JAM = 5             # a trap that jams the Phantom or its echo
+COMBO_STYLE_GATE = 3            # a laser gate got through by holding back
+# Each new tier also refills the trap at once (SimCore._feed_combo); TRAP_COOLDOWN stays the floor.
 
 # ---- continues --------------------------------------------------------------------------
 # A continue costs a revive token, never coins: continues used to take 100, then 200,

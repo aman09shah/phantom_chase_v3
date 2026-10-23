@@ -100,6 +100,17 @@ def test_the_guide_gives_the_combos_clock(g):
     assert f"{game.COMBO_GRACE_FRAMES / 60:g} s to collect the next" in _guide(g)
 
 
+def test_the_guide_gives_the_combos_tiers_and_style_from_the_constants(g, monkeypatch):
+    text = _guide(g)
+    for i, at in enumerate(game.COMBO_TIERS):
+        assert f"x{i + 2} from {at}" in text
+    assert "A hit that costs a pip ends it" in text
+    monkeypatch.setattr(game, "COMBO_TIERS", (11, 22, 33, 44))
+    monkeypatch.setattr(game, "COMBO_STYLE_PERFECT", 9)
+    text = _guide(g)
+    assert "x5 from 44" in text and "a perfect dash adds 9" in text
+
+
 def test_the_guide_teaches_holdback_with_the_games_full_speed(g, monkeypatch):
     """It said RIGHT / D sprints at 1.5x, typed in: the runner is at full speed by itself now,
     and the number it gives for that comes from the tuning."""

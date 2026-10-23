@@ -265,30 +265,26 @@ def test_a_combo_is_coins_in_a_row_and_a_miss_starts_its_clock(g):
     sim, p = g.sim, g.sim.player
     sim.world.coins.clear()
     gained = []
-    for _ in range(12):
+    first = game.COMBO_TIERS[0]
+    for _ in range(first + 2):
         sim.world.coins.append(game.Coin(p.world_x, p.y - p.height // 2))
         before = p.coin_points
         g.update(1 / 60)
         gained.append(p.coin_points - before)
-    assert p.combo == 12
-    assert gained == [game.COIN_POINTS] * 9 + [2 * game.COIN_POINTS] * 3
+    assert p.combo == first + 2
+    assert gained == [game.COIN_POINTS] * (first - 1) + [2 * game.COIN_POINTS] * 3
     sim.world.coins.append(game.Coin(p.world_x - game.COMBO_MISS_PX - 10, 0))   # behind, out of reach
     g.update(1 / 60)
-    assert p.combo == 12 and p.combo_grace > 0          # one miss no longer ends it: the clock starts
+    assert p.combo == first + 2 and p.combo_grace > 0   # one miss no longer ends it: the clock starts
     for _ in range(game.COMBO_GRACE_FRAMES // 2):
         g.update(1 / 60)
     sim.world.coins.append(game.Coin(p.world_x, p.y - p.height // 2))
     g.update(1 / 60)
-    assert p.combo == 13 and p.combo_grace == 0         # a coin in time keeps it going
+    assert p.combo == first + 3 and p.combo_grace == 0  # a coin in time keeps it going
     sim.world.coins.append(game.Coin(p.world_x - game.COMBO_MISS_PX - 10, 0))
     for _ in range(game.COMBO_GRACE_FRAMES + 2):
         g.update(1 / 60)
-    assert p.combo == 0 and p.best_combo == 13          # the clock ran out
-
-
-def test_the_combo_gives_more_time_than_the_gap_between_coin_lines():
-    """At the slowest run speed, the next street line of coins is in reach before it runs out."""
-    assert game.COMBO_GRACE_FRAMES * game.BASE_SCROLL_SPEED > game.STREET_LINE_EVERY
+    assert p.combo == 0 and p.best_combo == first + 3   # the clock ran out (tests/test_combo.py sizes it)
 
 
 def test_distance_is_most_of_a_clean_runs_score():

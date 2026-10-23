@@ -31,6 +31,15 @@ def g(shell):
     return shell
 
 
+def _price(key, level):
+    """What level *level* + 1 of *key* costs, from the table."""
+    return next(levels for k, _n, _c, levels in game.SHOP_ITEMS if k == key)[level][0]
+
+
+def _skin_price(key):
+    return next(price for k, _n, _d, price in game.SKINS if k == key)
+
+
 def _row(g, key):
     return next(r for r in g._all_shop_rows() if r["key"] == key)
 
@@ -85,7 +94,7 @@ def test_the_shop_opens_on_abilities(g):
 def test_a_save_from_before_levels_reads_as_level_one(g):
     g.owned_abilities.update({"shoot": True, "dash": True, "score_mult": True})
     blaster = _row(g, "shoot")
-    assert blaster["label"].endswith("Lv 1/3") and blaster["price"] == 150
+    assert blaster["label"].endswith("Lv 1/3") and blaster["price"] == _price("shoot", 1)
     assert _row(g, "score_mult")["state"] == "owned"
 
 
@@ -110,7 +119,8 @@ def test_progression_lasts_several_times_longer_than_it_did():
 
 
 def test_skins_buy_then_equip(g):
-    g.total_coins = 1000
+    both = _skin_price("pink") + _skin_price("green")
+    g.total_coins = both + 400
     assert g._buy(_row(g, "pink")) and g.owned_abilities["skin"] == "pink"
     assert g._buy(_row(g, "green")) and g.owned_abilities["skin"] == "green"
     assert _row(g, "pink")["state"] == "equip"
@@ -118,15 +128,16 @@ def test_skins_buy_then_equip(g):
     assert not g._buy(_row(g, "pink"))                 # already worn
 
 
-def test_something_is_for_sale_within_two_first_runs():
-    # A first run earns about 46 coins.  The moves themselves are earned by
-    # distance, so the shop has to offer something within a couple of runs.
+def test_something_is_for_sale_within_a_few_first_runs():
+    # The moves themselves are earned by distance, so the shop has to offer something within
+    # a few runs of a new player's (a first level costs about one of Aman's runs: test_economy).
     cheapest = min(price for _, _, _, levels in game.SHOP_ITEMS for price, _ in levels if price)
-    assert cheapest <= 100
+    cheapest = min(cheapest, *(c[3] for c in game.CONSUMABLES))
+    assert cheapest <= 3 * game.NEW_PLAYER_RUN_COINS
 
 
 def test_the_shop_works_from_the_keyboard(g):
-    g.total_coins = 160
+    g.total_coins = _price("shoot", 1) + 10
     g.owned_abilities["shoot"] = 1
     g._open_shop_tab("skins")                          # the one tab long enough to scroll
     g._handle_shop_key(pg.K_DOWN)
@@ -232,9 +243,10 @@ def test_a_consumable_says_it_is_for_one_run(g):
 
 
 def test_the_preview_counts_what_is_left_and_what_is_short(g):
-    g.total_coins = 1_000
-    assert g._shop_preview(_row(g, "spare_pip"))["left"] == 750
-    g.total_coins = 100
+    price = _row(g, "spare_pip")["price"]
+    g.total_coins = 1_000 + price
+    assert g._shop_preview(_row(g, "spare_pip"))["left"] == 1_000
+    g.total_coins = price - 150
     assert g._shop_preview(_row(g, "spare_pip"))["left"] == -150
 
 

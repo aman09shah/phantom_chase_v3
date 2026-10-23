@@ -450,26 +450,54 @@ def seconds_text(frames):
     return f"{round(frames / 60, 1):g} s"
 
 
+# The price list.  Half the shop went in two or three good runs: levels at 75-480 against a
+# median run of 667 coins, every upgrade 2,965 in all (docs/research/2026-10-22-rework-research.md).
+# Now the moves are still earned by distance; the first paid level of each line costs about one
+# run, each level after it twice the last, and every upgrade comes to ~45 runs.  Measured
+# (tools/sim_careers.py, 2026-10-23), a run banks:
+#   Aman's own runs (5 min)                          667, plus ~160 from missions (24% of income)
+#   the scripted players, 5-min runs                 ~520, plus ~150 from missions
+#   the scripted players, as they play (~1 min)      ~95, plus ~50 from missions (~70 a run over 40 runs)
+# Per minute they are close (134 against 93): a shorter run is a cheaper one, not a poorer player.
+# Coins are not worth more deeper in a run: a long run already earns in proportion, and a bonus a
+# district would make it grow with the square of the run's length, so no one price list could
+# suit a one-minute player and a five-minute one.
+SHOP_REFERENCE_RUN_COINS = 667  # Aman's median run: what "a run" means here
+NEW_PLAYER_RUN_COINS = 250      # a scripted player's first five runs, missions included
+SHOP_FIRST_PRICE = 700          # the first paid level of every line: about a run
+SHOP_PRICE_GROWTH = 2           # and each level after it, twice the one before
+
+
+def level_prices(n):
+    """The prices of a line's *n* paid levels: SHOP_FIRST_PRICE, then each SHOP_PRICE_GROWTH times the last."""
+    return tuple(SHOP_FIRST_PRICE * SHOP_PRICE_GROWTH ** i for i in range(n))
+
+
+SCORE_MULT_PRICE = 10_000       # it doubles the score and nothing else: a long goal, not a necessity
+
+
 SHOP_ITEMS = (
     # A price of None is a level earned by distance (MOVE_UNLOCKS_M), not bought
     ('shoot', 'Neural Blaster', 'ability', (
         (None, 'Shoot fireballs backward (F)'),
-        (150, f'Faster recharge: {seconds_text(FIREBALL_COOLDOWN_MAX)} -> {seconds_text(FIREBALL_COOLDOWN_FAST)}'),
-        (300, f'Longer stun: {seconds_text(FIREBALL_STUN)} -> {seconds_text(FIREBALL_STUN_LONG)}'))),
+        *zip(level_prices(2), (
+            f'Faster recharge: {seconds_text(FIREBALL_COOLDOWN_MAX)} -> {seconds_text(FIREBALL_COOLDOWN_FAST)}',
+            f'Longer stun: {seconds_text(FIREBALL_STUN)} -> {seconds_text(FIREBALL_STUN_LONG)}')))),
     ('dash', 'Phase Dash', 'ability', (
         (None, 'SHIFT: a burst of speed, invincible'),
-        (200, 'Aero Dash: a mid-air dash holds your height'),
-        (300, f'Faster recharge: {seconds_text(DASH_COOLDOWN)} -> {seconds_text(DASH_COOLDOWN_FAST)}'))),
+        *zip(level_prices(2), (
+            'Aero Dash: a mid-air dash holds your height',
+            f'Faster recharge: {seconds_text(DASH_COOLDOWN)} -> {seconds_text(DASH_COOLDOWN_FAST)}')))),
     ('double_jump', 'Anti-Grav Boots', 'ability', (
         (None, 'Jump again in mid-air'),)),
     ('armor_level', 'Reinforced Armor', 'upgrade',
-     tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in (75, 150, 250, 400))),
+     tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in level_prices(4))),
     ('revival_potion', 'Revival Potion', 'upgrade',
-     tuple((price, '+1 revive token at the start of every run') for price in (120, 240, 480))),
+     tuple((price, '+1 revive token at the start of every run') for price in level_prices(3))),
     ('magnet_upgrade', 'Coin Magnet+', 'upgrade', (
-        (100, 'Wider coin collection range'),)),
+        (level_prices(1)[0], 'Wider coin collection range'),)),
     ('score_mult', 'Score Multiplier', 'upgrade', (
-        (200, 'Doubles your score (not in the Daily Run)'),)),
+        (SCORE_MULT_PRICE, 'Doubles your score (not in the Daily Run)'),)),
 )
 # Perks -- Overclock, Featherweight and Ironclad, each a trade of one thing for another --
 # are out of the game for now, and may come back with the economy rework (their tables and
@@ -478,22 +506,22 @@ SHOP_ITEMS = (
 # kept only so a save from when they were skins can still be sorted (Game._migrate_trait_skins).
 RETIRED_PERKS = ('overclock', 'featherweight', 'ironclad')
 
+# Skins are long goals (real characters will take their place): ~2-10 runs each, ~46 for all.
 SKINS = (  # (skin, name, description, price)
-    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 300),
-    ('green', 'Toxic Green', 'Radioactive green glow', 300),
-    ('gold', 'Golden Elite', 'Prestigious golden finish', 800),
-    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 400),
-    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 400),
-    ('shadow', 'Shadow Purple', 'Dark void energy', 500),
-    ('acid', 'Acid Lime', 'Corrosive lime burn', 900),
-    ('cobalt', 'Cobalt Surge', 'Deep electric blue', 1100),
-    ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 1400),
+    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 1500),
+    ('green', 'Toxic Green', 'Radioactive green glow', 1500),
+    ('gold', 'Golden Elite', 'Prestigious golden finish', 4000),
+    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 2000),
+    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 2000),
+    ('shadow', 'Shadow Purple', 'Dark void energy', 2500),
+    ('acid', 'Acid Lime', 'Corrosive lime burn', 4500),
+    ('cobalt', 'Cobalt Surge', 'Deep electric blue', 5500),
+    ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 7000),
 )
 
 # ---- the shelf that never empties ---------------------------------------------------------
 # Everything above is bought once and owned for good, so the shop closes behind a player who
-# keeps at it: all of it comes to about 6,300 coins, against 320 a run and what the missions
-# pay on top.  Coins drive the combo and the combo drives the score, so the scoring verb was
+# keeps at it: all of it comes to some 61,000 coins, ~90 runs, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
 # left with nowhere to spend.  A consumable is bought again for every run, which is the only
 # shape of spend that cannot run out.
 #
@@ -503,6 +531,7 @@ SKINS = (  # (skin, name, description, price)
 # Run, which swaps the whole loadout for DAILY_LOADOUT.
 CONSUMABLE_MAX_STOCK = 3   # hoarding 65 runs' worth of pips is not spending, it is shopping once
 CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it adds))
-    ('spare_pip', 'Spare Pip', 'One more integrity pip, for one run', 250, ('armor_level', 1)),
-    ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 350, ('revival_potion', 1)),
+    # Half a run for a pip, three quarters for a revive: worth it on a run that matters, not on every one
+    ('spare_pip', 'Spare Pip', 'One more integrity pip, for one run', 350, ('armor_level', 1)),
+    ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 500, ('revival_potion', 1)),
 )

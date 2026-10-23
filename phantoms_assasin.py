@@ -45,6 +45,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import effects, hud, stats_view
+from phantom_chase import trap as traps
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
@@ -874,6 +875,18 @@ class InputState:
             except pygame.error:
                 pass
         return False
+
+    def aim_stick(self):
+        """The right stick, (x, y), on the first pad where it is pushed past the trap's deadzone;
+        None where it is not."""
+        for device in self.pads():
+            try:
+                x, y = device.stick(pad.AIM_STICK)
+            except (pygame.error, IndexError):
+                continue
+            if math.hypot(x, y) >= traps.STICK_DEADZONE:
+                return x, y
+        return None
 
     def pad_family(self):
         return next((d.family for d in self.pads()), 'xbox')
@@ -1910,7 +1923,8 @@ LASER_ZONE_FAR = LASER_SEEN_PX - LASER_GATE_TOP_PACE * 60 * LASER_GATE_REACT_S
 
 class Player:
     # Each earnable move, as the flag the movement code reads
-    MOVE_FLAGS: ClassVar[dict] = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot'}
+    MOVE_FLAGS: ClassVar[dict] = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot',
+                                  'trap': 'can_trap'}
 
     def has_move(self, move):
         return getattr(self, self.MOVE_FLAGS[move])
@@ -1930,6 +1944,7 @@ class Player:
         self.coins_collected = 0   # every coin picked up this run; spending never lowers it
         self.invincible = 0
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
+        self.can_trap = False           # the thrown trap (SimCore aims, throws and springs it)
         self.last_hurt_by = None   # 'phantom', 'pit', 'spikes'...: at death, the cause of it
         self.fireball_cooldown = 0; self.fireballs = []
         self.dash_cooldown = 0; self.dash_timer = 0; self.dash_ease = 0
@@ -2580,6 +2595,10 @@ class ChaserEnemy:
         self.shot_charge_started = False    # ...it began this frame, for the sound cue
         self.shot_landed = False        # a shot hit the runner this frame, for the sim's feedback
         self.grace = 1.0
+        # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
+        # next dash into it is a perfect one) until that dash is spent or the jam runs out
+        self.jammed = 0
+        self.exposed = False
 
         # --- control ------------------------------------------------------
         # Whoever is driving.  Defaults to the scripted rules so the game plays
@@ -2676,7 +2695,7 @@ class ChaserEnemy:
 
     def ability_ready(self):
         """Could an ability be triggered right now?"""
-        return (self.ability_cooldown <= 0 and self.stunned <= 0
+        return (self.ability_cooldown <= 0 and self.stunned <= 0 and self.jammed <= 0
                 and self.current_ability is None
                 and self.ability_cycle_timer >= self.ability_cycle_interval)
 
@@ -2845,10 +2864,13 @@ class ChaserEnemy:
         # nothing, because abilities came out on a timer regardless.
         self.ability_cycle_interval = max(PHANTOM_ABILITY_INTERVAL_MIN, PHANTOM_ABILITY_INTERVAL
                                           - int(difficulty * PHANTOM_ABILITY_INTERVAL_PER_LEVEL))
-        self.ability_cycle_timer += 1
-
         requested = self.ability_requested
         self.ability_requested = False
+        if self.jammed > 0:
+            # Jammed, its clock is held at the start, so nothing fires the moment the jam ends
+            self.ability_cycle_timer = 0
+            return
+        self.ability_cycle_timer += 1
 
         # Can't fire during grace period, and an echo never does
         if not allow_activation or self.is_echo:
@@ -2956,13 +2978,31 @@ class ChaserEnemy:
                                     (0, 150, 255), 1, 3)
 
             if self.ability_timer <= 0:
-                self.current_ability = None
-                self.stealth_alpha = 255
-                self.rage_active = False
-                self.phase_shift_active = False
-                self.speed = self.base_speed
+                self._end_ability()
         if self.ability_cooldown > 0: self.ability_cooldown -= 1
         if self.announce_timer > 0: self.announce_timer -= 1
+
+    def _end_ability(self):
+        """Whatever ability is running stops: stealth shows it, rage drops back to its pace."""
+        self.current_ability = None
+        self.ability_timer = 0
+        self.stealth_alpha = 255
+        self.rage_active = False
+        self.phase_shift_active = False
+        self.speed = self.base_speed
+
+    def jam(self, frames):
+        """A trap sprung: JAMMED for *frames*, and EXPOSED.  It keeps chasing at full pace, but
+        every trick it has stops at once -- the ability running ends (its banner with it), a
+        wind-up or a charging shot is spoiled -- and none starts again until the jam is over."""
+        self.jammed = max(self.jammed, frames)
+        self.exposed = True
+        self.telegraph, self.telegraph_timer, self.tell_started = None, 0, None
+        self.shot_charge, self.shot_charge_started = 0, False
+        self.ability_cycle_timer, self.ability_requested = 0, False
+        if self.current_ability is not None:
+            self._end_ability()
+            self.announce_timer = 0
 
     def _wants_up(self, player):
         """The runner is above it, further than a jump reaches: worth a pad or a vent."""
@@ -3064,8 +3104,8 @@ class ChaserEnemy:
                 self._traverse_terrain(platforms)
                 self._ride_vent(player, vents)
 
-            # Shooting: decided now, fired once the charge has run (the tell)
-            if (self.can_shoot and self.fireball_cooldown <= 0 and not self.shot_charge
+            # Shooting: decided now, fired once the charge has run (the tell).  Not while jammed.
+            if (self.can_shoot and not self.jammed and self.fireball_cooldown <= 0 and not self.shot_charge
                     and d < PHANTOM_SHOT_RANGE and random.random() < PHANTOM_SHOT_CHANCE):
                 self._charge_shot(PHANTOM_SHOT_COOLDOWN)
             if self.shot_charge:
@@ -3249,6 +3289,10 @@ class ChaserEnemy:
                 fb.active = False
             if not fb.active: self.fireballs.remove(fb)
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
+        if self.jammed > 0:
+            self.jammed -= 1
+            if not self.jammed:
+                self.exposed = False        # the jam is over, and its perfect dash with it
 
     def _knock(self):
         """One frame of being thrown back: most of it at once, easing to a stop."""
@@ -3316,6 +3360,12 @@ class ChaserEnemy:
         self._draw_announcement(surface)
         for fb in self.fireballs:
             fb.draw(surface, cam_x)
+        self._draw_body(surface, cam_x, t)
+        sx = self.world_x - cam_x
+        if self.jammed > 0 and -100 < sx < WIDTH + 100:     # a trap sprung on it: torn by static
+            traps.draw_static(surface, int(sx), int(self.y), self.width, self.height, int(t * 60))
+
+    def _draw_body(self, surface, cam_x, t):
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
             # Stunned blink
@@ -6648,6 +6698,17 @@ class Blast:
         self.x, self.y, self.age = x, y, 0
 
 
+class _Masked:
+    """Held keys with some hidden: the throw keys while they are the trap's."""
+    __slots__ = ('keys', 'hidden')
+
+    def __init__(self, keys, hidden):
+        self.keys, self.hidden = keys, hidden
+
+    def __getitem__(self, code):
+        return code not in self.hidden and self.keys[code]
+
+
 class SimCore:
     """The simulated world, with no rendering and no wall-clock reads.
 
@@ -6700,6 +6761,17 @@ class SimCore:
         self.powerups_taken = 0         # for the missions
         self.vent_frames = 0
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
+        # The trap: the one in the world (flying or armed), the one held, and how it is aimed.
+        # trap_aim is the shell's to set before each step (phantom_chase/trap.py says what it
+        # holds); trap_aiming is the sim's answer, for the shell to draw the arc by.
+        self.trap = None
+        self.trap_charge = traps.Charge(TRAP_COOLDOWN)
+        self.trap_aim = None
+        self.trap_aiming = False
+        self._trap_keys = frozenset()   # the throw keys held last frame, to find a fresh press
+        self._trap_swallowed = set()    # ...and those held while aiming, kept from the dash and blaster
+        self.traps_thrown = 0
+        self.jams = 0                   # times a trap jammed a Phantom
         self.score = 0; self.world_ready = False
         self._barrier_start_time = random.uniform(*BARRIER_START_S)
 
@@ -6728,6 +6800,7 @@ class SimCore:
         self.player.aero_dash = dash >= 2
         if dash >= 3: self.player.dash_cooldown_max = DASH_COOLDOWN_FAST
         if self.owned_abilities.get('double_jump'): self.player.can_double_jump = True
+        if self.owned_abilities.get('trap'): self.player.can_trap = True
         self.player.max_health += self.owned_abilities.get('armor_level', 0) * ARMOR_PIPS_PER_LEVEL
         self.player.health = self.player.max_health
         # Apply skin color
@@ -6759,7 +6832,7 @@ class SimCore:
         n = districts.number(chunk)
         at = n * districts.DISTRICT_CHUNKS + (SETPIECE_FIRST_CHUNK if n == 0 else SETPIECE_AT_CHUNK)
         if (n in self.setpieces_done or chunk < at or e is None or not e.active
-                or e.stunned > 0 or self.echo is not None):
+                or e.stunned > 0 or e.jammed > 0 or self.echo is not None):
             return
         self.setpieces_done.add(n)
         kind = districts.setpiece_at(chunk)
@@ -6801,6 +6874,12 @@ class SimCore:
         reading = bool(e.telegraph) and 0 < behind < PERFECT_TELL_PX
         if not (lunging or reading):
             return False
+        self._stagger_perfect(e)
+        return True
+
+    def _stagger_perfect(self, e):
+        """The perfect dash lands on *e*: it staggers, and the dash never tires."""
+        p = self.player
         e.stunned = PERFECT_DASH_STUN
         e.stun_count += 1                       # a stun like any other, to whoever counts them
         e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
@@ -6810,7 +6889,136 @@ class SimCore:
         self.sound.play('perfect')
         self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_CYAN, speed=(3, 7), life=(12, 24), size=(2, 5))
         self.camera.add_shake(5)
-        return True
+
+    def _exposed_perfect(self, events):
+        """A dash that meets a jammed, EXPOSED Phantom -- or comes within PERFECT_TELL_PX of it --
+        is a perfect dash whatever its timing, and pays: TRAP_PAYOUT_COINS, and the dash and
+        Breakthrough recharged.  Once: it is spent by the dash that lands it."""
+        p = self.player
+        if p.dash_timer <= 0 and not p.dash_started:
+            return False
+        for e in (self.enemy, self.echo):
+            if (e is None or not e.active or not e.exposed or e.jammed <= 0 or e.stunned > 0
+                    or math.hypot(p.world_x - e.world_x, p.y - e.y) >= PERFECT_TELL_PX):
+                continue
+            self._stagger_perfect(e)
+            e.exposed = False
+            p.dash_cooldown = p.breakthrough_cooldown = 0
+            p.coins += TRAP_PAYOUT_COINS
+            self.sound.play('coin')
+            self.particles.emit(p.world_x, p.y - p.height, 12, NEON_YELLOW, speed=(2, 6), life=(14, 28),
+                                size=(2, 4), angles=(200, 340))
+            events['trap_payout'] += TRAP_PAYOUT_COINS
+            return True
+        return False
+
+    # ---- the trap ----------------------------------------------------------------------
+
+    THROW_KEYS = (pygame.K_f, pygame.K_LSHIFT, pygame.K_RSHIFT)   # the shoot and dash inputs
+
+    def trap_origin(self):
+        """Where a trap leaves the runner's hand."""
+        p = self.player
+        return float(p.world_x), float(p.y - TRAP_HAND_PX)
+
+    def _trap_solids(self):
+        """What a trap can land on or hit: every platform, the street's pieces, and walls."""
+        out = [(pl.get_rect(), pl) for pl in self.world.platforms]
+        out += [(o.get_rect(), o) for o in self.world.obstacles if o.active and o.otype == 'barrier']
+        return out
+
+    def trap_preview(self):
+        """Where a throw on the current aim would go: (its points, the trap as it ends up)."""
+        x, y = self.trap_origin()
+        return traps.flight(x, y, *traps.aim_velocity(self.trap_aim), self._trap_solids())
+
+    def _charge_trap(self):
+        """The trap's charge, from the one place it comes from: a timer, for now."""
+        if self.player.can_trap:
+            self.trap_charge.tick()
+
+    def _trap_input(self, keys, events):
+        """Aiming is Holdback held with a trap ready and the trap earned; then a fresh press of the
+        shoot or dash input throws it, and neither the dash nor the blaster sees it.  A throw key
+        held while aiming stays the trap's until it is let go, so it cannot fire either of them
+        the moment Holdback is.  Returns the keys the runner gets."""
+        p = self.player
+        self._charge_trap()
+        held = frozenset(k for k in self.THROW_KEYS if keys[k])
+        fresh, self._trap_keys = held - self._trap_keys, held
+        self._trap_swallowed &= held
+        self.trap_aiming = bool(keys[pygame.K_LEFT]) and p.can_trap and self.trap_charge.ready
+        if self.trap_aiming:
+            self._trap_swallowed |= held
+            if fresh:
+                self._throw_trap(events)
+        if not self._trap_swallowed:
+            return keys
+        return _Masked(keys, frozenset(self._trap_swallowed))
+
+    def _throw_trap(self, events):
+        x, y = self.trap_origin()
+        if self.trap is not None:                   # one in the world at a time: the old one goes
+            self.particles.emit(self.trap.x, self.trap.y - 4, 8, traps.COLOUR, speed=(1, 3), life=(8, 16), size=(1, 3))
+        self.trap = traps.Trap(x, y, *traps.aim_velocity(self.trap_aim))
+        self.trap_charge.spend()
+        self.trap_aiming = False
+        self.traps_thrown += 1
+        events['trap'] = 'thrown'
+        self.sound.play('shoot')
+
+    def _update_trap(self, events):
+        """Fly the trap; once it is armed, the first Phantom or echo whose body touches it is
+        jammed, and it is gone.  The runner never sets it off."""
+        t = self.trap
+        if t is None:
+            return
+        if t.state == traps.FLYING:
+            t.step(self._trap_solids())
+            if t.state == traps.LOST:
+                self.trap, events['trap'] = None, 'lost'
+                return
+            if t.state == traps.ARMED:
+                events['trap'] = 'landed'
+                self.sound.play('static_click')
+                self.particles.emit(t.x, t.y - 2, 10, traps.COLOUR, speed=(1, 4), life=(8, 18), size=(1, 3),
+                                    angles=(190, 350))
+        else:
+            t.age += 1
+            support = t.support
+            if isinstance(support, Obstacle) and not support.active:
+                self.trap, events['trap'] = None, 'lost'       # its wall was smashed from under it
+                return
+            if isinstance(support, Platform) and support.moving:
+                t.y = float(support.get_rect().top)            # it rides a moving platform
+            zone = pygame.Rect(*(int(v) for v in t.trigger_rect()))
+            for e in (self.enemy, self.echo):
+                if e is None or not e.active:
+                    continue
+                body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+                if body.colliderect(zone):
+                    self._jam(e, events)
+                    self.trap = None
+                    return
+        if t.x < self.camera.x - WIDTH:
+            self.trap = None                            # far behind: the chase has left it
+
+    def _jam(self, e, events):
+        """A trap sprung on *e*.  A set piece being warned is called off, and can come again
+        in this district once the jam is over: it is a trick like the rest."""
+        e.jam(TRAP_JAM_FRAMES)
+        self.jams += 1
+        events['jammed'] = 'echo' if e.is_echo else 'phantom'
+        if e is self.enemy and self.setpiece is not None:
+            kind = self.setpiece[0]
+            self.setpiece = None
+            self.setpieces_done.discard(self.district)
+            events['setpiece'] = ('cancel', kind)
+        self.sound.play('enemy_hit')
+        self.camera.add_shake(6)
+        self.particles.emit(e.world_x, e.y - e.height // 2, 22, traps.COLOUR, speed=(2, 7), life=(12, 26),
+                            size=(2, 5))
+        self.particles.emit(e.world_x, e.y - e.height // 2, 10, WHITE, speed=(3, 8), life=(8, 16), size=(1, 3))
 
     def reset(self):
         """Full reset — the headless entry point."""
@@ -6972,7 +7180,7 @@ class SimCore:
         changes game state and never touches the save file.
         """
         events = {'unlocked': [], 'died': False, 'district': None, 'perfect': False, 'setpiece': None,
-                  'adrenaline': False}
+                  'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0}
         for blast in self.blasts:
             blast.age += 1
         self.blasts = [b for b in self.blasts if b.age < ADRENALINE_FRAMES]
@@ -7021,7 +7229,10 @@ class SimCore:
         if self.enemy is not None and self.enemy.active:
             self.player.aim = 1 if self.enemy.world_x > self.player.world_x else -1
         ran_from = self.player.world_x         # how far the runner goes this frame: the magnet's pull follows it
+        keys = self._trap_input(keys, events)
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
+        if self._exposed_perfect(events):
+            events['perfect'] = True
         if self.player.dash_started and self._perfect_dash():
             events['perfect'] = True
         if self.player.y > HEIGHT + PIT_FALL_PX:
@@ -7071,6 +7282,7 @@ class SimCore:
                 self.particles.emit(echo.world_x, echo.y - echo.height // 2, 16, NEON_RED,
                                     speed=(1, 4), life=(15, 30), size=(2, 4))
                 self.echo = None
+        self._update_trap(events)
 
         # Fireball vs obstacle/platform collision (both player and enemy fireballs)
         all_fireballs = list(self.player.fireballs) if self.player else []
@@ -7740,6 +7952,9 @@ class Game:
         self._banner_now = None         # which banner owns the middle of the screen
         self._new_move = None           # a move earned last run is not news in this one
         self._banner_held = {}          # name -> seconds it has been waiting for the slot
+        self._mouse_aim = False         # the mouse has moved this run: it aims the trap
+        self._jam_word = None           # ('phantom' or 'echo', game time) of the last trap sprung
+        self._payout = None             # (coins, game time) of the last exposed perfect dash
 
     def _init_world(self):
         self.sim.init_world()
@@ -7826,11 +8041,17 @@ class Game:
             seed = daily_seed()
             self.sim.world_seed = seed
             self.loadout = dict(DAILY_LOADOUT)
+            # ...and no move earned on the way that the loadout does not have: the trap is not in it
+            if getattr(self, '_unranked_unlocks', None) is None:
+                self._unranked_unlocks = self.sim.move_unlocks
+            self.sim.move_unlocks = tuple((m, d) for m, d in self._unranked_unlocks if m in DAILY_LOADOUT)
             self.sim.owned_abilities = self.loadout
             self.sim.controller_factory = None
             random.seed(seed)
         else:
             self.sim.world_seed = None
+            if getattr(self, '_unranked_unlocks', None) is not None:
+                self.sim.move_unlocks, self._unranked_unlocks = self._unranked_unlocks, None
             self.loadout, spent = self._spend_consumables()
             self.sim.owned_abilities = self.loadout
             self._apply_settings()
@@ -8052,6 +8273,87 @@ class Game:
                 self.owned_abilities[move] = max(1, int(self.owned_abilities.get(move, 0)))
         self._save(bank_coins=False)
 
+    # ---- the trap: what the shell reads for it and says about it ---------------------------
+
+    def _trap_aim_input(self):
+        """The trap's aim this frame, as phantom_chase/trap.py takes one: the right stick on a pad,
+        the mouse once it has moved this run, otherwise nothing (the default lob)."""
+        p = self.player
+        if p is None or not p.can_trap:
+            return None
+        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
+            stick = self.input.aim_stick()
+            return None if stick is None else ('stick', *stick)
+        if not getattr(self, '_mouse_aim', False):
+            return None
+        mx, my = mouse_pos()
+        ox, oy = self.sim.trap_origin()
+        return ('point', mx + self.camera.x - ox, my - oy)
+
+    def _trap_news(self, events):
+        """What the step said about the trap: thrown retires its tip, sprung puts JAMMED! over the
+        Phantom (with a stun's hitstop), and an exposed perfect dash shows its payout."""
+        if events['trap'] == 'thrown':
+            self._retire_tip('trap')
+        if events['jammed']:
+            self._jam_word = (events['jammed'], self.game_time)
+            self._hitstop = max(self._hitstop, HITSTOP_STUN)
+        if events['trap_payout']:
+            self._payout = (events['trap_payout'], self.game_time)
+
+    def _trap_keys(self):
+        """(hold, throw): the controls the trap is used with, as the player has them.  On a pad,
+        LB holds back (while it is Holdback's) and the dash trigger throws."""
+        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
+            hold = (pad.label('lb', self.input.pad_family())
+                    if 'lb' in pad.controls_for(self.input.pad_bindings, 'holdback')
+                    else self.action_label('holdback'))
+            return hold, self.action_label('dash')
+        return self.action_label('holdback'), self.action_label('shoot')
+
+    def _jammed_phantoms(self):
+        return [e for e in (self.enemy, self.sim.echo) if e is not None and e.active and e.jammed > 0]
+
+    JAM_WORD_S = 1.1
+
+    def _draw_jam_words(self):
+        """JAMMED! over the Phantom the moment a trap springs on it; after that, while its
+        perfect dash is still there to take, EXPOSED and the key that takes it."""
+        jammed = self._jammed_phantoms() if self.state == STATE_PLAYING and self.world_ready else []
+        if not jammed:
+            return
+        cam_x = self.camera.get_x()         # (only now: its shake draws from VFX_RNG)
+        word = getattr(self, '_jam_word', None)
+        for e in jammed:
+            x, top = int(e.world_x - cam_x), int(e.y - e.height)
+            kind = 'echo' if e.is_echo else 'phantom'
+            age = None if word is None or word[0] != kind else self.game_time - word[1]
+            if age is not None and 0 <= age < self.JAM_WORD_S:
+                alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
+                text = text_surface("JAMMED!", 40, traps.COLOUR, alpha)
+                y = top - 52 - int(age * 30)
+                gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x - text.get_width() // 2)), y))
+            elif e.exposed and 0 <= x <= WIDTH:
+                words = f"EXPOSED  {self.action_label('dash', short=True)}: PERFECT DASH"
+                text = text_surface(words, 20, WHITE)
+                w, h = text.get_width() + 16, text.get_height() + 6
+                left = max(10, min(WIDTH - w - 10, x - w // 2))
+                y = max(ChaserEnemy.BANNER_Y + ChaserEnemy.BANNER_H, top - 40)
+                gfx.blit(screen, alpha_rect(w, h, (6, 10, 18, 200), 6), (left, y))
+                gfx.rect(screen, traps.COLOUR, (left, y, w, h), 2, border_radius=6)
+                gfx.blit(screen, text, (left + 8, y + 3))
+
+    def _draw_trap_aim(self, cam_x):
+        """While aiming: the arc to where it would land, against the real platforms, and the
+        crosshair on the cursor when the mouse is what is aiming."""
+        if not self.sim.trap_aiming or self.state != STATE_PLAYING:
+            return
+        points, end = self.sim.trap_preview()
+        cross = None
+        if self.sim.trap_aim is not None and self.sim.trap_aim[0] == 'point':
+            cross = mouse_pos()
+        traps.draw_aim(screen, points, end, cam_x, cross)
+
     def _phantom_pressure(self):
         """The gap to the Phantom in pixels, and how hard that presses, from 0 to 1."""
         enemy = self.enemy
@@ -8106,7 +8408,7 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'perfect', 'holdback')
+    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'perfect', 'trap', 'holdback')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
         'vent': ('jump', "HOLD TO RIDE IT UP"),
@@ -8184,6 +8486,9 @@ class Game:
             return None
         if self._tip == 'holdback' and self._holdback_why == 'bomb':
             return self.TIP_TEXT['holdback_bomb']
+        if self._tip == 'trap':                     # two controls, so no one keycap: both named
+            hold, throw = self._trap_keys()
+            return None, f"HOLD {hold}, AIM, {throw} TO THROW A TRAP"
         return self.TIP_TEXT[self._tip]
 
     def _outranks(self, tip, showing):
@@ -8214,6 +8519,9 @@ class Game:
                     and (0 < behind < self.DASH_TIP_PX or self._hazard_ahead_px() < 260))
         if tip == 'shoot':
             return p.can_shoot and p.fireball_cooldown == 0 and 0 < behind < 520
+        if tip == 'trap':
+            # once earned, with one in hand and a Phantom to throw it at, until the first throw
+            return p.can_trap and self.sim.trap_charge.ready and enemy is not None and enemy.active
         if tip == 'perfect':
             # once dash is known: when a dash right now would be a perfect one
             return ('dash' in self.tips_done and p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
@@ -8331,14 +8639,24 @@ class Game:
         gfx.blit(screen, label, (x + 20 + cap_w, y + (height - label.get_height()) // 2))
 
     def _controls_hint_text(self):
-        """The key hint along the bottom: only the moves this player has."""
+        """The key hint along the bottom: only the moves this player has -- and, while a trap is
+        being aimed, how to aim, throw and put it away."""
         p, name = self.player, self.action_label
+        on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+        if self.sim.trap_aiming:
+            hold, throw = self._trap_keys()
+            aim = "R-STICK" if on_pad else "MOUSE"
+            throws = throw if on_pad else f"{name('shoot')}/{name('dash')}"
+            return f"{aim}:Aim  {throws}:Throw  Let go of {hold}:Cancel"
         parts = [f"{name('holdback')}:Holdback", f"{name('jump')}:Jump"]
         if p.can_shoot:
             parts.append(f"{name('shoot')}:Shoot")
         if p.can_dash:
             parts.append(f"{name('dash')}:Dash")
-        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
+        if p.can_trap:
+            hold, throw = self._trap_keys()
+            parts.append(f"{hold}+{throw}:Trap")
+        if on_pad:
             family = self.input.pad_family()
             parts.append(f"{name('breakthrough')}:Breakthrough")
             return "  ".join(parts + [f"{pad.label('start', family)}:Pause"])
@@ -8350,6 +8668,7 @@ class Game:
         'double_jump': ("DOUBLE JUMP", "Press {jump} again in mid-air"),
         'dash': ("PHASE DASH", "Press {dash}: a burst forward, untouchable"),
         'shoot': ("NEURAL BLASTER", "Press {shoot}: it fires at the Phantom and stuns it"),
+        'trap': ("TRAP", "Hold {holdback}, aim, press {shoot}: it jams the Phantom"),
     }
 
     def _draw_new_move_banner(self):
@@ -9304,7 +9623,9 @@ class Game:
         tips_before = self._tip_snapshot()
         body_before = hunter_body_state(self.player)
         catches_before = self.enemy.contact_count
+        self.sim.trap_aim = self._trap_aim_input()
         events = self.sim.step(dt, keys)
+        self._trap_news(events)
         self.reading.frame(self.game_time, hunter_events(body_before, hunter_body_state(self.player)),
                            self.player.world_x - self.enemy.world_x,
                            self.enemy.contact_count > catches_before, self.player.has_move('dash'))
@@ -9322,7 +9643,9 @@ class Game:
         if events['district'] is not None:
             self._enter_district(events['district'])
         if events['setpiece'] is not None:
-            self._setpiece_banner = (*events['setpiece'], self.game_time)
+            # a warning called off by a trap takes its banner with it
+            cancelled = events['setpiece'][0] == 'cancel'
+            self._setpiece_banner = None if cancelled else (*events['setpiece'], self.game_time)
         self._track_run(events)
         if getattr(self, 'ranked', False) and self.sim.frame % GHOST_EVERY == 0 \
                 and len(self._ghost_trace) < GHOST_MAX_POINTS:
@@ -9404,6 +9727,7 @@ class Game:
             self._draw_setpiece_banner()
             self._draw_perfect()
             self._draw_adrenaline()
+            self._draw_jam_words()
             self._draw_mission_news()
             self._draw_new_move_banner()
             self._draw_tip()
@@ -9630,6 +9954,8 @@ class Game:
         self.world.draw(screen, cam_x, t)
         for field in self.sim.rubble:
             shatter.draw_rubble(screen, cam_x, field)
+        if self.sim.trap is not None:
+            traps.draw_trap(screen, self.sim.trap, cam_x)
         self._draw_best_post(cam_x, label=live)
         self._draw_ghost(cam_x)
         if self.enemy and not self._phantom_hidden(): self.enemy.draw(screen, cam_x, t)
@@ -9654,6 +9980,8 @@ class Game:
         for blast in self.sim.blasts:
             effects.draw_blast(screen, blast.x - cam_x, blast.y, blast.age)
         self.particles.draw(screen, cam_x)
+        if live:
+            self._draw_trap_aim(cam_x)
         self._draw_phantom_pressure(cam_x)
         if live:
             self._draw_hud(t)
@@ -9732,15 +10060,26 @@ class Game:
         if gap is not None:
             tags.append((f"{'+' if gap >= 0 else ''}{gap:.0f} m vs best", NEON_GREEN if gap >= 0 else NEON_ORANGE))
         big, small = self._hud_centre()
+        slots = ()
+        if p.can_trap:
+            charge = self.sim.trap_charge
+            slots = (hud.Slot("TRAP", charge.frac, traps.COLOUR, self._trap_keys_short()[1], charge.ready,
+                              self.sim.trap_aiming),)
         return hud.State(
             pips=int(max(0, p.health)), max_pips=int(p.max_health), dash=dash, bt=bt,
-            hold=hold, hold_rate=1 + (HOLDBACK_RECHARGE_MULT - 1) * hold,
+            hold=hold, hold_rate=1 + (HOLDBACK_RECHARGE_MULT - 1) * hold, slots=slots,
             tags=tuple(tags), mode_colour=colour,
             big=big, small=small, big_size=40 if self.tutorial else 56,
             coins=p.coins, combo=p.combo, mult=mult,
             combo_clock=p.combo_grace / COMBO_GRACE_FRAMES if p.combo_grace else 1.0,
             combo_next=(p.combo % COMBO_STEP) / COMBO_STEP if mult < COMBO_MAX_MULT else None,
             effects=self._hud_effects())
+
+    def _trap_keys_short(self):
+        """_trap_keys, as the HUD's keycaps print keys (SHIFT, not LEFT SHIFT)."""
+        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
+            return self._trap_keys()
+        return self.action_label('holdback', short=True), self.action_label('shoot', short=True)
 
     def _draw_hud(self, t):
         st = self._hud_state()
@@ -9762,6 +10101,10 @@ class Game:
             timer = getattr(p, attr)
             if timer > 0:
                 out.append(hud.Effect(kind, timer // 60 + 1, min(1.0, timer / full)))
+        jammed = self._jammed_phantoms() if self.world_ready else []
+        if jammed:                                  # a trap sprung: how long the Phantom stays jammed
+            left = max(e.jammed for e in jammed)
+            out.append(hud.Effect('jam', left // 60 + 1, min(1.0, left / TRAP_JAM_FRAMES)))
         gun = self.cyber_gun
         if gun and gun.active:
             since = self.game_time - gun.last_damage_time
@@ -9786,6 +10129,7 @@ class Game:
         """(words, colour) for each power-up running and each threat about to fire: the HUD's
         chips, said as a line each."""
         names = {kind: (name, colour) for kind, _, _, name, colour in self.HUD_POWER_UPS}
+        names['jam'] = ("PHANTOM JAMMED", traps.COLOUR)
         lines = []
         for e in self._hud_effects():
             if e.threat:
@@ -9819,8 +10163,10 @@ class Game:
         HINT_AFTER_MOVE_S after a move is earned, fading over the last HINT_FADE_S.
         """
         mode = self.settings.get('controls_hint', 'auto')
-        if mode in ('on', 'off'):
-            return 1.0 if mode == 'on' else 0.0
+        if mode == 'off':
+            return 0.0
+        if mode == 'on' or (self.world_ready and self.sim.trap_aiming):
+            return 1.0                  # aiming a trap, the bar says how
         if self.stats.get('runs', 0) < HINT_AUTO_RUNS:
             return 1.0
         earned = getattr(self, '_new_move', None)
@@ -10014,6 +10360,11 @@ class Game:
                 f"F               —  Shoot at the Phantom to stun it  (earned at {dict(MOVE_UNLOCKS_M)['shoot']} m)",
                 "B               —  Breakthrough: a shoulder charge that smashes a bulkhead",
                 f"                    (recharges in {BREAKTHROUGH_COOLDOWN / 60:.0f} s; B on a gamepad too)",
+                f"LEFT + MOUSE, F —  TRAP  (earned at {dict(MOVE_UNLOCKS_M)['trap']} m): hold Holdback and aim with",
+                "                    the mouse; F or SHIFT throws it, and letting go of Holdback puts it away.",
+                f"                    One at a time, recharging in {seconds_text(TRAP_COOLDOWN)}. It sticks where it lands,",
+                "                    and the Phantom that runs into it is JAMMED. Your next dash into it",
+                f"                    is a PERFECT DASH: +{TRAP_PAYOUT_COINS} coins, and the dash and Breakthrough recharged.",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
                 "MENUS           —  Arrow keys + ENTER, the mouse, or a gamepad",
@@ -10021,6 +10372,7 @@ class Game:
                 "REBIND KEYS     —  SETTINGS > CONTROLS",
                 "CONTROLLER      —  A jump, X shoot, LT or RT dash, B Breakthrough,",
                 "                    stick or D-pad left holdback, START pause",
+                "                    LB holds back too: hold it, aim a trap with the right stick, RT throws.",
                 "                    Remap it, and see what every button does, in Settings > Controls.",
             ]),
             ("GAMEPLAY", NEON_GREEN, [
@@ -10066,6 +10418,10 @@ class Game:
                 "                    (only once you have the dash to answer it with)",
                 "SHIELD BREAK   — Removes your shield power-up",
                 "PHASE SHIFT    — Phantom passes through platforms",
+                "",
+                f"JAMMED         — A trap you throw stops all of it for {TRAP_JAM_S:g} s: no stealth, rage,",
+                "                    shield break, phase or shots, and the one it is using ends at once.",
+                "                    It still chases flat out, and the next dash into it staggers it.",
                 "",
                 "Later in a run it shoots too: a ball swells in front of it first, so you see it coming.",
                 f"Shoot it with fireballs (F key) to stun it for {FIREBALL_STUN / 60:g} seconds.",
@@ -11377,7 +11733,16 @@ class Game:
         """PERFECT DASH! rising over the runner for a moment."""
         if not self._perfect_showing():
             return
-        self._draw_word_over_runner("PERFECT DASH!", NEON_CYAN, self.game_time - self._perfect_at)
+        age = self.game_time - self._perfect_at
+        self._draw_word_over_runner("PERFECT DASH!", NEON_CYAN, age)
+        paid = getattr(self, '_payout', None)
+        if paid is not None and abs(paid[1] - self._perfect_at) < 1e-9:
+            # the exposed one pays: said under the word, in the coins' yellow
+            alpha = int(255 * min(1.0, (self.PERFECT_S - age) / 0.4)) // 16 * 16
+            line = text_surface(f"+{paid[0]} COINS   DASH + BREAKTHROUGH READY", 24, NEON_YELLOW, alpha)
+            x = int(self.player.world_x - self.camera.get_x()) - line.get_width() // 2
+            y = int(self.player.y - self.player.height - 70 - age * 40) + 46
+            gfx.blit(screen, line, (max(10, min(WIDTH - line.get_width() - 10, x)), y))
 
     def _draw_adrenaline(self):
         """ADRENALINE! over the runner: why the Phantom that just caught it is reeling."""
@@ -11609,6 +11974,8 @@ class Game:
         if event.type in self.WINDOW_BACK:
             self._window_away = False
             return keep_running
+        if event.type == pygame.MOUSEMOTION and self.state == STATE_PLAYING:
+            self._mouse_aim = True              # moved in a run: from now on it aims the trap
         if self.state == STATE_CONTROLS and self._pad_rebinding:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self._pad_rebinding = None      # cancelled

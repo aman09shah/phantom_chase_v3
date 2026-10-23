@@ -4,8 +4,10 @@ Three clusters that stay where they are, each on a dark translucent plate.  Only
 are dark: the world behind them is never dimmed.
 
 * Left, the droid's status: the integrity pips, then the dash and Breakthrough, each a keycap
-  naming the player's own binding and a gauge of blocks, one per stretch of the recharge.  A
-  strip under the plate names the mode, the revives left and the Daily's gap to the best.
+  naming the player's own binding and a gauge of blocks, one per stretch of the recharge.  In the
+  seam past the pips, a slot for the trap once it is earned: its charge filling from the foot,
+  and the key that throws it.  A strip under the plate names the mode, the revives left and the
+  Daily's gap to the best.
 * Centre: the distance, big, and the score under it (in the tutorial, its section).
 * Right, the run's loot: the coins, the combo as a multiplier in a ring that drains with its
   grace clock, and each power-up and threat as a chip.
@@ -28,6 +30,7 @@ import pygame
 from phantom_chase import draw as gfx
 from phantom_chase.render import text_surface
 from phantom_chase.screen import FPS, WIDTH
+from phantom_chase.trap import COLOUR as trap_colour
 from phantom_chase.tuning import (
     HELI_DRIFT_PX,
     HELI_SCREEN_X,
@@ -51,8 +54,9 @@ NEON_BLUE = (0, 120, 255)
 DASH_COLOUR, DASH_LIT = NEON_CYAN, (170, 255, 255)
 BT_COLOUR, BT_LIT = (255, 150, 40), (255, 215, 130)     # the bulkhead amber Breakthrough smashes
 FATIGUE = NEON_ORANGE
+TRAP_COLOUR = trap_colour      # the trap's lime
 EFFECT_COLOUR = {'shield': (60, 150, 255), 'speed': NEON_YELLOW, 'magnet': NEON_PINK,
-                 'bomb': NEON_ORANGE, 'gun': NEON_RED}
+                 'bomb': NEON_ORANGE, 'gun': NEON_RED, 'jam': TRAP_COLOUR}
 
 # Nothing on the right reaches left of this above HELI_BOTTOM, or it covers the heli bomber
 HELI_CLEAR_X = HELI_SCREEN_X + HELI_DRIFT_PX + HUD_HELI_MARGIN_PX
@@ -68,7 +72,8 @@ LEFT_X, TOP, PAD = 12, 10, 12
 PIPS_W, PIPS_H, PIP_GAP = 288, 24, 4
 ROW_Y0, ROW_STEP, KEY_H = 42, 30, 26    # the first row's top inside the plate, the step to the next
 KEY_MIN_W, KEY_MAX_W, KEY_SIZES = 76, 132, (15, 13, 12, 11)
-SLOT_W, SLOT_GAP = 38, 6
+SLOT_W, SLOT_GAP = 44, 6
+SLOT_KEY_H, SLOT_KEY_SIZES = 18, (13, 12, 11, 10)
 STRIP_GAP, STRIP_H, STRIP_SIZE = 4, 24, 18
 # The right side
 RIGHT = pygame.Rect(HELI_CLEAR_X, TOP, WIDTH - 12 - HELI_CLEAR_X, 66)
@@ -126,12 +131,14 @@ class Effect:
 
 @dataclass
 class Slot:
-    """A socket on the status plate for what is coming next (the trap charge, jet-boot fuel).
-    Nothing in the game fills one yet: State.slots stays empty, and the plate is as wide as its
-    pips until something does."""
+    """A socket on the status plate: the trap's charge (and, later, jet-boot fuel).  The plate is
+    as wide as its pips until something fills one."""
     label: str
-    frac: float
+    frac: float                 # charged, 0..1
     colour: tuple
+    key: str = ""               # the binding that uses it, for its keycap
+    ready: bool = False
+    aiming: bool = False        # in hand and being aimed: it glows
 
 
 @dataclass
@@ -481,8 +488,33 @@ def _gun(c, s, S):
     pygame.draw.circle(s, WHITE, (S / 2, S / 2), S * 0.08)
 
 
-ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun}
-ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED}
+def _trap(c, s, S):
+    """The trap: a mine on its base, two prongs and a lit core (phantom_chase/trap.py draws it so)."""
+    w = max(1, round(S * 0.08))
+    pygame.draw.ellipse(s, (14, 18, 30), (S * 0.08, S * 0.58, S * 0.84, S * 0.3))
+    pygame.draw.ellipse(s, c, (S * 0.08, S * 0.58, S * 0.84, S * 0.3), w)
+    for side in (-1, 1):
+        pygame.draw.line(s, c, (S * (0.5 + side * 0.2), S * 0.6), (S * (0.5 + side * 0.36), S * 0.3), w)
+    pygame.draw.rect(s, (14, 18, 30), (S * 0.32, S * 0.34, S * 0.36, S * 0.3), border_radius=max(1, round(S * 0.1)))
+    pygame.draw.circle(s, c, (S * 0.5, S * 0.46), S * 0.13)
+    pygame.draw.circle(s, WHITE, (S * 0.5, S * 0.46), S * 0.06)
+
+
+def _jam(c, s, S):
+    """Jammed: a signal broken by static -- a wave, torn in two, and a bar across it."""
+    w = max(1, round(S * 0.09))
+    left = [(S * (0.06 + 0.05 * i), S * (0.5 + 0.22 * math.sin(i * 1.3))) for i in range(8)]
+    right = [(x + S * 0.5, y - S * 0.12) for x, y in left]
+    pygame.draw.lines(s, c, False, left, w)
+    pygame.draw.lines(s, c, False, right, w)
+    pygame.draw.rect(s, WHITE, (S * 0.1, S * 0.24, S * 0.8, S * 0.08))
+    pygame.draw.rect(s, WHITE, (S * 0.28, S * 0.74, S * 0.5, S * 0.06))
+
+
+ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun,
+         'trap': _trap, 'jam': _jam}
+ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED,
+               'trap': TRAP_COLOUR, 'jam': TRAP_COLOUR}
 
 
 @cached(32)
@@ -524,7 +556,7 @@ def _socket(w, h):
 
 def left_rect(st):
     rows = 1 + (st.dash is not None)
-    w = PAD + PIPS_W + PAD + len(st.slots) * (SLOT_W + SLOT_GAP)
+    w = PAD + PIPS_W + PAD + sum(slot_width(slot) + SLOT_GAP for slot in st.slots)
     return pygame.Rect(LEFT_X, TOP, w, ROW_Y0 + rows * ROW_STEP - 4 + 6)
 
 
@@ -653,24 +685,57 @@ def _row(surf, st, g, y, kw, ready_age, box, out, name):
     out.rects[f'{name}_gauge'] = rect
 
 
+def slot_width(slot):
+    """A slot is as wide as its keycap needs, from SLOT_W up to a gauge keycap's widest."""
+    words = slot.key or slot.label
+    return int(clamp(ink_width(words, SLOT_KEY_SIZES[0]) + 14, SLOT_W, KEY_MAX_W))
+
+
 def _slot(surf, x, y, w, h, slot, box, out, i):
-    """A socket on the plate: a dashed outline, filled from the bottom by how charged it is."""
+    """A socket on the plate: its icon over a keycap, the charge filling it from the foot.  A
+    dashed outline while it charges; once ready, a lit edge, and a glow while it is aimed."""
+    col, lit = slot.colour, mix(slot.colour, WHITE, 0.55)
+    if slot.aiming:
+        glow(surf, (x, y, w, h), lit, 170, 8, 5)
     gfx.rect(surf, (16, 16, 30), (x, y, w, h), border_radius=5)
+    well = pygame.Rect(x + 3, y + 3, w - 6, h - SLOT_KEY_H - 9)
     if slot.frac > 0:
-        fill = round((h - 24) * clamp(slot.frac))
-        gfx.rect(surf, slot.colour, (x + 4, y + h - 20 - fill, w - 8, fill), border_radius=3)
-    dash = (70, 70, 100)
-    for sx in range(x + 3, x + w - 3, 7):
-        gfx.line(surf, dash, (sx, y), (min(sx + 3, x + w - 3), y), 2)
-        gfx.line(surf, dash, (sx, y + h - 1), (min(sx + 3, x + w - 3), y + h - 1), 2)
-    for sy in range(y + 3, y + h - 3, 7):
-        gfx.line(surf, dash, (x, sy), (x, min(sy + 3, y + h - 3)), 2)
-        gfx.line(surf, dash, (x + w - 1, sy), (x + w - 1, min(sy + 3, y + h - 3)), 2)
-    size = fit(slot.label, (13, 11, 10), w - 6)
-    r = text_ink(surf, slot.label, size, (100, 100, 130), x + w / 2, y + h - 10, anchor='centre', shadow=0)
+        fill = round(well.h * clamp(slot.frac))
+        shade = mix(col, VOID, 0.3 if slot.aiming else 0.5 if slot.ready else 0.72)   # dark enough for its icon
+        gfx.rect(surf, shade, (well.x, well.bottom - fill, well.w, fill), border_radius=3)
+        if not slot.ready:                          # the filling edge, white-hot
+            gfx.rect(surf, WHITE, (well.x, well.bottom - fill, well.w, 2))
+    if slot.ready:
+        gfx.rect(surf, lit if slot.aiming else col, (x, y, w, h), 2, border_radius=5)
+    else:
+        dash = (70, 70, 100)
+        for sx in range(x + 3, x + w - 3, 7):
+            gfx.line(surf, dash, (sx, y), (min(sx + 3, x + w - 3), y), 2)
+            gfx.line(surf, dash, (sx, y + h - 1), (min(sx + 3, x + w - 3), y + h - 1), 2)
+        for sy in range(y + 3, y + h - 3, 7):
+            gfx.line(surf, dash, (x, sy), (x, min(sy + 3, y + h - 3)), 2)
+            gfx.line(surf, dash, (x + w - 1, sy), (x + w - 1, min(sy + 3, y + h - 3)), 2)
+    kind = slot.label.lower()
+    if kind in ICONS:
+        img = icon(kind, max(12, min(26, well.h - 6, w - 12)))
+        if not slot.ready:
+            img = img.copy()
+            img.set_alpha(110)
+        blit_centred(surf, img, well.center)
     rect = pygame.Rect(x, y, w, h)
     out.rects[f'slot_{i}'] = rect
-    out.texts.append((f'slot_{i}', slot.label, r, rect))
+    key = pygame.Rect(x + 3, y + h - SLOT_KEY_H - 3, w - 6, SLOT_KEY_H)
+    words = slot.key or slot.label
+    size = fit(words, SLOT_KEY_SIZES, key.w - 6)
+    if slot.ready:
+        plate(surf, key, (*col, 255), 4)
+        r = text_ink(surf, words, size, VOID, key.centerx, key.centery, anchor='centre', shadow=0)
+    else:
+        plate(surf, key, (8, 8, 18, 220), 4, (*mix(col, VOID, 0.5), 255), 1)
+        r = text_ink(surf, words, size, mix(col, (100, 100, 130), 0.5), key.centerx, key.centery,
+                     anchor='centre', shadow=0)
+    out.rects[f'slot_{i}_key'] = key
+    out.texts.append((f'slot_{i}', words, r, rect))
 
 
 def draw_left(surf, st, mo, t, out):
@@ -689,8 +754,10 @@ def draw_left(surf, st, mo, t, out):
         y += ROW_STEP
     _row(surf, st, st.bt, y, kw, mo.bt_ready_age, box, out, 'bt')
     sx = box.x + PAD + PIPS_W + PAD
-    for i, slot in enumerate(st.slots):             # the seam: nothing fills one yet
-        _slot(surf, sx + i * (SLOT_W + SLOT_GAP), box.y + 10, SLOT_W, box.h - 20, slot, box, out, i)
+    for i, slot in enumerate(st.slots):             # the seam past the pips
+        w = slot_width(slot)
+        _slot(surf, sx, box.y + 10, w, box.h - 20, slot, box, out, i)
+        sx += w + SLOT_GAP
     _strip(surf, st, box, out)
 
 

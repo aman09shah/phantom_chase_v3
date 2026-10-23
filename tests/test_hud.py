@@ -398,4 +398,4 @@ def test_a_slot_widens_the_status_plate_and_sits_inside_it(g):
     assert slotted.rects['left'].w > plain.rects['left'].w
     assert slotted.rects['left'].contains(slotted.rects['slot_0'])
     _fits(slotted)
-    assert not g._hud_state().slots                            # nothing in the game fills one yet
+    assert not g._hud_state().slots                            # the trap fills one, once earned (test_trap.py)

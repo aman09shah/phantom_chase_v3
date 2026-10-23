@@ -123,6 +123,35 @@ def capture(out_dir):
     gate.now = 102
     shot("laser_gate_rearmed")
     G.sim.world.lasers.remove(gate)
+    # The trap: aimed at the mouse (its arc, landing ring and crosshair, and the slot lit), in
+    # flight, armed on a lit and a dark beat, and the Phantom it jammed -- JAMMED! over it, then
+    # torn by static and EXPOSED, with its chip on the right; then put away, so the frames after
+    # this are as they were.
+    can_trap, mouse = p.can_trap, g.mouse_pos
+    p.can_trap = True
+    G._mouse_aim = True
+    g.mouse_pos = lambda pos=None: (int(p.world_x - G.camera.x) + 330, g.GROUND_Y - 4)
+    G.sim.trap_aiming = True
+    G.sim.trap_aim = G._trap_aim_input()
+    shot("trap_aim")
+    G.sim.trap_aiming = False
+    G.sim.trap = g.traps.Trap(p.world_x + 120, p.y - 120, 5.0, -2.0)
+    G.sim.trap.age = 7
+    shot("trap_flying")
+    G.sim.trap = g.traps.Trap.armed_at(p.world_x + 220, float(g.GROUND_Y))
+    for name, age in (("lit", 3), ("dark", 20)):
+        G.sim.trap.age = age
+        shot(f"trap_armed_{name}")
+    G.sim.trap = None
+    jx, jy = e.world_x, e.y
+    e.world_x, e.y = p.world_x - 170, float(g.GROUND_Y)
+    e.jam(g.TRAP_JAM_FRAMES)
+    G._jam_word = ("phantom", G.game_time - 0.3)
+    shot("trap_jammed")
+    G._jam_word = ("phantom", G.game_time - 2.0)
+    shot("trap_exposed", 12_445)
+    e.jammed, e.exposed, e.world_x, e.y = 0, False, jx, jy
+    G._jam_word, G._mouse_aim, g.mouse_pos, p.can_trap = None, False, mouse, can_trap
 
     G.state = g.STATE_PAUSED
     shot("pause")

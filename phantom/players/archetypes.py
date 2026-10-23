@@ -230,6 +230,12 @@ class ArchetypePlayer:
                     self._rest[action] = REST_FRAMES
             elif self._rest[action] > 0:
                 self._rest[action] -= 1
+        # Holding back with a trap in hand, the dash and shoot keys throw it.  No play style here
+        # throws traps, so one that means to dash or shoot lets go of Holdback for the press,
+        # rather than throwing by accident (tests/test_players.py)
+        trap_in_hand = getattr(player, "can_trap", False) and sim.trap_charge.ready
+        if trap_in_hand and K_HOLDBACK in held and held & {K_DASH, K_SHOOT}:
+            held.discard(K_HOLDBACK)
         return Keys(held)
 
 

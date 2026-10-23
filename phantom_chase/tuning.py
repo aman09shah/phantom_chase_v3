@@ -117,8 +117,36 @@ FIREBALL_STUN_LONG = 150        # Neural Blaster level 3
 # Set with tools/sim_careers.py against how far a first run gets: double jump
 # early in everyone's first run, dash within the first run or two, the blaster
 # by the third or fourth.
-MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 250), ('shoot', 300))
+MOVE_UNLOCKS_M = (('double_jump', 120), ('dash', 250), ('shoot', 300), ('trap', 400))
 ARMOR_PIPS_PER_LEVEL = 1
+
+# ---- the trap -----------------------------------------------------------------------------
+# Held only while holding back: Holdback aims it, the shoot or dash input throws it, and letting
+# go puts it away.  It flies on the game's gravity, sticks where it lands, and the Phantom (or
+# its split echo) that touches it is JAMMED -- no stealth, rage, shield break, phase or shots,
+# and an active one ends at once -- and EXPOSED: the next dash that meets it is a perfect one,
+# whatever its timing, and pays.  docs/research/2026-10-22-rework-research.md, section 7.
+# Its charge is a timer for now, in one place (SimCore._charge_trap): the combo rework is to
+# earn it from combo tiers instead.
+TRAP_COOLDOWN = 900             # 15 s from a throw to the next trap
+TRAP_JAM_S = 5.0                # jammed (and exposed) this long
+TRAP_JAM_FRAMES = round(TRAP_JAM_S * 60)
+TRAP_PAYOUT_COINS = 10          # an exposed perfect dash pays this, and refills the dash and Breakthrough
+TRAP_GRAVITY = GRAVITY          # it falls as everything else in the world does
+TRAP_HAND_PX = 34               # it leaves the runner's hand this far above its feet
+# The mouse: it lands on the point under the cursor, at most this far from the hand, on a lob
+# that takes TRAP_LOB_FRAMES to a point at the hand and TRAP_LOB_FRAMES_PER_100PX more for every
+# 100 px further: high enough to clear a ledge, never off the top of the screen.
+TRAP_RANGE_PX = 480
+TRAP_LOB_FRAMES = 30
+TRAP_LOB_FRAMES_PER_100PX = 3
+# The stick: its angle is the direction, its push the speed, from the least to the most.
+TRAP_THROW_SPEED_MIN = 6.0
+TRAP_THROW_SPEED_MAX = 20.0
+TRAP_PREVIEW_FRAMES = 180       # the aim's arc is followed this far at most
+TRAP_TRIGGER_PX = 22            # a Phantom's body this near either side of it sets it off...
+TRAP_TRIGGER_H = 16             # ...over this much height above where it sits
+TRAP_BLINK_HZ = 2               # armed, it blinks this often: under HUD_MAX_FLASH_HZ
 
 # ---- getting hit ------------------------------------------------------------------------
 PHANTOM_CONTACT_DAMAGE = 1      # every hit costs one pip
@@ -368,7 +396,7 @@ COMBO_GRACE_FRAMES = 270        # ...and starts a 4.5 s clock: a coin before it 
 # from the shop: each Revival Potion level starts a run with one.
 # The Daily Run: one level a day, the same for every attempt, on ranked rules --
 # everyone runs with the same moves, nothing that changes the score, and one life.
-DAILY_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1}
+DAILY_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1}   # no trap yet: it is still being tried out
 DAILY_WALLS_FROM_CHUNK = 6       # a seeded level unlocks hazards by distance, not time...
 DAILY_SPIKES_FROM_CHUNK = 11     # ...(about where 13 s and 26 s fall in an ordinary run)
 DAILY_HISTORY_DAYS = 14

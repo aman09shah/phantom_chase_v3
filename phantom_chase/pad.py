@@ -10,7 +10,9 @@ Each action has one primary control the player can remap, plus a few extras
 (the D-pad and stick directions for jump and Holdback, the other trigger for
 dash) that work too, unless the player has given that control to another action.
 
-Either trigger dashes, and B is Breakthrough.  Breakthrough was both triggers together, but
+Either trigger dashes, and B is Breakthrough.  LB holds back as well as the stick and the D-pad:
+the trap is aimed while holding back, with the right stick, so Holdback has to be somewhere the
+left thumb is free of it.  Breakthrough was both triggers together, but
 with the dash on both triggers, holding both to dash fired it by accident; and it is not
 rebindable yet, so B is kept for it as START is kept for pausing.
 """
@@ -32,7 +34,7 @@ RESERVED = ('start', BREAKTHROUGH)
 RESERVED_WHY = {'start': "always pauses", BREAKTHROUGH: "is always Breakthrough"}
 
 PAD_DEFAULTS = {'jump': 'a', 'holdback': 'ls_left', 'dash': 'rt', 'shoot': 'x'}
-PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'holdback': ('dpad_left',),
+PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'holdback': ('dpad_left', 'lb'),
               'dash': ('lt',), 'shoot': ('y',)}
 TRIGGERS = ('lt', 'rt')
 # Saves from before version 2 had dash on RB by default, with nothing to say the player chose it;
@@ -40,7 +42,8 @@ TRIGGERS = ('lt', 'rt')
 BINDINGS_VERSION = 3
 # Where an action goes when a save made before it existed has given its default and its
 # extras to other actions: one of these is always free, with only three others to take them
-SPARE_CONTROLS = ('ls_down', 'dpad_down', 'lb', 'y')
+SPARE_CONTROLS = ('ls_down', 'dpad_down', 'rb', 'y')     # LB was one, until it held back
+AIM_STICK = 'r'                 # the trap is aimed with the right stick
 
 # ---- names, by the family of pad -----------------------------------------------------
 
@@ -172,6 +175,10 @@ class PadDevice:
                     'dpad_left': hat[0] < 0, 'dpad_right': hat[0] > 0}[control]
         i = RAW_BUTTONS[control]
         return i < self.device.get_numbuttons() and bool(self.device.get_button(i))
+
+    def stick(self, which):
+        """(x, y) of the left ('l') or right ('r') stick, each -1..1; y is down."""
+        return self._axis(which + 'x'), self._axis(which + 'y')
 
     def held(self, control):
         if control in ('lt', 'rt'):

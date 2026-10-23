@@ -266,6 +266,7 @@ def test_the_diagram_says_what_every_bound_button_does():
     assert texts["a"] == "JUMP" and texts["x"] == "SHOOT" and texts["rt"] == texts["lt"] == "DASH"
     assert texts["start"] == "PAUSE" and texts["b"] == "BREAKTHROUGH"
     assert "LEFT: HOLDBACK" in texts["ls"] and "LEFT: HOLDBACK" in texts["dpad"] and "UP: JUMP" in texts["dpad"]
+    assert texts["lb"] == "HOLDBACK"                       # LB holds back too: the trap is aimed while it does
     assert "SPRINT" not in " ".join(texts.values())
 
 

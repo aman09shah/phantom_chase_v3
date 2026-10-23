@@ -64,3 +64,4 @@ project-guide-light-mode.pdf
 
 # Hunter training runs (tools/train_hunter.py): the shipped policy is phantom_chase/hunter_policy.json
 results/hunter*/
+graphify-out/

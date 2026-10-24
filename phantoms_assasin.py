@@ -44,7 +44,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import effects, hud, skins, stats_view
+from phantom_chase import devmode, effects, hud, skins, stats_view
 from phantom_chase import trap as traps
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
@@ -470,6 +470,7 @@ STATE_STATS = 10
 STATE_CONTROLS = 11
 STATE_MODES = 12
 STATE_TUTORIAL_END = 13
+STATE_DEV = 14             # the developer panel: F10, run from the code (devmode)
 
 
 # Player settings, persisted in the save file (Settings menu).
@@ -6872,6 +6873,7 @@ class SimCore:
         # (newcomer_ease).  The shell passes it from the save; None, the default, is no
         # ease at all, so a measurement plays the Phantom as shipped.  Never read from the save here.
         self.runs_played = runs_played
+        self.god = False                # the developer panel's god mode: a run that cannot end
         self.sound = sound
         self.camera = camera
         self.owned_abilities = {} if owned_abilities is None else owned_abilities
@@ -7634,6 +7636,10 @@ class SimCore:
         if self.player.combo_broke is not None:  # a hit or the clock ended it this frame
             events['combo'] = ('lost', *self.player.combo_broke)
             self.player.combo_broke = None
+        if self.god and self.player.health <= 0:
+            self.player.health = self.player.max_health
+            if self.player.last_hurt_by == 'pit':        # out of the hole, to land past it
+                self.player.launch()
         events['died'] = self.player.health <= 0
         return events
 
@@ -8048,6 +8054,20 @@ class Game:
         self.settings_menu.add_button('controls', 'CONTROLS', wide_row(rows), self.open_controls)
         self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(rows + 1), self._press_reset)
         self.settings_menu.add_button('back', 'BACK', wide_row(rows + 2), self.close_settings)
+        # The developer panel (F10, run from the code): menu rows first, then the run's own
+        self.dev = {'god': False, 'speed': 1.0, 'spawn': 0}
+        self.dev_menu = MenuSystem()
+        for i, (key, label, press, adjust) in enumerate((
+                ('coins', f'+{devmode.COINS:,} COINS', self._dev_coins, None),
+                ('everything', 'EVERY UPGRADE', self._dev_everything, None),
+                ('starter', 'NEW PLAYER LOADOUT', self._dev_starter, None),
+                ('runs', 'RUNS PLAYED', lambda: self._dev_runs(1), self._dev_runs),
+                ('god', 'GOD MODE', self._dev_god, None),
+                ('speed', 'GAME SPEED', lambda: self._dev_speed(1), self._dev_speed),
+                ('spawn', 'SPAWN', self._dev_spawn, self._dev_pick),
+                ('refill', 'REFILL EVERYTHING', self._dev_refill, None),
+                ('back', 'BACK', lambda: self.close_dev(), None))):
+            self.dev_menu.add_button(key, label, wide_row(i), press, adjust=adjust)
         self.modes_menu = MenuSystem()          # a heading only: the cards are its own, BACK is in the key strip
         self.controls_menu = MenuSystem()
         for i, action in enumerate(ACTIONS):
@@ -8072,7 +8092,7 @@ class Game:
         self.stats_menu = MenuSystem()          # a heading only: BACK is in the key strip
         for menu in (self.pause_menu, self.tutorial_pause_menu, self.tutorial_end_menu,
                      self.settings_menu, self.controls_menu, self.pad_menu, self.modes_menu,
-                     self.stats_menu):
+                     self.stats_menu, self.dev_menu):
             menu.column = True
 
     # ---- simulation proxies ----------------------------------------------
@@ -8129,6 +8149,7 @@ class Game:
 
     def _init_world(self):
         self.sim.init_world()
+        self.sim.god = self.dev['god']
         self.sim.player.character = self.settings.get('character', 'droid')   # the body is a setting, not the sim's
 
     # ---- the drop-in ---------------------------------------------------------------------
@@ -8896,6 +8917,117 @@ class Game:
             self.state = STATE_PAUSED
         else:
             self.to_menu()
+
+    # ---- the developer panel (devmode) ------------------------------------------------
+
+    def open_dev(self):
+        """F10: open the panel -- from the menu, or from a run, which it pauses.  F10 again closes it."""
+        if not devmode.available():
+            return
+        if self.state == STATE_DEV:
+            self.close_dev()
+            return
+        if self.state not in (STATE_MENU, STATE_PLAYING, STATE_PAUSED) or getattr(self, 'tutorial', False):
+            return
+        self._dev_return = STATE_PAUSED if self.state in (STATE_PLAYING, STATE_PAUSED) else STATE_MENU
+        rows = self.dev_menu.buttons
+        in_run = self._dev_return == STATE_PAUSED
+        for key in ('spawn', 'refill'):
+            rows[key]['hidden'] = not in_run
+        # BACK closes up under the last row showing, rather than sitting under a hole
+        rows['back']['rect'] = MenuSystem.column_row(8 if in_run else 6, tight=True)
+        self.dev_menu.reset_hover()
+        self._dev_labels()
+        self.state = STATE_DEV
+
+    def close_dev(self):
+        self._save(bank_coins=False)
+        if getattr(self, '_dev_return', STATE_MENU) == STATE_PAUSED:
+            self.state = STATE_PAUSED
+        else:
+            self.to_menu()
+
+    def _dev_labels(self):
+        rows = self.dev_menu.buttons
+        rows['runs']['text'] = f"RUNS PLAYED: {int(self.stats.get('runs', 0) or 0)}"
+        rows['god']['text'] = f"GOD MODE: {'ON' if self.dev['god'] else 'OFF'}"
+        rows['speed']['text'] = f"GAME SPEED: {devmode.speed_text(self.dev['speed'])}"
+        rows['spawn']['text'] = f"SPAWN: {devmode.SPAWNS[self.dev['spawn']]}"
+
+    def _dev_done(self):
+        self._dev_labels()
+        self._save(bank_coins=False)
+        self.sound.play('powerup')
+
+    def _dev_coins(self):
+        self.total_coins += devmode.COINS
+        self._dev_done()
+
+    def _dev_everything(self):
+        """Every line of the shop at its top level, and every colour owned.  A run already
+        going keeps what it started with; the next one has it all."""
+        for key, _name, _category, levels in SHOP_ITEMS:
+            self.owned_abilities[key] = len(levels)
+        self.owned_abilities['owned_skins'] = [skin for skin, *_rest in SKINS]
+        self._dev_done()
+
+    def _dev_starter(self):
+        """What a new save holds: the starter level of each move, nothing bought, no colours."""
+        for key, _name, _category, _levels in SHOP_ITEMS:
+            self.owned_abilities.pop(key, None)
+        self.owned_abilities.update(STARTER_LOADOUT)
+        self.owned_abilities['owned_skins'] = []
+        self.owned_abilities['skin'] = 'cyan'
+        self._dev_done()
+
+    def _dev_runs(self, by):
+        now = int(self.stats.get('runs', 0) or 0)
+        self.stats['runs'] = devmode.step(devmode.RUNS, now if now in devmode.RUNS else 0, by)
+        self._dev_done()
+
+    def _dev_god(self):
+        self.dev['god'] = not self.dev['god']
+        self.sim.god = self.dev['god']
+        self._dev_done()
+
+    def _dev_speed(self, by):
+        self.dev['speed'] = devmode.step(devmode.SPEEDS, self.dev['speed'], by)
+        self._dev_done()
+
+    def _dev_pick(self, by):
+        self.dev['spawn'] = (self.dev['spawn'] + by) % len(devmode.SPAWNS)
+        self._dev_labels()
+
+    def _dev_spawn(self):
+        """The chosen threat, now: a gate ahead, the gun or the bomber in, or the Phantom on a trick."""
+        what = devmode.SPAWNS[self.dev['spawn']]
+        sim = self.sim
+        if what == 'LASER GATE':
+            sim.world.lasers.append(LaserGate(sim.player.world_x + devmode.GATE_AHEAD, sim.frame))
+        elif what == 'CYBER GUN':
+            sim.cyber_gun.active, sim.cyber_gun.appear_time = False, sim.game_time
+        elif what == 'HELI BOMBER':
+            sim.heli_bomber.active, sim.heli_bomber.appear_time = False, sim.game_time
+        else:
+            ability = what.lower().replace(' burst', '').replace(' ', '_')
+            sim.enemy.telegraph, sim.enemy.telegraph_timer = None, 0
+            sim.enemy._begin_ability(ability)
+        self._dev_done()
+
+    def _dev_refill(self):
+        p = self.sim.player
+        p.health = p.max_health
+        p.dash_cooldown = p.fireball_cooldown = p.breakthrough_cooldown = 0
+        p.jet_fuel = p.jet_fuel_max
+        if getattr(self.sim, 'trap_charge', None) is not None:
+            self.sim.trap_charge.refill()
+        self._dev_done()
+
+    def _dev_tag(self):
+        """'DEV  GOD  0.5x' in the corner while a run is not playing as it does: so it is never forgotten on."""
+        parts = (['GOD'] if self.dev['god'] else []) + \
+                ([devmode.speed_text(self.dev['speed'])] if self.dev['speed'] != 1.0 else [])
+        return '  '.join(['DEV'] + parts) if parts else None
 
     def toggle_setting(self, key):
         self.settings[key] = not self.settings[key]
@@ -9858,6 +9990,11 @@ class Game:
             self.settings_menu.draw(screen, "SETTINGS", caption="SOUND, SCREEN AND CONTROLS",
                                     keys=self.overlay_keys(STATE_SETTINGS), scrim=scrim)
             self._draw_setting_help()
+        elif self.state == STATE_DEV:
+            scrim = self._draw_overlay_world()
+            self.dev_menu.draw(screen, "DEVELOPER", caption="F10  FOR TESTING, FROM THE CODE ONLY",
+                               keys=self.overlay_keys(STATE_DEV), scrim=scrim)
+            self._draw_column_notes(self.dev_menu, [(f"COINS {self.total_coins:,}", (150, 160, 190))])
         elif self.state == STATE_CONTROLS:
             self._draw_controls()
         elif self.state == STATE_MODES:
@@ -10301,6 +10438,9 @@ class Game:
             debug = f"speed {p.scroll_speed:.1f}   difficulty {self.difficulty:.1f}"
             surf = text_surface(debug, 22, (140, 140, 160))
             gfx.blit(screen, surf, (20, HEIGHT - 50))
+        tag = self._dev_tag()
+        if tag:
+            gfx.blit(screen, text_surface(tag, 22, NEON_YELLOW), (20, HEIGHT - 80))
 
         # Controls
         alpha = self._hint_bar_alpha()
@@ -11836,7 +11976,7 @@ class Game:
         leave = {STATE_PAUSED: "RESUME", STATE_TUTORIAL_END: "MAIN MENU"}.get(state, "BACK")
         keys = [("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
                 (pad.label('a', family) if on_pad else "ENTER", "SELECT")]
-        if state == STATE_SETTINGS:
+        if state in (STATE_SETTINGS, STATE_DEV):
             keys.append(("LEFT / RIGHT", "ADJUST"))
         keys.append((pad.label('b', family) if on_pad else "ESC", leave))
         return keys
@@ -12249,6 +12389,8 @@ class Game:
             # a frame with no step and then one with two: a hitch every half second,
             # and the faster the run the further the world jumped in it.
             elapsed = self.STEP
+        if self.state == STATE_PLAYING:
+            elapsed *= self.dev['speed']             # the developer panel's game speed
         lag = getattr(self, '_lag', 0.0) + max(0.0, elapsed)
         lag = min(lag, self.STEP * self.MAX_STEPS_PER_FRAME)
         steps = 0
@@ -12324,11 +12466,13 @@ class Game:
                     if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES): self.to_menu()
                     elif self.state == STATE_CONTROLS: self.close_controls()
                     elif self.state == STATE_SETTINGS: self.close_settings()
+                    elif self.state == STATE_DEV: self.close_dev()
                     elif self.state == STATE_CONTINUE: self._continue_decline()
                     elif self.state == STATE_GAME_OVER: self.to_menu()
                     elif self.state == STATE_TUTORIAL_END: self.leave_tutorial('menu')
             if event.key == pygame.K_m: self.toggle_setting('sound')
             if event.key == pygame.K_F3: self.toggle_setting('debug_readouts')     # for tuning
+            if event.key == pygame.K_F10: self.open_dev()                         # for testing (devmode)
             if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
             if self.state == STATE_GAME_OVER:
                 # The jump key retries, as in most runners: it went to the menu, so a player
@@ -12360,6 +12504,7 @@ class Game:
         elif self.state == STATE_PAUSED: self._pause_menu_now().handle_event(event, self.sound)
         elif self.state == STATE_TUTORIAL_END: self.tutorial_end_menu.handle_event(event, self.sound)
         elif self.state == STATE_SETTINGS: self.settings_menu.handle_event(event, self.sound)
+        elif self.state == STATE_DEV: self.dev_menu.handle_event(event, self.sound)
         elif self.state == STATE_CONTROLS: self._controls_menu_now().handle_event(event, self.sound)
         elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
         elif self.state == STATE_MODES: self._handle_modes_event(event)

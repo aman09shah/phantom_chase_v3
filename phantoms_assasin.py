@@ -44,7 +44,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import effects, hud, stats_view
+from phantom_chase import effects, hud, skins, stats_view
 from phantom_chase import trap as traps
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
@@ -475,7 +475,8 @@ STATE_TUTORIAL_END = 13
 # Player settings, persisted in the save file (Settings menu).
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': 'auto', 'fullscreen': False, 'sharp_scaling': True,
-                    'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie'}
+                    'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
+                    'character': 'droid'}
 # Who is chasing: the scripted rules, or the learned history chaser.
 MODES = ('rookie', 'hunter')
 # Name, colour, what it is in a few words, and what that means for the player.
@@ -498,11 +499,13 @@ SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on /
 # meant smooth, which is the opposite of what it read as.
 SETTING_WORDS = {'sharp_scaling': ('SMOOTH', 'CRISP')}
 # Settings that are a choice from a list rather than on or off.
-CHOICE_LABELS = {'render_quality': 'QUALITY', 'controls_hint': 'CONTROLS HINT'}
-CHOICE_VALUES = {'render_quality': QUALITY_ORDER, 'controls_hint': ('auto', 'on', 'off')}
+CHOICE_LABELS = {'character': 'CHARACTER', 'render_quality': 'QUALITY', 'controls_hint': 'CONTROLS HINT'}
+CHOICE_VALUES = {'character': skins.SKINS, 'render_quality': QUALITY_ORDER, 'controls_hint': ('auto', 'on', 'off')}
 # Shown beside the settings menu for the selected row (render quality's is worked out
 # for this screen by Game._quality_help_lines).
 SETTING_HELP = {
+    'character': "Who runs: the droid, or another body for it. Looks only: the same moves, hitbox "
+                 "and numbers. LEFT / RIGHT to choose.",
     'sound': "All sound and music. M toggles it during play.",
     'music_volume': "LEFT / RIGHT change it; ENTER steps it up.",
     'sfx_volume': "LEFT / RIGHT change it; ENTER steps it up.",
@@ -2050,6 +2053,7 @@ class Player:
         self.coin_points = 0                   # points from coins, at the combo value of each pickup
         self.distance = 0.0
         self.skin_color = 'cyan'  # Default skin
+        self.character = 'droid'  # ...on the droid, or one of skins.SKINS
 
     def get_rect(self):
         return pygame.Rect(int(self.world_x) - self.width//2,
@@ -2424,8 +2428,9 @@ class Player:
             # ─── HOVER WASH ───
             # Thrust hitting the road: the droid's half of the gap it is holding open.
             # Live rather than baked, so it keeps breathing while the droid is held
-            # still on the countdown.
-            if self.on_ground:
+            # still on the countdown.  A character with feet has no thrust to wash the road.
+            body = self.character if self.character in skins.SKINS[1:] else None
+            if self.on_ground and body is None:
                 heat = 0.6 + 0.4 * math.sin(gt * 7)
                 # Scaled RGB, not alpha: BLEND_RGB_ADD ignores a surface's alpha, so
                 # the brightness has to live in the colour (as launch_beam does).
@@ -2441,6 +2446,10 @@ class Player:
             # ─── DASH AFTERIMAGES ───
             if self.state == "dash":
                 for i in range(1, 5):
+                    if body:
+                        ghost = skins.skin_frame(body, 'dash', ghost=max(20, 100 - i * 20))
+                        gfx.blit(surface, ghost, (cx - i * 14 - skins.SKIN_AX, btm - skins.SKIN_AY))
+                        continue
                     ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
                     gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
 
@@ -2467,14 +2476,19 @@ class Player:
             # ─── THE DROID: a pre-drawn figure, its pose from what it is doing ───
             # The frame comes from distance travelled in every pose, not just 'run',
             # so the hover keeps breathing through a jump and a dash.
-            pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
-            frame = int(self.hover_phase) % RUNNER_FRAMES
-            gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
-            # a live glow on the visor's eye, pulsing: the core's one focal feature,
-            # kept alive between the baked frames
-            hx, hy = runner_joints(pose, frame).eye
-            gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
-                     (cx + int(hx) - 8, btm + int(hy) - 8))
+            if body:
+                key = skins.skin_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
+                gfx.blit(surface, skins.skin_frame(body, key, skins.run_frame(self.hover_phase)),
+                         (cx - skins.SKIN_AX, btm - skins.SKIN_AY))
+            else:
+                pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
+                frame = int(self.hover_phase) % RUNNER_FRAMES
+                gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
+                # a live glow on the visor's eye, pulsing: the core's one focal feature,
+                # kept alive between the baked frames
+                hx, hy = runner_joints(pose, frame).eye
+                gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
+                         (cx + int(hx) - 8, btm + int(hy) - 8))
 
             # ─── SHIELD BUBBLE ───
             if self.shield_timer > 0:
@@ -8015,7 +8029,7 @@ class Game:
             return MenuSystem.column_row(i, tight=True)
 
         self.settings_menu = MenuSystem()
-        order = ('sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
+        order = ('character', 'sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
                  'controls_hint', 'fullscreen', 'sharp_scaling', 'render_quality')
         # the debug readouts are F3: for tuning, not playing
         for i, key in enumerate(order):
@@ -8115,6 +8129,7 @@ class Game:
 
     def _init_world(self):
         self.sim.init_world()
+        self.sim.player.character = self.settings.get('character', 'droid')   # the body is a setting, not the sim's
 
     # ---- the drop-in ---------------------------------------------------------------------
     # Choosing a mode used to cut straight to a running game, which read as the menu
@@ -8912,6 +8927,11 @@ class Game:
 
     def _apply_settings(self):
         """Push settings into the systems they control, and relabel the menus."""
+        if self.settings.get('character') not in skins.SKINS:      # a character since taken out
+            self.settings['character'] = 'droid'
+        sim = getattr(self, 'sim', None)
+        if sim is not None and getattr(sim, 'player', None) is not None:
+            sim.player.character = self.settings['character']
         if getattr(self.sound, 'available', True) and self.sound.enabled != self.settings['sound']:
             self.sound.toggle()
         if hasattr(self.sound, 'set_volumes'):
@@ -11731,6 +11751,33 @@ class Game:
                 paragraph = i
             gfx.blit(screen, text_surface(line, 22, (200, 210, 235)), (x, y))
             y += 24
+        if key == 'character':
+            self._draw_character_preview(x, y + 24)
+
+    def _draw_character_preview(self, x, top, k=2.0):
+        """The chosen character running on a strip of road, at twice the size it runs at, the
+        street under it moving at the starting speed so its feet keep their grip."""
+        name = self.settings.get('character', 'droid')
+        ground = pygame.time.get_ticks() / 1000 * BASE_SCROLL_SPEED * FPS
+        road = top + round(skins.SKIN_AY * k) + 6
+        span = WIDTH - x - 48
+        gfx.rect(screen, (24, 20, 44), (x, road, span, 10))
+        gfx.line(screen, NEON_CYAN, (x, road), (x + span, road), 2)
+        for i in range(-1, span // 40 + 1):                   # lane marks, sliding back with the street
+            mx = x + i * 40 + 40 - ground % 40
+            if x <= mx <= x + span - 16:
+                gfx.line(screen, (90, 110, 160), (mx, road + 5), (mx + 16, road + 5), 2)
+        mid = x + span // 2
+        if name == 'droid':
+            size = (round(RUNNER_W * k), round(RUNNER_H * k))
+            frame = int(ground / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+            gfx.blit(screen, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', frame, out=size),
+                     (mid - RUNNER_AX * k, road - RUNNER_AY * k))
+        else:
+            size = (round(skins.SKIN_W * k), round(skins.SKIN_H * k))
+            frame = skins.run_frame(ground / RUNNER_STRIDE_PX)
+            gfx.blit(screen, skins.skin_frame(name, 'run', frame, out=size),
+                     (mid - skins.SKIN_AX * k, road - skins.SKIN_AY * k))
 
     def _draw_controls(self):
         self._overlay_scrim = self._draw_overlay_world()

@@ -64,10 +64,6 @@ DASH_COOLDOWN_FAST = 108        # Phase Dash level 4: 0.6 of DASH_COOLDOWN, as i
 # the shop sells (level 2, DASH_COOLDOWN) is a dash that is there when it is wanted.
 DASH_COOLDOWN_STARTER = 300     # 5 s
 DASH_AERO_LEVEL = 3             # Aero Dash from this level
-# The tutorial's course spaces the dashes it asks for by the 2 s recharge it was built on, so it
-# keeps that recharge until the course is reworked: at 3 s a runner doing as it says came to the
-# next dash with none, and was put back.
-TUTORIAL_DASH_COOLDOWN = 120
 # A dash takes a fresh press, and dashing again as soon as it is ready tires it:
 # holding Shift re-dashed every recharge and made the Phantom all but harmless.
 DASH_CHAIN_FRAMES = 60          # dashing within this long of it being ready is back-to-back...

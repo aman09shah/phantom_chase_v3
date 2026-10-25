@@ -263,13 +263,17 @@ def test_the_guide_says_holding_back_recharges_the_dash_and_breakthrough(g, monk
     assert "recharges in 6 s (4 s from Lv 2)" in text
 
 
-def test_the_tutorial_keeps_the_recharge_its_course_was_spaced_for():
-    """Its dashes are laid out for TUTORIAL_DASH_COOLDOWN; at the run's slower recharge a runner
-    doing as it says met the next one with none, and was put back (tests/test_tutorial.py)."""
+def test_the_tutorial_teaches_catching_your_breath_on_a_new_player_s_recharge():
+    """It kept a 2 s dash of its own, its course spaced for it.  Reworked, it uses the starter
+    dash's real recharge, and its DASH section is where holding back to recharge is taught
+    (tests/test_tutorial.py)."""
     from phantom.nulls import CountingSound, NullParticles
+    from phantom_chase import tutorial
     set_seed(7)
     sim = game.TutorialSim(NullParticles(), CountingSound(), game.Camera()).reset()
-    assert sim.player.dash_cooldown_max == game.TUTORIAL_DASH_COOLDOWN
+    assert sim.player.dash_cooldown_max == game.DASH_COOLDOWN_STARTER
+    dash = next(s for s in tutorial.COURSE if s.key == 'dash')
+    assert any(c.action == 'holdback' for c in dash.cues)
 
 
 def test_the_hud_s_recharge_bars_light_up_while_catching_your_breath(g):

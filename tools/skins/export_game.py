@@ -3,7 +3,8 @@ physics moves it; the sprite carries only the pose), at the frames the game draw
 
     blender -b <char>.blend -P export_game.py -- <out_dir>
 
-Frames written: run_00..23 (the loop), rise, apex, fall, land (from the jump), dash.
+Frames written: run_00..31 (the loop), jump_00..31 and dash_00..23, every frame of each: the game
+picks the jump's frame from the runner's own vertical speed and steps the dash with its timer.
 """
 import os
 import sys
@@ -12,7 +13,7 @@ import bpy
 
 OUT = sys.argv[sys.argv.index('--') + 1]
 JUMP, DASH = 101, 201
-PICK = {'rise': JUMP + 8, 'apex': JUMP + 15, 'fall': JUMP + 21, 'land': JUMP + 27, 'dash': DASH + 7}
+RUN_N, JUMP_N, DASH_N = 32, 32, 24
 
 sc = bpy.context.scene
 root = bpy.data.objects['root']
@@ -38,7 +39,8 @@ for c in (loc[0], loc[2]):
     c.update()
 
 os.makedirs(OUT, exist_ok=True)
-frames = [(f'run_{i:02d}', 1 + i) for i in range(24)] + list(PICK.items())
+frames = ([(f'run_{i:02d}', 1 + i) for i in range(RUN_N)] + [(f'jump_{i:02d}', JUMP + i) for i in range(JUMP_N)]
+          + [(f'dash_{i:02d}', DASH + i) for i in range(DASH_N)])
 for name, f in frames:
     sc.frame_set(f)
     sc.render.filepath = os.path.join(OUT, name + '.png')

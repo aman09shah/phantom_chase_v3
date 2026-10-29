@@ -2042,6 +2042,8 @@ class Player:
         self._jet_held = False          # the jump key has been the hover's since it was last let go
         self.land_squash = 0; self.state = "run"
         self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
+        self.stride = 0.0               # frames into a character's run loop (skins.stride_step)
+        self.top_rise = 0.0             # the fastest it has risen since it left the ground
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
         self.holdback = 0.0             # 0 at full speed, 1 held back to the street's pace...
         self.boost = 0.0                # ...and how far the speed power-up has eased in
@@ -2170,6 +2172,8 @@ class Player:
             # it dropped from 3.5x to 1x in one frame, and read as running into a wall.
             k = (self.dash_ease / (DASH_EASE_FRAMES + 1)) ** 2
             self.vx += (self.scroll_speed * DASH_SPEED_MULT - self.vx) * k
+            if self.dash_ease == 1 and self.on_ground:
+                self._pick_up_stride('dash')
             self.dash_ease -= 1
         if self.dash_cooldown > 0:
             bursting = dashing or self.breakthrough_timer > 0
@@ -2372,7 +2376,10 @@ class Player:
                     self.y = plr.top; self.vy = 0; self.on_ground = True
                     break
 
-        self.hover_phase += hover_px(abs(self.world_x - SPAWN_X - self.distance)) / RUNNER_STRIDE_PX
+        self.top_rise = 0.0 if self.on_ground else min(self.top_rise, self.vy)
+        travelled = abs(self.world_x - SPAWN_X - self.distance)
+        self.hover_phase += hover_px(travelled) / RUNNER_STRIDE_PX
+        self.stride += skins.stride_step(travelled)
         self.distance = self.world_x - SPAWN_X
 
         if self.on_ground and not was_on_ground and not self.prev_on_ground:
@@ -2380,6 +2387,8 @@ class Player:
             particles.emit(self.world_x, self.y, 4, (150,150,180),
                           speed=(1,3), life=(8,15), size=(1,3), angles=(200,340))
         self.prev_on_ground = was_on_ground
+        if self.land_squash == 1 and self.on_ground:
+            self._pick_up_stride('land')
         if self.land_squash > 0: self.land_squash -= 1
 
         if self.invincible > 0: self.invincible -= 1
@@ -2389,6 +2398,15 @@ class Player:
         if self.dash_timer > 0: self.state = "dash"
         elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
         else: self.state = "run"
+
+    def _pick_up_stride(self, after):
+        """A character's legs carry on from the landing or the dash they come out of."""
+        if self.character in skins.SKINS[1:]:
+            self.stride = skins.resume_frame(self.character, after)
+
+    def _skin_cell(self):
+        return skins.skin_cell(self.on_ground, self.vy, self.dash_timer, self.dash_ease, self.land_squash, self.stride,
+                               self.top_rise)
 
     def draw(self, surface, cam_x, game_time, blink=True):
         """*blink* False while the world is held (a countdown): frozen on the blink's
@@ -2448,7 +2466,7 @@ class Player:
             if self.state == "dash":
                 for i in range(1, 5):
                     if body:
-                        ghost = skins.skin_frame(body, 'dash', ghost=max(20, 100 - i * 20))
+                        ghost = skins.skin_frame(body, *self._skin_cell(), ghost=max(20, 100 - i * 20))
                         gfx.blit(surface, ghost, (cx - i * 14 - skins.SKIN_AX, btm - skins.SKIN_AY))
                         continue
                     ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
@@ -2459,8 +2477,8 @@ class Player:
                 fuel = self.jet_fuel / self.jet_fuel_max if self.jet_fuel_max else 0.0
                 low = 1.0 if fuel <= 0 else max(0.0, 1.0 - fuel / JET_LOW)
                 jet_flames(surface, cx, btm + 1, smoothstep(self.jet), low, accent, spread=max(5, dw // 4))
-            # ─── JET EXHAUST (when falling) ───
-            elif not self.on_ground and self.vy > 0:
+            # ─── JET EXHAUST (when falling): the droid's; a character has nothing to fire ───
+            elif not self.on_ground and self.vy > 0 and body is None:
                 for side in [-1, 1]:
                     jx = cx + side * (dw // 4)
                     jy = btm + 1
@@ -2478,8 +2496,7 @@ class Player:
             # The frame comes from distance travelled in every pose, not just 'run',
             # so the hover keeps breathing through a jump and a dash.
             if body:
-                key = skins.skin_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
-                gfx.blit(surface, skins.skin_frame(body, key, skins.run_frame(self.hover_phase)),
+                gfx.blit(surface, skins.skin_frame(body, *self._skin_cell()),
                          (cx - skins.SKIN_AX, btm - skins.SKIN_AY))
             else:
                 pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
@@ -12107,8 +12124,7 @@ class Game:
                      (mid - RUNNER_AX * k, road - RUNNER_AY * k))
         else:
             size = (round(skins.SKIN_W * k), round(skins.SKIN_H * k))
-            frame = skins.run_frame(ground / RUNNER_STRIDE_PX)
-            gfx.blit(screen, skins.skin_frame(name, 'run', frame, out=size),
+            gfx.blit(screen, skins.skin_frame(name, 'run', skins.run_frame(ground), out=size),
                      (mid - skins.SKIN_AX * k, road - skins.SKIN_AY * k))
 
     def _draw_controls(self):

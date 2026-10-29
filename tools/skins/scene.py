@@ -3,7 +3,7 @@
     blender -b --factory-startup -P build.py -- <character> <out_dir>
 
 Each character is a few big shapes parented to a root at its feet.  Three actions are
-keyframed on the timeline (run 1-24 loop, jump 101-132, dash 201-224) with squash and
+keyframed on the timeline (run 1-32 loop, jump 101-132, dash 201-224) with squash and
 stretch, anticipation and follow-through, then rendered side-on, orthographic, with
 transparent film.  Cel shading and an inverted-hull outline match the game's look:
 a dark outline, flat lit slabs, one glowing accent.
@@ -19,7 +19,7 @@ ARGS = sys.argv[sys.argv.index('--') + 1:]
 CHAR, OUT = ARGS[0], ARGS[1]
 RES = 360
 TAU = math.tau
-ACTIONS = {'run': (1, 24), 'jump': (101, 32), 'dash': (201, 24)}
+ACTIONS = {'run': (1, 32), 'jump': (101, 32), 'dash': (201, 24)}
 
 
 # ---- scene ----------------------------------------------------------------------------------

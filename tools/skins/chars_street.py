@@ -211,7 +211,21 @@ def settle(x, amp):
 
 
 NEAR, FAR_ = 3 * math.pi / 4, 7 * math.pi / 4          # mid-stance of each leg = bottom of the bob
-SPRINT = dict(duty=0.28, back=0.04)
+# How far a planted foot is carried back each frame of the loop, in Blender units (38 game px
+# each): the same for every runner, so the game steps them all alike (skins.SKIN_STRIDE_PX).
+# Was ~0.09 over a 24-frame loop, which made the game turn the loop at ~5 a second -- ten steps
+# a second -- to keep a foot from skating at running speed.  A shorter stance (a sprint's) and a
+# longer stride carry the foot back faster, so the loop turns at a runner's cadence instead.
+STANCE = 0.11
+
+
+def stride_for(duty, strides=1):
+    """The stride that carries a planted foot back STANCE a frame, for a stance of *duty* of the
+    loop and *strides* strides a loop (Volt's gallop has two)."""
+    return STANCE * duty * ACTIONS['run'][1] / strides
+
+
+SPRINT = dict(duty=0.2, back=0.04)
 
 
 # ---- Courier: a parcel runner, the city's fastest delivery -------------------------------------
@@ -247,7 +261,7 @@ def courier_anim(x):
     settle(x, 0.05)
     if x['action'] == 'run':
         ROOT.rotation_euler.y += math.radians(5)
-    legs_ik(x, [('', 0.31, 0.31, NEAR, 1), ('f_', 0.31, 0.31, FAR_, 1)], stride=0.6, lift=0.3, h=0.055, **SPRINT,
+    legs_ik(x, [('', 0.31, 0.31, NEAR, 1), ('f_', 0.31, 0.31, FAR_, 1)], stride=stride_for(SPRINT['duty']), lift=0.3, h=0.055, **SPRINT,
             air={'': ((0.12, -0.3), (0.2, -0.22), (0.12, -0.5)), 'f_': ((-0.2, -0.44), (0.02, -0.26), (-0.03, -0.54))},
             dash={'': (0.22, -0.32), 'f_': (-0.38, -0.38)})
     biped_arms(x, NEAR, amp=72, elbow=-85)
@@ -297,7 +311,7 @@ def shade_anim(x):
     a, p, d, vy = x['action'], x['phase'], x['dash'], x['vy']
     settle(x, 0.05)
     ROOT.rotation_euler.y += math.radians(8 if a == 'run' else 10 * d)
-    legs_ik(x, [('', 0.3, 0.3, NEAR, 1), ('f_', 0.3, 0.3, FAR_, 1)], stride=0.62, lift=0.32, h=0.045, **SPRINT,
+    legs_ik(x, [('', 0.3, 0.3, NEAR, 1), ('f_', 0.3, 0.3, FAR_, 1)], stride=stride_for(SPRINT['duty']), lift=0.32, h=0.045, **SPRINT,
             air={'': ((0.12, -0.28), (0.22, -0.2), (0.12, -0.5)), 'f_': ((-0.22, -0.4), (0.0, -0.24), (-0.04, -0.52))},
             dash={'': (0.24, -0.3), 'f_': (-0.4, -0.34)})
     biped_arms(x, NEAR, amp=70, elbow=-80, dash=(95, -5), wind=60)
@@ -370,7 +384,7 @@ def volt_anim(x):
         if a == 'run' else None
     legs_ik(x, [('f_', *VOLT_LEN['f_'], VOLT_MID['f_'], 1), ('ff_', *VOLT_LEN['ff_'], VOLT_MID['ff_'], 1),
                 ('b_', *VOLT_LEN['b_'], VOLT_MID['b_'], -1), ('fb_', *VOLT_LEN['fb_'], VOLT_MID['fb_'], -1)],
-            stride=0.32, lift=0.15, duty=0.3, h=0.04, q=q, stand=0.04, back=0.0, hip_off=hips,
+            stride=stride_for(0.2, strides=2), lift=0.15, duty=0.2, h=0.04, q=q, stand=0.04, back=0.0, hip_off=hips,
             air={'f_': ((0.16, -0.14), (0.04, -0.16), (0.16, -0.3)), 'ff_': ((0.12, -0.17), (0.0, -0.18), (0.12, -0.31)),
                  'b_': ((-0.24, -0.14), (-0.02, -0.17), (-0.1, -0.31)), 'fb_': ((-0.2, -0.17), (0.02, -0.18), (-0.06, -0.31))},
             dash={'f_': (0.28, -0.14), 'ff_': (0.23, -0.18), 'b_': (-0.3, -0.12), 'fb_': (-0.25, -0.16)})
@@ -584,7 +598,7 @@ def stomp_anim(x):
     if a == 'run':
         hop(x, 0.12)
         ROOT.rotation_euler.y = math.radians(6 + 3 * math.sin(2 * p))
-    legs_ik(x, [('', 0.36, 0.36, NEAR, -1), ('f_', 0.36, 0.36, FAR_, -1)], stride=0.66, lift=0.22, duty=0.31, h=0.045, back=0.02,
+    legs_ik(x, [('', 0.36, 0.36, NEAR, -1), ('f_', 0.36, 0.36, FAR_, -1)], stride=stride_for(0.22), lift=0.22, duty=0.22, h=0.045, back=0.02,
             air={'': ((0.06, -0.42), (0.14, -0.34), (0.06, -0.58)), 'f_': ((-0.12, -0.48), (-0.02, -0.36), (-0.02, -0.58))},
             dash={'': (0.12, -0.45), 'f_': (-0.3, -0.42)}, stand=0.12)
     lag = lagged(x, 2)
@@ -599,7 +613,7 @@ def stomp_anim(x):
         at(pre + 'jet', scale=(1, 1, max(0.001, jet + 0.15 * math.sin(6 * p) * (jet > 0))))
     at('boost', scale=(max(0.001, min(1.0, d * 1.6) * (1 + 0.15 * math.sin(6 * p))), 1, 1))
     for i in range(PUFFS):                                   # smoke out of the stack, a fat puff on each stomp
-        tt = ((x['f'] + 8 * i) % 24) / 24
+        tt = ((x['f'] * 24 / x['n'] + 8 * i) % 24) / 24       # three puffs a loop, whatever its length
         back = 0.25 + 0.5 * (a == 'dash') * min(1.0, d * 1.5)
         s = (0.35 + 0.9 * tt * (1 - 0.6 * tt)) * (1 + 0.35 * max(0.0, jolt))
         at(f'puff{i}', loc=(-back * tt - 0.05, 0, 0.3 * tt), scale=(s,) * 3)

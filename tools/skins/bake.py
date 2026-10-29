@@ -4,14 +4,13 @@
 
 Needs Blender 4.5 (set BLENDER to its executable if it is not in the default place).  For each
 character: scene.py + motion.py + its characters file are put together into one Blender script,
-which models, keyframes and renders it (run 1-24, jump 101-132, dash 201-224) and saves the
-.blend; export_game.py re-renders that with the body's travel taken out, at the frames the game
-draws; pack_skins.py packs those into the sheet phantom_chase/skins.py reads.
+which models, keyframes and renders it (run 1-32, jump 101-132, dash 201-224) and saves the
+.blend; export_game.py re-renders every frame of that with the body's travel taken out; pack_skins.py packs those into the sheet phantom_chase/skins.py reads.
 
     scene.py         the camera, cel shading, outlines, and part(): a shape parented to the root
     motion.py        rim light, groups, easing, and root_motion(): the body's bob, jump and dash
     chars_hover.py   pulse, pixel, wisp: the floating ones (and the designs cut from them)
-    chars_street.py  courier, shade, volt, glide, stomp: legs solved against the street (IK)
+    chars_street.py  courier, shade, glide, stomp: legs solved against the street (IK), and volt (cut)
 """
 import os
 import subprocess
@@ -22,7 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 BLENDER = os.environ.get('BLENDER', r'C:\Program Files\Blender Foundation\Blender 4.5\blender.exe')
 SOURCE = {'pulse': 'chars_hover.py', 'pixel': 'chars_hover.py', 'wisp': 'chars_hover.py',
-          'courier': 'chars_street.py', 'shade': 'chars_street.py', 'volt': 'chars_street.py',
+          'courier': 'chars_street.py', 'shade': 'chars_street.py',
           'glide': 'chars_street.py', 'stomp': 'chars_street.py'}
 
 

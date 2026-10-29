@@ -1,5 +1,6 @@
-"""Pack export_game.py's frames into the game's skin sheets: one strip per character, run_00..23
-then rise, apex, fall, land, dash, each cell at twice the game's size with the road at a fixed point.
+"""Pack export_game.py's frames into the game's skin sheets: one sheet per character, a row each for
+the run loop, the jump and the dash (skins.ROWS), each cell at twice the game's size with the road
+at a fixed point.
 
     python pack_skins.py <frames_dir> <assets/skins dir> [char ...]
 """
@@ -14,7 +15,7 @@ UNIT = 38                                    # game px per Blender unit: the dro
 SS = 2                                       # cells are stored at twice the game's size
 CELL = (92 * SS, 90 * SS)
 ANCHOR = (49 * SS, 80 * SS)
-ORDER = [f'run_{i:02d}' for i in range(24)] + ['rise', 'apex', 'fall', 'land', 'dash']
+ROWS = (('run', 32), ('jump', 32), ('dash', 24))           # as phantom_chase/skins.py reads them
 
 
 def cell(path):
@@ -30,9 +31,11 @@ def cell(path):
 def main(src, dest, chars):
     os.makedirs(dest, exist_ok=True)
     for c in chars or sorted(os.listdir(src)):
-        sheet = Image.new('RGBA', (CELL[0] * len(ORDER), CELL[1]), (0, 0, 0, 0))
-        for i, name in enumerate(ORDER):
-            sheet.alpha_composite(cell(os.path.join(src, c, name + '.png')), (CELL[0] * i, 0))
+        cols = max(n for _, n in ROWS)
+        sheet = Image.new('RGBA', (CELL[0] * cols, CELL[1] * len(ROWS)), (0, 0, 0, 0))
+        for r, (row, n) in enumerate(ROWS):
+            for i in range(n):
+                sheet.alpha_composite(cell(os.path.join(src, c, f'{row}_{i:02d}.png')), (CELL[0] * i, CELL[1] * r))
         sheet.save(os.path.join(dest, c + '.png'), optimize=True)
         print(c, os.path.getsize(os.path.join(dest, c + '.png')) // 1024, 'KB')
 

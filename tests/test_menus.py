@@ -156,11 +156,6 @@ def test_no_distance_earns_a_revive_token(g):
     assert not hasattr(game, "REVIVE_EARN_M")
 
 
-def test_the_tutorial_end_card_says_revives_come_from_the_shop():
-    lines = " ".join(game.Game.TUTORIAL_END_LINES)
-    assert "shop" in lines and "150 m" not in lines and "yours at" not in lines
-
-
 def test_without_a_token_death_ends_the_run(g):
     _play(g)
     _die(g)

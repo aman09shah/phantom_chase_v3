@@ -154,9 +154,10 @@ def test_a_hand_edited_save_leaves_no_action_without_a_key(saved):
 def test_every_prompt_names_a_key_the_player_has(g):
     """A tip or tutorial prompt naming an action that is not bound crashes the frame it shows."""
     actions = {a for a, _ in g.TIP_TEXT.values()}
-    actions |= {a for s in game.tut.COURSE for _, a, _ in s.prompts}
-    for action in actions - {None}:
+    actions |= {pr[1] for s in game.tut.COURSE for pr in s.prompts} | {c.action for s in game.tut.COURSE for c in s.cues}
+    for action in actions - {None, 'trap'}:
         assert g.action_label(action), action
+    assert all(g._trap_keys())                      # the trap's two keys, named by the overlay itself
 
 
 def test_taking_another_actions_key_swaps_the_two(g):

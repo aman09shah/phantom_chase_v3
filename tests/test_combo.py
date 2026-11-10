@@ -352,16 +352,6 @@ def test_nothing_about_the_combo_flashes_faster_than_the_limit():
     assert hud.COMBO_UP_S >= 1 / game.HUD_MAX_FLASH_HZ
 
 
-def test_the_tutorial_promises_nothing_about_the_combo_the_tiers_do_not():
-    """It said 10 in a row raises every coin, from when it did.  The combo is left to the street
-    now; what the end card says of it names no number."""
-    import re
-    lines = " ".join(game.Game.TUTORIAL_END_LINES)
-    assert "combo" in lines
-    for n in re.findall(r"\d+", lines.split("combo")[0][-60:] + lines.split("combo")[1][:60]):
-        assert int(n) in game.COMBO_TIERS, lines
-
-
 def test_the_readme_describes_the_combo_as_it_plays():
     from pathlib import Path
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")

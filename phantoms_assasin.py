@@ -1774,6 +1774,8 @@ class LaserGate:
     CAP = 14                        # the pylons stand this far above the top of the beam
     CHEVRON_EVERY = 44              # the strip's chevrons, pointing back: ease off
     OPEN_RGB = (70, 255, 190)       # the strip once Holdback has opened the gate
+    rearm_px = LASER_GATE_REARM_PX  # re-armed once the runner's back is this far past the beam
+    zone_far = None                 # its strip reaches this far in front of the beam (None: LASER_ZONE_FAR)
     STRIP_H = 18                    # how high the strip's light rises off the street
 
     def __init__(self, x, chunk_id=0, span=None):
@@ -1820,7 +1822,7 @@ class LaserGate:
     def zone(self):
         """(left, right): where the runner's front has to be, holding back, to open it."""
         beam = self.x - self.BEAM_HALF
-        return beam - LASER_ZONE_FAR, beam - LASER_GATE_ZONE_NEAR
+        return beam - (self.zone_far or LASER_ZONE_FAR), beam - LASER_GATE_ZONE_NEAR
 
     def in_zone(self, front):
         left, right = self.zone()
@@ -2004,6 +2006,7 @@ class Player:
         self.vx = 0.0; self.vy = 0.0
         self.width = 30; self.height = 50
         self.scroll_speed = BASE_SCROLL_SPEED
+        self.pace = 1.0                 # a share of the street's pace: the tutorial's lessons run slower
         self.on_ground = False
         # Integrity, in pips: a hit costs one, and the research code reads it as a fraction
         self.health = PLAYER_PIPS; self.max_health = PLAYER_PIPS
@@ -2112,7 +2115,7 @@ class Player:
             self.speed_boost_timer -= 1
         self.boost = _ease_towards(self.boost, boosted, SPEED_BOOST_EASE_S, SPEED_BOOST_EASE_S)
         speed_mult = speed_factor(difficulty) * (1 + (SPEED_BOOST_MULT - 1) * smoothstep(self.boost))
-        self.scroll_speed = BASE_SCROLL_SPEED * speed_mult
+        self.scroll_speed = BASE_SCROLL_SPEED * speed_mult * self.pace
 
         # Full speed with nothing held; Holdback eases down to the street's pace, on the
         # ground or in the air, and letting go eases back up.  A dash holds it where it is.
@@ -5042,26 +5045,10 @@ class InfiniteWorldGenerator:
         for p in self.powerups: p.draw(surface, cam_x, t)
 
 
-class TutorialGate(Platform):
-    """The wall at the end of a tutorial section: solid until you have done what it asks."""
-
-    def draw(self, surface, cam_x, t):
-        sx = self.x - cam_x
-        if not -self.width < sx < WIDTH + 50:
-            return
-        pulse = 0.55 + 0.45 * abs(math.sin(t * 3))
-        gfx.blit(surface, alpha_rect(self.width, int(self.height), (0, 200, 255, int(60 * pulse)), 0),
-                 (int(sx), int(self.y)))
-        for y in range(int(self.y) + 12, int(self.y + self.height), 36):     # bars of light, not a wall of brick
-            gfx.line(surface, NEON_CYAN, (sx, y), (sx + self.width, y - 10), 2)
-        for x in (sx, sx + self.width):
-            gfx.line(surface, WHITE, (x, self.y), (x, self.y + self.height), 2)
-
-
 class TutorialWorld(InfiniteWorldGenerator):
     """The tutorial's street: the course's pieces, handed out a chunk at a time, nothing generated.
 
-    Built for one section onwards: the gates of the sections before it are already open.
+    Built for one section onwards: the street the runner is put down on, and all of it after.
     """
 
     RUN_ON = 4000                   # plain street past the last gate
@@ -5069,7 +5056,6 @@ class TutorialWorld(InfiniteWorldGenerator):
     def __init__(self, from_section=0):
         super().__init__()
         self._chunks = {}           # chunk -> [(list name, object)]
-        self.gates = {}             # section -> its TutorialGate, while shut
         self.triggers = []          # [x, kind, arg]: the Phantom's scripted moments
         self._lay_out(from_section)
 
@@ -5079,6 +5065,8 @@ class TutorialWorld(InfiniteWorldGenerator):
     def _lay_out(self, from_section):
         gaps = []
         for i, s in enumerate(tut.COURSE):
+            if i < from_section:
+                continue            # behind the start: THE CHASE's Phantom stood in the trap lesson's laser
             x0 = tut.section_start(i)
             for kind, off, *args in s.pieces:
                 x = x0 + off
@@ -5087,7 +5075,7 @@ class TutorialWorld(InfiniteWorldGenerator):
                 elif kind == 'block':
                     # A wall, drawn and solid like every other: as a platform it was a
                     # dark slab the colour of the buildings behind it.
-                    w, h = args
+                    w, h = tut.across(i, args[0]), args[1]
                     self._put('obstacles', Obstacle(x + w // 2, GROUND_Y, 'barrier', width=w, height=h), x)
                 elif kind == 'bulkhead':
                     steps, ledge = bulkhead(x, 0, ('bulkhead', 'tutorial', x))
@@ -5098,14 +5086,16 @@ class TutorialWorld(InfiniteWorldGenerator):
                     for cx in (ledge.x + COIN_EDGE_INSET, ledge.x + ledge.width - COIN_EDGE_INSET):
                         self._put('coins', Coin(int(cx), int(ledge.y) - _COIN_Y_ABOVE_SURFACE), x)
                 elif kind == 'gap':
-                    gaps.append((x, x + args[0]))
+                    gaps.append((x, x + tut.across(i, args[0])))
                 elif kind == 'spikes':
-                    for k in range(args[0]):
+                    for k in range(tut.spikes_in(i, args[0])):
                         self._put('obstacles', Obstacle(x + k * Obstacle.TYPES['hazard']['width'], GROUND_Y, 'hazard'), x)
                 elif kind == 'laser':
-                    # the real one, its lit strip and all: Holdback powers it down
-                    self._put('lasers', LaserGate(x, int(x // CHUNK_WIDTH), (x - LASER_ZONE_FAR - 40, x + 60)),
-                              x - LASER_ZONE_FAR - 40)
+                    # the real one, its strip and all: slowing down switches it off
+                    lead = TutorialSim.LASER_ZONE_PX
+                    gate = LaserGate(x, int(x // CHUNK_WIDTH), (x - lead - 40, x + 60))
+                    gate.rearm_px, gate.zone_far = TutorialSim.LASER_REARM_PX, lead
+                    self._put('lasers', gate, x - lead - 40)
                 elif kind == 'pad':
                     self._put('pads', LaunchPad(x, GROUND_Y), x)
                 elif kind == 'coins':
@@ -5116,11 +5106,6 @@ class TutorialWorld(InfiniteWorldGenerator):
                     self._put('powerups', PowerUp(x, GROUND_Y - _COIN_Y_ABOVE_SURFACE, args[0]), x)   # as in a run
                 elif kind == 'tell':
                     self.triggers.append([x, kind, args[0]])
-            if i >= from_section and s.needs:     # THE CHASE asks nothing: no gate
-                end = x0 + s.length
-                gate = TutorialGate(end - 40, 0, 40, GROUND_Y)
-                self.gates[i] = gate
-                self._put('platforms', gate, gate.x)
         # The ground, a chunk at a time like the generator's, with the course's gaps cut out
         for cid in range(0, (tut.course_end() + self.RUN_ON) // CHUNK_WIDTH + 1):
             left, right = cid * CHUNK_WIDTH, (cid + 1) * CHUNK_WIDTH + 50
@@ -5140,12 +5125,6 @@ class TutorialWorld(InfiniteWorldGenerator):
         self.generated_chunks.add(chunk_id)
         for where, obj in self._chunks.pop(chunk_id, ()):
             getattr(self, where).append(obj)
-
-    def open_gate(self, section):
-        gate = self.gates.pop(section, None)
-        if gate is not None and gate in self.platforms:
-            self.platforms.remove(gate)
-        return gate
 
 
 # ============================================================================
@@ -7261,7 +7240,7 @@ class SimCore:
                 self.sound.play('static_click')
                 self.particles.emit(gate.x, GROUND_Y - LASER_GATE_HEIGHT // 2, 14, (255, 200, 210),
                                     speed=(1, 4), life=(8, 18), size=(1, 3))
-            if not gate.passed and back > beam.right + LASER_GATE_REARM_PX:
+            if not gate.passed and back > beam.right + gate.rearm_px:
                 if gate.opened_at is None:
                     gate.passed = True          # went through it armed: nothing to re-arm
                 else:
@@ -7669,21 +7648,34 @@ class TutorialSim(SimCore):
 
     What it changes and nothing else: a hand-built street (TutorialWorld), a new player's loadout
     and the street's pace, threats only in their own sections, cues that stop the world until
-    their key is pressed, and a checkpoint instead of a death.  Each section ends at a gate that
-    opens once its needs are met; stand at a shut one and you are sent back to try again.  The
-    last section, THE CHASE, is played by a run's rules against the clock.
+    their key is pressed, holds that say when to let go, and a checkpoint instead of a death.  A
+    section is over once its last obstacle is behind you with everything it teaches done; reach
+    its end without that and you go back to the beat you missed.  The last section, THE CHASE, is
+    played by a run's rules against the clock.
     """
 
-    GATE_RETRY_FRAMES = 90          # stood at a shut gate this long: back to try again
     RESPAWN_AT = tut.RESPAWN_AT
     PHANTOM_BEHIND_PX = 300
     # Never further back than this, so it is always on the screen (the runner stands at
     # x=300 on it): a player who ran from it used to learn to shoot something 20 m away.
     PHANTOM_LEASH_PX = 220
     # The gun and the bomber wait 10s and 6s at the least between shots in a run.
-    # Here they come sooner, or a player running straight through would never see one.
+    # Here they come sooner, or a player running straight through would never see one;
+    # the first of each sooner still, so the line naming it is not said over an empty sky.
     GUN_EVERY_S = 1.5
-    HELI_EVERY_S = 2.0
+    GUN_FIRST_S = 0.2
+    HELI_EVERY_S = 1.8
+    HELI_FIRST_S = 0.8
+    # THE CHASE's, among everything else at once: still sooner than a run's
+    CHASE_GUN_EVERY_S = 4.0
+    CHASE_HELI_EVERY_S = 4.0
+    CHASE_RUN_IN_PX = 900           # nothing new is fired this close to THE CHASE's line
+    # A lesson's bombs fall this long, not a run's BOMB_FALL_FRAMES: slowing down then lands
+    # one well in front -- about 150 px, where a run's lands just clear, the blast drawn on
+    # your feet as IT MISSED was said.  THE CHASE's are a run's.
+    LESSON_BOMB_FALL_FRAMES = 130
+    # A bomb is got by only with this much clear road between its blast and you
+    BOMB_CLEAR_PX = 40
     # Held this long counts as having held back, for the in-run tip, which reads it from here:
     # a teaching measure, not a balance number, so not in tuning.py.
     HOLDBACK_FRAMES = 20
@@ -7694,30 +7686,78 @@ class TutorialSim(SimCore):
     # TRAP_DRIFT_PX a frame, so the throw it teaches lands in its path.
     CUE_TRAP_BEHIND_PX = 200
     TRAP_DRIFT_PX = 3.0
-    CUE_BOMB_PX = 400               # 'bomb': one falling, aimed this near...
-    CUE_BOMB_FRAMES = 6             # ...and just dropped: time for easing off to carry it ahead
+    # 'bomb': one just dropped, aimed this near, with the runner at full speed -- aimed while
+    # already slowed, it is aimed at the slower runner, and slowing down then does nothing
+    CUE_BOMB_PX = 800               # a lesson's bomb is aimed about 680 px ahead (LESSON_BOMB_FALL_FRAMES)
+    CUE_BOMB_FRAMES = 6
+    FULL_SPEED = 0.05               # Player.holdback under this is full speed
     # A scripted wind-up puts the Phantom this far behind: inside PERFECT_TELL_PX, or the dash
     # it teaches could not be a perfect one
     TELL_AT_PX = PERFECT_TELL_PX - 70
+    # A failure holds the moment this long before you are put back: what happened, seen
+    FAIL_FRAMES = 40
+    # A laser gate behind you switches back on only this far behind: on your back, it looked as
+    # if it had zapped you just after you were told it was off
+    LASER_REARM_PX = 360            # ...off the screen: the runner stands 300 px from its left edge
+    # A line to slow down for a laser is said from this far before its strip: on the empty
+    # street before, it read as an order to crawl
+    STRIP_NEAR_PX = 250
+    # A tutorial laser's strip: the run's LASER_ZONE_FAR is sized for reacting at a run's top pace,
+    # and here it left 2-3 s of running under a dark beam after each one switched off
+    LASER_ZONE_PX = 350
+    # A wind-up comes once the dash has been ready this long: long enough that the dash on it is
+    # a perfect one (PERFECT_READY_FRAMES), and to read WHEN IT WINDS UP, DASH
+    TELL_READY_FRAMES = 60
+    TELL_CLEAR_PX = 300             # ...and only on street this clear either side (_street_clear)
+    # The trap's mark: put this far ahead of the runner, landed this near it counts, and moved on
+    # ahead again once this far behind
+    MARK_AHEAD_PX = 420
+    MARK_PX = 40
+    MARK_LOST_PX = 150
+    # Put back for spikes met with the dash recharging, it is still recharging -- no more than this
+    # much, so holding back from the checkpoint refills it in time
+    TIRED_RESPAWN_COOLDOWN = 120
+    # Where holding back while the dash recharges shows the hold's meter, unasked
+    DASH_METER_SECTIONS = frozenset({'dash', 'phantom'})
+    CLOSE_CUE_PX = 70               # 'close': the Phantom this near behind, about to catch you
+    # The trap lesson's last wait, the dash pressed with LEFT still held: what that did
+    THREW_WORDS = "THAT THREW A TRAP: LET GO OF {hold} FIRST"
     CUE_KEYS: ClassVar[dict] = {'jump': (pygame.K_SPACE, pygame.K_w, pygame.K_UP),
                                 'dash': (pygame.K_LSHIFT, pygame.K_RSHIFT), 'shoot': (pygame.K_f,),
                                 'breakthrough': (pygame.K_b,), 'holdback': (), 'trap': SimCore.THROW_KEYS}
     _ALL_CUE_KEYS = frozenset(k for keys in CUE_KEYS.values() for k in keys)
+    # Which HUD gauge a cue is about: lit up while the world waits on it, so the bar is learned too
+    SPOTLIGHT: ClassVar[dict] = {'dash': 'dash_gauge', 'breakthrough': 'bt_gauge', 'trap': 'trap'}
 
     def __init__(self, particles, sound, camera, skin=None):
         self.skin = skin
         super().__init__(particles, sound, camera, dict(tut.LOADOUT))
 
     def reset_world_state(self):
-        self.section, self.done, self.retrying, self.finished = 0, Counter(), False, False
-        self._at_gate = 0
+        self.section, self.done, self.finished = 0, Counter(), False
         self.fell = None                # (what went wrong, offset it happened at) since being sent back
         self._start_at = tut.RESPAWN_AT
         self.frozen = None              # the Cue the world is waiting on, or None
         self.frozen_frames = 0          # ...and for how long
         self._fired = set()             # this section's cues met already
         self._held_at_freeze = frozenset()
+        self._held_keys = frozenset()   # the cue keys held last step, to tell a fresh press
+        self._pressed_at = {}           # action -> the frame its key was last pressed afresh
+        self.holding = None             # a hold under way: ('gate', gate), ('dash', None) or ('bomb', bomb)
+        self.failing = None             # [what went wrong, offset, world x, y, frames left] before going back
+        self.met_at = None              # the offset everything the section asks for was done at
         self.chase_frames, self.chase_time = 0, None
+        self.chase_penalty_s = 0.0      # THE CHASE's clock: the pips lost, in seconds
+        self.chase_leash = tut.CHASE_LEASH_PX
+        self.chase_tells = 0            # THE CHASE's wind-ups so far: the first is bracketed
+        self.first_tell_at = None       # ...from this frame
+        self.mark_x = None              # the trap lesson's mark on the street, world x
+        self._took_off = False          # jumped since last on the ground: a fall is short or over
+        self._pit = False               # fallen into a pit in a lesson
+        self._tell_live = None          # the wind-up under way, its trigger kept to come again
+        self._flight = None             # a jump under way: [where it left the ground, the jumps in it]
+        self._fail_cooldown = 0         # the dash's recharge when it went wrong
+        self._gun_fired = self._heli_dropped = False
         super().reset_world_state()
 
     def _new_world(self):
@@ -7735,7 +7775,7 @@ class TutorialSim(SimCore):
         if self.section < len(tut.COURSE) and tut.COURSE[self.section].chase:
             super()._fell()
             return
-        self.player.health, self.player.last_hurt_by = 0, 'pit'
+        self._pit, self.player.last_hurt_by = True, 'pit'     # no pip: it is not a death
 
     def init_world(self):
         """The world built for the current section, and the runner at its start (or the
@@ -7744,29 +7784,38 @@ class TutorialSim(SimCore):
         p = self.player
         if self.skin:
             p.skin_color = self.skin            # the look is theirs; the traits are not
+        s = tut.COURSE[min(self.section, len(tut.COURSE) - 1)]
+        # Only where it is taught and after: before, holding back is only slowing down.  In hand from
+        # the trap lesson's start, where its line says how to throw it before it is met.
+        p.can_trap = s.trap
         p.world_x = float(tut.section_start(self.section) + self._start_at)
         p.y, p.on_ground = float(GROUND_Y), True
         p.distance = p.world_x - SPAWN_X
         self.camera.x = p.world_x - SPAWN_X
-        self._at_gate = 0
         self._stood_at = p.world_x      # where the runner last had ground under it
+        for trigger in self.world.triggers:
+            if trigger[0] is not None and trigger[0] < p.world_x:
+                trigger[0] = None           # behind a checkpoint: met already, not to fire on arrival
         self._apply_threats()
+        self._health_last = p.health
         # SimCore built chunks 0-4; from section 3 on the runner is past them, and the
         # 3-2-1 after RESTART or SKIP draws the world before any step builds the rest.
         self.world.update(self.camera.x, p.world_x)
 
-    def _enter(self, section, retrying=False, at=None):
+    def _enter(self, section, at=None):
         """Section *section* from its start, or from *at* (a checkpoint in it: what was done
         before it stays done, and the clock keeps running)."""
-        if retrying:
-            self.missed = next((k for k, n in tut.COURSE[section].needs if self.done[k] < n), None)
         if at is None or section != self.section:
-            self.done, self.chase_frames, at = Counter(), 0, tut.RESPAWN_AT
+            self.done, self.chase_frames, at, self.met_at = Counter(), 0, tut.RESPAWN_AT, None
             self._fired = set()
+            self.chase_penalty_s, self.chase_tells = 0.0, 0
+            self._gun_fired = self._heli_dropped = False
         else:
             self._fired = {c for c in self._fired if c.at < at}     # those ahead are to meet again
-        self.section, self.retrying, self._start_at = section, retrying, at
-        self.fell, self.frozen = None, None
+        self.section, self._start_at = section, at
+        self.fell = self.frozen = self.holding = self.failing = self._tell_live = self.mark_x = self._flight = None
+        self._took_off = self._pit = False
+        self.chase_leash = tut.CHASE_LEASH_PX
         self.init_world()
 
     def restart_section(self):
@@ -7779,9 +7828,10 @@ class TutorialSim(SimCore):
             self._enter(self.section + 1)
 
     def _apply_threats(self):
-        threats = tut.COURSE[self.section].threats if self.section < len(tut.COURSE) else frozenset()
+        s = tut.COURSE[self.section] if self.section < len(tut.COURSE) else None
+        threats = s.threats if s else frozenset()
         for name, threat in (('gun', self.cyber_gun), ('heli', self.heli_bomber)):
-            if name in threats:
+            if name in threats and self._start_at >= s.threat_from.get(name, 0):
                 if not threat.active:
                     threat.appear_time = self.game_time
             else:
@@ -7796,59 +7846,147 @@ class TutorialSim(SimCore):
             e.world_x = self.player.world_x - self.PHANTOM_BEHIND_PX
             e.y, e.vx, e.vy, e.stunned = float(GROUND_Y), 0.0, 0.0, 0
 
+    def _bring_in_threats(self, at):
+        """A threat that comes in partway through its section, as the runner reaches it."""
+        s = tut.COURSE[self.section]
+        for name, threat in (('gun', self.cyber_gun), ('heli', self.heli_bomber)):
+            if name in s.threats and not threat.active and threat.appear_time == float('inf') \
+                    and at >= s.threat_from.get(name, 0):
+                threat.appear_time = self.game_time
+
     def _hurry_threats(self):
         gun, heli, t = self.cyber_gun, self.heli_bomber, self.game_time
-        if gun.active:
-            gun.last_damage_time = min(gun.last_damage_time, t - gun.no_damage_threshold + self.GUN_EVERY_S)
+        self._gun_fired |= bool(gun.projectiles)
+        self._heli_dropped |= bool(heli.bombs)
+        chase = tut.COURSE[self.section].chase
+        # THE CHASE's run-in to its line is clear: shot as it landed over the last pit, a runner
+        # who had done it all lost gold two frames short of FINISH
+        run_in = chase and self.finish_x() - self.player.world_x < self.CHASE_RUN_IN_PX
+        if gun.active and (run_in or not chase and self.done['dodge_shot'] >= self.required('dodge_shot') > 0):
+            gun.last_damage_time, gun.charge_timer = t, 0     # its lesson done: one lesson scored at a time
+        elif gun.active:
+            every = (self.CHASE_GUN_EVERY_S if chase else self.GUN_EVERY_S) if self._gun_fired else self.GUN_FIRST_S
+            gun.last_damage_time = min(gun.last_damage_time, t - gun.no_damage_threshold + every)
         if heli.active:
-            heli.drop_timer = min(heli.drop_timer, t - heli.drop_interval(self.difficulty) + self.HELI_EVERY_S)
+            every = (self.CHASE_HELI_EVERY_S if chase else self.HELI_EVERY_S) if self._heli_dropped else self.HELI_FIRST_S
+            interval = heli.drop_interval(self.difficulty)
+            heli.drop_timer = min(heli.drop_timer, t - interval + every)
+            if run_in or not self._bomb_can_be_dodged(chase):
+                heli.drop_timer = max(heli.drop_timer, t - interval + 1 / 30)     # not yet
+
+    BOMB_CLEAR_AHEAD_PX = 450       # no pit this near ahead when a bomb drops
+
+    def _bomb_can_be_dodged(self, chase):
+        """Is now a moment slowing down can answer a bomb?  The runner on the ground with no pit
+        just ahead -- dropped as it jumped one, it came down where it landed, whatever it did --
+        and, in a lesson, at full speed: aimed at a runner already slowed, it lands on you however
+        long you hold, and the rule taught is false."""
+        p = self.player
+        if not p.on_ground or any(-20 < g0 - p.world_x < self.BOMB_CLEAR_AHEAD_PX for g0, _ in self.world.gaps):
+            return False
+        return chase or p.holdback < self.FULL_SPEED
+
+    def _slow_lesson_bombs(self):
+        """A lesson's bombs, as they drop: falling for LESSON_BOMB_FALL_FRAMES, aimed where a
+        runner at full speed would be by then."""
+        p, extra = self.player, self.LESSON_BOMB_FALL_FRAMES - HeliBomb.FALL_FRAMES
+        for b in self.heli_bomber.bombs:
+            if b.falling and b.frame <= 1 and b.FALL_FRAMES == HeliBomb.FALL_FRAMES:
+                b.FALL_FRAMES = self.LESSON_BOMB_FALL_FRAMES
+                b.target_x += max(p.vx, p.scroll_speed) * extra
+
+    def required(self, need):
+        return dict(tut.COURSE[self.section].needs).get(need, 0)
+
+    def needs_met(self):
+        return all(self.done[k] >= n for k, n in tut.COURSE[self.section].needs)
+
+    def tracker(self):
+        """((name, done, of), ...) for each thing the section asks for: the HUD's ticks."""
+        if self.finished or self.section >= len(tut.COURSE):
+            return ()
+        return tuple((tut.NEED_NAMES[k], min(self.done[k], n), n) for k, n in tut.COURSE[self.section].needs)
 
     def prompt(self):
         """What to do here, as (action or None, words); None when there is nothing to say."""
-        if self.finished or self.section >= len(tut.COURSE):
+        if self.finished or self.section >= len(tut.COURSE) or self.failing is not None:
             return None
         if self.frozen is not None:
             return self.frozen.action, self.frozen.words
+        if self.holding is not None:
+            return 'holdback', "KEEP HOLDING"
         s = tut.COURSE[self.section]
         at = self.player.world_x - tut.section_start(self.section)
-        if self.fell is not None and at <= self.fell[1]:
-            return s.hints[self.fell[0]]             # what went wrong, until you are back there
-        shown = [pr for pr in s.prompts if pr[0] <= max(0, at)][-1]
-        if s.needs and at > s.prompts[-1][0] + tut.DONE_AFTER_PX:
-            if self.section not in self.world.gates:
-                return None, tut.DONE_WORDS         # done, and nothing left here to teach
-            # Past everything it teaches with the gate still shut: what it wants, not the
-            # last thing said.
-            missing = next((k for k, n in s.needs if self.done[k] < n), None)
-            if missing is not None:
-                shown = s.prompts[s.need_prompts.get(missing, 0)]
-        if self.retrying:
-            # Sent back for what was missed: say that, until the course gets to it again
-            missed = s.prompts[s.need_prompts.get(getattr(self, 'missed', None), 0)]
-            if at < missed[0] or shown[0] <= missed[0]:
-                shown = missed
-        _, action, words = shown
-        if words is None:
-            return None                             # the test beat: no help
-        # How far along a count you are, once it has begun
-        left = next(((k, n) for k, n in s.needs if n > 1 and 0 < self.done[k] < n), None)
-        if left is not None:
-            words = f"{words}  {self.done[left[0]]}/{left[1]}"
-        return action, ("AGAIN: " + words) if self.retrying else words
+        back = self.fell is not None and self.fell[0] == 'spikes_tired' and self._dash_ready()   # true no longer
+        if self.fell is not None and at <= self.fell[1] and not back:
+            return self._hint(self.fell[0])             # what went wrong, until you are back there
+        cue = self.preview()
+        situational = [pr for pr in s.prompts if pr[0] <= max(0, at) and tut.prompt_when(pr) is not None
+                       and pr[2] is not None and self._applies(tut.prompt_when(pr))
+                       and not (tut.prompt_need(pr) and self.done[tut.prompt_need(pr)] >= self.required(tut.prompt_need(pr)))]
+        if cue is not None and not situational:
+            # the move, said before it is met (its key too, unless it is for when something comes)
+            return None if cue.when in tut.PREVIEW_WORDS_ONLY else cue.action, cue.ahead or cue.words
+        said = [pr for pr in s.prompts if pr[0] <= max(0, at) and self._applies(tut.prompt_when(pr))
+                and not (pr is s.prompts[0] and self._fired)]     # the opening line: over once a wait is met
+        if not said:
+            return None
+        shown = said[-1]
+        need = tut.prompt_need(shown)
+        if shown[2] is None or (need is not None and self.done[need] >= self.required(need)):
+            return None                                 # the test beat, or done: no help
+        return shown[1], shown[2]
+
+    def _applies(self, when):
+        """Does a prompt's condition (tut.PROMPT_WHENS) hold now?"""
+        p = self.player
+        if when is None:
+            return True
+        return {'strip': lambda: self._strip_near() is not None,
+                'dash_recharging': lambda: p.dash_cooldown > 0,
+                'dash_ready': self._dash_ready,
+                'blaster_ready': lambda: p.can_shoot and p.fireball_cooldown == 0,
+                'trap_ready': lambda: p.can_trap and self.trap_charge.ready,
+                'on_strip': self._on_strip}[when]()
+
+    def _on_strip(self):
+        front = self.player.world_x + self.player.width / 2
+        return any(g.in_zone(front) for g in self.world.lasers)
+
+    def _dash_ready(self):
+        p = self.player
+        return p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
+
+    def _strip_near(self):
+        """A laser still on whose strip is under the runner or just ahead, or None."""
+        front = self.player.world_x + self.player.width / 2
+        for g in self.world.lasers:
+            left, right = g.zone()
+            if g.can_open and left - self.STRIP_NEAR_PX <= front <= right:
+                return g
+        return None
+
+    def _hint(self, kind):
+        s = tut.COURSE[self.section]
+        if kind == 'missed':
+            need = self.fell[2]
+            line = next((pr for pr in s.prompts if tut.prompt_need(pr) == need), None)
+            action = line[1] if line else None
+            return action, f"NOT YET: {tut.NEED_NAMES[need]} {self.done[need]}/{self.required(need)}"
+        return s.hints[kind]
 
     # ---- the world waits ----------------------------------------------------------------
 
     def _cue_due(self):
         """The cue to stop the world for now, or None."""
-        if self.section >= len(tut.COURSE):
+        if self.section >= len(tut.COURSE) or self.failing is not None:
             return None
         s = tut.COURSE[self.section]
         at = self.player.world_x - tut.section_start(self.section)
         for cue in s.cues:
             if cue in self._fired:
                 continue
-            until = tut.cue_until(self.section, cue)
-            if cue.at <= at < until and self._cue_moment(cue):
+            if cue.at <= at < tut.cue_until(self.section, cue) and self._cue_moment(cue):
                 return cue
         return None
 
@@ -7859,7 +7997,7 @@ class TutorialSim(SimCore):
                  'dash': p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0,
                  'shoot': p.can_shoot and p.fireball_cooldown == 0,
                  'breakthrough': p.breakthrough_cooldown <= 0 and p.breakthrough_timer <= 0,
-                 'trap': p.can_trap and self.trap_charge.ready,
+                 'trap': tut.COURSE[self.section].trap and self.trap_charge.ready,   # in hand as it is taught
                  'holdback': p.holdback < LASER_GATE_TRIGGER}[cue.action]
         if not ready:
             return False
@@ -7869,8 +8007,7 @@ class TutorialSim(SimCore):
         if cue.when == 'apex':
             return not p.on_ground and p.can_double_jump and p.jumps_left > 0 and p.vy >= -2
         if cue.when == 'strip':
-            front = p.world_x + p.width / 2
-            return any(g.can_open and g.in_zone(front) for g in self.world.lasers)
+            return self._gate_in_zone() is not None
         if cue.when == 'phantom':
             near = self.CUE_TRAP_BEHIND_PX if cue.action == 'trap' else 0     # a lob lands in front of it
             return e.stunned <= 0 and e.jammed <= 0 and near < behind < self.CUE_PHANTOM_PX
@@ -7878,18 +8015,135 @@ class TutorialSim(SimCore):
             return (bool(e.telegraph) and 0 < behind < PERFECT_TELL_PX
                     and p._since_ready >= PERFECT_READY_FRAMES)
         if cue.when == 'bomb':
-            # just dropped, aimed where you will be: holding back now lands it ahead of you
-            return any(b.falling and b.frame < self.CUE_BOMB_FRAMES and abs(b.target_x - p.world_x) < self.CUE_BOMB_PX
-                       for b in self.heli_bomber.bombs)
+            return p.holdback < self.FULL_SPEED and self._bomb_coming() is not None
         if cue.when == 'shot':
-            lo, hi = self.CUE_SHOT_PX
-            return p.on_ground and any(lo < pr['wx'] - p.world_x < hi and not pr.get('counted')
-                                       for pr in self.cyber_gun.projectiles)
+            return self._shot_coming() is not None
+        if cue.when == 'mark':
+            return self.mark_x is not None and 150 < self.mark_x - self.trap_origin()[0] < 400
+        if cue.when == 'held':
+            return p.holdback >= 0.5 and self._on_strip()
+        if cue.when == 'close':
+            return e.stunned <= 0 and e.jammed <= 0 and 0 < behind < self.CLOSE_CUE_PX
         return False
+
+    def _gate_in_zone(self):
+        front = self.player.world_x + self.player.width / 2
+        return next((g for g in self.world.lasers if g.can_open and g.in_zone(front)), None)
+
+    def _bomb_coming(self):
+        """A bomb just dropped and aimed near the runner, or None."""
+        p = self.player
+        return next((b for b in self.heli_bomber.bombs
+                     if b.falling and b.frame < self.CUE_BOMB_FRAMES and abs(b.target_x - p.world_x) < self.CUE_BOMB_PX),
+                    None)
+
+    def _shot_coming(self):
+        p = self.player
+        lo, hi = self.CUE_SHOT_PX
+        if not p.on_ground:
+            return None
+        return next((pr for pr in self.cyber_gun.projectiles
+                     if lo < pr['wx'] - p.world_x < hi and not pr.get('counted')), None)
+
+    def cue_target(self):
+        """What the waiting cue is about, as a world rect to mark, or None."""
+        cue, p = self.frozen, self.player
+        if cue is None:
+            return None
+        if cue.when == 'strip':
+            g = self._gate_in_zone()
+            if g is not None:
+                left, right = g.zone()
+                return pygame.Rect(int(left), GROUND_Y - 24, int(right - left), 30)
+        if cue.when == 'mark' and self.mark_x is not None:
+            r = self.MARK_PX
+            return pygame.Rect(int(self.mark_x) - r, GROUND_Y - 24, 2 * r, 30)
+        if cue.when in ('phantom', 'tell'):
+            e = self.enemy
+            return pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+        if cue.when == 'shot':
+            shot = self._shot_coming()
+            if shot is not None:
+                return pygame.Rect(int(shot['wx']) - 12, int(shot['y']) - 12, 24, 24)
+        if cue.when == 'bomb':
+            b = self._bomb_coming()
+            if b is not None:
+                r = int(b.blast_radius)
+                return pygame.Rect(int(b.target_x) - r, GROUND_Y - 24, 2 * r, 30)
+        if cue.action in ('jump', 'dash', 'breakthrough'):
+            front = p.world_x + p.width / 2
+            ahead = [o.get_rect() for o in self.world.obstacles if o.active and o.get_rect().right > front]
+            if ahead:
+                first = min(ahead, key=lambda r: r.left)
+                if cue.action == 'breakthrough':        # the whole bulkhead, every step of it
+                    first = first.unionall([r for r in ahead if r.left - first.left < BULKHEAD_STEPS * BULKHEAD_STEP_W])
+                return first
+        return None
+
+    def spotlight(self):
+        """The HUD gauge the waiting cue, or the hold under way, is about: lit up so it is learned."""
+        if self.frozen is not None:
+            if self.frozen.action == 'holdback' and tut.COURSE[self.section].key == 'dash':
+                return 'dash_gauge'
+            return self.SPOTLIGHT.get(self.frozen.action)
+        if self.holding is not None and self.holding[0] == 'dash':
+            return 'dash_gauge'
+        return None
+
+    EARLY_FRAMES = 12               # a cue's key pressed this near before its point: already doing it
+
+    def _note_presses(self, keys):
+        held = frozenset(k for k in self._ALL_CUE_KEYS if keys[k])
+        fresh = held - self._held_keys
+        self._held_keys = held
+        for action, ks in self.CUE_KEYS.items():
+            if fresh & set(ks):
+                self._pressed_at[action] = self.frame
+
+    def _already_doing(self, cue, keys):
+        """Is the move a cue waits for under way as its point comes?  Then it need not stop the
+        world: the line said it before, and the player has done it.  The pause is the safety net."""
+        p = self.player
+        if cue.when == 'apex':
+            return False                    # the first jump's press is not the second: done, it never comes
+        if self.frame - self._pressed_at.get(cue.action, -999) <= self.EARLY_FRAMES:
+            return cue.action != 'trap' or bool(keys[pygame.K_LEFT])
+        if cue.action == 'jump':
+            return not p.on_ground
+        if cue.action == 'holdback':
+            return bool(keys[pygame.K_LEFT])
+        if cue.action == 'dash':
+            return p.dash_timer > 0
+        if cue.action == 'trap':
+            return cue.when == 'mark' and self.trap_aiming
+        return False
+
+    def preview(self):
+        """The cue whose move is said ahead now, or None: the section's first from its start, a
+        later one from PREVIEW_PX before its point, until it comes."""
+        if self.section >= len(tut.COURSE) or tut.COURSE[self.section].chase:
+            return None
+        at = self.player.world_x - tut.section_start(self.section)
+        for k, cue in enumerate(tut.COURSE[self.section].cues):
+            if cue in self._fired or at >= tut.cue_until(self.section, cue):
+                continue                            # met, or behind you: not said ahead any more
+            if cue.when in tut.UNPREVIEWED or not (k == 0 or at >= cue.at - tut.PREVIEW_PX):
+                return None
+            return cue
+        return None
+
+    def prompt_why(self):
+        """The smaller line under the prompt: the waiting cue's reason, or the previewed one's."""
+        if self.frozen is not None:
+            return self.frozen.why
+        if self.holding is not None or self.failing is not None or self.prompt() is None:
+            return None
+        cue = self.preview()
+        return cue.why if cue is not None and self.prompt()[1] == (cue.ahead or cue.words) else None
 
     def _answered(self, keys):
         """Has the key the world waits for been pressed?  Afresh: one held since before it
-        stopped has to be let go and pressed again.  Holdback is held."""
+        stopped has to be let go and pressed again.  Slowing down is held."""
         held = frozenset(k for k in self._ALL_CUE_KEYS if keys[k])
         self._held_at_freeze &= held
         fresh = held - self._held_at_freeze
@@ -7898,118 +8152,411 @@ class TutorialSim(SimCore):
             return bool(keys[pygame.K_LEFT])
         if action == 'trap':
             return bool(keys[pygame.K_LEFT]) and bool(fresh & set(self.THROW_KEYS))
+        if action == 'dash' and self.player.can_trap and keys[pygame.K_LEFT]:
+            return False                    # held with the trap in hand, the dash key throws it: let go
         return bool(fresh & set(self.CUE_KEYS[action]))
+
+    # ---- holding: until it says let go ---------------------------------------------------
+
+    def _begin_hold(self, cue):
+        if cue.when == 'strip':
+            self.holding = ('gate', self._gate_in_zone())
+        elif cue.when == 'bomb':
+            self.holding = ('bomb', self._bomb_coming())
+        else:
+            self.holding = ('dash', None)
+
+    def hold_progress(self):
+        """How far the hold under way is, 0 to 1, or None when there is none."""
+        if self.holding is None:
+            return None
+        kind, it = self.holding
+        p = self.player
+        if kind == 'gate':
+            # full the frame it powers down: off then for good, and KEEP HOLDING over a dark beam
+            # said keep going while the tracker said done
+            return 1.0 if it.opened_at is not None else min(1.0, p.holdback / LASER_GATE_TRIGGER)
+        if kind == 'bomb':
+            return min(1.0, it.frame / it.FALL_FRAMES)
+        return 1.0 - min(1.0, p.dash_cooldown / max(1, p.dash_cooldown_now))
+
+    # Said as a hold has done its work.  The bomb's says nothing: whether it missed is the
+    # dodge's to say (SUCCESS_WORDS), and it may not have
+    HOLD_DONE: ClassVar[dict] = {'gate': "LASER OFF: LET GO", 'dash': "DASH READY: LET GO", 'bomb': None}
+
+    def _update_hold(self, keys, events):
+        """Start a hold on a strip unasked, or for the dash where that is taught, and finish one
+        once it has done its work."""
+        p = self.player
+        held_wait = any(c.when == 'held' for c in tut.COURSE[self.section].cues)
+        if self.holding is None and keys[pygame.K_LEFT]:
+            gate = None if held_wait else self._gate_in_zone()   # there, held on past it: no LET GO
+            if gate is None and not held_wait:
+                # held from before its strip, a gate goes down the frame the runner reaches it,
+                # before a meter could start: the beam went dark unsaid
+                gate = next((g for g in self.world.lasers if g.opened_at == self.frame and not g.rearmed), None)
+            if gate is not None:
+                self.holding = ('gate', gate)       # a practice gate: the same meter, unasked
+            elif (tut.COURSE[self.section].key in self.DASH_METER_SECTIONS and p.dash_cooldown > 0
+                  and p.dash_timer <= 0):
+                self.holding = ('dash', None)
+        if self.holding is None:
+            return
+        kind, it = self.holding
+        if kind == 'gate':
+            done = it.opened_at is not None
+            gone = it.passed or it not in self.world.lasers
+        elif kind == 'bomb':
+            done, gone = it.exploded, it not in self.heli_bomber.bombs
+        else:
+            done, gone = self.player.dash_cooldown <= 0, False
+        if done:
+            events['say'] = events['say'] or self.HOLD_DONE[kind]
+            self.holding = None
+        elif gone:
+            self.holding = None
 
     # ---- a step ---------------------------------------------------------------------------
 
+    def _still(self):
+        events = self._events()
+        events['tutorial'] = events['say'] = events['penalty'] = events['pushed'] = None
+        return events
+
+    def chase_clock(self):
+        """THE CHASE's time so far, seconds: the clock and what the pips lost cost."""
+        return self.chase_frames / 60 + self.chase_penalty_s
+
+    # What each cue teaches, as the need it counts towards: done once, its pause is not needed
+    CUE_TEACHES: ClassVar[dict] = {('jump', 'here'): 'jump', ('jump', 'apex'): 'double_jump',
+                                   ('holdback', 'strip'): 'gate', ('dash', 'here'): 'dash',
+                                   ('breakthrough', 'here'): 'breakthrough', ('jump', 'shot'): 'dodge_shot',
+                                   ('holdback', 'bomb'): 'dodge_bomb', ('shoot', 'phantom'): 'stun',
+                                   ('dash', 'tell'): 'perfect', ('trap', 'phantom'): 'jam', ('trap', 'mark'): 'aim'}
+    PLACED_MOMENTS = frozenset({'here', 'strip', 'apex'})
+
+    def _meet_early(self, keys):
+        """Cues met before their pause: their move done once already, or, for one at a place on the
+        street, under way as the runner reaches it.  Said ahead, done: the world need not stop."""
+        if self.section >= len(tut.COURSE):
+            return
+        at = self.player.world_x - tut.section_start(self.section)
+        for cue in tut.COURSE[self.section].cues:
+            if cue in self._fired or not cue.at <= at < tut.cue_until(self.section, cue):
+                continue
+            need = self.CUE_TEACHES.get((cue.action, cue.when))
+            if (need and self.done[need] > 0) or (cue.when in self.PLACED_MOMENTS and self._already_doing(cue, keys)):
+                self._fired.add(cue)
+
     def step(self, dt, keys):
+        if self.finished:
+            return self._run_out(dt, keys)
+        if self.failing is not None:                # the moment it went wrong, held to be seen
+            if tut.COURSE[self.section].chase:
+                self.chase_frames += 1              # THE CHASE's clock runs on through it
+            self.failing[4] -= 1
+            if self.failing[4] > 0:
+                return self._still()
+            return self._go_back()
+        self._note_presses(keys)
+        self.player.pace = tut.pace(self.section)
+        self._meet_early(keys)
         if self.frozen is None:
             cue = self._cue_due()
+            if cue is not None and self._already_doing(cue, keys):
+                self._fired.add(cue)                # done before it had to be asked: no pause
+                cue = None
             if cue is not None:
                 self.frozen, self.frozen_frames = cue, 0
                 self._fired.add(cue)
+                if cue.when == 'held':
+                    self.holding = None             # the wait says what to do now, not LET GO
                 self._held_at_freeze = frozenset(k for k in self._ALL_CUE_KEYS if keys[k])
+                events = self._still()
+                events['tutorial'] = 'wait'
+                return events
         if self.frozen is not None:
+            if self.frozen.action == 'trap':    # aiming while it waits: the arc is drawn by this --
+                p = self.player                 # from the start, when the wait is to aim
+                held = bool(keys[pygame.K_LEFT]) or self.frozen.when == 'mark'
+                self.trap_aiming = held and p.can_trap and self.trap_charge.ready
+            if self.frozen.action == 'dash' and self.player.can_trap and keys[pygame.K_LEFT]:
+                held = frozenset(k for k in self._ALL_CUE_KEYS if keys[k])
+                if (held - self._held_at_freeze) & set(self.CUE_KEYS['dash']):
+                    # what it says happens: the dash key, LEFT held, throws the trap -- felt, then said
+                    self._held_at_freeze |= held
+                    events = self._still()
+                    self._throw_trap(events)
+                    self.trap_charge.refill()
+                    events['say'] = self.THREW_WORDS
+                    self.frozen_frames += 1
+                    return events
             if not self._answered(keys):
                 self.frozen_frames += 1
-                events = self._events()
-                events['tutorial'] = None
-                return events               # nothing moves: the world waits
-            self.frozen = None              # ...and goes on with the key in
+                return self._still()        # nothing moves: the world waits
+            cue, self.frozen = self.frozen, None    # ...and goes on with the key in
+            if cue.action == 'holdback':
+                self._begin_hold(cue)
 
         p, e = self.player, self.enemy
-        s = tut.COURSE[self.section] if self.section < len(tut.COURSE) else None
+        s = tut.COURSE[self.section]
+        start = tut.section_start(self.section)
         jumps_before, grounded = p.jump_count, p.on_ground
         stuns_before = e.stun_count
         smashed_before = self.bulkheads_broken
         health_before, tired = p.health, p.dash_cooldown > 0
         opened_before = {id(g) for g in self.world.lasers if g.opened_at is not None}
-        if s is not None and s.chase:
+        done_before = Counter(self.done)
+        if s.chase:
             self.chase_frames += 1
+        self._bring_in_threats(p.world_x - start)
         self._hurry_threats()
-        for trigger in self.world.triggers:
-            if trigger[0] is not None and p.world_x >= trigger[0]:
-                trigger[0] = None
-                if trigger[1] == 'tell' and e.active:
-                    # close enough that a dash on it is a perfect one: that is what it is for
-                    e.world_x = max(e.world_x, p.world_x - self.TELL_AT_PX)
-                    e.stunned = 0
-                    e.telegraph, e.telegraph_timer, e.tell_started = trigger[2], PHANTOM_TELL_FRAMES, trigger[2]
+        if e.active:
+            e.ability_cycle_timer = 0           # no tricks of its own: only the ones scripted here
+        self._wind_up(start)
         self._hang_back_for_the_trap()
         events = super().step(dt, keys)
         events['died'] = False      # the tutorial puts you back; it never ends a run
-        events['tutorial'] = None
+        events['tutorial'] = events['say'] = events['penalty'] = events['pushed'] = None
+        if not s.chase:
+            self._slow_lesson_bombs()
 
         # What the player just did, counted towards the section's needs
         if p.jump_count > jumps_before:
-            self.done['double_jump' if not grounded and p.jumps_left == 0 and p.can_double_jump else 'jump'] += 1
+            # counted on landing past what it was for: one that fell short was said NICE over its cross
+            if self._flight is None:
+                self._flight = [self._stood_at, []]
+            self._flight[1].append('double_jump' if not grounded and p.jumps_left == 0 and p.can_double_jump else 'jump')
+            self._took_off = True
+        elif p.on_ground:
+            if self._flight is not None and self._jumped_something(self._flight[0], p.world_x):
+                for kind in self._flight[1]:
+                    self.done[kind] += 1
+            self._flight = None
+            self._took_off = False
         if p.dash_started:
             self.done['dash'] += 1
         self.done['gate'] += len({id(g) for g in self.world.lasers if g.opened_at is not None} - opened_before)
-        if e.stun_count > stuns_before:
-            self.done['stun'] += 1
+        fought = bool(events['perfect'] or events['jammed'] or e.stun_count > stuns_before)
         if events['perfect']:
             self.done['perfect'] += 1
+            self._tell_live = None
+            if self.done['perfect'] < self.required('perfect'):
+                p.dash_cooldown //= 2               # half back: the next is a refill's hold away, not a wait
+        elif e.stun_count > stuns_before:
+            self.done['stun'] += 1                  # the blaster's: a perfect dash staggers it too
         if events['jammed']:
             self.done['jam'] += 1
+            if s.trap and not s.chase:
+                self.trap_charge.refill()           # to do it again here; in a run it takes a while
         if self.bulkheads_broken > smashed_before:
             self.done['breakthrough'] += 1
+        if p.on_ground and p.y <= GROUND_Y - (BULKHEAD_STEPS - 1) * BULKHEAD_STEP_RISE:
+            self.done['climb'] = max(self.done['climb'], 1)
         self._count_got_past()
+        self._update_mark(events)
         self._leash_phantom()
+        if s.chase:
+            self._chase_stakes(fought, events)
+        self._health_last = p.health
+        self._update_hold(keys, events)
+        for need, n in s.needs:                     # each one done, said
+            if done_before[need] < n and self.done[need] > done_before[need] and tut.SUCCESS_WORDS.get(need):
+                events['say'] = events['say'] or tut.SUCCESS_WORDS[need]
 
         if p.on_ground:
             self._stood_at = p.world_x
-        # Hurt by what this section teaches: back before it at once, as a fall is
+        at = p.world_x - start
+        # Hurt by what this section teaches: back before it, as a fall is
         hurt = None
-        if s is not None and p.health < health_before and p.last_hurt_by in s.send_back:
+        if p.health < health_before and p.last_hurt_by in s.send_back:
             hurt = 'spikes_tired' if p.last_hurt_by == 'spikes' and tired else p.last_hurt_by
-        if p.health <= 0 or hurt is not None:
-            kind = self._fall_kind(p.world_x) if p.last_hurt_by == 'pit' else hurt
-            at = p.world_x - tut.section_start(self.section)
-            self._enter(self.section, self.retrying, at=tut.checkpoint(self.section, at, LASER_ZONE_FAR))
-            if kind in tut.COURSE[self.section].hints:
-                self.fell = (kind, at)
-            events['tutorial'] = 'respawn'
+        if p.health <= 0 or hurt is not None or self._pit:
+            kind = self._fall_kind(p.world_x) if self._pit or p.last_hurt_by == 'pit' else hurt
+            y = GROUND_Y if self._pit or p.last_hurt_by == 'pit' else p.y - p.height // 2
+            self.failing = [kind, at, p.world_x, y, self.FAIL_FRAMES]
+            self._fail_cooldown, self._flight = p.dash_cooldown, None
+            self.holding = None
+            events['tutorial'] = 'failed'
             return events
-        gate = self.world.gates.get(self.section)
-        if gate is not None and self.needs_met():
-            self.world.open_gate(self.section)
-            self.particles.emit(gate.x, GROUND_Y - 150, 30, NEON_CYAN, speed=(2, 7), life=(15, 35), size=(2, 5))
-            self.sound.play('level_up')
-            events['tutorial'] = 'opened'
-        elif gate is not None and p.get_rect().right >= gate.x - 2:
-            self._at_gate += 1
-            if self._at_gate >= self.GATE_RETRY_FRAMES:
-                self._enter(self.section, retrying=True)
-                events['tutorial'] = 'retry'
-                return events
-        else:
-            self._at_gate = 0
-        if p.world_x >= tut.section_start(self.section + 1):
-            if self.section + 1 >= len(tut.COURSE):
-                self.finished = True
-                if s.chase:
-                    self.chase_time = self.chase_frames / 60
-                events['tutorial'] = 'finished'
-            else:
-                self.section, self.retrying, self.done, self.fell = self.section + 1, False, Counter(), None
-                self._fired, self._start_at, self.chase_frames = set(), tut.RESPAWN_AT, 0
-                # What you picked up is spent at the gate: a shield taken in one section
-                # was still up through the next, and nothing there could touch you.
-                p.shield_timer = p.speed_boost_timer = p.magnet_timer = 0
-                self._apply_threats()
+        if self.needs_met() and self.met_at is None:
+            self.met_at = at
+        if self.needs_met() and at >= min(s.length, max(tut.last_obstacle_end(self.section), self.met_at)
+                                          + tut.CLEAR_AFTER_PX):
+            return self._clear(events)
+        if at >= s.length:                         # the end, with something not yet done
+            missing = next(k for k, n in s.needs if self.done[k] < n)
+            back = s.need_at.get(missing, tut.RESPAWN_AT)
+            self.failing = ['missed', at, p.world_x, p.y - p.height // 2, 1]
+            self._missed = (missing, back)
+            events['tutorial'] = 'failed'
         return events
 
+    def _jumped_something(self, took_off, landed):
+        """Did a jump from *took_off* to *landed* get past the start of an obstacle or a pit?"""
+        starts = [o.get_rect().left for o in self.world.obstacles if o.active]
+        starts += [g0 for g0, _ in self.world.gaps]
+        return any(took_off - 10 < x < landed for x in starts)
+
+    def _perfect_dash(self):
+        """Only the perfect dash it teaches: on a wind-up, the Phantom on the screen.  A run's
+        also comes as it lunges close, and PERFECT DASH! went up on plain spike dashes, the
+        Phantom off the screen."""
+        e = self.enemy
+        if e is None or not e.telegraph or e.world_x < self.camera.x:
+            return False
+        return super()._perfect_dash()
+
+    def _exposed_perfect(self, events):
+        """Not here: a dash near a jammed Phantom is a run's perfect dash, never taught, and it
+        went off at the trap lesson's spikes."""
+        return False
+
+    def _run_out(self, dt, keys):
+        """Past THE CHASE's line: the street runs on, nothing can hurt you any more, and the
+        Phantom, reeling, drops away behind.  The clock was stopped at the line."""
+        p, e = self.player, self.enemy
+        p.invincible = max(p.invincible, 2)
+        if e.active:
+            e.stunned = max(e.stunned, 2)
+        events = super().step(dt, keys)
+        events['died'] = False
+        events['tutorial'] = events['say'] = events['penalty'] = events['pushed'] = None
+        return events
+
+    def _wind_up(self, start):
+        """The Phantom's scripted wind-ups: each from its piece's offset on, once a perfect dash
+        can meet it -- the dash ready long enough, the Phantom on its feet, the blaster's turn
+        (if it is ready, its line is up) taken.  One missed comes again."""
+        p, e = self.player, self.enemy
+        live = self._tell_live
+        if live is not None and not e.telegraph:
+            if not tut.COURSE[self.section].chase:
+                live[0] = p.world_x                 # missed in a lesson: it comes again
+            self._tell_live = None
+        for trigger in self.world.triggers:
+            if trigger[0] is not None and trigger[0] < start:
+                trigger[0] = None                   # another section's: skipped past, not to fire here
+        if not e.active or e.telegraph or e.stunned > 0 or e.jammed > 0:
+            return
+        if not (self._dash_ready() and p._since_ready >= self.TELL_READY_FRAMES):
+            return
+        if p.can_shoot and p.fireball_cooldown == 0 and 0 < self.done['stun'] < self.required('stun'):
+            return
+        trigger = next((t for t in self.world.triggers if t[0] is not None and t[1] == 'tell' and p.world_x >= t[0]),
+                       None)
+        if trigger is None or not self._street_clear(p.world_x):
+            return
+        trigger[0], self._tell_live = None, trigger
+        self.chase_tells += tut.COURSE[self.section].chase
+        if self.chase_tells == 1 and tut.COURSE[self.section].chase:
+            self.first_tell_at = self.frame
+        # close enough that a dash on it is a perfect one: that is what it is for
+        e.world_x = max(e.world_x, p.world_x - self.TELL_AT_PX)
+        e.telegraph, e.telegraph_timer, e.tell_started = trigger[2], PHANTOM_TELL_FRAMES, trigger[2]
+
+    def _street_clear(self, x):
+        """Nothing to jump, dash or hold back for within TELL_CLEAR_PX of *x*.  A wind-up beside
+        spikes or a block made a PERFECT DASH! that could have been the spikes'."""
+        near = [(o.get_rect().left, o.get_rect().right) for o in self.world.obstacles if o.active]
+        near += list(self.world.gaps)
+        near += [(g.zone()[0], g.x + g.BEAM_HALF) for g in self.world.lasers]
+        return not any(a - self.TELL_CLEAR_PX < x < b + self.TELL_CLEAR_PX for a, b in near)
+
+    def _update_mark(self, events):
+        """The trap lesson's mark, once the trap has jammed the Phantom once: ahead on the street,
+        moved on ahead if passed by, and gone once a trap lands on it."""
+        s, p = tut.COURSE[self.section], self.player
+        if 'aim' not in dict(s.needs):
+            return
+        if self.done['aim'] >= self.required('aim') or self.done['jam'] < 1:
+            self.mark_x = None
+            return
+        if events['trap'] == 'landed' and self.trap is not None and self.mark_x is not None:
+            if abs(self.trap.x - self.mark_x) <= self.MARK_PX:
+                self.done['aim'] += 1
+                self.mark_x = None
+                return
+        if events['trap'] in ('landed', 'lost'):
+            self.trap_charge.refill()               # off the mark: another try
+        if self.mark_x is None or p.world_x - self.mark_x > self.MARK_LOST_PX:
+            self.mark_x = p.world_x + self.MARK_AHEAD_PX
+
+    def _chase_stakes(self, fought, events):
+        """THE CHASE's leash closes in on its own, opens up for a stun, a jam or a perfect dash,
+        and closes for a pip lost -- which costs time on the clock as well."""
+        e = self.enemy
+        self.chase_leash -= tut.CHASE_CLOSE_PX_S / 60
+        if fought:
+            self.chase_leash += tut.CHASE_PUSH_PX
+            events['pushed'] = True
+            # seen to land: thrown back on the spot, in a puff -- the leash alone moved nothing
+            e.knockback = max(e.knockback, tut.CHASE_KNOCK_PX)
+            self.particles.emit(e.world_x, e.y - e.height // 2, 12, NEON_CYAN, speed=(2, 5), life=(10, 20), size=(2, 4))
+        if e.knockback > 0 and e.stunned <= 0:
+            e._knock()                              # a stun throws it on its own; a jam does not
+        if self.player.health < self._health_last:
+            self.chase_penalty_s += tut.CHASE_HIT_PENALTY_S
+            events['penalty'] = tut.CHASE_HIT_PENALTY_S
+            if self.player.last_hurt_by == 'phantom':
+                self.chase_leash = max(self.chase_leash, tut.CHASE_CAUGHT_LEASH_PX)    # thrown back, as in a run
+            else:
+                self.chase_leash -= tut.CHASE_HIT_CLOSE_PX
+        self.chase_leash = max(tut.CHASE_LEASH_MIN_PX, min(tut.CHASE_LEASH_MAX_PX, self.chase_leash))
+
+    def _go_back(self):
+        """Back to the checkpoint before what went wrong, with the hint for it."""
+        kind, at, *_ = self.failing
+        events = self._still()
+        if kind == 'missed':
+            need, back = self._missed
+            # just before the beat that teaches it: no further back than a checkpoint in front of it
+            self._enter(self.section, at=max(tut.checkpoint(self.section, back, self.LASER_ZONE_PX),
+                                             back - tut.CHECKPOINT_BACK_PX))
+            self.fell = ('missed', back + 400, need)
+        else:
+            self._enter(self.section, at=tut.checkpoint(self.section, at, self.LASER_ZONE_PX))
+            if kind in tut.COURSE[self.section].hints:
+                self.fell = (kind, at)
+            if kind == 'spikes_tired':
+                # still recharging, as the hint says: the hold it asks for refills it in time
+                self.player.dash_cooldown = max(1, min(self._fail_cooldown, self.TIRED_RESPAWN_COOLDOWN))
+        events['tutorial'] = 'respawn'
+        return events
+
+    def _clear(self, events):
+        """Everything here done and behind you: on to the next section, or the end -- where
+        THE CHASE's clock stops, and its threats with it."""
+        s = tut.COURSE[self.section]
+        if self.section + 1 >= len(tut.COURSE):
+            self.finished = True
+            if s.chase:
+                self.chase_time = self.chase_clock()
+                for threat in (self.cyber_gun, self.heli_bomber):
+                    threat.active, threat.appear_time = False, float('inf')
+                self.cyber_gun.projectiles.clear()
+                self.heli_bomber.bombs.clear()
+            events['tutorial'] = 'finished'
+            return events
+        self._enter(self.section + 1)
+        events['tutorial'] = 'clear'
+        events['say'] = tut.CLEAR_WORDS
+        return events
+
+    def finish_x(self):
+        """Where the current section ends for a runner who has done it all: THE CHASE's line."""
+        s = tut.COURSE[self.section]
+        return tut.section_start(self.section) + min(s.length, tut.last_obstacle_end(self.section) + tut.CLEAR_AFTER_PX)
+
     def _fall_kind(self, fell_x):
-        """'short' for a fall into the first pit ahead of where the runner last stood, 'over'
-        for one past it."""
+        """'nojump' for a fall with no jump since the runner last stood, 'short' for one into the
+        first pit ahead of where it stood, 'over' for one past it."""
         ahead = [g for g in self.world.gaps if g[1] > self._stood_at]
         if not ahead:
             return None
+        if not self._took_off:
+            return 'nojump'
         return 'short' if fell_x <= min(ahead)[1] else 'over'
-
-    def needs_met(self):
-        return all(self.done[k] >= n for k, n in tut.COURSE[self.section].needs)
 
     def _count_got_past(self):
         """Shots that went by and bombs that came down clear of you: what THREATS asks for."""
@@ -8023,7 +8570,8 @@ class TutorialSim(SimCore):
         for bomb in self.heli_bomber.bombs:
             if bomb.exploded and not getattr(bomb, 'counted', False):
                 bomb.counted = True
-                if math.hypot(p.world_x - bomb.world_x, (p.y - p.height // 2) - bomb.y) >= bomb.blast_radius:
+                clear = math.hypot(p.world_x - bomb.world_x, (p.y - p.height // 2) - bomb.y) - bomb.blast_radius
+                if clear >= self.BOMB_CLEAR_PX:
                     self.done['dodge_bomb'] += 1
 
     def _hang_back_for_the_trap(self):
@@ -8038,8 +8586,10 @@ class TutorialSim(SimCore):
 
     def _leash_phantom(self):
         p, e = self.player, self.enemy
-        if e.active and e.world_x < p.world_x - self.PHANTOM_LEASH_PX:
-            e.world_x = p.world_x - self.PHANTOM_LEASH_PX
+        s = tut.COURSE[self.section]
+        leash = self.chase_leash if s.chase else self.PHANTOM_LEASH_PX
+        if e.active and e.world_x < p.world_x - leash:
+            e.world_x = p.world_x - leash
 
 
 class Game:
@@ -8182,10 +8732,12 @@ class Game:
         self.tutorial_pause_menu.add_button('skip', 'SKIP SECTION', row(2), self._tutorial_skip)
         self.tutorial_pause_menu.add_button('leave', 'LEAVE TUTORIAL', row(3), lambda: self.leave_tutorial('menu'))
         self.tutorial_end_menu = MenuSystem()
-        self.tutorial_end_menu.add_button('play', 'PLAY', row(0), lambda: self.leave_tutorial('modes'))
-        self.tutorial_end_menu.add_button('again', 'RUN THE CHASE AGAIN', row(1), self._tutorial_again)
-        self.tutorial_end_menu.add_button('shop', 'SHOP', row(2), lambda: self.leave_tutorial('shop'))
-        self.tutorial_end_menu.add_button('menu', 'MAIN MENU', row(3), lambda: self.leave_tutorial('menu'))
+        self.tutorial_end_menu.add_button('upgrade', f'SPEND {tut.FIRST_FINISH_COINS:,} IN THE SHOP', row(0),
+                                          lambda: self.leave_tutorial('shop'))
+        self.tutorial_end_menu.add_button('play', 'PLAY', row(1), lambda: self.leave_tutorial('modes'))
+        self.tutorial_end_menu.add_button('again', 'RUN THE CHASE AGAIN', row(2), self._tutorial_again)
+        self.tutorial_end_menu.add_button('shop', 'SHOP', row(3), lambda: self.leave_tutorial('shop'))
+        self.tutorial_end_menu.add_button('menu', 'MAIN MENU', row(4), lambda: self.leave_tutorial('menu'))
         # Labels read "SOUND: ON" and so on; _apply_settings fills them in once
         # the save has been loaded.  Ten rows, so tighter than the main menu.
         def wide_row(i):
@@ -8436,12 +8988,27 @@ class Game:
         self._tip = None
         self._prompt_shown, self._prompt_since = None, 0.0
         self._tutorial_card = (0, 'start', self.game_time)
-        self.tutorial_time, self.tutorial_paid_now = None, False
+        self.tutorial_time, self.tutorial_paid_now, self._tutorial_best_before = None, False, None
+        self._tut_say, self._escape_frames = None, None
+        self._tut_keys, self._tracker_pop, self._pushed_at = ActionKeys(()), None, -99.0
         self.state = STATE_PLAYING
         self._runin = self.RUNIN_FRAMES
         self.sound.play_music('game')
 
-    TUTORIAL_CARD_S = 1.8
+    TUTORIAL_CARD_S = 1.4
+    ESCAPE_FRAMES = 100         # THE CHASE won: ESCAPED! held this long before the end card
+    SAY_S = 1.0                 # a success or CHECKPOINT over the runner...
+    SAY_PX = 44                 # ...this big, outlined, read at speed over the skyline...
+    SAY_POP_S = 0.15            # ...popping in from larger over this long
+    POP_S = 0.5                 # a tracker dot just filled rings out this long
+    CHASE_GAP_SCALE = 0.3       # THE CHASE's bar: the Phantom's dot this far behind yours per px of street
+    CHASE_NEAR_PX = 140         # ...reddening as it comes nearer than this
+    PUSHED_S = 0.8              # ...and ringing out this long when it is pushed back
+    WAIT_PULSE_HZ = 1.4         # the waiting keycap breathes this often: under HUD_MAX_FLASH_HZ
+    LETTERBOX_PX = 30           # the bars the world's wait slides in: framing, not a dim
+    SPOTLIGHT_WORDS: ClassVar[dict] = {'dash_gauge': "YOUR DASH BAR", 'bt_gauge': "BREAKTHROUGH BAR",
+                                       'slot_0': "YOUR TRAP"}
+    MEDAL_RGB: ClassVar[dict] = {'GOLD': (255, 205, 60), 'SILVER': (205, 215, 235), 'BRONZE': (215, 140, 80)}
 
     def _tutorial_restart(self):
         self.sim.restart_section()
@@ -8460,7 +9027,7 @@ class Game:
         """THE CHASE once more, from its start, for a better time."""
         self.sim.finished = False
         self.sim._enter(len(tut.COURSE) - 1)
-        self.tutorial_time, self.tutorial_paid_now = None, False
+        self.tutorial_time, self.tutorial_paid_now, self._escape_frames = None, False, None
         self._tutorial_card = (self.sim.section, 'start', self.game_time)
         self.sound.play_music('game')
         self.resume_game()
@@ -8470,19 +9037,39 @@ class Game:
         is run to the end, the coins for a first upgrade (tut.FIRST_FINISH_COINS)."""
         self.tutorial_done = True
         self.tutorial_time = self.sim.chase_time
+        self._tutorial_best_before = self.tutorial_best
         if self.tutorial_time is not None:
             if self.tutorial_best is None or self.tutorial_time < self.tutorial_best:
                 self.tutorial_best = round(self.tutorial_time, 2)
             if not self.tutorial_paid:
                 self.tutorial_paid = self.tutorial_paid_now = True
                 self.total_coins += tut.FIRST_FINISH_COINS
+        self._arrange_tutorial_end()
         self._save(bank_coins=False)
+        self._end_since = pygame.time.get_ticks()
         self.state = STATE_TUTORIAL_END
         self.sound.play('level_up')
 
+    def _arrange_tutorial_end(self):
+        """The end card's rows: spending the first upgrade's coins first when they were just paid,
+        in place of SHOP; PLAY, the chase again and the menu after."""
+        menu, paid = self.tutorial_end_menu, self.tutorial_paid_now
+        order = (['upgrade'] if paid else []) + ['play', 'again'] + ([] if paid else ['shop']) + ['menu']
+        for key, row in menu.buttons.items():
+            row['hidden'] = key not in order
+            if key in order:
+                row['rect'] = MenuSystem.column_row(order.index(key))
+        menu.reset_hover()
+        menu.selected = order[0]                    # the way on, lit: ENTER takes it
+
+    def _tutorial_card_up(self):
+        """Is the card naming this section up?"""
+        i, _, since = getattr(self, '_tutorial_card', (None, None, 0.0))
+        return i == self.sim.section and self.game_time - since < self.TUTORIAL_CARD_S
+
     def _draw_tutorial_card(self):
         """The section's number and name as you reach it; TRY THAT AGAIN when you are sent back."""
-        if self._banner_now != 'tutorial':
+        if self._banner_now != 'tutorial' or self.sim.frozen is not None:
             return
         i, kind, since = self._tutorial_card
         age = self.game_time - since
@@ -8493,54 +9080,44 @@ class Game:
         y = int(HEIGHT * 0.2)
         lines = [(f"{i + 1} / {len(tut.COURSE)}", 30, (200, 200, 220), 0),
                  (tut.COURSE[i].title, 64, NEON_CYAN, 30)]
-        if kind == 'retry':
-            lines.append(("TRY THAT AGAIN", 30, NEON_YELLOW, 100))
         for text, size, colour, dy in lines:
             surf = text_surface(text, size, colour, alpha)
             gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
-
-    TUTORIAL_END_LINES = (
-        "On the street you'll find the rest: vents to ride up (hold jump), launch pads, power-ups, and coins in a row for the combo.",
-        "Revive tokens bring a run back once it ends: the shop sells them as Revival Potions.",
-        "Three missions wait on the PLAY screen: finish all three to rank up, and every rank adds 10% to your score.",
-    )
 
     @staticmethod
     def _seconds(t):
         return f"{t:.1f} s"
 
     def _tutorial_result_lines(self):
-        """THE CHASE's time and best, and the first-finish coins, for the end card."""
+        """(words, size, colour) for the end card: THE CHASE's medal and time, the best, the coins."""
         lines = []
-        if self.tutorial_time is not None:
-            best = self.tutorial_best
-            new = best is not None and abs(self.tutorial_time - best) < 0.01
-            lines.append((f"THE CHASE  {self._seconds(self.tutorial_time)}"
-                          + ("   NEW BEST" if new else f"   BEST {self._seconds(best)}" if best else ""), NEON_CYAN))
+        t = self.tutorial_time
+        if t is not None:
+            medal = tut.medal(t)
+            lines.append((f"{medal + '  ' if medal else ''}{self._seconds(t)}", 56,
+                          self.MEDAL_RGB.get(medal, WHITE)))
+            before = self._tutorial_best_before
+            if before is not None:
+                lines.append(("NEW BEST" if t < before else f"BEST {self._seconds(before)}", 28,
+                              NEON_GREEN if t < before else (190, 195, 215)))
+            nxt = ([(name, par) for name, par in tut.CHASE_PAR if t > par] or [None])[-1]     # the one up
+            if nxt is not None:
+                lines.append((f"{nxt[0]} IS UNDER {self._seconds(nxt[1])}", 24, (190, 195, 215)))
         if self.tutorial_paid_now:
-            lines.append((f"+{tut.FIRST_FINISH_COINS:,} COINS: YOUR FIRST UPGRADE", NEON_YELLOW))
+            shown = int(tut.FIRST_FINISH_COINS * min(1.0, (pygame.time.get_ticks() - getattr(self, '_end_since', 0)) / 900))
+            lines.append((f"+{shown:,} COINS", 40, NEON_YELLOW))
         return lines
 
     def _draw_tutorial_end(self):
         self._draw_paused_world()                   # held back as the pause holds the run
         menu = self.tutorial_end_menu
-        menu.draw(screen, "THAT'S EVERYTHING", caption="NOW RUN.", keys=self.overlay_keys(STATE_TUTORIAL_END))
-        # How THE CHASE went, then what is left to learn, under the list in the same column
-        rows = [b['rect'] for b in menu.buttons.values()]
-        y, width = max(r.bottom for r in rows) + 28, 640       # inside the scrim, few orphaned words
-        for text, colour in self._tutorial_result_lines():
-            surf = text_surface(text, 28, colour)
+        menu.draw(screen, "TUTORIAL COMPLETE", caption="YOU'RE READY TO RUN", keys=self.overlay_keys(STATE_TUTORIAL_END))
+        rows = [b['rect'] for b in menu.buttons.values() if not b.get('hidden')]
+        y = max(r.bottom for r in rows) + 30
+        for text, size, colour in self._tutorial_result_lines():
+            surf = text_surface(text, size, colour)
             gfx.blit(screen, surf, (MenuSystem.MENU_LEFT, y))
-            y += 36
-        y += 10
-        font = get_font(24)
-        for line in self.TUTORIAL_END_LINES:
-            gfx.rect(screen, (0, 130, 150), (MenuSystem.MENU_LEFT, y + 3, 2, 18))
-            for part in wrap_text(font, line, width):
-                surf = text_surface(part, 24, (205, 210, 228))
-                gfx.blit(screen, surf, (MenuSystem.MENU_LEFT + 16, y))
-                y += 28
-            y += 12
+            y += surf.get_height() + 8
 
     def _pause_menu_now(self):
         return self.tutorial_pause_menu if self.tutorial else self.pause_menu
@@ -8558,17 +9135,40 @@ class Game:
         (self.open_modes if to == 'modes' else self.open_shop)()
 
     def _update_tutorial(self, dt):
+        if self._escape_frames is not None:         # THE CHASE won: a moment of it, then the end card
+            self._escape_frames += 1
+            self.sim.step(dt, ActionKeys(()))
+            if self._escape_frames >= self.ESCAPE_FRAMES:
+                self._finish_tutorial()
+            return
         keys = self.input.game_keys(pygame.key.get_pressed())
+        self._tut_keys = keys
         health_before, stuns_before = self.player.health, self.enemy.stun_count
         section_before = self.sim.section
+        self.sim.trap_aim = self._trap_aim_input()      # as a run's: or every trap is the plain drop
         events = self.sim.step(dt, keys)
         self._heartbeat()
         self._update_tension()
         news = events['tutorial']
-        if news in ('respawn', 'retry'):
-            self._tutorial_card = (self.sim.section, news, self.game_time)
-        elif self.sim.section != section_before:
+        if news == 'wait':
+            self.sound.play('beep_high')            # the world stops: heard as well as seen
+            self._tut_say = None                    # what was just said is over: this is about what is next
+            i, kind, _ = self._tutorial_card        # ...and the card has had its say: hidden for the
+            self._tutorial_card = (i, kind, self.game_time - self.TUTORIAL_CARD_S)   # wait, it came back after
+        elif news == 'failed':
+            self.sound.play('damage')
+            self.camera.add_shake(5)
+            self._tut_say = None                    # nothing said before it stays up over the cross
+        elif news == 'respawn':
+            self._tut_say = ("CHECKPOINT", self.game_time, NEON_CYAN)
+        elif news == 'clear':
+            self.sound.play('level_up')
+        if self.sim.section != section_before:
+            # a new section, named by its card: nothing from the last one stays up over it
             self._tutorial_card = (self.sim.section, 'start', self.game_time)
+            self._tut_say, self._tracker_pop, self._perfect_at = None, None, -99.0
+        if news != 'clear':
+            self._tutorial_said(events)
         shown = self.sim.prompt()
         if shown != self._prompt_shown:
             self._prompt_shown, self._prompt_since = shown, self.game_time
@@ -8583,9 +9183,37 @@ class Game:
         if events['adrenaline']:
             self._adrenaline_at = self.game_time
         if news == 'finished':
-            self._finish_tutorial()
+            if self.sim.chase_time is not None:     # run to the end: ESCAPED!, held a moment
+                self._escape_frames = 0
+                self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
+                self.sound.play('level_up')
+            else:
+                self._finish_tutorial()
         if self.damage_flash > 0: self.damage_flash -= 1
         if self.level_up_flash > 0: self.level_up_flash -= 1
+
+    def _tutorial_said(self, events):
+        """What was just done, over the runner: in green, with a burst on the runner and the
+        tracker's dot ringing out as it fills -- or, in THE CHASE, a pip's cost on the clock in red."""
+        p = self.player
+        if events.get('penalty'):
+            self._tut_say = (f"+{events['penalty']:.1f} s", self.game_time, NEON_RED)
+            return
+        if events.get('pushed'):
+            self._pushed_at = self.game_time        # shown on THE CHASE's bar, where the gap is
+        if not events.get('say'):
+            return
+        hold, throw = self._trap_keys()
+        mistake = events['say'] == TutorialSim.THREW_WORDS        # what it did, said: not praise
+        self._tut_say = (events['say'].format(hold=hold, throw=throw), self.game_time,
+                         NEON_ORANGE if mistake else NEON_GREEN)
+        if mistake:
+            return
+        self.sound.play('powerup')
+        self.particles.emit(p.world_x, p.y - p.height // 2, 14, NEON_GREEN, speed=(2, 6), life=(12, 24),
+                            size=(2, 5), gravity=0.1)
+        filled = [(name, done) for name, done, of in self.sim.tracker() if done]
+        self._tracker_pop = (*filled[-1], self.game_time) if filled else None
 
     # What a shelf item gives, per unit of the loadout key it adds to
     SHELF_UNITS: ClassVar[dict] = {'armor_level': ('PIP', ARMOR_PIPS_PER_LEVEL),
@@ -8739,7 +9367,7 @@ class Game:
                 text = text_surface("JAMMED!", 40, traps.COLOUR, alpha)
                 y = top - 52 - int(age * 30)
                 gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x - text.get_width() // 2)), y))
-            elif e.exposed and 0 <= x <= WIDTH:
+            elif e.exposed and 0 <= x <= WIDTH and not self.tutorial:
                 words = f"EXPOSED  {self.action_label('dash', short=True)}: PERFECT DASH"
                 text = text_surface(words, 20, WHITE)
                 w, h = text.get_width() + 16, text.get_height() + 6
@@ -8758,7 +9386,23 @@ class Game:
         cross = None
         if self.sim.trap_aim is not None and self.sim.trap_aim[0] == 'point':
             cross = mouse_pos()
-        traps.draw_aim(screen, points, end, cam_x, cross)
+        alpha = self._trap_arc_alpha()
+        if alpha == 255:
+            traps.draw_aim(screen, points, end, cam_x, cross)
+            return
+        layer = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+        traps.draw_aim(layer, points, end, cam_x, cross)
+        layer.set_alpha(alpha)
+        screen.blit(layer, (0, 0))
+
+    DIM_ARC_ALPHA = 102         # the aim arc while the trap lesson's last wait is up: 40%
+
+    def _trap_arc_alpha(self):
+        """The aim arc's alpha: faded while the trap lesson waits on LET GO, THEN DASH, whose
+        spikes are the thing to watch -- the arc, full, competed with them."""
+        if self.tutorial and self.sim.frozen is not None and self.sim.frozen.when == 'held':
+            return self.DIM_ARC_ALPHA
+        return 255
 
     def _phantom_pressure(self):
         """The gap to the Phantom in pixels, and how hard that presses, from 0 to 1."""
@@ -8782,8 +9426,8 @@ class Game:
 
     def _draw_phantom_pressure(self, cam_x):
         """The edge burning red as it closes, and where it is while it is off-screen."""
-        if self._phantom_hidden():
-            return                      # nothing is closing on you before it has arrived
+        if self._phantom_hidden() or (self.tutorial and self.sim.finished):
+            return                      # nothing is closing on you before it has arrived, or after you escaped
         gap, pressure = self._phantom_pressure()
         if gap is None:
             return
@@ -9004,14 +9648,8 @@ class Game:
         if self.state != STATE_PLAYING or not self.world_ready:
             return
         if self.tutorial:
-            shown, since = self.sim.prompt(), self._prompt_since
-            if shown is not None and shown[0] == 'trap':     # two controls, so no one keycap: both named
-                hold, throw = self._trap_keys()
-                shown = None, shown[1].format(hold=hold, throw=throw)
-            if self.sim.frozen is not None:
-                # the clock stops with the world, and a prompt faded in on it would never show
-                self._draw_prompt(*shown, 255)
-                return
+            self._draw_tutorial_overlay()
+            return
         else:
             shown = self._tip_shown()
             since = self._tip_since
@@ -9043,21 +9681,387 @@ class Game:
             y = int(self.player.y) + 12
         return x, y
 
-    def _draw_prompt(self, action, words, alpha=255, behind=False):
-        """A key and a few words over the runner's head; words alone when no key is meant."""
-        label = text_surface(words, 26, NEON_CYAN, alpha)
+    def _draw_prompt(self, action, words, alpha=255, behind=False, big=False, pulse=0.0, why=None):
+        """A key and a few words over the runner's head; words alone when no key is meant.
+        *big*: the tutorial's, while the world waits on it or a hold is under way, its key larger
+        and breathing by *pulse* (0-1).  *why*: why it works, smaller, under the words.  Returns
+        where it went, (x, y, width, height)."""
+        label = text_surface(words, 30 if big else 26, NEON_CYAN, alpha)
+        reason = text_surface(why, 22, (205, 210, 230), alpha) if why else None
         if action is None:
             key, cap_w, cap_h = None, -10, label.get_height() + 10
         else:
-            key = text_surface(self.action_label(action), 26, WHITE, alpha)
+            key = text_surface(self.action_label(action), 40 if big else 26, WHITE, alpha)
             cap_w, cap_h = key.get_width() + 18, key.get_height() + 10
-        width, height = cap_w + label.get_width() + 40, cap_h + 12
+        text_w = max(label.get_width(), reason.get_width() if reason else 0)
+        text_h = label.get_height() + (reason.get_height() + 2 if reason else 0)
+        width, height = cap_w + text_w + 40, max(cap_h, text_h) + 12
         x, y = self._prompt_at(width, height, behind)
         gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, alpha * 3 // 4), 10), (x, y))
         if key is not None:
-            gfx.rect(screen, WHITE, (x + 10, y + 6, cap_w, cap_h), 2, border_radius=6)
-            gfx.blit(screen, key, (x + 19, y + 11))
-        gfx.blit(screen, label, (x + 20 + cap_w, y + (height - label.get_height()) // 2))
+            grow = int(round(4 * pulse))
+            cap = pygame.Rect(x + 10 - grow, y + (height - cap_h) // 2 - grow, cap_w + 2 * grow, cap_h + 2 * grow)
+            if big:
+                gfx.rect(screen, (40, 60, 90), cap, border_radius=8)
+            gfx.rect(screen, WHITE, cap, 3 if big else 2, border_radius=8 if big else 6)
+            gfx.blit(screen, key, (x + 19, y + (height - cap_h) // 2 + 5))
+        top = y + (height - text_h) // 2
+        gfx.blit(screen, label, (x + 20 + cap_w, top))
+        if reason is not None:
+            gfx.blit(screen, reason, (x + 20 + cap_w, top + label.get_height() + 2))
+        return x, y, width, height
+
+    def _cue_caps(self):
+        """The trap's wait, its two keys: ((key, what to do with it, lit), ...) -- the hold lit
+        once it is held, and the press after it."""
+        hold, throw = self._trap_keys()
+        held = bool(self._tut_keys[pygame.K_LEFT])
+        if self.sim.frozen is not None and self.sim.frozen.when == 'mark':
+            aim = "R-STICK" if self._aim_name() == "RIGHT STICK" else "MOUSE"
+            return ((hold, "HOLD", held), (aim, "AIM", held), (throw, "PRESS", False))
+        return ((hold, "HOLD", held), (throw, "PRESS", False))
+
+    def _draw_caps_prompt(self, caps, why, pulse):
+        """A wait on two keys, both as keycaps: [LEFT] HOLD + [F] PRESS, the next one to do
+        breathing by *pulse*, one done lit green; *why* under them."""
+        parts = []
+        for key, verb, lit in caps:
+            parts.append((text_surface(key, 40, WHITE), text_surface(verb, 30, NEON_GREEN if lit else NEON_CYAN), lit))
+        plus = text_surface("+", 34, WHITE)
+        reason = text_surface(why, 22, (205, 210, 230)) if why else None
+        cap_h = parts[0][0].get_height() + 10
+        row_w = sum(k.get_width() + 18 + 10 + v.get_width() for k, v, _ in parts) + (len(parts) - 1) * (plus.get_width() + 24)
+        width = max(row_w, reason.get_width() if reason else 0) + 40
+        height = cap_h + 18 + (reason.get_height() + 4 if reason else 0)
+        x, y = self._prompt_at(width, height)
+        gfx.blit(screen, alpha_rect(width, height, (5, 5, 20, 190), 10), (x, y))
+        cx = x + 20
+        nxt = next((k for k, (_, _, lit) in enumerate(caps) if not lit), None)
+        for k, (key, verb, lit) in enumerate(parts):
+            if k:
+                gfx.blit(screen, plus, (cx + 12, y + 9 + (cap_h - plus.get_height()) // 2))
+                cx += plus.get_width() + 24
+            grow = int(round(4 * pulse)) if k == nxt else 0
+            cap = pygame.Rect(cx - grow, y + 9 - grow, key.get_width() + 18 + 2 * grow, cap_h + 2 * grow)
+            gfx.rect(screen, (30, 90, 60) if lit else (40, 60, 90), cap, border_radius=8)
+            gfx.rect(screen, NEON_GREEN if lit else WHITE, cap, 3, border_radius=8)
+            gfx.blit(screen, key, (cx + 9, y + 14))
+            cx += key.get_width() + 18 + 10
+            gfx.blit(screen, verb, (cx, y + 9 + (cap_h - verb.get_height()) // 2))
+            cx += verb.get_width()
+        if reason is not None:
+            gfx.blit(screen, reason, (x + 20, y + cap_h + 14))
+        return x, y, width, height
+
+    # ---- the tutorial's own layer: the wait staged, holds metered, what you did said ----------
+
+    def _draw_tutorial_world(self, cam_x):
+        """Under the HUD: the bars and the marker while the world waits, THE CHASE's finish
+        line, and the cross where something went wrong."""
+        sim = self.sim
+        self._light_strips(cam_x)
+        if sim.mark_x is not None:
+            self._draw_mark(int(sim.mark_x - cam_x))
+        if sim.section < len(tut.COURSE) and tut.COURSE[sim.section].chase:
+            fx = int(sim.finish_x() - cam_x)
+            if -20 < fx < WIDTH + 20:
+                for k in range(12):         # a chequered post, the street's neon
+                    col = WHITE if k % 2 else NEON_CYAN
+                    gfx.rect(screen, col, (fx - 4, GROUND_Y - 24 * (k + 1), 8, 24))
+                surf = text_surface("FINISH", 30, WHITE)
+                gfx.blit(screen, surf, (fx - surf.get_width() // 2, GROUND_Y - 24 * 12 - 40))
+        if sim.frozen is not None:
+            bar = int(self.LETTERBOX_PX * min(1.0, (sim.frozen_frames + 1) / 8))
+            gfx.rect(screen, (4, 4, 12), (0, 0, WIDTH, bar))
+            gfx.rect(screen, (4, 4, 12), (0, HEIGHT - bar, WIDTH, bar))
+            target = sim.cue_target()
+            if target is not None:
+                beat = 0.5 + 0.5 * math.sin(sim.frozen_frames / 60 * 2 * math.pi * self.WAIT_PULSE_HZ)
+                self._draw_brackets(target.move(-int(cam_x), 0).inflate(18 + int(8 * beat), 18 + int(8 * beat)),
+                                    NEON_YELLOW)
+        push = self._push_float()
+        if push is not None:
+            words, (px, py) = push
+            fade = 1 - max(0.0, (self.game_time - self._pushed_at) / self.PUSHED_S - 0.5) * 2
+            alpha = int(255 * fade) // 16 * 16
+            surf = text_surface(words, 34, NEON_CYAN, alpha)
+            edge = text_surface(words, 34, (10, 10, 24), alpha)
+            x = max(10, int(px - cam_x) - surf.get_width() // 2)          # it can stand at the screen's edge
+            for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                gfx.blit(screen, edge, (x + dx, int(py) + dy))
+            gfx.blit(screen, surf, (x, int(py)))
+        tell = self._tell_bracket()
+        if tell is not None:
+            beat = 0.5 + 0.5 * math.sin(self.game_time * 2 * math.pi * self.WAIT_PULSE_HZ)
+            self._draw_brackets(tell.move(-int(cam_x), 0).inflate(18 + int(8 * beat), 18 + int(8 * beat)), NEON_YELLOW)
+        if sim.failing is not None:
+            x, y = int(sim.failing[2] - cam_x), int(sim.failing[3])
+            for d in (-1, 1):
+                gfx.line(screen, NEON_RED, (x - 22, y - 22 * d), (x + 22, y + 22 * d), 7)
+
+    STRIP_CHEVRON_PX = 46           # a lit strip's chevrons, this far apart
+    STRIP_PULSE_HZ = 1.2
+
+    def _strips_to_light(self):
+        """The strips of the lasers still on, as world (left, right): in the tutorial they are
+        lit as yours to slow down on -- a dim dark-red row on a dark road read as nothing."""
+        return [g.zone() for g in self.sim.world.lasers if g.can_open]
+
+    def _light_strips(self, cam_x):
+        """Cyan chevrons over each strip still to slow down on, breathing, with a soft glow."""
+        beat = 0.5 + 0.5 * math.sin(self.game_time * 2 * math.pi * self.STRIP_PULSE_HZ)
+        for left, right in self._strips_to_light():
+            x0, x1 = int(left - cam_x), int(right - cam_x)
+            if x1 < 0 or x0 > WIDTH:
+                continue
+            gfx.blit(screen, alpha_rect(x1 - x0, 26, (0, 230, 255, int(30 + 40 * beat)), 8), (x0, GROUND_Y - 26))
+            for cx in range(x0 + 12, x1 - 12, self.STRIP_CHEVRON_PX):
+                if -20 < cx < WIDTH + 20:
+                    pts = [(cx + 10, GROUND_Y - 20), (cx - 2, GROUND_Y - 13), (cx + 10, GROUND_Y - 6)]
+                    gfx.lines(screen, NEON_CYAN, False, pts, 4)
+
+    def _draw_mark(self, x):
+        """The trap lesson's mark: a ring on the street to land a trap on, breathing."""
+        beat = 0.5 + 0.5 * math.sin(self.game_time * 2 * math.pi * self.WAIT_PULSE_HZ)
+        r = int(self.sim.MARK_PX + 4 * beat)
+        rect = pygame.Rect(x - r, GROUND_Y - r // 3 - 2, 2 * r, 2 * (r // 3))
+        gfx.ellipse(screen, traps.COLOUR, rect, 4)
+        gfx.ellipse(screen, traps.COLOUR, rect.inflate(-r, -r // 3), 2)
+        surf = text_surface("MARK", 20, traps.COLOUR)
+        gfx.blit(screen, surf, (x - surf.get_width() // 2, GROUND_Y - r // 3 - 30))
+
+    @staticmethod
+    def _draw_brackets(r, colour, arm=16, width=3):
+        """Four corner brackets round *r*: this is the thing."""
+        for (cx, cy), (dx, dy) in (((r.left, r.top), (1, 1)), ((r.right, r.top), (-1, 1)),
+                                   ((r.left, r.bottom), (1, -1)), ((r.right, r.bottom), (-1, -1))):
+            gfx.line(screen, colour, (cx, cy), (cx + arm * dx, cy), width)
+            gfx.line(screen, colour, (cx, cy), (cx, cy + arm * dy), width)
+
+    def _draw_tutorial_overlay(self):
+        """Over the HUD: the tracker or THE CHASE's bar, the gauge a cue is about, what was just
+        done, the prompt -- staged while the world waits, with a meter while a hold is under way --
+        and ESCAPED! at the end."""
+        sim = self.sim
+        self._draw_tutorial_tracker()
+        key = sim.spotlight()
+        rects = getattr(self, '_hud_layout', None)
+        rect = rects.rects.get({'trap': 'slot_0'}.get(key, key)) if rects is not None and key else None
+        if rect is not None:
+            gfx.rect(screen, NEON_YELLOW, rect.inflate(10, 10), 3, border_radius=8)
+            words = self.SPOTLIGHT_WORDS.get({'trap': 'slot_0'}.get(key, key), "")
+            surf = text_surface(words, 22, NEON_YELLOW)
+            at = self._spotlight_label_rect(rect, surf)
+            gfx.blit(screen, surf, at.topleft)
+            tip = (at.left - 6, at.centery)
+            gfx.polygon(screen, NEON_YELLOW, [(tip[0] - 10, tip[1]), (tip[0], tip[1] - 6), (tip[0], tip[1] + 6)])
+        self._draw_tutorial_say()
+        if self._escape_frames is not None:
+            self._draw_escaped()
+            return
+        shown = sim.prompt()
+        if shown is None:
+            return
+        action, words = shown
+        # the clock stops with the world, so a wait breathes on its own count
+        beat = 0.5 + 0.5 * math.sin(sim.frozen_frames / 60 * 2 * math.pi * self.WAIT_PULSE_HZ)
+        why = sim.prompt_why()
+        hold, throw = self._trap_keys()
+        names = dict(hold=hold, throw=throw, aim=self._aim_name())
+        words, why = words.format(**names), why and why.format(**names)
+        if action == 'trap':                        # two controls: both as keycaps while it waits
+            if sim.frozen is not None:
+                self._draw_caps_prompt(self._cue_caps(), why, beat)
+                return
+            action = None
+        if sim.frozen is not None:
+            self._draw_prompt(action, words, 255, big=True, pulse=beat, why=why)
+            return
+        progress = sim.hold_progress()
+        if progress is not None:
+            x, y, w, h = self._draw_prompt(action, words, 255, big=True)
+            gfx.rect(screen, (20, 24, 40), (x, y + h + 6, w, 12), border_radius=6)
+            gfx.rect(screen, NEON_GREEN, (x, y + h + 6, max(6, int(w * progress)), 12), border_radius=6)
+            return
+        if self._perfect_showing() or self._let_go_said():
+            return                                  # LET GO is the thing to read now
+        alpha = min(255, int(255 * (self.game_time - self._prompt_since) / 0.15)) // 32 * 32
+        if alpha > 0:
+            self._draw_prompt(action, words, alpha, why=why)
+
+    def _draw_tutorial_tracker(self):
+        """Under the section's name: each thing it asks for, a dot for each time, filled as done;
+        in THE CHASE, how far along the street you are, and the Phantom behind you."""
+        sim = self.sim
+        if sim.finished or sim.section >= len(tut.COURSE):
+            return
+        y = 94
+        if tut.COURSE[sim.section].chase:
+            x0, w = WIDTH // 2 - 220, 440
+            you, it = self._chase_bar_dots()
+            near = max(0.0, 1 - (sim.player.world_x - sim.enemy.world_x) / self.CHASE_NEAR_PX)
+            beat = 0.5 + 0.5 * math.sin(self.game_time * 2 * math.pi * self.WAIT_PULSE_HZ)
+            gfx.rect(screen, (20, 24, 40), (x0, y - 2, w, 12), border_radius=6)
+            fill = tuple(int(c + (r - c) * near * beat) for c, r in zip(NEON_CYAN, NEON_RED))   # reddens as it closes
+            gfx.rect(screen, fill, (x0, y - 2, you - x0, 12), border_radius=6)
+            gfx.rect(screen, (150, 30, 50), (it, y, max(0, you - it), 8))           # the gap: what you keep
+            gfx.circle(screen, NEON_RED, (it, y + 4), 8)
+            gfx.circle(screen, WHITE, (you, y + 4), 8)
+            age = self.game_time - self._pushed_at
+            if 0 <= age < self.PUSHED_S:                # pushed back: the red dot rings out as it drops away
+                gfx.circle(screen, NEON_CYAN, (it, y + 4), 8 + int(14 * age / self.PUSHED_S), 3)
+            words, _, gained = self._chase_gap_words().partition("  +")
+            gap = text_surface(words, 28, NEON_RED)
+            plus = text_surface("+" + gained, 28, NEON_CYAN) if gained else None
+            extra = plus.get_width() + 12 if plus else 0
+            gx, gy = self._chase_gap_at(gap)
+            gfx.blit(screen, alpha_rect(gap.get_width() + extra + 16, gap.get_height() + 4, (5, 5, 20, 190), 10), (gx - 8, gy - 2))
+            gfx.blit(screen, gap, (gx, gy))
+            if plus:
+                gfx.blit(screen, plus, (gx + gap.get_width() + 12, gy))       # the ground a push gained
+            target = self._chase_target()
+            if target is not None:
+                name, par = target
+                surf = text_surface(f"{name} UNDER {self._seconds(par)}", 22, self.MEDAL_RGB[name])
+                gfx.blit(screen, surf, (x0 + w - surf.get_width(), y + 16))
+            return
+        pop = self._tracker_pop
+        # On a dark pill, as the prompts are: thin grey on the daytime sky it could not be read
+        parts = [(name, text_surface(name, 24, WHITE), done, of) for name, done, of in sim.tracker()]
+        dot = 22
+        width = sum(t.get_width() + 10 + of * dot + 26 for _, t, _, of in parts) - 26
+        x = WIDTH // 2 - width // 2
+        mid = y + 13
+        gfx.blit(screen, alpha_rect(width + 28, 32, (5, 5, 20, 190), 16), (x - 14, mid - 16))
+        for name, text, done, of in parts:
+            gfx.blit(screen, text, (x, mid - text.get_height() // 2))
+            x += text.get_width() + 10
+            for k in range(of):
+                cx = x + 9 + k * dot
+                if k < done:
+                    gfx.circle(screen, NEON_GREEN, (cx, mid), 8)
+                else:
+                    gfx.circle(screen, (190, 200, 225), (cx, mid), 8, 2)
+                if pop is not None and pop[:2] == (name, k + 1) and 0 <= self.game_time - pop[2] < self.POP_S:
+                    age = (self.game_time - pop[2]) / self.POP_S
+                    gfx.circle(screen, NEON_GREEN, (cx, mid), 8 + int(12 * age), max(1, int(4 * (1 - age))))
+            x += of * dot + 26
+
+    def _chase_bar_dots(self):
+        """THE CHASE's bar: (your dot's x, the Phantom's): yours how far along the street you
+        are, its behind yours by the gap between you, CHASE_GAP_SCALE px for each px -- at the bar's
+        own scale the two dots overlapped all the way, and said nothing."""
+        sim = self.sim
+        x0, w = WIDTH // 2 - 220, 440
+        start, end = tut.section_start(sim.section), sim.finish_x()
+        you = x0 + int(w * max(0.0, min(1.0, (sim.player.world_x - start) / max(1, end - start))))
+        gap = max(0.0, sim.player.world_x - sim.enemy.world_x)
+        return you, max(x0, you - int(gap * self.CHASE_GAP_SCALE))
+
+    @staticmethod
+    def _chase_gap_at(surf):
+        """Where THE CHASE's gap words go: under the bar, at its start, where the Phantom's dot is
+        -- left of the bar, they ran into the HUD's panel."""
+        return WIDTH // 2 - 220 + 8, 94 + 18
+
+    def _chase_gap_words(self):
+        """How far behind the Phantom is, in the run's metres, and the ground a push has just
+        gained -- in the bar's own pill: PUSHED BACK over the bar ran into the clock."""
+        gap = max(0.0, self.sim.player.world_x - self.sim.enemy.world_x)
+        words = f"IT'S {int(gap / PX_PER_M)} m BEHIND"
+        if 0 <= self.game_time - self._pushed_at < self.PUSHED_S:
+            words += f"  +{round(tut.CHASE_PUSH_PX / PX_PER_M)} m"
+        return words
+
+    def _chase_target(self):
+        """(medal, par) for the best medal THE CHASE's clock can still earn, or None."""
+        t = self.sim.chase_clock()
+        return next(((name, par) for name, par in tut.CHASE_PAR if t < par), None)
+
+    def _spotlight_label_rect(self, rect, surf):
+        """Where a lit gauge's name goes: beside the HUD's panel, level with the gauge, an arrow
+        pointing back at it -- under it, it was printed over the next bar down."""
+        rects = self._hud_layout.rects
+        panel = next((r for r in rects.values() if r.contains(rect) and r != rect), rect)
+        right = max(rect.right, panel.right)
+        label = pygame.Rect(right + 22, rect.centery - surf.get_height() // 2, surf.get_width(), surf.get_height())
+        while any(r.colliderect(label) for r in rects.values()):
+            label.x += 10
+        return label
+
+    def _phantom_off_screen(self):
+        e = self.sim.enemy
+        return e.world_x + e.width / 2 < self.camera.get_x()
+
+    TELL_BRACKET_FRAMES = 36    # THE CHASE's first wind-up stays bracketed this long, 0.6 s
+
+    def _push_float(self):
+        """THE CHASE's push said at the Phantom, where the eyes are: (words, world (x, y)) rising
+        off it, or None.  On the bar alone, under the HUD, it was doubtful at speed."""
+        age = self.game_time - self._pushed_at
+        sim = self.sim
+        if not (0 <= age < self.PUSHED_S) or sim.section >= len(tut.COURSE) or not tut.COURSE[sim.section].chase:
+            return None
+        e = sim.enemy
+        if self._phantom_off_screen():
+            return None
+        return (f"+{round(tut.CHASE_PUSH_PX / PX_PER_M)} m",
+                (e.world_x, e.y - e.height - 24 - 40 * age / self.PUSHED_S))
+
+    def _tell_bracket(self):
+        """THE CHASE's first wind-up, as a world rect bracketed in yellow as a lesson's wait
+        brackets it, or None: at the screen's edge, unmarked, it was too small to make out."""
+        sim = self.sim
+        if sim.section >= len(tut.COURSE) or not tut.COURSE[sim.section].chase:
+            return None
+        e = sim.enemy
+        # held its while though dashed at once: the wind-up ended on its first frame, and the bracket with it
+        if sim.chase_tells != 1 or sim.frame - sim.first_tell_at >= self.TELL_BRACKET_FRAMES:
+            return None
+        if self._phantom_off_screen():
+            return None                         # knocked off the screen: it framed empty road
+        return pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+
+    def _let_go_said(self):
+        """Is a hold's LET GO up over the runner?"""
+        said = self._tut_say
+        return (said is not None and said[0] in TutorialSim.HOLD_DONE.values()
+                and 0 <= self.game_time - said[1] < self.SAY_S)
+
+    def _aim_name(self):
+        on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+        return "RIGHT STICK" if on_pad else "MOUSE"
+
+    def _draw_tutorial_say(self):
+        """What was just done -- NICE, LASER OFF, CHECKPOINT -- rising over the runner."""
+        said = getattr(self, '_tut_say', None)
+        if said is None:
+            return
+        words, since, colour = said
+        age = self.game_time - since
+        if self.sim.frozen is not None:
+            age = max(age, self.SAY_POP_S)      # the clock stops with the world: held up, at full
+        if not 0 <= age < self.SAY_S:
+            return
+        alpha = int(255 * min(1.0, age / 0.08, (self.SAY_S - age) / 0.3)) // 16 * 16
+        pop = max(0.0, 1 - age / self.SAY_POP_S)        # popping in, from a third bigger
+        size = int(self.SAY_PX * (1 + 0.33 * pop))
+        surf = text_surface(words, size, colour, alpha)
+        edge = text_surface(words, size, (10, 10, 24), alpha)
+        px = int(self.player.world_x - self.camera.get_x())
+        y = max(110, int(self.player.y - self.player.height) - 120 - int(age * 30))
+        x = max(10, min(WIDTH - surf.get_width() - 10, px - surf.get_width() // 2))
+        for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-2, -2), (2, 2), (-2, 2), (2, -2)):
+            gfx.blit(screen, edge, (x + dx, y + dy))
+        gfx.blit(screen, surf, (x, y))
+
+    def _draw_escaped(self):
+        t = self.sim.chase_time or 0.0
+        medal = tut.medal(t)
+        big = text_surface("ESCAPED!", 84, NEON_CYAN)
+        gfx.blit(screen, big, (WIDTH // 2 - big.get_width() // 2, int(HEIGHT * 0.26)))
+        line = text_surface(f"{medal + '  ' if medal else ''}{self._seconds(t)}", 44, self.MEDAL_RGB.get(medal, WHITE))
+        gfx.blit(screen, line, (WIDTH // 2 - line.get_width() // 2, int(HEIGHT * 0.26) + 100))
 
     def _controls_hint_text(self):
         """The key hint along the bottom: only the moves this player has -- and, while a trap is
@@ -10477,6 +11481,8 @@ class Game:
         if live:
             self._draw_trap_aim(cam_x)
         self._draw_phantom_pressure(cam_x)
+        if live and self.tutorial:
+            self._draw_tutorial_world(cam_x)
         if live:
             self._draw_hud(t)
         if not running or not self.settings['flash_effects']:
@@ -10526,9 +11532,10 @@ class Game:
         a number: it showed "-4 m" and "SCORE -14" from its start, and counted on past them."""
         if self.tutorial:
             i = min(self.sim.section, len(tut.COURSE) - 1)
+            title = "" if self._tutorial_card_up() else tut.COURSE[i].title      # the card names it
             if tut.COURSE[i].chase:
-                return tut.COURSE[i].title, self._seconds(self.sim.chase_frames / 60)    # against the clock
-            return tut.COURSE[i].title, f"{i + 1} / {len(tut.COURSE)}"
+                return title, self._seconds(self.sim.chase_clock())     # against the clock
+            return title, ""                        # what is left is the tracker's, under it
         return f"{int(self.player.distance / PX_PER_M):,} m", f"SCORE {self.score:,}"
 
     def _hud_state(self):
@@ -10575,7 +11582,10 @@ class Game:
             coins=p.coins, combo=p.combo, mult=mult,
             combo_clock=p.combo_grace / COMBO_GRACE_FRAMES if p.combo_grace else 1.0,
             combo_next=combo_progress(p.combo),
-            effects=self._hud_effects())
+            # The tutorial never teaches the combo or the threats' timers: drawn, they were
+            # more text competing with the one line that does the teaching
+            show_combo=not self.tutorial,
+            effects=[] if self.tutorial else self._hud_effects())
 
     def _trap_keys_short(self):
         """_trap_keys, as the HUD's keycaps print keys (SHIFT, not LEFT SHIFT)."""
@@ -10667,8 +11677,8 @@ class Game:
         AUTO shows it for a new player's first HINT_AUTO_RUNS runs, and while a trap is aimed.
         """
         mode = self.settings.get('controls_hint', 'auto')
-        if mode == 'off':
-            return 0.0
+        if mode == 'off' or self.tutorial:
+            return 0.0                  # the tutorial names each key as it is needed
         if mode == 'on' or (self.world_ready and self.sim.trap_aiming):
             return 1.0                  # aiming a trap, the bar says how
         return 1.0 if self.stats.get('runs', 0) < HINT_AUTO_RUNS else 0.0

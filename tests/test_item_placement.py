@@ -104,8 +104,13 @@ def test_the_heal_is_drawn_bigger_than_the_other_power_ups():
         assert hw > ow and hh > oh, (other, (hw, hh), (ow, oh))
 
 
-def test_the_tutorials_power_ups_float_where_a_runs_do():
-    """At 30 px the bigger heal bobbed down to within a few px of the street."""
+def test_the_tutorials_power_ups_float_where_a_runs_do(monkeypatch):
+    """At 30 px the bigger heal bobbed down to within a few px of the street.  (The course has
+    none now -- THE CHASE's shield was never taught -- but one put back floats as a run's.)"""
+    import dataclasses
+    course = g.tut.COURSE
+    first = dataclasses.replace(course[0], pieces=course[0].pieces + (('powerup', 500, 'heal'),))
+    monkeypatch.setattr(g.tut, 'COURSE', (first,) + course[1:])
     world = g.TutorialWorld()
     for c in range(0, 60):
         world.generate_chunk(c)

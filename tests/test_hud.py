@@ -362,6 +362,7 @@ def test_the_centre_is_distance_and_score_and_the_tutorial_s_section(g):
     big, small = g._hud_centre()
     assert (words['centre_big'], words['centre_small']) == (big, small)
     g.start_tutorial()
+    g._tutorial_card = (0, 'start', g.game_time - g.TUTORIAL_CARD_S - 1)     # the card has named it and gone
     words = texts(draw(g))
     assert words['centre_big'] == game.tut.COURSE[0].title and words['tag_0'] == "TUTORIAL"
 

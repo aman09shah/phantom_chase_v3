@@ -166,6 +166,7 @@ class State:
     combo_clock: float = 1.0    # the grace left before the combo breaks, 0..1 (1: nothing missed)
     combo_next: float | None = None     # the way to the next multiplier, 0..1; None at the top
     effects: list = field(default_factory=list)
+    show_combo: bool = True     # the tutorial leaves it out: it never teaches it
 
 
 @dataclass
@@ -1005,7 +1006,8 @@ def draw_right(surf, st, mo, t, out):
     gfx.rect(surf, NEON_YELLOW, (RIGHT.right - 5, RIGHT.y + 8, 3, RIGHT.h - 16), border_radius=2)
     out.rects['coins'] = RIGHT
     _coins(surf, st, mo, out)
-    _combo(surf, st, mo, t, out)
+    if st.show_combo:
+        _combo(surf, st, mo, t, out)
     x = COMBO_C[0] - COMBO_R - 10                   # the chips run left from the combo...
     for e in sorted(st.effects, key=lambda e: not e.threat):   # ...a threat nearest it
         x -= chip_width(e)

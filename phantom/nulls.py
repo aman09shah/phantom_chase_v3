@@ -42,6 +42,9 @@ class NullSound:
     def play(self, name, step=None):
         pass
 
+    def breathe(self, dt):
+        pass
+
     def play_music(self, track="menu"):
         pass
 

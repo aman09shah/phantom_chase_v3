@@ -14005,6 +14005,8 @@ class Game:
         Leftover time carries to the next call. More than MAX_STEPS_PER_FRAME steps
         of backlog is dropped, so a stall cannot make the chase jump ahead.
         """
+        if hasattr(self.sound, 'breathe'):
+            self.sound.breathe(max(0.0, elapsed))      # music ducked under a hit comes back, on any screen
         if self.STEP * (1 - self.SNAP) <= elapsed <= self.STEP * (1 + self.SNAP):
             # A frame that took about a step is exactly one.  Timers count whole
             # milliseconds -- 16, 17, never 16.67 -- and the difference piled up into

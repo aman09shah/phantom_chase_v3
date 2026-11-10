@@ -319,3 +319,63 @@ def test_picking_a_take_never_touches_the_worlds_random_stream():
     for _ in range(10):
         sounds._pick('jump', None)
     assert random.getstate() == before
+
+
+# ---- ducking: the music makes room for what the player has to hear ----------------------------
+
+def _music_level(sounds):
+    return sounds.music["game"].get_volume()
+
+
+def test_a_hit_ducks_the_music_and_a_coin_does_not():
+    """The music, the tension layer and every effect were simply summed: a hit and the Phantom's
+    tells had to be heard through the track at full level."""
+    sounds = game.SoundManager()
+    sounds.set_volumes(0.8, 1.0)
+    sounds.play("coin")
+    assert _music_level(sounds) == pytest.approx(0.8, abs=0.01)
+    for name in audio.DUCKERS:
+        sounds.play(name)
+        assert _music_level(sounds) == pytest.approx(0.8 * audio.DUCK_GAIN, abs=0.01), name
+        assert sounds.music["tension"].get_volume() == pytest.approx(0.8 * audio.DUCK_GAIN, abs=0.01)
+        sounds.breathe(audio.DUCK_HOLD_S + audio.DUCK_RELEASE_S + 0.1)
+        assert _music_level(sounds) == pytest.approx(0.8, abs=0.01), name
+    assert 0.4 < audio.DUCK_GAIN < 0.6                                # about 6 dB
+
+
+def test_the_music_is_held_down_then_comes_back_gradually():
+    sounds = game.SoundManager()
+    sounds.play("damage")
+    low = _music_level(sounds)
+    sounds.breathe(audio.DUCK_HOLD_S * 0.5)
+    assert _music_level(sounds) == pytest.approx(low, abs=0.01)       # held under the hit
+    sounds.breathe(audio.DUCK_HOLD_S * 0.5 + 0.001)
+    levels = []
+    for _ in range(200):
+        sounds.breathe(1 / 60)
+        levels.append(_music_level(sounds))
+    rising = [b - a for a, b in zip(levels, levels[1:]) if b != a]
+    assert levels[0] < 0.75 and levels[-1] == pytest.approx(1.0, abs=0.01)
+    assert rising and all(0 < step < 0.05 for step in rising)         # a ramp, not a jump back
+
+
+def test_the_music_volume_set_while_ducked_is_the_one_it_comes_back_to():
+    sounds = game.SoundManager()
+    sounds.play("damage")
+    sounds.set_volumes(0.5, 1.0)
+    assert _music_level(sounds) == pytest.approx(0.5 * audio.DUCK_GAIN, abs=0.01)
+    sounds.breathe(5.0)
+    assert _music_level(sounds) == pytest.approx(0.5, abs=0.01)
+
+
+def test_the_game_lets_the_music_back_up_on_every_screen(monkeypatch, tmp_path):
+    """The release is driven from the frame, not the run: a death ducks the music, and the
+    result card that follows must not sit under a track left turned down."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = game.Game()
+    g.state = game.STATE_GAME_OVER
+    g.sound.play("death")
+    assert _music_level(g.sound) < 0.75
+    for _ in range(120):
+        g.advance(1 / 60)
+    assert _music_level(g.sound) == pytest.approx(1.0, abs=0.01)

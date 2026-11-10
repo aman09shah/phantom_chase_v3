@@ -122,6 +122,15 @@ SFX_TAKES = {'jump': (0.94, 1.06), 'double_jump': (0.95, 1.05), 'land': (0.92, 1
              'dash': (0.94, 1.06), 'shoot': (0.95, 1.05)}       # each take's pitch, as a ratio
 SFX_VARIANTS = {'coin': len(COIN_SCALE) - 1, **{name: len(r) for name, r in SFX_TAKES.items()}}
 SFX_VARIANT_NAMES = tuple(f'{name}_{i}' for name, n in SFX_VARIANTS.items() for i in range(1, n + 1))
+# Ducking.  The music, the tension layer and the effects were summed and nothing made room for
+# anything: a hit, and the tells a player has to hear to answer, came through the track at its
+# full level.  Each of DUCKERS turns the music (the tension layer with it) down by DUCK_DB at
+# once, holds it there for the body of the sound, and lets it back up over DUCK_RELEASE_S.
+DUCKERS = ('damage', 'death', 'explosion', 'enemy_hit', 'perfect', 'phantom_tell', 'phantom_charge')
+DUCK_DB = -6.0
+DUCK_GAIN = 10 ** (DUCK_DB / 20)
+DUCK_HOLD_S = 0.15
+DUCK_RELEASE_S = 0.45
 # The chase track, and the chase with each district's layer over it
 MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout', 'tension')
 # The intro's: phantom_chase/intro_sound.py makes them, assets/audio/intro/ holds them
@@ -154,6 +163,7 @@ class SoundManager:
         self.variants = {}      # name -> [the effect itself, then its other steps or takes] (SFX_VARIANTS)
         self._last_take = {}
         self._rng = random.Random(0)    # its own: the world's stream is never drawn from for a sound
+        self._duck, self._duck_hold = 1.0, 0.0      # the music's gain under a DUCKERS sound, and how long it is held
         self.menu_music = None
         self.game_music = None
         self.music = {}         # every track by name (MUSIC_NAMES)
@@ -705,16 +715,40 @@ class SoundManager:
         return take
 
     def play(self, name, step=None):
-        if self.enabled and name in self.sounds: self._pick(name, step).play()
+        if not (self.enabled and name in self.sounds):
+            return
+        self._pick(name, step).play()
+        if name in DUCKERS:
+            self._duck_hold = DUCK_HOLD_S
+            self._set_duck(DUCK_GAIN)
+
+    def _music_sounds(self):
+        return {snd for snd in (*self.music.values(), self.menu_music, self.game_music) if snd}
+
+    def _set_duck(self, gain):
+        self._duck = gain
+        for snd in self._music_sounds():
+            snd.set_volume(self.music_volume * gain)
+
+    def breathe(self, dt):
+        """*dt* seconds have passed: the music held down under a hit comes back up.  Called from
+        the frame on every screen, so nothing that ends a run leaves the track turned down."""
+        if self._duck >= 1.0:
+            return
+        if self._duck_hold > 0:
+            self._duck_hold -= dt
+            if self._duck_hold > 0:
+                return
+            dt, self._duck_hold = -self._duck_hold, 0.0
+        self._set_duck(min(1.0, self._duck + (1 - DUCK_GAIN) * dt / DUCK_RELEASE_S))
 
     def set_volumes(self, music, effects):
         """Music and sound-effect volume, each 0..1."""
         self.music_volume, self.sfx_volume = music, effects
         for snd in {*self.sounds.values(), *(t for takes in self.variants.values() for t in takes)}:
             snd.set_volume(effects)
-        for snd in {*self.music.values(), self.menu_music, self.game_music}:
-            if snd:
-                snd.set_volume(music)
+        for snd in self._music_sounds():
+            snd.set_volume(music * self._duck)
 
     def toggle(self):
         self.enabled = not self.enabled

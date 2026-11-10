@@ -11,6 +11,8 @@ Everything here is imported into phantoms_assasin, so game code uses the names
 directly.
 """
 
+import math
+
 # ---- world and speed ------------------------------------------------------------------
 CHUNK_WIDTH = 800
 GRAVITY = 0.8
@@ -281,7 +283,6 @@ RAGE_FRAMES = 240
 RAGE_SPEED_MULT = 2.5
 SHIELD_BREAK_FRAMES = 60
 PHASE_SHIFT_FRAMES = 180
-PHANTOM_SHOOTS_FROM_LEVEL = 4
 PHANTOM_SHOT_RANGE = 400
 PHANTOM_SHOT_CHANCE = 0.006     # per frame, in range and off cooldown
 PHANTOM_SHOT_COOLDOWN = 200
@@ -294,18 +295,44 @@ STEALTH_SHOT_CHANCE = 0.008
 STEALTH_SHOT_COOLDOWN = 180
 
 # ---- threats ------------------------------------------------------------------------------
-BARRIER_START_S = (10, 20)      # walls start somewhere in this window
-# The threat curve, set with tools/sim_careers.py so every play style meets every
-# threat in its first run: walls first met ~25 s, the Cyber Gun 30 s, the Heli
-# Bomber 34 s (its first bomb a drop interval later), spikes ~38 s.
-HAZARD_START_S = 26.0           # spikes join the walls; their share ramps from 15%
-CYBER_GUN_APPEARS_S = 30.0
+# The threat calendar: what a run adds, district by district (tests/test_calendar.py).
+# Every threat used to arrive on a clock -- walls at 10-20 s, spikes at 26 s, the Cyber Gun
+# at 30 s, the Heli Bomber at 34 s -- so the whole roster was on screen inside the first
+# district whoever was playing: a first run took 2.7 hits in the 20 s after that, and a
+# good run met nothing new for the rest of its length.  Now the city brings them, one new
+# thing a district the first time through, each after the district's clear opening street:
+#   Neon Row      walls, then spikes, and the Phantom's stealth and rage
+#   The Stacks    laser gates (LASER_GATE_FROM_DISTRICT) and the Cyber Gun
+#   The Foundry   the Phantom starts shooting
+#   Skyway        the Heli Bomber
+#   Blackout      all of it, in the dark
+# A threat that has arrived stays for the rest of the run.
+DISTRICT_CHUNKS = 19            # ~300 m at 50 px a metre and 800 px a chunk
+WALLS_FROM_CHUNK = 6            # ~100 m: the opening runway is a jump, a gap and the Phantom
+SPIKES_FROM_CHUNK = 11          # ~180 m
+CYBER_GUN_FROM_DISTRICT = 1
+PHANTOM_SHOOTS_FROM_DISTRICT = 2
+HELI_FROM_DISTRICT = 3
+# The difficulty level (DIFFICULTY_STEP_PX each) the Foundry opens on
+# A district reached is worth something: a pip back and coins, more the deeper it is.  A run
+# was six pips draining with nothing to aim for between its start and its end; the next
+# district is now somewhere to get to, and a long run out-earns the same distance in short ones.
+DISTRICT_HEAL_PIPS = 1
+DISTRICT_COINS = 25             # for the second district, and this much more for each after it...
+DISTRICT_COINS_MAX = 250        # ...up to this
+
+
+def district_coins(n):
+    """What reaching the run's *n*-th district pays (0 is Neon Row, where a run starts)."""
+    return min(DISTRICT_COINS_MAX, DISTRICT_COINS * max(0, n))
+
+
+PHANTOM_SHOOTS_FROM_LEVEL = PHANTOM_SHOOTS_FROM_DISTRICT * DISTRICT_CHUNKS * CHUNK_WIDTH // int(DIFFICULTY_STEP_PX)
 CYBER_GUN_THRESHOLD_S = 20.0    # untouched this long and it charges a shot
 CYBER_GUN_THRESHOLD_MIN_S = 10.0
 CYBER_GUN_THRESHOLD_PER_LEVEL = 1.25
 CYBER_GUN_CHARGE_FRAMES = 45
 CYBER_GUN_SHOT_SPEED = 9
-HELI_APPEARS_S = 34.0
 HELI_DROP_INTERVAL_S = 20.0
 HELI_DROP_INTERVAL_MIN_S = 6.0
 HELI_DROP_FASTER_PER_LEVEL = 1.25   # up to level 8
@@ -481,8 +508,6 @@ COMBO_STYLE_GATE = 3            # a laser gate got through by holding back
 # everyone runs with the same moves, nothing that changes the score, and one life.
 # The levels that play as the moves did before the starter levels: dash and blaster level 2.
 DAILY_LOADOUT = {'double_jump': 1, 'dash': 2, 'shoot': 2}   # no trap yet: it is still being tried out
-DAILY_WALLS_FROM_CHUNK = 6       # a seeded level unlocks hazards by distance, not time...
-DAILY_SPIKES_FROM_CHUNK = 11     # ...(about where 13 s and 26 s fall in an ordinary run)
 DAILY_HISTORY_DAYS = 14
 # The streak was counted and shown and paid nothing, so the only reason to come back the
 # next day was the number itself.  It pays per day kept, which is worth coming back for now

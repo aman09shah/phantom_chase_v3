@@ -78,16 +78,6 @@ def test_spikes_hurt_and_bounce_the_player_once():
     assert p.health == hp - spike.info["damage"]
 
 
-def test_spikes_join_the_walls_after_a_minute():
-    sim = _sim()
-    sim.game_time = game.HAZARD_START_S - 1
-    sim.step(1 / 60, Keys())
-    assert "hazard" not in sim.world.allowed_obstacle_types
-    sim.game_time = game.HAZARD_START_S
-    sim.step(1 / 60, Keys())
-    assert "hazard" in sim.world.allowed_obstacle_types
-
-
 def _world(seed, speed, chunks=80):
     set_seed(seed)
     world = game.InfiniteWorldGenerator()

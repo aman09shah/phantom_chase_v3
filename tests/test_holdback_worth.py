@@ -27,6 +27,7 @@ def _level(seed, chunks):
     set_seed(seed)
     sim = make_sim()
     sim.reset()
+    sim.world.calendar = False          # the street and its roofs alone: no walls or spikes, as these were measured
     for c in range(chunks):
         ahead = max(0.0, (c * game.CHUNK_WIDTH - 2 * game.WIDTH - game.SPAWN_X) / game.DIFFICULTY_STEP_PX)
         sim.world.speed_factor = game.speed_factor(ahead + 1.0)

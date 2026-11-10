@@ -13,9 +13,8 @@ neon reads against them.  Each also names the landmarks that stand on its horizo
 
 from dataclasses import dataclass
 
-from phantom_chase.tuning import CHUNK_WIDTH
+from phantom_chase.tuning import CHUNK_WIDTH, DISTRICT_CHUNKS
 
-DISTRICT_CHUNKS = 19            # ~300 m at 50 px a metre and 800 px a chunk
 BREATHER_CHUNKS = 2             # ~32 m of clear street at the start of each new district
 
 

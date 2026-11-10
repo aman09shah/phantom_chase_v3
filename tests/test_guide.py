@@ -47,7 +47,8 @@ def test_the_guide_says_what_a_fall_costs(g):
 
 def test_the_guides_numbers_are_the_games(g):
     text = _guide(g)
-    for said in (f"from {game.HAZARD_START_S:.0f} s",
+    for said in (f"from {game.SPIKES_FROM_CHUNK * game.CHUNK_WIDTH // game.PX_PER_M} m",
+                 "CYBER GUN  (from THE STACKS)", "HELI BOMBER  (from SKYWAY)", "From THE FOUNDRY it shoots too",
                  f"{game.RAGE_SPEED_MULT:g}x speed for {game.RAGE_FRAMES / 60:.0f} seconds",
                  f"stun it for {game.FIREBALL_STUN / 60:g} seconds",
                  f"{game.SHIELD_FRAMES / 60:.0f} seconds", f"{game.SPEED_BOOST_FRAMES / 60:.0f} seconds",
@@ -134,3 +135,9 @@ def test_the_guide_does_not_send_holdback_to_a_pad(g):
         block.append(line)
     assert len(block) > 1
     assert not any(re.search(r"(?<![\w-])pads?\b", line.lower()) for line in block), block
+
+
+def test_the_guide_says_what_a_district_pays_and_how_characters_are_earned(g):
+    text = _guide(g)
+    assert f"{game.DISTRICT_HEAL_PIPS} pip back" in text and f"{game.district_coins(1)} for the second" in text
+    assert "CHARACTERS" in text and "earned by a feat" in text

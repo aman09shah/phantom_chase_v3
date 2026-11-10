@@ -318,8 +318,9 @@ def test_jammed_it_uses_no_ability_and_fires_no_shot_and_after_it_does_again(sim
     p.invincible, p.health = 99999, 99
     if driver == "always":
         e.controller = AlwaysAbility()
-    sim.difficulty = 6.0
-    monkeypatch.setattr(sim, "_distance_difficulty", lambda: 6.0)
+    late = float(game.PHANTOM_SHOOTS_FROM_LEVEL)             # far enough in that it shoots
+    sim.difficulty = late
+    monkeypatch.setattr(sim, "_distance_difficulty", lambda: late)
     e.world_x, e.y = p.world_x - 120, float(game.GROUND_Y)
     e.ability_cycle_timer, e.ability_cooldown, e.fireball_cooldown = 10_000, 0, 0
     e.jam(tuning.TRAP_JAM_FRAMES)

@@ -149,9 +149,10 @@ def g(monkeypatch, tmp_path):
     return game.Game()
 
 
-def test_the_droid_is_the_default_and_settings_offers_every_character(g):
+def test_the_droid_is_the_default_and_settings_offers_every_character_earned(g):
     assert game.DEFAULT_SETTINGS['character'] == 'droid'
     assert game.CHOICE_VALUES['character'] == skins.SKINS
+    g.characters_all = True                                  # the roster earned (tests/test_unlocks.py)
     assert g.settings_menu.buttons['character']['text'] == 'CHARACTER: DROID'
     g.cycle_setting('character', 1)
     assert g.settings['character'] == skins.SKINS[1]
@@ -162,6 +163,7 @@ def test_the_choice_is_kept_and_one_that_is_gone_falls_back_to_the_droid(tmp_pat
     save = tmp_path / 'save.json'
     monkeypatch.setattr(game, 'SAVE_FILE', str(save))
     g = game.Game()
+    g.characters_all = True
     g.settings['character'] = 'shade'
     g._save(bank_coins=False)
     assert game.Game().settings['character'] == 'shade'
@@ -191,6 +193,7 @@ def _lime(surf):
 
 def test_the_run_draws_the_chosen_character_in_place_of_the_droid(g):
     assert _lime(_player_box(g)) == 0
+    g.characters_all = True
     g.settings['character'] = 'courier'
     g._apply_settings()
     assert _lime(_player_box(g)) > 8
@@ -208,6 +211,7 @@ def test_a_frame_can_be_drawn_big_from_the_sheet_and_not_blown_up():
 
 
 def _settings_shot(g, name):
+    g.characters_all = True
     g.settings['character'] = name
     g._apply_settings()
     g.open_settings(game.STATE_MENU)

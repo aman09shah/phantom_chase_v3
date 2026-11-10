@@ -84,6 +84,21 @@ def test_the_chaser_eventually_catches_a_forward_running_player(seed):
     assert stats["died"], f"seed {seed}: player survived 120s untouched"
 
 
+def test_a_runner_stood_against_a_wall_under_a_ledge_is_not_safe_there():
+    """Seed 4's street: a wall ~119 m in with a ledge over it.  The Phantom hopped the wall onto
+    the ledge, and at the ledge's end jumped the drop as if it were a pit, landed back on the
+    ledge and did it again: a runner who never moved from the wall was never touched.  Only the
+    Cyber Gun arriving at 30 s had been ending that run."""
+    set_seed(4)
+    sim = make_sim()
+    sim.reset()
+    sim.calendar = False                             # nothing but the Phantom
+    for _ in range(90 * 60):
+        if sim.step(1 / 60, Keys())["died"]:
+            break
+    assert sim.player.health <= 0 and sim.player.last_hurt_by == "phantom"
+
+
 def test_an_idle_player_is_caught_quickly():
     """Doing nothing at all -- not a jump, not a dash -- should be punished well inside a normal run."""
     stats = chase_stats(0, keys=Keys(), max_steps=7200)

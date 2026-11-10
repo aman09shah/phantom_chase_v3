@@ -1052,7 +1052,7 @@ def test_a_run_after_the_tutorial_is_an_ordinary_run(shell):
     assert g.state == game.STATE_MODES and not g.tutorial
     g.play_mode('rookie')
     assert type(g.sim) is game.SimCore
-    assert g.sim.cyber_gun.appear_time == game.CYBER_GUN_APPEARS_S
+    assert g.sim.calendar and not g.sim.cyber_gun.active      # the run's own calendar brings its threats
     assert not g.player.aero_dash and g.player.dash_cooldown_max == game.DASH_COOLDOWN_STARTER
     assert g.player.can_trap                         # the run's own loadout: the trap is the player's
 

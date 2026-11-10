@@ -44,7 +44,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import devmode, effects, hud, skins, stats_view
+from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
 from phantom_chase import trap as traps
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
@@ -526,7 +526,8 @@ VOLUME_STEP = 25
 # Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
 DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_collected': 0,
                  'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0, 'best_combo': 0,
-                 'perfect_dashes': 0, 'best_perfect_run': 0}
+                 'perfect_dashes': 0, 'best_perfect_run': 0,
+                 'best_district': 0, 'smashes': 0}     # ...and what the characters are earned by (unlocks)
 
 # ---- scoring ------------------------------------------------------------------
 # Distance is the score; coins add to it, and more when collected in a row.
@@ -2972,7 +2973,7 @@ class ChaserEnemy:
         rate = PHANTOM_ACCEL if speeding_up else PHANTOM_BRAKE
         self.vx += max(-rate, min(rate, want - self.vx))
 
-    def _traverse_terrain(self, platforms):
+    def _traverse_terrain(self, platforms, player=None):
         """Body-level gap clearing: jump a pit we are about to walk into.
 
         This is locomotion, not a second opinion about where to go — it never
@@ -2982,6 +2983,12 @@ class ChaserEnemy:
         makes early exploration much harder.
         """
         if not self.on_ground or abs(self.vx) <= 1:
+            return
+        # The runner is below it: the edge of what it stands on is the way down, not a pit.
+        # Stepping off a ledge over a runner pinned against a wall (_step_off), it jumped
+        # the "gap" at the ledge's end, landed back on the ledge and did it again, for as
+        # long as they stood there -- which was safe for good, until the Cyber Gun came.
+        if player is not None and player.y - self.y > PHANTOM_OVERHEAD and self.y < GROUND_Y:
             return
         probe = self.world_x + (50 if self.vx > 0 else -50)
         if not self._ground_at(probe, platforms, tol=20):
@@ -3267,7 +3274,7 @@ class ChaserEnemy:
                 self._step_off(player)
             self._steer()
             if self.auto_traverse:
-                self._traverse_terrain(platforms)
+                self._traverse_terrain(platforms, player)
                 self._ride_vent(player, vents)
 
             # Shooting: decided now, fired once the charge has run (the tell).  Not while jammed.
@@ -3743,7 +3750,7 @@ class CyberGun:
         self.width = 50
         self.height = 60
         self.projectiles = []  # its shots, in the world (see shot())
-        self.appear_time = CYBER_GUN_APPEARS_S
+        self.appear_time = float('inf')     # the run's clock when it comes: set by whoever brings it (SimCore._bring_threats)
         self.base_threshold = CYBER_GUN_THRESHOLD_S
         self.no_damage_threshold = CYBER_GUN_THRESHOLD_S
         self.last_damage_time = 0.0
@@ -4006,7 +4013,7 @@ class HeliBomber:
         self.active = False
         self.world_x = 0.0
         self.y = 55.0  # Near top of screen
-        self.appear_time = HELI_APPEARS_S
+        self.appear_time = float('inf')     # as the Cyber Gun's
         self.bombs = []
         self.drop_timer = 0.0
         self.base_drop_interval = HELI_DROP_INTERVAL_S
@@ -4177,7 +4184,8 @@ class InfiniteWorldGenerator:
         self.vents = []                 # updraft vents: the other way up, at your own pace
         self.columns = []               # (left, right) over each: kept clear of ledges
         self.generated_chunks = set()
-        self.allowed_obstacle_types = []  # Set by Game each frame before update
+        self.allowed_obstacle_types = []  # What a chunk may hold; the calendar's by chunk when it is on
+        self.calendar = False           # Set by SimCore: walls and spikes start by distance (WALLS_FROM_CHUNK)
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
         self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
         self.gaps = []                  # (left, right) of each gap in the ground, for spacing obstacles
@@ -4306,13 +4314,14 @@ class InfiniteWorldGenerator:
 
     def generate_chunk(self, chunk_id):
         if chunk_id in self.generated_chunks: return
+        if self.calendar or self.fixed is not None:
+            self.allowed_obstacle_types = (['barrier'] * (chunk_id >= WALLS_FROM_CHUNK)
+                                           + ['hazard'] * (chunk_id >= SPIKES_FROM_CHUNK))
         if self.fixed is None:
             return self._generate_chunk(chunk_id)
         outer = random.getstate()
         random.setstate(self.fixed)
         allowed, speed = self.allowed_obstacle_types, self.speed_factor
-        self.allowed_obstacle_types = (['barrier'] * (chunk_id >= DAILY_WALLS_FROM_CHUNK)
-                                       + ['hazard'] * (chunk_id >= DAILY_SPIKES_FROM_CHUNK))
         ahead = max(0.0, (chunk_id * CHUNK_WIDTH - 2 * WIDTH - SPAWN_X) / DIFFICULTY_STEP_PX)
         self.speed_factor = speed_factor(ahead + 1.0)
         try:
@@ -6912,11 +6921,27 @@ class SimCore:
         self.traps_thrown = 0
         self.jams = 0                   # times a trap jammed a Phantom
         self.score = 0; self.world_ready = False
-        self._barrier_start_time = random.uniform(*BARRIER_START_S)
+
+    # The threat calendar (tuning): walls and spikes by chunk, the Cyber Gun and the Heli Bomber
+    # by district.  Off, nothing arrives that is not brought: the tutorial brings its own.
+    calendar = True
 
     def _new_world(self):
         """The street a run is built on: generated, for every run but the tutorial's."""
-        return InfiniteWorldGenerator()
+        world = InfiniteWorldGenerator()
+        world.calendar = self.calendar
+        return world
+
+    def _bring_threats(self):
+        """The calendar's arrivals: each comes once the runner is past the clear street that
+        opens its district, and stays for the rest of the run."""
+        if not self.calendar:
+            return
+        chunk = districts.chunk_at(self.player.world_x)
+        for threat, district in ((self.cyber_gun, CYBER_GUN_FROM_DISTRICT), (self.heli_bomber, HELI_FROM_DISTRICT)):
+            if (threat is not None and not threat.active and threat.appear_time == float('inf')
+                    and chunk >= district * districts.DISTRICT_CHUNKS + districts.BREATHER_CHUNKS):
+                threat.appear_time = self.game_time
 
     def _distance_difficulty(self):
         """How hard the level and the player's speed are from distance alone."""
@@ -7337,7 +7362,7 @@ class SimCore:
     @staticmethod
     def _events():
         """What a step has to tell the shell, nothing yet."""
-        return {'died': False, 'district': None, 'perfect': False, 'setpiece': None,
+        return {'died': False, 'district': None, 'district_reward': None, 'perfect': False, 'setpiece': None,
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
 
@@ -7368,16 +7393,15 @@ class SimCore:
         if here != getattr(self, 'district', 0):
             self.district = here
             events['district'] = here             # the shell names it and changes the music
+            if here > 0 and self.calendar:        # a run's districts: the tutorial's course has none
+                p = self.player
+                healed = min(DISTRICT_HEAL_PIPS, p.max_health - p.health) if p.health > 0 else 0
+                p.health += healed
+                p.coins += district_coins(here)
+                events['district_reward'] = (healed, district_coins(here))
         self._update_setpiece(events)
 
-        # --- Obstacle type unlocking (time-based) ---
-        # Must be set BEFORE world.update() because generate_chunk() uses it.
-        allowed_obs_types = []
-        if self.game_time >= self._barrier_start_time:
-            allowed_obs_types.append('barrier')
-        if self.game_time >= HAZARD_START_S:
-            allowed_obs_types.append('hazard')
-        self.world.allowed_obstacle_types = allowed_obs_types
+        self._bring_threats()
 
         self.world.player_health_ratio = self.player.health / self.player.max_health
         # Chunks are built a screen or two ahead; allow for the speed by then.
@@ -7654,6 +7678,7 @@ class TutorialSim(SimCore):
     played by a run's rules against the clock.
     """
 
+    calendar = False                # its sections bring their own threats
     RESPAWN_AT = tut.RESPAWN_AT
     PHANTOM_BEHIND_PX = 300
     # Never further back than this, so it is always on the screen (the runner stands at
@@ -8620,6 +8645,7 @@ class Game:
         else:
             self.legacy_high_score = self.save_data.get('legacy_high_score', 0)
         self.total_coins = self.save_data.get('total_coins', 0)
+        self.characters_all = bool(self.save_data.get(unlocks.ALL, False))   # the developer panel's: the whole roster
         self.owned_abilities = self.save_data.get('abilities', {})
         self._migrate_trait_skins()
         # The moves this player had before every move came from the first run: a save from before
@@ -8835,6 +8861,8 @@ class Game:
         self._ambush_watch = None       # (catches when it began, game time) while an ambush is on
         self._mission_news = []         # [(text, colour, game time)] shown over the run
         self._run_completed = []        # missions finished this run, for the result screen
+        self._new_characters = []       # the feats (unlocks) this run finished, for the result screen
+        self._stats_at_start = dict(getattr(self, 'stats', DEFAULT_STATS))    # ...found against these
         self._ghost_trace = []          # [x, y] every GHOST_EVERY frames, for a Daily Run's ghost
         self._hitstop = 0               # frames the world holds still: something just landed
         self._runin = 0                 # frames left of the drop-in that opens a run from the menu
@@ -10178,6 +10206,7 @@ class Game:
         for key, _name, _category, levels in SHOP_ITEMS:
             self.owned_abilities[key] = len(levels)
         self.owned_abilities['owned_skins'] = [skin for skin, *_rest in SKINS]
+        self.characters_all = True
         self._dev_done()
 
     def _dev_starter(self):
@@ -10187,6 +10216,8 @@ class Game:
         self.owned_abilities.update(STARTER_LOADOUT)
         self.owned_abilities['owned_skins'] = []
         self.owned_abilities['skin'] = 'cyan'
+        self.characters_all = False
+        self._apply_settings()                      # a character no longer earned goes back to the droid
         self._dev_done()
 
     def _dev_runs(self, by):
@@ -10248,7 +10279,7 @@ class Game:
 
         Not wrapping, because the ends are the two a player goes looking for.
         """
-        values = CHOICE_VALUES[key]
+        values = self.characters() if key == 'character' else CHOICE_VALUES[key]
         try:
             at = values.index(self.settings.get(key))
         except ValueError:
@@ -10256,6 +10287,10 @@ class Game:
         self.settings[key] = values[max(0, min(len(values) - 1, at + step))]
         self._apply_settings()
         self._save(bank_coins=False)
+
+    def characters(self):
+        """The characters this save has earned (phantom_chase/unlocks.py), in the roster's order."""
+        return unlocks.unlocked(getattr(self, 'stats', DEFAULT_STATS), getattr(self, 'characters_all', False))
 
     def change_volume(self, key, step, wrap=False):
         """LEFT / RIGHT step a volume by VOLUME_STEP; ENTER steps up, wrapping past 100%."""
@@ -10268,7 +10303,7 @@ class Game:
 
     def _apply_settings(self):
         """Push settings into the systems they control, and relabel the menus."""
-        if self.settings.get('character') not in skins.SKINS:      # a character since taken out
+        if self.settings.get('character') not in self.characters():    # not earned, or since taken out
             self.settings['character'] = 'droid'
         sim = getattr(self, 'sim', None)
         if sim is not None and getattr(sim, 'player', None) is not None:
@@ -10498,7 +10533,25 @@ class Game:
     def _setting_help_lines(self, key):
         if key == 'render_quality':
             return self._quality_help_lines()
+        if key == 'character':
+            return [SETTING_HELP[key], *self._character_help_lines()]
         return [SETTING_HELP.get(key, "")]
+
+    def _character_help_lines(self):
+        """How much of the roster is earned, and the feat nearest done."""
+        lines = [f"{len(self.characters())} of {len(skins.SKINS)} earned."]
+        nxt = None if self.characters_all else unlocks.next_feat(self.stats)
+        if nxt:
+            feat = nxt[0]
+            lines.append(f"Next: {feat.character.upper()}. {feat.words}  ({unlocks.how_far(self.stats, feat)}).")
+        return lines
+
+    def _setting_help_rows(self, key):
+        """The help card's text for *key*, wrapped: (line, which paragraph it is in)."""
+        paragraphs = [text for text in self._setting_help_lines(key) if text]
+        font = get_font(22)
+        return [(line, i) for i, text in enumerate(paragraphs)
+                for line in wrap_text(font, text, WIDTH - self.SETTING_HELP_X - 48)]
 
     # ---- reset progress ---------------------------------------------------------
 
@@ -10920,6 +10973,9 @@ class Game:
         s['continues_used'] += self.continues_used
         s['best_combo'] = max(s['best_combo'], p.best_combo)
         s['best_perfect_run'] = max(s['best_perfect_run'], self.run_stats['perfect'])
+        s['best_district'] = max(s.get('best_district', 0), self.run_stats['district'])
+        s['smashes'] = s.get('smashes', 0) + self.run_stats['smashes']
+        self._new_characters = [] if self.characters_all else unlocks.newly(self._stats_at_start, s)
         self._record_history()
 
     def _record_history(self):
@@ -11053,6 +11109,7 @@ class Game:
                 'daily': getattr(self, 'daily', {}),
                 'daily_history': getattr(self, 'daily_history', {}),
                 'moves_earned': True,
+                unlocks.ALL: bool(getattr(self, 'characters_all', False)),
                 'loadout_version': LOADOUT_VERSION,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
                 'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
@@ -11143,7 +11200,7 @@ class Game:
             self._run_hits[cause] = self._run_hits.get(cause, 0) + 1
 
         if events['district'] is not None:
-            self._enter_district(events['district'])
+            self._enter_district(events['district'], events['district_reward'])
         if events['setpiece'] is not None:
             # a warning called off by a trap takes its banner with it
             cancelled = events['setpiece'][0] == 'cancel'
@@ -11947,17 +12004,17 @@ class Game:
                 "                    shield break, phase or shots, and the one it is using ends at once.",
                 "                    It still chases flat out, and the next dash into it staggers it.",
                 "",
-                "Later in a run it shoots too: a ball swells in front of it first, so you see it coming.",
+                f"From {districts.DISTRICTS[PHANTOM_SHOOTS_FROM_DISTRICT].name} it shoots too: a ball swells in front of it first, so you see it coming.",
                 f"Shoot it with fireballs (F key) to stun it for {FIREBALL_STUN / 60:g} seconds.",
                 "After using an ability it has to cool down before the next one.",
             ]),
             ("THREATS", NEON_ORANGE, [
-                f"CYBER GUN  (appears at {CYBER_GUN_APPEARS_S:.0f} s)",
+                f"CYBER GUN  (from {districts.DISTRICTS[CYBER_GUN_FROM_DISTRICT].name})",
                 "  A violet sentinel eye on the right edge of the screen that tests players who are",
                 "  cruising: go long enough without taking a hit and it puts a reticle on you.",
                 "  When the reticle closes it fires at your height. Jump it or dash through.",
                 "",
-                f"HELI BOMBER  (appears at {HELI_APPEARS_S:.0f} s)",
+                f"HELI BOMBER  (from {districts.DISTRICTS[HELI_FROM_DISTRICT].name})",
                 f"  A violet drone that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
                 "  A ring on the street marks it and fills as the bomb falls:",
                 "  hold back, let go, or jump before it lands.",
@@ -11974,6 +12031,14 @@ class Game:
                 "  Each pays coins when done. Finish all three to rank up: every rank adds",
                 f"  {missions.BONUS_PER_RANK:.0%} to your score in ordinary runs, up to double. A goal you have not",
                 f"  finished in {missions.ROTATE_RUNS} runs makes way for another.",
+                "",
+                "DISTRICTS: the city changes every ~300 m, and each new district brings one new threat the",
+                f"  first time through. Reaching one gives {DISTRICT_HEAL_PIPS} pip back and pays coins:"
+                f" {district_coins(1)} for the second, {DISTRICT_COINS} more for each after it.",
+                "",
+                f"CHARACTERS: {len(unlocks.FEATS)} other bodies for the droid, each earned by a feat: reaching a district,",
+                "  a long combo, bulkheads smashed, perfect dashes landed. Looks only. SETTINGS > CHARACTER",
+                "  shows the next one and how far off it is, and so does the card after a run.",
                 "",
                 "REVIVES: a continue costs a revive token, never coins. Tokens come from the shop:",
                 "  each Revival Potion level starts every run with one more.",
@@ -11994,7 +12059,7 @@ class Game:
                 "WALL  (a solid cyan block in white corner brackets) — Blocks your path.",
                 "  Jump over it or land on top. The enemy also gets blocked!",
                 "  Walls never spawn directly below elevated platforms.",
-                f"SPIKES  (red and live, from {HAZARD_START_S:.0f} s) — A pip and a bounce. Jump them, or dash through.",
+                f"SPIKES  (red and live, from {SPIKES_FROM_CHUNK * CHUNK_WIDTH // PX_PER_M} m) — A pip and a bounce. Jump them, or dash through.",
                 "  They block nothing, and the Phantom ignores them.",
                 (f"LASER GATE  (from {districts.DISTRICTS[LASER_GATE_FROM_DISTRICT].name}) — A beam too tall to jump,"
                  " armed as it comes on screen."),
@@ -13093,14 +13158,11 @@ class Game:
         key = menu.selected
         if key not in menu.buttons or menu.buttons[key]['hidden']:
             return
-        paragraphs = [text for text in self._setting_help_lines(key) if text]
-        if not paragraphs:
+        rows = self._setting_help_rows(key)
+        if not rows:
             return
         x = self.SETTING_HELP_X
-        font = get_font(22)
-        rows = [(line, i) for i, text in enumerate(paragraphs)
-                for line in wrap_text(font, text, WIDTH - x - 48)]
-        height = 24 * len(rows) + 8 * (len(paragraphs) - 1) + 28
+        height = 24 * len(rows) + 8 * rows[-1][1] + 28
         top = MenuSystem.COL_TOP
         gfx.rect(screen, NEON_CYAN, (x - 16, top + 6, 3, height - 12))
         y, paragraph = top + 14, 0
@@ -13432,10 +13494,36 @@ class Game:
         y = int(self.player.y - self.player.height - 70 - age * 40)
         gfx.blit(screen, word, (max(10, min(WIDTH - word.get_width() - 10, x)), y))
 
-    def _enter_district(self, n):
+    # What the calendar brings with a district, the first time through the city (tuning)
+    DISTRICT_NEW: ClassVar[tuple] = ((LASER_GATE_FROM_DISTRICT, "LASER GATES"), (CYBER_GUN_FROM_DISTRICT, "THE CYBER GUN"),
+                                     (PHANTOM_SHOOTS_FROM_DISTRICT, "THE PHANTOM SHOOTS"),
+                                     (HELI_FROM_DISTRICT, "THE HELI BOMBER"))
+
+    def _enter_district(self, n, reward=None):
         d = districts.of_chunk(n * districts.DISTRICT_CHUNKS)
         self._district_card = (n, d, self.game_time)
+        self._district_reward = reward              # (pips given back, coins paid) for reaching it
+        if reward and reward[0]:
+            self.sound.play('powerup')
         self.sound.play_music(d.music, fade_ms=1500)
+
+    def _district_lines(self):
+        """The card's lines, as (text, size, colour, how far below its top)."""
+        n, d, _ = self._district_card
+        lap = districts.lap(n * districts.DISTRICT_CHUNKS)
+        head = f"DISTRICT {n + 1}" + (f"    PASS {lap + 1}" if lap else "")
+        lines = [(head, 30, (200, 200, 220), 0), (d.name, 84, d.accent, 30), (d.blurb, 32, WHITE, 100)]
+        y = 140
+        new = [what for at, what in self.DISTRICT_NEW if at == n]
+        if new:
+            lines.append(("NEW HERE:  " + "  +  ".join(new), 30, NEON_ORANGE, y))
+            y += 36
+        reward = getattr(self, '_district_reward', None)
+        if reward:
+            pips, coins = reward
+            paid = ([f"+{pips} PIP" + ("S" if pips != 1 else "")] if pips else []) + [f"+{coins} COINS"]
+            lines.append(("   ".join(paid), 30, NEON_GREEN, y))
+        return lines
 
     def _draw_district_card(self):
         """The new district's name as you enter it: in, hold, out, over three seconds."""
@@ -13457,10 +13545,7 @@ class Game:
                      ("Same level all day. Same moves for everyone. One life."
                       + (f"  Today's best: {best:,} m" if best else ""), 30, WHITE, 100))
         else:
-            lap = districts.lap(n * districts.DISTRICT_CHUNKS)
-            head = f"DISTRICT {n + 1}" + (f"    PASS {lap + 1}" if lap else "")
-            lines = ((head, 30, (200, 200, 220), 0), (d.name, 84, d.accent, 30),
-                     (d.blurb, 32, WHITE, 100))
+            lines = self._district_lines()
         for text, size, colour, dy in lines:
             surf = text_surface(text, size, colour, alpha)
             gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
@@ -13526,8 +13611,7 @@ class Game:
         if b['multiplier'] > 1:
             rows.append(("Score Multiplier", f"x{b['multiplier']}"))
         rows += [("Final score", f"{self.score:,}"),
-                 ("Best score", f"{self.high_score:,}"),
-                 ("Best distance", f"{self.stats['best_distance_m']:,} m")]
+                 ("Best", f"{self.high_score:,}   /   {self.stats['best_distance_m']:,} m")]
         y = 196
         col = cx - 290 if hunter_lines else cx      # the score moves left for the Hunter's card
         for label, value in rows:
@@ -13542,7 +13626,10 @@ class Game:
             y += 40
         if self._death_line:        # under the score, clear of the Hunter's card
             summary = text_surface(self._death_line, 26, (170, 170, 190))
-            gfx.blit(screen, summary, (col - summary.get_width() // 2, 444))
+            gfx.blit(screen, summary, (col - summary.get_width() // 2, y + 6))
+        for i, (text, colour) in enumerate(self._goal_lines()):
+            line = text_surface(text, 26, colour)
+            gfx.blit(screen, line, (col - line.get_width() // 2, y + 38 + 28 * i))
         if hunter_lines:
             self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
         self._draw_missions_panel(560, completed=self._run_completed)
@@ -13558,6 +13645,33 @@ class Game:
             self._gameover_buttons[key] = r
 
     GAMEOVER_KEYS: ClassVar[dict] = {'again': 'SPACE', 'menu': 'ESC'}
+
+    def _next_buy(self):
+        """The cheapest thing the shop still sells that changes how a run plays: what coins are for."""
+        rows = [r for r in self._all_shop_rows()
+                if r['state'] == 'buy' and r['price'] and r['category'] not in ('skin', 'consumable')]
+        return min(rows, key=lambda r: r['price'], default=None)
+
+    def _goal_lines(self):
+        """What to play the next run for, on the result card: a character just earned or the one
+        nearest, and what the coins in the bank are worth.  The card was a score and two buttons."""
+        lines = []
+        if self._new_characters:
+            names = " + ".join(f.character.upper() for f in self._new_characters)
+            lines.append((f"NEW CHARACTER: {names}   (SETTINGS > CHARACTER)", NEON_GREEN))
+        elif not self.characters_all and not getattr(self, 'ranked', False):
+            nxt = unlocks.next_feat(self.stats)
+            if nxt:
+                feat = nxt[0]
+                lines.append((f"NEXT CHARACTER  {feat.character.upper()}:  {feat.words}  "
+                              f"({unlocks.how_far(self.stats, feat)})", NEON_CYAN))
+        row = self._next_buy()
+        if row:
+            name = row['label'].split('   ')[0]
+            short = row['price'] - self.total_coins
+            lines.append((f"You can afford {name}: SHOP, from the menu" if short <= 0
+                          else f"{short:,} more coins for {name}  ({self.total_coins:,} of {row['price']:,})", NEON_YELLOW))
+        return lines
 
     def _draw_card_action(self, r, text, key, accent, hot):
         """A button on an end card, in the menus' language: a bar, a label, and its key.

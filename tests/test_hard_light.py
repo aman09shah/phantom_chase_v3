@@ -201,6 +201,7 @@ def test_the_shards_are_the_bulkheads_own_plating():
 
 def _gun_charging(frames):
     gun = game.CyberGun()
+    gun.appear_time = 0.0                            # brought in: the calendar's to do in a run
     player = game.Player()
     player.world_x, player.y = 1300.0, float(game.GROUND_Y)
     gun.update(gun.appear_time, player, 1000, NullParticles(), NullSound())

@@ -314,6 +314,22 @@ CYBER_GUN_FROM_DISTRICT = 1
 PHANTOM_SHOOTS_FROM_DISTRICT = 2
 HELI_FROM_DISTRICT = 3
 # The difficulty level (DIFFICULTY_STEP_PX each) the Foundry opens on
+# ---- the super: the sticky bomb -------------------------------------------------------------
+# Slow time, stick a bomb on the Phantom, set it off whenever you choose (tests/test_super.py).
+# It charges from play -- every point the combo is fed is a point of charge, and a hit takes
+# none of it -- and one key does all of it: full, it slows time and shows the throw; again, it
+# throws; with a bomb stuck, it sets it off.  The trap stops the Phantom's tricks where you
+# leave it; this moves the Phantom, when you say.
+SUPER_LOADOUT = {'super': 1}    # carried into every ordinary run, on top of what the save holds: not a shop line yet
+SUPER_CHARGE = 60               # points to fill it: about a district of coins, fewer with style
+SUPER_TIME_SCALE = 0.25         # the world's speed while the throw is lined up...
+SUPER_AIM_FRAMES = 45           # ...for this many of its frames: 3 s on the clock
+SUPER_BOMB_SPEED = 26           # px a frame: across the screen before the Phantom has moved far
+SUPER_BOMB_FRAMES = 45          # ...and gone after this long with nothing hit
+SUPER_BLAST_PX = 600            # set off, it throws the Phantom back this far...
+SUPER_STUN_FRAMES = 150         # ...and stuns it this long (the blaster's best is 150 too)
+COMBO_STYLE_BOMB = 5            # setting one off, on the combo: as a perfect dash
+
 # A district reached is worth something: a pip back and coins, more the deeper it is.  A run
 # was six pips draining with nothing to aim for between its start and its end; the next
 # district is now somewhere to get to, and a long run out-earns the same distance in short ones.

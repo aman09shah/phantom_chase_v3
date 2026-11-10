@@ -725,6 +725,8 @@ DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'holdback': pygame.K_LEFT,
 # Breakthrough is not in ACTIONS yet (it cannot be rebound while it is being tried out), but
 # what names it reads this, so nothing types its key in
 BREAKTHROUGH_KEY = pygame.K_b
+SUPER_KEY = pygame.K_q          # the sticky bomb, as fixed as Breakthrough's for now
+SUPER_PAD = 'rb'                # ...and RB on a pad, unless the player has given RB to a move
 ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'holdback': (pygame.K_a,),
                   'dash': (pygame.K_RSHIFT,), 'shoot': ()}
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_p, pygame.K_m, pygame.K_F11, pygame.K_RETURN)
@@ -872,7 +874,16 @@ class InputState:
             self.last_device = 'pad'
         if pressed[BREAKTHROUGH_KEY] or on_pad:
             held.append(pygame.K_b)
+        on_pad = self.super_on_pad() and self._pad_any(SUPER_PAD)
+        if on_pad:
+            self.last_device = 'pad'
+        if pressed[SUPER_KEY] or on_pad:
+            held.append(SUPER_KEY)
         return ActionKeys(held)
+
+    def super_on_pad(self):
+        """RB is the sticky bomb's, unless a move has been bound to it."""
+        return not any(SUPER_PAD in pad.controls_for(self.pad_bindings, a) for a in ACTIONS)
 
     def _pad_any(self, control):
         for device in self.pads():
@@ -2016,6 +2027,7 @@ class Player:
         self.invincible = 0
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
         self.can_trap = False           # the thrown trap (SimCore aims, throws and springs it)
+        self.can_super = False          # the sticky bomb (SimCore charges, throws and sets it off)
         self.last_hurt_by = None   # 'phantom', 'pit', 'spikes'...: at death, the cause of it
         self.fireball_cooldown = 0; self.fireballs = []
         self.dash_cooldown = 0; self.dash_timer = 0; self.dash_ease = 0
@@ -6843,6 +6855,38 @@ class Blast:
         self.x, self.y, self.age = x, y, 0
 
 
+class StickyBomb:
+    """The super's bomb in flight: a straight line from the runner's hand, until it meets the
+    Phantom (stuck), anything solid, or the end of its reach (lost)."""
+    FLYING, STUCK, LOST = 'flying', 'stuck', 'lost'
+    SUBSTEPS = 4                # 26 px a frame is more than a Phantom's half-width: stepped finer
+
+    def __init__(self, x, y, dx, dy):
+        self.x, self.y = float(x), float(y)
+        self.vx, self.vy = dx * SUPER_BOMB_SPEED, dy * SUPER_BOMB_SPEED
+        self.life = SUPER_BOMB_FRAMES
+        self.state = self.FLYING
+        self.hit = None             # the Phantom it stuck to
+        self.trail = deque(maxlen=6)
+
+    def step(self, solids, targets):
+        """One frame.  *solids*: rects that stop it; *targets*: (rect, who) it sticks to."""
+        self.trail.append((self.x, self.y))
+        for _ in range(self.SUBSTEPS):
+            self.x += self.vx / self.SUBSTEPS
+            self.y += self.vy / self.SUBSTEPS
+            for rect, who in targets:
+                if rect.collidepoint(self.x, self.y):
+                    self.state, self.hit = self.STUCK, who
+                    return
+            if any(r.collidepoint(self.x, self.y) for r in solids):
+                self.state = self.LOST
+                return
+        self.life -= 1
+        if self.life <= 0:
+            self.state = self.LOST
+
+
 class _Masked:
     """Held keys with some hidden: the throw keys while they are the trap's."""
     __slots__ = ('keys', 'hidden')
@@ -6920,6 +6964,14 @@ class SimCore:
         self._trap_swallowed = set()    # ...and those held while aiming, kept from the dash and blaster
         self.traps_thrown = 0
         self.jams = 0                   # times a trap jammed a Phantom
+        # The super (tuning: the sticky bomb): its charge, the slowed frames left while the
+        # throw is lined up, the bomb in flight, and the Phantom one is stuck to
+        self.super_charge = 0
+        self.super_slow = 0
+        self.bomb = None
+        self.bomb_on = None
+        self._super_held = False
+        self.bombs_set_off = 0
         self.score = 0; self.world_ready = False
 
     # The threat calendar (tuning): walls and spikes by chunk, the Cyber Gun and the Heli Bomber
@@ -6970,6 +7022,7 @@ class SimCore:
             self.player.dash_cooldown_max = at_level(DASH_COOLDOWN_BY_LEVEL, dash)
         self.player.fit_boots(self.owned_abilities.get('double_jump', 0))   # the double jump, and Jet Boots
         self.player.can_trap = trap >= 1
+        self.player.can_super = int(self.owned_abilities.get('super', 0) or 0) >= 1
         if trap >= 1:
             self.trap_charge = traps.Charge(at_level(TRAP_COOLDOWN_BY_LEVEL, trap))
             self.trap_jam_frames = at_level(TRAP_JAM_BY_LEVEL, trap)
@@ -7191,6 +7244,109 @@ class SimCore:
         if after > before:
             events['combo'] = ('tier', after)
             self.trap_charge.refill()
+        if p.can_super and not self.super_slow and self.bomb is None and self.bomb_on is None:
+            self.super_charge = min(SUPER_CHARGE, self.super_charge + n)   # one bomb at a time
+
+    # ---- the super: the sticky bomb ------------------------------------------------------
+
+    @property
+    def time_scale(self):
+        """How fast the world runs for the shell: slowed while the throw is lined up."""
+        return SUPER_TIME_SCALE if self.super_slow > 0 else 1.0
+
+    def _bomb_targets(self):
+        """What a bomb sticks to: the Phantom and its echo, a little generously."""
+        return [(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height).inflate(24, 24), e)
+                for e in (self.enemy, self.echo) if e is not None and e.active]
+
+    def bomb_aim(self):
+        """The throw's direction, a unit (dx, dy): the trap's aim (the mouse, the right stick) when
+        there is one, otherwise straight at the nearest Phantom."""
+        ox, oy = self.trap_origin()
+        aim = self.trap_aim
+        if aim is not None:
+            dx, dy = float(aim[1]), float(aim[2])
+        else:
+            targets = self._bomb_targets()
+            if not targets:
+                return -1.0, 0.0
+            rect, _ = min(targets, key=lambda t: abs(t[0].centerx - ox))
+            dx, dy = rect.centerx - ox, rect.centery - oy
+        d = math.hypot(dx, dy)
+        return (dx / d, dy / d) if d > 1e-6 else (-1.0, 0.0)
+
+    def bomb_preview(self):
+        """Where a throw on the current aim would go: (its points, whether it would stick)."""
+        probe = StickyBomb(*self.trap_origin(), *self.bomb_aim())
+        solids, targets = [r for r, _ in self._trap_solids()], self._bomb_targets()
+        points = [(probe.x, probe.y)]
+        while probe.state == StickyBomb.FLYING:
+            probe.step(solids, targets)
+            points.append((probe.x, probe.y))
+        return points, probe.state == StickyBomb.STUCK
+
+    def _super_input(self, keys, events):
+        """The super's one key: full, it slows time; pressed again, or the slow run out, the bomb
+        is thrown; with a bomb stuck, it sets it off."""
+        held = bool(keys[SUPER_KEY])
+        fresh, self._super_held = held and not self._super_held, held
+        if not self.player.can_super:
+            return
+        if self.super_slow > 0:
+            self.super_slow -= 1
+            if fresh or self.super_slow == 0:
+                self.super_slow = 0
+                self.bomb = StickyBomb(*self.trap_origin(), *self.bomb_aim())
+                events['super'] = 'thrown'
+                self.sound.play('shoot')
+        elif fresh and self.bomb_on is not None:
+            self._set_off(events)
+        elif fresh and self.bomb is None and self.super_charge >= SUPER_CHARGE:
+            self.super_charge = 0
+            self.super_slow = SUPER_AIM_FRAMES
+            events['super'] = 'slow'
+            self.sound.play('powerup')
+
+    def _update_bomb(self, events):
+        if self.bomb_on is not None and not self.bomb_on.active:
+            self.bomb_on = None                         # what it was stuck to is gone
+        b = self.bomb
+        if b is None:
+            return
+        b.step([r for r, _ in self._trap_solids()], self._bomb_targets())
+        if b.state == StickyBomb.STUCK:
+            self.bomb, self.bomb_on = None, b.hit
+            events['super'] = 'stuck'
+            self.sound.play('static_click')
+            self.particles.emit(b.x, b.y, 8, NEON_YELLOW, speed=(1, 4), life=(8, 16), size=(1, 3))
+        elif b.state == StickyBomb.LOST:
+            self.bomb = None
+            events['super'] = 'lost'
+            self.particles.emit(b.x, b.y, 8, (150, 150, 180), speed=(1, 3), life=(8, 16), size=(1, 3))
+
+    def _set_off(self, events):
+        """The stuck bomb goes off: the Phantom is thrown back and stunned, and whatever it was
+        doing is over."""
+        e = self.bomb_on
+        self._feed_combo(COMBO_STYLE_BOMB, events)      # before the bomb is gone: its own style is not charge
+        self.bomb_on = None
+        self.bombs_set_off += 1
+        e.stunned = max(e.stunned, SUPER_STUN_FRAMES)
+        e.stun_count += 1
+        e.knockback = max(e.knockback, SUPER_BLAST_PX)
+        e.telegraph, e.telegraph_timer, e.shot_charge = None, 0, 0
+        e.current_ability, e.stealth_alpha = None, 255
+        e.rage_active = e.phase_shift_active = False
+        e.speed = e.base_speed
+        e.announce_timer = 0                            # ...and so is the banner that named it
+        x, y = e.world_x, e.y - e.height / 2
+        self.blasts.append(Blast(x, y))
+        events['super'] = 'detonated'
+        self.sound.play('damage')
+        self.sound.play('enemy_hit')
+        self.camera.add_shake(12)
+        self.particles.emit(x, y, 26, NEON_YELLOW, speed=(4, 11), life=(12, 28), size=(2, 6), gravity=0)
+        self.particles.emit(x, y, 14, WHITE, speed=(6, 13), life=(8, 16), size=(1, 3), gravity=0)
 
     def _jam(self, e, events):
         """A trap sprung on *e*.  A set piece being warned is called off, and can come again
@@ -7364,6 +7520,7 @@ class SimCore:
         """What a step has to tell the shell, nothing yet."""
         return {'died': False, 'district': None, 'district_reward': None, 'perfect': False, 'setpiece': None,
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
+                'super': None,     # 'slow', 'thrown', 'stuck', 'lost' or 'detonated'
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
 
     def step(self, dt, keys):
@@ -7416,6 +7573,7 @@ class SimCore:
             self.player.aim = 1 if self.enemy.world_x > self.player.world_x else -1
         ran_from = self.player.world_x         # how far the runner goes this frame: the magnet's pull follows it
         keys = self._trap_input(keys, events)
+        self._super_input(keys, events)
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
         if self._exposed_perfect(events):
             events['perfect'] = True
@@ -7470,7 +7628,10 @@ class SimCore:
                 self.particles.emit(echo.world_x, echo.y - echo.height // 2, 16, NEON_RED,
                                     speed=(1, 4), life=(15, 30), size=(2, 4))
                 self.echo = None
+                if self.bomb_on is echo:
+                    self.bomb_on = None             # the bomb goes with the echo it was on
         self._update_trap(events)
+        self._update_bomb(events)
 
         # Fireball vs obstacle/platform collision (both player and enemy fireballs)
         all_fireballs = list(self.player.fireballs) if self.player else []
@@ -7813,6 +7974,7 @@ class TutorialSim(SimCore):
         # Only where it is taught and after: before, holding back is only slowing down.  In hand from
         # the trap lesson's start, where its line says how to throw it before it is met.
         p.can_trap = s.trap
+        p.can_super = False                 # not taught here yet: nothing to charge or press
         p.world_x = float(tut.section_start(self.section) + self._start_at)
         p.y, p.on_ground = float(GROUND_Y), True
         p.distance = p.world_x - SPAWN_X
@@ -8979,7 +9141,7 @@ class Game:
         else:
             self.sim.world_seed = None
             self.loadout, spent = self._spend_consumables()
-            self.sim.owned_abilities = self.loadout
+            self.sim.owned_abilities = {**self.loadout, **SUPER_LOADOUT}     # ...and the sticky bomb
             # A newcomer's Rookie eases off over their first runs (the Hunter never does: SimCore)
             self.sim.runs_played = int(self.stats.get('runs', 0) or 0)
             self._apply_settings()
@@ -9363,6 +9525,16 @@ class Game:
         if events['trap_payout']:
             self._payout = (events['trap_payout'], self.game_time)
 
+    def _super_news(self, events):
+        """What the step said about the bomb: thrown and set off retire their tips, and set off it
+        lands like a stun, with the word for it over the runner."""
+        if events['super'] == 'thrown':
+            self._retire_tip('bomb')
+        elif events['super'] == 'detonated':
+            self._retire_tip('detonate')
+            self._hitstop = max(self._hitstop, HITSTOP_STUN)
+            self._bomb_word_at = self.game_time
+
     def _trap_keys(self):
         """(hold, throw): the controls the trap is used with, as the player has them.  On a pad,
         LB holds back (while it is Holdback's) and the dash trigger throws."""
@@ -9486,7 +9658,8 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'trap', 'holdback')
+    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'detonate', 'bomb', 'trap',
+                 'holdback')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
         'vent': ('jump', "HOLD TO RIDE IT UP"),
@@ -9568,6 +9741,10 @@ class Game:
             return self.TIP_TEXT['holdback_bomb']
         if self._tip == 'hover':                    # the key is named in the words: it is held, not pressed
             return None, f"HOLD {self.action_label('jump')} IN THE AIR TO HOVER"
+        if self._tip == 'bomb':                     # its key is not an action's: named in the words
+            return None, f"BOMB READY: {self.super_label()} TO SLOW TIME"
+        if self._tip == 'detonate':
+            return None, f"BOMB STUCK: {self.super_label()} TO SET IT OFF"
         if self._tip == 'trap':                     # two controls, so no one keycap: both named
             hold, throw = self._trap_keys()
             return None, f"HOLD {hold}, AIM, {throw} TO THROW A TRAP"
@@ -9605,6 +9782,13 @@ class Game:
                     and (0 < behind < self.DASH_TIP_PX or self._hazard_ahead_px() < 260))
         if tip == 'shoot':
             return p.can_shoot and p.fireball_cooldown == 0 and 0 < behind < 520
+        if tip == 'bomb':
+            # full and unused, with a Phantom to throw it at, until the first throw
+            sim = self.sim
+            return (p.can_super and sim.super_charge >= SUPER_CHARGE and not sim.super_slow and sim.bomb is None
+                    and sim.bomb_on is None and enemy is not None and enemy.active)
+        if tip == 'detonate':
+            return self.sim.bomb_on is not None          # until the first one is set off
         if tip == 'trap':
             # once earned, with one in hand and a Phantom to throw it at, until the first throw
             return p.can_trap and self.sim.trap_charge.ready and enemy is not None and enemy.active
@@ -10112,8 +10296,12 @@ class Game:
         if on_pad:
             family = self.input.pad_family()
             parts.append(f"{name('breakthrough')}:Breakthrough")
+            if p.can_super and self.input.super_on_pad():
+                parts.append(f"{self.super_label()}:Bomb")
             return "  ".join(parts + [f"{pad.label('start', family)}:Pause"])
         parts.append(f"{name('breakthrough')}:Breakthrough")
+        if p.can_super:
+            parts.append(f"{self.super_label()}:Bomb")
         return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
 
     def _begin_countdown(self):
@@ -11188,6 +11376,7 @@ class Game:
         self.sim.trap_aim = self._trap_aim_input()
         events = self.sim.step(dt, keys)
         self._trap_news(events)
+        self._super_news(events)
         self.reading.frame(self.game_time, hunter_events(body_before, hunter_body_state(self.player)),
                            self.player.world_x - self.enemy.world_x,
                            self.enemy.contact_count > catches_before, self.player.has_move('dash'))
@@ -11291,6 +11480,9 @@ class Game:
             self._draw_setpiece_banner()
             self._draw_perfect()
             self._draw_adrenaline()
+            age = self.game_time - getattr(self, '_bomb_word_at', -99.0)
+            if 0 <= age < self.PERFECT_S and self.world_ready:
+                self._draw_word_over_runner(f"BLOWN BACK!  +{SUPER_BLAST_PX // PX_PER_M} m", self.SUPER_RGB, age)
             self._draw_jam_words()
             self._draw_mission_news()
             self._draw_tip()
@@ -11537,6 +11729,7 @@ class Game:
         self.particles.draw(screen, cam_x)
         if live:
             self._draw_trap_aim(cam_x)
+            self._draw_super(cam_x, t)
         self._draw_phantom_pressure(cam_x)
         if live and self.tutorial:
             self._draw_tutorial_world(cam_x)
@@ -11656,7 +11849,88 @@ class Game:
         if watch is None:
             watch = self._hud_watch = hud.Watch()
         self._hud_layout = hud.draw(screen, st, watch.observe(self.player, st, self.game_time), t)
+        self._draw_super_meter(t)
         self._draw_hud_rest(self.player)
+
+    # ---- the super: the sticky bomb, as drawn ----------------------------------------------
+    SUPER_METER: ClassVar[tuple] = (96, 118, 276, 26)      # under the left plate, beside the mode's tag
+    SUPER_RGB: ClassVar[tuple] = (255, 220, 60)
+    SUPER_BAR_INSET = 4                                     # the bar's margin inside the meter
+    SUPER_WORD_PX = 20
+    SUPER_WORDS: ClassVar[dict] = {'ready': "BOMB READY", 'slow': "THROW", 'stuck': "DETONATE"}
+
+    def super_label(self):
+        """The super's key as this player has it."""
+        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()) and self.input.super_on_pad():
+            return pad.label(SUPER_PAD, self.input.pad_family())
+        return key_label(SUPER_KEY).upper()
+
+    def _draw_super_meter(self, t):
+        """The bomb's charge and its key; READY when it is full, and what the key does next."""
+        sim, p = self.sim, self.player
+        if p is None or not p.can_super:
+            return
+        x, y, w, h = self.SUPER_METER
+        pulse = 0.5 + 0.5 * math.sin(t * 8)
+        gfx.rect(screen, (12, 14, 28), (x, y, w, h), border_radius=6)
+        chip = text_surface(self.super_label(), 20, (12, 14, 28))
+        cw = chip.get_width() + 14
+        words = self.SUPER_WORDS
+        if sim.bomb_on is not None:
+            colour, word, frac = (255, int(70 + 90 * pulse), 70), words['stuck'], 1.0
+        elif sim.super_slow > 0:
+            colour, word, frac = WHITE, words['slow'], sim.super_slow / SUPER_AIM_FRAMES
+        elif sim.bomb is not None:
+            colour, word, frac = self.SUPER_RGB, "", 0.0
+        elif sim.super_charge >= SUPER_CHARGE:
+            colour, word, frac = hl.mix(self.SUPER_RGB, WHITE, pulse * 0.6), words['ready'], 1.0
+        else:
+            colour, word, frac = self.SUPER_RGB, "", sim.super_charge / SUPER_CHARGE
+        gfx.rect(screen, colour, (x, y, cw, h), border_radius=6)
+        gfx.blit(screen, chip, (x + 7, y + (h - chip.get_height()) // 2))
+        inset = self.SUPER_BAR_INSET
+        bx, bar, bh = x + cw + inset, w - cw - 2 * inset, h - 2 * inset
+        gfx.rect(screen, (40, 44, 70), (bx, y + inset, bar, bh), border_radius=3)
+        if frac > 0:
+            gfx.rect(screen, colour, (bx, y + inset, max(2, int(bar * frac)), bh), border_radius=3)
+        if word:
+            # dark on the lit bar where the bar is behind it, lit on the dark track where it is not
+            lit = frac >= 0.75
+            said = text_surface(word, self.SUPER_WORD_PX, (12, 14, 28) if lit else colour)
+            gfx.blit(screen, said, (bx + (bar - said.get_width()) // 2, y + (h - said.get_height()) // 2))
+        gfx.rect(screen, colour, (x, y, w, h), 1, border_radius=6)
+
+    def _draw_super(self, cam_x, t):
+        """The throw being lined up, the bomb in flight, and the bomb on the Phantom."""
+        sim = self.sim
+        if sim.super_slow > 0:
+            points, sticks = sim.bomb_preview()
+            colour = self.SUPER_RGB if sticks else (170, 175, 200)
+            for i in range(0, len(points) - 1, 2):          # dashed: every other step of its flight
+                (x0, y0), (x1, y1) = points[i], points[i + 1]
+                gfx.line(screen, colour, (x0 - cam_x, y0), (x1 - cam_x, y1), 3)
+            ex, ey = points[-1]
+            r = 16 + 3 * math.sin(t * 12)
+            gfx.circle(screen, colour, (ex - cam_x, ey), r, 2)
+            if sticks:
+                gfx.line(screen, colour, (ex - cam_x - r - 6, ey), (ex - cam_x + r + 6, ey), 2)
+                gfx.line(screen, colour, (ex - cam_x, ey - r - 6), (ex - cam_x, ey + r + 6), 2)
+            say = text_surface(f"{self.super_label()}  THROW" if sticks else "NO CLEAR THROW", 26, colour)
+            sx = max(10, min(WIDTH - say.get_width() - 10, ex - cam_x - say.get_width() // 2))
+            gfx.blit(screen, say, (sx, max(150, ey - r - 44)))
+        b = sim.bomb
+        if b is not None:
+            for i, (tx, ty) in enumerate(b.trail):
+                gfx.circle(screen, self.SUPER_RGB, (tx - cam_x, ty), 2 + i // 2)
+            gfx.circle(screen, WHITE, (b.x - cam_x, b.y), 7)
+            gfx.circle(screen, self.SUPER_RGB, (b.x - cam_x, b.y), 10, 2)
+        e = sim.bomb_on
+        if e is not None and e.active:
+            bx, by = e.world_x - cam_x, e.y - e.height * 0.62
+            on = int(t * 6) % 2 == 0                        # 3 blinks a second
+            gfx.circle(screen, (30, 20, 40), (bx, by), 9)
+            gfx.circle(screen, (255, 70, 70) if on else self.SUPER_RGB, (bx, by), 6)
+            gfx.circle(screen, self.SUPER_RGB, (bx, by), 12 + (4 if on else 0), 2)
 
     HUD_POWER_UPS: ClassVar[tuple] = (('shield', 'shield_timer', SHIELD_FRAMES, "SHIELD", NEON_BLUE),
                                       ('speed', 'speed_boost_timer', SPEED_BOOST_FRAMES, "SPEED", NEON_YELLOW),
@@ -11921,6 +12195,13 @@ class Game:
                 "                    or in the air: stay on the roofs, keep a coin line, let a bomb land ahead.",
                 f"                    Holding back also recharges the dash and Breakthrough {HOLDBACK_RECHARGE_MULT:g}x as fast.",
                 "SPACE (in air)  —  Double Jump",
+                f"Q  (RB on a pad) —  STICKY BOMB: the yellow meter under your pips fills as you take coins and",
+                f"                    play with style ({SUPER_CHARGE} points; a hit takes none). Full, Q slows time for"
+                f" {SUPER_AIM_FRAMES / SUPER_TIME_SCALE / 60:g} s",
+                "                    and shows the throw: at the Phantom, or where the mouse or right stick aims.",
+                "                    Q again throws it. It sticks and does nothing, until you press Q once more:",
+                f"                    it blows the Phantom back {SUPER_BLAST_PX // PX_PER_M} m and stuns it"
+                f" {SUPER_STUN_FRAMES / 60:g} s. Not in the Daily Run.",
                 f"HOLD SPACE      —  Jet Boots (Anti-Grav Boots Lv {JET_BOOTS_LEVEL}): hover for "
                 f"{seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL))} ({seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL + 1))}"
                 f" at Lv {JET_BOOTS_LEVEL + 1}),",
@@ -13482,7 +13763,8 @@ class Game:
     def _draw_adrenaline(self):
         """ADRENALINE! over the runner: why the Phantom that just caught it is reeling."""
         age = self.game_time - self._adrenaline_at
-        if 0 <= age < self.PERFECT_S and self.world_ready and not self._perfect_showing():
+        bomb = 0 <= self.game_time - getattr(self, '_bomb_word_at', -99.0) < self.PERFECT_S     # its word has the place
+        if 0 <= age < self.PERFECT_S and self.world_ready and not self._perfect_showing() and not bomb:
             self._draw_word_over_runner("ADRENALINE!", (255, 70, 200), age)
 
     def _draw_word_over_runner(self, text, colour, age):
@@ -13723,6 +14005,7 @@ class Game:
             elapsed = self.STEP
         if self.state == STATE_PLAYING:
             elapsed *= self.dev['speed']             # the developer panel's game speed
+            elapsed *= self.sim.time_scale           # the super: time slows while its throw is lined up
         lag = getattr(self, '_lag', 0.0) + max(0.0, elapsed)
         lag = min(lag, self.STEP * self.MAX_STEPS_PER_FRAME)
         steps = 0

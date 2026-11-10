@@ -404,3 +404,42 @@ def test_a_slot_widens_the_status_plate_and_sits_inside_it(g):
     assert slotted.rects['left'].contains(slotted.rects['slot_0'])
     _fits(slotted)
     assert [slot.label for slot in g._hud_state().slots] == ["TRAP"]   # the starter trap fills one (test_trap.py)
+
+
+# ---- the Phantom's banner keeps clear of it ---------------------------------------------------
+
+ABILITIES = ["STEALTH MODE!", "RAGE BURST!", "SHIELD BREAK!", "PHASE SHIFT!"]
+BAND = (game.ChaserEnemy.BANNER_Y + game.ChaserEnemy.BANNER_LINE_Y[0],
+        game.ChaserEnemy.BANNER_Y + game.ChaserEnemy.BANNER_H)
+
+
+@pytest.mark.parametrize("announce", ABILITIES)
+def test_the_phantom_s_banner_is_never_written_over_the_hud(g, announce):
+    """Its band runs through the rows the chips sit in: with two power-ups and both threats up,
+    STEALTH MODE's words were written through them (the review's frames, 10 November)."""
+    _busy(g)
+    layout = draw(g, now=1.6)
+    words = game.ChaserEnemy.banner_box(announce, hud.clear_span(layout, *BAND))
+    over = [name for name, rect in layout.rects.items() if rect.colliderect(words)]
+    assert not over, (announce, words, over)
+    assert words.top >= game.ChaserEnemy.BANNER_Y and words.w > 200     # in its band, and still read
+    _, sizes = game.ChaserEnemy.banner_fit(announce, hud.clear_span(layout, *BAND))
+    assert min(sizes) > game.ChaserEnemy.BANNER_MIN_SIZE
+
+
+@pytest.mark.parametrize("announce", ABILITIES)
+def test_with_no_chips_up_the_banner_is_full_size_across_the_middle(g, announce):
+    layout = draw(g, now=1.0)
+    span = hud.clear_span(layout, *BAND)
+    cx, sizes = game.ChaserEnemy.banner_fit(announce, span)
+    assert cx == game.WIDTH // 2
+    assert tuple(sizes) == game.ChaserEnemy.BANNER_SIZES[:len(sizes)]
+    assert game.ChaserEnemy.banner_fit(announce, None) == (cx, sizes)       # as with no HUD drawn at all
+
+
+def test_the_game_hands_the_banner_the_span_the_hud_leaves(g):
+    _busy(g)
+    layout = draw(g, now=1.6)
+    g._resolve_banner()
+    assert g.enemy.banner_span == hud.clear_span(layout, *BAND)
+    assert g.enemy.banner_span[1] < layout.rects['chip_magnet'].left

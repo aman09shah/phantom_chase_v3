@@ -3691,6 +3691,11 @@ class ChaserEnemy:
 
     show_announcement = True        # the Game clears this when another banner has the slot
     BANNER_Y, BANNER_H = 75, 70     # the band across the top it is drawn in; tips keep out of it
+    BANNER_SIZES = (52, 28)         # its two lines: the ability, and what it means
+    BANNER_LINE_Y = (8, 44)         # where each starts, down from the band's top
+    BANNER_MIN_SIZE = 14
+    BANNER_SHRINK = 0.94            # a step down in size, taken until the words fit
+    banner_span = None              # (left, right) the HUD leaves free across the band; the Game sets it
 
     @staticmethod
     def ability_text(announce):
@@ -3701,6 +3706,36 @@ class ChaserEnemy:
             'SHIELD BREAK!': (NEON_ORANGE, 'YOUR SHIELD IS NULLIFIED!'),
             'PHASE SHIFT!': (NEON_BLUE, 'PHANTOM PASSES THROUGH WALLS!'),
         }.get(announce, (NEON_RED, ''))
+
+    @classmethod
+    def banner_lines(cls, announce):
+        """The banner's lines of words: the ability, and what it means if it has a meaning."""
+        return [words for words in (f"!!  {announce}  !!", cls.ability_text(announce)[1]) if words]
+
+    @classmethod
+    def banner_fit(cls, announce, span=None):
+        """(centre x, [each line's size]) for an ability's banner.  It is written at full size
+        across the middle of the screen where the HUD leaves that free; with the power-up chips
+        up it is centred in the *span* they leave and made as small as fits it, because the
+        chips sit in the band's own rows and the words used to be written through them."""
+        lines, sizes = cls.banner_lines(announce), list(cls.BANNER_SIZES)
+        widest = lambda: max(get_font(size).size(words)[0] for words, size in zip(lines, sizes))
+        left, right = span or (0, WIDTH)
+        if WIDTH // 2 - widest() / 2 >= left and WIDTH // 2 + widest() / 2 <= right:
+            return WIDTH // 2, sizes[:len(lines)]
+        while widest() > right - left and min(sizes) > cls.BANNER_MIN_SIZE:
+            sizes = [max(cls.BANNER_MIN_SIZE, int(size * cls.BANNER_SHRINK)) for size in sizes]
+        return (left + right) // 2, sizes[:len(lines)]
+
+    @classmethod
+    def banner_box(cls, announce, span=None):
+        """The rect an ability's banner writes its words in."""
+        cx, sizes = cls.banner_fit(announce, span)
+        boxes = [pygame.Rect((0, 0), get_font(size).size(words))
+                 for words, size in zip(cls.banner_lines(announce), sizes)]
+        for box, dy in zip(boxes, cls.BANNER_LINE_Y):
+            box.midtop = (cx, cls.BANNER_Y + dy)
+        return boxes[0].unionall(boxes[1:])
 
     def _draw_announcement(self, surface):
         """Full-width banner naming the ability the Phantom just used."""
@@ -3728,18 +3763,14 @@ class ChaserEnemy:
             gfx.blit(banner_s, glow_strip, (0, 0))
             gfx.blit(surface, banner_s, (0, banner_y))
 
-            # Main announcement text — large and bold
-            title_font = get_font(52)
-            title_txt = title_font.render(f"!!  {self.ability_announce}  !!", True, ab_col)
-            title_txt.set_alpha(alpha)
-            gfx.blit(surface, title_txt, (WIDTH // 2 - title_txt.get_width() // 2, banner_y + 8))
-
-            # Description text below
-            if ab_desc:
-                desc_font = get_font(28)
-                desc_txt = desc_font.render(ab_desc, True, WHITE)
-                desc_txt.set_alpha(min(255, int(alpha * 0.85)))
-                gfx.blit(surface, desc_txt, (WIDTH // 2 - desc_txt.get_width() // 2, banner_y + 44))
+            # The ability, large, and what it means under it: fitted clear of the HUD (banner_fit)
+            cx, sizes = self.banner_fit(self.ability_announce, self.banner_span)
+            inks = ((ab_col, alpha), (WHITE, min(255, int(alpha * 0.85))))
+            for words, size, dy, (colour, a) in zip(self.banner_lines(self.ability_announce), sizes,
+                                                    self.BANNER_LINE_Y, inks):
+                txt = get_font(size).render(words, True, colour)
+                txt.set_alpha(a)
+                gfx.blit(surface, txt, (cx - txt.get_width() // 2, banner_y + dy))
 
 
 # ============================================================================
@@ -11638,6 +11669,9 @@ class Game:
         self._banner_now = winner
         if self.enemy is not None:
             self.enemy.show_announcement = winner == 'phantom'
+            layout = getattr(self, '_hud_layout', None)     # the HUD as it was last drawn
+            band = ChaserEnemy.BANNER_Y + ChaserEnemy.BANNER_LINE_Y[0], ChaserEnemy.BANNER_Y + ChaserEnemy.BANNER_H
+            self.enemy.banner_span = layout and hud.clear_span(layout, *band)
         return winner
 
     def _draw_run_start_cue(self):

@@ -253,6 +253,21 @@ class Layout:
     t: float = 0.0
 
 
+def clear_span(layout, top, bottom, margin=12):
+    """(left, right): the stretch across the screen's middle that nothing of the HUD stands in
+    between *top* and *bottom*, a *margin* off whatever is nearest on each side.  Words written
+    across the top (the Phantom's banner) are fitted into it."""
+    left, right = 0, WIDTH
+    for rect in layout.rects.values():
+        if rect.bottom <= top or rect.top >= bottom:
+            continue
+        if rect.centerx < WIDTH // 2:
+            left = max(left, rect.right + margin)
+        else:
+            right = min(right, rect.left - margin)
+    return left, right
+
+
 # ---- easing --------------------------------------------------------------------------------
 
 def clamp(v, lo=0.0, hi=1.0):

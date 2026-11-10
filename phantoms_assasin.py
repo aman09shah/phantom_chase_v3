@@ -6941,6 +6941,7 @@ class SimCore:
         self.cyber_gun = CyberGun()
         self.heli_bomber = HeliBomber()
         self.game_time = 0; self.difficulty = 0
+        self._coin_step, self._coin_frame = 0, -10_000      # the coin's sound: where a run of coins is on its scale
         self.district = 0               # which district of the run the player is in
         self.echo = None                # the split's second Phantom, while it lasts
         self.blasts = []                # Adrenaline Rush: the blasts of catches lived through
@@ -7704,7 +7705,11 @@ class SimCore:
                     air = not self.player.on_ground and (coin.kind == 'trail' or self.player.pad_flight)
                     self._feed_combo(COMBO_STYLE_AIR if air else 1, events)
                     self.player.coin_points += COIN_POINTS * combo_multiplier(self.player.combo)
-                    self.sound.play('coin')
+                    # a run of coins climbs the coin's scale; a pause starts it over
+                    chained = self.frame - self._coin_frame <= COIN_CHAIN_FRAMES
+                    self._coin_step = self._coin_step + 1 if chained else 0
+                    self._coin_frame = self.frame
+                    self.sound.play('coin', self._coin_step)
                     self.particles.emit(coin.x, coin.y, 6, NEON_YELLOW,
                                        speed=(2,5), life=(10,20), size=(2,5))
                 elif not coin.missed and coin.x < self.player.world_x - COMBO_MISS_PX:

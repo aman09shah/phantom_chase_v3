@@ -37,7 +37,7 @@ def test_a_phantom_that_is_gone_presses_on_nobody(g):
 
 def _beats(g, seconds, gap_px):
     played = []
-    g.sound.play = lambda name: played.append(name)
+    g.sound.play = lambda name, step=None: played.append(name)
     for _ in range(int(seconds * 60)):
         g.sim.player.health = g.sim.player.max_health
         g.sim.enemy.world_x = g.sim.player.world_x - gap_px

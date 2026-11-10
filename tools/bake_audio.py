@@ -125,6 +125,12 @@ def bake(out_dir, ffmpeg, quality=6):
         mono = balance(name, mono)
         pcm = (np.clip(mono, -1, 1) * 32767).astype(np.int16)
         clips[f"sfx/{name}"] = pg.sndarray.make_sound(np.column_stack((pcm, pcm)))
+    # The coin's scale and the other takes (audio.SFX_VARIANTS): each as loud as what it varies
+    for name, takes in sounds.variants.items():
+        for i, take in enumerate(takes[1:], 1):
+            mono = balance(name, pg.sndarray.array(take)[:, 0].astype(float) / 32768)
+            pcm = (np.clip(mono, -1, 1) * 32767).astype(np.int16)
+            clips[f"sfx/{name}_{i}"] = pg.sndarray.make_sound(np.column_stack((pcm, pcm)))
     clips.update({f"music/{name}": sounds.music[name] for name in g.MUSIC_NAMES})
     from phantom_chase import intro_sound
     for name, wave in intro_sound.sounds().items():

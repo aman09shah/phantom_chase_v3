@@ -377,3 +377,31 @@ def test_the_career_tool_reports_what_a_run_earned_and_how_its_combo_went():
         assert key in r, key
     assert r["coins_collected"] >= r["best_combo"] > 0
     assert set(r["breaks"]) <= {"hit", "clock"}
+
+
+# ---- the coin's pitch climbs along a run of coins ------------------------------------------
+
+class _Heard(CountingSound):
+    """A sound that keeps the step each coin was played at."""
+
+    def __init__(self):
+        super().__init__()
+        self.steps = []
+
+    def play(self, name, step=None):
+        super().play(name, step)
+        if name == 'coin':
+            self.steps.append(step)
+
+
+def test_coins_taken_in_a_run_climb_the_scale_and_a_pause_starts_it_over(sim):
+    """Seventy coins a run all made the one two-note beep.  Each coin taken within
+    COIN_CHAIN_FRAMES of the last is played a step higher, and a gap starts the scale again."""
+    sim.sound = heard = _Heard()
+    _collect(sim, 4)
+    assert heard.steps == [0, 1, 2, 3]
+    for _ in range(tuning.COIN_CHAIN_FRAMES + 1):
+        sim.step(STEP, NOTHING)
+    _collect(sim, 2)
+    assert heard.steps[4:] == [0, 1]
+    assert heard.counts['coin'] == 6                 # still one cue a coin, for whoever counts them

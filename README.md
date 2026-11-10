@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
-> October 2026; 1.9.0 is the next update, with 1914 tests passing. It also builds as a Windows
+> October 2026; 1.9.0 is the next update, with 1925 tests passing. It also builds as a Windows
 > installer (see *Building the application*).
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -20,7 +20,7 @@ Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python w
 - **Bulkheads and Breakthrough:** about every 140 m a four-step bulkhead stands across the street. Climb it for the coins over its steps and along its ledge, or press `B` for Breakthrough, a shoulder charge that smashes it: the pieces fly on and land in the street, and the Phantom trips on that rubble when it gets there. Breakthrough recharges in 10 s.
 - **Adrenaline Rush:** a catch you live through sets off a shockwave around you that throws the Phantom back.
 - **Six Integrity Pips:** every hit costs one, whatever landed it, a fall down a pit included: it puts you back on the street past the pit. Reinforced Armor adds pips; Revival Potion buys tokens to continue where you fell.
-- **Procedural Soundtrack:** menu synthwave, a chase track and one per district, plus every sound effect, synthesised from NumPy arrays and baked to Ogg by `tools/bake_audio.py`. Nothing here was recorded; delete `assets/audio` and the game synthesises it all again on the way up.
+- **Procedural Soundtrack:** menu synthwave, a chase track and one per district, plus every sound effect, synthesised from NumPy arrays and baked to Ogg by `tools/bake_audio.py`. A run of coins climbs a scale, a note a coin, and the jump, landing, dash and shot each have three takes so none is heard twice running. Nothing here was recorded; delete `assets/audio` and the game synthesises it all again on the way up.
 - **Daily Run, Ghosts and Missions:** one seeded level a day, the same moves for everyone and one life; your best run replayed beside you as a ghost; missions in sets of three that rank you up for more score.
 - **Persistent Progression:** high scores, coins, upgrades and skins are saved between sessions.
 

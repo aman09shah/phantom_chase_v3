@@ -184,7 +184,7 @@ def test_a_double_jump_is_never_spent_making_you_slower():
 
 
 class _Silent:
-    def play(self, name):
+    def play(self, name, step=None):
         pass
 
 

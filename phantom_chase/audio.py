@@ -1,6 +1,7 @@
 """Sound effects and music: loaded from the baked OGG files, synthesised when any is missing."""
 
 import os
+import random
 
 import pygame
 
@@ -111,6 +112,16 @@ SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'le
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
              'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect', 'launch',
              'phantom_charge')
+# Variation.  Every effect was one sample, and the most repeated of them, the coin, was heard
+# seventy times a run at one pitch.  The coin has a scale: a step for each note, climbed along a
+# run of coins (SimCore plays the step).  What else is heard most has more than one take, a
+# little lower and a little higher, and never the same one twice running.  Each is a file of its
+# own beside the effect it varies, <name>_<i>.ogg, baked with everything else.
+COIN_SCALE = (0, 2, 4, 5, 7, 9, 11, 12)         # semitones over the coin: a major scale, to its octave
+SFX_TAKES = {'jump': (0.94, 1.06), 'double_jump': (0.95, 1.05), 'land': (0.92, 1.08),
+             'dash': (0.94, 1.06), 'shoot': (0.95, 1.05)}       # each take's pitch, as a ratio
+SFX_VARIANTS = {'coin': len(COIN_SCALE) - 1, **{name: len(r) for name, r in SFX_TAKES.items()}}
+SFX_VARIANT_NAMES = tuple(f'{name}_{i}' for name, n in SFX_VARIANTS.items() for i in range(1, n + 1))
 # The chase track, and the chase with each district's layer over it
 MUSIC_NAMES = ('menu', 'game', 'game_stacks', 'game_foundry', 'game_skyway', 'game_blackout', 'tension')
 # The intro's: phantom_chase/intro_sound.py makes them, assets/audio/intro/ holds them
@@ -140,6 +151,9 @@ class SoundManager:
     def __init__(self, audio_dir=AUDIO_DIR):
         self.enabled = True
         self.sounds = {}
+        self.variants = {}      # name -> [the effect itself, then its other steps or takes] (SFX_VARIANTS)
+        self._last_take = {}
+        self._rng = random.Random(0)    # its own: the world's stream is never drawn from for a sound
         self.menu_music = None
         self.game_music = None
         self.music = {}         # every track by name (MUSIC_NAMES)
@@ -153,15 +167,18 @@ class SoundManager:
         self.music_volume = self.sfx_volume = 1.0
         self.source = None      # 'baked' or 'synthesised'
         try:
-            sfx = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'sfx'), SFX_NAMES)
+            sfx = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'sfx'), SFX_NAMES + SFX_VARIANT_NAMES)
             music = load_baked_sounds(audio_dir and os.path.join(audio_dir, 'music'), MUSIC_NAMES)
             if sfx is not None and music is not None:
-                self.sounds = sfx
+                self.sounds = {name: sfx[name] for name in SFX_NAMES}
+                self.variants = {name: [sfx[name]] + [sfx[f'{name}_{i}'] for i in range(1, n + 1)]
+                                 for name, n in SFX_VARIANTS.items()}
                 self.music = music
                 self.menu_music, self.game_music = music['menu'], music['game']
                 self.source = 'baked'
             else:
                 self._gen()
+                self._gen_variants()
                 self._generate_music()
                 self.source = 'synthesised'
             self._keep_channels()
@@ -187,15 +204,33 @@ class SoundManager:
         if rr > 0: e[-rr:] = np.linspace(1, 0, rr)
         return e
 
+    def _coin(self, semitones):
+        """The coin's two notes, *semitones* up its scale: as long as it always was, only higher."""
+        sr = 44100; k = 2 ** (semitones / 12)
+        n = int(sr*0.18); h = n//2; t = np.linspace(0,0.18,n,False); w = np.zeros(n)
+        w[:h] = np.sin(2*np.pi*880*k*t[:h]); w[h:] = np.sin(2*np.pi*1320*k*t[h:])
+        return self._mk(w*self._ev(n), 0.2)
+
+    def _gen_variants(self):
+        """The coin's scale, and the other takes of what is heard most (SFX_TAKES): each the
+        effect itself played a little slower or faster, which is a little lower or higher."""
+        self.variants = {'coin': [self.sounds['coin']] + [self._coin(st) for st in COIN_SCALE[1:]]}
+        for name, ratios in SFX_TAKES.items():
+            mono = pygame.sndarray.array(self.sounds[name])[:, 0].astype(float)
+            takes = [self.sounds[name]]
+            for ratio in ratios:
+                at = np.arange(0, len(mono) - 1, ratio)
+                s = np.interp(at, np.arange(len(mono)), mono).astype(np.int16)
+                takes.append(pygame.sndarray.make_sound(np.column_stack((s, s))))
+            self.variants[name] = takes
+
     def _gen(self):
         sr = 44100
         n = int(sr*0.12); f = np.linspace(400,900,n)
         self.sounds['jump'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*self._ev(n))
         n = int(sr*0.08); t = np.linspace(0,0.08,n,False)
         self.sounds['land'] = self._mk(np.sin(2*np.pi*80*t)*self._ev(n,r=0.06), 0.15)
-        n = int(sr*0.18); h = n//2; t = np.linspace(0,0.18,n,False); w = np.zeros(n)
-        w[:h] = np.sin(2*np.pi*880*t[:h]); w[h:] = np.sin(2*np.pi*1320*t[h:])
-        self.sounds['coin'] = self._mk(w*self._ev(n), 0.2)
+        self.sounds['coin'] = self._coin(0)
         n = int(sr*0.2); f = np.linspace(1200,200,n)
         self.sounds['shoot'] = self._mk(np.sin(2*np.pi*np.cumsum(f/sr))*self._ev(n), 0.2)
         n = int(sr*0.25); t = np.linspace(0,0.25,n,False)
@@ -657,13 +692,25 @@ class SoundManager:
         if self.tension_channel:
             self.tension_channel.set_volume(self.tension)
 
-    def play(self, name):
-        if self.enabled and name in self.sounds: self.sounds[name].play()
+    def _pick(self, name, step):
+        """Which sample *name* is this time: the coin's *step* up its scale (held at the top), or
+        for an effect with more than one take, any but the one heard last."""
+        takes = self.variants.get(name)
+        if not takes:
+            return self.sounds[name]
+        if name not in SFX_TAKES:
+            return takes[max(0, min(int(step or 0), len(takes) - 1))]
+        take = self._rng.choice([t for t in takes if t is not self._last_take.get(name)])
+        self._last_take[name] = take
+        return take
+
+    def play(self, name, step=None):
+        if self.enabled and name in self.sounds: self._pick(name, step).play()
 
     def set_volumes(self, music, effects):
         """Music and sound-effect volume, each 0..1."""
         self.music_volume, self.sfx_volume = music, effects
-        for snd in self.sounds.values():
+        for snd in {*self.sounds.values(), *(t for takes in self.variants.values() for t in takes)}:
             snd.set_volume(effects)
         for snd in {*self.music.values(), self.menu_music, self.game_music}:
             if snd:

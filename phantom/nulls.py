@@ -39,7 +39,7 @@ class NullSound:
 
     enabled = False
 
-    def play(self, name):
+    def play(self, name, step=None):
         pass
 
     def play_music(self, track="menu"):
@@ -63,7 +63,7 @@ class CountingSound(NullSound):
     def __init__(self):
         self.counts = {}
 
-    def play(self, name):
+    def play(self, name, step=None):
         self.counts[name] = self.counts.get(name, 0) + 1
 
 

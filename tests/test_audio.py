@@ -254,3 +254,68 @@ def test_the_music_plays_when_every_effect_channel_is_busy():
         assert sounds.music_channel.get_busy() and sounds.tension_channel.get_busy()
     finally:
         pg.mixer.stop()
+
+
+# ---- variation: the coin's scale, and more than one take of what is heard most ---------------
+
+def test_the_coin_has_a_step_for_every_note_of_its_scale_each_higher_than_the_last():
+    """A coin is the most repeated sound in the game and was one sample: it has a scale now."""
+    import numpy as np
+
+    sounds = game.SoundManager()
+    steps = sounds.variants['coin']
+    assert len(steps) == len(audio.COIN_SCALE) >= 6
+    assert steps[0] is sounds.sounds['coin']                       # step 0 is the coin as it was
+
+    def pitch(snd):
+        mono = pg.sndarray.array(snd)[:, 0].astype(float)
+        half = mono[:len(mono) // 2]                                # its first note
+        spectrum = np.abs(np.fft.rfft(half * np.hanning(len(half))))
+        return np.argmax(spectrum) * 44100 / len(half)
+
+    pitches = [pitch(s) for s in steps]
+    assert pitches == sorted(pitches) and pitches[-1] > pitches[0] * 1.8, pitches
+    lengths = [s.get_length() for s in steps]
+    assert max(lengths) - min(lengths) < 0.02                       # every step as long as the first
+
+
+def test_a_step_past_the_top_of_the_scale_holds_the_top_note():
+    sounds = game.SoundManager()
+    scale = sounds.variants['coin']
+    assert sounds._pick('coin', 2) is scale[2]
+    assert sounds._pick('coin', 99) is scale[-1]
+    assert sounds._pick('coin', None) is scale[0]
+    sounds.play('coin', 3)                                          # and it plays
+
+
+@pytest.mark.parametrize("name", sorted(audio.SFX_TAKES))
+def test_what_is_heard_most_has_more_than_one_take_and_never_the_same_twice_running(name):
+    sounds = game.SoundManager()
+    takes = sounds.variants[name]
+    assert len(takes) == len(audio.SFX_TAKES[name]) + 1 and takes[0] is sounds.sounds[name]
+    picked = [sounds._pick(name, None) for _ in range(40)]
+    assert set(map(id, picked)) == set(map(id, takes))               # every take is heard...
+    assert all(a is not b for a, b in zip(picked, picked[1:]))      # ...and none twice in a row
+
+
+def test_the_takes_are_baked_and_synthesised_alike(tmp_path):
+    baked, synthesised = game.SoundManager(), game.SoundManager(audio_dir=str(tmp_path))
+    assert baked.source == "baked" and synthesised.source == "synthesised"
+    assert {k: len(v) for k, v in baked.variants.items()} == {k: len(v) for k, v in synthesised.variants.items()}
+    assert set(baked.variants) == {'coin', *audio.SFX_TAKES}
+
+
+def test_the_effects_volume_reaches_every_take():
+    sounds = game.SoundManager()
+    sounds.set_volumes(1.0, 0.25)
+    assert all(abs(s.get_volume() - 0.25) < 0.01 for takes in sounds.variants.values() for s in takes)
+
+
+def test_picking_a_take_never_touches_the_worlds_random_stream():
+    import random
+    sounds = game.SoundManager()
+    random.seed(5)
+    before = random.getstate()
+    for _ in range(10):
+        sounds._pick('jump', None)
+    assert random.getstate() == before

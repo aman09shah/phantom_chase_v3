@@ -503,6 +503,10 @@ COIN_POINTS = 25
 # climb, and a few deliberate moves feed it more than a coin.
 COMBO_TIERS = (25, 75, 150, 300)    # x2 from 25 in a row, x3 from 75, x4 from 150, x5 from 300
 COMBO_MAX_MULT = 1 + len(COMBO_TIERS)
+# The coin's sound climbs a scale along a run of coins (audio.COIN_SCALE): each coin taken within
+# this long of the last is a step higher, and a longer gap starts the scale over.  A line of
+# coins is 8 to 15 frames from one to the next at a run's paces.
+COIN_CHAIN_FRAMES = 30
 COMBO_MISS_PX = 120             # a coin this far behind the player was missed...
 COMBO_GRACE_S = 1.75            # ...and starts this clock: a coin before it runs out keeps the combo.
 COMBO_GRACE_FRAMES = round(COMBO_GRACE_S * 60)

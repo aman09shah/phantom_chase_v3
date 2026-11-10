@@ -503,6 +503,23 @@ def test_auto_shows_the_hint_for_the_first_runs_only(g):
     assert g._hint_bar_alpha() == 0
 
 
+def test_auto_fades_the_hint_out_once_a_run_is_under_way(g):
+    """It stayed up for the whole of a new player's run: nine bindings across the bottom of the
+    screen four minutes in.  AUTO shows it for a run's opening and takes it away."""
+    g.stats["runs"] = 0
+    g.sim.game_time = game.HINT_AUTO_S - game.HINT_FADE_S
+    assert g._hint_bar_alpha() == 1.0
+    g.sim.game_time = game.HINT_AUTO_S - game.HINT_FADE_S / 2
+    assert 0 < g._hint_bar_alpha() < 1                       # fading, not cut
+    g.sim.game_time = game.HINT_AUTO_S
+    assert g._hint_bar_alpha() == 0
+    g.sim.trap_aiming = True                                 # aiming a trap still brings it back
+    assert g._hint_bar_alpha() == 1.0
+    g.sim.trap_aiming = False
+    g.settings["controls_hint"] = "on"                       # and ON keeps it, as it says
+    assert g._hint_bar_alpha() == 1.0
+
+
 @pytest.mark.parametrize("value, shown", [("on", True), ("off", False)])
 def test_on_and_off_mean_what_they_say(g, value, shown):
     g.stats["runs"] = 40

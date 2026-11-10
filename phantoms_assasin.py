@@ -512,8 +512,8 @@ SETTING_HELP = {
     'sfx_volume': "LEFT / RIGHT change it; ENTER steps it up.",
     'screen_shake': "The camera jolt when you take a hit.",
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
-    'controls_hint': "The key reminder along the bottom of the screen. AUTO shows it for your "
-                     "first few runs and for a while after you earn a move; ON and OFF keep it.",
+    'controls_hint': "The key reminder along the bottom of the screen. AUTO shows it at the "
+                     "start of your first few runs and while you aim a trap; ON and OFF keep it.",
     'fullscreen': "Fills the screen, drawn at its own resolution. F11 also toggles it.",
     'sharp_scaling': "How the picture is stretched to fill the screen when it is drawn with fewer "
                      "pixels than the screen has: at PERFORMANCE and BALANCED. SMOOTH blends "
@@ -12005,14 +12005,17 @@ class Game:
     def _hint_bar_alpha(self):
         """How strongly the key hint shows, 0 to 1.  ON and OFF say; AUTO decides.
 
-        AUTO shows it for a new player's first HINT_AUTO_RUNS runs, and while a trap is aimed.
+        AUTO shows it for the opening HINT_AUTO_S of a new player's first HINT_AUTO_RUNS runs,
+        fading over the last HINT_FADE_S of that, and while a trap is aimed.
         """
         mode = self.settings.get('controls_hint', 'auto')
         if mode == 'off' or self.tutorial:
             return 0.0                  # the tutorial names each key as it is needed
         if mode == 'on' or (self.world_ready and self.sim.trap_aiming):
             return 1.0                  # aiming a trap, the bar says how
-        return 1.0 if self.stats.get('runs', 0) < HINT_AUTO_RUNS else 0.0
+        if self.stats.get('runs', 0) >= HINT_AUTO_RUNS:
+            return 0.0
+        return max(0.0, min(1.0, (HINT_AUTO_S - self.game_time) / HINT_FADE_S))
 
     def _shop_rows(self):
         """The open tab's rows, in the order they are listed."""

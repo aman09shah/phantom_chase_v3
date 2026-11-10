@@ -542,6 +542,7 @@ TENSION_FALL = 0.012              # ...and ebbs away slower, so it lingers after
 HITSTOP_HURT = 6                 # you are hit
 HITSTOP_STUN = 4                 # you stun the Phantom
 HITSTOP_PERFECT = 8              # a perfect dash
+HITSTOP_SMASH = 5                # you smash a bulkhead
 DEATH_MOMENT_FRAMES = 36         # the death moment, before the result card (0.6 s)
 GHOST_EVERY = 2                  # a ghost keeps the runner's position every this many frames
 GHOST_MAX_POINTS = 18_000        # ...for up to 10 minutes

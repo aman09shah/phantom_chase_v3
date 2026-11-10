@@ -171,3 +171,35 @@ def test_the_runner_keeps_its_own_hover_phase():
     for _ in range(30):
         sim.step(1 / 60, Keys(set()))
     assert sim.player.hover_phase - before == pytest.approx(30 * _cycle_rate(sim.player.vx), rel=0.05)
+
+
+# ---- a smashed bulkhead lands too ---------------------------------------------------------------
+
+def _smash_during_the_next_step(g):
+    step = g.sim.step
+
+    def smashing(dt, keys):
+        g.sim._shatter_bulkhead(-1)
+        return step(dt, keys)
+    g.sim.step = smashing
+
+
+def test_a_smashed_bulkhead_holds_the_world_for_a_beat(g):
+    """Breakthrough was the one thing a runner lands that the world did not hold for."""
+    g.update(STEP)
+    assert g._hitstop == 0
+    _smash_during_the_next_step(g)
+    g.update(STEP)
+    assert g._hitstop == game.HITSTOP_SMASH
+    assert game.HITSTOP_STUN <= game.HITSTOP_SMASH < game.HITSTOP_PERFECT
+
+
+def test_a_smashed_bulkhead_has_a_sound_of_its_own():
+    """It played the sound of the runner being hurt: a win that sounded like a hit taken, and
+    counted as one by whoever counts hits by their sound (phantom/nulls.py)."""
+    from phantom.runner import make_sim
+    sim = make_sim()
+    sim.reset()
+    sim._shatter_bulkhead(-1)
+    assert sim.sound.counts.get('smash') == 1
+    assert 'damage' not in sim.sound.counts

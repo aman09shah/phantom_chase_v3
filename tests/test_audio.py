@@ -379,3 +379,16 @@ def test_the_game_lets_the_music_back_up_on_every_screen(monkeypatch, tmp_path):
     for _ in range(120):
         g.advance(1 / 60)
     assert _music_level(g.sound) == pytest.approx(1.0, abs=0.01)
+
+
+def test_the_smash_is_a_boom_lower_and_longer_than_a_hit():
+    import numpy as np
+    sounds = game.SoundManager(audio_dir=None)
+    assert 'smash' in audio.DUCKERS
+    smash, hit = sounds.sounds['smash'], sounds.sounds['damage']
+    assert smash.get_length() > hit.get_length()
+    wave = game.pygame.sndarray.array(smash)[:, 0].astype(float)
+    spectrum = abs(np.fft.rfft(wave))
+    hz = np.fft.rfftfreq(len(wave), 1 / 44100)
+    assert spectrum[hz < 200].sum() > spectrum[(hz >= 200) & (hz < 400)].sum()     # its weight is in the thud
+    assert spectrum[hz > 2000].sum() > 0.05 * spectrum.sum()                        # with the crack of debris over it

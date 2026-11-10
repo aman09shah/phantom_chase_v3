@@ -111,7 +111,7 @@ AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
              'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect', 'launch',
-             'phantom_charge')
+             'phantom_charge', 'smash')
 # Variation.  Every effect was one sample, and the most repeated of them, the coin, was heard
 # seventy times a run at one pitch.  The coin has a scale: a step for each note, climbed along a
 # run of coins (SimCore plays the step).  What else is heard most has more than one take, a
@@ -126,7 +126,8 @@ SFX_VARIANT_NAMES = tuple(f'{name}_{i}' for name, n in SFX_VARIANTS.items() for 
 # anything: a hit, and the tells a player has to hear to answer, came through the track at its
 # full level.  Each of DUCKERS turns the music (the tension layer with it) down by DUCK_DB at
 # once, holds it there for the body of the sound, and lets it back up over DUCK_RELEASE_S.
-DUCKERS = ('damage', 'death', 'explosion', 'enemy_hit', 'perfect', 'phantom_tell', 'phantom_charge')
+DUCKERS = ('damage', 'death', 'explosion', 'enemy_hit', 'perfect', 'phantom_tell', 'phantom_charge',
+           'smash')
 DUCK_DB = -6.0
 DUCK_GAIN = 10 ** (DUCK_DB / 20)
 DUCK_HOLD_S = 0.15
@@ -322,6 +323,15 @@ class SoundManager:
         n = int(sr*0.35); t = np.linspace(0, 0.35, n, False)
         boom = (np.random.uniform(-1, 1, n)*0.8 + np.sin(2*np.pi*60*t))*np.exp(-t*9)
         self.sounds['explosion'] = self._mk(boom, 0.3)
+        # A bulkhead smashed (it used to play 'damage', the sound of the runner being hurt): a thud
+        # falling from 95 Hz to 45, the crack of the wall going, and its debris rattling down after.
+        # Its noise is from a stream of its own, so no sound made after it is changed by it.
+        rng = np.random.RandomState(5)
+        n = int(sr*0.45); t = np.linspace(0, 0.45, n, False)
+        thud = np.sin(2*np.pi*np.cumsum(np.linspace(95, 45, n)/sr))*np.exp(-t*8)
+        crack = rng.uniform(-1, 1, n)*np.exp(-t*28)*0.8
+        debris = np.diff(rng.uniform(-1, 1, n + 1))*(rng.uniform(0, 1, n) > 0.6)*np.exp(-t*7)*0.3
+        self.sounds['smash'] = self._mk((thud*1.2 + crack + debris)*self._ev(n, a=0.002), 0.3)
 
     def _generate_music(self):
         """Generate procedural music tracks for menu and gameplay."""

@@ -7433,7 +7433,7 @@ class SimCore:
                                 speed=(4, 11), life=(10, 22), size=(1, 3), angles=(-80, 20), gravity=0.25)
         self.bulkheads_broken += 1
         self.camera.add_shake(10)
-        self.sound.play('damage')
+        self.sound.play('smash')
 
     def _update_lasers(self, events):
         """The laser gates.  Each is armed until the runner holds back on its strip (Holdback
@@ -9370,6 +9370,7 @@ class Game:
         keys = self.input.game_keys(pygame.key.get_pressed())
         self._tut_keys = keys
         health_before, stuns_before = self.player.health, self.enemy.stun_count
+        smashes_before = self.sim.bulkheads_broken
         section_before = self.sim.section
         self.sim.trap_aim = self._trap_aim_input()      # as a run's: or every trap is the plain drop
         events = self.sim.step(dt, keys)
@@ -9403,6 +9404,8 @@ class Game:
             self._hitstop = max(self._hitstop, HITSTOP_HURT)
         if self.enemy.stun_count > stuns_before:
             self._hitstop = max(self._hitstop, HITSTOP_STUN)
+        if self.sim.bulkheads_broken > smashes_before:
+            self._hitstop = max(self._hitstop, HITSTOP_SMASH)
         if events['perfect']:
             self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
             self._perfect_at = self.game_time
@@ -11406,6 +11409,7 @@ class Game:
         keys = self.input.game_keys(pygame.key.get_pressed())
         health_before = self.player.health
         stuns_before = self.enemy.stun_count
+        smashes_before = self.sim.bulkheads_broken
         tips_before = self._tip_snapshot()
         body_before = hunter_body_state(self.player)
         catches_before = self.enemy.contact_count
@@ -11438,6 +11442,8 @@ class Game:
             self._hitstop = max(self._hitstop, HITSTOP_HURT)
         if self.enemy.stun_count > stuns_before:
             self._hitstop = max(self._hitstop, HITSTOP_STUN)
+        if self.sim.bulkheads_broken > smashes_before:
+            self._hitstop = max(self._hitstop, HITSTOP_SMASH)
         if events['perfect']:
             self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
             self._perfect_at = self.game_time

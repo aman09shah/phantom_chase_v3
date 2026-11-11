@@ -544,3 +544,59 @@ def test_b_on_the_online_screen_goes_back_to_the_menu(monkeypatch, tmp_path):
     pad_.buttons = {1}
     g.update(STEP)
     assert g.handoff == 'menu'
+
+
+# ---- the kit on screen: every runner's bomb and trap --------------------------------------------
+
+def _round(g):
+    _join(g, KEYBOARD, 7, 8)
+    g.start_match()
+    g.vs = PLAYING
+    return [s for s in g.sim.seats if s.role == game.Seat.RUNNER]
+
+
+def _words(g, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    g.draw()
+    return drawn
+
+
+def test_each_runner_s_card_shows_their_bomb_and_their_trap(g, monkeypatch):
+    """A runner had a bomb and a trap and nothing on screen said whether either was ready."""
+    runners = _round(g)
+    runners[0].super_charge = game.SUPER_CHARGE
+    words = _words(g, monkeypatch)
+    assert words.count("BOMB") == len(runners) and words.count("TRAP") == len(runners)
+    assert g.card_bomb(runners[0]) == ('ready', 1.0)
+    assert g.card_bomb(runners[1]) == ('charging', 0.0)
+    runners[1].bomb_on = g.sim.enemy
+    assert g.card_bomb(runners[1])[0] == 'stuck'
+
+
+def test_every_runner_s_bomb_and_trap_are_drawn_on_the_street(g, monkeypatch):
+    """Only the run on your own drew a bomb or a trap: in versus they flew and stuck unseen."""
+    runners = _round(g)
+    seen = []
+    monkeypatch.setattr(g, '_draw_super', lambda cam_x, t: seen.append(g.sim.seat))
+    g.draw()
+    assert seen == runners and g.sim.seat is g.sim.seats[0]     # each runner's, and the sim put back
+    trapped = []
+    monkeypatch.setattr(game.traps, 'draw_trap', lambda surface, trap, cam_x: trapped.append(trap))
+    runners[1].trap = game.traps.Trap(runners[1].player.world_x, game.GROUND_Y - 40, 0, 0)
+    g.draw()
+    assert trapped == [runners[1].trap]
+
+
+def test_a_runner_s_throw_is_named_by_their_own_device(g):
+    """The throw said Q over a runner on a pad: the label read the machine's last device."""
+    _round(g)
+    on_pad = next(i for i, d in enumerate(g.lobby.devices) if d == 7 and g.sim.seats[i].role == game.Seat.RUNNER)
+    on_keys = next((i for i, d in enumerate(g.lobby.devices) if d == KEYBOARD and g.sim.seats[i].role == game.Seat.RUNNER), None)
+    assert g.label_for(on_pad) == "RB"
+    if on_keys is not None:
+        assert g.label_for(on_keys) == "Q"
+    g.input.last_device = 'keyboard'
+    g.sim.seat = g.sim.seats[on_pad]
+    g._label_seat = on_pad
+    assert g.super_label() == "RB"

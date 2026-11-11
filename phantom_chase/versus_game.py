@@ -12,6 +12,7 @@ once two have joined.  ESC goes back to the lobby, and from the lobby to the gam
 also FRIENDS > VERSUS on the menu.
 """
 
+import math
 import random
 import socket
 
@@ -133,6 +134,20 @@ def build(pa):
                 self._held[device] = now
             return fresh
 
+        def _latch(self):
+            """Slowed, each player's held keys wait for the next step (Game._latch), per device."""
+            if getattr(self, 'net', None) is not None:
+                return super()._latch()
+            now = self.seat_keys()
+            was = self._latched or [None] * len(now)
+            self._latched = [pa.merged_keys(a, b) for a, b in zip(was, now)]
+
+        def _take_latched(self, keys):
+            if not isinstance(keys, list):
+                return super()._take_latched(keys)
+            was, self._latched = self._latched, None
+            return keys if not isinstance(was, list) else [pa.merged_keys(a, b) for a, b in zip(was, keys)]
+
         def seat_keys(self):
             """Each player's keys this frame, from their own device, in player order."""
             pressed = pygame.key.get_pressed()
@@ -207,7 +222,7 @@ def build(pa):
                 if self.timer <= 0:
                     self.vs = PLAYING
             elif self.vs == PLAYING:
-                self.sim.step(dt, self.seat_keys())
+                self.sim.step(dt, self._take_latched(self.seat_keys()))
                 if self.sim.rules.over:
                     self.result = self.sim.rules.over
                     self.match.score_round(self.sim.rules, self.sim.seats)
@@ -278,9 +293,54 @@ def build(pa):
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.RUNNER and not seat.out:
                     seat.player.draw(screen, cam_x, t, blink=self.vs == PLAYING)
+            self._draw_kits(cam_x, t)
             self.particles.draw(screen, cam_x)
             self._draw_tags(screen, cam_x)
             self._draw_hud(screen)
+
+        def _draw_kits(self, cam_x, t):
+            """Every runner's trap (its aim, or it thrown) and bomb (lined up, flying, stuck), drawn
+            by the Game's own code with the sim stepped to that runner's seat, and put back."""
+            sim = self.sim
+            was = sim.seat
+            try:
+                for i, seat in enumerate(sim.seats):
+                    if seat.role != pa.Seat.RUNNER or seat.out:
+                        continue
+                    sim.seat, self._label_seat = seat, i
+                    self._draw_trap_aim(cam_x)
+                    if seat.trap is not None:
+                        pa.traps.draw_trap(pa.screen, seat.trap, cam_x)
+                    self._draw_super(cam_x, t)
+            finally:
+                sim.seat, self._label_seat = was, None
+
+        _label_seat = None                          # the runner whose bomb is being drawn
+
+        def label_for(self, i):
+            """The bomb's key on player *i*'s own device: RB (or its name on their pad), or Q."""
+            devices = self.lobby.devices
+            device = devices[i] if i < len(devices) else KEYBOARD
+            found = None if device == KEYBOARD else self.input.pad(device)
+            if found is not None and self.input.super_on_pad():
+                return pa.pad.label(pa.SUPER_PAD, found.family)
+            return pa.key_label(pa.SUPER_KEY).upper()
+
+        def super_label(self):
+            if getattr(self, 'net', None) is None and self._label_seat is not None:
+                return self.label_for(self._label_seat)
+            return super().super_label()
+
+        @staticmethod
+        def card_bomb(seat):
+            """A runner's bomb, as their card shows it: (state, how full)."""
+            if seat.bomb_on is not None:
+                return 'stuck', 1.0
+            if seat.super_slow > 0 or seat.bomb is not None:
+                return 'throwing', 1.0
+            if seat.super_charge >= pa.SUPER_CHARGE:
+                return 'ready', 1.0
+            return 'charging', seat.super_charge / pa.SUPER_CHARGE
 
         def player_name(self, i):
             """Player *i* as shown: P1-P4, and their name where they gave one (online)."""
@@ -306,14 +366,34 @@ def build(pa):
                 lift = 24 if seat.role == pa.Seat.PHANTOM and self.body_of(i) is sim.rival else 0   # 2v2: not on P1's
                 pa.gfx.blit(screen, tag, (left, int(top - 30 - lift)))
 
+        CARD_H = 74
+        BOMB_RGB = (255, 220, 60)
+
+        def _draw_card_kit(self, screen, seat, x, y, t):
+            """Under a runner's pips: their bomb's meter and whether their trap is ready."""
+            state, full = self.card_bomb(seat)
+            pulse = 0.5 + 0.5 * math.sin(t * 6)
+            colour = {'stuck': (255, int(70 + 90 * pulse), 70), 'throwing': (255, 255, 255),
+                      'ready': pa.hl.mix(self.BOMB_RGB, (255, 255, 255), pulse * 0.6)}.get(state, self.BOMB_RGB)
+            word = text_surface("BOMB", 14, colour if state != 'charging' else (200, 190, 120))
+            pa.gfx.blit(screen, word, (x, y - 1))
+            bx, bw = x + word.get_width() + 6, 92
+            pa.gfx.rect(screen, (40, 44, 70), (bx, y, bw, 10), border_radius=3)
+            if full > 0:
+                pa.gfx.rect(screen, colour, (bx, y, max(2, int(bw * full)), 10), border_radius=3)
+            ready = seat.trap_charge is not None and seat.trap_charge.ready and seat.player.can_trap
+            trap = text_surface("TRAP", 14, pa.traps.COLOUR if ready else (90, 90, 110))
+            pa.gfx.blit(screen, trap, (bx + bw + 12, y - 1))
+
         def _draw_hud(self, screen):
             """Each player's card along the top, and the round's clock in the middle."""
             sim, rules, match = self.sim, self.sim.rules, self.match
-            w = 230
+            t = pygame.time.get_ticks() / 1000
+            w, h = 230, self.CARD_H
             for i, seat in enumerate(sim.seats):
                 x, y = 16 + i * (w + 12), 12
-                pa.gfx.blit(screen, alpha_rect(w, 64, (10, 10, 24, 190), 8), (x, y))
-                pa.gfx.rect(screen, RGB[i], (x, y, w, 64), 2, border_radius=8)
+                pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 190), 8), (x, y))
+                pa.gfx.rect(screen, RGB[i], (x, y, w, h), 2, border_radius=8)
                 if seat.role == pa.Seat.PHANTOM:
                     role, colour = "PHANTOM", (255, 80, 120)
                 elif seat.out:
@@ -335,8 +415,9 @@ def build(pa):
                     p = seat.player
                     for k in range(p.max_health):
                         lit = k < p.health
-                        pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (x + 10 + k * 16, y + 38, 12, 14),
+                        pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (x + 10 + k * 16, y + 34, 12, 12),
                                     border_radius=3)
+                    self._draw_card_kit(screen, seat, x + 10, y + 52, t)
             left = max(0, rules.round_frames - rules.frames) / 60
             clock = text_surface(f"{int(left // 60)}:{int(left % 60):02d}", 40, (240, 240, 255))
             pa.gfx.blit(screen, clock, (WIDTH - clock.get_width() - 24, 14))
@@ -676,7 +757,7 @@ def build_net(pa, lobby=None):
                     self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
                 return
             if self.vs == PLAYING:
-                keys = self.input.game_keys(pygame.key.get_pressed())
+                keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
                 bits = netplay.mask(keys)
                 if self._viewing():                     # VIEW held: A B X Y are chat's
                     bits &= netplay.mask(game_keys_of(netplay.KEYS[1], netplay.KEYS[2]))

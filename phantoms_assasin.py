@@ -11484,7 +11484,7 @@ class Game:
     # FRIENDS: a challenge for a friend (a new street, its code on the clipboard at the end),
     # a friend's to answer (their code pasted: their ghost races you), and local versus.  The
     # approved menu's PLAY WITH FRIENDS, ahead of its rooms (multiplayer design, 11 November).
-    FRIENDS = ('new', 'paste', 'versus')
+    FRIENDS = ('new', 'paste', 'versus', 'online')
     FRIENDS_INFO = {
         'new': ("CHALLENGE", (0, 255, 255), "A FRIEND",
                 ["A new street, by the", "Daily Run's rules.", "At the end your run is a code:", "paste it to them."]),
@@ -11492,6 +11492,8 @@ class Game:
                   ["Copy the code they sent,", "then pick this.", "Their ghost runs beside you", "on their street."]),
         'versus': ("VERSUS", (255, 200, 50), "ON THIS SCREEN",
                    ["2-4 players, a controller", "each (or the keyboard).", "Everyone is the Phantom", "once."]),
+        'online': ("ONLINE", (57, 255, 20), "VERSUS, A PC EACH",
+                   ["Host a room and send", "its code, or join one", "with a friend's code.", "Up to 4 players."]),
     }
 
     def open_friends(self):
@@ -11512,6 +11514,8 @@ class Game:
             self.start_game(intro=True, challenge=challenges.Run(ch.seed, ch))
         elif choice == 'versus':
             self.handoff = 'versus'
+        elif choice == 'online':
+            self.handoff = 'online'
 
     def _friend_cards(self):
         left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, self.MODES_GAP, 300
@@ -14817,6 +14821,13 @@ def _versus():
     return versus_game.build(sys.modules[__name__])()
 
 
+def _online(lobby=None):
+    """Versus online, on the window the game has open: its own HOST / JOIN screen, or straight into
+    a *lobby* (netplay.NetLobby) already hosting or joining."""
+    from phantom_chase import versus_game
+    return versus_game.build_net(sys.modules[__name__], lobby)()
+
+
 def _back_to_menu():
     """The game again, straight to its menu: back from local versus."""
     game = Game()
@@ -14846,7 +14857,7 @@ def main(argv=None):
             lobby = netplay.NetLobby.joining(where, int(port or netplay.PORT))
         else:
             lobby = netplay.NetLobby.hosting(args.host)
-        game = versus_game.build_net(sys.modules[__name__], lobby)()
+        game = _online(lobby)
         print("versus online:", "joining " + args.join if args.join else f"hosting on port {lobby.link.port}")
     elif args.versus:
         game = _versus()
@@ -14860,8 +14871,8 @@ def main(argv=None):
     _fine_system_timer()
     try:
         handoff = game.run()
-        while handoff is not None:              # FRIENDS -> local versus, and back to the menu
-            game = _versus() if handoff == 'versus' else _back_to_menu()
+        while handoff is not None:              # FRIENDS -> versus, here or online, and back to the menu
+            game = (_versus() if handoff == 'versus' else _online() if handoff == 'online' else _back_to_menu())
             handoff = game.run()
     except SystemExit:
         raise

@@ -257,3 +257,21 @@ def test_chat_never_reaches_the_run():
     hub.tick()
     b.receive()
     assert len(b.extra) == netplay.Chat.COPIES and b.confirmed[0] == b.delay - 1
+
+
+# ---- room codes ------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('ip, port', [('192.168.29.155', 7477), ('10.0.0.2', 1), ('255.255.255.255', 65535),
+                                      ('127.0.0.1', 50123)])
+def test_a_room_code_names_its_host_however_it_is_typed(ip, port):
+    code = netplay.room_code(ip, port)
+    assert code.startswith('PC-') and len(code) == 14
+    for typed in (code, code.lower(), code.replace('-', ' '), code[3:].replace('-', ''), f"join me!! {code} :)",
+                  code.replace('0', 'O').replace('1', 'I')):
+        assert netplay.parse_room_code(typed) == (ip, port), typed
+
+
+@pytest.mark.parametrize('text', ['', 'hello there', 'PC-12345', 'PC-ZZZZZ-ZZZZZ'])
+def test_anything_else_is_not_a_room_code(text):
+    with pytest.raises(ValueError):
+        netplay.parse_room_code(text)

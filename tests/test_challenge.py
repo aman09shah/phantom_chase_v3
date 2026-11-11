@@ -169,3 +169,9 @@ def test_versus_is_handed_the_window_from_friends(g):
     g.open_friends()
     g.friends_go('versus')
     assert g.handoff == 'versus'
+
+
+def test_online_versus_is_handed_the_window_from_friends(g):
+    g.open_friends()
+    g.friends_go('online')
+    assert g.handoff == 'online'

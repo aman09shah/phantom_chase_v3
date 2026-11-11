@@ -290,3 +290,87 @@ def test_holding_view_keeps_the_face_buttons_out_of_the_run(monkeypatch, tmp_pat
         assert friend.chat.said[1][0] == "NICE!"                 # VIEW + A: the first phrase, said
     finally:
         hl.link.close(), jl.link.close()
+
+
+# ---- ONLINE: host a room, join with its code ------------------------------------------------------
+
+def _key(char=None, key=None, mod=0):
+    return pg.event.Event(pg.KEYDOWN, key=key if key is not None else ord(char.lower()), mod=mod,
+                          unicode=char or '', scancode=0)
+
+
+def test_a_room_s_code_is_copied_for_the_host_and_pasted_in_by_a_friend(monkeypatch, tmp_path):
+    import time
+    from phantom_chase import challenge, netplay
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    clip = {'text': ''}
+    monkeypatch.setattr(challenge, 'copy', lambda t: clip.update(text=t) or True)
+    monkeypatch.setattr(challenge, 'paste', lambda: clip['text'])
+    host, friend = versus_game.build_net(game)(), versus_game.build_net(game)()
+    try:
+        assert host.vs == friend.vs == versus_game.ONLINE
+        host.draw()
+        host.handle_event(_key(key=pg.K_RETURN))                    # HOST A ROOM
+        assert host.vs == versus_game.NET_LOBBY and host.copied and clip['text'] == host.code
+        assert netplay.parse_room_code(host.code)[1] == host.net.link.port
+        host.draw()
+        friend.handle_event(_key(key=pg.K_RIGHT))                   # JOIN WITH A CODE
+        friend.handle_event(_key(key=pg.K_RETURN))                  # ...from the clipboard
+        assert friend.vs == versus_game.NET_LOBBY and friend.net.host[1] == host.net.link.port
+        for _ in range(300):
+            host.update(STEP), friend.update(STEP)
+            if host.net.players() == 2 and friend.net.seat == 1:
+                break
+            time.sleep(0.002)
+        assert host.net.players() == 2 and friend.net.seat == 1
+    finally:
+        for g in (host, friend):
+            if g.net is not None:
+                g.net.link.close()
+
+
+def test_a_code_can_be_typed_and_a_wrong_one_says_so(monkeypatch, tmp_path):
+    from phantom_chase import challenge, netplay
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    monkeypatch.setattr(challenge, 'paste', lambda: 'not a code')
+    g = versus_game.build_net(game)()
+    g.handle_event(_key(key=pg.K_RIGHT))
+    g.handle_event(_key(key=pg.K_RETURN))                           # nothing typed, nothing pasted
+    assert g.vs == versus_game.ONLINE and g.note
+    for ch in "PC12345":
+        g.handle_event(_key(ch))
+    g.handle_event(_key(key=pg.K_RETURN))
+    assert g.vs == versus_game.ONLINE and "ROOM CODE" in g.note
+    g.draw()
+    code = netplay.room_code('127.0.0.1', 50999)
+    g.typed = ''
+    for ch in code.replace('-', ''):
+        g.handle_event(_key(ch))
+    g.handle_event(_key(key=pg.K_RETURN))
+    try:
+        assert g.vs == versus_game.NET_LOBBY and g.net.host == ('127.0.0.1', 50999)
+    finally:
+        g.net.link.close()
+
+
+def test_on_a_pad_the_d_pad_chooses_and_a_goes(monkeypatch, tmp_path):
+    from phantom_chase import challenge
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    monkeypatch.setattr(challenge, 'copy', lambda t: True)
+    g = versus_game.build_net(game)()
+    pad_ = FakePad()
+    g.input.joysticks[5] = pad_
+    pad_.hat = (1, 0)                                               # D-pad right
+    g.update(STEP)
+    pad_.hat = (0, 0)
+    g.update(STEP)
+    assert g.choice == 'join'
+    pad_.hat = (-1, 0)
+    g.update(STEP)
+    pad_.hat = (0, 0)
+    pad_.buttons = {0}                                              # A
+    g.update(STEP)
+    try:
+        assert g.choice == 'host' and g.vs == versus_game.NET_LOBBY
+    finally:
+        g.net.link.close()

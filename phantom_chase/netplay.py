@@ -468,3 +468,39 @@ class Chat:
         """What *seat* is saying right now, or None."""
         said = self.said.get(seat)
         return said[0] if said and now - said[1] < self.SHOWN_S else None
+
+
+# ---- room codes ----------------------------------------------------------------------------
+# A room's code is where its host is: its address and port, ten letters and digits.  Read
+# aloud or typed, a code has no O, I, L or U to confuse (Crockford's base 32), and reading one
+# back takes them as the 0, 1, 1 and V they look like.  Once rooms go through EOS, a code will
+# name an EOS lobby instead; what a player does with it stays the same.
+
+_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+_LOOKS_LIKE = {'O': '0', 'I': '1', 'L': '1', 'U': 'V'}
+CODE_PREFIX = 'PC-'
+
+
+def room_code(ip, port):
+    """The code for a room hosted at *ip*:*port*: PC-XXXXX-XXXXX."""
+    n = int.from_bytes(socket.inet_aton(ip) + struct.pack('>H', port), 'big')
+    letters = ''.join(_ALPHABET[(n >> (5 * i)) & 31] for i in reversed(range(10)))
+    return f"{CODE_PREFIX}{letters[:5]}-{letters[5:]}"
+
+
+def parse_room_code(text):
+    """(ip, port) from a room code, wherever it is in *text*, however it was typed (any case,
+    dashes or spaces or none, an O for a 0); ValueError if there is none."""
+    import re
+    flat = ''.join(_LOOKS_LIKE.get(ch, ch) for ch in re.sub(r'[\s_-]', '', (text or '').upper()))
+    found = re.search(r'PC([%s]{10})' % _ALPHABET, flat)
+    letters = found.group(1) if found else (flat if len(flat) == 10 and all(c in _ALPHABET for c in flat) else '')
+    if len(letters) != 10:
+        raise ValueError("that's not a room code")
+    n = 0
+    for ch in letters:
+        n = n * 32 + _ALPHABET.index(ch)
+    if n >> 48:
+        raise ValueError("that's not a room code")
+    raw = n.to_bytes(6, 'big')
+    return socket.inet_ntoa(raw[:4]), struct.unpack('>H', raw[4:])[0]

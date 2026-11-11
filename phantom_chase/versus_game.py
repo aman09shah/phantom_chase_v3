@@ -100,7 +100,8 @@ def build(pa):
             if pad_device is None:
                 return set()
             out = set()
-            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y')):
+            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y'),
+                                  ('switch', 'dpad_left'), ('switch', 'dpad_right')):
                 try:
                     if pad_device.held(control):
                         out.add(name)
@@ -397,6 +398,7 @@ def build(pa):
 
 
 NET_LOBBY = 'net_lobby'
+ONLINE = 'online'                   # HOST A ROOM / JOIN WITH A CODE, before there is a lobby
 
 
 def lan_address():
@@ -412,31 +414,89 @@ def lan_address():
         probe.close()
 
 
-def build_net(pa, lobby):
-    """Versus over the network: *lobby* is a netplay.NetLobby, hosting or joining.  One player a
-    machine, on its keyboard or any pad; each round a rollback netplay.Session (phantom_chase/
-    netplay.py) steps everyone's inputs on every machine."""
+def build_net(pa, lobby=None):
+    """Versus over the network: *lobby* is a netplay.NetLobby, hosting or joining, or None to choose
+    on the game's own screen (HOST A ROOM / JOIN WITH A CODE).  One player a machine, on its
+    keyboard or any pad; each round a rollback netplay.Session (phantom_chase/netplay.py) steps
+    everyone's inputs on every machine."""
+    from phantom_chase import challenge
     Base = build(pa)
 
     class NetVersusGame(Base):
         def __init__(self):
             super().__init__()
-            self.net = lobby
-            self.vs = NET_LOBBY
             self.session = None
             self.chat = None
             self._chat_keys, self._chat_held = set(), set()
-            self.address = f"{lan_address()}:{lobby.link.port}"
+            self.choice, self.typed, self.note = 'host', '', None
+            self.code, self.copied = None, False
+            self.net = None
+            if lobby is None:
+                self.vs = ONLINE
+            else:
+                self._enter(lobby)
+
+        def _enter(self, net):
+            """Into the room's lobby, hosting or joining."""
+            self.net = net
+            self.vs = NET_LOBBY
+            self.address = f"{lan_address()}:{net.link.port}"
+            if net.host is None:                        # hosting: the code, ready to paste
+                self.code = netplay.room_code(lan_address(), net.link.port)
+                self.copied = challenge.copy(self.code)
+
+        def host_room(self):
+            try:
+                net = netplay.NetLobby.hosting(netplay.PORT)
+            except OSError:                             # the usual port is taken: any will do
+                net = netplay.NetLobby.hosting(0)
+            self._enter(net)
+
+        def join_room(self, text):
+            """Join the room *text* names; False (and a note why) if it names none."""
+            try:
+                ip, port = netplay.parse_room_code(text)
+            except ValueError as why:
+                self.note = f"{why}.".upper()
+                return False
+            self._enter(netplay.NetLobby.joining(ip, port))
+            return True
 
         def handle_event(self, event):
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                self.net.link.close()
+                if self.net is not None:
+                    self.net.link.close()
                 self.handoff = 'menu'
                 return True
             if event.type == pygame.QUIT:
-                self.net.link.close()
+                if self.net is not None:
+                    self.net.link.close()
                 return False
+            if self.vs == ONLINE and event.type == pygame.KEYDOWN:
+                self._online_key(event)
+                return True
             return super().handle_event(event)
+
+        def _online_key(self, event):
+            """HOST / JOIN: LEFT and RIGHT choose, ENTER goes; on JOIN, letters type the code."""
+            if event.key in (pygame.K_LEFT, pygame.K_RIGHT) and not self.typed:
+                self.choice = 'join' if self.choice == 'host' else 'host'
+            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self._online_go()
+            elif self.choice == 'join' and event.key == pygame.K_BACKSPACE:
+                self.typed = self.typed[:-1]
+            elif self.choice == 'join' and event.key == pygame.K_v and event.mod & pygame.KMOD_CTRL:
+                self.typed = challenge.paste().strip()[:24]
+            elif self.choice == 'join' and getattr(event, 'unicode', '') and event.unicode.isalnum() and len(self.typed) < 16:
+                self.typed += event.unicode.upper()
+
+        def _online_go(self):
+            if self.choice == 'host':
+                self.host_room()
+            elif self.typed:
+                self.join_room(self.typed)
+            elif not self.join_room(challenge.paste()):
+                self.note = "COPY THE CODE YOUR FRIEND SENT, OR TYPE IT, THEN ENTER"
 
         # ---- the match, kept in step -------------------------------------------------------
         def _begin(self):
@@ -506,6 +566,13 @@ def build_net(pa, lobby):
 
         def update(self, dt):
             fresh = self._pressed()
+            if self.vs == ONLINE:                       # a pad: A goes, the stick or D-pad chooses
+                for _, control in fresh:
+                    if control in ('join', 'start'):
+                        self._online_go()
+                    elif control in ('mode', 'switch'):
+                        self.choice = 'join' if self.choice == 'host' else 'host'
+                return
             if self.vs == NET_LOBBY:
                 self.net.poll()
                 hosting = self.net.host is None
@@ -537,14 +604,46 @@ def build_net(pa, lobby):
 
         # ---- drawing -----------------------------------------------------------------------
         def draw(self):
-            if self.vs != NET_LOBBY:
+            if self.vs not in (NET_LOBBY, ONLINE):
                 super().draw()
                 return
             pa.frame_surface()
             screen = pa.screen
             pa.gfx.set_clip(screen, None)
-            self._draw_net_lobby(screen)
+            if self.vs == ONLINE:
+                self._draw_online(screen)
+            else:
+                self._draw_net_lobby(screen)
             pa.present()
+
+        def _draw_online(self, screen):
+            """HOST A ROOM / JOIN WITH A CODE."""
+            t = pygame.time.get_ticks() / 1000
+            self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
+            title = text_surface("VERSUS ONLINE", 64, (255, 255, 255))
+            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 70))
+            w, h, gap = 420, 240, 40
+            for k, (key, name, lines) in enumerate((
+                    ('host', "HOST A ROOM", ["You get a code to send", "to up to three friends."]),
+                    ('join', "JOIN WITH A CODE", ["Copy the code a friend sent", "(or type it), then ENTER."]))):
+                x, y = WIDTH // 2 - w - gap // 2 + k * (w + gap), 190
+                chosen = self.choice == key
+                colour = (57, 255, 20) if chosen else (90, 110, 100)
+                pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 215), 14), (x, y))
+                pa.gfx.rect(screen, colour, (x, y, w, h), 3 if chosen else 1, border_radius=14)
+                head = text_surface(name, 40, colour)
+                pa.gfx.blit(screen, head, (x + w // 2 - head.get_width() // 2, y + 30))
+                for i, line in enumerate(lines):
+                    surf = text_surface(line, 24, (215, 215, 230))
+                    pa.gfx.blit(screen, surf, (x + w // 2 - surf.get_width() // 2, y + 100 + 32 * i))
+                if key == 'join' and self.typed:
+                    field = text_surface(self.typed, 32, (255, 255, 255))
+                    pa.gfx.blit(screen, field, (x + w // 2 - field.get_width() // 2, y + 180))
+            if self.note:
+                note = text_surface(self.note, 24, (255, 90, 90))
+                pa.gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, 470))
+            keys = text_surface("LEFT / RIGHT  CHOOSE     ENTER / A  GO     ESC  BACK", 22, (170, 170, 200))
+            pa.gfx.blit(screen, keys, (WIDTH // 2 - keys.get_width() // 2, HEIGHT - 80))
 
         def _draw_round(self, screen):
             super()._draw_round(screen)
@@ -585,8 +684,11 @@ def build_net(pa, lobby):
             hosting = self.net.host is None
             lines = [("VERSUS ONLINE", 64, (255, 255, 255))]
             if hosting:
-                lines += [("HOSTING.  FRIENDS JOIN WITH:", 24, (200, 200, 230)),
-                          (f"python phantoms_assasin.py --join {self.address}", 26, (0, 255, 255))]
+                lines += [("YOUR ROOM'S CODE" + ("  (COPIED: PASTE IT TO YOUR FRIENDS)" if self.copied else ""),
+                           24, (200, 200, 230)),
+                          (self.code or self.address, 48, (0, 255, 255)),
+                          ("ON THE SAME NETWORK IT JUST WORKS; OVER THE INTERNET YOUR PORT "
+                           f"{self.net.link.port} HAS TO BE OPEN", 18, (150, 150, 175))]
                 for seat, address in sorted(self.net.roster.items()):
                     who = "YOU" if address is None else address[0]
                     lines.append((f"P{seat + 1}   {who}", 28, RGB[seat]))

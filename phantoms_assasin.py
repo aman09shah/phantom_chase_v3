@@ -1055,9 +1055,10 @@ class Camera:
         self.follow(player_x, scroll_speed)
         self.settle()
 
-    def follow(self, player_x, scroll_speed):
-        """Where it looks: the world reads this (SimCore), so it is the world's to move."""
-        target = player_x - SPAWN_X
+    def follow(self, player_x, scroll_speed, at=SPAWN_X):
+        """Where it looks, with *player_x* *at* that far from the screen's left: the world
+        reads this (SimCore), so it is the world's to move."""
+        target = player_x - at
         self.x += (target - self.x) * 0.12
 
     def settle(self):
@@ -2972,7 +2973,15 @@ class ChaserEnemy:
         self.current_action = 'pilot'
         steer = -1 if pad.back else 1
         self.facing = steer
-        pace = self.RETREAT_MULT if steer < 0 else (self.sprint_mult if pad.sprint else 1.0)
+        if not pad.sprint:
+            self.sprint_dry = False     # run dry, it sprints again once DASH is let go
+        sprinting = pad.sprint and steer > 0 and self.sprint_fuel > 0 and not self.sprint_dry
+        if sprinting:                   # on a tank: held for good it caught everyone in seconds
+            self.sprint_fuel -= 1
+            self.sprint_dry = self.sprint_fuel <= 0
+        else:
+            self.sprint_fuel = min(VERSUS_SPRINT_S * FPS, self.sprint_fuel + VERSUS_SPRINT_S / VERSUS_SPRINT_RECHARGE_S)
+        pace = self.RETREAT_MULT if steer < 0 else (self.sprint_mult if sprinting else 1.0)
         self.target_vx = steer * self.speed * pace
         if pad.jump and self.on_ground:
             self.vy = self.jump_power
@@ -3728,6 +3737,8 @@ class ChaserEnemy:
     banner_span = None              # (left, right) the HUD leaves free across the band; the Game sets it
     rng = random                    # where its shots are rolled: SimCore hands it the run's own stream
     pilot = None                    # a person's PhantomPad when a person plays it (SimCore._build_phantom)
+    sprint_fuel = VERSUS_SPRINT_S * 60      # frames of sprint left in a person's Phantom's tank
+    sprint_dry = False              # ...run dry with DASH still held
 
     @staticmethod
     def ability_text(announce):
@@ -6965,15 +6976,17 @@ class _Masked:
 class PhantomPad:
     """What a person playing the Phantom asks of it this frame, read from the same buttons a
     runner plays with: it runs on by itself; HOLDBACK turns it back, DASH is its sprint, JUMP
-    jumps, SHOOT fires and SUPER uses its ability.  One control scheme for both roles, so
+    jumps, SHOOT fires, SUPER uses its ability and BREAKTHROUGH (B) calls in the Heli (versus).
+    One control scheme for both roles, so
     swapping who is the Phantom each round asks no one to learn another."""
-    __slots__ = ('back', 'sprint', 'jump', 'ability', 'shoot')
+    __slots__ = ('back', 'sprint', 'jump', 'ability', 'shoot', 'call_in')
     BACK, SPRINT = (pygame.K_LEFT,), (pygame.K_LSHIFT, pygame.K_RSHIFT)
-    JUMP, ABILITY, SHOOT = (pygame.K_SPACE, pygame.K_UP), (SUPER_KEY, BREAKTHROUGH_KEY), (pygame.K_f,)
+    JUMP, ABILITY, SHOOT = (pygame.K_SPACE, pygame.K_UP), (SUPER_KEY,), (pygame.K_f,)
+    CALL_IN = (BREAKTHROUGH_KEY,)
 
-    def __init__(self, back=False, sprint=False, jump=False, ability=False, shoot=False):
+    def __init__(self, back=False, sprint=False, jump=False, ability=False, shoot=False, call_in=False):
         self.back, self.sprint = back, sprint
-        self.jump, self.ability, self.shoot = jump, ability, shoot     # fresh presses
+        self.jump, self.ability, self.shoot, self.call_in = jump, ability, shoot, call_in   # fresh presses
 
     @classmethod
     def read(cls, keys, before=None):
@@ -6984,7 +6997,7 @@ class PhantomPad:
         def pressed(codes):
             return held(keys, codes) and not held(before, codes)
         return cls(back=held(keys, cls.BACK), sprint=held(keys, cls.SPRINT), jump=pressed(cls.JUMP),
-                   ability=pressed(cls.ABILITY), shoot=pressed(cls.SHOOT))
+                   ability=pressed(cls.ABILITY), shoot=pressed(cls.SHOOT), call_in=pressed(cls.CALL_IN))
 
 
 class Seat:
@@ -7009,6 +7022,9 @@ class Seat:
         self.owned_abilities = {} if owned_abilities is None else owned_abilities
         self.player = None
         self.ran_from = 0.0
+        self.out = None                 # how a runner went out of the round, if they have
+        self.out_at = None              # ...and when (the rules' frame)
+        self.snared = 0                 # frames left slowed by another runner (versus)
 
 
 def _seat_state(name):
@@ -7036,6 +7052,7 @@ class SimCore:
     particles = senses.Senses()
     camera = senses.Senses()
     fx_mode = senses.LIVE
+    rules = None                    # a room's rules (phantom_chase/versus.py); None on your own
 
     def __init__(self, particles, sound, camera, owned_abilities=None,
                  controller_factory=None, runs_played=None):
@@ -7085,6 +7102,8 @@ class SimCore:
 
     def _reset_seat(self):
         """Clear the stepped seat's part of the run."""
+        self.seat.out = self.seat.out_at = None
+        self.seat.snared = 0
         self.score = 0
         self.player = None
         self.blasts = []                # Adrenaline Rush: the blasts of catches lived through
@@ -7144,7 +7163,7 @@ class SimCore:
     def _bring_threats(self):
         """The calendar's arrivals: each comes once the runner is past the clear street that
         opens its district, and stays for the rest of the run."""
-        if not self.calendar:
+        if not self.calendar or self.rules is not None:     # in a room, the Phantom calls them in
             return
         chunk = districts.chunk_at(self.player.world_x)
         for threat, district in ((self.cyber_gun, CYBER_GUN_FROM_DISTRICT), (self.heli_bomber, HELI_FROM_DISTRICT)):
@@ -7703,6 +7722,7 @@ class SimCore:
         return {'died': False, 'district': None, 'district_reward': None, 'perfect': False, 'setpiece': None,
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
                 'super': None,     # 'slow', 'thrown', 'stuck', 'lost' or 'detonated'
+                'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
 
     def step(self, dt, keys):
@@ -7722,7 +7742,12 @@ class SimCore:
         seats = self.seats
         keyset = keys if len(seats) > 1 else (keys,)
         events = {seat: self._events() for seat in seats}
+        if self.rules is not None:
+            self.rules.before(self)
         runners = self.runners
+        if not runners:                         # everyone is out: the round is over
+            self.frame += 1
+            return [events[seat] for seat in seats]
         for seat in runners:
             self.seat = seat
             for blast in self.blasts:
@@ -7754,6 +7779,9 @@ class SimCore:
             self._pickups(events[seat])
         self.seat = self._lead()
         self._settle()
+        if self.rules is not None:
+            self.rules.after(self, events)
+            runners = self.runners
         for seat in runners:
             self.seat = seat
             self._end(events[seat], watch, body_before)
@@ -7854,7 +7882,9 @@ class SimCore:
             for seat in runners:
                 self.seat = seat
                 self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
+                health = self.player.health
                 if self.enemy.check_contact(self.player, self.sound, self.particles, self.camera):
+                    events[seat]['caught'] = self.player.health < health
                     self.adrenaline(events[seat])
         if self.echo is not None:
             echo = self.echo
@@ -8060,7 +8090,8 @@ class SimCore:
 
     def _settle(self):
         """The camera on the runner furthest on, and the street behind tidied."""
-        self.camera.follow(self.player.world_x, self.player.scroll_speed)
+        self.camera.follow(self.player.world_x, self.player.scroll_speed,
+                           SPAWN_X if self.rules is None else self.rules.lead_at)
         self.camera.settle()
         if self.heli_bomber:
             self.heli_bomber.place(self.camera.x)
@@ -8126,7 +8157,8 @@ class SimCore:
 
     @property
     def runners(self):
-        return [seat for seat in self.seats if seat.role == Seat.RUNNER]
+        """The runners still in the run."""
+        return [seat for seat in self.seats if seat.role == Seat.RUNNER and not seat.out]
 
 
 for _name in Seat.STATE:

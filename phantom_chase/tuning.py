@@ -678,3 +678,13 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 
 # ---- multiplayer -------------------------------------------------------------------------------
 VERSUS_SPAWN_GAP = 60           # px between runners at the start of a run with more than one
+VERSUS_LEAD_AT = 760            # px from the screen's left where the runner furthest on is held
+VERSUS_EDGE_PX = 0              # a runner wholly past the left edge by this much is caught
+VERSUS_PHANTOM_EDGE_PX = 40     # the Phantom is never further back than this from the left edge
+VERSUS_ROUND_S = 75.0           # a round the runners last this long is theirs
+VERSUS_SNARE_FRAMES = 60        # a runner hit by another's shot or dash is slowed this long...
+VERSUS_SNARE_PACE = 0.6         # ...to this share of their pace
+VERSUS_CALL_S = 7.0             # the Heli, called in by the Phantom's player, stays this long
+VERSUS_CALL_COOLDOWN_S = 25.0   # ...and can be called again this long after it was
+VERSUS_SPRINT_S = 3.0           # a person's Phantom sprints this long on a full tank...
+VERSUS_SPRINT_RECHARGE_S = 6.0  # ...which fills from empty in this long, not sprinting

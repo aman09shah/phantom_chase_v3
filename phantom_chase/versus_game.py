@@ -330,7 +330,8 @@ def build(pa):
                 ("SUPER: ITS TRICK  -  B: CALL IN THE HELI", 20, (220, 220, 235)),
                 ("RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
                 (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),
-            ])
+            ] + ([("QUICK-CHAT: 1-6, OR HOLD VIEW + A B X Y", 18, (170, 170, 200))]
+                 if getattr(self, 'chat', None) is not None else []))
 
         def _draw_round_over(self, screen):
             m = self.match
@@ -423,6 +424,8 @@ def build_net(pa, lobby):
             self.net = lobby
             self.vs = NET_LOBBY
             self.session = None
+            self.chat = None
+            self._chat_keys, self._chat_held = set(), set()
             self.address = f"{lan_address()}:{lobby.link.port}"
 
         def handle_event(self, event):
@@ -446,6 +449,60 @@ def build_net(pa, lobby):
             super().start_round()
             self.session = netplay.Session(self.sim, self.match.players, self.net.seat, self.net.link,
                                            epoch=self.match.round)
+            if self.chat is None:
+                self.chat = netplay.Chat(self.net.seat)
+
+        CHAT_KEYS = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6)
+        CHAT_PAD = ('a', 'b', 'x', 'y')         # with VIEW held: the first four phrases
+
+        def _chat_pressed(self, fresh_keys):
+            """The phrase asked for this frame, or None: 1-6 on the keyboard, VIEW + a face button."""
+            for i, key in enumerate(self.CHAT_KEYS):
+                if key in fresh_keys:
+                    return i
+            for device in self.input.joysticks:
+                pad_device = self.input.pad(device)
+                try:
+                    if pad_device is None or not pad_device.held('back'):
+                        continue
+                    for i, control in enumerate(self.CHAT_PAD):
+                        held = pad_device.held(control)
+                        was = (device, control) in self._chat_held
+                        if held:
+                            self._chat_held.add((device, control))
+                        else:
+                            self._chat_held.discard((device, control))
+                        if held and not was:
+                            return i
+                except (pygame.error, KeyError, IndexError):
+                    pass
+            return None
+
+        def _viewing(self):
+            """VIEW held on a pad: its face buttons are chat's, not the run's, until it is let go."""
+            for device in self.input.joysticks:
+                pad_device = self.input.pad(device)
+                try:
+                    if pad_device is not None and pad_device.held('back'):
+                        return True
+                except (pygame.error, KeyError, IndexError):
+                    pass
+            return False
+
+        def _talk(self):
+            """Quick-chat, every frame after the match has begun: what came, and what was asked."""
+            now = pygame.time.get_ticks() / 1000
+            if self.session is not None:
+                if self.vs != PLAYING:
+                    self.session.receive()              # between rounds: chat still comes
+                self.chat.take(self.session.extra, now)
+                self.session.extra.clear()
+            pressed = pygame.key.get_pressed()
+            fresh = {k for k in self.CHAT_KEYS if pressed[k] and k not in self._chat_keys}
+            self._chat_keys = {k for k in self.CHAT_KEYS if pressed[k]}
+            phrase = self._chat_pressed(fresh)
+            if phrase is not None:
+                self.chat.say(self.net.link, range(self.match.players), phrase, now)
 
         def update(self, dt):
             fresh = self._pressed()
@@ -459,10 +516,14 @@ def build_net(pa, lobby):
                 if self.net.started:
                     self._begin()
                 return
+            self._talk()
             if self.vs == PLAYING:
                 keys = self.input.game_keys(pygame.key.get_pressed())
+                bits = netplay.mask(keys)
+                if self._viewing():                     # VIEW held: A B X Y are chat's
+                    bits &= netplay.mask(game_keys_of(netplay.KEYS[1], netplay.KEYS[2]))
                 if self.session.frame + self.session.delay not in self.session.inputs[self.session.local]:
-                    self.session.press(netplay.mask(keys))
+                    self.session.press(bits)
                 self.session.tick()
                 rules = self.sim.rules
                 if rules.over and self.session.settled() >= self.sim.frame - 1:     # settled: everyone agrees
@@ -490,6 +551,8 @@ def build_net(pa, lobby):
             s = self.session
             if s is None:
                 return
+            if self.chat is not None:
+                self._draw_bubbles(screen)
             note = None
             if s.desync is not None:
                 note = (f"OUT OF STEP WITH P{s.desync[0] + 1}: THIS MATCH CAN'T BE TRUSTED", (255, 90, 90))
@@ -499,6 +562,22 @@ def build_net(pa, lobby):
             if note:
                 tag = text_surface(note[0], 26, note[1])
                 pa.gfx.blit(screen, tag, (WIDTH // 2 - tag.get_width() // 2, 100))
+
+        def _draw_bubbles(self, screen):
+            """What each player just said, in a bubble over them."""
+            now = pygame.time.get_ticks() / 1000
+            cam_x = self.camera.get_x()
+            for i in range(self.match.players):
+                words = self.chat.showing(i, now)
+                if words is None or self.sim.seats[i].out:
+                    continue
+                body = self.body_of(i)
+                tag = text_surface(words, 24, (20, 20, 30))
+                w, h = tag.get_width() + 20, tag.get_height() + 10
+                x = min(max(4, int(body.world_x - cam_x - w / 2)), WIDTH - w - 4)
+                y = int(body.y - body.height - 90)
+                pa.gfx.blit(screen, alpha_rect(w, h, (*RGB[i], 235), 10), (x, y))
+                pa.gfx.blit(screen, tag, (x + 10, y + 5))
 
         def _draw_net_lobby(self, screen):
             t = pygame.time.get_ticks() / 1000
@@ -536,3 +615,11 @@ def build_net(pa, lobby):
                 y += surf.get_height() + 22
 
     return NetVersusGame
+
+
+def game_keys_of(*codes):
+    """Held keys with just *codes* down: what is left of a frame's input while VIEW is held."""
+    class _Only:
+        def __getitem__(self, code):
+            return code in codes
+    return _Only()

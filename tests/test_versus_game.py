@@ -225,3 +225,68 @@ def test_a_host_and_a_friend_play_a_whole_match_and_agree_on_it(monkeypatch, tmp
     finally:
         host_lobby.link.close()
         join_lobby.link.close()
+
+
+def _started_pair(monkeypatch, tmp_path):
+    """A host and a friend over localhost UDP, their match begun."""
+    import time
+    from phantom_chase import netplay
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    hl = netplay.NetLobby.hosting(port=0)
+    jl = netplay.NetLobby.joining('127.0.0.1', hl.link.port)
+    host, friend = versus_game.build_net(game, hl)(), versus_game.build_net(game, jl)()
+    for _ in range(300):
+        host.update(STEP), friend.update(STEP)
+        if hl.players() == 2 and jl.seat == 1:
+            break
+        time.sleep(0.002)
+    hl.start(77)
+    for _ in range(300):
+        host.update(STEP), friend.update(STEP)
+        if friend.vs != versus_game.NET_LOBBY:
+            break
+        time.sleep(0.002)
+    assert host.vs == friend.vs == INTRO
+    return host, friend, hl, jl
+
+
+def test_quick_chat_crosses_the_network_and_shows_over_the_sender(monkeypatch, tmp_path):
+    import time
+    host, friend, hl, jl = _started_pair(monkeypatch, tmp_path)
+    try:
+        keys = {'host': NoKeys(), 'friend': NoKeys()}
+        whose = {'now': 'host'}
+        monkeypatch.setattr(versus_game.pygame.key, 'get_pressed', lambda: keys[whose['now']])
+        keys['host'] = NoKeys({pg.K_1: True})
+        whose['now'] = 'host'
+        host.update(STEP)
+        for _ in range(100):
+            whose['now'] = 'friend'
+            friend.update(STEP)
+            whose['now'] = 'host'
+            host.update(STEP)
+            if friend.chat.showing(0, pg.time.get_ticks() / 1000):
+                break
+            time.sleep(0.002)
+        assert friend.chat.showing(0, pg.time.get_ticks() / 1000) == "NICE!"
+        whose['now'] = 'friend'
+        friend.draw()                                            # the bubble, over P1
+    finally:
+        hl.link.close(), jl.link.close()
+
+
+def test_holding_view_keeps_the_face_buttons_out_of_the_run(monkeypatch, tmp_path):
+    host, friend, hl, jl = _started_pair(monkeypatch, tmp_path)
+    try:
+        pad_ = FakePad()
+        friend.input.joysticks[3] = pad_
+        for _ in range(int(INTRO_S * 60) + 2):
+            friend.update(STEP)
+        assert friend.vs == PLAYING
+        pad_.buttons = {6, 0}                                    # VIEW + A: chat, not a jump
+        friend.update(STEP)
+        mine = friend.session.inputs[friend.session.local]
+        assert mine[max(mine)] & 1 == 0                          # no jump went in
+        assert friend.chat.said[1][0] == "NICE!"                 # VIEW + A: the first phrase, said
+    finally:
+        hl.link.close(), jl.link.close()

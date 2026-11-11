@@ -35,6 +35,8 @@ KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, 
 
 INPUTS, DIGEST = 1, 2
 HELLO, WELCOME, START = 10, 11, 12      # the lobby's (NetLobby)
+CHAT = 20                               # a quick-chat phrase: (kind, seat, phrase, its number)
+PHRASES = ("NICE!", "GG", "RUN!", "OOPS!", "SO CLOSE!", "COME ON!")     # all there is to say: no typing
 _INPUTS = struct.Struct('<BBBIIIB')     # kind, epoch, seat, first frame, ack, sender's frame, count
 _DIGEST = struct.Struct('<BBBII')       # kind, epoch, seat, frame, digest
 
@@ -93,6 +95,7 @@ class Session:
         self.wrong_from = None                      # the first frame stepped on a wrong guess
         self.rollbacks = self.rolled = self.stalls = 0
         self.desync = None                          # (seat, frame) where a digest disagreed
+        self.extra = []                             # (seat, bytes) that are not the run's: quick-chat
 
     @property
     def remotes(self):
@@ -126,7 +129,10 @@ class Session:
     def receive(self):
         for seat, data in self.link.poll():
             kind = data[0]
-            if kind not in (INPUTS, DIGEST) or len(data) < 2 or data[1] != self.epoch:
+            if kind not in (INPUTS, DIGEST):
+                self.extra.append((seat, data))
+                continue
+            if len(data) < 2 or data[1] != self.epoch:
                 continue
             if kind == INPUTS:
                 _, _, who, first, ack, their_frame, count = _INPUTS.unpack_from(data)
@@ -416,3 +422,49 @@ class NetLobby:
         self.seed, self.seats = seed, seats
         self.phantoms = data[6 + seats * 6] if len(data) > 6 + seats * 6 else 1
         self.link.peers = peers
+
+
+class Chat:
+    """Quick-chat between the machines of a room: set phrases only (PHRASES), each sent a few
+    times since UDP may drop one, and shown once however many copies arrive."""
+
+    COPIES = 3
+    EVERY_S = 1.0                   # a player says something at most this often
+    SHOWN_S = 2.5                   # ...and it is shown this long
+
+    def __init__(self, seat):
+        self.seat = seat
+        self.count = 0
+        self.seen = set()           # (seat, number) already shown
+        self.said = {}              # seat -> (phrase, the time it was said)
+        self.last = -99.0
+
+    def say(self, link, seats, phrase, now):
+        """Send phrase number *phrase* to every other seat; False if it is too soon."""
+        if now - self.last < self.EVERY_S or not 0 <= phrase < len(PHRASES):
+            return False
+        self.last = now
+        self.count = (self.count + 1) % 65536
+        message = struct.pack('<BBBH', CHAT, self.seat, phrase, self.count)
+        for _ in range(self.COPIES):
+            for seat in seats:
+                if seat != self.seat:
+                    link.send(seat, message)
+        self.said[self.seat] = (PHRASES[phrase], now)
+        return True
+
+    def take(self, messages, now):
+        """Show what came: messages are (seat, bytes) from Session.extra."""
+        for _, data in messages:
+            if data[0] != CHAT or len(data) < 5:
+                continue
+            _, seat, phrase, number = struct.unpack_from('<BBBH', data)
+            if (seat, number) in self.seen or phrase >= len(PHRASES):
+                continue
+            self.seen.add((seat, number))
+            self.said[seat] = (PHRASES[phrase], now)
+
+    def showing(self, seat, now):
+        """What *seat* is saying right now, or None."""
+        said = self.said.get(seat)
+        return said[0] if said and now - said[1] < self.SHOWN_S else None

@@ -220,3 +220,40 @@ def test_the_host_s_2v2_reaches_everyone_in_start():
         joiner.link.close()
     finally:
         lobby.link.close()
+
+
+# ---- quick-chat -----------------------------------------------------------------------------------
+
+def test_a_phrase_reaches_the_others_once_though_sent_three_times():
+    hub = LoopHub(lag=1)
+    links = [hub.link(i) for i in range(3)]
+    chats = [netplay.Chat(i) for i in range(3)]
+    assert chats[0].say(links[0], range(3), netplay.PHRASES.index("GG"), now=10.0)
+    hub.tick(), hub.tick()
+    for i in (1, 2):
+        got = links[i].poll()
+        assert len(got) == netplay.Chat.COPIES
+        chats[i].take(got, now=10.1)
+        assert chats[i].showing(0, now=10.2) == "GG"
+        assert chats[i].showing(0, now=10.1 + netplay.Chat.SHOWN_S + 0.1) is None
+    assert len(chats[1].seen) == 1
+
+
+def test_a_player_cannot_flood_the_room():
+    hub = LoopHub()
+    links = [hub.link(i) for i in range(2)]
+    chat = netplay.Chat(0)
+    assert chat.say(links[0], range(2), 0, now=5.0)
+    assert not chat.say(links[0], range(2), 1, now=5.0 + netplay.Chat.EVERY_S / 2)
+    assert chat.say(links[0], range(2), 1, now=5.0 + netplay.Chat.EVERY_S)
+
+
+def test_chat_never_reaches_the_run():
+    """Phrases ride the same link as the inputs; the session sets them aside, out of the sim."""
+    hub = LoopHub()
+    a, b = Session(_room(ROOM), 3, 0, hub.link(0)), Session(_room(ROOM), 3, 1, hub.link(1))
+    hub.link(2)
+    netplay.Chat(0).say(a.link, range(3), 0, now=1.0)
+    hub.tick()
+    b.receive()
+    assert len(b.extra) == netplay.Chat.COPIES and b.confirmed[0] == b.delay - 1

@@ -14816,6 +14816,8 @@ class Game:
             for event in pygame.event.get():
                 if not self.handle_event(event):
                     running = False
+            if self.handoff is not None:
+                break                               # handed on: nothing more is drawn here
             now = time.perf_counter()
             self.advance(now - last)
             last = now

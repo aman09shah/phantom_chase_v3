@@ -464,3 +464,33 @@ def test_the_host_s_settings_reach_everyone_in_start():
         joiner.link.close()
     finally:
         lobby.link.close()
+
+
+def test_leaving_an_online_lobby_with_escape_does_not_crash(monkeypatch, tmp_path):
+    """ESC closed the socket at once, and the frame drawn after it asked the closed socket its
+    port: WinError 10038 (Aman's crash, 11 November).  The socket closes once the window is
+    handed back, and nothing is drawn after ESC."""
+    from phantom_chase import challenge
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    monkeypatch.setattr(challenge, 'copy', lambda t: True)
+    g = versus_game.build_net(game)()
+    g.host_room()
+    esc = pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE, mod=0, unicode='', scancode=0)
+    assert g.handle_event(esc) and g.handoff == 'menu'
+    g.update(STEP)
+    g.draw()                                                    # what crashed
+    pg.event.clear()
+    pg.event.post(esc)
+    g.handoff = None
+    assert g.run() == 'menu'
+    assert g.net.link.sock.fileno() == -1                       # closed, once handed back
+
+
+def test_a_crash_in_versus_says_it_was_versus(g):
+    """The report read 'mode: hunter, run: ordinary' for a crash in the online lobby; with P1 the
+    Phantom, the Game's own context would have crashed on the missing runner."""
+    assert g.crash_context()['screen'] == 'versus lobby'
+    _join(g, KEYBOARD, 7)
+    g.start_match()
+    ctx = g.crash_context()
+    assert ctx['run'] == 'versus on one screen' and ctx['round'] == '1 of 2' and 'mode' not in ctx

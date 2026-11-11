@@ -85,6 +85,24 @@ def build(pa):
         def _save(self, *args, **kwargs):
             """Versus never writes the save."""
 
+        def crash_context(self):
+            """What a crash report says versus was doing.  The Game's says the run's screen and
+            mode and reads the runner, who is no one when P1 is the Phantom."""
+            net = getattr(self, 'net', None)
+            out = {'screen': f"versus {self.vs}",
+                   'run': ('online, ' + ('hosting' if net.host is None else f"seat {net.seat}") if net is not None
+                           else 'versus on one screen'),
+                   'players': (self.match.players if self.match is not None else
+                               len(self.lobby.devices) if net is None else net.players())}
+            if self.match is not None:
+                out.update({'round': f"{self.match.round + 1} of {self.match.rounds()}",
+                            'frame': self.sim.frame, '2v2': self.match.phantoms == 2})
+            out.update({'display': f"{WIDTH}x{HEIGHT} at x{pa.gfx.scale:g}"
+                                   f"{' fullscreen' if self.settings.get('fullscreen') else ' windowed'}",
+                        'input': self.input.last_device,
+                        'sound': 'on' if self.settings.get('sound') else 'off'})
+            return out
+
         # ---- devices ----------------------------------------------------------------------
         def _devices(self):
             return [KEYBOARD] + list(self.input.joysticks)
@@ -452,6 +470,15 @@ def build_net(pa, lobby=None):
             else:
                 self._enter(lobby)
 
+        def run(self):
+            """The game's loop; the room's socket is closed once it is over, and not before: a
+            frame drawn after ESC still reads it."""
+            try:
+                return super().run()
+            finally:
+                if self.net is not None:
+                    self.net.link.close()
+
         def _enter(self, net):
             """Into the room's lobby, hosting or joining."""
             self.net = net
@@ -484,13 +511,9 @@ def build_net(pa, lobby=None):
 
         def handle_event(self, event):
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                if self.net is not None:
-                    self.net.link.close()
-                self.handoff = 'menu'
+                self.handoff = 'menu'                   # the socket closes once the window is handed back
                 return True
             if event.type == pygame.QUIT:
-                if self.net is not None:
-                    self.net.link.close()
                 return False
             if self.vs == ONLINE and event.type == pygame.KEYDOWN:
                 self._online_key(event)

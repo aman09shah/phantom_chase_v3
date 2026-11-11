@@ -284,8 +284,14 @@ def build(pa):
         def phantom_controls(self, i):
             """The Phantom's buttons, on the device of player *i*, who steers it."""
             b = lambda action: self._button(i, action)
-            return (f"PHANTOM:  {b('dash')} SPRINT   {b('holdback')} TURN BACK   {b('shoot')} FIRE   "
-                    f"{b('super')} TRICK   {b('breakthrough')} HELI")
+            return (f"PHANTOM:  TAP {b('dash')} POUNCE, HOLD SPRINT   {b('jump')} x2 JUMP   "
+                    f"{b('shoot')} FIRE   {b('breakthrough')} HELI")
+
+        def phantom_tricks(self, i):
+            """The Phantom's three tricks, on the device of player *i*."""
+            b = lambda action: self._button(i, action)
+            return (f"TRICKS:  {b('super')} RAGE   {b('holdback')} + {b('super')} STEALTH   "
+                    f"{b('jump')} + {b('super')} PHASE")
 
         def runner_controls(self):
             """What a runner has beyond running and jumping, said once for every device."""
@@ -308,6 +314,7 @@ def build(pa):
                 pa.shatter.draw_rubble(screen, cam_x, field)
             for e in (sim.enemy, sim.rival):
                 if e is not None:
+                    self._draw_pounce(screen, e, cam_x)
                     e.draw(screen, cam_x, t)
             if sim.heli_bomber:
                 sim.heli_bomber.draw(screen, cam_x, t)
@@ -363,6 +370,26 @@ def build(pa):
                 return 'ready', 1.0
             return 'charging', seat.super_charge / pa.SUPER_CHARGE
 
+        POUNCE_RGB = (255, 60, 90)
+
+        def _draw_pounce(self, screen, e, cam_x):
+            """A pounce a runner can read: the crouch flashes under it with chevrons the way it will
+            go, and the lunge leaves streaks behind."""
+            x, feet = e.world_x - cam_x, e.y
+            if e.pounce_tell:
+                grow = 1 - e.pounce_tell / pa.VERSUS_POUNCE_TELL_FRAMES
+                w = int(40 + 50 * grow)
+                pa.gfx.blit(screen, pa.alpha_ellipse(w, 14, (*self.POUNCE_RGB, 150)), (x - w // 2, feet - 7))
+                for k in range(3):
+                    cx = x + e.facing * (40 + 18 * k)
+                    tip = cx + e.facing * 8
+                    pa.gfx.line(screen, self.POUNCE_RGB, (cx, feet - 34), (tip, feet - 24), 3)
+                    pa.gfx.line(screen, self.POUNCE_RGB, (tip, feet - 24), (cx, feet - 14), 3)
+            elif e.pouncing:
+                for k in range(1, 5):
+                    bx = x - e.facing * 14 * k
+                    pa.gfx.line(screen, self.POUNCE_RGB, (bx, feet - 40 + 6 * k), (bx - e.facing * 30, feet - 40 + 6 * k), 2)
+
         def player_name(self, i):
             """Player *i* as shown: P1-P4, and their name where they gave one (online)."""
             names = getattr(getattr(self, 'net', None), 'names', None) or {}
@@ -389,6 +416,26 @@ def build(pa):
 
         CARD_H = 74
         BOMB_RGB = (255, 220, 60)
+
+        MOVE_WORDS = (('pounce', "POUNCE"), ('rage', "RAGE"), ('stealth', "STEALTH"), ('phase_shift', "PHASE"))
+
+        @staticmethod
+        def phantom_moves(e):
+            """What a person's Phantom has ready: {move: True/False}."""
+            out = {'pounce': e.pounce_ready()}
+            busy = e.current_ability is not None or e.telegraph is not None
+            for trick in ('rage', 'stealth', 'phase_shift'):
+                out[trick] = e.trick_ready(trick) and not busy
+            return out
+
+        def _draw_card_moves(self, screen, e, x, y):
+            """Under the Phantom's sprint: its pounce and its three tricks, lit when ready."""
+            ready = self.phantom_moves(e)
+            for move, word in self.MOVE_WORDS:
+                lit = ready[move] and not e.jammed
+                surf = text_surface(word, 14, (255, 110, 150) if lit else (90, 80, 100))
+                pa.gfx.blit(screen, surf, (x, y - 1))
+                x += surf.get_width() + 10
 
         def _draw_card_kit(self, screen, seat, x, y, t):
             """Under a runner's pips: their bomb's meter and whether their trap is ready."""
@@ -427,11 +474,12 @@ def build(pa):
                     e = self.body_of(i)
                     full = VERSUS_SPRINT_S * 60
                     share = max(0.0, min(1.0, e.sprint_fuel / full))
-                    pa.gfx.rect(screen, (60, 30, 50), (x + 10, y + 38, 120, 10), border_radius=4)
-                    pa.gfx.rect(screen, (255, 80, 120), (x + 10, y + 38, int(120 * share), 10), border_radius=4)
+                    pa.gfx.rect(screen, (60, 30, 50), (x + 10, y + 36, 120, 10), border_radius=4)
+                    pa.gfx.rect(screen, (255, 80, 120), (x + 10, y + 36, int(120 * share), 10), border_radius=4)
                     call = "HELI READY" if rules.call_ready() else "HELI ..."
                     pa.gfx.blit(screen, text_surface(call, 16, (255, 200, 120) if rules.call_ready() else (130, 110, 120)),
-                                (x + 140, y + 36))
+                                (x + 140, y + 33))
+                    self._draw_card_moves(screen, e, x + 10, y + 52)
                 elif not seat.out:
                     p = seat.player
                     for k in range(p.max_health):
@@ -461,6 +509,7 @@ def build(pa):
                 (f"ROUND {self.match.round + 1}", 30, (200, 200, 230)),
                 (named, 52 if len(hunters) == 1 else 44, RGB[hunters[0]]),
                 (self.phantom_controls(hunters[0]), 20, (220, 220, 235)),
+                (self.phantom_tricks(hunters[0]), 20, (220, 220, 235)),
                 (self.runner_controls(), 20, (220, 220, 235)),
                 ("RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
                  "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),

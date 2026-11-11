@@ -609,7 +609,8 @@ def test_the_intro_names_each_side_s_buttons_on_the_phantom_s_own_device(g, monk
     hunter = g.match.phantom_seats()[0]
     assert g.lobby.devices[hunter] == 7                        # the first round's Phantom is on the pad
     words = " | ".join(_words(g, monkeypatch))
-    assert "RT SPRINT" in words and "RB TRICK" in words and "B HELI" in words
+    assert "TAP RT POUNCE, HOLD SPRINT" in words and "RB RAGE" in words and "B HELI" in words
+    assert "A + RB PHASE" in words
     assert "BOMB" in words and "TRAP" in words
     assert "ITS TRICK" not in words
 
@@ -617,5 +618,17 @@ def test_the_intro_names_each_side_s_buttons_on_the_phantom_s_own_device(g, monk
 def test_the_intro_s_lines_fit_its_panel(g):
     _join(g, 7, KEYBOARD)
     g.start_match()
-    for line in (g.phantom_controls(0), g.phantom_controls(1), g.runner_controls()):
+    for line in (g.phantom_controls(0), g.phantom_controls(1), g.phantom_tricks(0), g.phantom_tricks(1),
+                 g.runner_controls()):
         assert versus_game.text_surface(line, 20, (255, 255, 255)).get_width() <= 700, line
+
+
+def test_the_phantom_s_card_lights_each_move_it_has_ready(g):
+    _join(g, 7, KEYBOARD)
+    g.start_match()
+    e = g.sim.enemy
+    assert g.phantom_moves(e) == {'pounce': True, 'rage': True, 'stealth': True, 'phase_shift': True}
+    e.pounce_cooldown, e.trick_cooldowns['rage'] = 50, 50
+    ready = g.phantom_moves(e)
+    assert not ready['pounce'] and not ready['rage'] and ready['stealth']
+    g.draw()

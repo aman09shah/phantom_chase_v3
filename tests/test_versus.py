@@ -182,8 +182,11 @@ def test_a_person_s_phantom_sprints_on_a_tank_that_refills():
     e = sim.enemy
     e.attack_cooldown = 10 ** 6                             # it catches no one: the round goes on
     dash = Keys({pygame.K_LSHIFT})
+    from phantom_chase.tuning import VERSUS_POUNCE_FRAMES, VERSUS_POUNCE_TELL_FRAMES
+    _steps(sim, VERSUS_POUNCE_TELL_FRAMES + VERSUS_POUNCE_FRAMES, [NO_KEYS, dash])   # the press pounces first
+    assert e.sprint_fuel == VERSUS_SPRINT_S * 60
     _steps(sim, 30, [NO_KEYS, dash])
-    assert e.target_vx > e.base_speed * 2                   # sprinting
+    assert e.target_vx > e.base_speed * 2                   # held on: sprinting
     _steps(sim, int(VERSUS_SPRINT_S * 60) - 30, [NO_KEYS, dash])
     assert e.sprint_fuel == 0 and e.sprint_dry
     _steps(sim, 30, [NO_KEYS, dash])                        # still held: its own pace, filling again

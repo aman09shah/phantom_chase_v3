@@ -2859,6 +2859,12 @@ class ChaserEnemy:
         self.ability_started = None     # the ability that fired this frame, for SimCore's sound cue
         self.telegraph = None           # the ability it is winding up to, if any
         self.telegraph_timer = 0
+        # A person's Phantom's own moves (PhantomPad): the pounce, the air jump, tricks chosen
+        self.pounce_tell = 0            # frames of the crouch before a pounce
+        self.pouncing = 0               # frames of the lunge left
+        self.pounce_cooldown = 0
+        self.air_jumps = 0
+        self.trick_cooldowns = {}       # trick -> frames until it can be used again
         self.tell_started = None        # the wind-up that began this frame, for the sound cue
         self.shot_charge = 0            # frames until a charging shot leaves; 0: not charging
         self.shot_charge_started = False    # ...it began this frame, for the sound cue
@@ -3061,12 +3067,41 @@ class ChaserEnemy:
             self.target_vx = toward * self.speed
             self.ability_requested = True
 
+    def pounce_ready(self):
+        return self.pounce_cooldown <= 0 and not self.pounce_tell and not self.pouncing
+
+    def trick_ready(self, trick):
+        return self.trick_cooldowns.get(trick, 0) <= 0
+
     def _fly(self, pad):
         """A person's turn at the Phantom (PhantomPad): on at its pace, back with HOLDBACK, flat
-        out with DASH.  It faces where it is going, not the runner."""
+        out with DASH held, a pounce on a tap of it, a jump and one more in the air, and the trick
+        SUPER picks.  It faces where it is going, not the runner."""
         self.current_action = 'pilot'
         steer = -1 if pad.back else 1
         self.facing = steer
+        if self.on_ground:
+            self.air_jumps = VERSUS_PHANTOM_AIR_JUMPS
+        if pad.pounce and self.pounce_ready() and not self.jammed:
+            self.pounce_tell = VERSUS_POUNCE_TELL_FRAMES
+        if self.pounce_tell:                # crouched: the tell
+            self.pounce_tell -= 1
+            self.target_vx = steer * self.speed * 0.3
+            if not self.pounce_tell:
+                self.pouncing = VERSUS_POUNCE_FRAMES
+                if self.on_ground:
+                    self.vy, self.on_ground = VERSUS_POUNCE_HOP, False
+            self._pilot_jump(pad)
+            self._pilot_trick(pad)
+            return
+        if self.pouncing:                   # the lunge: flat out, past what steering allows
+            self.pouncing -= 1
+            self.vx = self.target_vx = self.facing * self.speed * VERSUS_POUNCE_MULT
+            if not self.pouncing:
+                self.pounce_cooldown = int(VERSUS_POUNCE_COOLDOWN_S * FPS)
+            self._pilot_jump(pad)
+            self._pilot_trick(pad)
+            return
         if not pad.sprint:
             self.sprint_dry = False     # run dry, it sprints again once DASH is let go
         sprinting = pad.sprint and steer > 0 and self.sprint_fuel > 0 and not self.sprint_dry
@@ -3077,11 +3112,22 @@ class ChaserEnemy:
             self.sprint_fuel = min(VERSUS_SPRINT_S * FPS, self.sprint_fuel + VERSUS_SPRINT_S / VERSUS_SPRINT_RECHARGE_S)
         pace = self.RETREAT_MULT if steer < 0 else (self.sprint_mult if sprinting else 1.0)
         self.target_vx = steer * self.speed * pace
-        if pad.jump and self.on_ground:
+        self._pilot_jump(pad)
+        self._pilot_trick(pad)
+
+    def _pilot_jump(self, pad):
+        if not pad.jump:
+            return
+        if self.on_ground:
             self.vy = self.jump_power
             self.on_ground = False
-        if pad.ability:
-            self.ability_requested = True
+        elif self.air_jumps > 0:
+            self.air_jumps -= 1
+            self.vy = self.jump_power * 0.85
+
+    def _pilot_trick(self, pad):
+        if pad.trick is not None:
+            self._start_trick(pad.trick)
 
     def _arrive(self, want):
         """With the runner overhead, out of its reach, no faster than it can still brake to.
@@ -3170,6 +3216,9 @@ class ChaserEnemy:
                                               * (1.0 + self.newcomer * (NEWCOMER_ABILITY_MULT - 1.0)))
         requested = self.ability_requested
         self.ability_requested = False
+        if self.pilot is not None:
+            self._cool_pilot()
+            return
         if self.jammed > 0:
             # Jammed, its clock is held at the start, so nothing fires the moment the jam ends
             self.ability_cycle_timer = 0
@@ -3220,6 +3269,26 @@ class ChaserEnemy:
         self.telegraph = chosen
         self.telegraph_timer = PHANTOM_TELL_FRAMES
         self.tell_started = chosen
+
+    def _cool_pilot(self):
+        """A person's Phantom's cooldowns, a frame each."""
+        for trick in self.trick_cooldowns:
+            if self.trick_cooldowns[trick] > 0:
+                self.trick_cooldowns[trick] -= 1
+        if self.pounce_cooldown > 0:
+            self.pounce_cooldown -= 1
+
+    def _start_trick(self, trick):
+        """A person's Phantom: the trick they picked, at once (after its tell), if it is ready --
+        each has a cooldown of its own, where the scripted one walks a cycle on a timer."""
+        if (self.jammed > 0 or self.stunned > 0 or self.is_echo or self.current_ability is not None
+                or self.telegraph is not None or not self.trick_ready(trick)):
+            return
+        self.telegraph = trick
+        self.telegraph_timer = PHANTOM_TELL_FRAMES
+        self.tell_started = trick
+        lasts = {'rage': RAGE_FRAMES, 'stealth': STEALTH_FRAMES, 'phase_shift': PHASE_SHIFT_FRAMES}[trick]
+        self.trick_cooldowns[trick] = PHANTOM_TELL_FRAMES + lasts + int(VERSUS_TRICK_COOLDOWN_S[trick] * FPS)
 
     def _charge_shot(self, cooldown):
         """Begin charging a shot: it leaves PHANTOM_SHOT_TELL_FRAMES from now."""
@@ -3382,6 +3451,7 @@ class ChaserEnemy:
 
         if self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
+            self.pounce_tell = self.pouncing = 0    # a stun spoils a pounce
             self.shot_charge = 0            # a stun spoils a charging shot, as it does a tell
             if self.knockback > 0:
                 self._knock()
@@ -7074,14 +7144,17 @@ class PhantomPad:
     jumps, SHOOT fires, SUPER uses its ability and BREAKTHROUGH (B) calls in the Heli (versus).
     One control scheme for both roles, so
     swapping who is the Phantom each round asks no one to learn another."""
-    __slots__ = ('back', 'sprint', 'jump', 'ability', 'shoot', 'call_in')
+    __slots__ = ('back', 'sprint', 'jump', 'ability', 'shoot', 'call_in', 'pounce', 'trick')
     BACK, SPRINT = (pygame.K_LEFT,), (pygame.K_LSHIFT, pygame.K_RSHIFT)
     JUMP, ABILITY, SHOOT = (pygame.K_SPACE, pygame.K_UP), (SUPER_KEY,), (pygame.K_f,)
     CALL_IN = (BREAKTHROUGH_KEY,)
 
-    def __init__(self, back=False, sprint=False, jump=False, ability=False, shoot=False, call_in=False):
+    def __init__(self, back=False, sprint=False, jump=False, ability=False, shoot=False, call_in=False,
+                 pounce=False, trick=None):
         self.back, self.sprint = back, sprint
         self.jump, self.ability, self.shoot, self.call_in = jump, ability, shoot, call_in   # fresh presses
+        self.pounce = pounce            # DASH pressed afresh: the pounce, if it is ready
+        self.trick = trick              # SUPER pressed afresh: the trick, by what else is held
 
     @classmethod
     def read(cls, keys, before=None):
@@ -7091,8 +7164,14 @@ class PhantomPad:
 
         def pressed(codes):
             return held(keys, codes) and not held(before, codes)
+        ability = pressed(cls.ABILITY)
+        trick = None
+        if ability:
+            trick = ('stealth' if held(keys, cls.BACK) else
+                     'phase_shift' if held(keys, cls.JUMP) else 'rage')
         return cls(back=held(keys, cls.BACK), sprint=held(keys, cls.SPRINT), jump=pressed(cls.JUMP),
-                   ability=pressed(cls.ABILITY), shoot=pressed(cls.SHOOT), call_in=pressed(cls.CALL_IN))
+                   ability=ability, shoot=pressed(cls.SHOOT), call_in=pressed(cls.CALL_IN),
+                   pounce=pressed(cls.SPRINT), trick=trick)
 
 
 class Seat:

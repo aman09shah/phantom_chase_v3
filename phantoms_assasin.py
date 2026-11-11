@@ -7528,7 +7528,7 @@ class SimCore:
             field.age += 1
         self._trip_on_rubble(self.enemy)
         self._trip_on_rubble(self.echo)
-        behind = self.camera.get_x() - WIDTH
+        behind = self.camera.x - WIDTH          # unshaken: the shake is drawing's, never the world's
         self.rubble = [f for f in self.rubble if f.right > behind]
 
     def _fell(self):
@@ -7720,7 +7720,7 @@ class SimCore:
 
         # Cyber Gun update
         if self.cyber_gun:
-            self.cyber_gun.update(self.game_time, self.player, self.camera.get_x(),
+            self.cyber_gun.update(self.game_time, self.player, self.camera.x,        # not shaken
                                  self.particles, self.sound, self.difficulty)
 
         # Heli Bomber update

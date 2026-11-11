@@ -151,3 +151,29 @@ def test_runs_one_after_another_without_a_new_seed_are_not_the_same_run():
     first = _frames(make_sim().reset(), 20 * 60)
     second = _frames(make_sim().reset(), 20 * 60)
     assert first != second
+
+
+def test_the_screen_shake_never_moves_anything_in_the_world():
+    """The Cyber Gun put its shot down at the barrel's place on the screen plus the camera as
+    shaken, and the shake is jittered from the visual-effects stream and scaled by a setting:
+    one runner with shake off and another with it on, in one room, would have been shot from
+    different places.  The world reads the camera unshaken; only drawing shakes."""
+    def shots(vfx_seed, shake_scale):
+        set_vfx_seed(vfx_seed)
+        sim = make_sim().reset(seed=12)
+        sim.god = True
+        sim.camera.shake_scale = shake_scale
+        sim.cyber_gun.appear_time = 0
+        fired = []
+        for _ in range(40 * 60):
+            sim.camera.add_shake(12)
+            sim.player.invincible = 2          # untouched, so the gun charges
+            before = len(sim.cyber_gun.projectiles)
+            sim.step(1 / 60, NO_KEYS)
+            fired += [round(p['wx'], 6) for p in sim.cyber_gun.projectiles[before:]]
+        return fired, [round(f.right, 6) for f in sim.rubble]
+
+    calm = shots(1, 0.0)
+    assert calm[0], "the gun never fired: the test proves nothing"
+    assert shots(1, 1.0) == calm
+    assert shots(2, 1.0) == calm

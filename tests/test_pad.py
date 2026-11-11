@@ -451,3 +451,20 @@ def test_the_diagram_names_the_bomb_on_rb_and_the_trap_s_aim_on_the_right_stick(
     assert texts["rs"] == "AIM TRAP"
     taken = pad.callouts({**pad.PAD_DEFAULTS, "shoot": "rb"})
     assert taken["rb"] == "SHOOT"                          # given to a move, RB is that move's
+
+
+def test_the_controls_pages_name_the_fixed_keys_and_the_trap(g, monkeypatch):
+    """CONTROLS listed the four keys that can be remapped, and nothing said Q (or RB) was the
+    bomb, B Breakthrough, or how a trap is thrown."""
+    drawn, real = [], game.text_surface
+    monkeypatch.setattr(game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    g.open_controls()
+    g.draw()
+    said = " | ".join(drawn)
+    assert "Q the bomb" in said and "B Breakthrough" in said and "trap" in said
+    drawn.clear()
+    g.input.joysticks[1] = FakePad()
+    g.open_controls()
+    g.draw()
+    said = " | ".join(drawn)
+    assert "RB the bomb" in said and "trap" in said

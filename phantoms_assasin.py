@@ -14173,6 +14173,8 @@ class Game:
             return
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
         lines += [("ENTER on an action, then press its new key  (ESC cancels)", (150, 160, 190)),
+                  (f"{key_label(SUPER_KEY)} the bomb, {key_label(BREAKTHROUGH_KEY)} Breakthrough; "
+                   f"hold HOLDBACK and SHOOT for a trap", (150, 160, 190)),
                   ("CONTROLLER shows your pad, and remaps it", (150, 160, 190))]
         self.controls_menu.draw(screen, "CONTROLS", caption="KEYBOARD", keys=self.overlay_keys(STATE_CONTROLS),
                                 scrim=self._overlay_scrim)
@@ -14235,8 +14237,11 @@ class Game:
             lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
         else:
             kept = f"{pad.label('start', family)} pauses, {pad.label(pad.BREAKTHROUGH, family)} is Breakthrough."
+            bomb = f"{pad.label(SUPER_PAD, family)} the bomb; " if self.input.super_on_pad() else ""
             lines += [("Select an action, then press its new button.", (150, 160, 190)),
-                      (kept, (150, 160, 190))]      # two lines: one ran under the pad's labels
+                      (kept, (150, 160, 190)),      # two lines: one ran under the pad's labels
+                      (f"{bomb}hold {pad.label('lb', family)} and press {self.input.pad_label('shoot')} for a trap.",
+                       (150, 160, 190))]
         self.pad_menu.draw(screen, "CONTROLS", caption="CONTROLLER", keys=self.overlay_keys(STATE_CONTROLS),
                            scrim=self._overlay_scrim)
         name = self.input.pad_name()

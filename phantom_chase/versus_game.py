@@ -8,7 +8,8 @@ writes the save, and reads only the player's settings and bindings from it.
     python phantoms_assasin.py --versus
 
 Join with JUMP (A, or SPACE on the keyboard), leave with B (BACKSPACE), start with START (ENTER)
-once two have joined.  ESC goes back to the lobby, and from the lobby closes the game.
+once two have joined.  ESC goes back to the lobby, and from the lobby to the game's menu.  It is
+also FRIENDS > VERSUS on the menu.
 """
 
 import random
@@ -127,7 +128,8 @@ def build(pa):
                 return True
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 if self.vs == LOBBY:
-                    return False
+                    self.handoff = 'menu'           # back to the game's menu, on the same window
+                    return True
                 self.to_lobby()
             if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                 self.toggle_fullscreen()

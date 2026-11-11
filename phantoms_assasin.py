@@ -48,6 +48,7 @@ from phantom_chase import districts, draw as gfx, history, loadout, missions, pa
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
+from phantom_chase import challenge as challenges
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
@@ -473,6 +474,7 @@ STATE_CONTROLS = 11
 STATE_MODES = 12
 STATE_TUTORIAL_END = 13
 STATE_DEV = 14             # the developer panel: F10, run from the code (devmode)
+STATE_FRIENDS = 15         # FRIENDS: a challenge for a friend, theirs to answer, local versus
 
 
 # Player settings, persisted in the save file (Settings menu).
@@ -5561,6 +5563,7 @@ class MenuSystem:
     MENU_COL_W = 430
     MENU_ROW_H = 46
     MENU_ROW_GAP = 9
+    MAIN_ROW_GAP = 5                # the main menu's own: its eight rows clear the stats bar
     MENU_TOP = 262                  # the first row
     MENU_SCROLL = 105.0             # px a second the city drifts past
     MENU_NIGHT = 80.0               # a game_time the day/night cycle is fully night at
@@ -9216,6 +9219,9 @@ class Game:
         self.daily = dict(self.save_data.get('daily') or {})
         self.daily_history = dict(self.save_data.get('daily_history') or {})
         self.ranked = False             # a Daily Run is under way (or was the last run)
+        self.challenge = None           # a friend challenge under way (challenges.Run), or None
+        self.handoff = None             # 'versus': the window goes to local versus (main)
+        self._friends_choice, self._friends_note = 'new', None
         tips = self.save_data.get('tips_done')
         if tips is None and self.save_data.get('stats', {}).get('runs', 0) > 0:
             # A save from before tips: this player already runs and jumps, and
@@ -9277,16 +9283,17 @@ class Game:
         def menu_row(i):
             """A row of the main menu's list, down the left column beside the city."""
             m = MenuSystem
-            return pygame.Rect(m.MENU_LEFT, m.MENU_TOP + (m.MENU_ROW_H + m.MENU_ROW_GAP) * i,
+            return pygame.Rect(m.MENU_LEFT, m.MENU_TOP + (m.MENU_ROW_H + m.MAIN_ROW_GAP) * i,
                                m.MENU_COL_W, m.MENU_ROW_H)
 
         self.menu.add_button('play', 'PLAY', menu_row(0), self.open_modes)
-        self.menu.add_button('daily', 'DAILY RUN', menu_row(1), self.start_daily, note="(in development)")
-        self.menu.add_button('shop', 'SHOP', menu_row(2), self.open_shop)
-        self.menu.add_button('stats', 'STATS', menu_row(3), self.open_stats)
-        self.menu.add_button('guide', 'GAME GUIDE', menu_row(4), self.open_guide)
-        self.menu.add_button('settings', 'SETTINGS', menu_row(5), lambda: self.open_settings(STATE_MENU))
-        self.menu.add_button('exit', 'EXIT', menu_row(6), self.exit_game)
+        self.menu.add_button('friends', 'FRIENDS', menu_row(1), self.open_friends)
+        self.menu.add_button('daily', 'DAILY RUN', menu_row(2), self.start_daily, note="(in development)")
+        self.menu.add_button('shop', 'SHOP', menu_row(3), self.open_shop)
+        self.menu.add_button('stats', 'STATS', menu_row(4), self.open_stats)
+        self.menu.add_button('guide', 'GAME GUIDE', menu_row(5), self.open_guide)
+        self.menu.add_button('settings', 'SETTINGS', menu_row(6), lambda: self.open_settings(STATE_MENU))
+        self.menu.add_button('exit', 'EXIT', menu_row(7), self.exit_game)
         self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
         self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)
         self.pause_menu.add_button('settings', 'SETTINGS', row(2), lambda: self.open_settings(STATE_PAUSED))
@@ -9495,8 +9502,8 @@ class Game:
         if self._runin == 0:
             self.sound.play('beep_go')      # and now it is yours
 
-    def start_game(self, ranked=None, intro=False):
-        """Straight into a new run: the same kind as the last unless *ranked* says.
+    def start_game(self, ranked=None, intro=False, challenge=None):
+        """Straight into a new run: the same kind as the last unless *ranked* or *challenge* says.
 
         Retrying is the loop a runner lives on, so a new run has no countdown: the
         Phantom's grace period already makes its first seconds safe.  A short
@@ -9504,13 +9511,16 @@ class Game:
         """
         if ranked is not None:
             self.ranked = ranked
+            self.challenge = None               # a mode or the Daily Run chosen: not a challenge
+        if challenge is not None:
+            self.ranked, self.challenge = False, challenge
         spent = ()
-        if getattr(self, 'ranked', False):
-            # Ranked rules: today's level, the same moves for everyone, the scripted
-            # Phantom, no score upgrades, one life
-            seed = daily_seed()
+        if self._rules_run():
+            # Ranked rules: today's level (or the challenge's), the same moves for everyone, the
+            # scripted Phantom, no score upgrades, one life
+            seed = self.challenge.seed if self.challenge is not None else daily_seed()
             self.sim.world_seed = seed
-            self.loadout = dict(DAILY_LOADOUT)
+            self.loadout = dict(challenges.CHALLENGE_LOADOUT if self.challenge is not None else DAILY_LOADOUT)
             self.sim.owned_abilities = self.loadout
             self.sim.controller_factory = None
             self.sim.runs_played = None             # the same Phantom for everyone: no newcomer ease
@@ -9523,7 +9533,9 @@ class Game:
             self.sim.runs_played = int(self.stats.get('runs', 0) or 0)
             self._apply_settings()
         self.reset_game(); self._init_world()
-        self.player.rank_bonus = 0.0 if getattr(self, 'ranked', False) else missions.score_bonus(self.missions['rank'])
+        if self.challenge is not None:
+            self.challenge.race(SimCore, Camera(), VERSION)     # its ghost, on a sim of its own
+        self.player.rank_bonus = 0.0 if self._rules_run() else missions.score_bonus(self.missions['rank'])
         for item in spent:
             self._mission_news.append((self.shelf_note(*item), NEON_GREEN, self.game_time))
         if getattr(self, 'ranked', False):
@@ -11442,6 +11454,156 @@ class Game:
     def start_daily(self):
         self.start_game(ranked=True, intro=True)
 
+    # ---- friends ------------------------------------------------------------------------
+    # FRIENDS: a challenge for a friend (a new street, its code on the clipboard at the end),
+    # a friend's to answer (their code pasted: their ghost races you), and local versus.  The
+    # approved menu's PLAY WITH FRIENDS, ahead of its rooms (multiplayer design, 11 November).
+    FRIENDS = ('new', 'paste', 'versus')
+    FRIENDS_INFO = {
+        'new': ("CHALLENGE", (0, 255, 255), "A FRIEND",
+                ["A new street, by the", "Daily Run's rules.", "At the end your run is a code:", "paste it to them."]),
+        'paste': ("ANSWER", (255, 60, 200), "A FRIEND'S CODE",
+                  ["Copy the code they sent,", "then pick this.", "Their ghost runs beside you", "on their street."]),
+        'versus': ("VERSUS", (255, 200, 50), "ON THIS SCREEN",
+                   ["2-4 players, a controller", "each (or the keyboard).", "Everyone is the Phantom", "once."]),
+    }
+
+    def open_friends(self):
+        self._friends_note = None
+        self.state = STATE_FRIENDS
+
+    def friends_go(self, choice):
+        """Do what the FRIENDS card *choice* says."""
+        if choice == 'new':
+            self.start_game(intro=True, challenge=challenges.Run(random.getrandbits(31)))
+        elif choice == 'paste':
+            try:
+                ch = challenges.decode(challenges.paste())
+            except challenges.ChallengeError as why:
+                self._friends_note = (f"{why}.".upper(), NEON_RED)
+                self.sound.play('click')
+                return
+            self.start_game(intro=True, challenge=challenges.Run(ch.seed, ch))
+        elif choice == 'versus':
+            self.handoff = 'versus'
+
+    def _friend_cards(self):
+        left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, self.MODES_GAP, 300
+        w = (right - left - (len(self.FRIENDS) - 1) * gap) // len(self.FRIENDS)
+        return {c: pygame.Rect(left + i * (w + gap), self.MODES_TOP, w, h) for i, c in enumerate(self.FRIENDS)}
+
+    def _handle_friends_event(self, event):
+        if event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                at = self.FRIENDS.index(self._friends_choice)
+                self._friends_choice = self.FRIENDS[(at + step) % len(self.FRIENDS)]
+                self.sound.play('click')
+            elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
+                self.friends_go(self._friends_choice)
+            return
+        if event.type == pygame.MOUSEMOTION:
+            for choice, rect in self._friend_cards().items():
+                if rect.collidepoint(event.pos):
+                    self._friends_choice = choice
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for choice, rect in self._friend_cards().items():
+                if rect.collidepoint(event.pos):
+                    self.sound.play('click')
+                    self.friends_go(choice)
+                    return
+
+    def friends_keys(self):
+        on_pad = self.input.last_device == 'pad'
+        family = self.input.pad_family()
+        return [("LEFT / RIGHT", "CHOOSE"), (pad.label('a', family) if on_pad else "ENTER", "GO"),
+                (pad.label('b', family) if on_pad else "ESC", "BACK")]
+
+    def _draw_friends(self):
+        """FRIENDS: three cards, as PLAY's are, and a line for a code that would not paste."""
+        self.menu.draw_page(screen, chase=False)
+        self.modes_menu.draw_heading(screen, "FRIENDS", "PLAY WITH YOUR FRIENDS")
+        for choice, card in self._friend_cards().items():
+            name, colour, tagline, lines = self.FRIENDS_INFO[choice]
+            chosen = choice == self._friends_choice
+            if chosen:
+                gfx.blit(screen, edge_glow(card.w, card.h, colour, 40), card.topleft)
+                gfx.rect(screen, colour, card, 2, border_radius=4)
+            else:
+                gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
+            gfx.rect(screen, colour if chosen else tuple(c // 2 for c in colour), (card.x, card.y + 8, 3, card.h - 16))
+            title = text_surface(name, 52, colour)
+            gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
+            sub_line = text_surface(tagline, 28, (215, 215, 230))
+            gfx.blit(screen, sub_line, (card.centerx - sub_line.get_width() // 2, card.y + 70))
+            y = card.y + self.CARD_LINES_TOP + 10
+            for line in lines:
+                surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
+                gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
+                y += 30
+        if self._friends_note:
+            words, colour = self._friends_note
+            note = text_surface(words, 28, colour)
+            top = self._friend_cards()['new'].bottom + 30
+            gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, top))
+        self._draw_back_strip(self.friends_keys())
+
+    def _finish_challenge(self):
+        """A challenge run is over: it becomes a code, on the clipboard, to send."""
+        ch = self.challenge
+        metres = int(self.player.distance / PX_PER_M)
+        code = ch.finish(self.settings.get('player_name', ''), metres, self.score, VERSION)
+        ch.copied = challenges.copy(code)
+        ch.result = (metres, ch.won(metres))
+        if not ch.copied:                       # no clipboard: the code is kept where it can be found
+            try:
+                with open(paths.resolve('challenge_code.txt'), 'w', encoding='utf-8') as f:
+                    f.write(code + '\n')
+            except OSError:
+                pass
+
+    def _challenge_card(self):
+        """The result card's title and line for a challenge: (title, its colour, the line)."""
+        ch = self.challenge
+        metres, won = getattr(ch, 'result', (0, False))
+        where = ("CODE COPIED: PASTE IT TO A FRIEND" if ch.copied else
+                 "YOUR CODE IS IN challenge_code.txt, IN THE GAME'S DATA FOLDER")
+        if ch.against is None:
+            return "CHALLENGE SET", NEON_CYAN, f"{metres:,} m TO BEAT    {where}"
+        them = (ch.against.name or "THEIR RUN").upper()
+        return (("YOU WIN" if won else "THEY WIN"), (NEON_GREEN if won else NEON_RED),
+                f"{metres:,} m  vs  {them} {ch.against.metres:,} m    {where}")
+
+    def _draw_challenge_ghost(self, cam_x):
+        """The run being answered, racing beside you: a pale runner with its name over it."""
+        ch = self.challenge
+        ghost = ch.ghost if ch is not None else None
+        if ghost is None or not self.world_ready:
+            return
+        gp = ghost.player
+        sx = int(gp.world_x - cam_x)
+        pale = (200, 220, 255)
+        name = (ch.against.name or "THEIR RUN").upper()
+        if not -20 < sx < WIDTH + 20:
+            # Off the screen: where it is, at the edge it is past, and how far
+            gap = int(abs(gp.world_x - self.player.world_x) / PX_PER_M)
+            ahead = sx > 0
+            tag = text_surface(f"{name} {gap:,} m" + (" >" if ahead else ""), 22, pale)
+            if not ahead:
+                tag = text_surface(f"< {name} {gap:,} m", 22, pale)
+            x = WIDTH - tag.get_width() - 12 if ahead else 12
+            y = min(max(200, int(gp.y) - gp.height), GROUND_Y - 40)      # clear of the HUD's corners
+            gfx.blit(screen, alpha_rect(tag.get_width() + 12, tag.get_height() + 6, (10, 12, 30, 170), 6), (x - 6, y - 3))
+            gfx.blit(screen, tag, (x, y))
+            return
+        pose = runner_pose(gp.on_ground, gp.vy, gp.dash_timer > 0, gp.land_squash > 0)
+        frame = int(gp.hover_phase) % RUNNER_FRAMES
+        gfx.blit(screen, runner_frame(pale, (18, 18, 30), pale, pose, frame, 60 if ghost.ended else 120),
+                 (sx - RUNNER_AX, int(gp.y) - RUNNER_AY))
+        tag = text_surface(f"{name} ENDED HERE" if ghost.ended else name, 22, pale)
+        left = min(max(6, sx - tag.get_width() // 2), WIDTH - tag.get_width() - 6)    # on screen
+        gfx.blit(screen, tag, (left, int(gp.y) - gp.height - 30))
+
     def daily_today(self):
         """Today's record: best distance and score, attempts, and the streak of days played."""
         today = daily_date()
@@ -11523,8 +11685,12 @@ class Game:
             gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, int(HEIGHT * 0.32)))
 
     def revive_allowed(self):
-        """Continues are for ordinary runs; a ranked run has one life."""
-        return not getattr(self, 'ranked', False)
+        """Continues are for ordinary runs; a ranked run, or a challenge, has one life."""
+        return not self._rules_run()
+
+    def _rules_run(self):
+        """A run by the Daily Run's rules: the Daily Run itself, or a friend challenge."""
+        return bool(getattr(self, 'ranked', False)) or getattr(self, 'challenge', None) is not None
 
     def _record_run(self):
         """Fold a finished run into the lifetime stats."""
@@ -11596,6 +11762,8 @@ class Game:
         self._record_run()
         if getattr(self, 'ranked', False):
             self._record_daily()
+        if self.challenge is not None:
+            self._finish_challenge()
         self._pay_missions()
         missions.bank(self.missions, self.run_stats, self._moves_owned())
         self._save()
@@ -11755,7 +11923,11 @@ class Game:
         body_before = hunter_body_state(self.player)
         catches_before = self.enemy.contact_count
         self.sim.trap_aim = self._trap_aim_input()
+        if self.challenge is not None:
+            self.challenge.log.append(challenges.mask(keys))
         events = self.sim.step(dt, keys)
+        if self.challenge is not None and self.challenge.ghost is not None:
+            self.challenge.ghost.advance_to(self.sim.frame)
         self._trap_news(events)
         self._super_news(events)
         self.reading.frame(self.game_time, hunter_events(body_before, hunter_body_state(self.player)),
@@ -11839,6 +12011,8 @@ class Game:
             self._draw_controls()
         elif self.state == STATE_MODES:
             self._draw_modes()
+        elif self.state == STATE_FRIENDS:
+            self._draw_friends()
         elif self.state == STATE_STATS:
             self._draw_stats()
         elif self.state == STATE_GUIDE:
@@ -12091,6 +12265,7 @@ class Game:
             traps.draw_trap(screen, self.sim.trap, cam_x)
         self._draw_best_post(cam_x, label=live)
         self._draw_ghost(cam_x)
+        self._draw_challenge_ghost(cam_x)
         if self.enemy and not self._phantom_hidden(): self.enemy.draw(screen, cam_x, t)
         if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
         if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
@@ -14259,9 +14434,16 @@ class Game:
         gfx.blit(screen, dim_overlay(200), (0, 0))
         cx = WIDTH // 2
         hunter_lines = self._hunter_lines()
-        title = text_surface("GAME OVER", 74, NEON_RED)
+        if self.challenge is not None:          # a challenge's card says who won, and where the code is
+            words, colour, line = self._challenge_card()
+        else:
+            words, colour, line = "GAME OVER", NEON_RED, None
+        title = text_surface(words, 74, colour)
         gfx.blit(screen, title, (cx - title.get_width() // 2, 100))
-        if getattr(self, 'ranked', False):
+        if line is not None:
+            banner = text_surface(line, 28, NEON_YELLOW)
+            gfx.blit(screen, banner, (cx - banner.get_width() // 2, 164))
+        elif getattr(self, 'ranked', False):
             d = self.daily_today()
             best = "NEW BEST TODAY!  " if getattr(self, '_daily_new_best', False) else ""
             paid = getattr(self, '_daily_streak_reward', 0)
@@ -14469,7 +14651,7 @@ class Game:
                 if self.state == STATE_PLAYING: self.state = STATE_PAUSED
                 elif self.state == STATE_PAUSED: self.resume_game()
                 elif event.key == pygame.K_ESCAPE:
-                    if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES): self.to_menu()
+                    if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS): self.to_menu()
                     elif self.state == STATE_CONTROLS: self.close_controls()
                     elif self.state == STATE_SETTINGS: self.close_settings()
                     elif self.state == STATE_DEV: self.close_dev()
@@ -14487,7 +14669,7 @@ class Game:
             elif self.state == STATE_CONTINUE:
                 if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()
-        if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES)
+        if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS)
                 and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                 and getattr(self, '_strip_back', None) is not None and self._strip_back.collidepoint(event.pos)):
             self.sound.play('click')
@@ -14514,6 +14696,7 @@ class Game:
         elif self.state == STATE_CONTROLS: self._controls_menu_now().handle_event(event, self.sound)
         elif self.state == STATE_STATS: self.stats_menu.handle_event(event, self.sound)
         elif self.state == STATE_MODES: self._handle_modes_event(event)
+        elif self.state == STATE_FRIENDS: self._handle_friends_event(event)
         elif self.state == STATE_GAME_OVER:
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 self._handle_game_over_click(event.pos)
@@ -14550,7 +14733,7 @@ class Game:
         print("PHANTOM CHASE: Infinite Runner Edition")
         running = True
         last = time.perf_counter()
-        while running:
+        while running and self.handoff is None:
             for event in pygame.event.get():
                 if not self.handle_event(event):
                     running = False
@@ -14559,7 +14742,10 @@ class Game:
             last = now
             self.draw()
             self._pace()
-        self._save(); pygame.quit()
+        self._save()
+        if self.handoff is None:
+            pygame.quit()
+        return self.handoff
 
     def _pace(self, now=time.perf_counter, sleep=time.sleep):
         """Wait until the next frame is due, on the fine clock, a step after the last.
@@ -14598,6 +14784,21 @@ def _fine_system_timer():
             pass
 
 
+def _versus():
+    """Local versus, on the window the game has open."""
+    from phantom_chase import versus_game
+    print("local versus: join with A (or SPACE), start with START (or ENTER)")
+    return versus_game.build(sys.modules[__name__])()
+
+
+def _back_to_menu():
+    """The game again, straight to its menu: back from local versus."""
+    game = Game()
+    game.boot_screen.enabled = False
+    game._finish_intro()
+    return game
+
+
 def main(argv=None):
     import argparse
 
@@ -14610,9 +14811,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     if args.versus:
-        from phantom_chase import versus_game
-        game = versus_game.build(sys.modules[__name__])()
-        print("local versus: join with A (or SPACE), start with START (or ENTER)")
+        game = _versus()
     else:
         game = Game()
         if args.mode:
@@ -14622,7 +14821,10 @@ def main(argv=None):
     crash.install_native(CRASH_DIR)         # and anything below Python, in SDL or a driver
     _fine_system_timer()
     try:
-        game.run()
+        handoff = game.run()
+        while handoff is not None:              # FRIENDS -> local versus, and back to the menu
+            game = _versus() if handoff == 'versus' else _back_to_menu()
+            handoff = game.run()
     except SystemExit:
         raise
     except BaseException:

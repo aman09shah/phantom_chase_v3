@@ -148,12 +148,12 @@ def test_versus_never_writes_the_save(g, tmp_path):
     assert not os.path.exists(tmp_path / "save.json")
 
 
-def test_escape_goes_back_to_the_lobby_and_from_there_closes(g):
+def test_escape_goes_back_to_the_lobby_and_from_there_to_the_menu(g):
     _join(g, KEYBOARD, 7)
     g.start_match()
     esc = pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE, mod=0, unicode='', scancode=0)
-    assert g.handle_event(esc) and g.vs == LOBBY
-    assert g.handle_event(esc) is False
+    assert g.handle_event(esc) and g.vs == LOBBY and g.handoff is None
+    assert g.handle_event(esc) and g.handoff == 'menu'      # the window goes back to the game's menu
 
 
 @pytest.mark.parametrize('stage', [LOBBY, INTRO, PLAYING, ROUND_OVER, MATCH_OVER])

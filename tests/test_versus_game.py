@@ -374,3 +374,58 @@ def test_on_a_pad_the_d_pad_chooses_and_a_goes(monkeypatch, tmp_path):
         assert g.choice == 'host' and g.vs == versus_game.NET_LOBBY
     finally:
         g.net.link.close()
+
+
+# ---- watching ------------------------------------------------------------------------------------
+
+def test_a_watcher_sees_the_whole_match_the_players_play(monkeypatch, tmp_path):
+    import time
+    from phantom_chase import netplay
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    hl = netplay.NetLobby.hosting(port=0)
+    jl = netplay.NetLobby.joining('127.0.0.1', hl.link.port)
+    wl = netplay.NetLobby.joining('127.0.0.1', hl.link.port, watch=True)
+    host, friend, watcher = (versus_game.build_net(game, lobby)() for lobby in (hl, jl, wl))
+    late = None
+    machines = [host, friend, watcher]
+    try:
+        for _ in range(400):
+            for m in machines:
+                m.update(STEP)
+            if hl.players() == 2 and jl.seat == 1 and wl.seat == netplay.MAX_SEATS:
+                break
+            time.sleep(0.002)
+        assert wl.is_watcher and hl.watchers == [netplay.MAX_SEATS]
+        hl.start(321)
+        for _ in range(400):
+            for m in machines:
+                m.update(STEP)
+            if all(m.vs == INTRO for m in machines):
+                break
+            time.sleep(0.002)
+        assert watcher.you is None and watcher.session.watching
+        for g in (host, friend):
+            g.input.game_keys = lambda pressed, g=g: game.ActionKeys(
+                [pg.K_SPACE] if g.sim.frame % 45 == 0 else [pg.K_LSHIFT] if g.sim.frame % 80 < 15 else [])
+        shortened = set()
+        for tick in range(9000):
+            if tick == 200:                                       # someone comes to watch part way
+                ll = netplay.NetLobby.joining('127.0.0.1', hl.link.port, watch=True)
+                late = versus_game.build_net(game, ll)()
+                machines.append(late)
+            for m in machines:
+                if m.vs == INTRO and (m, m.match.round) not in shortened:
+                    m.sim.rules.round_frames = 300
+                    shortened.add((m, m.match.round))
+                m.update(STEP)
+            time.sleep(0.0002)
+            if all(m.vs == MATCH_OVER for m in machines):
+                break
+        assert all(m.vs == MATCH_OVER for m in machines)
+        assert watcher.match.points == host.match.points == friend.match.points
+        assert late.match.points == host.match.points             # it started with the score so far
+        assert watcher.session.desync is None and watcher.session.rollbacks == 0
+        watcher.draw()
+    finally:
+        for m in machines:
+            m.net.link.close()

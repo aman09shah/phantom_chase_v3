@@ -101,7 +101,7 @@ def build(pa):
                 return set()
             out = set()
             for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y'),
-                                  ('switch', 'dpad_left'), ('switch', 'dpad_right')):
+                                  ('left', 'dpad_left'), ('right', 'dpad_right')):
                 try:
                     if pad_device.held(control):
                         out.add(name)
@@ -452,14 +452,15 @@ def build_net(pa, lobby=None):
                 net = netplay.NetLobby.hosting(0)
             self._enter(net)
 
-        def join_room(self, text):
-            """Join the room *text* names; False (and a note why) if it names none."""
+        def join_room(self, text, watch=False):
+            """Join the room *text* names (to play, or to *watch*); False, with a note why, if it
+            names none."""
             try:
                 ip, port = netplay.parse_room_code(text)
             except ValueError as why:
                 self.note = f"{why}.".upper()
                 return False
-            self._enter(netplay.NetLobby.joining(ip, port))
+            self._enter(netplay.NetLobby.joining(ip, port, watch=watch))
             return True
 
         def handle_event(self, event):
@@ -480,35 +481,55 @@ def build_net(pa, lobby=None):
         def _online_key(self, event):
             """HOST / JOIN: LEFT and RIGHT choose, ENTER goes; on JOIN, letters type the code."""
             if event.key in (pygame.K_LEFT, pygame.K_RIGHT) and not self.typed:
-                self.choice = 'join' if self.choice == 'host' else 'host'
+                self._switch(1 if event.key == pygame.K_RIGHT else -1)
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                 self._online_go()
-            elif self.choice == 'join' and event.key == pygame.K_BACKSPACE:
+            elif self.choice != 'host' and event.key == pygame.K_BACKSPACE:
                 self.typed = self.typed[:-1]
-            elif self.choice == 'join' and event.key == pygame.K_v and event.mod & pygame.KMOD_CTRL:
+            elif self.choice != 'host' and event.key == pygame.K_v and event.mod & pygame.KMOD_CTRL:
                 self.typed = challenge.paste().strip()[:24]
-            elif self.choice == 'join' and getattr(event, 'unicode', '') and event.unicode.isalnum() and len(self.typed) < 16:
+            elif self.choice != 'host' and getattr(event, 'unicode', '') and event.unicode.isalnum() and len(self.typed) < 16:
                 self.typed += event.unicode.upper()
+
+        ONLINE_CARDS = ('host', 'join', 'watch')
+
+        def _switch(self, step):
+            at = self.ONLINE_CARDS.index(self.choice)
+            self.choice = self.ONLINE_CARDS[(at + step) % len(self.ONLINE_CARDS)]
 
         def _online_go(self):
             if self.choice == 'host':
                 self.host_room()
-            elif self.typed:
-                self.join_room(self.typed)
-            elif not self.join_room(challenge.paste()):
+                return
+            watch = self.choice == 'watch'
+            if self.typed:
+                self.join_room(self.typed, watch)
+            elif not self.join_room(challenge.paste(), watch):
                 self.note = "COPY THE CODE YOUR FRIEND SENT, OR TYPE IT, THEN ENTER"
 
         # ---- the match, kept in step -------------------------------------------------------
         def _begin(self):
-            self.you = self.net.seat
+            watcher = self.net.is_watcher
+            self.you = None if watcher else self.net.seat
             self.match = versus.Match(self.net.seats, self.net.phantoms)
             self.match_seed = self.net.seed
+            first = self.net.watch_from.get(self.net.seat, 0) if watcher else 0
+            if first:                               # come in part way: from the round after this one
+                self.match.round = first
+                self.match.points = list(self.net.points) + [0] * (self.net.seats - len(self.net.points))
+                if self.match.done():
+                    self.vs = MATCH_OVER
+                    return
             self.start_round()
 
         def start_round(self):
             super().start_round()
-            self.session = netplay.Session(self.sim, self.match.players, self.net.seat, self.net.link,
-                                           epoch=self.match.round)
+            watcher = self.net.is_watcher
+            self.session = netplay.Session(self.sim, self.match.players, None if watcher else self.net.seat,
+                                           self.net.link, epoch=self.match.round,
+                                           watchers=self.net.watchers, me=self.net.seat)
+            if self.net.host is None:
+                self.net.note_round(self.match.round, self.match.points)
             if self.chat is None:
                 self.chat = netplay.Chat(self.net.seat)
 
@@ -556,13 +577,14 @@ def build_net(pa, lobby=None):
                 if self.vs != PLAYING:
                     self.session.receive()              # between rounds: chat still comes
                 self.chat.take(self.session.extra, now)
+                self.net.poll(self.session.extra)       # someone come to watch, and news of them
                 self.session.extra.clear()
             pressed = pygame.key.get_pressed()
             fresh = {k for k in self.CHAT_KEYS if pressed[k] and k not in self._chat_keys}
             self._chat_keys = {k for k in self.CHAT_KEYS if pressed[k]}
             phrase = self._chat_pressed(fresh)
             if phrase is not None:
-                self.chat.say(self.net.link, range(self.match.players), phrase, now)
+                self.chat.say(self.net.link, list(range(self.match.players)) + self.net.watchers, phrase, now)
 
         def update(self, dt):
             fresh = self._pressed()
@@ -570,8 +592,10 @@ def build_net(pa, lobby=None):
                 for _, control in fresh:
                     if control in ('join', 'start'):
                         self._online_go()
-                    elif control in ('mode', 'switch'):
-                        self.choice = 'join' if self.choice == 'host' else 'host'
+                    elif control in ('mode', 'right'):
+                        self._switch(1)
+                    elif control == 'left':
+                        self._switch(-1)
                 return
             if self.vs == NET_LOBBY:
                 self.net.poll()
@@ -584,6 +608,17 @@ def build_net(pa, lobby=None):
                     self._begin()
                 return
             self._talk()
+            if (self.session is not None and self.session.watching and self.net.round == self.match.round
+                    and self.net.points and self.match.round == self.net.watch_from.get(self.net.seat)):
+                self.match.points = list(self.net.points)   # come in late: the score as this round began
+            if self.vs == PLAYING and self.session.watching:
+                self.session.tick()                     # nothing pressed: only what the players did
+                rules = self.sim.rules
+                if rules.over and self.session.settled() >= self.sim.frame - 1:
+                    self.result = rules.over
+                    self.match.score_round(rules, self.sim.seats)
+                    self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
+                return
             if self.vs == PLAYING:
                 keys = self.input.game_keys(pygame.key.get_pressed())
                 bits = netplay.mask(keys)
@@ -622,11 +657,12 @@ def build_net(pa, lobby=None):
             self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
             title = text_surface("VERSUS ONLINE", 64, (255, 255, 255))
             pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 70))
-            w, h, gap = 420, 240, 40
+            w, h, gap = 360, 240, 30
             for k, (key, name, lines) in enumerate((
                     ('host', "HOST A ROOM", ["You get a code to send", "to up to three friends."]),
-                    ('join', "JOIN WITH A CODE", ["Copy the code a friend sent", "(or type it), then ENTER."]))):
-                x, y = WIDTH // 2 - w - gap // 2 + k * (w + gap), 190
+                    ('join', "JOIN", ["Copy the code a friend sent", "(or type it), then ENTER."]),
+                    ('watch', "WATCH", ["Join a room with its code", "to watch, not to play."]))):
+                x, y = WIDTH // 2 - (3 * w + 2 * gap) // 2 + k * (w + gap), 190
                 chosen = self.choice == key
                 colour = (57, 255, 20) if chosen else (90, 110, 100)
                 pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 215), 14), (x, y))
@@ -636,7 +672,7 @@ def build_net(pa, lobby=None):
                 for i, line in enumerate(lines):
                     surf = text_surface(line, 24, (215, 215, 230))
                     pa.gfx.blit(screen, surf, (x + w // 2 - surf.get_width() // 2, y + 100 + 32 * i))
-                if key == 'join' and self.typed:
+                if key == self.choice and key != 'host' and self.typed:
                     field = text_surface(self.typed, 32, (255, 255, 255))
                     pa.gfx.blit(screen, field, (x + w // 2 - field.get_width() // 2, y + 180))
             if self.note:
@@ -653,6 +689,8 @@ def build_net(pa, lobby=None):
             if self.chat is not None:
                 self._draw_bubbles(screen)
             note = None
+            if s.watching and self.vs == PLAYING:
+                note = ("WATCHING", (180, 180, 210))
             if s.desync is not None:
                 note = (f"OUT OF STEP WITH P{s.desync[0] + 1}: THIS MATCH CAN'T BE TRUSTED", (255, 90, 90))
             elif self.vs == PLAYING and s.remotes and s.frame - min(s.confirmed[r] for r in s.remotes) > s.max_rollback:
@@ -692,6 +730,8 @@ def build_net(pa, lobby=None):
                 for seat, address in sorted(self.net.roster.items()):
                     who = "YOU" if address is None else address[0]
                     lines.append((f"P{seat + 1}   {who}", 28, RGB[seat]))
+                if self.net.watching:
+                    lines.append((f"WATCHING: {len(self.net.watching)}", 22, (180, 180, 200)))
                 if self.net.players() == 4:
                     mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
                     lines.append((f"{mode}    (Y / TAB TO CHANGE)", 22, (255, 220, 120)))
@@ -703,6 +743,9 @@ def build_net(pa, lobby=None):
                 if self.net.seat is None:
                     lines += [(f"LOOKING FOR {host}...", 28, (200, 200, 230)),
                               ("THE HOST HAS TO BE HOSTING, AND ITS PORT OPEN", 22, (160, 160, 180))]
+                elif self.net.is_watcher:
+                    lines += [("IN THE ROOM, WATCHING", 34, (200, 200, 230)),
+                              ("THE MATCH SHOWS WHEN THE NEXT ROUND BEGINS", 24, (200, 200, 230))]
                 else:
                     lines += [(f"IN THE ROOM AS P{self.net.seat + 1}", 34, RGB[self.net.seat]),
                               ("WAITING FOR THE HOST TO START", 24, (200, 200, 230))]

@@ -74,19 +74,29 @@ def digest(sim):
 
 
 class Session:
-    """One machine's side of a room: *seats* players, of whom this machine plays *local*."""
+    """One machine's side of a room: *seats* players, of whom this machine plays *local* -- or,
+    with *local* None, watches as *me* (a watcher's number, past the seats').  *watchers*: the
+    numbers of those watching, whom a player's inputs go to as well.
+
+    A watcher guesses nothing: it steps a frame once every player's input for it is in, so it is a
+    little behind the players and never goes back.  The players never wait for a watcher."""
+
+    CATCH_UP = 4                    # frames a watcher may step in one tick, to keep up
 
     def __init__(self, sim, seats, local, link, delay=INPUT_DELAY, max_rollback=MAX_ROLLBACK, dt=1 / 60,
-                 epoch=0):
+                 epoch=0, watchers=(), me=None):
         self.sim, self.seats, self.local, self.link = sim, seats, local, link
+        self.me = local if local is not None else me        # who this machine is, on the network
+        self.watchers = [w for w in watchers if w != self.me]
         self.epoch = epoch & 0xFF                   # the round: a message from another is not this one's
         self.delay, self.max_rollback, self.dt = delay, max_rollback, dt
         self.frame = 0                              # the next frame this machine steps
         # The first *delay* frames are no one's: nothing was pressed before the run began
         self.inputs = [{f: 0 for f in range(delay)} for _ in range(seats)]
         self.confirmed = [delay - 1] * seats        # every input up to here is known, per seat
-        self.acked = [delay - 1] * seats            # ...and each of them has had ours up to here
-        self.their_frame = [0] * seats              # the frame each was on when it last wrote
+        everyone = list(range(seats)) + list(watchers) + ([me] if me is not None else [])
+        self.acked = {i: delay - 1 for i in everyone}       # ...and each has had ours up to here
+        self.their_frame = {i: 0 for i in everyone}         # the frame each was on when it last wrote
         self.used = {}                              # frame -> the inputs it was stepped on
         self.saves = {}                             # frame -> the run as it was before it
         self.digests = {}                           # frame -> our digest of the run after it
@@ -99,7 +109,12 @@ class Session:
 
     @property
     def remotes(self):
+        """The other players."""
         return [s for s in range(self.seats) if s != self.local]
+
+    @property
+    def watching(self):
+        return self.local is None
 
     # ---- inputs ------------------------------------------------------------------------
     def press(self, bits):
@@ -115,6 +130,8 @@ class Session:
     def _take(self, seat, first, bits):
         """Inputs from *seat* from frame *first*: kept in order; a frame stepped on a guess that
         they contradict is marked to be stepped again."""
+        if not 0 <= seat < self.seats:
+            return                                  # a watcher's: it plays nothing
         for i, b in enumerate(bits):
             f = first + i
             if f != self.confirmed[seat] + 1:
@@ -137,25 +154,33 @@ class Session:
             if kind == INPUTS:
                 _, _, who, first, ack, their_frame, count = _INPUTS.unpack_from(data)
                 self._take(who, first, data[_INPUTS.size:_INPUTS.size + count])
-                self.acked[who] = max(self.acked[who], ack)
-                self.their_frame[who] = max(self.their_frame[who], their_frame)
+                if who in self.acked:
+                    self.acked[who] = max(self.acked[who], ack)
+                    self.their_frame[who] = max(self.their_frame[who], their_frame)
             elif kind == DIGEST:
                 _, _, who, f, d = _DIGEST.unpack(data)
                 self.theirs[(who, f)] = d
         self._compare()
 
     def send(self):
+        if self.watching:                           # nothing to send but what has come in
+            for seat in range(self.seats):
+                self.link.send(seat, _INPUTS.pack(INPUTS, self.epoch, self.me, 0, self.confirmed[seat],
+                                                  self.frame, 0))
+            return
         mine = self.inputs[self.local]
-        for seat in self.remotes:
+        for seat in self.remotes + self.watchers:
             first = self.acked[seat] + 1
             last = min(self.confirmed[self.local], first + SEND_MAX - 1)
             bits = bytes(mine[f] for f in range(first, last + 1))
-            self.link.send(seat, _INPUTS.pack(INPUTS, self.epoch, self.local, first, self.confirmed[seat],
+            ack = self.confirmed[seat] if seat < self.seats else 0
+            self.link.send(seat, _INPUTS.pack(INPUTS, self.epoch, self.local, first, ack,
                                               self.frame, len(bits)) + bits)
 
     # ---- stepping ----------------------------------------------------------------------
     def _step(self, f, live):
-        self.saves[f] = self.sim.snapshot()
+        if not self.watching:                       # a watcher never goes back
+            self.saves[f] = self.sim.snapshot()
         used = tuple(self._guess(s, f) for s in range(self.seats))
         self.used[f] = used
         self.sim.fx_mode = fx.LIVE if live else fx.MUTE
@@ -185,6 +210,8 @@ class Session:
         """One frame of real time: take in what came, put right what was guessed wrong, and step
         on unless too far ahead of someone.  The new frame's events, or None if it waited."""
         self.receive()
+        if self.watching:
+            return self._watch()
         self._roll_back()
         if self.remotes and self.frame - min(self.confirmed[s] for s in self.remotes) > self.max_rollback:
             self.stalls += 1
@@ -197,6 +224,19 @@ class Session:
         self._forget()
         return events
 
+    def _watch(self):
+        """A watcher's tick: every frame whose inputs are all in, a few at most; None if none was."""
+        events = None
+        for _ in range(self.CATCH_UP):
+            if self.frame > min(self.confirmed):
+                break
+            events = self._step(self.frame, live=True)
+            self.frame += 1
+        self.send()
+        self._share_digests()
+        self._forget()
+        return events
+
     # ---- agreeing ----------------------------------------------------------------------
     def _share_digests(self):
         done = self.settled()
@@ -204,7 +244,7 @@ class Session:
             if f <= done and f not in self.sent_digests:
                 self.sent_digests.add(f)
                 for seat in self.remotes:
-                    self.link.send(seat, _DIGEST.pack(DIGEST, self.epoch, self.local, f, d))
+                    self.link.send(seat, _DIGEST.pack(DIGEST, self.epoch, self.me, f, d))
         self._compare()
 
     def _compare(self):
@@ -223,8 +263,9 @@ class Session:
                 del table[f]
         for seat in range(self.seats):
             known = self.inputs[seat]
-            # ours are kept until everyone has had them: they are resent until then
-            upto = min([keep - 1] + [self.acked[s] + 1 for s in self.remotes]) if seat == self.local else keep - 1
+            # ours are kept until everyone, watchers too, has had them: they are resent until then
+            upto = (min([keep - 1] + [self.acked[s] + 1 for s in self.remotes + self.watchers])
+                    if seat == self.local else keep - 1)
             for f in [f for f in known if f < upto]:
                 del known[f]
         for f in [f for f in self.digests if f < keep - 10 * HASH_EVERY]:
@@ -285,7 +326,7 @@ class UdpLink:
         self.sock.bind(('0.0.0.0', port))
         self.sock.setblocking(False)
         self.peers = dict(peers or {})          # seat -> (host, port)
-        self.inbox = deque()
+        self.strangers = deque(maxlen=64)       # (address, bytes) from no one in peers: the lobby's
 
     @property
     def port(self):
@@ -301,7 +342,13 @@ class UdpLink:
 
     def poll(self):
         seats = {address: seat for seat, address in self.peers.items()}
-        return [(seats[address], data) for address, data in self.poll_raw() if address in seats]
+        out = []
+        for address, data in self.poll_raw():
+            if address in seats:
+                out.append((seats[address], data))
+            else:
+                self.strangers.append((address, data))     # someone new, asking to come in
+        return out
 
     def poll_raw(self):
         """Every message waiting, as (address, bytes), from anyone."""
@@ -331,6 +378,7 @@ class UdpLink:
 
 PORT = 7477
 MAX_SEATS = 4
+MAX_WATCHERS = 4                # watchers are numbered after the seats: 4, 5, 6, 7
 
 
 class NetLobby:
@@ -341,14 +389,18 @@ class NetLobby:
 
     HELLO_EVERY = 15                # ticks between a joiner's HELLOs, until it is welcomed
 
-    def __init__(self, link, host=None):
+    def __init__(self, link, host=None, watch=False):
         self.link = link
         self.host = host                # the host's address; None on the host itself
+        self.watch = watch              # a joiner who asked only to watch
         self.seat = 0 if host is None else None
         self.roster = {0: None}         # seat -> address, on the host (its own is None)
+        self.watching = {}              # watcher's number -> address (MAX_SEATS on)
+        self.watch_from = {}            # ...and the round it watches from: the next, if it came late
         self.seed = None                # set by START: the match is on
         self.seats = None
         self.phantoms = 1               # ...and how many Phantoms (2: 2v2)
+        self.round, self.points = 0, []     # where the match was when START was last sent (for watchers)
         self._since = 0
 
     @classmethod
@@ -356,8 +408,16 @@ class NetLobby:
         return cls(UdpLink(port))
 
     @classmethod
-    def joining(cls, host, port=PORT):
-        return cls(UdpLink(0), (socket.gethostbyname(host), port))
+    def joining(cls, host, port=PORT, watch=False):
+        return cls(UdpLink(0), (socket.gethostbyname(host), port), watch)
+
+    @property
+    def watchers(self):
+        return sorted(self.watching)
+
+    @property
+    def is_watcher(self):
+        return self.seat is not None and self.seat >= MAX_SEATS
 
     @property
     def started(self):
@@ -366,38 +426,72 @@ class NetLobby:
     def players(self):
         return len(self.roster) if self.seats is None else self.seats
 
-    def poll(self):
-        """Take in what came; a joiner says HELLO now and then until it is welcomed."""
-        for address, data in self.link.poll_raw():
+    def poll(self, routed=()):
+        """Take in what came; a joiner says HELLO now and then until it is welcomed.  Once the
+        match is on, the room's Session reads the socket: what it sets aside for the lobby comes
+        here as *routed* ((seat, bytes) from the Session's extra) and the link's strangers."""
+        if self.started:
+            messages = list(self.link.strangers)
+            self.link.strangers.clear()
+            messages += [(self.host if seat == 0 and self.host is not None else None, data)
+                         for seat, data in routed if data and data[0] in (HELLO, WELCOME, START)]
+        else:
+            messages = self.link.poll_raw()
+        for address, data in messages:
+            if address is None:
+                continue
             kind = data[0]
             if self.host is None and kind == HELLO:
-                if address not in self.roster.values() and len(self.roster) < MAX_SEATS and not self.started:
-                    self.roster[len(self.roster)] = address
-                seat = next((s for s, a in self.roster.items() if a == address), None)
+                wants_to_watch = len(data) > 1 and data[1] == 1
+                known = address in self.roster.values() or address in self.watching.values()
+                if not known:
+                    if not wants_to_watch and len(self.roster) < MAX_SEATS and not self.started:
+                        self.roster[len(self.roster)] = address
+                    elif len(self.watching) < MAX_WATCHERS:          # full, begun, or asked to: watch
+                        number = MAX_SEATS + len(self.watching)
+                        self.watching[number] = address
+                        self.watch_from[number] = self.round + 1 if self.started else 0
+                        if self.started:                             # everyone learns of them
+                            self.link.peers[MAX_SEATS + len(self.watching) - 1] = address
+                            self._announce()
+                seat = next((s for s, a in list(self.roster.items()) + list(self.watching.items())
+                             if a == address), None)
                 if seat is not None:
                     self.link.send_to(address, struct.pack('<BB', WELCOME, seat))
                     if self.started:
                         self.link.send_to(address, self._start_message())
             elif self.host is not None and address == self.host and kind == WELCOME:
                 self.seat = data[1]
-            elif self.host is not None and address == self.host and kind == START and not self.started:
-                self._start_from(data)
-        if self.host is not None and not self.started:
+            elif self.host is not None and address == self.host and kind == START:
+                self._start_from(data)                  # again, later: a watcher has come
+        if self.host is not None and (not self.started or self.seat is None):
             self._since -= 1
             if self._since <= 0:
-                self.link.send_to(self.host, bytes([HELLO]))
+                self.link.send_to(self.host, bytes([HELLO, 1 if self.watch else 0]))
                 self._since = self.HELLO_EVERY
         return self
+
+    def note_round(self, round_, points):
+        """The host, as each round begins: where the match is, for a watcher who comes in now --
+        and for one whose first round this is, the score it starts from."""
+        self.round, self.points = round_, list(points)
+        if any(first == round_ for first in self.watch_from.values()):
+            self._announce()
 
     def start(self, seed, phantoms=1):
         """The host: everyone who is in, in; the match begins.  START is sent again to anyone who
         says HELLO after it (theirs crossed it), so a dropped one costs a moment, not the match."""
         self.seed, self.seats, self.phantoms = seed & 0xFFFFFFFF, len(self.roster), phantoms
+        self.points = [0] * self.seats
+        self.link.peers = {s: a for s, a in list(self.roster.items()) + list(self.watching.items())
+                           if a is not None}
+        self._announce()
+
+    def _announce(self):
         message = self._start_message()
-        for address in self.roster.values():
+        for address in list(self.roster.values()) + list(self.watching.values()):
             if address is not None:
                 self.link.send_to(address, message)
-        self.link.peers = {s: a for s, a in self.roster.items() if a is not None}
 
     def _start_message(self):
         out = bytearray(struct.pack('<BIB', START, self.seed, self.seats))
@@ -406,6 +500,10 @@ class NetLobby:
             ip, port = ('0.0.0.0', self.link.port) if address is None else address
             out += socket.inet_aton(ip) + struct.pack('<H', port)
         out.append(self.phantoms)
+        out += bytes([self.round & 0xFF, len(self.watching)])
+        for number, (ip, port) in sorted(self.watching.items()):
+            out += bytes([number, self.watch_from.get(number, 0) & 0xFF]) + socket.inet_aton(ip) + struct.pack('<H', port)
+        out += bytes(min(255, p) for p in (self.points or [0] * self.seats))
         return bytes(out)
 
     def _start_from(self, data):
@@ -420,7 +518,24 @@ class NetLobby:
             elif seat != self.seat:
                 peers[seat] = (ip, port)
         self.seed, self.seats = seed, seats
-        self.phantoms = data[6 + seats * 6] if len(data) > 6 + seats * 6 else 1
+        at = 6 + seats * 6
+        self.phantoms = data[at] if len(data) > at else 1
+        watching = {}
+        if len(data) > at + 2:
+            self.round, count = data[at + 1], data[at + 2]
+            at += 3
+            for _ in range(count):
+                number, start_round = data[at], data[at + 1]
+                ip = socket.inet_ntoa(data[at + 2:at + 6])
+                port = struct.unpack_from('<H', data, at + 6)[0]
+                watching[number] = (ip, port)
+                self.watch_from[number] = start_round
+                at += 8
+            self.points = list(data[at:at + seats])
+        self.watching = watching
+        for number, address in watching.items():
+            if number != self.seat:
+                peers[number] = address
         self.link.peers = peers
 
 

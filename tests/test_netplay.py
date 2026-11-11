@@ -275,3 +275,42 @@ def test_a_room_code_names_its_host_however_it_is_typed(ip, port):
 def test_anything_else_is_not_a_room_code(text):
     with pytest.raises(ValueError):
         netplay.parse_room_code(text)
+
+
+# ---- watchers ------------------------------------------------------------------------------------
+
+def _play_watched(frames, lag=3, loss=0.1, cut_watcher=False, settle=400):
+    hub = LoopHub(lag=lag, jitter=2, loss=loss, seed=4)
+    n, w = len(ROOM), 3
+    players = [Session(_room(ROOM), n, i, hub.link(i), watchers=[w]) for i in range(n)]
+    watcher = Session(_room(ROOM), n, None, hub.link(w), me=w)
+    if cut_watcher:
+        hub.cut.add(w)
+    habits = [_player(i) for i in range(n)]
+    pressed = [dict() for _ in range(n)]
+    for tick in range(frames + settle):
+        for i, s in enumerate(players):
+            if s.frame + s.delay not in pressed[i]:
+                bits = habits[i](s.frame) if tick < frames else 0
+                pressed[i][s.frame + s.delay] = bits
+                s.press(bits)
+            s.tick()
+        watcher.tick()
+        hub.tick()
+    return players, watcher, pressed
+
+
+def test_a_watcher_sees_the_run_the_players_play_and_never_goes_back():
+    players, watcher, pressed = _play_watched(1200)
+    f = _agreed(players + [watcher], ROOM, pressed)
+    assert f >= 1200 and watcher.frame > 1200
+    assert watcher.rollbacks == 0 and not watcher.saves
+    assert all(p.desync is None for p in players) and watcher.desync is None
+
+
+def test_the_players_never_wait_for_a_watcher():
+    players, watcher, pressed = _play_watched(600, loss=0.0, cut_watcher=True, settle=100)
+    unwatched, _, _ = _play_watched(600, loss=0.0, settle=100)
+    assert watcher.frame == watcher.delay                       # it heard nothing: the frames before any press
+    assert [p.stalls for p in players] == [p.stalls for p in unwatched]
+    assert _agreed(players, ROOM, pressed) >= 600

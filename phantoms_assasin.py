@@ -11,6 +11,7 @@ except ImportError:         # a build without numpy plays the baked files instea
     np = None
 import random
 import math
+import pickle
 import time
 from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
@@ -8097,6 +8098,27 @@ class SimCore:
             return runners[0]
         alive = [seat for seat in runners if seat.player.health > 0] or runners
         return min(alive, key=lambda seat: abs(seat.player.world_x - self.enemy.world_x))
+
+    # ---- rollback --------------------------------------------------------------------------
+    # What a snapshot leaves out: the devices (the senses' outlets, and whatever effects are
+    # held for them) are the machine's, not the run's, and the mode they are in is the owner's.
+    NOT_THE_RUN = ('_outlet_sound', '_outlet_particles', '_outlet_camera', 'fx', 'fx_mode',
+                   'controller_factory')
+
+    def snapshot(self):
+        """The whole run as it stands, as bytes: restore() puts it back exactly.  The camera's
+        position is in it (the world reads it); its shake, the eye's, is not."""
+        state = {k: v for k, v in self.__dict__.items() if k not in self.NOT_THE_RUN}
+        return pickle.dumps((state, self.camera.x), pickle.HIGHEST_PROTOCOL)
+
+    def restore(self, snapshot):
+        """Put the run back as snapshot() saved it, keeping this machine's devices."""
+        state, camera_x = pickle.loads(snapshot)
+        kept = {k: self.__dict__[k] for k in self.NOT_THE_RUN if k in self.__dict__}
+        self.__dict__.clear()
+        self.__dict__.update(state)
+        self.__dict__.update(kept)
+        self.camera.x = camera_x
 
     def _pilot_seat(self):
         """The seat whose player steers the Phantom, or None: the controller has it."""

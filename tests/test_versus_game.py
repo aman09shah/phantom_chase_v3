@@ -132,7 +132,12 @@ def test_every_runner_plays_maxed_out_in_their_own_colour(g):
 def test_each_round_is_a_new_street_and_the_same_street_for_everyone_in_it(g):
     _join(g, KEYBOARD, 7)
     g.start_match()
-    street = lambda: [(p.x, p.y, p.width) for p in g.sim.world.platforms] + [(o.x, o.otype) for o in g.sim.world.obstacles]
+    def street():
+        """The street's first fifteen chunks: its opening alone is plain ground in every round."""
+        w = g.sim.world
+        for chunk in range(15):
+            w.generate_chunk(chunk)
+        return sorted((p.x, p.y, p.width) for p in w.platforms) + sorted((o.x, o.otype) for o in w.obstacles)
     first = street()
     _play_round(g)
     for _ in range(int(versus_game.ROUND_OVER_S * 60) + 2):

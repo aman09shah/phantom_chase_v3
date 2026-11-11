@@ -77,7 +77,7 @@ def test_online_versus_goes_to_no_server_of_ours():
 def test_the_policy_says_what_online_play_sends_and_to_whom():
     text = _text().lower()
     for fact in ("online versus", "friend challenge", "(ip) address", "no server of ours", "buttons you press",
-                 "no chat", "no matchmaking with strangers"):
+                 "no chat", "no matchmaking with strangers", "the name you set in settings"):
         assert fact in text, fact
 
 

@@ -481,7 +481,17 @@ STATE_FRIENDS = 15         # FRIENDS: a challenge for a friend, theirs to answer
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': 'auto', 'fullscreen': False, 'sharp_scaling': True,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
-                    'character': 'droid'}
+                    'character': 'droid', 'player_name': ''}
+NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
+NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
+
+
+def clean_name(text):
+    """A name as the game keeps it: capitals, digits and single spaces, NAME_MAX at most."""
+    name = ''.join(ch for ch in str(text or '').upper() if ch in NAME_CHARS)
+    return ' '.join(name.split())[:NAME_MAX]
+
+
 # Who is chasing: the scripted rules, or the learned history chaser.
 MODES = ('rookie', 'hunter')
 # Name, colour, what it is in a few words, and what that means for the player.
@@ -509,6 +519,8 @@ CHOICE_VALUES = {'character': skins.SKINS, 'render_quality': QUALITY_ORDER, 'con
 # Shown beside the settings menu for the selected row (render quality's is worked out
 # for this screen by Game._quality_help_lines).
 SETTING_HELP = {
+    'player_name': "Your name, on the friend challenges you send and in online rooms, and nowhere "
+                   "else. ENTER, type it, ENTER again. Letters, numbers and spaces, up to 12.",
     'character': "Who runs: the droid, or another body for it. Looks only: the same moves, hitbox "
                  "and numbers. LEFT / RIGHT to choose.",
     'sound': "All sound and music. M toggles it during play.",
@@ -5421,7 +5433,7 @@ class MenuSystem:
     COL_HEAD_Y = 58
     COL_RULE_Y = 128
     COL_TOP = 170                       # the first row
-    COL_TIGHT_H, COL_TIGHT_GAP = 32, 5  # settings: a dozen rows, ending above the menu's street
+    COL_TIGHT_H, COL_TIGHT_GAP = 31, 5  # settings: fourteen rows, ending above the menu's street
     ROW_IDLE = (150, 162, 196)          # the main menu's own colours for a row at rest...
     ROW_BAR = (46, 58, 84)              # ...and the bar beside it
     STRIP_KEY, STRIP_WHAT = (176, 190, 226), (74, 86, 120)
@@ -9343,11 +9355,13 @@ class Game:
             return MenuSystem.column_row(i, tight=True)
 
         self.settings_menu = MenuSystem()
-        order = ('character', 'sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
+        order = ('player_name', 'character', 'sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
                  'controls_hint', 'fullscreen', 'sharp_scaling', 'render_quality')
         # the debug readouts are F3: for tuning, not playing
         for i, key in enumerate(order):
-            if key in VOLUME_LABELS:
+            if key == 'player_name':
+                self.settings_menu.add_button(key, 'NAME', wide_row(i), self.start_naming)
+            elif key in VOLUME_LABELS:
                 self.settings_menu.add_button(key, VOLUME_LABELS[key], wide_row(i),
                                               lambda k=key: self.change_volume(k, 1, wrap=True),
                                               adjust=lambda step, k=key: self.change_volume(k, step))
@@ -10924,6 +10938,7 @@ class Game:
             self.settings_menu.buttons[key]['text'] = f"{label}: {on if self.settings[key] else off}"
         for key, label in VOLUME_LABELS.items():
             self.settings_menu.buttons[key]['text'] = f"{label}: {self.settings[key]}%"
+        self._label_name()
         for key, label in CHOICE_LABELS.items():
             value = self.settings.get(key, CHOICE_VALUES[key][0])
             text = f"{label}: {str(value).upper()}"
@@ -11496,6 +11511,38 @@ class Game:
                    ["Host a room and send", "its code, or join one", "with a friend's code.", "Up to 4 players."]),
     }
 
+    # ---- the player's name ----------------------------------------------------------------
+    def start_naming(self):
+        """SETTINGS > NAME: what is typed now is the name, until ENTER (or ESC, which keeps it)."""
+        self._naming = clean_name(self.settings.get('player_name'))
+        self._label_name()
+
+    def _naming_key(self, event):
+        """A key while the name is being typed.  True: it was the name's."""
+        if event.type != pygame.KEYDOWN:
+            return False
+        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE):
+            if event.key != pygame.K_ESCAPE:
+                self.settings['player_name'] = clean_name(self._naming)
+                self._save(bank_coins=False)
+            self._naming = None
+        elif event.key == pygame.K_BACKSPACE:
+            self._naming = self._naming[:-1]
+        elif len(self._naming) < NAME_MAX and getattr(event, 'unicode', '') and event.unicode.upper() in NAME_CHARS:
+            self._naming += event.unicode.upper()
+        self._label_name()
+        return True
+
+    def _label_name(self):
+        if 'player_name' not in self.settings_menu.buttons:
+            return
+        typing = getattr(self, '_naming', None)
+        if typing is not None:
+            text = f"NAME: {typing}_"
+        else:
+            text = f"NAME: {clean_name(self.settings.get('player_name')) or 'NOT SET'}"
+        self.settings_menu.buttons['player_name']['text'] = text
+
     def open_friends(self):
         self._friends_note = None
         self.state = STATE_FRIENDS
@@ -11582,7 +11629,7 @@ class Game:
         """A challenge run is over: it becomes a code, on the clipboard, to send."""
         ch = self.challenge
         metres = int(self.player.distance / PX_PER_M)
-        code = ch.finish(self.settings.get('player_name', ''), metres, self.score, VERSION)
+        code = ch.finish(clean_name(self.settings.get('player_name')), metres, self.score, VERSION)
         ch.copied = challenges.copy(code)
         ch.result = (metres, ch.won(metres))
         if not ch.copied:                       # no clipboard: the code is kept where it can be found
@@ -14664,6 +14711,8 @@ class Game:
             event = pygame.event.Event(pygame.KEYDOWN, key=pad_key, mod=0, unicode='', scancode=0)
         if self.state == STATE_CONTROLS and self._rebinding and event.type == pygame.KEYDOWN:
             self.finish_rebind(event.key)      # this key is the new binding
+            return keep_running
+        if self.state == STATE_SETTINGS and getattr(self, '_naming', None) is not None and self._naming_key(event):
             return keep_running
         if self._dying > 0 and self.state in (STATE_CONTINUE, STATE_GAME_OVER) and event.type != pygame.QUIT:
             return keep_running                 # the death moment: nothing to press yet

@@ -389,8 +389,10 @@ class NetLobby:
 
     HELLO_EVERY = 15                # ticks between a joiner's HELLOs, until it is welcomed
 
-    def __init__(self, link, host=None, watch=False):
+    def __init__(self, link, host=None, watch=False, name=''):
         self.link = link
+        self.name = (name or '')[:12]
+        self.names = {0: self.name} if host is None else {}     # seat -> the name its player gave
         self.host = host                # the host's address; None on the host itself
         self.watch = watch              # a joiner who asked only to watch
         self.seat = 0 if host is None else None
@@ -405,12 +407,12 @@ class NetLobby:
         self._since = 0
 
     @classmethod
-    def hosting(cls, port=PORT):
-        return cls(UdpLink(port))
+    def hosting(cls, port=PORT, name=''):
+        return cls(UdpLink(port), name=name)
 
     @classmethod
-    def joining(cls, host, port=PORT, watch=False):
-        return cls(UdpLink(0), (socket.gethostbyname(host), port), watch)
+    def joining(cls, host, port=PORT, watch=False, name=''):
+        return cls(UdpLink(0), (socket.gethostbyname(host), port), watch, name)
 
     @property
     def watchers(self):
@@ -457,6 +459,12 @@ class NetLobby:
                             self._announce()
                 seat = next((s for s, a in list(self.roster.items()) + list(self.watching.items())
                              if a == address), None)
+                if seat is not None and len(data) > 2:
+                    name = data[2:2 + 36].decode('utf-8', 'replace')[:12]
+                    if self.names.get(seat) != name:
+                        self.names[seat] = name
+                        if self.started:
+                            self._announce()
                 if seat is not None:
                     self.link.send_to(address, struct.pack('<BB', WELCOME, seat))
                     if self.started:
@@ -468,7 +476,7 @@ class NetLobby:
         if self.host is not None and (not self.started or self.seat is None):
             self._since -= 1
             if self._since <= 0:
-                self.link.send_to(self.host, bytes([HELLO, 1 if self.watch else 0]))
+                self.link.send_to(self.host, bytes([HELLO, 1 if self.watch else 0]) + self.name.encode('utf-8')[:36])
                 self._since = self.HELLO_EVERY
         return self
 
@@ -506,6 +514,9 @@ class NetLobby:
         for number, (ip, port) in sorted(self.watching.items()):
             out += bytes([number, self.watch_from.get(number, 0) & 0xFF]) + socket.inet_aton(ip) + struct.pack('<H', port)
         out += bytes(min(255, p) for p in (self.points or [0] * self.seats))
+        for seat in range(self.seats):
+            name = self.names.get(seat, '').encode('utf-8')[:36]
+            out += bytes([len(name)]) + name
         return bytes(out)
 
     def _start_from(self, data):
@@ -535,6 +546,15 @@ class NetLobby:
                 self.watch_from[number] = start_round
                 at += 8
             self.points = list(data[at:at + seats])
+            at += seats
+            names = {}
+            for seat in range(seats):
+                if at >= len(data):
+                    break
+                size = data[at]
+                names[seat] = data[at + 1:at + 1 + size].decode('utf-8', 'replace')
+                at += 1 + size
+            self.names = names
         self.watching = watching
         for number, address in watching.items():
             if number != self.seat:

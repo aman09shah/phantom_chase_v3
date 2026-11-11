@@ -263,18 +263,23 @@ def build(pa):
             self._draw_tags(screen, cam_x)
             self._draw_hud(screen)
 
+        def player_name(self, i):
+            """Player *i* as shown: P1-P4, and their name where they gave one (online)."""
+            names = getattr(getattr(self, 'net', None), 'names', None) or {}
+            return f"P{i + 1} {names[i]}" if names.get(i) else f"P{i + 1}"
+
         def _draw_tags(self, screen, cam_x):
-            """P1-P4 over each body, in the player's colour; SLOWED over a snared runner."""
+            """P1-P4 (and a name) over each body, in the player's colour; SLOWED over a snared runner."""
             sim = self.sim
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.PHANTOM:
                     e = self.body_of(i)
                     x, top = e.world_x - cam_x, e.y - e.height
-                    label = f"P{i + 1}  PHANTOM" + ("  (YOU)" if i == self.you else "")
+                    label = f"{self.player_name(i)}  PHANTOM" + ("  (YOU)" if i == self.you else "")
                 elif not seat.out:
                     p = seat.player
                     x, top = p.world_x - cam_x, p.y - p.height
-                    label = f"P{i + 1}" + ("  (YOU)" if i == self.you else "") + ("  SLOWED" if seat.snared else "")
+                    label = self.player_name(i) + ("  (YOU)" if i == self.you else "") + ("  SLOWED" if seat.snared else "")
                 else:
                     continue
                 tag = text_surface(label, 20, RGB[i])
@@ -296,7 +301,7 @@ def build(pa):
                     role, colour = "OUT", (140, 140, 160)
                 else:
                     role, colour = "RUNNING", RGB[i]
-                pa.gfx.blit(screen, text_surface(f"P{i + 1}  {role}", 22, colour), (x + 10, y + 6))
+                pa.gfx.blit(screen, text_surface(f"{self.player_name(i)[:11]}  {role}", 20, colour), (x + 10, y + 7))
                 pa.gfx.blit(screen, text_surface(f"{match.points[i]} PTS", 20, (230, 230, 240)), (x + w - 76, y + 8))
                 if seat.role == pa.Seat.PHANTOM:
                     e = self.body_of(i)
@@ -456,11 +461,14 @@ def build_net(pa, lobby=None):
                 self.code = netplay.room_code(lan_address(), net.link.port)
                 self.copied = challenge.copy(self.code)
 
+        def my_name(self):
+            return pa.clean_name(self.settings.get('player_name'))
+
         def host_room(self):
             try:
-                net = netplay.NetLobby.hosting(netplay.PORT)
+                net = netplay.NetLobby.hosting(netplay.PORT, name=self.my_name())
             except OSError:                             # the usual port is taken: any will do
-                net = netplay.NetLobby.hosting(0)
+                net = netplay.NetLobby.hosting(0, name=self.my_name())
             self._enter(net)
 
         def join_room(self, text, watch=False):
@@ -471,7 +479,7 @@ def build_net(pa, lobby=None):
             except ValueError as why:
                 self.note = f"{why}.".upper()
                 return False
-            self._enter(netplay.NetLobby.joining(ip, port, watch=watch))
+            self._enter(netplay.NetLobby.joining(ip, port, watch=watch, name=self.my_name()))
             return True
 
         def handle_event(self, event):
@@ -743,7 +751,8 @@ def build_net(pa, lobby=None):
                            f"{self.net.link.port} HAS TO BE OPEN", 18, (150, 150, 175))]
                 for seat, address in sorted(self.net.roster.items()):
                     who = "YOU" if address is None else address[0]
-                    lines.append((f"P{seat + 1}   {who}", 28, RGB[seat]))
+                    name = self.net.names.get(seat)
+                    lines.append((f"P{seat + 1}   {name + '  ' if name else ''}({who})", 28, RGB[seat]))
                 if self.net.watching:
                     lines.append((f"WATCHING: {len(self.net.watching)}", 22, (180, 180, 200)))
                 if self.net.players() == 4:

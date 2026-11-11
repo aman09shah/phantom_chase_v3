@@ -342,6 +342,7 @@ class NetLobby:
         self.roster = {0: None}         # seat -> address, on the host (its own is None)
         self.seed = None                # set by START: the match is on
         self.seats = None
+        self.phantoms = 1               # ...and how many Phantoms (2: 2v2)
         self._since = 0
 
     @classmethod
@@ -382,10 +383,10 @@ class NetLobby:
                 self._since = self.HELLO_EVERY
         return self
 
-    def start(self, seed):
+    def start(self, seed, phantoms=1):
         """The host: everyone who is in, in; the match begins.  START is sent again to anyone who
         says HELLO after it (theirs crossed it), so a dropped one costs a moment, not the match."""
-        self.seed, self.seats = seed & 0xFFFFFFFF, len(self.roster)
+        self.seed, self.seats, self.phantoms = seed & 0xFFFFFFFF, len(self.roster), phantoms
         message = self._start_message()
         for address in self.roster.values():
             if address is not None:
@@ -398,6 +399,7 @@ class NetLobby:
             address = self.roster[seat]
             ip, port = ('0.0.0.0', self.link.port) if address is None else address
             out += socket.inet_aton(ip) + struct.pack('<H', port)
+        out.append(self.phantoms)
         return bytes(out)
 
     def _start_from(self, data):
@@ -412,4 +414,5 @@ class NetLobby:
             elif seat != self.seat:
                 peers[seat] = (ip, port)
         self.seed, self.seats = seed, seats
+        self.phantoms = data[6 + seats * 6] if len(data) > 6 + seats * 6 else 1
         self.link.peers = peers

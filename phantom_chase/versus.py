@@ -49,9 +49,9 @@ class VersusRules:
         cam.x = max(0.0, cam.x)                 # the street starts at 0: nothing to see before it
         runners = sim.runners
         self._runners_meet(sim, runners)
-        e = sim.enemy
-        if e is not None:
-            e.world_x = max(e.world_x, cam.x + VERSUS_PHANTOM_EDGE_PX)    # the edge is its own
+        for e in (sim.enemy, sim.rival):
+            if e is not None:
+                e.world_x = max(e.world_x, cam.x + VERSUS_PHANTOM_EDGE_PX)    # the edge is theirs
         self._call_in(sim)
         for seat in runners:
             p = seat.player
@@ -103,8 +103,8 @@ class VersusRules:
         """The Phantom's player calls in the Heli: it flies over for VERSUS_CALL_S, bombing the
         runner nearest the Phantom, and leaves.  In a room the threats come only when called."""
         heli = sim.heli_bomber
-        pad = getattr(sim.enemy, 'pilot', None)
-        if pad is not None and pad.call_in and self.call_ready():
+        called = any(e.pilot.call_in for e in sim.pilot_bodies())     # either Phantom's player, one Heli
+        if called and self.call_ready():
             heli.appear_time = sim.game_time
             heli.drop_timer = sim.game_time - heli.drop_interval(sim.difficulty)   # its first bomb at once
             self.call_ready_at = self.frames + int(VERSUS_CALL_COOLDOWN_S * FPS)
@@ -119,35 +119,55 @@ class VersusRules:
 # ---- the match: rounds, who is the Phantom, points ------------------------------------------
 
 class Match:
-    """Rounds until everyone has been the Phantom once: in round k, player k is.  A catch is a
-    point for the Phantom; lasting the round is a point for each runner who did; a draw on
-    points goes to whoever caught fastest.  A first guess, for the play-test to settle."""
+    """Rounds until everyone has been the Phantom once.  With one Phantom, player k is it in round
+    k.  In 2v2 (*phantoms* 2, four players) the teams are P1 and P2 against P3 and P4, the
+    Phantoms first, and they swap for the second round.  A catch is a point for the
+    Phantom; lasting the round is a point for each runner who did; a
+    draw on points goes to whoever caught fastest.  A first guess, for the play-test to settle."""
 
-    def __init__(self, players):
+    def __init__(self, players, phantoms=1):
+        assert phantoms == 1 or (phantoms == 2 and players == 4), '2v2 is four players'
         self.players = players          # how many are playing, 2-4
+        self.phantoms = phantoms
         self.round = 0
         self.points = [0] * players
         self.catch_frames = [[] for _ in range(players)]    # how long each catch took, per Phantom
 
+    def phantom_seats(self):
+        """Who is the Phantom this round: (k,), or a team of two in 2v2."""
+        if self.phantoms == 2:
+            return self.teams()[self.round % 2]
+        return (self.round % self.players,)
+
     def phantom(self):
-        """Who is the Phantom this round."""
-        return self.round % self.players
+        """The (first) Phantom this round."""
+        return self.phantom_seats()[0]
+
+    def teams(self):
+        return ((0, 1), (2, 3)) if self.phantoms == 2 else tuple((i,) for i in range(self.players))
+
+    def rounds(self):
+        return 2 if self.phantoms == 2 else self.players
 
     def done(self):
-        return self.round >= self.players
+        return self.round >= self.rounds()
 
     def score_round(self, rules, seats):
-        """Points for the round just played (*seats* in player order), and on to the next."""
-        hunter = self.phantom()
+        """Points for the round just played (*seats* in player order), and on to the next.  In
+        2v2 a catch is the first Phantom's point: the team's either way."""
+        hunters = self.phantom_seats()
         for i, seat in enumerate(seats):
-            if i == hunter:
+            if i in hunters:
                 continue
-            if seat.out == CAUGHT or seat.out == EDGE or seat.out == DOWN:
-                self.points[hunter] += 1
-                self.catch_frames[hunter].append(seat.out_at)
+            if seat.out in (CAUGHT, EDGE, DOWN):
+                self.points[hunters[0]] += 1
+                self.catch_frames[hunters[0]].append(seat.out_at)
             else:
                 self.points[i] += 1
         self.round += 1
+
+    def team_points(self):
+        return tuple(sum(self.points[i] for i in team) for team in self.teams())
 
     def standings(self):
         """Player indices, best first."""

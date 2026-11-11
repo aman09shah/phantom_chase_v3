@@ -190,3 +190,35 @@ def test_a_person_s_phantom_sprints_on_a_tank_that_refills():
     assert e.target_vx <= e.base_speed * 1.01 and 0 < e.sprint_fuel < 30
     _steps(sim, int(VERSUS_SPRINT_RECHARGE_S * 60) + 2, [NO_KEYS, NO_KEYS])
     assert e.sprint_fuel == VERSUS_SPRINT_S * 60
+
+
+# ---- 2v2 -----------------------------------------------------------------------------------------
+
+def test_in_2v2_the_two_phantoms_are_a_team_and_the_teams_swap_once():
+    match = versus.Match(4, phantoms=2)
+    hunts = []
+    while not match.done():
+        hunts.append(match.phantom_seats())
+        seats = [Seat(Seat.PHANTOM if i in match.phantom_seats() else Seat.RUNNER) for i in range(4)]
+        match.score_round(None, seats)
+    assert hunts == [(0, 1), (2, 3)]
+    assert match.teams() == ((0, 1), (2, 3))
+
+
+def test_in_2v2_a_catch_is_a_point_for_the_phantoms_team():
+    match = versus.Match(4, phantoms=2)
+    seats = [Seat(Seat.PHANTOM), Seat(Seat.PHANTOM), Seat(), Seat()]
+    seats[2].out, seats[2].out_at = versus.CAUGHT, 300
+    match.score_round(None, seats)
+    assert match.team_points() == (1, 1)                 # the catch, and the runner who lasted
+
+
+def test_both_phantoms_hold_the_left_edge():
+    sim = make_sim()
+    sim.rules = versus.VersusRules()
+    sim.reset(seed=8, seats=[Seat(Seat.RUNNER, dict(MAXED)), Seat(Seat.RUNNER, dict(MAXED)),
+                             Seat(Seat.PHANTOM), Seat(Seat.PHANTOM)])
+    _steps(sim, 120)
+    sim.rival.world_x = sim.camera.x - 900
+    _steps(sim, 1)
+    assert sim.rival.world_x >= sim.camera.x + VERSUS_PHANTOM_EDGE_PX - 1

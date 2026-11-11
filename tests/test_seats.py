@@ -154,8 +154,8 @@ def test_a_person_s_phantom_draws_nothing_from_the_run_s_stream():
     assert sim.enemy.fireball_cooldown > 0 or sim.enemy.fireballs        # and it did shoot
 
 
-@pytest.mark.parametrize('roles', [(Seat.PHANTOM,), (Seat.RUNNER, Seat.PHANTOM, Seat.PHANTOM)])
-def test_a_room_needs_a_runner_and_has_one_phantom(roles):
+@pytest.mark.parametrize('roles', [(Seat.PHANTOM,), (Seat.RUNNER, Seat.PHANTOM, Seat.PHANTOM, Seat.PHANTOM)])
+def test_a_room_needs_a_runner_and_has_two_phantoms_at_most(roles):
     with pytest.raises(AssertionError):
         _room(*roles)
 
@@ -172,3 +172,34 @@ def test_a_runner_it_touches_is_caught_though_it_was_after_another():
     health = a.health
     sim.step(1 / 60, [NO_KEYS, NO_KEYS])
     assert a.health < health
+
+
+# ---- 2v2: two Phantoms, a person each -----------------------------------------------------------
+
+def test_a_second_phantom_seat_steers_a_second_phantom():
+    sim = _room(Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM, Seat.PHANTOM)
+    e, r = sim.enemy, sim.rival
+    assert r is not None and r.pilot is not None and r is not e and r.eid != e.eid
+    for _ in range(60):
+        sim.step(1 / 60, [NO_KEYS, NO_KEYS, NO_KEYS, Keys({pygame.K_LSHIFT})])
+    assert r.target_vx > e.target_vx                # only the rival's player is sprinting
+    for _ in range(30):
+        sim.step(1 / 60, [NO_KEYS, NO_KEYS, Keys({pygame.K_LEFT}), NO_KEYS])
+    assert e.facing == -1 and r.facing == 1
+
+
+def test_either_phantom_catches_and_each_goes_for_the_runner_nearest_it():
+    sim = _room(Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM, Seat.PHANTOM)
+    a, b = sim.runners
+    b.player.world_x = a.player.world_x + 2000
+    sim.enemy.world_x = a.player.world_x - 500
+    sim.rival.world_x, sim.rival.y = b.player.world_x, b.player.y        # on b
+    assert sim._quarry(sim.enemy) is a and sim._quarry(sim.rival) is b
+    health = b.player.health
+    sim.step(1 / 60, [NO_KEYS] * 4)
+    assert b.player.health < health
+
+
+def test_with_one_phantom_seat_there_is_no_rival():
+    assert _room(Seat.RUNNER, Seat.PHANTOM).rival is None
+    assert make_sim().reset(seed=2).rival is None

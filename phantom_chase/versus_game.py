@@ -69,6 +69,7 @@ def build(pa):
             self.boot_screen.enabled = False
             self.state = pa.STATE_PLAYING           # Game.advance steps update() in this state
             self.lobby = Lobby()
+            self.two_phantoms = False               # 2v2: with four in, Y (TAB) chooses it
             self.vs = LOBBY
             self.match = None
             self.match_seed = 0
@@ -92,13 +93,14 @@ def build(pa):
             if device == KEYBOARD:
                 pressed = pygame.key.get_pressed()
                 return {name for name, keys in (('join', (pygame.K_SPACE,)), ('leave', (pygame.K_BACKSPACE,)),
-                                                ('start', (pygame.K_RETURN, pygame.K_KP_ENTER)))
+                                                ('start', (pygame.K_RETURN, pygame.K_KP_ENTER)),
+                                                ('mode', (pygame.K_TAB,)))
                         if any(pressed[k] for k in keys)}
             pad_device = self.input.pad(device)
             if pad_device is None:
                 return set()
             out = set()
-            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start')):
+            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y')):
                 try:
                     if pad_device.held(control):
                         out.add(name)
@@ -144,14 +146,18 @@ def build(pa):
             self.sound.play_music('menu')
 
         # ---- the match -------------------------------------------------------------------
+        def phantoms_wanted(self, players):
+            return 2 if self.two_phantoms and players == 4 else 1
+
         def start_match(self):
-            self.match = versus.Match(len(self.lobby.devices))
+            players = len(self.lobby.devices)
+            self.match = versus.Match(players, self.phantoms_wanted(players))
             self.match_seed = random.getrandbits(32)
             self.start_round()
 
         def start_round(self):
-            hunter = self.match.phantom()
-            seats = [pa.Seat(pa.Seat.PHANTOM) if i == hunter else pa.Seat(pa.Seat.RUNNER, maxed_loadout(COLOURS[i]))
+            hunters = self.match.phantom_seats()
+            seats = [pa.Seat(pa.Seat.PHANTOM) if i in hunters else pa.Seat(pa.Seat.RUNNER, maxed_loadout(COLOURS[i]))
                      for i in range(self.match.players)]
             self.sim.rules = versus.VersusRules()
             self.sim.reset(seed=self.match_seed + self.match.round, seats=seats)
@@ -170,6 +176,8 @@ def build(pa):
                         self.lobby.leave(device)
                     elif control == 'start' and len(self.lobby.devices) >= 2:
                         self.start_match()
+                    elif control == 'mode':
+                        self.two_phantoms = not self.two_phantoms
                 return
             if self.vs == INTRO:
                 self.timer -= dt
@@ -214,6 +222,19 @@ def build(pa):
                     self._draw_match_over(screen)
             pa.present()
 
+        def body_of(self, i):
+            """The body player *i* plays: a runner's own, or the Phantom (or 2v2's rival) they steer."""
+            sim = self.sim
+            seat = sim.seats[i]
+            if seat.role == pa.Seat.RUNNER:
+                return seat.player
+            k = [s for s in sim.seats if s.role == pa.Seat.PHANTOM].index(seat)
+            bodies = sim.pilot_bodies()
+            return bodies[k] if k < len(bodies) else sim.enemy
+
+        def _phantom_names(self, seats):
+            return " AND ".join(f"P{i + 1}" for i in seats)
+
         def _draw_round(self, screen):
             sim, t = self.sim, pygame.time.get_ticks() / 1000
             cam_x = self.camera.get_x()
@@ -222,9 +243,9 @@ def build(pa):
             sim.world.draw(screen, cam_x, t)
             for field in sim.rubble:
                 pa.shatter.draw_rubble(screen, cam_x, field)
-            e = sim.enemy
-            if e is not None:
-                e.draw(screen, cam_x, t)
+            for e in (sim.enemy, sim.rival):
+                if e is not None:
+                    e.draw(screen, cam_x, t)
             if sim.heli_bomber:
                 sim.heli_bomber.draw(screen, cam_x, t)
             for i, seat in enumerate(sim.seats):
@@ -239,7 +260,7 @@ def build(pa):
             sim = self.sim
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.PHANTOM:
-                    e = sim.enemy
+                    e = self.body_of(i)
                     x, top = e.world_x - cam_x, e.y - e.height
                     label = f"P{i + 1}  PHANTOM" + ("  (YOU)" if i == self.you else "")
                 elif not seat.out:
@@ -250,7 +271,8 @@ def build(pa):
                     continue
                 tag = text_surface(label, 20, RGB[i])
                 left = min(max(4, int(x - tag.get_width() / 2)), WIDTH - tag.get_width() - 4)   # on screen
-                pa.gfx.blit(screen, tag, (left, int(top - 30)))
+                lift = 24 if seat.role == pa.Seat.PHANTOM and self.body_of(i) is sim.rival else 0   # 2v2: not on P1's
+                pa.gfx.blit(screen, tag, (left, int(top - 30 - lift)))
 
         def _draw_hud(self, screen):
             """Each player's card along the top, and the round's clock in the middle."""
@@ -269,7 +291,7 @@ def build(pa):
                 pa.gfx.blit(screen, text_surface(f"P{i + 1}  {role}", 22, colour), (x + 10, y + 6))
                 pa.gfx.blit(screen, text_surface(f"{match.points[i]} PTS", 20, (230, 230, 240)), (x + w - 76, y + 8))
                 if seat.role == pa.Seat.PHANTOM:
-                    e = sim.enemy
+                    e = self.body_of(i)
                     full = VERSUS_SPRINT_S * 60
                     share = max(0.0, min(1.0, e.sprint_fuel / full))
                     pa.gfx.rect(screen, (60, 30, 50), (x + 10, y + 38, 120, 10), border_radius=4)
@@ -287,7 +309,7 @@ def build(pa):
             clock = text_surface(f"{int(left // 60)}:{int(left % 60):02d}", 40, (240, 240, 255))
             pa.gfx.blit(screen, clock, (WIDTH - clock.get_width() - 24, 14))
             name = text_surface(f"ROUND {match.round + (self.vs != ROUND_OVER and self.vs != MATCH_OVER)}"
-                                f" OF {match.players}", 18, (180, 180, 210))
+                                f" OF {match.rounds()}", 18, (180, 180, 210))
             pa.gfx.blit(screen, name, (WIDTH - name.get_width() - 24, 60))
 
         def _panel(self, screen, lines, top=200):
@@ -298,10 +320,12 @@ def build(pa):
                 pa.gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, top + 30 + k * 46))
 
         def _draw_intro(self, screen):
-            hunter = self.match.phantom()
+            hunters = self.match.phantom_seats()
+            named = (f"P{hunters[0] + 1} IS THE PHANTOM" if len(hunters) == 1 else
+                     f"{self._phantom_names(hunters)} ARE THE PHANTOMS")
             self._panel(screen, [
                 (f"ROUND {self.match.round + 1}", 30, (200, 200, 230)),
-                (f"P{hunter + 1} IS THE PHANTOM", 52, RGB[hunter]),
+                (named, 52 if len(hunters) == 1 else 44, RGB[hunters[0]]),
                 ("PHANTOM: DASH SPRINTS  -  HOLDBACK TURNS BACK  -  SHOOT FIRES", 20, (220, 220, 235)),
                 ("SUPER: ITS TRICK  -  B: CALL IN THE HELI", 20, (220, 220, 235)),
                 ("RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
@@ -309,16 +333,29 @@ def build(pa):
             ])
 
         def _draw_round_over(self, screen):
-            hunter = (self.match.round - 1) % self.match.players       # the round just scored
-            won = (f"P{hunter + 1} CAUGHT EVERYONE" if self.result == 'phantom' else "THE RUNNERS HELD OUT")
+            m = self.match
+            m.round -= 1                                        # the round just scored
+            hunters = m.phantom_seats()
+            m.round += 1
+            won = (f"{self._phantom_names(hunters)} CAUGHT EVERYONE" if self.result == 'phantom'
+                   else "THE RUNNERS HELD OUT")
             self._panel(screen, [(won, 46, (255, 255, 255)),
                                  ("  ".join(f"P{i + 1}: {p}" for i, p in enumerate(self.match.points)), 28,
                                   (220, 220, 240))])
 
         def _draw_match_over(self, screen):
-            order = self.match.standings()
+            m = self.match
+            if m.phantoms == 2:                                 # 2v2: the teams' points
+                a, b = m.team_points()
+                won = "P1 AND P2 WIN" if a > b else "P3 AND P4 WIN" if b > a else "A DRAW"
+                lines = [(won, 56, RGB[0] if a > b else RGB[2] if b > a else (255, 255, 255)),
+                         (f"P1 + P2   {a} PTS", 30, RGB[0]), (f"P3 + P4   {b} PTS", 30, RGB[2])]
+                lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
+                self._panel(screen, lines, top=160)
+                return
+            order = m.standings()
             lines = [(f"P{order[0] + 1} WINS", 60, RGB[order[0]])]
-            lines += [(f"{rank + 1}.  P{i + 1}   {self.match.points[i]} PTS", 30, RGB[i]) for rank, i in enumerate(order)]
+            lines += [(f"{rank + 1}.  P{i + 1}   {m.points[i]} PTS", 30, RGB[i]) for rank, i in enumerate(order)]
             lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
             self._panel(screen, lines, top=140)
 
@@ -346,6 +383,10 @@ def build(pa):
                 else:
                     label = text_surface("PRESS A / SPACE", 20, (150, 150, 170))
                 pa.gfx.blit(screen, label, (x + w // 2 - label.get_width() // 2, y + 150))
+            if len(self.lobby.devices) == 4:
+                mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
+                choice = text_surface(f"{mode}    (Y / TAB TO CHANGE)", 24, (255, 220, 120))
+                pa.gfx.blit(screen, choice, (WIDTH // 2 - choice.get_width() // 2, HEIGHT - 160))
             ready = len(self.lobby.devices) >= 2
             hint = text_surface("START / ENTER TO PLAY    B / BACKSPACE TO LEAVE    ESC TO QUIT" if ready else
                                 "TWO PLAYERS TO START", 24, (255, 255, 255) if ready else (160, 160, 180))
@@ -397,7 +438,7 @@ def build_net(pa, lobby):
         # ---- the match, kept in step -------------------------------------------------------
         def _begin(self):
             self.you = self.net.seat
-            self.match = versus.Match(self.net.seats)
+            self.match = versus.Match(self.net.seats, self.net.phantoms)
             self.match_seed = self.net.seed
             self.start_round()
 
@@ -411,8 +452,10 @@ def build_net(pa, lobby):
             if self.vs == NET_LOBBY:
                 self.net.poll()
                 hosting = self.net.host is None
+                if hosting and any(c == 'mode' for _, c in fresh):
+                    self.two_phantoms = not self.two_phantoms
                 if hosting and any(c == 'start' for _, c in fresh) and self.net.players() >= 2:
-                    self.net.start(random.getrandbits(32))
+                    self.net.start(random.getrandbits(32), self.phantoms_wanted(self.net.players()))
                 if self.net.started:
                     self._begin()
                 return
@@ -468,6 +511,9 @@ def build_net(pa, lobby):
                 for seat, address in sorted(self.net.roster.items()):
                     who = "YOU" if address is None else address[0]
                     lines.append((f"P{seat + 1}   {who}", 28, RGB[seat]))
+                if self.net.players() == 4:
+                    mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
+                    lines.append((f"{mode}    (Y / TAB TO CHANGE)", 22, (255, 220, 120)))
                 ready = self.net.players() >= 2
                 lines.append(("START / ENTER TO PLAY    ESC TO LEAVE" if ready else "WAITING FOR A FRIEND TO JOIN",
                               24, (255, 255, 255) if ready else (160, 160, 180)))

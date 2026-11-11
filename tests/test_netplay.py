@@ -205,3 +205,18 @@ def test_three_machines_meet_in_a_lobby_and_play_one_run_over_udp():
     finally:
         for lobby in (host, *joiners):
             lobby.link.close()
+
+
+def test_the_host_s_2v2_reaches_everyone_in_start():
+    lobby = netplay.NetLobby.hosting(port=0)
+    try:
+        for i in range(1, 4):
+            lobby.roster[i] = ('127.0.0.1', 40000 + i)
+        lobby.start(seed=5, phantoms=2)
+        joiner = netplay.NetLobby(netplay.UdpLink(0), ('127.0.0.1', lobby.link.port))
+        joiner.seat = 2
+        joiner._start_from(lobby._start_message())
+        assert (joiner.seed, joiner.seats, joiner.phantoms) == (5, 4, 2)
+        joiner.link.close()
+    finally:
+        lobby.link.close()

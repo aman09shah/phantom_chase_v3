@@ -7132,6 +7132,7 @@ class SimCore:
         self.game_time = 0; self.difficulty = 0
         self.district = 0               # which district of the run the player is in
         self.echo = None                # the split's second Phantom, while it lasts
+        self.rival = None               # 2v2's second Phantom, the second Phantom seat's to steer
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
@@ -7262,13 +7263,20 @@ class SimCore:
 
     def _build_phantom(self):
         """The Phantom, right behind the runners (immediately visible): a person's to steer when
-        a seat is the Phantom's, the controller's otherwise."""
+        a seat is the Phantom's, the controller's otherwise.  A second Phantom seat (2v2) steers
+        the rival, a second Phantom further back."""
         piloted = self._pilot_seat() is not None
         self.enemy = ChaserEnemy(SPAWN_X - 120, GROUND_Y, 0, 0, auto_traverse=not piloted)
         self.enemy.rng = self.rng
+        self.rival = None
         if piloted:
             self.enemy.pilot = PhantomPad()
             self.enemy.ease_for_newcomer(0.0)
+            if sum(seat.role == Seat.PHANTOM for seat in self.seats) > 1:
+                self.rival = ChaserEnemy(SPAWN_X - 230, GROUND_Y, 0, eid=2, auto_traverse=False)   # in from the edge
+                self.rival.rng = self.rng
+                self.rival.pilot = PhantomPad()
+                self.rival.ease_for_newcomer(0.0)
             return
         if self.controller_factory is not None:
             self.enemy.controller = self.controller_factory()
@@ -7457,8 +7465,8 @@ class SimCore:
             if isinstance(support, Platform) and support.moving:
                 t.y = float(support.get_rect().top)            # it rides a moving platform
             zone = pygame.Rect(*(int(v) for v in t.trigger_rect()))
-            for e in (self.enemy, self.echo):
-                if e is None or not e.active:
+            for e in self.phantoms():
+                if not e.active:
                     continue
                 body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
                 if body.colliderect(zone):
@@ -7493,7 +7501,7 @@ class SimCore:
     def _bomb_targets(self):
         """What a bomb sticks to: the Phantom and its echo, a little generously."""
         return [(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height).inflate(24, 24), e)
-                for e in (self.enemy, self.echo) if e is not None and e.active]
+                for e in self.phantoms() if e.active]
 
     def bomb_aim(self):
         """The throw's direction, a unit (dx, dy): the trap's aim (the mouse, the right stick) when
@@ -7608,7 +7616,7 @@ class SimCore:
         runner).  One of them may be the Phantom's: its player steers it (PhantomPad)."""
         if seats is not None:
             assert any(seat.role == Seat.RUNNER for seat in seats), 'a run needs a runner'
-            assert sum(seat.role == Seat.PHANTOM for seat in seats) <= 1, 'one Phantom, for now'
+            assert sum(seat.role == Seat.PHANTOM for seat in seats) <= 2, 'two Phantoms at most (2v2)'
             self.seats = list(seats)
             self.seat = self.seats[0]
         self.reset_world_state(seed)
@@ -7681,8 +7689,8 @@ class SimCore:
                     self.particles.emit(p.world_x, p.y - p.height // 2, 12, (255, 90, 120),
                                         speed=(2, 6), life=(10, 20), size=(2, 4))
                 p.invincible = HIT_INVINCIBLE_FRAMES
-            for e in (self.enemy, self.echo):
-                if (e is None or not e.active or e.stunned > 0 or e.eid in gate.zapped
+            for e in self.phantoms():
+                if (not e.active or e.stunned > 0 or e.eid in gate.zapped
                         or not beam.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                             e.width, e.height))):
                     continue
@@ -7713,8 +7721,8 @@ class SimCore:
     def _update_rubble(self):
         for field in self.rubble:
             field.age += 1
-        self._trip_on_rubble(self.enemy)
-        self._trip_on_rubble(self.echo)
+        for e in self.phantoms():
+            self._trip_on_rubble(e)
         behind = self.camera.x - WIDTH          # unshaken: the shake is drawing's, never the world's
         self.rubble = [f for f in self.rubble if f.right > behind]
 
@@ -7806,8 +7814,10 @@ class SimCore:
                 self.seat = seat
                 self._move(dt, keys, events[seat])
             else:
-                if self.enemy is not None:
-                    self.enemy.pilot = PhantomPad.read(keys, seat.keys)
+                bodies = self.pilot_bodies()
+                k = [s for s in seats if s.role == Seat.PHANTOM].index(seat)
+                if k < len(bodies):
+                    bodies[k].pilot = PhantomPad.read(keys, seat.keys)
                 seat.keys = keys
         self._chase(events)
         for seat in runners:
@@ -7893,41 +7903,9 @@ class SimCore:
         on your own), and what it and the runners do to one another is checked for each runner."""
         lead, quarry = self.seat, self._quarry()
         runners = self.runners
-        if self.enemy and self.enemy.active:
-            self.seat = quarry
-            self.enemy.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
-                              self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
-            if self.enemy.pad_fired is not None:     # it took a pad: heard and seen as the runner's is
-                pad = self.enemy.pad_fired
-                self.sound.play('launch')
-                self.particles.emit(pad.x, pad.y, 14, (255, 60, 110),
-                                    speed=(3, 8), life=(12, 26), size=(2, 6), angles=(240, 300))
-                self.enemy.pad_fired = None
-            if self.enemy.ability_started == 'stealth':
-                self.sound.play('stealth')          # heard when it can't be seen
-            self.enemy.ability_started = None
-            if self.enemy.tell_started:
-                self.sound.play('phantom_tell')     # it is gathering itself: a tell you can hear
-                self.enemy.tell_started = None
-            if self.enemy.shot_charge_started:
-                self.sound.play('phantom_charge')   # a shot is coming: heard as well as seen
-                self.enemy.shot_charge_started = False
-            if self.enemy.shot_landed:              # landed as every other hit does
-                self.sound.play('damage')
-                self.camera.add_shake(6)
-                self.particles.emit(self.player.world_x, self.player.y - self.player.height // 2, 8,
-                                    NEON_RED, speed=(2, 5), life=(10, 20), size=(2, 5))
-                self.enemy.shot_landed = False
-            if (self.enemy.current_ability == 'stealth' and self.frame % 30 == 0
-                    and abs(self.enemy.world_x - self.player.world_x) < 300):
-                self.sound.play('phantom_near')
-            for seat in runners:
-                self.seat = seat
-                self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
-                health = self.player.health
-                if self.enemy.check_contact(self.player, self.sound, self.particles, self.camera):
-                    events[seat]['caught'] = self.player.health < health
-                    self.adrenaline(events[seat])
+        for e in (self.enemy, self.rival):
+            if e is not None and e.active:
+                self._hunt(e, events, runners)
         if self.echo is not None:
             echo = self.echo
             self.seat = quarry
@@ -7953,8 +7931,9 @@ class SimCore:
         """Every shot in flight against the street, and the threats at the quarry."""
         # Fireball vs obstacle/platform collision (both player and enemy fireballs)
         all_fireballs = [fb for seat in self.runners for fb in seat.player.fireballs]
-        if self.enemy and self.enemy.active:
-            all_fireballs += list(self.enemy.fireballs)
+        for e in (self.enemy, self.rival):
+            if e is not None and e.active:
+                all_fireballs += list(e.fireballs)
         for fb in all_fireballs:
             if not fb.active:
                 continue
@@ -8164,13 +8143,60 @@ class SimCore:
             return runners[0]
         return max(runners, key=lambda seat: seat.player.world_x)
 
-    def _quarry(self):
-        """The runner the Phantom is after: the one nearest it, of those still running."""
+    def _hunt(self, e, events, runners):
+        """One Phantom's turn: at the runner nearest it, then each runner checked against it."""
+        self.seat = self._quarry(e)
+        e.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
+                 self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
+        if e.pad_fired is not None:     # it took a pad: heard and seen as the runner's is
+            pad = e.pad_fired
+            self.sound.play('launch')
+            self.particles.emit(pad.x, pad.y, 14, (255, 60, 110),
+                                speed=(3, 8), life=(12, 26), size=(2, 6), angles=(240, 300))
+            e.pad_fired = None
+        if e.ability_started == 'stealth':
+            self.sound.play('stealth')          # heard when it can't be seen
+        e.ability_started = None
+        if e.tell_started:
+            self.sound.play('phantom_tell')     # it is gathering itself: a tell you can hear
+            e.tell_started = None
+        if e.shot_charge_started:
+            self.sound.play('phantom_charge')   # a shot is coming: heard as well as seen
+            e.shot_charge_started = False
+        if e.shot_landed:              # landed as every other hit does
+            self.sound.play('damage')
+            self.camera.add_shake(6)
+            self.particles.emit(self.player.world_x, self.player.y - self.player.height // 2, 8,
+                                NEON_RED, speed=(2, 5), life=(10, 20), size=(2, 5))
+            e.shot_landed = False
+        if (e.current_ability == 'stealth' and self.frame % 30 == 0
+                and abs(e.world_x - self.player.world_x) < 300):
+            self.sound.play('phantom_near')
+        for seat in runners:
+            self.seat = seat
+            e.check_hit(self.player.fireballs, self.particles, self.sound)
+            health = self.player.health
+            if e.check_contact(self.player, self.sound, self.particles, self.camera):
+                events[seat]['caught'] = self.player.health < health
+                self.adrenaline(events[seat])
+
+    def _quarry(self, e=None):
+        """The runner a Phantom (*e*, the Phantom itself if not given) is after: the one nearest
+        it, of those still running."""
+        e = self.enemy if e is None else e
         runners = self.runners
-        if len(runners) == 1 or self.enemy is None:
+        if len(runners) == 1 or e is None:
             return runners[0]
         alive = [seat for seat in runners if seat.player.health > 0] or runners
-        return min(alive, key=lambda seat: abs(seat.player.world_x - self.enemy.world_x))
+        return min(alive, key=lambda seat: abs(seat.player.world_x - e.world_x))
+
+    def phantoms(self):
+        """Every Phantom in the run: the Phantom, 2v2's second, and the split's echo, as are there."""
+        return [e for e in (self.enemy, self.rival, self.echo) if e is not None]
+
+    def pilot_bodies(self):
+        """The Phantom seats' bodies, in seat order: the first steers the Phantom, a second the rival."""
+        return [e for e in (self.enemy, self.rival) if e is not None and e.pilot is not None]
 
     # ---- rollback --------------------------------------------------------------------------
     # What a snapshot leaves out: the devices (the senses' outlets, and whatever effects are

@@ -277,3 +277,26 @@ def test_the_meter_s_words_fit_inside_it(g):
         surf = game.text_surface(word, g.SUPER_WORD_PX, game.WHITE)
         assert surf.get_height() <= h and surf.get_width() < w - 60, word
     assert g.SUPER_BAR_INSET * 2 <= h - 14                     # the bar fills the meter, not a sliver of it
+
+
+def test_a_tap_between_two_slowed_steps_still_throws(g):
+    """Slowed, the world steps once in four frames: a tap that came and went between two steps
+    was never seen, and the throw was lost."""
+    held = {'q': False}
+    g.input.game_keys = lambda pressed: Q if held['q'] else NONE
+    g.sim.god = True
+    g.sim.super_charge = game.SUPER_CHARGE
+    held['q'] = True
+    g._lag = 0.0
+    while g.sim.super_slow == 0:
+        g.advance(game.Game.STEP)
+    held['q'] = False
+    for _ in range(8):
+        g.advance(game.Game.STEP)
+    g._lag = 0.0
+    held['q'] = True
+    g.advance(game.Game.STEP)                                   # a frame with no step in it
+    held['q'] = False
+    for _ in range(8):
+        g.advance(game.Game.STEP)
+    assert g.sim.bomb is not None or g.sim.bomb_on is not None

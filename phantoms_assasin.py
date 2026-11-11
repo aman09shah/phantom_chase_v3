@@ -819,6 +819,19 @@ class ActionKeys:
         return code in self._held
 
 
+# Every key code the simulation reads: a frame's input is all of these and nothing else
+SIM_KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, pygame.K_q)
+
+
+def merged_keys(a, b):
+    """The keys held in either *a* or *b* (None is nothing held)."""
+    if a is None:
+        return b
+    if b is None:
+        return a
+    return ActionKeys(k for k in SIM_KEYS if a[k] or b[k])
+
+
 class InputState:
     """The keyboard, with the player's bindings, and any gamepads.
 
@@ -9790,7 +9803,7 @@ class Game:
             if self._escape_frames >= self.ESCAPE_FRAMES:
                 self._finish_tutorial()
             return
-        keys = self.input.game_keys(pygame.key.get_pressed())
+        keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
         self._tut_keys = keys
         health_before, stuns_before = self.player.health, self.enemy.stun_count
         smashes_before = self.sim.bulkheads_broken
@@ -12024,7 +12037,7 @@ class Game:
             return
 
         # Bindings and gamepads, answered as the fixed keys the simulation reads
-        keys = self.input.game_keys(pygame.key.get_pressed())
+        keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
         health_before = self.player.health
         stuns_before = self.enemy.stun_count
         smashes_before = self.sim.bulkheads_broken
@@ -14704,7 +14717,21 @@ class Game:
             lag -= self.STEP
             steps += 1
         self._lag = max(0.0, lag)
+        if steps == 0 and self.state == STATE_PLAYING and self.sim.time_scale < 1:
+            self._latch()                   # slowed: a press on a frame with no step waits for the next
         return steps
+
+    _latched = None
+
+    def _latch(self):
+        """Keep what is held this frame, which no step read, for the next step to read too: slowed,
+        the world steps once in four frames and a tap between two steps was lost."""
+        self._latched = merged_keys(self._latched, self.input.game_keys(pygame.key.get_pressed()))
+
+    def _take_latched(self, keys):
+        """*keys*, with anything latched since the last step held as well."""
+        out, self._latched = merged_keys(self._latched, keys), None
+        return out
 
     WINDOW_AWAY = (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED)
     WINDOW_BACK = (pygame.WINDOWFOCUSGAINED, pygame.WINDOWRESTORED)

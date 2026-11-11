@@ -11765,13 +11765,35 @@ class Game:
             self.handoff = 'versus'
         elif choice == 'online':
             self.handoff = 'online'
+        elif choice == 'practice':
+            self.handoff = 'practice'           # LEARN THE PHANTOM: you are the Phantom, a bot runs
 
     def _friend_cards(self):
         left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, self.MODES_GAP, 300
         w = (right - left - (len(self.FRIENDS) - 1) * gap) // len(self.FRIENDS)
         return {c: pygame.Rect(left + i * (w + gap), self.MODES_TOP, w, h) for i, c in enumerate(self.FRIENDS)}
 
+    def _practice_bar(self):
+        """LEARN THE PHANTOM, a bar under the FRIENDS cards across their width."""
+        cards = list(self._friend_cards().values())
+        return pygame.Rect(cards[0].x, cards[0].bottom + self.MODES_ROW_GAP, cards[-1].right - cards[0].x, 92)
+
     def _handle_friends_event(self, event):
+        on_bar = self._friends_choice == 'practice'
+        if event.type == pygame.KEYDOWN and event.key in (pygame.K_DOWN, pygame.K_s) and not on_bar:
+            self._friends_above, self._friends_choice = self._friends_choice, 'practice'
+            self.sound.play('click')
+            return
+        if event.type == pygame.KEYDOWN and event.key in (pygame.K_UP, pygame.K_w) and on_bar:
+            self._friends_choice = getattr(self, '_friends_above', self.FRIENDS[0])
+            self.sound.play('click')
+            return
+        if on_bar and event.type == pygame.KEYDOWN and event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+            return
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self._practice_bar().collidepoint(event.pos):
+            self.sound.play('click')
+            self.friends_go('practice')
+            return
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
@@ -11795,7 +11817,8 @@ class Game:
     def friends_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        return [("LEFT / RIGHT", "CHOOSE"), (pad.label('a', family) if on_pad else "ENTER", "GO"),
+        return [("LEFT / RIGHT", "CHOOSE"), ("DOWN", "LEARN THE PHANTOM"),
+                (pad.label('a', family) if on_pad else "ENTER", "GO"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
     def _draw_friends(self):
@@ -11820,12 +11843,29 @@ class Game:
                 surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
                 gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
                 y += 30
+        self._draw_practice_bar()
         if self._friends_note:
             words, colour = self._friends_note
             note = text_surface(words, 28, colour)
-            top = self._friend_cards()['new'].bottom + 30
+            top = self._practice_bar().bottom + 24
             gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, top))
         self._draw_back_strip(self.friends_keys())
+
+    def _draw_practice_bar(self):
+        bar, chosen = self._practice_bar(), self._friends_choice == 'practice'
+        colour = (255, 60, 90)
+        if chosen:
+            gfx.blit(screen, edge_glow(bar.w, bar.h, colour, 40), bar.topleft)
+            gfx.rect(screen, colour, bar, 2, border_radius=4)
+        else:
+            gfx.rect(screen, CARD_EDGE, bar, 1, border_radius=4)
+        gfx.rect(screen, colour if chosen else (130, 40, 60), (bar.x, bar.y + 8, 3, bar.h - 16))
+        title = text_surface("LEARN THE PHANTOM", 40, colour)
+        gfx.blit(screen, title, (bar.x + 28, bar.centery - title.get_height() // 2))
+        for k, line in enumerate(("Every move the Phantom has, one at a time,",
+                                  "against a bot runner: then catch it.")):
+            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
+            gfx.blit(screen, surf, (bar.right - surf.get_width() - 28, bar.y + 18 + k * 30))
 
     def _finish_challenge(self):
         """A challenge run is over: it becomes a code, on the clipboard, to send."""
@@ -15097,6 +15137,12 @@ def _versus():
     return versus_game.build(sys.modules[__name__])()
 
 
+def _practice():
+    """LEARN THE PHANTOM, on the window the game has open."""
+    from phantom_chase import versus_game
+    return versus_game.build_practice(sys.modules[__name__])()
+
+
 def _online(lobby=None):
     """Versus online, on the window the game has open: its own HOST / JOIN screen, or straight into
     a *lobby* (netplay.NetLobby) already hosting or joining."""
@@ -15107,7 +15153,8 @@ def _online(lobby=None):
 def _next_game(handoff, old):
     """The game the window goes to on *handoff* ('versus', 'online' or 'menu'), with the pads
     *old* has open: no new game hears them plugged in again."""
-    new = _versus() if handoff == 'versus' else _online() if handoff == 'online' else _back_to_menu()
+    new = (_versus() if handoff == 'versus' else _online() if handoff == 'online' else
+           _practice() if handoff == 'practice' else _back_to_menu())
     new.input.adopt(old.input)
     return new
 

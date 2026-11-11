@@ -19,6 +19,7 @@ import socket
 import pygame
 
 from phantom_chase import bots, netplay, versus
+from phantom_chase import tuning as pa_tuning
 from phantom_chase.render import alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import VERSUS_SPRINT_S
@@ -497,6 +498,7 @@ def build(pa):
                 pa.gfx.blit(screen, tag, (left, int(top - 30 - lift)))
 
         CARD_H = 74
+        SHOW_CLOCK = True                           # the round's clock and number (not in LEARN THE PHANTOM)
         BOMB_RGB = (255, 220, 60)
 
         MOVE_WORDS = (('pounce', "POUNCE"), ('rage', "RAGE"), ('stealth', "STEALTH"), ('phase_shift', "PHASE"))
@@ -569,6 +571,8 @@ def build(pa):
                         pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (x + 10 + k * 16, y + 34, 12, 12),
                                     border_radius=3)
                     self._draw_card_kit(screen, seat, x + 10, y + 52, t)
+            if not self.SHOW_CLOCK:
+                return
             left = max(0, rules.round_frames - rules.frames) / 60
             clock = text_surface(f"{int(left // 60)}:{int(left % 60):02d}", 40, (240, 240, 255))
             pa.gfx.blit(screen, clock, (WIDTH - clock.get_width() - 24, 14))
@@ -1106,3 +1110,191 @@ def game_keys_of(*codes):
         def __getitem__(self, code):
             return code in codes
     return _Only()
+
+
+# ---- LEARN THE PHANTOM ---------------------------------------------------------------------------
+# Aman, 11 November: "a tutorial for phantom controls/movements to understand/learn how to play as
+# phantom".  You are the Phantom against an easy bot runner that uses none of its kit (a jam or a
+# bomb would spoil a lesson), shown one move at a time, each waiting until it has been done.
+
+PRACTICE_NICE_S = 1.0       # the NICE! between one move and the next
+PRACTICE_DONE_S = 3.5       # the last card, then back to the menu
+
+
+def build_practice(pa):
+    """The PhantomPractice class, on *pa*: the game module."""
+    VersusGame = build(pa)
+
+    class PhantomPractice(VersusGame):
+        SHOW_CLOCK = False                          # no clock and no rounds: it waits on you
+        STEPS = ('back', 'sprint', 'pounce', 'air_jump', 'shoot', 'rage', 'stealth', 'phase_shift', 'heli',
+                 'catch')
+
+        def __init__(self):
+            super().__init__()
+            self.lobby.devices = [KEYBOARD, Bot('easy')]
+            self.match = versus.Match(2)
+            self.match_seed = random.getrandbits(32)
+            self.step_at = 0
+            self._count = 0
+            self._nice = 0.0
+            self._done_timer = None
+            self.start_round()
+
+        def start_round(self):
+            super().start_round()
+            bot = self._bots[1]
+            bot.t = dict(bot.t, kit=0, shoot_at=0)      # no shot, trap, bomb or snare: nothing stuns a lesson
+            self.sim.rules.round_frames = 10 ** 9
+            self.vs = PLAYING
+
+        def player_name(self, i):
+            return "YOU" if i == 0 else "BOT"
+
+        def to_lobby(self):
+            self.handoff = 'menu'                       # ESC or START: back to the game's menu
+
+        def seat_keys(self, people_only=False):
+            """You steer the Phantom on any device; the bot runs."""
+            me = self.input.game_keys(pygame.key.get_pressed())
+            return [me, None if people_only else self._bots[1](self.sim, self.sim.seats[1])]
+
+        def practice_step(self):
+            """The move being learned, or None once they all are."""
+            if self._done_timer is not None or self.step_at >= len(self.STEPS):
+                return None
+            return self.STEPS[self.step_at]
+
+        # ---- the buttons, as this player has them ---------------------------------------
+        def label(self, action):
+            if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
+                family = self.input.pad_family()
+                control = {'super': pa.SUPER_PAD, 'breakthrough': pa.pad.BREAKTHROUGH}.get(action)
+                return pa.pad.label(control if control else self.input.pad_bindings[action], family)
+            key = {'super': pa.SUPER_KEY, 'breakthrough': pa.BREAKTHROUGH_KEY}.get(action)
+            return pa.key_label(key if key else self.input.bindings[action]).upper()
+
+        def cue_words(self, step=None):
+            L = self.label
+            step = step or self.practice_step()
+            return {
+                'back': f"YOU RUN ON BY YOURSELF.  HOLD {L('holdback')} TO TURN BACK",
+                'sprint': f"HOLD {L('dash')} TO SPRINT.  IT RUNS ON A TANK",
+                'pounce': f"TAP {L('dash')} TO POUNCE: A LUNGE THAT CATCHES",
+                'air_jump': f"{L('jump')} TO JUMP, THEN {L('jump')} AGAIN IN THE AIR",
+                'shoot': f"{L('shoot')} FIRES A SHOT AT THE RUNNER",
+                'rage': f"{L('super')}: RAGE, A BURST OF SPEED",
+                'stealth': f"HOLD {L('holdback')} AND PRESS {L('super')}: STEALTH, HARD TO SEE",
+                'phase_shift': f"HOLD {L('jump')} AND PRESS {L('super')}: PHASE, THROUGH WALLS",
+                'heli': f"{L('breakthrough')}: CALL IN THE HELI TO BOMB THEM",
+                'catch': f"NOW CATCH THEM.  {L('dash')} TO POUNCE WHEN YOU ARE CLOSE",
+            }.get(step, "YOU ARE READY TO HUNT")
+
+        # ---- each frame ------------------------------------------------------------------
+        def update(self, dt):
+            fresh = self._pressed()
+            if any(c == 'start' for _, c in fresh):
+                self.handoff = 'menu'
+                return
+            self.sim.step(dt, self._take_latched(self.seat_keys()))
+            if self._done_timer is not None:
+                self._done_timer -= dt
+                if self._done_timer <= 0:
+                    self.handoff = 'menu'
+                return
+            step = self.practice_step()
+            if self._nice > 0:
+                self._nice -= dt
+                if self._nice <= 0:
+                    self._advance()
+            elif self._done(step):
+                if step == 'catch':
+                    self._done_timer = PRACTICE_DONE_S
+                    self.sound.play('beep_go')
+                    return
+                self._nice = PRACTICE_NICE_S
+                self.sound.play('perfect_dash')
+            self._revive()
+
+        def _advance(self):
+            """On to the next move, with every trick and the pounce ready for it."""
+            self.step_at += 1
+            self._count = 0
+            e = self.sim.enemy
+            if e.current_ability is not None:
+                e._end_ability()
+            e.telegraph, e.telegraph_timer, e.announce_timer = None, 0, 0
+            e.trick_cooldowns.clear()
+            e.pounce_cooldown = 0
+            self.sim.rules.call_ready_at = 0
+
+        def _done(self, step):
+            e, rules = self.sim.enemy, self.sim.rules
+            pad = e.pilot
+            if pad is None:
+                return False
+            if step == 'back':
+                self._count += 1 if pad.back else 0
+                return self._count >= 20
+            if step == 'sprint':
+                self._count += 1 if pad.sprint and not e.pouncing and not e.pounce_tell and e.vx > e.base_speed * 1.2 else 0
+                return self._count >= 30
+            if step == 'pounce':
+                return e.pouncing > 0
+            if step == 'air_jump':
+                return not e.on_ground and e.air_jumps == 0
+            if step == 'shoot':
+                return e.shot_charge > 0 or e.fireball_cooldown > 0
+            if step in ('rage', 'stealth', 'phase_shift'):
+                return step in (e.telegraph, e.current_ability)
+            if step == 'heli':
+                return any(ev[0] == 'call' for ev in rules.events)
+            if step == 'catch':
+                return self.sim.seats[1].out is not None
+            return False
+
+        def _revive(self):
+            """A runner out before the last move is back, ahead: the lesson goes on."""
+            seat = self.sim.seats[1]
+            if seat.out is None or self.practice_step() == 'catch':
+                return
+            p, e = seat.player, self.sim.enemy
+            seat.out = seat.out_at = None
+            p.world_x = e.world_x + 600
+            p.y, p.vy = pa.GROUND_Y - 300, 0.0
+            p.health = p.max_health
+            p.invincible = 90
+            self.sim.rules.over = None
+
+        # ---- drawing ---------------------------------------------------------------------
+        def draw(self):
+            pa.frame_surface()
+            screen = pa.screen
+            pa.gfx.set_clip(screen, None)
+            self._draw_round(screen)
+            self._draw_cue(screen)
+            pa.present()
+
+        def _draw_cue(self, screen):
+            w, h, top = 900, 118, 104
+            left = WIDTH // 2 - w // 2
+            pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 215), 12), (left, top))
+            pa.gfx.rect(screen, (255, 60, 90), (left, top, w, h), 2, border_radius=12)
+            done = self._done_timer is not None
+            head = text_surface("LEARN THE PHANTOM" + ("" if done else f"   {self.step_at + 1} / {len(self.STEPS)}"),
+                                18, (200, 180, 200))
+            pa.gfx.blit(screen, head, (WIDTH // 2 - head.get_width() // 2, top + 10))
+            if self._nice > 0:
+                words, colour, size = "NICE!", (57, 255, 20), 40
+            else:
+                words, colour, size = self.cue_words(), (255, 255, 255), 28
+            said = text_surface(words, size, colour)
+            pa.gfx.blit(screen, said, (WIDTH // 2 - said.get_width() // 2, top + 38))
+            dots = len(self.STEPS)
+            x0 = WIDTH // 2 - (dots * 18) // 2
+            for k in range(dots):
+                lit = k < self.step_at or done
+                pa.gfx.rect(screen, (255, 60, 90) if lit else (60, 50, 70), (x0 + k * 18, top + h - 20, 12, 8),
+                            border_radius=3)
+
+    return PhantomPractice

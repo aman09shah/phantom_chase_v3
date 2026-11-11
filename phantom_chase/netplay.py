@@ -1,0 +1,415 @@
+"""Rollback netcode: every machine in a room steps the same run (multiplayer design, 11 November).
+
+Each machine runs the whole sim, from the room's seed, on everyone's inputs.  Only inputs cross the
+network: six bits a player a frame.  A machine's own input is used INPUT_DELAY frames after it is
+pressed, which hides a little of the trip; for anyone else's that has not arrived yet it guesses
+(the last input they were known to hold) and steps on.  When the real input arrives and differs
+from the guess, it goes back to the frame it guessed wrong (SimCore.restore), steps every frame
+since again with what was really pressed, its sounds and sparks muted (they were heard the first
+time: phantom_chase/fx.py), and carries on.  A machine more than MAX_ROLLBACK frames ahead of
+what it knows of someone waits for them.  Every HASH_EVERY frames that everyone's inputs are in
+for, the machines compare a digest of where everything is: a difference is a desync, reported.
+
+The network is a Link: send(seat, bytes) and poll() -> [(seat, bytes)].  LoopHub's are in memory,
+with whatever lag, jitter and loss a test asks for; UdpLink's go over UDP.
+"""
+
+import random
+import socket
+import struct
+import zlib
+from collections import deque
+
+import pygame
+
+from phantom_chase import fx
+
+INPUT_DELAY = 2             # frames between a press and the frame it is played on
+MAX_ROLLBACK = 8            # frames a machine may run ahead of what it knows of the others
+HASH_EVERY = 60             # frames between digests of the confirmed run
+SEND_MAX = 64               # inputs in one message at most (the unacknowledged ones, resent)
+
+# A player's input, one bit each: jump, Holdback, dash, shoot, Breakthrough (the Phantom's call),
+# super (the Phantom's trick)
+KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, pygame.K_q)
+
+INPUTS, DIGEST = 1, 2
+HELLO, WELCOME, START = 10, 11, 12      # the lobby's (NetLobby)
+_INPUTS = struct.Struct('<BBBIIIB')     # kind, epoch, seat, first frame, ack, sender's frame, count
+_DIGEST = struct.Struct('<BBBII')       # kind, epoch, seat, frame, digest
+
+
+def mask(keys):
+    """A frame's held keys as bits (KEYS)."""
+    return sum(1 << i for i, code in enumerate(KEYS) if keys[code])
+
+
+class Held:
+    """A frame's input as the sim reads it: indexable by key code."""
+    __slots__ = ('mask',)
+
+    def __init__(self, bits):
+        self.mask = bits
+
+    def __getitem__(self, code):
+        try:
+            return bool(self.mask >> KEYS.index(code) & 1)
+        except ValueError:
+            return False
+
+
+def digest(sim):
+    """Where everything is, as one number: the same on every machine that stepped the same run."""
+    rows = [sim.frame, zlib.crc32(repr(sim.rng.getstate()).encode())]
+    for seat in sim.seats:
+        p = seat.player
+        rows.append((seat.out, seat.snared) if p is None else
+                    (p.world_x, p.y, p.vx, p.vy, p.health, p.coins, seat.out, seat.snared))
+    e = sim.enemy
+    if e is not None:
+        rows.append((e.world_x, e.y, e.vx, e.vy, e.stunned, e.stun_count))
+    return zlib.crc32(repr(rows).encode())
+
+
+class Session:
+    """One machine's side of a room: *seats* players, of whom this machine plays *local*."""
+
+    def __init__(self, sim, seats, local, link, delay=INPUT_DELAY, max_rollback=MAX_ROLLBACK, dt=1 / 60,
+                 epoch=0):
+        self.sim, self.seats, self.local, self.link = sim, seats, local, link
+        self.epoch = epoch & 0xFF                   # the round: a message from another is not this one's
+        self.delay, self.max_rollback, self.dt = delay, max_rollback, dt
+        self.frame = 0                              # the next frame this machine steps
+        # The first *delay* frames are no one's: nothing was pressed before the run began
+        self.inputs = [{f: 0 for f in range(delay)} for _ in range(seats)]
+        self.confirmed = [delay - 1] * seats        # every input up to here is known, per seat
+        self.acked = [delay - 1] * seats            # ...and each of them has had ours up to here
+        self.their_frame = [0] * seats              # the frame each was on when it last wrote
+        self.used = {}                              # frame -> the inputs it was stepped on
+        self.saves = {}                             # frame -> the run as it was before it
+        self.digests = {}                           # frame -> our digest of the run after it
+        self.theirs = {}                            # (seat, frame) -> their digest
+        self.sent_digests = set()
+        self.wrong_from = None                      # the first frame stepped on a wrong guess
+        self.rollbacks = self.rolled = self.stalls = 0
+        self.desync = None                          # (seat, frame) where a digest disagreed
+
+    @property
+    def remotes(self):
+        return [s for s in range(self.seats) if s != self.local]
+
+    # ---- inputs ------------------------------------------------------------------------
+    def press(self, bits):
+        """This machine's player's input for this frame, played INPUT_DELAY frames on."""
+        f = self.frame + self.delay
+        self.inputs[self.local][f] = bits
+        self.confirmed[self.local] = f
+
+    def _guess(self, seat, f):
+        known = self.inputs[seat]
+        return known[f] if f <= self.confirmed[seat] else known[self.confirmed[seat]]
+
+    def _take(self, seat, first, bits):
+        """Inputs from *seat* from frame *first*: kept in order; a frame stepped on a guess that
+        they contradict is marked to be stepped again."""
+        for i, b in enumerate(bits):
+            f = first + i
+            if f != self.confirmed[seat] + 1:
+                continue                            # had it already, or a gap: it is resent
+            self.inputs[seat][f] = b
+            self.confirmed[seat] = f
+            used = self.used.get(f)
+            if used is not None and used[seat] != b and (self.wrong_from is None or f < self.wrong_from):
+                self.wrong_from = f
+
+    # ---- the network -------------------------------------------------------------------
+    def receive(self):
+        for seat, data in self.link.poll():
+            kind = data[0]
+            if kind not in (INPUTS, DIGEST) or len(data) < 2 or data[1] != self.epoch:
+                continue
+            if kind == INPUTS:
+                _, _, who, first, ack, their_frame, count = _INPUTS.unpack_from(data)
+                self._take(who, first, data[_INPUTS.size:_INPUTS.size + count])
+                self.acked[who] = max(self.acked[who], ack)
+                self.their_frame[who] = max(self.their_frame[who], their_frame)
+            elif kind == DIGEST:
+                _, _, who, f, d = _DIGEST.unpack(data)
+                self.theirs[(who, f)] = d
+        self._compare()
+
+    def send(self):
+        mine = self.inputs[self.local]
+        for seat in self.remotes:
+            first = self.acked[seat] + 1
+            last = min(self.confirmed[self.local], first + SEND_MAX - 1)
+            bits = bytes(mine[f] for f in range(first, last + 1))
+            self.link.send(seat, _INPUTS.pack(INPUTS, self.epoch, self.local, first, self.confirmed[seat],
+                                              self.frame, len(bits)) + bits)
+
+    # ---- stepping ----------------------------------------------------------------------
+    def _step(self, f, live):
+        self.saves[f] = self.sim.snapshot()
+        used = tuple(self._guess(s, f) for s in range(self.seats))
+        self.used[f] = used
+        self.sim.fx_mode = fx.LIVE if live else fx.MUTE
+        try:
+            events = self.sim.step(self.dt, [Held(b) for b in used])
+        finally:
+            self.sim.fx_mode = fx.LIVE
+        if f % HASH_EVERY == 0:
+            self.digests[f] = digest(self.sim)
+        return events
+
+    def _roll_back(self):
+        g, self.wrong_from = self.wrong_from, None
+        if g is None or g >= self.frame:
+            return
+        self.sim.restore(self.saves[g])
+        for f in range(g, self.frame):
+            self._step(f, live=False)
+        self.rollbacks += 1
+        self.rolled += self.frame - g
+
+    def settled(self):
+        """The last frame every input of is known: what has been stepped on it is final."""
+        return min(min(self.confirmed), self.frame - 1)
+
+    def tick(self):
+        """One frame of real time: take in what came, put right what was guessed wrong, and step
+        on unless too far ahead of someone.  The new frame's events, or None if it waited."""
+        self.receive()
+        self._roll_back()
+        if self.remotes and self.frame - min(self.confirmed[s] for s in self.remotes) > self.max_rollback:
+            self.stalls += 1
+            self.send()
+            return None
+        events = self._step(self.frame, live=True)
+        self.frame += 1
+        self.send()
+        self._share_digests()
+        self._forget()
+        return events
+
+    # ---- agreeing ----------------------------------------------------------------------
+    def _share_digests(self):
+        done = self.settled()
+        for f, d in self.digests.items():
+            if f <= done and f not in self.sent_digests:
+                self.sent_digests.add(f)
+                for seat in self.remotes:
+                    self.link.send(seat, _DIGEST.pack(DIGEST, self.epoch, self.local, f, d))
+        self._compare()
+
+    def _compare(self):
+        done = self.settled()
+        for (seat, f), d in list(self.theirs.items()):
+            if f <= done and f in self.digests:
+                if self.digests[f] != d and self.desync is None:
+                    self.desync = (seat, f)
+                del self.theirs[(seat, f)]
+
+    def _forget(self):
+        """Drop what no rollback can reach: everything before the first frame not yet settled."""
+        keep = self.settled()
+        for table in (self.saves, self.used):
+            for f in [f for f in table if f < keep]:
+                del table[f]
+        for seat in range(self.seats):
+            known = self.inputs[seat]
+            # ours are kept until everyone has had them: they are resent until then
+            upto = min([keep - 1] + [self.acked[s] + 1 for s in self.remotes]) if seat == self.local else keep - 1
+            for f in [f for f in known if f < upto]:
+                del known[f]
+        for f in [f for f in self.digests if f < keep - 10 * HASH_EVERY]:
+            del self.digests[f]
+
+
+# ---- links ----------------------------------------------------------------------------------
+
+class LoopHub:
+    """An in-memory network between seats, for tests: each message takes *lag* ticks (plus up to
+    *jitter* more), and a *loss* share of them never arrive."""
+
+    def __init__(self, lag=0, jitter=0, loss=0.0, seed=0):
+        self.lag, self.jitter, self.loss = lag, jitter, loss
+        self.rng = random.Random(seed)
+        self.now = 0
+        self.queues = {}
+        self.cut = set()                # seats whose messages are lost, both ways, while cut
+
+    def link(self, seat):
+        self.queues[seat] = []
+        return _LoopLink(self, seat)
+
+    def tick(self):
+        self.now += 1
+
+    def _send(self, src, dst, data):
+        if src in self.cut or dst in self.cut or self.rng.random() < self.loss:
+            return
+        due = self.now + self.lag + (self.rng.randint(0, self.jitter) if self.jitter else 0)
+        self.queues[dst].append((due, src, bytes(data)))
+
+    def _poll(self, seat):
+        q = self.queues[seat]
+        ready = [m for m in q if m[0] <= self.now]
+        self.queues[seat] = [m for m in q if m[0] > self.now]
+        ready.sort(key=lambda m: m[0])
+        return [(src, data) for _, src, data in ready]
+
+
+class _LoopLink:
+    def __init__(self, hub, seat):
+        self.hub, self.seat = hub, seat
+
+    def send(self, seat, data):
+        self.hub._send(self.seat, seat, data)
+
+    def poll(self):
+        return self.hub._poll(self.seat)
+
+
+class UdpLink:
+    """Messages over UDP, to and from each seat's address.  Nothing waits: a socket that would
+    block has nothing to say yet."""
+
+    def __init__(self, port=0, peers=None):
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(('0.0.0.0', port))
+        self.sock.setblocking(False)
+        self.peers = dict(peers or {})          # seat -> (host, port)
+        self.inbox = deque()
+
+    @property
+    def port(self):
+        return self.sock.getsockname()[1]
+
+    def send(self, seat, data):
+        address = self.peers.get(seat)
+        if address is not None:
+            try:
+                self.sock.sendto(data, address)
+            except OSError:
+                pass                            # unreachable for now: inputs are resent
+
+    def poll(self):
+        seats = {address: seat for seat, address in self.peers.items()}
+        return [(seats[address], data) for address, data in self.poll_raw() if address in seats]
+
+    def poll_raw(self):
+        """Every message waiting, as (address, bytes), from anyone."""
+        out = []
+        while True:
+            try:
+                data, address = self.sock.recvfrom(2048)
+            except (BlockingIOError, InterruptedError):
+                break
+            except OSError:
+                break                           # Windows reports a closed port here: ignore it
+            if data:
+                out.append((address, data))
+        return out
+
+    def send_to(self, address, data):
+        try:
+            self.sock.sendto(data, address)
+        except OSError:
+            pass
+
+    def close(self):
+        self.sock.close()
+
+
+# ---- the lobby: who is in the room, and the go ------------------------------------------------
+
+PORT = 7477
+MAX_SEATS = 4
+
+
+class NetLobby:
+    """Getting a room together over UDP.  The host listens; each joiner says HELLO until the host
+    WELCOMEs it with its seat; the host's START gives everyone the seed and every seat's address
+    as the host saw it, and each machine's Link is pointed at them.  Over a LAN that is all it
+    takes; over the internet the host's port has to be open (EOS's relay will see to that)."""
+
+    HELLO_EVERY = 15                # ticks between a joiner's HELLOs, until it is welcomed
+
+    def __init__(self, link, host=None):
+        self.link = link
+        self.host = host                # the host's address; None on the host itself
+        self.seat = 0 if host is None else None
+        self.roster = {0: None}         # seat -> address, on the host (its own is None)
+        self.seed = None                # set by START: the match is on
+        self.seats = None
+        self._since = 0
+
+    @classmethod
+    def hosting(cls, port=PORT):
+        return cls(UdpLink(port))
+
+    @classmethod
+    def joining(cls, host, port=PORT):
+        return cls(UdpLink(0), (socket.gethostbyname(host), port))
+
+    @property
+    def started(self):
+        return self.seed is not None
+
+    def players(self):
+        return len(self.roster) if self.seats is None else self.seats
+
+    def poll(self):
+        """Take in what came; a joiner says HELLO now and then until it is welcomed."""
+        for address, data in self.link.poll_raw():
+            kind = data[0]
+            if self.host is None and kind == HELLO:
+                if address not in self.roster.values() and len(self.roster) < MAX_SEATS and not self.started:
+                    self.roster[len(self.roster)] = address
+                seat = next((s for s, a in self.roster.items() if a == address), None)
+                if seat is not None:
+                    self.link.send_to(address, struct.pack('<BB', WELCOME, seat))
+                    if self.started:
+                        self.link.send_to(address, self._start_message())
+            elif self.host is not None and address == self.host and kind == WELCOME:
+                self.seat = data[1]
+            elif self.host is not None and address == self.host and kind == START and not self.started:
+                self._start_from(data)
+        if self.host is not None and not self.started:
+            self._since -= 1
+            if self._since <= 0:
+                self.link.send_to(self.host, bytes([HELLO]))
+                self._since = self.HELLO_EVERY
+        return self
+
+    def start(self, seed):
+        """The host: everyone who is in, in; the match begins.  START is sent again to anyone who
+        says HELLO after it (theirs crossed it), so a dropped one costs a moment, not the match."""
+        self.seed, self.seats = seed & 0xFFFFFFFF, len(self.roster)
+        message = self._start_message()
+        for address in self.roster.values():
+            if address is not None:
+                self.link.send_to(address, message)
+        self.link.peers = {s: a for s, a in self.roster.items() if a is not None}
+
+    def _start_message(self):
+        out = bytearray(struct.pack('<BIB', START, self.seed, self.seats))
+        for seat in range(self.seats):
+            address = self.roster[seat]
+            ip, port = ('0.0.0.0', self.link.port) if address is None else address
+            out += socket.inet_aton(ip) + struct.pack('<H', port)
+        return bytes(out)
+
+    def _start_from(self, data):
+        _, seed, seats = struct.unpack_from('<BIB', data)
+        peers = {}
+        for seat in range(seats):
+            at = 6 + seat * 6
+            ip = socket.inet_ntoa(data[at:at + 4])
+            port = struct.unpack_from('<H', data, at + 4)[0]
+            if seat == 0:
+                peers[0] = self.host                    # the host, where we have been reaching it
+            elif seat != self.seat:
+                peers[seat] = (ip, port)
+        self.seed, self.seats = seed, seats
+        self.link.peers = peers

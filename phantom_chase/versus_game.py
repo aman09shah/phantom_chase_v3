@@ -13,10 +13,11 @@ also FRIENDS > VERSUS on the menu.
 """
 
 import random
+import socket
 
 import pygame
 
-from phantom_chase import versus
+from phantom_chase import netplay, versus
 from phantom_chase.render import alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import SHOP_ITEMS, VERSUS_SPRINT_S
@@ -76,6 +77,8 @@ def build(pa):
             self._held = {}                         # device -> the controls it held last frame
             self._lobby_keys = set()
             self.sound.play_music('menu')
+
+        you = None                                  # online: which player this machine is
 
         def _save(self, *args, **kwargs):
             """Versus never writes the save."""
@@ -238,11 +241,11 @@ def build(pa):
                 if seat.role == pa.Seat.PHANTOM:
                     e = sim.enemy
                     x, top = e.world_x - cam_x, e.y - e.height
-                    label = f"P{i + 1}  PHANTOM"
+                    label = f"P{i + 1}  PHANTOM" + ("  (YOU)" if i == self.you else "")
                 elif not seat.out:
                     p = seat.player
                     x, top = p.world_x - cam_x, p.y - p.height
-                    label = f"P{i + 1}" + ("  SLOWED" if seat.snared else "")
+                    label = f"P{i + 1}" + ("  (YOU)" if i == self.you else "") + ("  SLOWED" if seat.snared else "")
                 else:
                     continue
                 tag = text_surface(label, 20, RGB[i])
@@ -349,3 +352,141 @@ def build(pa):
             pa.gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 110))
 
     return VersusGame
+
+
+NET_LOBBY = 'net_lobby'
+
+
+def lan_address():
+    """This machine's address on its network, to tell friends: the one a packet out would leave
+    from (nothing is sent to find it)."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(('10.255.255.255', 1))
+        return probe.getsockname()[0]
+    except OSError:
+        return '127.0.0.1'
+    finally:
+        probe.close()
+
+
+def build_net(pa, lobby):
+    """Versus over the network: *lobby* is a netplay.NetLobby, hosting or joining.  One player a
+    machine, on its keyboard or any pad; each round a rollback netplay.Session (phantom_chase/
+    netplay.py) steps everyone's inputs on every machine."""
+    Base = build(pa)
+
+    class NetVersusGame(Base):
+        def __init__(self):
+            super().__init__()
+            self.net = lobby
+            self.vs = NET_LOBBY
+            self.session = None
+            self.address = f"{lan_address()}:{lobby.link.port}"
+
+        def handle_event(self, event):
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                self.net.link.close()
+                self.handoff = 'menu'
+                return True
+            if event.type == pygame.QUIT:
+                self.net.link.close()
+                return False
+            return super().handle_event(event)
+
+        # ---- the match, kept in step -------------------------------------------------------
+        def _begin(self):
+            self.you = self.net.seat
+            self.match = versus.Match(self.net.seats)
+            self.match_seed = self.net.seed
+            self.start_round()
+
+        def start_round(self):
+            super().start_round()
+            self.session = netplay.Session(self.sim, self.match.players, self.net.seat, self.net.link,
+                                           epoch=self.match.round)
+
+        def update(self, dt):
+            fresh = self._pressed()
+            if self.vs == NET_LOBBY:
+                self.net.poll()
+                hosting = self.net.host is None
+                if hosting and any(c == 'start' for _, c in fresh) and self.net.players() >= 2:
+                    self.net.start(random.getrandbits(32))
+                if self.net.started:
+                    self._begin()
+                return
+            if self.vs == PLAYING:
+                keys = self.input.game_keys(pygame.key.get_pressed())
+                if self.session.frame + self.session.delay not in self.session.inputs[self.session.local]:
+                    self.session.press(netplay.mask(keys))
+                self.session.tick()
+                rules = self.sim.rules
+                if rules.over and self.session.settled() >= self.sim.frame - 1:     # settled: everyone agrees
+                    self.result = rules.over
+                    self.match.score_round(rules, self.sim.seats)
+                    self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
+                return
+            if self.vs == MATCH_OVER:
+                return                                  # ESC leaves: a rematch is hosted afresh
+            super().update(dt)
+
+        # ---- drawing -----------------------------------------------------------------------
+        def draw(self):
+            if self.vs != NET_LOBBY:
+                super().draw()
+                return
+            pa.frame_surface()
+            screen = pa.screen
+            pa.gfx.set_clip(screen, None)
+            self._draw_net_lobby(screen)
+            pa.present()
+
+        def _draw_round(self, screen):
+            super()._draw_round(screen)
+            s = self.session
+            if s is None:
+                return
+            note = None
+            if s.desync is not None:
+                note = (f"OUT OF STEP WITH P{s.desync[0] + 1}: THIS MATCH CAN'T BE TRUSTED", (255, 90, 90))
+            elif self.vs == PLAYING and s.remotes and s.frame - min(s.confirmed[r] for r in s.remotes) > s.max_rollback:
+                waiting = min(s.remotes, key=lambda r: s.confirmed[r])
+                note = (f"WAITING FOR P{waiting + 1}...", (255, 220, 120))
+            if note:
+                tag = text_surface(note[0], 26, note[1])
+                pa.gfx.blit(screen, tag, (WIDTH // 2 - tag.get_width() // 2, 100))
+
+        def _draw_net_lobby(self, screen):
+            t = pygame.time.get_ticks() / 1000
+            self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
+            hosting = self.net.host is None
+            lines = [("VERSUS ONLINE", 64, (255, 255, 255))]
+            if hosting:
+                lines += [("HOSTING.  FRIENDS JOIN WITH:", 24, (200, 200, 230)),
+                          (f"python phantoms_assasin.py --join {self.address}", 26, (0, 255, 255))]
+                for seat, address in sorted(self.net.roster.items()):
+                    who = "YOU" if address is None else address[0]
+                    lines.append((f"P{seat + 1}   {who}", 28, RGB[seat]))
+                ready = self.net.players() >= 2
+                lines.append(("START / ENTER TO PLAY    ESC TO LEAVE" if ready else "WAITING FOR A FRIEND TO JOIN",
+                              24, (255, 255, 255) if ready else (160, 160, 180)))
+            else:
+                host = f"{self.net.host[0]}:{self.net.host[1]}"
+                if self.net.seat is None:
+                    lines += [(f"LOOKING FOR {host}...", 28, (200, 200, 230)),
+                              ("THE HOST HAS TO BE HOSTING, AND ITS PORT OPEN", 22, (160, 160, 180))]
+                else:
+                    lines += [(f"IN THE ROOM AS P{self.net.seat + 1}", 34, RGB[self.net.seat]),
+                              ("WAITING FOR THE HOST TO START", 24, (200, 200, 230))]
+                lines.append(("ESC TO LEAVE", 22, (160, 160, 180)))
+            surfs = [text_surface(words, size, colour) for words, size, colour in lines]
+            h = sum(surf.get_height() + 22 for surf in surfs) + 40
+            w = max(surf.get_width() for surf in surfs) + 80
+            pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 215), 14), (WIDTH // 2 - w // 2, 90))
+            y = 110
+            for surf in surfs:
+                pa.gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
+                y += surf.get_height() + 22
+
+    return NetVersusGame

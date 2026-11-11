@@ -1,0 +1,207 @@
+"""Rollback netcode (phantom_chase/netplay.py): machines that see each other's inputs late, or
+lose some, still play the same run -- the run they would have played sitting side by side."""
+
+import random
+
+import pytest
+
+from phantom.headless import game
+from phantom.nulls import CountingSound
+from phantom.runner import make_sim
+from phantom_chase import netplay, versus
+from phantom_chase.netplay import LoopHub, Session
+
+Seat = game.Seat
+MAXED = {'shoot': 3, 'dash': 3, 'double_jump': 3, 'trap': 3, 'super': 1}
+SEED = 404
+
+
+def _room(roles, sound=None):
+    sim = make_sim(sound=sound or CountingSound())
+    sim.rules = versus.VersusRules(round_s=600)
+    return sim.reset(seed=SEED, seats=[Seat(r, dict(MAXED) if r == Seat.RUNNER else None) for r in roles])
+
+
+def _player(seat):
+    """What the player in *seat* presses each frame: its own seeded habits, held for a while."""
+    rng = random.Random(seat * 7919 + 1)
+    held, left = 0, 0
+
+    def press(frame):
+        nonlocal held, left
+        if left <= 0:
+            held = rng.choice((0, 0, 0, 1, 2, 4, 8, 4 | 1, 16, 32)) if seat else rng.choice((0, 4, 4, 1, 8, 2))
+            left = rng.randint(3, 40)
+        left -= 1
+        return held
+    return press
+
+
+def _play(roles, frames, lag=0, jitter=0, loss=0.0, settle=200, cut=None):
+    """Every machine of a room playing *frames* frames over a LoopHub, then running on with no
+    one pressing anything until every input is in.  (sessions, players' inputs by frame)."""
+    hub = LoopHub(lag=lag, jitter=jitter, loss=loss, seed=9)
+    n = len(roles)
+    sessions = [Session(_room(roles), n, i, hub.link(i)) for i in range(n)]
+    players = [_player(i) for i in range(n)]
+    pressed = [dict() for _ in range(n)]
+    for tick in range(frames + settle):
+        if cut is not None and tick == cut[0]:
+            hub.cut.add(cut[1])
+        if cut is not None and tick == cut[0] + cut[2]:
+            hub.cut.discard(cut[1])
+        for i, s in enumerate(sessions):
+            if s.frame + s.delay not in pressed[i]:
+                bits = players[i](s.frame) if tick < frames else 0
+                pressed[i][s.frame + s.delay] = bits
+                s.press(bits)
+            s.tick()
+        hub.tick()
+    return sessions, pressed
+
+
+def _offline(roles, pressed, upto):
+    """The same run on one machine with every input known: what the room should agree on."""
+    sim = _room(roles)
+    n = len(roles)
+    for f in range(upto):
+        sim.step(1 / 60, [netplay.Held(pressed[i].get(f, 0)) for i in range(n)])
+    return netplay.digest(sim)
+
+
+def _agreed(sessions, roles, pressed):
+    """The last frame every machine has settled and taken a digest of: the same on all of them,
+    and the same as one machine with every input known.  Returns how far that is."""
+    done = min(s.settled() for s in sessions)
+    common = set.intersection(*(set(f for f in s.digests if f <= done) for s in sessions))
+    assert common, "no digest every machine has settled"
+    f = max(common)
+    assert len({s.digests[f] for s in sessions}) == 1, "the machines disagree"
+    assert sessions[0].digests[f] == _offline(roles, pressed, f + 1), "they agree on a run no one played"
+    assert all(s.desync is None for s in sessions)
+    return f
+
+
+ROOM = (Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM)
+
+
+def test_with_no_lag_every_machine_plays_the_same_run_without_going_back():
+    sessions, pressed = _play(ROOM, 900)
+    assert _agreed(sessions, ROOM, pressed) >= 900
+    assert all(s.rollbacks == 0 for s in sessions)
+
+
+def test_with_lag_they_guess_go_back_and_still_agree():
+    sessions, pressed = _play(ROOM, 1500, lag=5)              # 5 frames each way: more than the delay
+    assert _agreed(sessions, ROOM, pressed) >= 1500
+    assert all(s.rollbacks > 0 for s in sessions)
+    assert all(s.rolled / s.rollbacks <= netplay.MAX_ROLLBACK for s in sessions)
+
+
+def test_with_jitter_and_lost_messages_they_still_agree():
+    sessions, pressed = _play(ROOM, 1500, lag=3, jitter=6, loss=0.25, settle=400)
+    assert _agreed(sessions, ROOM, pressed) >= 1500
+
+
+def test_four_machines_agree():
+    roles = (Seat.RUNNER, Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM)
+    sessions, pressed = _play(roles, 900, lag=4, jitter=2, loss=0.1, settle=400)
+    assert _agreed(sessions, roles, pressed) >= 900
+
+
+def test_a_machine_that_hears_nothing_waits_rather_than_running_off():
+    sessions, pressed = _play(ROOM, 400, lag=1, cut=(200, 2, 150), settle=300)
+    assert all(s.stalls > 0 for s in sessions)
+    _agreed(sessions, ROOM, pressed)
+
+
+def test_going_back_is_silent():
+    """A frame stepped again was heard the first time: it must not be heard twice."""
+    hub = LoopHub(lag=6)
+    sound = CountingSound()
+    a = Session(_room(ROOM, sound), 3, 0, hub.link(0))
+    hub.link(1), hub.link(2)                                   # the others' ends, never read
+    for f in range(120):
+        a.press(4 if f % 30 < 10 else 1 if f % 17 == 0 else 0)
+        a.tick()
+        hub.tick()
+    before = dict(sound.counts)
+    a.wrong_from = a.frame - 6
+    a._roll_back()
+    assert sound.counts == before and a.rollbacks == 1
+
+
+def test_a_desync_is_caught():
+    sessions, _ = _play(ROOM, 200, lag=2, settle=0)
+    sessions[1].sim.runners[0].player.world_x += 5.0           # one machine's run goes its own way
+    for _ in range(300):
+        for s in sessions:
+            s.press(0)
+            s.tick()
+        sessions[0].link.hub.tick() if hasattr(sessions[0].link, 'hub') else None
+    assert any(s.desync is not None for s in sessions)
+
+
+def test_an_input_is_six_bits_of_the_versus_buttons():
+    keys = netplay.Held(netplay.mask(netplay.Held(0b101101)))
+    assert keys[game.pygame.K_SPACE] and keys[game.pygame.K_LSHIFT] and keys[game.pygame.K_f]
+    assert keys[game.SUPER_KEY] and not keys[game.pygame.K_LEFT] and not keys[game.BREAKTHROUGH_KEY]
+    assert netplay.KEYS[4] == game.BREAKTHROUGH_KEY and netplay.KEYS[5] == game.SUPER_KEY
+
+
+def test_udp_carries_inputs_between_two_sockets():
+    a, b = netplay.UdpLink(), netplay.UdpLink()
+    try:
+        a.peers[1] = ('127.0.0.1', b.port)
+        b.peers[0] = ('127.0.0.1', a.port)
+        a.send(1, b'\x01hello')
+        got = []
+        for _ in range(200):
+            got += b.poll()
+            if got:
+                break
+            import time
+            time.sleep(0.005)
+        assert got == [(0, b'\x01hello')]
+    finally:
+        a.close()
+        b.close()
+
+
+def test_three_machines_meet_in_a_lobby_and_play_one_run_over_udp():
+    host = netplay.NetLobby.hosting(port=0)
+    joiners = [netplay.NetLobby.joining('127.0.0.1', host.link.port) for _ in range(2)]
+    import time
+    try:
+        for _ in range(400):
+            for lobby in (host, *joiners):
+                lobby.poll()
+            if host.players() == 3 and all(j.seat is not None for j in joiners):
+                break
+            time.sleep(0.002)
+        assert host.players() == 3 and sorted(j.seat for j in joiners) == [1, 2]
+        host.start(seed=SEED)
+        for _ in range(400):
+            for lobby in (host, *joiners):
+                lobby.poll()
+            if all(j.started for j in joiners):
+                break
+            time.sleep(0.002)
+        assert all(j.started and j.seed == SEED and j.seats == 3 for j in joiners)
+
+        machines = sorted([host, *joiners], key=lambda m: m.seat)
+        sessions = [Session(_room(ROOM), 3, m.seat, m.link) for m in machines]
+        players = [_player(i) for i in range(3)]
+        pressed = [dict() for _ in range(3)]
+        for tick in range(900):
+            for i, s in enumerate(sessions):
+                if s.frame + s.delay not in pressed[i]:
+                    bits = players[i](s.frame) if tick < 600 else 0
+                    pressed[i][s.frame + s.delay] = bits
+                    s.press(bits)
+                s.tick()
+            time.sleep(0.0005)
+        assert _agreed(sessions, ROOM, pressed) >= 600
+    finally:
+        for lobby in (host, *joiners):
+            lobby.link.close()

@@ -169,3 +169,59 @@ def test_every_screen_draws(g, stage):
             g.match.round = g.match.players
         g.vs = stage
     g.draw()
+
+
+# ---- over the network ----------------------------------------------------------------------------
+
+def test_a_host_and_a_friend_play_a_whole_match_and_agree_on_it(monkeypatch, tmp_path):
+    import time
+    from phantom_chase import netplay
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    host_lobby = netplay.NetLobby.hosting(port=0)
+    join_lobby = netplay.NetLobby.joining('127.0.0.1', host_lobby.link.port)
+    host = versus_game.build_net(game, host_lobby)()
+    friend = versus_game.build_net(game, join_lobby)()
+    try:
+        start = {'now': False}
+        monkeypatch.setattr(host, '_controls', lambda device: {'start'} if start['now'] and device == KEYBOARD else set())
+        monkeypatch.setattr(friend, '_controls', lambda device: set())
+        for _ in range(300):
+            host.update(STEP)
+            friend.update(STEP)
+            if host_lobby.players() == 2 and join_lobby.seat == 1:
+                break
+            time.sleep(0.002)
+        host.draw(), friend.draw()                              # the lobby, both ends
+        start['now'] = True
+        host.update(STEP)
+        start['now'] = False
+        for _ in range(300):
+            host.update(STEP)
+            friend.update(STEP)
+            if friend.vs != versus_game.NET_LOBBY:
+                break
+            time.sleep(0.002)
+        assert host.vs == friend.vs == INTRO and host.match_seed == friend.match_seed
+        assert (host.you, friend.you) == (0, 1)
+        presses = {host: 0, friend: 0}
+        for g in (host, friend):
+            g.input.game_keys = (lambda who: lambda pressed: game.ActionKeys(
+                [pg.K_SPACE] if presses[who] % 40 == 0 else [pg.K_LSHIFT] if presses[who] % 90 < 20 else []))(g)
+        shortened = set()
+        for _ in range(8000):
+            for g in (host, friend):
+                if g.vs == INTRO and (g, g.match.round) not in shortened:
+                    g.sim.rules.round_frames = 400                 # both shorten it before frame 0
+                    shortened.add((g, g.match.round))
+                presses[g] += 1
+                g.update(STEP)
+            time.sleep(0.0003)
+            if host.vs == friend.vs == MATCH_OVER:
+                break
+        assert host.vs == friend.vs == MATCH_OVER
+        assert host.match.points == friend.match.points
+        assert host.session.desync is None and friend.session.desync is None
+        host.draw(), friend.draw()
+    finally:
+        host_lobby.link.close()
+        join_lobby.link.close()

@@ -52,9 +52,33 @@ def _text():
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
 
 
-def test_the_game_makes_no_network_connections():
+# Online versus, which the player starts by hosting or joining a room: the only code that may
+# reach a network, and what the policy's "Playing with friends" says it does
+ONLINE = {ROOT / "phantom_chase" / "netplay.py", ROOT / "phantom_chase" / "versus_game.py"}
+
+
+def test_nothing_but_online_versus_makes_a_network_connection():
     for path in _shipped_sources():
-        assert not _networked(path), f"{path.relative_to(ROOT)} imports {_networked(path)}"
+        if path not in ONLINE:
+            assert not _networked(path), f"{path.relative_to(ROOT)} imports {_networked(path)}"
+
+
+def test_online_versus_goes_to_no_server_of_ours():
+    """It talks to the friends in the room, at the addresses the room was given: nothing in it
+    names a host of its own to reach."""
+    for path in ONLINE:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"https?://", text), path.name
+        for literal in re.findall(r"'[^'\n]*'|\"[^\"\n]*\"", text):      # a domain, in a string
+            words = re.sub(r"\{[^}]*\}", "", literal)                    # not an f-string's code
+            assert not re.search(r"\b[a-z0-9-]+\.(com|net|org|io|gg)\b", words), (path.name, literal)
+
+
+def test_the_policy_says_what_online_play_sends_and_to_whom():
+    text = _text().lower()
+    for fact in ("online versus", "friend challenge", "(ip) address", "no server of ours", "buttons you press",
+                 "no chat", "no matchmaking with strangers"):
+        assert fact in text, fact
 
 
 def test_the_policy_names_who_is_responsible_and_how_to_reach_them():

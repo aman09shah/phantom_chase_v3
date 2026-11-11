@@ -14808,9 +14808,21 @@ def main(argv=None):
                          "default: the last one played")
     ap.add_argument("--versus", action="store_true",
                     help="local versus: 2-4 players on one screen, a controller each (or the keyboard)")
+    ap.add_argument("--host", nargs="?", const=7477, type=int, metavar="PORT",
+                    help="versus over the network: host a room (port 7477 unless given)")
+    ap.add_argument("--join", metavar="HOST[:PORT]", help="versus over the network: join a host's room")
     args = ap.parse_args(argv)
 
-    if args.versus:
+    if args.host is not None or args.join:
+        from phantom_chase import netplay, versus_game
+        if args.join:
+            where, _, port = args.join.partition(':')
+            lobby = netplay.NetLobby.joining(where, int(port or netplay.PORT))
+        else:
+            lobby = netplay.NetLobby.hosting(args.host)
+        game = versus_game.build_net(sys.modules[__name__], lobby)()
+        print("versus online:", "joining " + args.join if args.join else f"hosting on port {lobby.link.port}")
+    elif args.versus:
         game = _versus()
     else:
         game = Game()

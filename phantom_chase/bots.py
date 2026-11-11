@@ -1,0 +1,288 @@
+"""Bots for versus: a runner or a Phantom played by the game, in a seat a person could have had
+(Aman, 11 November: "the bot will play like a normal user and change role after round end").
+
+A bot is a policy: given the run and its seat, the keys it holds this frame, the same keys a
+person's device would give.  So the sim cannot tell a bot from a person, a bot takes its turn as
+the Phantom like anyone, and a round with bots in it plays out the same every time from the same
+seed: a bot reads only the run and a random stream of its own, never the clock or the world's
+stream.
+
+Difficulty is the bot's own (Aman: per bot): EASY, NORMAL, HARD.  It is how late a bot sees
+what is coming, how far ahead it looks, how often it fumbles, and how much of its kit it uses.
+"""
+
+import random
+from collections import deque
+
+import pygame
+
+from phantom_chase.tuning import SUPER_CHARGE
+
+LEVELS = ('easy', 'normal', 'hard')
+LEVEL_NAMES = {'easy': "EASY", 'normal': "NORMAL", 'hard': "HARD"}
+
+JUMP, BACK, DASH, SHOOT, BOMB, CALL = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f,
+                                       pygame.K_q, pygame.K_b)
+TAP, REST = 2, 2                    # frames a tapped key is held, and let go after it
+
+# ---- what a runner bot is, by level -------------------------------------------------------------
+RUNNER = {
+    #          sees it late  looks ahead  misses a jump  uses its kit  dashes at  fires at  (px behind)
+    'easy':   dict(reaction=24, lookahead=60, miss=0.3, kit=0.1, dash_at=110, shoot_at=200),
+    'normal': dict(reaction=11, lookahead=100, miss=0.1, kit=0.5, dash_at=190, shoot_at=340),
+    'hard':   dict(reaction=3, lookahead=160, miss=0.0, kit=1.0, dash_at=260, shoot_at=480),
+}
+# ---- and a Phantom bot ----------------------------------------------------------------------------
+PHANTOM = {
+    #          thinks every  pounces from-to (px)  tricks  fires  calls the Heli  sprints from (px)
+    'easy':   dict(think=20, pounce=(80, 120), trick=0.002, shoot=0.003, call=0.001, sprint_at=600),
+    'normal': dict(think=7, pounce=(60, 200), trick=0.012, shoot=0.012, call=0.006, sprint_at=340),
+    'hard':   dict(think=2, pounce=(50, 250), trick=0.025, shoot=0.025, call=0.02, sprint_at=260),
+}
+
+
+class Held:
+    """A frame's keys, as the sim reads them: indexable by key code."""
+    __slots__ = ('_held',)
+
+    def __init__(self, held=()):
+        self._held = frozenset(held)
+
+    def __getitem__(self, code):
+        return code in self._held
+
+
+class _Fingers:
+    """Keys held for a while and taps: a tap is held TAP frames, then let go REST, so the sim sees
+    each press as fresh."""
+
+    def __init__(self):
+        self.hold = {}
+        self.rest = {}
+
+    def tap(self, key, frames=TAP):
+        if not self.hold.get(key) and not self.rest.get(key):
+            self.hold[key] = frames
+
+    def free(self, key):
+        return not self.hold.get(key) and not self.rest.get(key)
+
+    def held(self, also=()):
+        out = set(also)
+        for key in list(self.hold):
+            if self.hold[key] > 0:
+                out.add(key)
+                self.hold[key] -= 1
+                if not self.hold[key]:
+                    self.rest[key] = REST
+        for key in list(self.rest):
+            if self.rest[key] > 0 and key not in out:
+                self.rest[key] -= 1
+        return out
+
+
+# ---- what a runner can see ------------------------------------------------------------------------
+HORIZON = 400.0
+
+
+def _ground_under(platforms, x, y, below=900):
+    return any(p.x <= x <= p.x + p.width and y - 1 <= p.y <= y + below for p in platforms)
+
+
+def gap_ahead(p, platforms):
+    """How far ahead the footing at the runner's height runs out (HORIZON: it does not)."""
+    x = p.world_x
+    tops = [r for r in platforms if r.x + r.width >= x and r.x <= x + HORIZON and p.y - 40 <= r.y <= p.y + 120]
+    d = 20.0
+    while d <= HORIZON:
+        if not any(r.x <= x + d <= r.x + r.width for r in tops):
+            return d
+        d += 20.0
+    return HORIZON
+
+
+def wall_ahead(p, platforms, obstacles):
+    """How far ahead the nearest thing is that the runner's body would run into."""
+    front = p.world_x + p.width / 2
+    top, bottom = p.y - p.height, p.y
+    best = HORIZON
+    rects = [pygame.Rect(int(r.x), int(r.y), int(r.width), int(r.height)) for r in platforms]
+    rects += [o.get_rect() for o in obstacles if o.active and o.otype in ('barrier', 'hazard')]
+    for r in rects:
+        if front <= r.left <= front + HORIZON and r.bottom > top + 1 and r.top < bottom - 1:
+            best = min(best, r.left - front)
+    return best
+
+
+class RunnerBot:
+    """A runner played by the game: jumps what is coming, runs from the Phantom, and uses the
+    whole kit -- dash, blaster, double jump and hover, the trap, the bomb -- and, against rivals,
+    shoots one behind into the Phantom's way."""
+
+    role = 'runner'
+
+    def __init__(self, level='normal', seed=0):
+        self.level = level
+        self.t = RUNNER[level]
+        self.seed = seed
+        self._rng = random.Random(f"runner:{level}:{seed}")
+        self._fingers = _Fingers()
+        self._seen = deque(maxlen=self.t['reaction'] + 1)
+        self._blind = 0                     # frames it has missed what is coming
+        self._bomb_wait = 0
+        self._trap_frames = 0
+        self._frame = None
+
+    def _look(self, sim, seat):
+        p = seat.player
+        world = sim.world
+        phantoms = [e for e in sim.phantoms() if e.active] if hasattr(sim, 'phantoms') else [sim.enemy]
+        behind = [p.world_x - e.world_x for e in phantoms]
+        chaser = min((g for g in behind if g > -60), default=9999.0)
+        return {'gap': gap_ahead(p, world.platforms), 'wall': wall_ahead(p, world.platforms, world.obstacles),
+                'ground': p.on_ground, 'chaser': chaser}
+
+    def __call__(self, sim, seat):
+        if self._frame is not None and sim.frame < self._frame:
+            self.__init__(self.level, self.seed)        # a new round: start afresh
+        self._frame = sim.frame
+        p, t, rng, fingers = seat.player, self.t, self._rng, self._fingers
+        if p is None or seat.out:
+            return Held()
+        self._seen.append(self._look(sim, seat))
+        seen = self._seen[0]                            # seen `reaction` frames late
+        held = set()
+
+        # a laser gate: hold back on its strip, which powers it down
+        front = p.world_x + p.width / 2
+        if any(gate.can_open and gate.in_zone(front) for gate in sim.world.lasers):
+            held.add(BACK)
+
+        # the street: jump what is coming, unless this is one it fumbles
+        coming = min(seen['gap'], seen['wall'])
+        if self._blind:
+            self._blind -= 1
+        elif p.on_ground and coming < t['lookahead']:
+            if rng.random() < t['miss']:
+                self._blind = 20
+            else:
+                fingers.tap(JUMP, 10)
+        nothing_under = not _ground_under(sim.world.platforms, p.world_x, p.y)
+        if not p.on_ground and p.vy > 0 and nothing_under:
+            if p.jumps_left > 0:
+                fingers.tap(JUMP, 8)                    # the second jump, falling short
+            elif getattr(p, 'jet_fuel', 0) > 0:
+                held.add(JUMP)                          # and the hover after it
+
+        # the Phantom, behind
+        gap = seen['chaser']
+        dash_ready = p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
+        shot_ready = p.can_shoot and p.fireball_cooldown == 0
+        if 0 < gap < t['dash_at'] and dash_ready and rng.random() < 0.1 + 0.3 * t['kit']:
+            fingers.tap(DASH)
+        if 0 < gap < t['shoot_at'] and shot_ready and rng.random() < 0.04 + 0.12 * t['kit']:
+            fingers.tap(SHOOT)
+
+        # the bomb: slow it, throw it, set it off when the Phantom is close
+        if getattr(p, 'can_super', False):
+            if seat.bomb_on is not None:
+                if 0 < gap < 200 and fingers.free(BOMB):
+                    fingers.tap(BOMB)
+            elif seat.super_slow > 0:
+                self._bomb_wait += 1
+                if self._bomb_wait > 4 + t['reaction'] // 2:
+                    fingers.tap(BOMB)
+            else:
+                self._bomb_wait = 0
+                if (seat.super_charge >= SUPER_CHARGE and 0 < gap < 450
+                        and rng.random() < 0.03 * t['kit']):
+                    fingers.tap(BOMB)
+
+        # the trap: hold back a moment and throw it, with the Phantom near
+        if self._trap_frames:
+            self._trap_frames -= 1
+            held.add(BACK)
+            if self._trap_frames == 2:
+                fingers.tap(SHOOT)
+        elif (getattr(p, 'can_trap', False) and seat.trap_charge is not None and seat.trap_charge.ready
+              and p.on_ground and 0 < gap < 320 and rng.random() < 0.03 * t['kit']):
+            self._trap_frames = 6
+
+        # rivals: one close behind, with the Phantom further back, gets a shot (it fires backward)
+        rules = getattr(sim, 'rules', None)
+        if rules is not None and not getattr(rules, 'teammates', True) and shot_ready and gap > 350:
+            for other in sim.runners:
+                if other is not seat and 0 < p.world_x - other.player.world_x < 220 and rng.random() < 0.05 * t['kit']:
+                    fingers.tap(SHOOT)
+                    break
+        return Held(fingers.held(held))
+
+
+class PhantomBot:
+    """A Phantom played by the game, with a person's Phantom's moves: on after the nearest
+    runner, back when they are behind it, sprinting from far off, pouncing when it is close,
+    jumping twice to reach them, its tricks, its shot and the Heli."""
+
+    role = 'phantom'
+
+    def __init__(self, level='normal', seed=0):
+        self.level = level
+        self.t = PHANTOM[level]
+        self.seed = seed
+        self._rng = random.Random(f"phantom:{level}:{seed}")
+        self._fingers = _Fingers()
+        self._think = 0
+        self._sprint = False
+        self._back = False
+        self._frame = None
+
+    def __call__(self, sim, seat, body):
+        if self._frame is not None and sim.frame < self._frame:
+            self.__init__(self.level, self.seed)
+        self._frame = sim.frame
+        t, rng, fingers = self.t, self._rng, self._fingers
+        runners = [s.player for s in sim.runners if s.player is not None]
+        if body is None or not runners:
+            return Held(fingers.held())
+        target = min(runners, key=lambda q: abs(q.world_x - body.world_x))
+        dx, dy = target.world_x - body.world_x, target.y - body.y
+        if self._think > 0:
+            self._think -= 1
+        else:
+            self._think = t['think']
+            self._back = dx < -40
+            self._sprint = dx > t['sprint_at']
+            lo, hi = t['pounce']
+            if (lo < dx < hi and abs(dy) < 50 and body.pounce_ready() and not target.invincible
+                    and fingers.free(DASH)):
+                fingers.tap(DASH)
+            if dy < -70 and body.on_ground:
+                fingers.tap(JUMP)
+            elif not body.on_ground and body.vy > 0 and dy < -40 and body.air_jumps > 0:
+                fingers.tap(JUMP)
+            busy = body.current_ability is not None or body.telegraph is not None
+            if not busy and not body.jammed:
+                if dy < -150 and body.trick_ready('phase_shift') and rng.random() < t['trick'] * 20:
+                    fingers.tap(JUMP, 6)
+                    fingers.tap(BOMB)
+                elif dx > 250 and body.trick_ready('rage') and rng.random() < t['trick'] * 10:
+                    fingers.tap(BOMB)
+                elif 100 < dx < 400 and body.trick_ready('stealth') and rng.random() < t['trick'] * 5:
+                    self._back = True               # stealth is SUPER with HOLDBACK held
+                    fingers.tap(BOMB)
+            if 150 < dx < 600 and rng.random() < t['shoot'] * t['think']:
+                fingers.tap(SHOOT)
+            rules = getattr(sim, 'rules', None)
+            if rules is not None and rules.call_ready() and rng.random() < t['call'] * t['think']:
+                fingers.tap(CALL)
+        also = set()
+        if self._back:
+            also.add(BACK)
+        if self._sprint and fingers.free(DASH):
+            also.add(DASH)
+        return Held(fingers.held(also))
+
+
+def make(role, level, seed):
+    """A bot for *role* ('runner' or 'phantom') at *level*."""
+    return (RunnerBot if role == 'runner' else PhantomBot)(level, seed)

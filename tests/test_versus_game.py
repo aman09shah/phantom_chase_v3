@@ -600,3 +600,22 @@ def test_a_runner_s_throw_is_named_by_their_own_device(g):
     g.sim.seat = g.sim.seats[on_pad]
     g._label_seat = on_pad
     assert g.super_label() == "RB"
+
+
+def test_the_intro_names_each_side_s_buttons_on_the_phantom_s_own_device(g, monkeypatch):
+    """It said DASH SPRINTS and SUPER: ITS TRICK, which named no button anyone could press."""
+    _join(g, 7, KEYBOARD)
+    g.start_match()
+    hunter = g.match.phantom_seats()[0]
+    assert g.lobby.devices[hunter] == 7                        # the first round's Phantom is on the pad
+    words = " | ".join(_words(g, monkeypatch))
+    assert "RT SPRINT" in words and "RB TRICK" in words and "B HELI" in words
+    assert "BOMB" in words and "TRAP" in words
+    assert "ITS TRICK" not in words
+
+
+def test_the_intro_s_lines_fit_its_panel(g):
+    _join(g, 7, KEYBOARD)
+    g.start_match()
+    for line in (g.phantom_controls(0), g.phantom_controls(1), g.runner_controls()):
+        assert versus_game.text_surface(line, 20, (255, 255, 255)).get_width() <= 700, line

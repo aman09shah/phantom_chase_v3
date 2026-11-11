@@ -270,6 +270,27 @@ def build(pa):
             bodies = sim.pilot_bodies()
             return bodies[k] if k < len(bodies) else sim.enemy
 
+        def _button(self, i, action):
+            """What player *i* presses for *action* (or 'super', 'breakthrough') on their own device."""
+            devices = self.lobby.devices
+            device = devices[i] if i < len(devices) else KEYBOARD
+            found = None if device == KEYBOARD else self.input.pad(device)
+            if found is None:
+                key = {'super': pa.SUPER_KEY, 'breakthrough': pa.BREAKTHROUGH_KEY}.get(action)
+                return pa.key_label(key if key is not None else self.input.bindings[action]).upper()
+            control = {'super': pa.SUPER_PAD, 'breakthrough': pa.pad.BREAKTHROUGH}.get(action)
+            return pa.pad.label(control if control is not None else self.input.pad_bindings[action], found.family)
+
+        def phantom_controls(self, i):
+            """The Phantom's buttons, on the device of player *i*, who steers it."""
+            b = lambda action: self._button(i, action)
+            return (f"PHANTOM:  {b('dash')} SPRINT   {b('holdback')} TURN BACK   {b('shoot')} FIRE   "
+                    f"{b('super')} TRICK   {b('breakthrough')} HELI")
+
+        def runner_controls(self):
+            """What a runner has beyond running and jumping, said once for every device."""
+            return "RUNNERS:  RB / Q BOMB   HOLD BACK + SHOOT: TRAP   B BREAKTHROUGH"
+
         def _side_words(self):
             return (("RUNNERS ARE TEAMMATES: NO SNARING EACH OTHER" if self.teammates else
                      "RUNNERS ARE RIVALS: SHOOT OR DASH INTO EACH OTHER") + "    (X / T TO CHANGE)")
@@ -439,8 +460,8 @@ def build(pa):
             self._panel(screen, [
                 (f"ROUND {self.match.round + 1}", 30, (200, 200, 230)),
                 (named, 52 if len(hunters) == 1 else 44, RGB[hunters[0]]),
-                ("PHANTOM: DASH SPRINTS  -  HOLDBACK TURNS BACK  -  SHOOT FIRES", 20, (220, 220, 235)),
-                ("SUPER: ITS TRICK  -  B: CALL IN THE HELI", 20, (220, 220, 235)),
+                (self.phantom_controls(hunters[0]), 20, (220, 220, 235)),
+                (self.runner_controls(), 20, (220, 220, 235)),
                 ("RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
                  "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
                 (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),

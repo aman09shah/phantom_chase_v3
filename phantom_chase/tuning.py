@@ -675,3 +675,6 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
     ('spare_pip', 'Spare Pip', 'One more integrity pip, for one run', 350, ('armor_level', 1)),
     ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 500, ('revival_potion', 1)),
 )
+
+# ---- multiplayer -------------------------------------------------------------------------------
+VERSUS_SPAWN_GAP = 60           # px between runners at the start of a run with more than one

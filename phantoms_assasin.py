@@ -2965,6 +2965,20 @@ class ChaserEnemy:
             self.target_vx = toward * self.speed
             self.ability_requested = True
 
+    def _fly(self, pad):
+        """A person's turn at the Phantom (PhantomPad): on at its pace, back with HOLDBACK, flat
+        out with DASH.  It faces where it is going, not the runner."""
+        self.current_action = 'pilot'
+        steer = -1 if pad.back else 1
+        self.facing = steer
+        pace = self.RETREAT_MULT if steer < 0 else (self.sprint_mult if pad.sprint else 1.0)
+        self.target_vx = steer * self.speed * pace
+        if pad.jump and self.on_ground:
+            self.vy = self.jump_power
+            self.on_ground = False
+        if pad.ability:
+            self.ability_requested = True
+
     def _arrive(self, want):
         """With the runner overhead, out of its reach, no faster than it can still brake to.
 
@@ -3148,7 +3162,8 @@ class ChaserEnemy:
                 # Shoot while in stealth mode -- once its shots have started (can_shoot), like
                 # every other shot it fires: this one used to skip that, 11 s into a first run
                 d, dx, dy = self.get_dist(player)
-                if (self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
+                if (self.pilot is None and self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0
+                        and not self.shot_charge
                         and self.rng.random() < STEALTH_SHOT_CHANCE * self.shot_share):
                     self._charge_shot(STEALTH_SHOT_COOLDOWN)
             elif self.current_ability == 'rage':
@@ -3244,6 +3259,8 @@ class ChaserEnemy:
         # --- Grace period: less hostile for first 15 seconds (longer for a newcomer) ---
         grace_s = PHANTOM_GRACE_S * (1.0 + self.newcomer * (NEWCOMER_GRACE_MULT - 1.0))
         grace = max(0.0, 1.0 - game_time / grace_s)  # 1.0 at the start, 0 once it has passed
+        if self.pilot is not None:
+            grace = 0.0                 # a person's Phantom: no slow start, no waiting on tricks
         self.grace = grace   # exposed so the training env can build the same observation
         speed_mult = 1.0 - grace * PHANTOM_GRACE_SLOWDOWN  # slow at first, ramping to full speed
         speed_mult *= 1.0 - self.newcomer * NEWCOMER_SPEED_CUT
@@ -3253,7 +3270,7 @@ class ChaserEnemy:
         self.base_speed = PHANTOM_BASE_SPEED * speed_factor(difficulty) * speed_mult
         if not self.rage_active:
             self.speed = self.base_speed
-        self.can_shoot = difficulty >= PHANTOM_SHOOTS_FROM_LEVEL and not self.is_echo
+        self.can_shoot = (difficulty >= PHANTOM_SHOOTS_FROM_LEVEL or self.pilot is not None) and not self.is_echo
 
         # Ability cycling: timer always ticks; activation gated by grace
         self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
@@ -3282,15 +3299,17 @@ class ChaserEnemy:
             # --- decide -------------------------------------------------------
             # One action, chosen by the controller and applied directly.  Every
             # line below this point may read vx but none may reassign it.
-            if self._decision_timer <= 0:
-                obs = self.observe(player, platforms, obstacles, grace)
-                self._pending_action = self.controller.act(obs)
-                self._decision_timer = self.action_repeat
-                self._prev_dist = obs.dist
-                self._prev_player_x = float(player.world_x)
-            self._decision_timer -= 1
-
-            self.apply_action(self._pending_action)
+            if self.pilot is not None:
+                self._fly(self.pilot)
+            else:
+                if self._decision_timer <= 0:
+                    obs = self.observe(player, platforms, obstacles, grace)
+                    self._pending_action = self.controller.act(obs)
+                    self._decision_timer = self.action_repeat
+                    self._prev_dist = obs.dist
+                    self._prev_player_x = float(player.world_x)
+                self._decision_timer -= 1
+                self.apply_action(self._pending_action)
             if self.auto_traverse:
                 self._step_off(player)
             self._steer()
@@ -3300,7 +3319,8 @@ class ChaserEnemy:
 
             # Shooting: decided now, fired once the charge has run (the tell).  Not while jammed.
             if (self.can_shoot and not self.jammed and self.fireball_cooldown <= 0 and not self.shot_charge
-                    and d < PHANTOM_SHOT_RANGE and self.rng.random() < PHANTOM_SHOT_CHANCE * self.shot_share):
+                    and (self.pilot.shoot if self.pilot is not None else
+                         d < PHANTOM_SHOT_RANGE and self.rng.random() < PHANTOM_SHOT_CHANCE * self.shot_share)):
                 self._charge_shot(PHANTOM_SHOT_COOLDOWN)
             if self.shot_charge:
                 self.shot_charge -= 1
@@ -3706,6 +3726,7 @@ class ChaserEnemy:
     BANNER_SHRINK = 0.94            # a step down in size, taken until the words fit
     banner_span = None              # (left, right) the HUD leaves free across the band; the Game sets it
     rng = random                    # where its shots are rolled: SimCore hands it the run's own stream
+    pilot = None                    # a person's PhantomPad when a person plays it (SimCore._build_phantom)
 
     @staticmethod
     def ability_text(announce):
@@ -6940,6 +6961,59 @@ class _Masked:
         return code not in self.hidden and self.keys[code]
 
 
+class PhantomPad:
+    """What a person playing the Phantom asks of it this frame, read from the same buttons a
+    runner plays with: it runs on by itself; HOLDBACK turns it back, DASH is its sprint, JUMP
+    jumps, SHOOT fires and SUPER uses its ability.  One control scheme for both roles, so
+    swapping who is the Phantom each round asks no one to learn another."""
+    __slots__ = ('back', 'sprint', 'jump', 'ability', 'shoot')
+    BACK, SPRINT = (pygame.K_LEFT,), (pygame.K_LSHIFT, pygame.K_RSHIFT)
+    JUMP, ABILITY, SHOOT = (pygame.K_SPACE, pygame.K_UP), (SUPER_KEY, BREAKTHROUGH_KEY), (pygame.K_f,)
+
+    def __init__(self, back=False, sprint=False, jump=False, ability=False, shoot=False):
+        self.back, self.sprint = back, sprint
+        self.jump, self.ability, self.shoot = jump, ability, shoot     # fresh presses
+
+    @classmethod
+    def read(cls, keys, before=None):
+        """From this frame's keys, and last frame's for what was pressed afresh."""
+        def held(k, codes):
+            return k is not None and any(k[code] for code in codes)
+
+        def pressed(codes):
+            return held(keys, codes) and not held(before, codes)
+        return cls(back=held(keys, cls.BACK), sprint=held(keys, cls.SPRINT), jump=pressed(cls.JUMP),
+                   ability=pressed(cls.ABILITY), shoot=pressed(cls.SHOOT))
+
+
+class Seat:
+    """One player's place in a run.  A runner's seat holds everything of the run that is that
+    runner's own -- their body, their trap and super, their coins' scale, their score and their
+    tallies -- and SimCore reads them as its own attributes (sim.player, sim.trap, ...) for the
+    seat it is stepping (sim.seat), so the rules are written once, for a runner.  A run on your
+    own has the one seat; a room has a seat for each player, a Phantom's among them."""
+
+    RUNNER, PHANTOM = 'runner', 'phantom'
+    # SimCore's attributes that are the stepped seat's (SimCore reads them through properties)
+    STATE = ('player', 'owned_abilities', 'blasts', 'score', 'ran_from',
+             'trap', 'trap_charge', 'trap_jam_frames', 'trap_aim', 'trap_aiming', '_trap_keys',
+             '_trap_swallowed', 'traps_thrown', 'jams',
+             'super_charge', 'super_slow', 'bomb', 'bomb_on', '_super_held', 'bombs_set_off',
+             '_coin_step', '_coin_frame', 'pads_taken', 'powerups_taken', 'vent_frames',
+             'bulkheads_broken')
+
+    def __init__(self, role=RUNNER, owned_abilities=None):
+        self.role = role
+        self.keys = None                # a Phantom seat's keys this frame
+        self.owned_abilities = {} if owned_abilities is None else owned_abilities
+        self.player = None
+        self.ran_from = 0.0
+
+
+def _seat_state(name):
+    return property(lambda sim: getattr(sim.seat, name), lambda sim, value: setattr(sim.seat, name, value))
+
+
 class SimCore:
     """The simulated world, with no rendering and no wall-clock reads.
 
@@ -6965,6 +7039,8 @@ class SimCore:
     def __init__(self, particles, sound, camera, owned_abilities=None,
                  controller_factory=None, runs_played=None):
         self.fx = []                    # effects held (fx_mode HOLD), in the order asked for
+        self.seats = [Seat()]           # one runner: a run on your own
+        self.seat = self.seats[0]       # the one being stepped, whose state sim.player etc. are
         self.particles = particles
         # How many runs the player has behind them, for the Rookie's newcomer ease
         # (newcomer_ease).  The shell passes it from the save; None, the default, is no
@@ -6990,22 +7066,32 @@ class SimCore:
         self.frame = 0
         self.rng = self._stream(seed)
         self.world = self._new_world()
-        self.player = None; self.enemy = None
+        self.enemy = None
         self.cyber_gun = CyberGun()
         self.heli_bomber = HeliBomber()
         self.game_time = 0; self.difficulty = 0
-        self._coin_step, self._coin_frame = 0, -10_000      # the coin's sound: where a run of coins is on its scale
         self.district = 0               # which district of the run the player is in
         self.echo = None                # the split's second Phantom, while it lasts
-        self.blasts = []                # Adrenaline Rush: the blasts of catches lived through
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
-        self.bulkheads_broken = 0
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
+        self.rubble = []                # the shards of smashed bulkheads, lying in the street
+        self.world_ready = False
+        for seat in self.seats:
+            self.seat = seat
+            self._reset_seat()
+        self.seat = self.seats[0]
+
+    def _reset_seat(self):
+        """Clear the stepped seat's part of the run."""
+        self.score = 0
+        self.player = None
+        self.blasts = []                # Adrenaline Rush: the blasts of catches lived through
+        self.bulkheads_broken = 0
+        self._coin_step, self._coin_frame = 0, -10_000      # the coin's sound: where a run of coins is on its scale
         self.pads_taken = 0             # launch pads fired, power-ups picked up, frames riding a vent:
         self.powerups_taken = 0         # for the missions
         self.vent_frames = 0
-        self.rubble = []                # the shards of smashed bulkheads, lying in the street
         # The trap: the one in the world (flying or armed), the one held, and how it is aimed.
         # trap_aim is the shell's to set before each step (phantom_chase/trap.py says what it
         # holds); trap_aiming is the sim's answer, for the shell to draw the arc by.
@@ -7026,7 +7112,6 @@ class SimCore:
         self.bomb_on = None
         self._super_held = False
         self.bombs_set_off = 0
-        self.score = 0; self.world_ready = False
 
     # The threat calendar (tuning): walls and spikes by chunk, the Cyber Gun and the Heli Bomber
     # by district.  Off, nothing arrives that is not brought: the tutorial brings its own.
@@ -7077,7 +7162,18 @@ class SimCore:
             self.world.seed_level(self.world_seed)
         for i in range(5):
             self.world.generate_chunk(i)
-        self.player = Player(SPAWN_X, SPAWN_Y)
+        for i, seat in enumerate(self.runners):
+            self.seat = seat
+            self._build_runner(SPAWN_X + i * VERSUS_SPAWN_GAP)
+        self.seat = self.seats[0]
+        self.camera.x = 0
+        self._build_phantom()
+        self.particles.clear()
+        self.world_ready = True
+
+    def _build_runner(self, x):
+        """The stepped seat's runner, at *x*, fitted out from its loadout."""
+        self.player = Player(x, SPAWN_Y)
         # Each move's numbers at its level (the *_BY_LEVEL tables, which the shop reads too).
         # A move not owned keeps the body's defaults: it cannot be used anyway.
         blaster = int(self.owned_abilities.get('shoot', 0) or 0)
@@ -7101,10 +7197,17 @@ class SimCore:
         self.player.health = self.player.max_health
         # Apply skin color
         self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
-        self.camera.x = 0
-        # Single persistent enemy — starts right behind the player (immediately visible)
-        self.enemy = ChaserEnemy(SPAWN_X - 120, GROUND_Y, 0, 0)
+
+    def _build_phantom(self):
+        """The Phantom, right behind the runners (immediately visible): a person's to steer when
+        a seat is the Phantom's, the controller's otherwise."""
+        piloted = self._pilot_seat() is not None
+        self.enemy = ChaserEnemy(SPAWN_X - 120, GROUND_Y, 0, 0, auto_traverse=not piloted)
         self.enemy.rng = self.rng
+        if piloted:
+            self.enemy.pilot = PhantomPad()
+            self.enemy.ease_for_newcomer(0.0)
+            return
         if self.controller_factory is not None:
             self.enemy.controller = self.controller_factory()
             if getattr(self.enemy.controller, 'is_hunter', False):
@@ -7114,8 +7217,6 @@ class SimCore:
         # A newcomer's Rookie eases off; the Hunter never does
         hunter = getattr(self.enemy.controller, 'is_hunter', False)
         self.enemy.ease_for_newcomer(0.0 if hunter else newcomer_ease(self.runs_played))
-        self.particles.clear()
-        self.world_ready = True
 
     def _update_setpiece(self, events):
         """Once per district, well into it: warned like a tell, then an ambush or a split."""
@@ -7439,8 +7540,15 @@ class SimCore:
                             size=(2, 5))
         self.particles.emit(e.world_x, e.y - e.height // 2, 10, WHITE, speed=(3, 8), life=(8, 16), size=(1, 3))
 
-    def reset(self, seed=None):
-        """Full reset — the headless entry point.  *seed*: the run's (SimCore._stream)."""
+    def reset(self, seed=None, seats=None):
+        """Full reset — the headless entry point.  *seed*: the run's (SimCore._stream).
+        *seats*: who plays, a Seat each in the order their keys are given (on your own, the one
+        runner).  One of them may be the Phantom's: its player steers it (PhantomPad)."""
+        if seats is not None:
+            assert any(seat.role == Seat.RUNNER for seat in seats), 'a run needs a runner'
+            assert sum(seat.role == Seat.PHANTOM for seat in seats) <= 1, 'one Phantom, for now'
+            self.seats = list(seats)
+            self.seat = self.seats[0]
         self.reset_world_state(seed)
         self.init_world()
         return self
@@ -7600,18 +7708,62 @@ class SimCore:
         """Advance the world by one tick.
 
         *keys* is anything indexable by a pygame key constant — the real
-        ``pygame.key.get_pressed()`` sequence, or a scripted stand-in.
+        ``pygame.key.get_pressed()`` sequence, or a scripted stand-in.  With more than one
+        seat it is a list of them, one for each seat in order, and what comes back is a
+        list of event dicts in the same order.
 
         Returns an event dict for the shell to react to.  The simulation never
         changes game state and never touches the save file.
+
+        The step is in phases, the world's and each runner's, run in the order they always
+        ran in, so with one seat a run is exactly what it was before there were seats.
         """
-        events = self._events()
-        for blast in self.blasts:
-            blast.age += 1
-        self.blasts = [b for b in self.blasts if b.age < ADRENALINE_FRAMES]
+        seats = self.seats
+        keyset = keys if len(seats) > 1 else (keys,)
+        events = {seat: self._events() for seat in seats}
+        runners = self.runners
+        for seat in runners:
+            self.seat = seat
+            for blast in self.blasts:
+                blast.age += 1
+            self.blasts = [b for b in self.blasts if b.age < ADRENALINE_FRAMES]
+        self.seat = seats[0]
         # A chaser that reads the player's history watches every frame (Hunter mode)
         watch = getattr(self.enemy.controller, 'watch', None) if self.enemy is not None else None
         body_before = hunter_body_state(self.player) if watch else None
+        self.seat = self._lead()
+        self._begin(dt, events)
+        for seat, keys in zip(seats, keyset):
+            if seat.role == Seat.RUNNER:
+                self.seat = seat
+                self._move(dt, keys, events[seat])
+            else:
+                if self.enemy is not None:
+                    self.enemy.pilot = PhantomPad.read(keys, seat.keys)
+                seat.keys = keys
+        self._chase(events)
+        for seat in runners:
+            self.seat = seat
+            self._update_trap(events[seat])
+            self._update_bomb(events[seat])
+        self.seat = self._quarry()
+        self._shots()
+        for seat in runners:
+            self.seat = seat
+            self._pickups(events[seat])
+        self.seat = self._lead()
+        self._settle()
+        for seat in runners:
+            self.seat = seat
+            self._end(events[seat], watch, body_before)
+        self.seat = seats[0]
+        if len(seats) == 1:
+            return events[seats[0]]
+        return [events[seat] for seat in seats]
+
+    def _begin(self, dt, events):
+        """The world's turn to begin a frame: time, difficulty and the district by the
+        runner furthest on, and the street built ahead of them."""
         self.frame += 1
         self.game_time += dt
         t = self.sim_time
@@ -7619,17 +7771,21 @@ class SimCore:
         # Difficulty scales with distance (slower)
         self.difficulty = self._distance_difficulty()
 
-        here = districts.number(districts.chunk_at(self.player.world_x))
+        here = districts.number(districts.chunk_at(self.player.world_x))      # where the lead is
         if here != getattr(self, 'district', 0):
             self.district = here
-            events['district'] = here             # the shell names it and changes the music
-            if here > 0 and self.calendar:        # a run's districts: the tutorial's course has none
-                p = self.player
-                healed = min(DISTRICT_HEAL_PIPS, p.max_health - p.health) if p.health > 0 else 0
-                p.health += healed
-                p.coins += district_coins(here)
-                events['district_reward'] = (healed, district_coins(here))
-        self._update_setpiece(events)
+            lead = self.seat
+            for seat in self.runners:             # every runner is rewarded for it
+                self.seat, ev = seat, events[seat]
+                ev['district'] = here             # the shell names it and changes the music
+                if here > 0 and self.calendar:    # a run's districts: the tutorial's course has none
+                    p = self.player
+                    healed = min(DISTRICT_HEAL_PIPS, p.max_health - p.health) if p.health > 0 else 0
+                    p.health += healed
+                    p.coins += district_coins(here)
+                    ev['district_reward'] = (healed, district_coins(here))
+            self.seat = lead
+        self._update_setpiece(events[self.seats[0]])
 
         self._bring_threats()
 
@@ -7638,13 +7794,16 @@ class SimCore:
         self.world.speed_factor = speed_factor(self.difficulty + 1.0)
         self.world.update(self.camera.x, self.player.world_x)
         self.world.update_platforms(t)
+
+    def _move(self, dt, keys, events):
+        """A runner's own move: their keys, their body, their tools."""
         # Which vent the player is standing in, if any, before they move: the lift is
         # theirs to use or not, so the player reads it rather than the world applying it.
         body = self.player.get_rect()
         self.player.lift = max((v.lift_for(body) for v in self.world.vents), default=0.0)
         if self.enemy is not None and self.enemy.active:
             self.player.aim = 1 if self.enemy.world_x > self.player.world_x else -1
-        ran_from = self.player.world_x         # how far the runner goes this frame: the magnet's pull follows it
+        self.seat.ran_from = self.player.world_x         # how far the runner goes this frame: the magnet's pull follows it
         keys = self._trap_input(keys, events)
         self._super_input(keys, events)
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
@@ -7657,8 +7816,14 @@ class SimCore:
         if self.player.y > HEIGHT + PIT_FALL_PX:
             self._fell()
 
-        # Single persistent enemy
+
+    def _chase(self, events):
+        """The Phantoms' turn.  Each runs at its quarry (the runner it is after: the only one,
+        on your own), and what it and the runners do to one another is checked for each runner."""
+        lead, quarry = self.seat, self._quarry()
+        runners = self.runners
         if self.enemy and self.enemy.active:
+            self.seat = quarry
             self.enemy.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
                               self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
             if self.enemy.pad_fired is not None:     # it took a pad: heard and seen as the runner's is
@@ -7685,29 +7850,36 @@ class SimCore:
             if (self.enemy.current_ability == 'stealth' and self.frame % 30 == 0
                     and abs(self.enemy.world_x - self.player.world_x) < 300):
                 self.sound.play('phantom_near')
-            self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
-            if self.enemy.check_contact(self.player, self.sound, self.particles, self.camera):
-                self.adrenaline(events)
+            for seat in runners:
+                self.seat = seat
+                self.enemy.check_hit(self.player.fireballs, self.particles, self.sound)
+                if self.enemy.check_contact(self.player, self.sound, self.particles, self.camera):
+                    self.adrenaline(events[seat])
         if self.echo is not None:
             echo = self.echo
+            self.seat = quarry
             echo.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
                         self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
             echo.pad_fired = None
-            echo.check_hit(self.player.fireballs, self.particles, self.sound)
-            if echo.check_contact(self.player, self.sound, self.particles, self.camera):
-                self.adrenaline(events)
+            for seat in runners:
+                self.seat = seat
+                echo.check_hit(self.player.fireballs, self.particles, self.sound)
+                if echo.check_contact(self.player, self.sound, self.particles, self.camera):
+                    self.adrenaline(events[seat])
             echo.life -= 1
             if echo.life <= 0:                      # it fades back into the one that made it
                 self.particles.emit(echo.world_x, echo.y - echo.height // 2, 16, NEON_RED,
                                     speed=(1, 4), life=(15, 30), size=(2, 4))
                 self.echo = None
-                if self.bomb_on is echo:
-                    self.bomb_on = None             # the bomb goes with the echo it was on
-        self._update_trap(events)
-        self._update_bomb(events)
+                for seat in runners:
+                    if seat.bomb_on is echo:
+                        seat.bomb_on = None         # the bomb goes with the echo it was on
+        self.seat = lead
 
+    def _shots(self):
+        """Every shot in flight against the street, and the threats at the quarry."""
         # Fireball vs obstacle/platform collision (both player and enemy fireballs)
-        all_fireballs = list(self.player.fireballs) if self.player else []
+        all_fireballs = [fb for seat in self.runners for fb in seat.player.fireballs]
         if self.enemy and self.enemy.active:
             all_fireballs += list(self.enemy.fireballs)
         for fb in all_fireballs:
@@ -7748,11 +7920,14 @@ class SimCore:
 
 
 
+
+    def _pickups(self, events):
+        """A runner's coins, pads, power-ups, walls, spikes and gates."""
         # Coin collection
         if self.player.on_ground:
             self.player.pad_flight = False      # landed: the flight off a pad is over
         base_collect = COIN_PICKUP_RADIUS_UPGRADED if self.owned_abilities.get('magnet_upgrade') else COIN_PICKUP_RADIUS
-        ran = max(0.0, self.player.world_x - ran_from)
+        ran = max(0.0, self.player.world_x - self.seat.ran_from)
         for coin in self.world.coins:
             if not coin.collected:
                 dx = coin.x - self.player.world_x
@@ -7881,9 +8056,9 @@ class SimCore:
 
         self._update_lasers(events)
 
-        # Enemy obstacle collision is now handled inside ChaserEnemy.update()
-        # with proper sub-step physics to prevent tunneling at high speed
 
+    def _settle(self):
+        """The camera on the runner furthest on, and the street behind tidied."""
         self.camera.follow(self.player.world_x, self.player.scroll_speed)
         self.camera.settle()
         if self.heli_bomber:
@@ -7891,8 +8066,11 @@ class SimCore:
         self._update_rubble()
         self.particles.update()
 
+
+    def _end(self, events, watch, body_before):
+        """A runner's score, and whether this frame ended their run."""
         self.score = score_breakdown(self.player, self.owned_abilities)['total']
-        if watch:
+        if watch and self.seat is self.seats[0]:
             watch(body_before, hunter_body_state(self.player))
 
         if self.player.combo_broke is not None:  # a hit or the clock ended it this frame
@@ -7904,6 +8082,34 @@ class SimCore:
                 self.player.launch()
         events['died'] = self.player.health <= 0
         return events
+
+    def _lead(self):
+        """The runner furthest on: the street is built ahead of them and the camera follows them."""
+        runners = self.runners
+        if len(runners) == 1:
+            return runners[0]
+        return max(runners, key=lambda seat: seat.player.world_x)
+
+    def _quarry(self):
+        """The runner the Phantom is after: the one nearest it, of those still running."""
+        runners = self.runners
+        if len(runners) == 1 or self.enemy is None:
+            return runners[0]
+        alive = [seat for seat in runners if seat.player.health > 0] or runners
+        return min(alive, key=lambda seat: abs(seat.player.world_x - self.enemy.world_x))
+
+    def _pilot_seat(self):
+        """The seat whose player steers the Phantom, or None: the controller has it."""
+        return next((seat for seat in self.seats if seat.role == Seat.PHANTOM), None)
+
+    @property
+    def runners(self):
+        return [seat for seat in self.seats if seat.role == Seat.RUNNER]
+
+
+for _name in Seat.STATE:
+    setattr(SimCore, _name, _seat_state(_name))
+del _name
 
 
 class TutorialSim(SimCore):

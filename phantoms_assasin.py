@@ -7682,11 +7682,11 @@ class SimCore:
                                         speed=(2, 6), life=(10, 20), size=(2, 4))
                 p.invincible = HIT_INVINCIBLE_FRAMES
             for e in (self.enemy, self.echo):
-                if (e is None or not e.active or e.stunned > 0 or id(e) in gate.zapped
+                if (e is None or not e.active or e.stunned > 0 or e.eid in gate.zapped
                         or not beam.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                             e.width, e.height))):
                     continue
-                gate.zapped.add(id(e))
+                gate.zapped.add(e.eid)         # by its number: an id() is gone once a run is put back
                 e.stunned = LASER_GATE_STAGGER
                 e.stun_count += 1
                 e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed

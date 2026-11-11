@@ -88,3 +88,20 @@ def test_saving_and_putting_back_fit_in_a_frame_many_times_over():
         sim.restore(sim.snapshot())
     each = (time.perf_counter() - t) / 50
     assert each < 0.002, f'{each * 1000:.2f} ms a save and restore'
+
+
+def test_a_gate_zaps_a_phantom_once_even_after_the_run_is_put_back():
+    """A gate remembered whom it had zapped by id(), the object's address: a run put back is all
+    new objects, so after a rollback the same gate zapped the same Phantom again -- and two
+    machines, which put back different frames, disagreed on how many times."""
+    sim = make_sim().reset(seed=3)
+    gate = game.LaserGate(sim.player.world_x + 3000, 30)
+    sim.world.lasers[:] = [gate]
+    e = sim.enemy
+    e.world_x, e.y, e.stunned = float(gate.x), float(game.GROUND_Y), 0
+    sim._update_lasers(sim._events())
+    assert sim.laser_zaps == 1
+    sim.restore(sim.snapshot())
+    sim.enemy.stunned = 0                               # recovered, and still in the beam
+    sim._update_lasers(sim._events())
+    assert sim.laser_zaps == 1

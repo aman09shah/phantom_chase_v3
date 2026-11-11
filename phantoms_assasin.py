@@ -46,6 +46,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
 from phantom_chase import trap as traps
+from phantom_chase import fx as senses
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
@@ -1050,8 +1051,16 @@ class Camera:
         self.shake_scale = 1.0   # player setting: 0 turns screen shake off
 
     def update(self, player_x, scroll_speed):
+        self.follow(player_x, scroll_speed)
+        self.settle()
+
+    def follow(self, player_x, scroll_speed):
+        """Where it looks: the world reads this (SimCore), so it is the world's to move."""
         target = player_x - SPAWN_X
         self.x += (target - self.x) * 0.12
+
+    def settle(self):
+        """The shake dying away: only the eye's (an effect, phantom_chase/fx.py)."""
         self.shake *= 0.85
         if self.shake < 0.5: self.shake = 0
 
@@ -6946,8 +6955,16 @@ class SimCore:
     ``pygame.time.get_ticks()``.
     """
 
+    # Its devices, each behind an outlet: what it asks of them is played, held or dropped by
+    # fx_mode (phantom_chase/fx.py), so rollback can step a frame twice and be heard once.
+    sound = senses.Senses()
+    particles = senses.Senses()
+    camera = senses.Senses()
+    fx_mode = senses.LIVE
+
     def __init__(self, particles, sound, camera, owned_abilities=None,
                  controller_factory=None, runs_played=None):
+        self.fx = []                    # effects held (fx_mode HOLD), in the order asked for
         self.particles = particles
         # How many runs the player has behind them, for the Rookie's newcomer ease
         # (newcomer_ease).  The shell passes it from the save; None, the default, is no
@@ -7867,7 +7884,8 @@ class SimCore:
         # Enemy obstacle collision is now handled inside ChaserEnemy.update()
         # with proper sub-step physics to prevent tunneling at high speed
 
-        self.camera.update(self.player.world_x, self.player.scroll_speed)
+        self.camera.follow(self.player.world_x, self.player.scroll_speed)
+        self.camera.settle()
         if self.heli_bomber:
             self.heli_bomber.place(self.camera.x)
         self._update_rubble()

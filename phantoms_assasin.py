@@ -481,7 +481,7 @@ STATE_FRIENDS = 15         # FRIENDS: a challenge for a friend, theirs to answer
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
                     'flash_effects': True, 'controls_hint': 'auto', 'fullscreen': False, 'sharp_scaling': True,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
-                    'character': 'droid', 'player_name': ''}
+                    'character': 'droid', 'player_name': '', 'difficulty': 'normal'}
 NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
 NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
 
@@ -2874,6 +2874,8 @@ class ChaserEnemy:
         # its shots it still takes
         self.newcomer = 0.0
         self.shot_share = 1.0
+        # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
+        self.pace_scale = self.trick_scale = self.shot_scale = 1.0
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
         self.jammed = 0
@@ -3214,6 +3216,8 @@ class ChaserEnemy:
         if self.newcomer:
             self.ability_cycle_interval = int(self.ability_cycle_interval
                                               * (1.0 + self.newcomer * (NEWCOMER_ABILITY_MULT - 1.0)))
+        if self.trick_scale != 1.0:
+            self.ability_cycle_interval = int(self.ability_cycle_interval * self.trick_scale)
         requested = self.ability_requested
         self.ability_requested = False
         if self.pilot is not None:
@@ -3337,7 +3341,7 @@ class ChaserEnemy:
                 d, dx, dy = self.get_dist(player)
                 if (self.pilot is None and self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0
                         and not self.shot_charge
-                        and self.rng.random() < STEALTH_SHOT_CHANCE * self.shot_share):
+                        and self.rng.random() < STEALTH_SHOT_CHANCE * self.shot_share * self.shot_scale):
                     self._charge_shot(STEALTH_SHOT_COOLDOWN)
             elif self.current_ability == 'rage':
                 self.speed = self.base_speed * RAGE_SPEED_MULT
@@ -3419,6 +3423,11 @@ class ChaserEnemy:
                 self.pad_fired = pad
                 return
 
+    def set_difficulty(self, level):
+        """Play at the player's difficulty (tuning.DIFFICULTY): NORMAL is the game as it was."""
+        d = DIFFICULTY[level]
+        self.pace_scale, self.trick_scale, self.shot_scale = d['pace'], d['tricks'], d['shots']
+
     def ease_for_newcomer(self, ease):
         """Ease off by *ease* (newcomer_ease: 1 on a player's first run, 0 from their
         NEWCOMER_RUNS-th): slower, a longer slow start, longer between tricks, fewer shots."""
@@ -3440,7 +3449,7 @@ class ChaserEnemy:
 
         # In proportion to the player's speed, so sprint out-paces a running
         # player at every difficulty (the old +0.2/level fell behind +8%/level).
-        self.base_speed = PHANTOM_BASE_SPEED * speed_factor(difficulty) * speed_mult
+        self.base_speed = PHANTOM_BASE_SPEED * speed_factor(difficulty) * speed_mult * self.pace_scale
         if not self.rage_active:
             self.speed = self.base_speed
         self.can_shoot = (difficulty >= PHANTOM_SHOOTS_FROM_LEVEL or self.pilot is not None) and not self.is_echo
@@ -3494,7 +3503,7 @@ class ChaserEnemy:
             # Shooting: decided now, fired once the charge has run (the tell).  Not while jammed.
             if (self.can_shoot and not self.jammed and self.fireball_cooldown <= 0 and not self.shot_charge
                     and (self.pilot.shoot if self.pilot is not None else
-                         d < PHANTOM_SHOT_RANGE and self.rng.random() < PHANTOM_SHOT_CHANCE * self.shot_share)):
+                         d < PHANTOM_SHOT_RANGE and self.rng.random() < PHANTOM_SHOT_CHANCE * self.shot_share * self.shot_scale)):
                 self._charge_shot(PHANTOM_SHOT_COOLDOWN)
             if self.shot_charge:
                 self.shot_charge -= 1
@@ -7227,6 +7236,7 @@ class SimCore:
     camera = senses.Senses()
     fx_mode = senses.LIVE
     rules = None                    # a room's rules (phantom_chase/versus.py); None on your own
+    play_level = 'normal'           # the player's difficulty (tuning.DIFFICULTY): the shell sets it
 
     def __init__(self, particles, sound, camera, owned_abilities=None,
                  controller_factory=None, runs_played=None):
@@ -7419,6 +7429,7 @@ class SimCore:
         # A newcomer's Rookie eases off; the Hunter never does
         hunter = getattr(self.enemy.controller, 'is_hunter', False)
         self.enemy.ease_for_newcomer(0.0 if hunter else newcomer_ease(self.runs_played))
+        self.enemy.set_difficulty(self.play_level)
 
     def _update_setpiece(self, events):
         """Once per district, well into it: warned like a tell, then an ambush or a split."""
@@ -9686,6 +9697,7 @@ class Game:
             self.sim.owned_abilities = self.loadout
             self.sim.controller_factory = None
             self.sim.runs_played = None             # the same Phantom for everyone: no newcomer ease
+            self.sim.play_level = 'normal'          # ...and the same difficulty
             random.seed(seed)
         else:
             self.sim.world_seed = None
@@ -9693,6 +9705,8 @@ class Game:
             self.sim.owned_abilities = {**self.loadout, **SUPER_LOADOUT}     # ...and the sticky bomb
             # A newcomer's Rookie eases off over their first runs (the Hunter never does: SimCore)
             self.sim.runs_played = int(self.stats.get('runs', 0) or 0)
+            level = self.settings.get('difficulty', 'normal')
+            self.sim.play_level = level if level in DIFFICULTIES else 'normal'
             self._apply_settings()
         self.reset_game(); self._init_world()
         if self.challenge is not None:
@@ -11146,8 +11160,48 @@ class Game:
             self._mode_above = choice
         self._mode_choice = choice
 
+    def set_difficulty(self, level):
+        if level in DIFFICULTIES and level != self.settings.get('difficulty'):
+            self.settings['difficulty'] = level
+            self._save(bank_coins=False)
+            self.sound.play('click')
+
+    def difficulty_line(self):
+        """What the chosen difficulty does, from its numbers."""
+        level = self.settings.get('difficulty', 'normal')
+        d = DIFFICULTY[level]
+        tricks = "more often" if d['tricks'] < 1 else "less often" if d['tricks'] > 1 else "as often as ever"
+        return (f"{level.upper()}: the Phantom at {round(d['pace'] * 100)}% pace, its tricks {tricks}, "
+                f"{round(d['shots'] * 100)}% of its shots.")
+
+    def _difficulty_rects(self):
+        """The level row, above the cards on the right: {level: its rect}."""
+        right, y, w, h, gap = WIDTH - MenuSystem.MENU_LEFT, self.MODES_TOP - 50, 120, 36, 10
+        left = right - len(DIFFICULTIES) * w - (len(DIFFICULTIES) - 1) * gap
+        return {lv: pygame.Rect(left + i * (w + gap), y, w, h) for i, lv in enumerate(DIFFICULTIES)}
+
     def _handle_modes_event(self, event):
         on_bar = self._mode_choice == 'tutorial'
+        if self._mode_choice == 'difficulty':
+            if event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                    at = DIFFICULTIES.index(self.settings.get('difficulty', 'normal'))
+                    step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                    self.set_difficulty(DIFFICULTIES[max(0, min(len(DIFFICULTIES) - 1, at + step))])
+                elif event.key in (pygame.K_DOWN, pygame.K_s, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    above = getattr(self, '_mode_above', None)
+                    self._choose_mode(above if above in MODES else MODES[0])
+                    self.sound.play('click')
+                return
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for level, rect in self._difficulty_rects().items():
+                if rect.collidepoint(event.pos):
+                    self.set_difficulty(level)
+                    return
+        if event.type == pygame.KEYDOWN and event.key in (pygame.K_UP, pygame.K_w) and not on_bar:
+            self._mode_choice = 'difficulty'
+            self.sound.play('click')
+            return
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d) and not on_bar:
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
@@ -11187,7 +11241,7 @@ class Game:
     def modes_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        return [("LEFT / RIGHT", "CHOOSE"), ("DOWN", "TUTORIAL"),
+        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "DIFFICULTY"), ("DOWN", "TUTORIAL"),
                 (pad.label('a', family) if on_pad else "ENTER", "RUN"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
@@ -11224,12 +11278,36 @@ class Game:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
             gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
         self._draw_tutorial_tile()
+        self._draw_difficulty_row()
         block = self._missions_block()
         gfx.rect(screen, CARD_EDGE, block, 1, border_radius=4)
         gfx.rect(screen, (150, 130, 20), (block.x, block.y + 8, 3, block.h - 16))
         gfx.blit(screen, text_surface("MISSIONS", 22, (200, 190, 120)), (block.x + 22, block.y + 14))
         self._draw_missions_panel(block.y + 50, left=block.x + 22, width=block.w - 44, px=26)
         self._draw_back_strip(self.modes_keys())
+
+    DIFFICULTY_RGB = {'easy': NEON_GREEN, 'normal': NEON_CYAN, 'hard': NEON_RED}
+
+    def _draw_difficulty_row(self):
+        """DIFFICULTY  EASY  NORMAL  HARD, above the cards: UP reaches it, LEFT / RIGHT change it."""
+        focused = self._mode_choice == 'difficulty'
+        chosen = self.settings.get('difficulty', 'normal')
+        rects = self._difficulty_rects()
+        first = rects[DIFFICULTIES[0]]
+        word = text_surface("DIFFICULTY", 22, (230, 230, 240) if focused else (160, 160, 180))
+        gfx.blit(screen, word, (first.x - word.get_width() - 16, first.centery - word.get_height() // 2))
+        for level, rect in rects.items():
+            colour = self.DIFFICULTY_RGB[level]
+            on = level == chosen
+            if on:
+                gfx.blit(screen, edge_glow(rect.w, rect.h, colour, 30 if focused else 14), rect.topleft)
+            gfx.rect(screen, colour if on else CARD_EDGE, rect, 2 if on and focused else 1, border_radius=4)
+            tag = text_surface(level.upper(), 22, colour if on else (140, 140, 160))
+            gfx.blit(screen, tag, tag.get_rect(center=rect.center))
+        if focused:
+            line = text_surface(self.difficulty_line(), 20, (205, 205, 222))
+            right = rects[DIFFICULTIES[-1]].right
+            gfx.blit(screen, line, (right - line.get_width(), first.y - 28))
 
     def _draw_tutorial_tile(self):
         card, chosen = self._tutorial_tile(), getattr(self, '_mode_choice', None) == 'tutorial'

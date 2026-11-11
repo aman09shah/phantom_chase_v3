@@ -676,6 +676,17 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
     ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 500, ('revival_potion', 1)),
 )
 
+# ---- difficulty (single player) ------------------------------------------------------------------
+# Aman, 11 November.  The Phantom's: its pace, how long between its tricks, and how often it
+# fires, each a share of what NORMAL has, which is the game as it was.  Ordinary runs only: the
+# Daily Run, challenges and the tutorial are NORMAL for everyone.
+DIFFICULTIES = ('easy', 'normal', 'hard')
+DIFFICULTY = {
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5},
+    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5},
+}
+
 # ---- multiplayer -------------------------------------------------------------------------------
 # Everyone in a room, and both sides of a friend challenge, plays maxed out (Aman, 22 October):
 # every move and the armour at the shop's top level, read from the shop's own table so a new

@@ -429,3 +429,33 @@ def test_a_watcher_sees_the_whole_match_the_players_play(monkeypatch, tmp_path):
     finally:
         for m in machines:
             m.net.link.close()
+
+
+def test_x_makes_the_runners_teammates_for_the_match(g, monkeypatch):
+    held = {KEYBOARD: set(), 7: set(), 8: set()}
+    monkeypatch.setattr(g, '_controls', lambda device: held.get(device, set()))
+    _join(g, KEYBOARD, 7, 8)
+    held[8] = {'side'}
+    g.update(STEP)
+    held[8] = set()
+    assert g.teammates
+    g.draw()
+    g.start_match()
+    assert g.sim.rules.teammates
+    g.draw()
+
+
+def test_the_host_s_settings_reach_everyone_in_start():
+    from phantom_chase import netplay
+    lobby = netplay.NetLobby.hosting(port=0)
+    try:
+        for i in range(1, 4):
+            lobby.roster[i] = ('127.0.0.1', 40000 + i)
+        lobby.start(seed=5, phantoms=2, teammates=True)
+        joiner = netplay.NetLobby(netplay.UdpLink(0), ('127.0.0.1', lobby.link.port))
+        joiner.seat = 1
+        joiner._start_from(lobby._start_message())
+        assert (joiner.phantoms, joiner.teammates) == (2, True)
+        joiner.link.close()
+    finally:
+        lobby.link.close()

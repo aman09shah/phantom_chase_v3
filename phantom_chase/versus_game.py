@@ -70,6 +70,7 @@ def build(pa):
             self.state = pa.STATE_PLAYING           # Game.advance steps update() in this state
             self.lobby = Lobby()
             self.two_phantoms = False               # 2v2: with four in, Y (TAB) chooses it
+            self.teammates = False                  # runners as rivals (snares), or teammates (X / T)
             self.vs = LOBBY
             self.match = None
             self.match_seed = 0
@@ -94,13 +95,13 @@ def build(pa):
                 pressed = pygame.key.get_pressed()
                 return {name for name, keys in (('join', (pygame.K_SPACE,)), ('leave', (pygame.K_BACKSPACE,)),
                                                 ('start', (pygame.K_RETURN, pygame.K_KP_ENTER)),
-                                                ('mode', (pygame.K_TAB,)))
+                                                ('mode', (pygame.K_TAB,)), ('side', (pygame.K_t,)))
                         if any(pressed[k] for k in keys)}
             pad_device = self.input.pad(device)
             if pad_device is None:
                 return set()
             out = set()
-            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y'),
+            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y'), ('side', 'x'),
                                   ('left', 'dpad_left'), ('right', 'dpad_right')):
                 try:
                     if pad_device.held(control):
@@ -160,7 +161,7 @@ def build(pa):
             hunters = self.match.phantom_seats()
             seats = [pa.Seat(pa.Seat.PHANTOM) if i in hunters else pa.Seat(pa.Seat.RUNNER, maxed_loadout(COLOURS[i]))
                      for i in range(self.match.players)]
-            self.sim.rules = versus.VersusRules()
+            self.sim.rules = versus.VersusRules(teammates=self.teammates)
             self.sim.reset(seed=self.match_seed + self.match.round, seats=seats)
             for seat in self.sim.runners:
                 seat.player.character = 'droid'     # told apart by colour: each player's own
@@ -179,6 +180,8 @@ def build(pa):
                         self.start_match()
                     elif control == 'mode':
                         self.two_phantoms = not self.two_phantoms
+                    elif control == 'side':
+                        self.teammates = not self.teammates
                 return
             if self.vs == INTRO:
                 self.timer -= dt
@@ -232,6 +235,10 @@ def build(pa):
             k = [s for s in sim.seats if s.role == pa.Seat.PHANTOM].index(seat)
             bodies = sim.pilot_bodies()
             return bodies[k] if k < len(bodies) else sim.enemy
+
+        def _side_words(self):
+            return (("RUNNERS ARE TEAMMATES: NO SNARING EACH OTHER" if self.teammates else
+                     "RUNNERS ARE RIVALS: SHOOT OR DASH INTO EACH OTHER") + "    (X / T TO CHANGE)")
 
         def _phantom_names(self, seats):
             return " AND ".join(f"P{i + 1}" for i in seats)
@@ -329,7 +336,8 @@ def build(pa):
                 (named, 52 if len(hunters) == 1 else 44, RGB[hunters[0]]),
                 ("PHANTOM: DASH SPRINTS  -  HOLDBACK TURNS BACK  -  SHOOT FIRES", 20, (220, 220, 235)),
                 ("SUPER: ITS TRICK  -  B: CALL IN THE HELI", 20, (220, 220, 235)),
-                ("RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
+                ("RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
+                 "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
                 (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),
             ] + ([("QUICK-CHAT: 1-6, OR HOLD VIEW + A B X Y", 18, (170, 170, 200))]
                  if getattr(self, 'chat', None) is not None else []))
@@ -388,9 +396,12 @@ def build(pa):
             if len(self.lobby.devices) == 4:
                 mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
                 choice = text_surface(f"{mode}    (Y / TAB TO CHANGE)", 24, (255, 220, 120))
-                pa.gfx.blit(screen, choice, (WIDTH // 2 - choice.get_width() // 2, HEIGHT - 160))
+                pa.gfx.blit(screen, choice, (WIDTH // 2 - choice.get_width() // 2, HEIGHT - 190))
+            if len(self.lobby.devices) >= 3:
+                side = text_surface(self._side_words(), 24, (255, 220, 120))
+                pa.gfx.blit(screen, side, (WIDTH // 2 - side.get_width() // 2, HEIGHT - 155))
             ready = len(self.lobby.devices) >= 2
-            hint = text_surface("START / ENTER TO PLAY    B / BACKSPACE TO LEAVE    ESC TO QUIT" if ready else
+            hint = text_surface("START / ENTER TO PLAY    B / BACKSPACE TO LEAVE    ESC: MENU" if ready else
                                 "TWO PLAYERS TO START", 24, (255, 255, 255) if ready else (160, 160, 180))
             pa.gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 110))
 
@@ -509,6 +520,7 @@ def build_net(pa, lobby=None):
 
         # ---- the match, kept in step -------------------------------------------------------
         def _begin(self):
+            self.teammates = self.net.teammates
             watcher = self.net.is_watcher
             self.you = None if watcher else self.net.seat
             self.match = versus.Match(self.net.seats, self.net.phantoms)
@@ -602,8 +614,10 @@ def build_net(pa, lobby=None):
                 hosting = self.net.host is None
                 if hosting and any(c == 'mode' for _, c in fresh):
                     self.two_phantoms = not self.two_phantoms
+                if hosting and any(c == 'side' for _, c in fresh):
+                    self.teammates = not self.teammates
                 if hosting and any(c == 'start' for _, c in fresh) and self.net.players() >= 2:
-                    self.net.start(random.getrandbits(32), self.phantoms_wanted(self.net.players()))
+                    self.net.start(random.getrandbits(32), self.phantoms_wanted(self.net.players()), self.teammates)
                 if self.net.started:
                     self._begin()
                 return
@@ -735,6 +749,8 @@ def build_net(pa, lobby=None):
                 if self.net.players() == 4:
                     mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
                     lines.append((f"{mode}    (Y / TAB TO CHANGE)", 22, (255, 220, 120)))
+                if self.net.players() >= 3:
+                    lines.append((self._side_words(), 22, (255, 220, 120)))
                 ready = self.net.players() >= 2
                 lines.append(("START / ENTER TO PLAY    ESC TO LEAVE" if ready else "WAITING FOR A FRIEND TO JOIN",
                               24, (255, 255, 255) if ready else (160, 160, 180)))

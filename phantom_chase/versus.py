@@ -26,8 +26,9 @@ class VersusRules:
 
     lead_at = VERSUS_LEAD_AT        # where on the screen the runner furthest on is held
 
-    def __init__(self, round_s=VERSUS_ROUND_S):
+    def __init__(self, round_s=VERSUS_ROUND_S, teammates=False):
         self.round_frames = int(round_s * FPS)
+        self.teammates = teammates  # the room's setting: runners as teammates cannot snare each other
         self.frames = 0
         self.events = []            # this step's: ('snare', seat), ('out', seat, how), ('call', kind)
         self.over = None            # 'phantom' (every runner out) or 'runners' (the clock ran out)
@@ -75,6 +76,8 @@ class VersusRules:
         """A runner's shot, or a runner dashing through another, snares whoever it meets: slowed
         to VERSUS_SNARE_PACE for a while, a gift to the Phantom behind.  Racers bait each other
         into it (Aman's idea, 22 October)."""
+        if self.teammates:
+            return                  # on one side: no friendly fire
         for seat in runners:
             p = seat.player
             for other in runners:

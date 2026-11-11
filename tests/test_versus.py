@@ -222,3 +222,15 @@ def test_both_phantoms_hold_the_left_edge():
     sim.rival.world_x = sim.camera.x - 900
     _steps(sim, 1)
     assert sim.rival.world_x >= sim.camera.x + VERSUS_PHANTOM_EDGE_PX - 1
+
+
+def test_runners_as_teammates_cannot_snare_each_other():
+    sim = make_sim()
+    sim.rules = versus.VersusRules(teammates=True)
+    sim.reset(seed=5, seats=[Seat(Seat.RUNNER, dict(MAXED)), Seat(Seat.RUNNER, dict(MAXED)), Seat(Seat.PHANTOM)])
+    _steps(sim, 60)
+    a, b = sim.runners
+    b.player.world_x, b.player.y = a.player.world_x + 10, a.player.y
+    a.player.dash_timer = 10
+    sim.rules._runners_meet(sim, sim.runners)
+    assert b.snared == 0

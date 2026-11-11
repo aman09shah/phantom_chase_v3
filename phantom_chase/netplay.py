@@ -400,6 +400,7 @@ class NetLobby:
         self.seed = None                # set by START: the match is on
         self.seats = None
         self.phantoms = 1               # ...and how many Phantoms (2: 2v2)
+        self.teammates = False          # ...and whether the runners are teammates (no snaring)
         self.round, self.points = 0, []     # where the match was when START was last sent (for watchers)
         self._since = 0
 
@@ -478,10 +479,11 @@ class NetLobby:
         if any(first == round_ for first in self.watch_from.values()):
             self._announce()
 
-    def start(self, seed, phantoms=1):
+    def start(self, seed, phantoms=1, teammates=False):
         """The host: everyone who is in, in; the match begins.  START is sent again to anyone who
         says HELLO after it (theirs crossed it), so a dropped one costs a moment, not the match."""
         self.seed, self.seats, self.phantoms = seed & 0xFFFFFFFF, len(self.roster), phantoms
+        self.teammates = bool(teammates)
         self.points = [0] * self.seats
         self.link.peers = {s: a for s, a in list(self.roster.items()) + list(self.watching.items())
                            if a is not None}
@@ -499,7 +501,7 @@ class NetLobby:
             address = self.roster[seat]
             ip, port = ('0.0.0.0', self.link.port) if address is None else address
             out += socket.inet_aton(ip) + struct.pack('<H', port)
-        out.append(self.phantoms)
+        out.append(self.phantoms | (0x80 if self.teammates else 0))
         out += bytes([self.round & 0xFF, len(self.watching)])
         for number, (ip, port) in sorted(self.watching.items()):
             out += bytes([number, self.watch_from.get(number, 0) & 0xFF]) + socket.inet_aton(ip) + struct.pack('<H', port)
@@ -519,7 +521,8 @@ class NetLobby:
                 peers[seat] = (ip, port)
         self.seed, self.seats = seed, seats
         at = 6 + seats * 6
-        self.phantoms = data[at] if len(data) > at else 1
+        settings = data[at] if len(data) > at else 1
+        self.phantoms, self.teammates = settings & 0x7F, bool(settings & 0x80)
         watching = {}
         if len(data) > at + 2:
             self.round, count = data[at + 1], data[at + 2]

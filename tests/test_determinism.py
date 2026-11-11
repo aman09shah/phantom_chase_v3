@@ -95,3 +95,59 @@ def test_step_count_and_sim_time_stay_locked_together():
         sim.step(1 / 60, NO_KEYS)
         assert sim.frame == i
         assert sim.sim_time == pytest.approx(i / 60)
+
+
+# ---- the sim owns its random stream (multiplayer Phase 0) ----------------------------------------
+
+def _frames(sim, frames, between=None):
+    """Where everything is, each frame of a gunner's run: a gunner, so the Phantom shoots back."""
+    from phantom.players.archetypes import make_player
+    player, seen = make_player("gunner", 3), []
+    for frame in range(frames):
+        if between:
+            between()
+        died = sim.step(1 / 60, player(sim, frame))["died"]
+        p, e = sim.player, sim.enemy
+        seen.append((round(p.world_x, 4), round(p.y, 4), p.health, round(e.world_x, 4), round(e.y, 4),
+                     e.stun_count, sim.score, len(sim.world.platforms), len(sim.world.obstacles)))
+        if died:
+            break
+    return seen
+
+
+def test_nothing_drawing_from_the_process_s_stream_can_move_the_world():
+    """Drawing code (the menu's glitch, the skyline's stars) draws from Python's own stream, and
+    the sim drew its levels and the Phantom's shots from it too: two machines drawing at different
+    frame rates would build different streets from one seed.  Online play cannot have that."""
+    import random
+    set_seed(8)
+    calm = make_sim()
+    calm.reset()
+    expected = _frames(calm, 40 * 60)
+    set_seed(8)
+    busy = make_sim()
+    busy.reset()
+    assert _frames(busy, 40 * 60, between=lambda: [random.random() for _ in range(7)]) == expected
+
+
+def test_a_seed_handed_to_reset_names_the_run_whatever_the_process_stream_holds():
+    """How every machine in a room will start the same run: from the room's seed, not from
+    whatever its own process happens to have drawn before."""
+    import random
+    random.seed(1)
+    a = make_sim().reset(seed=77)
+    random.seed(2)
+    for _ in range(500):
+        random.random()
+    b = make_sim().reset(seed=77)
+    assert _frames(a, 30 * 60) == _frames(b, 30 * 60)
+    assert _frames(make_sim().reset(seed=78), 30 * 60) != _frames(make_sim().reset(seed=77), 30 * 60)
+
+
+def test_runs_one_after_another_without_a_new_seed_are_not_the_same_run():
+    """With no seed a run takes up the process's stream where it stands, as runs always did, and
+    leaves it moved on: the next run is a new street, not a replay of the last."""
+    set_seed(3)
+    first = _frames(make_sim().reset(), 20 * 60)
+    second = _frames(make_sim().reset(), 20 * 60)
+    assert first != second

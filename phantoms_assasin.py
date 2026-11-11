@@ -1317,13 +1317,13 @@ class Platform:
     sky = False                 # part of the skyline, up where only a launch reaches
     open_left = open_right = False   # a piece of road whose end drops into a pit (mark_pit_edges)
 
-    def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0):
+    def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0, rng=random):
         self.x = x; self.y = y
         self.width = width; self.height = height
         self.chunk_id = chunk_id
         self.moving = moving; self.move_range = move_range
         self.start_y = y
-        self.time_offset = random.random() * 6.28
+        self.time_offset = rng.random() * 6.28
 
     def update(self, t):
         if self.moving:
@@ -1593,11 +1593,11 @@ class PowerUp:
     }
     HEAL_SPAN, HEAL_ARM = 15, 5         # the heal's plus: 30 px across, arms 10 thick
 
-    def __init__(self, x, y, ptype, chunk_id=0):
+    def __init__(self, x, y, ptype, chunk_id=0, rng=random):
         self.x = x; self.y = y
         self.ptype = ptype; self.chunk_id = chunk_id
         self.collected = False
-        self.phase = random.random() * 6.28
+        self.phase = rng.random() * 6.28
         self.info = self.TYPES[ptype]
 
     def draw(self, surface, cam_x, t):
@@ -1637,7 +1637,7 @@ class Obstacle:
         'hazard':  {'width': 35, 'height': 45, 'color': NEON_RED,  'damage': SPIKE_DAMAGE},
     }
 
-    def __init__(self, x, y, otype='barrier', chunk_id=0, width=None, height=None, group=None):
+    def __init__(self, x, y, otype='barrier', chunk_id=0, width=None, height=None, group=None, rng=random):
         self.x = x
         self.y = y
         self.otype = otype
@@ -1646,7 +1646,7 @@ class Obstacle:
         self.width = width or self.info['width']
         self.height = height or self.info['height']
         self.active = True
-        self.phase = random.random() * 6.28
+        self.phase = rng.random() * 6.28
         # A bulkhead piece: still a barrier to stand on and run into, but Breakthrough
         # smashes every piece sharing its group, and the Phantom passes through them.
         self.group = group
@@ -1750,17 +1750,17 @@ class Obstacle:
         gfx.line(surface, hl.mix(shatter.BREAKS, WHITE, 0.7), (r.x + 2, r.y + 1), (r.right - 3, r.y + 1), 1)
 
 
-def bulkhead(x0, chunk_id, group):
+def bulkhead(x0, chunk_id, group, rng=random):
     """One bulkhead standing from *x0*: (its steps, the ledge off the top one).
 
     The steps are what Breakthrough smashes.  The ledge is a platform and stays: out of
     reach from the street, it is what the climb is for.
     """
     steps = [Obstacle(x0 + i * BULKHEAD_STEP_W + BULKHEAD_STEP_W // 2, GROUND_Y, 'barrier', chunk_id,
-                      width=BULKHEAD_STEP_W, height=(i + 1) * BULKHEAD_STEP_RISE, group=group)
+                      width=BULKHEAD_STEP_W, height=(i + 1) * BULKHEAD_STEP_RISE, group=group, rng=rng)
              for i in range(BULKHEAD_STEPS)]
     ledge = Platform(x0 + BULKHEAD_STEPS * BULKHEAD_STEP_W, GROUND_Y - BULKHEAD_STEPS * BULKHEAD_STEP_RISE,
-                     BULKHEAD_LEDGE_W, 25, chunk_id)
+                     BULKHEAD_LEDGE_W, 25, chunk_id, rng=rng)
     ledge.lure = True               # where a reward for climbing will go
     return steps, ledge
 
@@ -3140,7 +3140,7 @@ class ChaserEnemy:
                 # every other shot it fires: this one used to skip that, 11 s into a first run
                 d, dx, dy = self.get_dist(player)
                 if (self.can_shoot and d < STEALTH_SHOT_RANGE and self.fireball_cooldown <= 0 and not self.shot_charge
-                        and random.random() < STEALTH_SHOT_CHANCE * self.shot_share):
+                        and self.rng.random() < STEALTH_SHOT_CHANCE * self.shot_share):
                     self._charge_shot(STEALTH_SHOT_COOLDOWN)
             elif self.current_ability == 'rage':
                 self.speed = self.base_speed * RAGE_SPEED_MULT
@@ -3291,7 +3291,7 @@ class ChaserEnemy:
 
             # Shooting: decided now, fired once the charge has run (the tell).  Not while jammed.
             if (self.can_shoot and not self.jammed and self.fireball_cooldown <= 0 and not self.shot_charge
-                    and d < PHANTOM_SHOT_RANGE and random.random() < PHANTOM_SHOT_CHANCE * self.shot_share):
+                    and d < PHANTOM_SHOT_RANGE and self.rng.random() < PHANTOM_SHOT_CHANCE * self.shot_share):
                 self._charge_shot(PHANTOM_SHOT_COOLDOWN)
             if self.shot_charge:
                 self.shot_charge -= 1
@@ -3696,6 +3696,7 @@ class ChaserEnemy:
     BANNER_MIN_SIZE = 14
     BANNER_SHRINK = 0.94            # a step down in size, taken until the words fit
     banner_span = None              # (left, right) the HUD leaves free across the band; the Game sets it
+    rng = random                    # where its shots are rolled: SimCore hands it the run's own stream
 
     @staticmethod
     def ability_text(announce):
@@ -4220,7 +4221,11 @@ _ARC_OVERHANG = 45          # a gap's arc of coins starts and ends this far past
 
 
 class InfiniteWorldGenerator:
-    def __init__(self):
+    def __init__(self, rng=None):
+        # Every draw it makes is from *rng*: a run's own stream, which SimCore hands it, so nothing
+        # else in the process (drawing, another run) can change the street.  Built alone, as the
+        # tests build it, it draws from Python's.
+        self.rng = random if rng is None else rng
         self.platforms = []; self.coins = []; self.powerups = []
         self.obstacles = []
         self.pads = []                  # launch pads: the way up to the skyline
@@ -4238,7 +4243,7 @@ class InfiniteWorldGenerator:
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.lasers = []                # laser gates: the street's, from the second district
         self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
-        self.fixed = None               # a seeded level's own random state (the Daily Run); None as usual
+        self.fixed = None               # a seeded level's own stream (the Daily Run); None as usual
 
     def seed_level(self, seed):
         """Make this a fixed level: the same chunks for everyone, however they play.
@@ -4248,8 +4253,7 @@ class InfiniteWorldGenerator:
         Phantom's shots, which share the global stream, and the player's pace
         would reshape the level from one attempt to the next.
         """
-        rng = random.Random(seed)
-        self.fixed = rng.getstate()
+        self.fixed = random.Random(seed)
 
     def landing_reach(self):
         """How far past a wall a jump over it can land, at the speed being played."""
@@ -4323,8 +4327,8 @@ class InfiniteWorldGenerator:
         (more in the Foundry)."""
         if 'hazard' in allowed_types and 'barrier' in allowed_types:
             share = min(0.7, min(0.45, 0.15 + 0.04 * diff) * spike_mult)
-            return 'hazard' if random.random() < share else 'barrier'
-        return random.choice(allowed_types)
+            return 'hazard' if self.rng.random() < share else 'barrier'
+        return self.rng.choice(allowed_types)
 
     def get_difficulty(self, chunk_id):
         # Distance sets a chunk's difficulty.  Past the knee it goes on climbing at a
@@ -4339,21 +4343,21 @@ class InfiniteWorldGenerator:
         """Return a Y position reachable from from_y based on actual jump physics.
         Never goes more than _SAFE_JUMP_HEIGHT above from_y, and hard-clamps
         to _PLATFORM_CEILING so platforms can't drift out of reach."""
-        direction = random.choice(['up', 'down', 'same'])
+        direction = self.rng.choice(['up', 'down', 'same'])
         if direction == 'up':
-            lift = random.randint(30, _SAFE_JUMP_HEIGHT)
+            lift = self.rng.randint(30, _SAFE_JUMP_HEIGHT)
             target = from_y - lift
         elif direction == 'down':
-            drop = random.randint(30, _SAFE_JUMP_HEIGHT)
+            drop = self.rng.randint(30, _SAFE_JUMP_HEIGHT)
             target = min(GROUND_Y - 60, from_y + drop)
         else:
-            target = from_y + random.randint(-10, 10)
+            target = from_y + self.rng.randint(-10, 10)
         return max(_PLATFORM_CEILING, min(GROUND_Y - 60, target))
 
     def _jumpable_gap(self, diff):
         """Return a gap width the player can actually cross."""
         max_gap = int(abs(PLAYER_JUMP_POWER / GRAVITY) * BASE_SCROLL_SPEED * 2 * 0.7)
-        return random.randint(30, min(max_gap, 60 + int(diff * 10)))
+        return self.rng.randint(30, min(max_gap, 60 + int(diff * 10)))
 
     def generate_chunk(self, chunk_id):
         if chunk_id in self.generated_chunks: return
@@ -4362,16 +4366,14 @@ class InfiniteWorldGenerator:
                                            + ['hazard'] * (chunk_id >= SPIKES_FROM_CHUNK))
         if self.fixed is None:
             return self._generate_chunk(chunk_id)
-        outer = random.getstate()
-        random.setstate(self.fixed)
+        outer, self.rng = self.rng, self.fixed
         allowed, speed = self.allowed_obstacle_types, self.speed_factor
         ahead = max(0.0, (chunk_id * CHUNK_WIDTH - 2 * WIDTH - SPAWN_X) / DIFFICULTY_STEP_PX)
         self.speed_factor = speed_factor(ahead + 1.0)
         try:
             self._generate_chunk(chunk_id)
         finally:
-            self.fixed = random.getstate()
-            random.setstate(outer)
+            self.rng = outer
             self.allowed_obstacle_types, self.speed_factor = allowed, speed
 
     def _generate_chunk(self, chunk_id):
@@ -4392,11 +4394,11 @@ class InfiniteWorldGenerator:
         # fits on what the chunks before have laid down, so a chunk does not give up its rooftops
         # and its pads for a gate that then finds no room.
         gate_due = (districts.number(chunk_id) >= LASER_GATE_FROM_DISTRICT and not breather and not overdue
-                    and random.random() < LASER_GATE_CHANCE and bool(self._laser_gate_spots(chunk_id, True)))
-        has_full_ground = chunk_id < 3 or breather or overdue or gate_due or random.random() > gap_chance
+                    and self.rng.random() < LASER_GATE_CHANCE and bool(self._laser_gate_spots(chunk_id, True)))
+        has_full_ground = chunk_id < 3 or breather or overdue or gate_due or self.rng.random() > gap_chance
         gap_span = None
         if not has_full_ground:
-            gap_x = cs + random.randint(250, CHUNK_WIDTH - 350)
+            gap_x = cs + self.rng.randint(250, CHUNK_WIDTH - 350)
             # Walls from the chunk before are already placed: move the gap past
             # where a jump over one of them lands, or leave this ground whole.
             for o in self.obstacles:
@@ -4407,15 +4409,15 @@ class InfiniteWorldGenerator:
                     gap_x = max(gap_x, right)
             has_full_ground = gap_x > cs + CHUNK_WIDTH - 350
         if has_full_ground:
-            self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id))
+            self.platforms.append(Platform(cs, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id, rng=self.rng))
         else:
             # Ground with a jumpable gap
             gap_w = self._jumpable_gap(diff)
             gap_span = (gap_x, gap_x + gap_w)
             self.gaps.append(gap_span)
-            self.platforms.append(Platform(cs, GROUND_Y, gap_x - cs, 150, chunk_id))
+            self.platforms.append(Platform(cs, GROUND_Y, gap_x - cs, 150, chunk_id, rng=self.rng))
             self.platforms.append(Platform(gap_x + gap_w, GROUND_Y,
-                                          cs + CHUNK_WIDTH - gap_x - gap_w + 50, 150, chunk_id))
+                                          cs + CHUNK_WIDTH - gap_x - gap_w + 50, 150, chunk_id, rng=self.rng))
 
         # === ELEVATED PLATFORMS — skip for spawn chunks (0-1) for clean runway ===
         # === ROUTE CHOICE — now and then, rooftops over clear street ===
@@ -4425,30 +4427,30 @@ class InfiniteWorldGenerator:
         rooftops = []
         if chunk_id >= 3 and not breather and gap_span is None and not bulkhead_due and not gate_due:
             chance = ROOFTOP_CHANCE_STACKS if district.ledges else ROOFTOP_CHANCE
-            if random.random() < chance:
+            if self.rng.random() < chance:
                 rooftops = self._rooftops(chunk_id)
 
         if chunk_id < 2 or breather or rooftops or bulkhead_due or gate_due:
             num_plats = 0
         else:
-            num_plats = random.randint(0, max(1, min(int(diff), 2)) + district.ledges)
+            num_plats = self.rng.randint(0, max(1, min(int(diff), 2)) + district.ledges)
             # Sometimes skip elevated platforms entirely (rarely in the Stacks)
-            if random.random() < (0.15 if district.ledges else 0.35):
+            if self.rng.random() < (0.15 if district.ledges else 0.35):
                 num_plats = 0
-        px = cs + random.randint(150, 300)
+        px = cs + self.rng.randint(150, 300)
         py = GROUND_Y
 
         for i in range(num_plats):
             if px > cs + CHUNK_WIDTH - 200: break
-            w = random.randint(120, max(140, 280 - int(diff * 10)))
+            w = self.rng.randint(120, max(140, 280 - int(diff * 10)))
             gap = self._jumpable_gap(diff)
 
             new_y = self._jumpable_y(py)
             new_y = max(_PLATFORM_CEILING, min(GROUND_Y - 60, new_y))
             new_y = max(new_y, py - _SAFE_JUMP_HEIGHT)
 
-            moving = diff > 3 and random.random() < 0.12
-            mr = random.randint(20, 40) if moving else 0
+            moving = diff > 3 and self.rng.random() < 0.12
+            mr = self.rng.randint(20, 40) if moving else 0
             # A ledge the player can walk under must not reach a gap in the
             # ground: standing under it, every jump hits its underside, so the
             # player falls in.  Make it a step instead -- jumped onto, not walked
@@ -4462,7 +4464,7 @@ class InfiniteWorldGenerator:
                     and plat_left - _JUMP_CLEARANCE < gap_span[1]
                     and plat_right + _JUMP_CLEARANCE > gap_span[0]):
                 new_y, moving, mr = GROUND_Y - 60, False, 0
-            self.platforms.append(Platform(px + gap, new_y, w, 25, chunk_id, moving, mr))
+            self.platforms.append(Platform(px + gap, new_y, w, 25, chunk_id, moving, mr, rng=self.rng))
 
             py = new_y
             px += gap + w
@@ -4472,9 +4474,9 @@ class InfiniteWorldGenerator:
         # the run onto a pad or stand in the column a launch rises through.
         if chunk_id >= PAD_FROM_CHUNK and not breather and not bulkhead_due and not gate_due:
             chance = PAD_CHANCE_STACKS if district.ledges else PAD_CHANCE
-            placed_pad = random.random() < chance and self._launch_route(chunk_id, district)
+            placed_pad = self.rng.random() < chance and self._launch_route(chunk_id, district)
             if (not placed_pad and chunk_id >= UPDRAFT_FROM_CHUNK
-                    and random.random() < UPDRAFT_CHANCE):
+                    and self.rng.random() < UPDRAFT_CHANCE):
                 self._vent_route(chunk_id, district)
 
         # === GROUND OBSTACLES — generated AFTER elevated platforms so we can
@@ -4482,7 +4484,7 @@ class InfiniteWorldGenerator:
         if ((BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS)
                 and 'barrier' in self.allowed_obstacle_types
                 and chunk_id >= 2 and not breather and not gate_due
-                and (bulkhead_due or random.random() < BULKHEAD_CHANCE)):
+                and (bulkhead_due or self.rng.random() < BULKHEAD_CHANCE)):
             self._place_bulkhead(chunk_id)
         if gate_due:                    # before the walls and spikes, so they keep off its run-up
             self._place_laser_gate(chunk_id)
@@ -4495,11 +4497,11 @@ class InfiniteWorldGenerator:
                     p.edge, p.accent = district.edge, district.accent
 
         # === POWER-UPS — skip for spawn chunks ===
-        if chunk_id >= 2 and random.random() < 0.09 + diff * 0.01:
-            self._place_powerup(chunk_id, random.choice(['shield', 'speed', 'magnet']))
+        if chunk_id >= 2 and self.rng.random() < 0.09 + diff * 0.01:
+            self._place_powerup(chunk_id, self.rng.choice(['shield', 'speed', 'magnet']))
 
         # === HEAL POWER-UP — only when player HP < 50%, lower spawn rate ===
-        if chunk_id >= 2 and self.fixed is None and self.player_health_ratio < 0.5 and random.random() < 0.04:
+        if chunk_id >= 2 and self.fixed is None and self.player_health_ratio < 0.5 and self.rng.random() < 0.04:
             self._place_powerup(chunk_id, 'heal')
 
         # === COINS — last, once everything they sit above exists ===
@@ -4552,9 +4554,9 @@ class InfiniteWorldGenerator:
         # launch passes straight through.
         steps = []
         for side in (-1, 1):
-            if random.random() >= 0.6:
+            if self.rng.random() >= 0.6:
                 continue
-            w = random.randint(90, 140)
+            w = self.rng.randint(90, 140)
             ledge_x = (x - width // 2 - 20 - w) if side < 0 else (x + width // 2 + 20)
             if ledge_x - _COIN_CLEARANCE < chunk_id * CHUNK_WIDTH:
                 continue                    # it would reach back over street already laid with coins
@@ -4566,8 +4568,8 @@ class InfiniteWorldGenerator:
             floor = max(SKYLINE_FLOOR + 40, min(over) + _SAFE_JUMP_HEIGHT if over else 0)
             if floor > _PLATFORM_CEILING - 30:
                 continue                    # no room between the run and the street's ceiling
-            step = Platform(ledge_x, random.randint(floor, _PLATFORM_CEILING - 30),
-                            w, 22, chunk_id)
+            step = Platform(ledge_x, self.rng.randint(floor, _PLATFORM_CEILING - 30),
+                            w, 22, chunk_id, rng=self.rng)
             step.sky = True                 # a tier the street cannot reach: not a trap below
             steps.append(step)
         for roof in roofs:
@@ -4595,7 +4597,7 @@ class InfiniteWorldGenerator:
         overhead = [p for p in self.platforms if p.height < 100
                     and p.x < cs + CHUNK_WIDTH + 500 and p.x + p.width > cs - 500]
         for _ in range(12):
-            x = cs + random.randint(150, CHUNK_WIDTH - 250)
+            x = cs + self.rng.randint(150, CHUNK_WIDTH - 250)
             half = column + _JUMP_CLEARANCE
             if not any(p.x <= x - half and x + half <= p.x + p.width for p in ground):
                 continue                            # a gap under it, or its edge too near
@@ -4622,8 +4624,8 @@ class InfiniteWorldGenerator:
         # player carries their running speed into it and cannot steer in the air, so
         # a lead fixed in pixels put the landing under them at the start of a run and
         # well behind them by the end, when everything moves nearly twice as fast.
-        x = pad_x + int(random.randint(*lead) * self.speed_factor)
-        y = random.randint(SKYLINE_TOP, SKYLINE_FLOOR)
+        x = pad_x + int(self.rng.randint(*lead) * self.speed_factor)
+        y = self.rng.randint(SKYLINE_TOP, SKYLINE_FLOOR)
         # A run may overhang well past its own chunk, so the next chunk's run can
         # start inside it.  Two crossing runs put one run's coins inside the other's
         # platforms, and left a step that appears out of nowhere at head height.
@@ -4634,21 +4636,21 @@ class InfiniteWorldGenerator:
             return not any(a - c < right and b + c > left for a, b in taken)
 
         roofs = []
-        want = random.randint(*SKYLINE_RUN)
+        want = self.rng.randint(*SKYLINE_RUN)
         while len(roofs) < want:
             # The first is wide enough to catch a launch however fast it was taken;
             # after that the gaps are the point, and missing one drops you to the street.
-            w = int(SKYLINE_W[1] * 1.3) if not roofs else random.randint(*SKYLINE_W)
+            w = int(SKYLINE_W[1] * 1.3) if not roofs else self.rng.randint(*SKYLINE_W)
             if x + w > cs + CHUNK_WIDTH + 500:      # a run may overhang, but not indefinitely
                 break
             if not clear(x, x + w):
                 break
             taken.append((x, x + w))
-            roofs.append(Platform(x, y, w, 22, chunk_id))
-            x += w + random.randint(*SKYLINE_GAP)
+            roofs.append(Platform(x, y, w, 22, chunk_id, rng=self.rng))
+            x += w + self.rng.randint(*SKYLINE_GAP)
             # Steps between them stay inside a single jump, so once you are up
             # there the run itself needs no second pad
-            y = max(SKYLINE_TOP, min(SKYLINE_FLOOR, y + random.choice((-40, -20, 0, 20, 40))))
+            y = max(SKYLINE_TOP, min(SKYLINE_FLOOR, y + self.rng.choice((-40, -20, 0, 20, 40))))
         return roofs if len(roofs) >= SKYLINE_RUN[0] else []
 
     def _rooftops(self, chunk_id):
@@ -4659,15 +4661,15 @@ class InfiniteWorldGenerator:
         coins, so the choice is a coin line up top against a clear road below.
         """
         cs = chunk_id * CHUNK_WIDTH
-        x, y = cs + random.randint(100, 140), GROUND_Y - _SAFE_JUMP_HEIGHT
+        x, y = cs + self.rng.randint(100, 140), GROUND_Y - _SAFE_JUMP_HEIGHT
         roofs = []
         while len(roofs) < 4:
-            w = random.randint(110, 150)
+            w = self.rng.randint(110, 150)
             if x + w > cs + CHUNK_WIDTH - 80:
                 break
-            roofs.append(Platform(x, y, w, 25, chunk_id))
-            x += w + random.randint(60, 90)
-            y = max(_PLATFORM_CEILING, min(GROUND_Y - _SAFE_JUMP_HEIGHT + 10, y + random.choice((-20, 0, 20))))
+            roofs.append(Platform(x, y, w, 25, chunk_id, rng=self.rng))
+            x += w + self.rng.randint(60, 90)
+            y = max(_PLATFORM_CEILING, min(GROUND_Y - _SAFE_JUMP_HEIGHT + 10, y + self.rng.choice((-20, 0, 20))))
         if len(roofs) < 3:
             return []
         for roof in roofs:
@@ -4689,7 +4691,7 @@ class InfiniteWorldGenerator:
         # level is generated exactly as it was; the spots tried after it are fixed.
         ledges = [p for p in self.platforms if p.chunk_id == chunk_id and p.height < 30
                   and p.y >= _PLATFORM_CEILING]
-        target = random.choice(ledges) if ledges else None
+        target = self.rng.choice(ledges) if ledges else None
         spots = []
         if target is not None and not (target.route or target.sky):    # a run's line is its own
             spots.append(int(target.x + target.width / 2))
@@ -4712,7 +4714,7 @@ class InfiniteWorldGenerator:
                 continue
             if not all((c.x - x) ** 2 + (c.y - y) ** 2 >= POWERUP_COIN_GAP ** 2 for c in self.coins):
                 continue
-            self.powerups.append(PowerUp(x, y, ptype, chunk_id))
+            self.powerups.append(PowerUp(x, y, ptype, chunk_id, rng=self.rng))
             return True
         return False
 
@@ -4887,7 +4889,7 @@ class InfiniteWorldGenerator:
         lo, hi = _JUMP_CLEARANCE + 10, CHUNK_WIDTH + 50 - span - 10
         ground = [p for p in self.platforms if p.chunk_id == chunk_id and p.height >= 100]
         for _ in range(8):
-            x0 = cs + random.randint(lo, hi)
+            x0 = cs + self.rng.randint(lo, hi)
             left, right = x0 - _JUMP_CLEARANCE, x0 + span + self.landing_reach()
             if not any(p.x <= left and x0 + span <= p.x + p.width for p in ground):
                 continue
@@ -4903,7 +4905,7 @@ class InfiniteWorldGenerator:
                     or any(o.active and o.x + o.width // 2 > left and o.x - o.width // 2 < right
                            for o in self.obstacles)):
                 continue
-            steps, ledge = bulkhead(x0, chunk_id, ('bulkhead', chunk_id))
+            steps, ledge = bulkhead(x0, chunk_id, ('bulkhead', chunk_id), rng=self.rng)
             self.obstacles.extend(steps)
             self.platforms.append(ledge)
             self.lures.append((x0 - _COIN_CLEARANCE, x0 + span + _COIN_CLEARANCE))
@@ -4973,7 +4975,7 @@ class InfiniteWorldGenerator:
         spots = self._laser_gate_spots(chunk_id)
         if not spots:
             return False
-        x = random.choice(spots)
+        x = self.rng.choice(spots)
         before, after = self._laser_gate_run_up()
         self.lasers.append(LaserGate(x, chunk_id, (x - before, x + after)))
         self.keep_clear.append((x - before, x + after))
@@ -5025,7 +5027,7 @@ class InfiniteWorldGenerator:
                     or any(cl < right and cr > left for cl, cr in self.columns))
 
         # --- Ground obstacles (increased frequency, with retries) ---
-        num_ground_obs = random.randint(1, min(3, 1 + int(diff * 0.3)) + district.walls)
+        num_ground_obs = self.rng.randint(1, min(3, 1 + int(diff * 0.3)) + district.walls)
         placed = 0
         # Enough retries that a pad's clearance moves an obstacle along rather than
         # costing the chunk one: at 4 tries a chunk with a pad came up short.
@@ -5033,7 +5035,7 @@ class InfiniteWorldGenerator:
         attempts = 0
         while placed < num_ground_obs and attempts < max_attempts:
             attempts += 1
-            ox = cs + random.randint(80, CHUNK_WIDTH - 80)
+            ox = cs + self.rng.randint(80, CHUNK_WIDTH - 80)
             otype = self._ground_obstacle_type(allowed_types, diff, district.spike_mult)
             if not self._spacing_ok(ox, otype):
                 continue
@@ -5048,7 +5050,7 @@ class InfiniteWorldGenerator:
                 continue
             if not self._clear_of_gaps(ox, otype):
                 continue
-            obs = Obstacle(ox, GROUND_Y, otype, chunk_id)
+            obs = Obstacle(ox, GROUND_Y, otype, chunk_id, rng=self.rng)
             self.obstacles.append(obs)
             placed += 1
 
@@ -5058,13 +5060,13 @@ class InfiniteWorldGenerator:
             safe_left = int(plat.x + 80)
             safe_right = int(plat.x + plat.width - 80)
             if safe_right > safe_left:
-                ox = random.randint(safe_left, safe_right)
+                ox = self.rng.randint(safe_left, safe_right)
                 # Even in fallback, avoid placing below elevated platforms
                 if ('barrier' in allowed_types and not _is_below_platform(ox)
                         and not _crowds_a_pad(ox)
                         and self._clear_of_gaps(ox)
                         and self._spacing_ok(ox, 'barrier')):
-                    obs = Obstacle(ox, GROUND_Y, 'barrier', chunk_id)
+                    obs = Obstacle(ox, GROUND_Y, 'barrier', chunk_id, rng=self.rng)
                     self.obstacles.append(obs)
 
         # --- Elevated platform obstacles (random chance per platform) ---
@@ -5075,15 +5077,15 @@ class InfiniteWorldGenerator:
                           and not p.sky       # ...and the skyline's is the height
                           and not getattr(p, 'lure', False)]   # a bulkhead's ledge is the climb's pay
         for plat in elevated_plats:
-            if random.random() < 0.25:  # 25% chance to place obstacle on a platform
-                ox = plat.x + random.randint(30, max(31, plat.width - 30))
+            if self.rng.random() < 0.25:  # 25% chance to place obstacle on a platform
+                ox = plat.x + self.rng.randint(30, max(31, plat.width - 30))
                 # Don't stack on existing obstacles
                 too_close = any(abs(ob.x - ox) < 80 for ob in self.obstacles
                                 if ob.chunk_id == chunk_id)
                 if too_close or 'barrier' not in allowed_types:
                     continue
                 # Walls only up here: spikes stay on the ground, where there is a run-up
-                obs = Obstacle(ox, int(plat.y), 'barrier', chunk_id)
+                obs = Obstacle(ox, int(plat.y), 'barrier', chunk_id, rng=self.rng)
                 self.obstacles.append(obs)
 
     def draw(self, surface, cam_x, t):
@@ -5105,8 +5107,8 @@ class TutorialWorld(InfiniteWorldGenerator):
 
     RUN_ON = 4000                   # plain street past the last gate
 
-    def __init__(self, from_section=0):
-        super().__init__()
+    def __init__(self, from_section=0, rng=None):
+        super().__init__(rng)
         self._chunks = {}           # chunk -> [(list name, object)]
         self.triggers = []          # [x, kind, arg]: the Phantom's scripted moments
         self._lay_out(from_section)
@@ -5123,14 +5125,14 @@ class TutorialWorld(InfiniteWorldGenerator):
             for kind, off, *args in s.pieces:
                 x = x0 + off
                 if kind == 'wall':
-                    self._put('obstacles', Obstacle(x, GROUND_Y, 'barrier'), x)
+                    self._put('obstacles', Obstacle(x, GROUND_Y, 'barrier', rng=self.rng), x)
                 elif kind == 'block':
                     # A wall, drawn and solid like every other: as a platform it was a
                     # dark slab the colour of the buildings behind it.
                     w, h = tut.across(i, args[0]), args[1]
-                    self._put('obstacles', Obstacle(x + w // 2, GROUND_Y, 'barrier', width=w, height=h), x)
+                    self._put('obstacles', Obstacle(x + w // 2, GROUND_Y, 'barrier', width=w, height=h, rng=self.rng), x)
                 elif kind == 'bulkhead':
-                    steps, ledge = bulkhead(x, 0, ('bulkhead', 'tutorial', x))
+                    steps, ledge = bulkhead(x, 0, ('bulkhead', 'tutorial', x), rng=self.rng)
                     for step in steps:
                         self._put('obstacles', step, x)
                         self._put('coins', Coin(int(step.x), GROUND_Y - step.height - _COIN_Y_ABOVE_SURFACE), x)
@@ -5141,7 +5143,7 @@ class TutorialWorld(InfiniteWorldGenerator):
                     gaps.append((x, x + tut.across(i, args[0])))
                 elif kind == 'spikes':
                     for k in range(tut.spikes_in(i, args[0])):
-                        self._put('obstacles', Obstacle(x + k * Obstacle.TYPES['hazard']['width'], GROUND_Y, 'hazard'), x)
+                        self._put('obstacles', Obstacle(x + k * Obstacle.TYPES['hazard']['width'], GROUND_Y, 'hazard', rng=self.rng), x)
                 elif kind == 'laser':
                     # the real one, its strip and all: slowing down switches it off
                     lead = TutorialSim.LASER_ZONE_PX
@@ -5155,7 +5157,7 @@ class TutorialWorld(InfiniteWorldGenerator):
                     for k in range(n):
                         self._put('coins', Coin(x + k * step, GROUND_Y - height), x + k * step)
                 elif kind == 'powerup':
-                    self._put('powerups', PowerUp(x, GROUND_Y - _COIN_Y_ABOVE_SURFACE, args[0]), x)   # as in a run
+                    self._put('powerups', PowerUp(x, GROUND_Y - _COIN_Y_ABOVE_SURFACE, args[0], rng=self.rng), x)   # as in a run
                 elif kind == 'tell':
                     self.triggers.append([x, kind, args[0]])
         # The ground, a chunk at a time like the generator's, with the course's gaps cut out
@@ -5165,10 +5167,10 @@ class TutorialWorld(InfiniteWorldGenerator):
                 if g1 <= left or g0 >= right:
                     continue
                 if g0 > left:
-                    self._put('platforms', Platform(left, GROUND_Y, g0 - left, 150, cid), left)
+                    self._put('platforms', Platform(left, GROUND_Y, g0 - left, 150, cid, rng=self.rng), left)
                 left = max(left, g1)
             if left < right:
-                self._put('platforms', Platform(left, GROUND_Y, right - left, 150, cid), cid * CHUNK_WIDTH)
+                self._put('platforms', Platform(left, GROUND_Y, right - left, 150, cid, rng=self.rng), cid * CHUNK_WIDTH)
         self.gaps = sorted(gaps)
 
     def generate_chunk(self, chunk_id):
@@ -6960,13 +6962,16 @@ class SimCore:
         # --policy runs inject their own.  A factory rather than an instance so
         # every run starts the controller fresh.
         self.controller_factory = controller_factory
-        self.reset_world_state()
+        # A stand-in stream until the run's own reset takes one: building a sim must not move
+        # Python's, or the run a seed names would depend on how many sims were built after it
+        self.reset_world_state(seed=0)
 
     # ---- lifecycle -------------------------------------------------------
 
-    def reset_world_state(self):
+    def reset_world_state(self, seed=None):
         """Clear the run.  The simulation half of the old Game.reset_game()."""
         self.frame = 0
+        self.rng = self._stream(seed)
         self.world = self._new_world()
         self.player = None; self.enemy = None
         self.cyber_gun = CyberGun()
@@ -7010,9 +7015,26 @@ class SimCore:
     # by district.  Off, nothing arrives that is not brought: the tutorial brings its own.
     calendar = True
 
+    @staticmethod
+    def _stream(seed=None):
+        """The run's own random stream: the street and the Phantom's shots are drawn from it and
+        nothing else is, so drawing code, or anything else that draws from Python's stream, can
+        never change what is played (two machines in a room draw at different frame rates).
+
+        Given a *seed*, the run is the one that seed names, whatever the process has drawn.
+        Without one it takes up Python's stream where it stands, so a seed set with set_seed
+        names the same run it always did, and moves Python's on to a new place of its own, so
+        the run after is another street rather than this one again."""
+        if seed is not None:
+            return random.Random(seed)
+        rng = random.Random()
+        rng.setstate(random.getstate())
+        random.seed(random.getrandbits(64))
+        return rng
+
     def _new_world(self):
         """The street a run is built on: generated, for every run but the tutorial's."""
-        world = InfiniteWorldGenerator()
+        world = InfiniteWorldGenerator(self.rng)
         world.calendar = self.calendar
         return world
 
@@ -7065,6 +7087,7 @@ class SimCore:
         self.camera.x = 0
         # Single persistent enemy — starts right behind the player (immediately visible)
         self.enemy = ChaserEnemy(SPAWN_X - 120, GROUND_Y, 0, 0)
+        self.enemy.rng = self.rng
         if self.controller_factory is not None:
             self.enemy.controller = self.controller_factory()
             if getattr(self.enemy.controller, 'is_hunter', False):
@@ -7116,6 +7139,7 @@ class SimCore:
         """It splits in two: an echo without abilities or a gun chases alongside for a while."""
         e = self.enemy
         echo = ChaserEnemy(e.world_x - 140, e.y, e.difficulty, eid=1, controller=ScriptedChaser())
+        echo.rng = self.rng
         echo.is_echo = True
         echo.ease_for_newcomer(e.newcomer)          # as gentle as the Phantom it split from
         echo.life = SPLIT_FRAMES
@@ -7398,9 +7422,9 @@ class SimCore:
                             size=(2, 5))
         self.particles.emit(e.world_x, e.y - e.height // 2, 10, WHITE, speed=(3, 8), life=(8, 16), size=(1, 3))
 
-    def reset(self):
-        """Full reset — the headless entry point."""
-        self.reset_world_state()
+    def reset(self, seed=None):
+        """Full reset — the headless entry point.  *seed*: the run's (SimCore._stream)."""
+        self.reset_world_state(seed)
         self.init_world()
         return self
 
@@ -7955,7 +7979,7 @@ class TutorialSim(SimCore):
         self.skin = skin
         super().__init__(particles, sound, camera, dict(tut.LOADOUT))
 
-    def reset_world_state(self):
+    def reset_world_state(self, seed=None):
         self.section, self.done, self.finished = 0, Counter(), False
         self.fell = None                # (what went wrong, offset it happened at) since being sent back
         self._start_at = tut.RESPAWN_AT
@@ -7980,10 +8004,10 @@ class TutorialSim(SimCore):
         self._flight = None             # a jump under way: [where it left the ground, the jumps in it]
         self._fail_cooldown = 0         # the dash's recharge when it went wrong
         self._gun_fired = self._heli_dropped = False
-        super().reset_world_state()
+        super().reset_world_state(seed)
 
     def _new_world(self):
-        return TutorialWorld(self.section)
+        return TutorialWorld(self.section, self.rng)
 
     def _distance_difficulty(self):
         return 0.0                  # the same pace from the first section to the last

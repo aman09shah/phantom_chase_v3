@@ -23,7 +23,7 @@ def _armed_sim(monkeypatch):
     e.world_x = p.world_x - 200
     e.y, p.y = float(game.GROUND_Y), float(game.GROUND_Y)
     e.fireball_cooldown = 0
-    monkeypatch.setattr(game.random, 'random', lambda: 0.0)
+    monkeypatch.setattr(sim.rng, 'random', lambda: 0.0)       # its rolls are the run's own stream's
     return sim
 
 

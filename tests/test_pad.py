@@ -390,3 +390,55 @@ def test_b_in_a_run_is_not_a_menu_key(g):
     for event in (pg.event.Event(pg.CONTROLLERBUTTONDOWN, instance_id=0, button=pg.CONTROLLER_BUTTON_B),
                   pg.event.Event(pg.JOYBUTTONDOWN, instance_id=1, joy=1, button=B)):
         assert g.input.menu_key(event, playing=True) is None
+
+
+# ---- one press, one step ------------------------------------------------------------------------
+
+@pytest.fixture
+def menu(monkeypatch, tmp_path):
+    import time as _time
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    shell = game.Game()
+    shell.boot_screen.enabled = False
+    shell._finish_intro()
+    shell._menu_enter_time = _time.time() - 30
+    clock = [100.0]
+    monkeypatch.setattr(game.InputState, 'now', staticmethod(lambda: clock[0]))
+    shell.clock = clock
+    return shell
+
+
+def _steps(g, events):
+    order = list(g.menu.buttons)
+    g.menu.selected = 'play'
+    for e in events:
+        g.handle_event(e)
+    return order.index(g.menu.selected)
+
+
+def test_a_d_pad_press_that_arrives_twice_moves_the_menu_once(menu):
+    """On Aman's PC a press on the pad moved the main menu two rows (11 November) while the arrow
+    keys moved it one: the same press came by two ways.  A twin of a move, by another way and at
+    once, is the same press."""
+    down_pad = pg.event.Event(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_DPAD_DOWN, instance_id=0)
+    down_key = pg.event.Event(pg.KEYDOWN, key=pg.K_DOWN, mod=0, unicode='', scancode=0)
+    down_hat = pg.event.Event(pg.JOYHATMOTION, value=(0, -1), hat=0, instance_id=9, joy=9)
+    assert _steps(menu, [down_pad, down_key]) == 1                     # the pad, and an arrow it sent
+    assert _steps(menu, [down_hat, down_pad]) == 1                     # its hat and its D-pad button
+    menu.clock[0] += 1.0
+    assert _steps(menu, [down_pad, down_hat]) == 1
+
+
+def test_two_real_presses_are_two_steps(menu):
+    down_pad = pg.event.Event(pg.CONTROLLERBUTTONDOWN, button=pg.CONTROLLER_BUTTON_DPAD_DOWN, instance_id=0)
+    down_key = pg.event.Event(pg.KEYDOWN, key=pg.K_DOWN, mod=0, unicode='', scancode=0)
+    assert _steps(menu, [down_pad, down_pad]) == 2                     # the same way twice: pressed twice
+    menu.clock[0] += 1.0
+    assert _steps(menu, [down_key, down_key]) == 2
+    menu.clock[0] += 1.0
+    order = list(menu.menu.buttons)
+    menu.menu.selected = 'play'
+    menu.handle_event(down_pad)
+    menu.clock[0] += 0.5                                               # well apart: two presses
+    menu.handle_event(down_key)
+    assert order.index(menu.menu.selected) == 2

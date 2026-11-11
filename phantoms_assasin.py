@@ -1029,6 +1029,27 @@ class InputState:
         self._capture_prev = now
         return next((c for c in pad.CONTROLS if c in new), None)
 
+    # One press, one step.  A press can reach the game by more than one way at once -- the controller
+    # API and the raw joystick, or a pad and the arrow key something on the PC turns it into -- and on
+    # Aman's PC a D-pad press moved the menu two rows while the arrow keys moved it one.  A move that
+    # comes again within TWIN_S by another way is that same press.
+    TWIN_S = 0.12
+    NAV_KEYS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT, pygame.K_RETURN,
+                pygame.K_KP_ENTER, pygame.K_ESCAPE, pygame.K_SPACE)
+    now = staticmethod(time.perf_counter)
+
+    def twin(self, key, way):
+        """True if *key*, come by *way* (the event type it came from), is a press already counted."""
+        if key not in self.NAV_KEYS:
+            return False
+        now = self.now()
+        last = getattr(self, '_last_move', None)
+        self._last_move = (key, way, now)
+        if last is not None and last[0] == key and last[1] != way and now - last[2] < self.TWIN_S:
+            self._last_move = last              # the press keeps its first way: a third is a twin too
+            return True
+        return False
+
     def _standard(self, instance_id):
         device = self.joysticks.get(instance_id)
         return isinstance(device, pad.PadDevice) and device.standard
@@ -14714,8 +14735,12 @@ class Game:
         if event.type == pygame.KEYDOWN:
             self.input.last_device = 'keyboard'     # the prompts name keys again
         pad_key = self.input.menu_key(event, playing=self.state == STATE_PLAYING)
+        way = event.type
         if pad_key is not None:
             event = pygame.event.Event(pygame.KEYDOWN, key=pad_key, mod=0, unicode='', scancode=0)
+        if event.type == pygame.KEYDOWN and self.state != STATE_PLAYING and self.input.twin(event.key, way):
+            _note_display(f"one press came twice: {pygame.key.name(event.key)} by {pygame.event.event_name(way)}")
+            return keep_running
         if self.state == STATE_CONTROLS and self._rebinding and event.type == pygame.KEYDOWN:
             self.finish_rebind(event.key)      # this key is the new binding
             return keep_running

@@ -534,6 +534,7 @@ def test_an_old_save_with_perks_loads_and_saves_with_nothing_lost(tmp_path, monk
 def test_a_pad_or_the_arrows_reach_the_tabs_through_the_game(g):
     g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT, mod=0, unicode="", scancode=0))
     assert g._shop_tab == "upgrades"
+    g.input._last_move = None           # a moment later: a second press, not the first one twice (InputState.twin)
     g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(1, 0), instance_id=0, joy=0, hat=0))
     assert g._shop_tab == "skins"
 

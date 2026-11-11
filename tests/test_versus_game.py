@@ -494,3 +494,53 @@ def test_a_crash_in_versus_says_it_was_versus(g):
     g.start_match()
     ctx = g.crash_context()
     assert ctx['run'] == 'versus on one screen' and ctx['round'] == '1 of 2' and 'mode' not in ctx
+
+
+# ---- a controller, all the way through ---------------------------------------------------------------
+
+def test_pads_go_with_the_window_from_the_menu_to_versus_and_back(monkeypatch, tmp_path):
+    """SDL says a pad is plugged in once, when the game starts; the game handed to versus was a new
+    one that had never heard it, so no pad worked there, nor in the menu after (Aman, 11 November)."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    menu = game.Game()
+    menu.input.joysticks[7] = pad_ = FakePad()
+    for handoff in ('versus', 'online', 'menu'):
+        nxt = game._next_game(handoff, menu)
+        assert nxt.input.pad(7) is not None and nxt.input.pad(7).device is pad_, handoff
+        if handoff == 'versus':
+            pad_.buttons = {0}
+            nxt.update(STEP)
+            assert nxt.lobby.devices == [7]                       # A joins, on the pad from the menu
+            pad_.buttons = set()
+        menu = nxt
+
+
+def test_b_with_no_one_joined_goes_back_to_the_menu(g):
+    pad_ = g.input.joysticks[7]
+    pad_.buttons = {1}                                            # B, from a pad that has not joined
+    g.update(STEP)
+    assert g.handoff == 'menu'
+
+
+def test_b_on_a_joined_pad_leaves_and_start_in_a_round_goes_back_to_the_lobby(g):
+    pad_ = g.input.joysticks[7]
+    _join(g, 7, 8)
+    pad_.buttons = {1}
+    g.update(STEP)
+    assert g.lobby.devices == [8] and g.handoff is None
+    pad_.buttons = set()
+    g.update(STEP)
+    _join(g, 7)
+    g.start_match()
+    pad_.buttons = {7}                                            # START
+    g.update(STEP)
+    assert g.vs == LOBBY
+
+
+def test_b_on_the_online_screen_goes_back_to_the_menu(monkeypatch, tmp_path):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = versus_game.build_net(game)()
+    g.input.joysticks[5] = pad_ = FakePad()
+    pad_.buttons = {1}
+    g.update(STEP)
+    assert g.handoff == 'menu'

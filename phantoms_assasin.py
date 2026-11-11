@@ -936,6 +936,13 @@ class InputState:
             wrapped = self._wrapped[instance_id] = pad.PadDevice(device)
         return wrapped
 
+    def adopt(self, other):
+        """Take over the pads *other* has open.  SDL says a pad is plugged in once, when the game
+        starts: a game handed the window later (FRIENDS > VERSUS, and back) has to be given them."""
+        self.joysticks = dict(other.joysticks)
+        self._wrapped = dict(other._wrapped)
+        self.last_device = other.last_device
+
     def super_on_pad(self):
         """RB is the sticky bomb's, unless a move has been bound to it."""
         return not any(SUPER_PAD in pad.controls_for(self.pad_bindings, a) for a in ACTIONS)
@@ -14879,6 +14886,14 @@ def _online(lobby=None):
     return versus_game.build_net(sys.modules[__name__], lobby)()
 
 
+def _next_game(handoff, old):
+    """The game the window goes to on *handoff* ('versus', 'online' or 'menu'), with the pads
+    *old* has open: no new game hears them plugged in again."""
+    new = _versus() if handoff == 'versus' else _online() if handoff == 'online' else _back_to_menu()
+    new.input.adopt(old.input)
+    return new
+
+
 def _back_to_menu():
     """The game again, straight to its menu: back from local versus."""
     game = Game()
@@ -14923,7 +14938,7 @@ def main(argv=None):
     try:
         handoff = game.run()
         while handoff is not None:              # FRIENDS -> versus, here or online, and back to the menu
-            game = (_versus() if handoff == 'versus' else _online() if handoff == 'online' else _back_to_menu())
+            game = _next_game(handoff, game)
             handoff = game.run()
     except SystemExit:
         raise

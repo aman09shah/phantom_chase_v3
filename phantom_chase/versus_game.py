@@ -192,14 +192,19 @@ def build(pa):
                 for device, control in fresh:
                     if control == 'join':
                         self.lobby.join(device)
-                    elif control == 'leave':
+                    elif control == 'leave' and device in self.lobby.devices:
                         self.lobby.leave(device)
+                    elif control == 'leave' and not self.lobby.devices:
+                        self.handoff = 'menu'           # B with no one in: back to the menu, as ESC
                     elif control == 'start' and len(self.lobby.devices) >= 2:
                         self.start_match()
                     elif control == 'mode':
                         self.two_phantoms = not self.two_phantoms
                     elif control == 'side':
                         self.teammates = not self.teammates
+                return
+            if self.vs in (INTRO, PLAYING, ROUND_OVER) and any(c == 'start' for _, c in fresh):
+                self.to_lobby()                         # START in a round: back to the lobby, as ESC
                 return
             if self.vs == INTRO:
                 self.timer -= dt
@@ -362,6 +367,7 @@ def build(pa):
                 ("RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
                  "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
                 (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),
+                ("START OR ESC: BACK TO THE LOBBY", 18, (170, 170, 200)),
             ] + ([("QUICK-CHAT: 1-6, OR HOLD VIEW + A B X Y", 18, (170, 170, 200))]
                  if getattr(self, 'chat', None) is not None else []))
 
@@ -424,8 +430,8 @@ def build(pa):
                 side = text_surface(self._side_words(), 24, (255, 220, 120))
                 pa.gfx.blit(screen, side, (WIDTH // 2 - side.get_width() // 2, HEIGHT - 155))
             ready = len(self.lobby.devices) >= 2
-            hint = text_surface("START / ENTER TO PLAY    B / BACKSPACE TO LEAVE    ESC: MENU" if ready else
-                                "TWO PLAYERS TO START", 24, (255, 255, 255) if ready else (160, 160, 180))
+            hint = text_surface("START: PLAY    B: LEAVE    ESC, OR B WITH NO ONE IN: MENU" if ready else
+                                "TWO PLAYERS TO START    ESC / B: MENU", 24, (255, 255, 255) if ready else (160, 160, 180))
             pa.gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 110))
 
     return VersusGame
@@ -633,12 +639,21 @@ def build_net(pa, lobby=None):
             fresh = self._pressed()
             if self.vs == ONLINE:                       # a pad: A goes, the stick or D-pad chooses
                 for _, control in fresh:
+                    if control == 'leave':
+                        self.handoff = 'menu'           # B: back, as ESC
+                        return
                     if control in ('join', 'start'):
                         self._online_go()
                     elif control in ('mode', 'right'):
                         self._switch(1)
                     elif control == 'left':
                         self._switch(-1)
+                return
+            if self.vs == NET_LOBBY and any(c == 'leave' for _, c in fresh):
+                self.handoff = 'menu'                   # B: out of the room, as ESC
+                return
+            if self.vs in (INTRO, PLAYING, ROUND_OVER) and self.net is not None and any(c == 'start' for _, c in fresh):
+                self.handoff = 'menu'                   # START in a match: out of the room
                 return
             if self.vs == NET_LOBBY:
                 self.net.poll()
@@ -723,7 +738,7 @@ def build_net(pa, lobby=None):
             if self.note:
                 note = text_surface(self.note, 24, (255, 90, 90))
                 pa.gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, 470))
-            keys = text_surface("LEFT / RIGHT  CHOOSE     ENTER / A  GO     ESC  BACK", 22, (170, 170, 200))
+            keys = text_surface("LEFT / RIGHT  CHOOSE     ENTER / A  GO     ESC / B  BACK", 22, (170, 170, 200))
             pa.gfx.blit(screen, keys, (WIDTH // 2 - keys.get_width() // 2, HEIGHT - 80))
 
         def _draw_round(self, screen):
@@ -784,7 +799,7 @@ def build_net(pa, lobby=None):
                 if self.net.players() >= 3:
                     lines.append((self._side_words(), 22, (255, 220, 120)))
                 ready = self.net.players() >= 2
-                lines.append(("START / ENTER TO PLAY    ESC TO LEAVE" if ready else "WAITING FOR A FRIEND TO JOIN",
+                lines.append(("START / ENTER TO PLAY    ESC / B TO LEAVE" if ready else "WAITING FOR A FRIEND TO JOIN    ESC / B TO LEAVE",
                               24, (255, 255, 255) if ready else (160, 160, 180)))
             else:
                 host = f"{self.net.host[0]}:{self.net.host[1]}"
@@ -797,7 +812,7 @@ def build_net(pa, lobby=None):
                 else:
                     lines += [(f"IN THE ROOM AS P{self.net.seat + 1}", 34, RGB[self.net.seat]),
                               ("WAITING FOR THE HOST TO START", 24, (200, 200, 230))]
-                lines.append(("ESC TO LEAVE", 22, (160, 160, 180)))
+                lines.append(("ESC / B TO LEAVE", 22, (160, 160, 180)))
             surfs = [text_surface(words, size, colour) for words, size, colour in lines]
             h = sum(surf.get_height() + 22 for surf in surfs) + 40
             w = max(surf.get_width() for surf in surfs) + 80

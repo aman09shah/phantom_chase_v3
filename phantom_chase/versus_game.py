@@ -195,6 +195,40 @@ def build(pa):
             was, self._latched = self._latched, None
             return keys if not isinstance(was, list) else [pa.merged_keys(a, b) for a, b in zip(was, keys)]
 
+        def eye_keys(self, i, device=None):
+            """The EYE keys player *i* holds: the right stick of their pad; on the keyboard I J K L,
+            or the mouse, which the Eye follows once it has moved.  *device* None: any of them."""
+            left, right, up, down = pa.EYE_KEYS
+            held = set()
+            pads = (list(self.input.joysticks) if device is None else [] if device == KEYBOARD else [device])
+            for d in pads:
+                found = self.input.pad(d)
+                for key, control in ((left, 'rs_left'), (right, 'rs_right'), (up, 'rs_up'), (down, 'rs_down')):
+                    try:
+                        if found is not None and found.held(control):
+                            held.add(key)
+                    except (pygame.error, KeyError, IndexError):
+                        pass
+            if device in (None, KEYBOARD):
+                pressed = pygame.key.get_pressed()
+                typed = {k for k in pa.EYE_KEYS if pressed[k]}
+                mouse = pa.mouse_pos()
+                if typed:
+                    self._eye_mouse = None                  # the keys have it
+                    held |= typed
+                elif mouse != getattr(self, '_eye_mouse_was', mouse):
+                    self._eye_mouse = mouse                 # the mouse moved: the Eye goes to it
+                self._eye_mouse_was = mouse
+                goal = getattr(self, '_eye_mouse', None)
+                if goal is not None and not typed and not held:
+                    eye = self.body_of(i).eye
+                    reach = pa.VERSUS_EYE_SPEED / 2
+                    if goal[0] < eye[0] - reach: held.add(left)
+                    if goal[0] > eye[0] + reach: held.add(right)
+                    if goal[1] < eye[1] - reach: held.add(up)
+                    if goal[1] > eye[1] + reach: held.add(down)
+            return held
+
         def slot_level(self, i):
             """The level of the bot playing slot *i*, or None for a person."""
             if i >= len(self.lobby.devices):
@@ -208,7 +242,10 @@ def build(pa):
             out = []
             for i, seat in enumerate(self.sim.seats):
                 if self.slot_level(i) is None:
-                    out.append(self.input.device_keys(pressed, self.lobby.devices[i]))
+                    keys = self.input.device_keys(pressed, self.lobby.devices[i])
+                    if seat.role == pa.Seat.PHANTOM:
+                        keys = pa.merged_keys(keys, pa.ActionKeys(self.eye_keys(i, self.lobby.devices[i])))
+                    out.append(keys)
                 elif people_only:
                     out.append(None)
                 elif seat.role == pa.Seat.RUNNER:
@@ -360,13 +397,20 @@ def build(pa):
             """The Phantom's buttons, on the device of player *i*, who steers it."""
             b = lambda action: self._button(i, action)
             return (f"PHANTOM:  TAP {b('dash')} POUNCE, HOLD SPRINT   {b('jump')} x2 JUMP   "
-                    f"{b('shoot')} FIRE   {b('breakthrough')} HELI")
+                    f"{b('holdback')} TURN BACK")
+
+        def eye_words(self, i):
+            """What moves player *i*'s Eye."""
+            devices = self.lobby.devices
+            device = devices[i] if i < len(devices) else KEYBOARD
+            on_pad = device != KEYBOARD and self.input.pad(device) is not None
+            return "RIGHT STICK" if on_pad else "MOUSE / I J K L"
 
         def phantom_tricks(self, i):
-            """The Phantom's three tricks, on the device of player *i*."""
+            """The Phantom's Eye and what it casts, on the device of player *i*."""
             b = lambda action: self._button(i, action)
-            return (f"TRICKS:  {b('super')} RAGE   {b('holdback')} + {b('super')} STEALTH   "
-                    f"{b('jump')} + {b('super')} PHASE")
+            return (f"ITS EYE:  {self.eye_words(i)} AIMS   {b('shoot')} WALL   {b('breakthrough')} STRIKE   "
+                    f"{b('super')} BLINK THERE")
 
         def runner_controls(self):
             """What a runner has beyond running and jumping, said once for every device."""
@@ -397,6 +441,7 @@ def build(pa):
                 if seat.role == pa.Seat.RUNNER and not seat.out:
                     seat.player.draw(screen, cam_x, t, blink=self.vs == PLAYING)
             self._draw_kits(cam_x, t)
+            self._draw_haunts(screen, cam_x, t)
             self.particles.draw(screen, cam_x)
             self._draw_tags(screen, cam_x)
             self._draw_hud(screen)
@@ -444,6 +489,47 @@ def build(pa):
             if seat.super_charge >= pa.SUPER_CHARGE:
                 return 'ready', 1.0
             return 'charging', seat.super_charge / pa.SUPER_CHARGE
+
+        def _draw_haunts(self, screen, cam_x, t):
+            """Each Phantom player's Eye, and what it has cast that is still in its tell: a wall's
+            outline rising, a strike's ring closing, a blink's outline where the body will be."""
+            sim = self.sim
+            for i, seat in enumerate(sim.seats):
+                if seat.role != pa.Seat.PHANTOM:
+                    continue
+                e = self.body_of(i)
+                if e is None or e.pilot is None:
+                    continue
+                colour = self.colour(i)
+                for h in e.haunts:
+                    done = 1 - h['frames'] / h['tell']
+                    x, y = h['x'] - cam_x, h['y']
+                    if h['kind'] == 'wall':
+                        w, full = pa.VERSUS_WALL_W, pa.VERSUS_WALL_H
+                        rise = int(full * done)
+                        pa.gfx.rect(screen, (60, 200, 220), (x - w // 2, y - full, w, full), 1)
+                        pa.gfx.blit(screen, alpha_rect(w, max(1, rise), (0, 255, 255, 120)), (x - w // 2, y - rise))
+                    elif h['kind'] == 'strike':
+                        r = pa.VERSUS_STRIKE_RADIUS
+                        pa.gfx.circle(screen, (255, 70, 70), (x, y), r, 2)
+                        pa.gfx.circle(screen, (255, 200, 120), (x, y), max(4, int(r * (1 - done))), 2)
+                        pa.gfx.line(screen, (255, 70, 70), (x, 0), (x, y - r), 1 + int(3 * done))
+                    elif h['kind'] == 'blink':
+                        on = int(t * 12) % 2 == 0
+                        w, hh = e.width + 8, e.height + 8
+                        pa.gfx.rect(screen, (220, 120, 255) if on else (140, 70, 200),
+                                    (x - w // 2, min(y, pa.GROUND_Y) - hh, w, hh), 2, border_radius=8)
+                        pa.gfx.line(screen, (140, 70, 200), (e.world_x - cam_x, e.y - e.height // 2),
+                                    (x, min(y, pa.GROUND_Y) - hh // 2), 1)
+                # the Eye: a reticle in the player's colour
+                ex, ey = e.eye
+                r = 13 + 2 * math.sin(t * 8)
+                pa.gfx.circle(screen, (10, 10, 20), (ex, ey), r + 2, 4)
+                pa.gfx.circle(screen, colour, (ex, ey), r, 2)
+                pa.gfx.circle(screen, colour, (ex, ey), 3)
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    pa.gfx.line(screen, colour, (ex + dx * (r + 3), ey + dy * (r + 3)),
+                                (ex + dx * (r + 10), ey + dy * (r + 10)), 2)
 
         POUNCE_RGB = (255, 60, 90)
 
@@ -501,25 +587,30 @@ def build(pa):
         SHOW_CLOCK = True                           # the round's clock and number (not in LEARN THE PHANTOM)
         BOMB_RGB = (255, 220, 60)
 
-        MOVE_WORDS = (('pounce', "POUNCE"), ('rage', "RAGE"), ('stealth', "STEALTH"), ('phase_shift', "PHASE"))
+        MOVE_WORDS = (('wall', "WALL"), ('strike', "STRIKE"), ('blink', "BLINK"))
+        DREAD_RGB = (190, 90, 255)
 
         @staticmethod
         def phantom_moves(e):
-            """What a person's Phantom has ready: {move: True/False}."""
-            out = {'pounce': e.pounce_ready()}
-            busy = e.current_ability is not None or e.telegraph is not None
-            for trick in ('rage', 'stealth', 'phase_shift'):
-                out[trick] = e.trick_ready(trick) and not busy
-            return out
+            """What a person's Phantom can do now: {move: True/False}."""
+            return {'pounce': e.pounce_ready(),
+                    'wall': e.dread >= pa.VERSUS_WALL_COST,
+                    'strike': e.dread >= pa.VERSUS_STRIKE_COST,
+                    'blink': e.dread >= pa.VERSUS_BLINK_COST and e.blink_ready()}
 
         def _draw_card_moves(self, screen, e, x, y):
-            """Under the Phantom's sprint: its pounce and its three tricks, lit when ready."""
+            """Under the Phantom's sprint: its Dread, and each cast lit while there is Dread for it."""
             ready = self.phantom_moves(e)
+            bw = 56
+            pa.gfx.rect(screen, (40, 30, 60), (x, y, bw, 10), border_radius=3)
+            pa.gfx.rect(screen, self.DREAD_RGB, (x, y, max(2, int(bw * e.dread / pa.VERSUS_DREAD_MAX)), 10),
+                        border_radius=3)
+            x += bw + 8
             for move, word in self.MOVE_WORDS:
-                lit = ready[move] and not e.jammed
-                surf = text_surface(word, 14, (255, 110, 150) if lit else (90, 80, 100))
+                lit = ready[move] and not e.jammed and not e.stunned
+                surf = text_surface(word, 14, self.DREAD_RGB if lit else (90, 80, 100))
                 pa.gfx.blit(screen, surf, (x, y - 1))
-                x += surf.get_width() + 10
+                x += surf.get_width() + 8
 
         def _draw_card_kit(self, screen, seat, x, y, t):
             """Under a runner's pips: their bomb's meter and whether their trap is ready."""
@@ -560,9 +651,9 @@ def build(pa):
                     share = max(0.0, min(1.0, e.sprint_fuel / full))
                     pa.gfx.rect(screen, (60, 30, 50), (x + 10, y + 36, 120, 10), border_radius=4)
                     pa.gfx.rect(screen, (255, 80, 120), (x + 10, y + 36, int(120 * share), 10), border_radius=4)
-                    call = "HELI READY" if rules.call_ready() else "HELI ..."
-                    pa.gfx.blit(screen, text_surface(call, 16, (255, 200, 120) if rules.call_ready() else (130, 110, 120)),
-                                (x + 140, y + 33))
+                    ready = e.pounce_ready() and not e.jammed
+                    pa.gfx.blit(screen, text_surface("POUNCE", 14, (255, 110, 150) if ready else (90, 80, 100)),
+                                (x + 138, y + 34))
                     self._draw_card_moves(screen, e, x + 10, y + 52)
                 elif not seat.out:
                     p = seat.player
@@ -960,6 +1051,8 @@ def build_net(pa, lobby=None):
                 return
             if self.vs == PLAYING:
                 keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
+                if self.sim.seats[self.net.seat].role == pa.Seat.PHANTOM:
+                    keys = pa.merged_keys(keys, pa.ActionKeys(self.eye_keys(self.net.seat)))
                 bits = netplay.mask(keys)
                 if self._viewing():                     # VIEW held: A B X Y are chat's
                     bits &= netplay.mask(game_keys_of(netplay.KEYS[1], netplay.KEYS[2]))
@@ -1127,8 +1220,7 @@ def build_practice(pa):
 
     class PhantomPractice(VersusGame):
         SHOW_CLOCK = False                          # no clock and no rounds: it waits on you
-        STEPS = ('back', 'sprint', 'pounce', 'air_jump', 'shoot', 'rage', 'stealth', 'phase_shift', 'heli',
-                 'catch')
+        STEPS = ('back', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'catch')
 
         def __init__(self):
             super().__init__()
@@ -1156,7 +1248,7 @@ def build_practice(pa):
 
         def seat_keys(self, people_only=False):
             """You steer the Phantom on any device; the bot runs."""
-            me = self.input.game_keys(pygame.key.get_pressed())
+            me = pa.merged_keys(self.input.game_keys(pygame.key.get_pressed()), pa.ActionKeys(self.eye_keys(0)))
             return [me, None if people_only else self._bots[1](self.sim, self.sim.seats[1])]
 
         def practice_step(self):
@@ -1174,6 +1266,10 @@ def build_practice(pa):
             key = {'super': pa.SUPER_KEY, 'breakthrough': pa.BREAKTHROUGH_KEY}.get(action)
             return pa.key_label(key if key else self.input.bindings[action]).upper()
 
+        def eye_label(self):
+            on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+            return "THE RIGHT STICK" if on_pad else "THE MOUSE, OR I J K L"
+
         def cue_words(self, step=None):
             L = self.label
             step = step or self.practice_step()
@@ -1182,12 +1278,11 @@ def build_practice(pa):
                 'sprint': f"HOLD {L('dash')} TO SPRINT.  IT RUNS ON A TANK",
                 'pounce': f"TAP {L('dash')} TO POUNCE: A LUNGE THAT CATCHES",
                 'air_jump': f"{L('jump')} TO JUMP, THEN {L('jump')} AGAIN IN THE AIR",
-                'shoot': f"{L('shoot')} FIRES A SHOT AT THE RUNNER",
-                'rage': f"{L('super')}: RAGE, A BURST OF SPEED",
-                'stealth': f"HOLD {L('holdback')} AND PRESS {L('super')}: STEALTH, HARD TO SEE",
-                'phase_shift': f"HOLD {L('jump')} AND PRESS {L('super')}: PHASE, THROUGH WALLS",
-                'heli': f"{L('breakthrough')}: CALL IN THE HELI TO BOMB THEM",
-                'catch': f"NOW CATCH THEM.  {L('dash')} TO POUNCE WHEN YOU ARE CLOSE",
+                'eye': f"YOUR EYE IS THE RETICLE.  MOVE IT WITH {self.eye_label()}",
+                'wall': f"{L('shoot')}: RAISE A WALL WHERE YOUR EYE IS.  PUT IT IN THEIR WAY",
+                'strike': f"{L('breakthrough')}: A STRIKE WHERE YOUR EYE IS.  AIM AHEAD OF THEM",
+                'blink': f"{L('super')}: BLINK TO YOUR EYE.  ALL THREE COST DREAD, WHICH REFILLS",
+                'catch': f"NOW CATCH THEM: WALL THEM IN, BLINK AHEAD, POUNCE ({L('dash')})",
             }.get(step, "YOU ARE READY TO HUNT")
 
         # ---- each frame ------------------------------------------------------------------
@@ -1221,12 +1316,9 @@ def build_practice(pa):
             self.step_at += 1
             self._count = 0
             e = self.sim.enemy
-            if e.current_ability is not None:
-                e._end_ability()
-            e.telegraph, e.telegraph_timer, e.announce_timer = None, 0, 0
-            e.trick_cooldowns.clear()
-            e.pounce_cooldown = 0
-            self.sim.rules.call_ready_at = 0
+            e.pounce_cooldown = e.blink_cooldown = 0
+            e.dread = float(pa.VERSUS_DREAD_MAX)
+            self._eye_was = tuple(e.eye)
 
         def _done(self, step):
             e, rules = self.sim.enemy, self.sim.rules
@@ -1243,12 +1335,15 @@ def build_practice(pa):
                 return e.pouncing > 0
             if step == 'air_jump':
                 return not e.on_ground and e.air_jumps == 0
-            if step == 'shoot':
-                return e.shot_charge > 0 or e.fireball_cooldown > 0
-            if step in ('rage', 'stealth', 'phase_shift'):
-                return step in (e.telegraph, e.current_ability)
-            if step == 'heli':
-                return any(ev[0] == 'call' for ev in rules.events)
+            if step == 'eye':
+                was = getattr(self, '_eye_was', None) or tuple(e.eye)
+                self._count += abs(e.eye[0] - was[0]) + abs(e.eye[1] - was[1])
+                self._eye_was = tuple(e.eye)
+                return self._count >= 300
+            if step in ('wall', 'strike'):
+                return any(ev[0] == 'cast' and ev[1] == step for ev in self.sim.haunt_events)
+            if step == 'blink':
+                return any(ev[0] == 'land' and ev[1] == 'blink' for ev in self.sim.haunt_events)
             if step == 'catch':
                 return self.sim.seats[1].out is not None
             return False

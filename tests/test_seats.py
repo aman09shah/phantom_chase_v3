@@ -119,39 +119,40 @@ def test_its_sprint_is_dash_and_it_jumps_on_jump():
     assert sim.enemy.y < game.GROUND_Y
 
 
-def test_it_shoots_when_its_player_presses_shoot_and_never_on_its_own():
-    sim = _hunted()
-    for _ in range(20 * 60):                       # long past when the controller would have
-        sim.step(1 / 60, [NO_KEYS, NO_KEYS])
-    assert not sim.enemy.fireballs and not sim.enemy.shot_charge
-    sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_f})])
-    assert sim.enemy.shot_charge
-
-
-def test_its_ability_is_super():
+def test_it_fires_no_shot_and_starts_no_trick_on_its_own_or_when_asked():
+    """A person's Phantom casts from its Eye (tests/test_phantom_kit.py): the scripted one's shot
+    and its cycle of tricks are not a person's."""
     sim = _hunted()
     e = sim.enemy
-    for _ in range(3 * 60):
-        sim.step(1 / 60, [NO_KEYS, NO_KEYS])
-    assert e.telegraph is None and e.current_ability is None      # not on its own
-    e.ability_cooldown, e.ability_cycle_timer = 0, 10_000
+    for frame in range(20 * 60):                   # long past when the controller would have
+        sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_f}) if frame % 50 == 0 else NO_KEYS])
+    assert not e.fireballs and not e.shot_charge
+    assert e.telegraph is None and e.current_ability is None
+
+
+def test_shoot_is_its_wall_and_super_its_blink():
+    sim = _hunted()
+    e = sim.enemy
+    e.dread = game.VERSUS_DREAD_MAX
     sim.step(1 / 60, [NO_KEYS, Keys({game.SUPER_KEY})])
-    sim.step(1 / 60, [NO_KEYS, NO_KEYS])                          # asked one frame, used the next
-    assert e.telegraph is not None or e.current_ability is not None
+    assert [h['kind'] for h in e.haunts] == ['blink']
 
 
 def test_a_person_s_phantom_draws_nothing_from_the_run_s_stream():
     """The controller's rolls are the run's stream's; a person's choices are not rolls."""
     class NoRolls:
         def __getattr__(self, name):
-            raise AssertionError(f'a person\'s Phantom rolled: {name}')
+            raise AssertionError(f"a person's Phantom rolled: {name}")
 
     sim = _hunted()
     sim.enemy.rng = NoRolls()
+    cast = 0
     for frame in range(30 * 60):
         sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_f}) if frame % 40 == 0 else
-                          Keys({game.SUPER_KEY}) if frame % 97 == 0 else NO_KEYS])
-    assert sim.enemy.fireball_cooldown > 0 or sim.enemy.fireballs        # and it did shoot
+                          Keys({game.SUPER_KEY}) if frame % 97 == 0 else
+                          Keys({game.BREAKTHROUGH_KEY}) if frame % 131 == 0 else NO_KEYS])
+        cast += len(sim.haunt_events)
+    assert cast > 0                                                     # and it did cast
 
 
 @pytest.mark.parametrize('roles', [(Seat.PHANTOM,), (Seat.RUNNER, Seat.PHANTOM, Seat.PHANTOM, Seat.PHANTOM)])

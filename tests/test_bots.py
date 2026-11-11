@@ -40,7 +40,7 @@ def _room(phantom_level, runner_level, seed, frames=75 * 60):
     sim.reset(seed=seed, seats=seats)
     pb = bots.PhantomBot(phantom_level, seed)
     rb = [bots.RunnerBot(runner_level, seed * 10 + k) for k in range(2)]
-    seen = {'pounce': 0, 'tricks': set(), 'calls': 0, 'trail': []}
+    seen = {'pounce': 0, 'casts': set(), 'trail': []}
     for _ in range(frames):
         if sim.rules.over:
             break
@@ -50,21 +50,18 @@ def _room(phantom_level, runner_level, seed, frames=75 * 60):
         sim.step(1 / 60, keys)
         e = sim.enemy
         seen['pounce'] += e.pouncing == game.VERSUS_POUNCE_FRAMES - 1
-        if e.current_ability:
-            seen['tricks'].add(e.current_ability)
-        seen['calls'] += any(ev[0] == 'call' for ev in sim.rules.events)
+        seen['casts'] |= {ev[1] for ev in sim.haunt_events if ev[0] == 'cast'}
         seen['trail'].append((round(e.world_x, 3), tuple(round(s.player.world_x, 3) for s in sim.seats[1:])))
     return sim, seen
 
 
-def test_a_phantom_bot_pounces_uses_its_tricks_and_calls_the_heli():
-    seen = {'pounce': 0, 'tricks': set(), 'calls': 0}
+def test_a_phantom_bot_pounces_and_casts_all_three_from_its_eye():
+    seen = {'pounce': 0, 'casts': set()}
     for seed in range(3):
         _, one = _room('hard', 'hard', 30 + seed)
         seen['pounce'] += one['pounce']
-        seen['tricks'] |= one['tricks']
-        seen['calls'] += one['calls']
-    assert seen['pounce'] > 0 and len(seen['tricks']) >= 2 and seen['calls'] > 0, seen
+        seen['casts'] |= one['casts']
+    assert seen['pounce'] > 0 and seen['casts'] == {'wall', 'strike', 'blink'}, seen
 
 
 def test_a_room_of_bots_plays_out_the_same_every_time():

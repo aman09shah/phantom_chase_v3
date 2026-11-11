@@ -708,8 +708,6 @@ VERSUS_ROUND_S = 75.0           # a round the runners last this long is theirs
 VERSUS_COOP_ROUNDS = 3          # rounds against the room's bot Phantom, everyone running in each
 VERSUS_SNARE_FRAMES = 60        # a runner hit by another's shot or dash is slowed this long...
 VERSUS_SNARE_PACE = 0.6         # ...to this share of their pace
-VERSUS_CALL_S = 7.0             # the Heli, called in by the Phantom's player, stays this long
-VERSUS_CALL_COOLDOWN_S = 25.0   # ...and can be called again this long after it was
 VERSUS_SPRINT_S = 3.0           # a person's Phantom sprints this long on a full tank...
 VERSUS_SPRINT_RECHARGE_S = 6.0  # ...which fills from empty in this long, not sprinting
 # A person's Phantom has moves of its own (Aman, 11 November: playing it was boring).
@@ -719,6 +717,35 @@ VERSUS_POUNCE_MULT = 3.0        # ...at this many times its pace...
 VERSUS_POUNCE_HOP = -6.0        # ...with a little hop off the ground...
 VERSUS_POUNCE_COOLDOWN_S = 2.5  # ...and can again this long after it lands
 VERSUS_PHANTOM_AIR_JUMPS = 1    # jumps it has in the air: a double jump
-# Its tricks, picked by the player (SUPER; with HOLDBACK held, stealth; with JUMP held, phase),
-# each ready again this long after it was used
-VERSUS_TRICK_COOLDOWN_S = {'rage': 10.0, 'stealth': 12.0, 'phase_shift': 8.0}
+# Its EYE: a reticle the player moves over the street ahead (right stick, mouse, or I J K L),
+# where its powers are cast.  They are paid for from DREAD, which fills by itself and when a
+# strike lands.  (The rethink of 11 November: Rage, Stealth and Phase are gone from a person's
+# Phantom, and so are its shot and the Heli it called in; these take their buttons.)
+VERSUS_EYE_SPEED = 16           # px a frame the Eye moves while it is pushed
+VERSUS_EYE_MARGIN = 30          # ...and how near the screen's edges it goes
+VERSUS_EYE_TOP = 110            # ...and its top, under the cards
+VERSUS_DREAD_MAX = 100
+VERSUS_DREAD_START = 50
+VERSUS_DREAD_PER_S = 10         # filled by itself: a wall every 2.5 s, if nothing else is bought
+VERSUS_DREAD_HIT = 20           # ...and by a strike that lands on a runner
+# WALL (SHOOT): a wall raised where the Eye is, on whatever ground is under it
+VERSUS_WALL_COST = 25
+VERSUS_WALL_TELL_FRAMES = 36    # its outline rises this long first: what a runner reads
+VERSUS_WALL_W = 50
+VERSUS_WALL_H = 80              # taller than a street wall: a good jump, or a second one
+VERSUS_WALL_CLEAR_PX = 120      # never this near a runner when it is asked for
+# STRIKE (B): a bolt from the sky where the Eye is; who is under it loses a pip and is slowed
+VERSUS_STRIKE_COST = 35
+VERSUS_STRIKE_TELL_FRAMES = 42  # its ring closes this long first
+VERSUS_STRIKE_RADIUS = 85
+VERSUS_STRIKE_DAMAGE = 1
+VERSUS_STRIKE_SNARE_FRAMES = 60
+# BLINK (SUPER): the body goes to where the Eye was when it was asked for
+VERSUS_BLINK_COST = 50
+VERSUS_BLINK_TELL_FRAMES = 30   # its outline stands there this long first: where it will be
+VERSUS_BLINK_COOLDOWN_S = 4.0
+VERSUS_BLINK_ARRIVE_FRAMES = 30 # arrived, it catches no one for this long: the blink sets a catch up
+# A runner's trap on a person's Phantom: what it is casting is spoiled, it loses Dread, and it
+# cannot cast for this long (the scripted Phantom's jam, whole seconds, locked a player out)
+VERSUS_JAM_FRAMES = 90
+VERSUS_JAM_DREAD = 25

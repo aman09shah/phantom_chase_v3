@@ -16,13 +16,17 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import SUPER_CHARGE
+from phantom_chase.tuning import (SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
+                                  VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
+                                  VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
 
 LEVELS = ('easy', 'normal', 'hard')
 LEVEL_NAMES = {'easy': "EASY", 'normal': "NORMAL", 'hard': "HARD"}
 
 JUMP, BACK, DASH, SHOOT, BOMB, CALL = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f,
                                        pygame.K_q, pygame.K_b)
+WALL, STRIKE, BLINK = SHOOT, CALL, BOMB             # a Phantom's casts are on those buttons
+EYE_LEFT, EYE_RIGHT, EYE_UP, EYE_DOWN = pygame.K_j, pygame.K_l, pygame.K_i, pygame.K_k
 TAP, REST = 2, 2                    # frames a tapped key is held, and let go after it
 
 # ---- what a runner bot is, by level -------------------------------------------------------------
@@ -34,10 +38,10 @@ RUNNER = {
 }
 # ---- and a Phantom bot ----------------------------------------------------------------------------
 PHANTOM = {
-    #          thinks every  pounces from-to (px)  tricks  fires  calls the Heli  sprints from (px)
-    'easy':   dict(think=20, pounce=(80, 120), trick=0.002, shoot=0.003, call=0.001, sprint_at=600),
-    'normal': dict(think=7, pounce=(60, 200), trick=0.012, shoot=0.012, call=0.006, sprint_at=340),
-    'hard':   dict(think=2, pounce=(50, 250), trick=0.025, shoot=0.025, call=0.02, sprint_at=260),
+    #          thinks every  pounces from-to (px)  casts (a think)  aims off by (px)  sprints from (px)
+    'easy':   dict(think=20, pounce=(80, 120), cast=0.08, aim=140, sprint_at=600),
+    'normal': dict(think=7, pounce=(60, 200), cast=0.2, aim=60, sprint_at=340),
+    'hard':   dict(think=2, pounce=(50, 250), cast=0.5, aim=12, sprint_at=260),
 }
 
 
@@ -174,6 +178,16 @@ class RunnerBot:
             elif getattr(p, 'jet_fuel', 0) > 0:
                 held.add(JUMP)                          # and the hover after it
 
+        # what the Phantom's player has cast: out of a strike's ring, away from a blink's outline
+        for e in (sim.phantoms() if hasattr(sim, 'phantoms') else ()):
+            for h in getattr(e, 'haunts', ()):
+                near = abs(h['x'] - p.world_x)
+                soon = h['frames'] < 10 + t['reaction']
+                if h['kind'] == 'strike' and near < VERSUS_STRIKE_RADIUS + 30 and soon and rng.random() < t['kit']:
+                    fingers.tap(DASH)
+                elif h['kind'] == 'blink' and 0 < h['x'] - p.world_x < 160 and soon and rng.random() < t['kit']:
+                    fingers.tap(JUMP, 10)
+
         # the Phantom, behind
         gap = seen['chaser']
         dash_ready = p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
@@ -219,11 +233,16 @@ class RunnerBot:
 
 
 class PhantomBot:
-    """A Phantom played by the game, with a person's Phantom's moves: on after the nearest
-    runner, back when they are behind it, sprinting from far off, pouncing when it is close,
-    jumping twice to reach them, its tricks, its shot and the Heli."""
+    """A Phantom played by the game, with a person's Phantom's moves.  Its body goes on after the
+    nearest runner, back when they are behind it, sprinting from far off, pouncing when it is
+    close, jumping twice to reach them.  Its Eye it keeps ahead of them, where they will be when
+    a cast lands, and casts what its Dread buys: a wall in their way, a strike on them, a blink
+    to just ahead of them."""
 
     role = 'phantom'
+    PLANS = (('wall', VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES, 150, WALL),
+             ('strike', VERSUS_STRIKE_COST, VERSUS_STRIKE_TELL_FRAMES, 0, STRIKE),
+             ('blink', VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, 70, BLINK))
 
     def __init__(self, level='normal', seed=0):
         self.level = level
@@ -234,6 +253,7 @@ class PhantomBot:
         self._think = 0
         self._sprint = False
         self._back = False
+        self._plan = None                   # (kind, tell, lead px, key, aim error) it is lining up
         self._frame = None
 
     def __call__(self, sim, seat, body):
@@ -260,22 +280,28 @@ class PhantomBot:
                 fingers.tap(JUMP)
             elif not body.on_ground and body.vy > 0 and dy < -40 and body.air_jumps > 0:
                 fingers.tap(JUMP)
-            busy = body.current_ability is not None or body.telegraph is not None
-            if not busy and not body.jammed:
-                if dy < -150 and body.trick_ready('phase_shift') and rng.random() < t['trick'] * 20:
-                    fingers.tap(JUMP, 6)
-                    fingers.tap(BOMB)
-                elif dx > 250 and body.trick_ready('rage') and rng.random() < t['trick'] * 10:
-                    fingers.tap(BOMB)
-                elif 100 < dx < 400 and body.trick_ready('stealth') and rng.random() < t['trick'] * 5:
-                    self._back = True               # stealth is SUPER with HOLDBACK held
-                    fingers.tap(BOMB)
-            if 150 < dx < 600 and rng.random() < t['shoot'] * t['think']:
-                fingers.tap(SHOOT)
-            rules = getattr(sim, 'rules', None)
-            if rules is not None and rules.call_ready() and rng.random() < t['call'] * t['think']:
-                fingers.tap(CALL)
+            if self._plan is None and not body.stunned and not body.jammed and rng.random() < t['cast']:
+                can = [p for p in self.PLANS if body.dread >= p[1] and (p[0] != 'blink' or (body.blink_ready() and dx > 260))]
+                if can:
+                    kind, _, tell, lead, key = rng.choice(can)
+                    self._plan = (kind, tell, lead, key, rng.uniform(-t['aim'], t['aim']))
+        # the Eye: to where the runner will be when the cast lands, and cast once it is there
         also = set()
+        if self._plan is not None:
+            kind, tell, lead, key, error = self._plan
+            cam = sim.camera.x
+            want_x = target.world_x + target.vx * tell + lead + error - cam
+            want_y = target.y - (target.height / 2 if kind == 'strike' else 0)
+            ex, ey = body.eye
+            reach = VERSUS_EYE_SPEED
+            if want_x < ex - reach: also.add(EYE_LEFT)
+            if want_x > ex + reach: also.add(EYE_RIGHT)
+            if want_y < ey - reach: also.add(EYE_UP)
+            if want_y > ey + reach: also.add(EYE_DOWN)
+            if not also & {EYE_LEFT, EYE_RIGHT, EYE_UP, EYE_DOWN} or not (0 < want_x < 1280):
+                if fingers.free(key):
+                    fingers.tap(key)
+                self._plan = None
         if self._back:
             also.add(BACK)
         if self._sprint and fingers.free(DASH):

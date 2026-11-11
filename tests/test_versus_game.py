@@ -609,8 +609,8 @@ def test_the_intro_names_each_side_s_buttons_on_the_phantom_s_own_device(g, monk
     hunter = g.match.phantom_seats()[0]
     assert g.lobby.devices[hunter] == 7                        # the first round's Phantom is on the pad
     words = " | ".join(_words(g, monkeypatch))
-    assert "TAP RT POUNCE, HOLD SPRINT" in words and "RB RAGE" in words and "B HELI" in words
-    assert "A + RB PHASE" in words
+    assert "TAP RT POUNCE, HOLD SPRINT" in words and "RIGHT STICK AIMS" in words
+    assert "X WALL" in words and "B STRIKE" in words and "RB BLINK" in words
     assert "BOMB" in words and "TRAP" in words
     assert "ITS TRICK" not in words
 
@@ -623,15 +623,72 @@ def test_the_intro_s_lines_fit_its_panel(g):
         assert versus_game.text_surface(line, 20, (255, 255, 255)).get_width() <= 700, line
 
 
-def test_the_phantom_s_card_lights_each_move_it_has_ready(g):
+def test_the_phantom_s_card_lights_each_cast_there_is_dread_for(g):
     _join(g, 7, KEYBOARD)
     g.start_match()
     e = g.sim.enemy
-    assert g.phantom_moves(e) == {'pounce': True, 'rage': True, 'stealth': True, 'phase_shift': True}
-    e.pounce_cooldown, e.trick_cooldowns['rage'] = 50, 50
+    e.dread = game.VERSUS_DREAD_MAX
+    assert g.phantom_moves(e) == {'pounce': True, 'wall': True, 'strike': True, 'blink': True}
+    e.dread = game.VERSUS_WALL_COST
     ready = g.phantom_moves(e)
-    assert not ready['pounce'] and not ready['rage'] and ready['stealth']
+    assert ready['wall'] and not ready['strike'] and not ready['blink']
+    e.pounce_cooldown = 50
+    assert not g.phantom_moves(e)['pounce']
     g.draw()
+
+
+def test_a_pad_s_right_stick_and_the_keyboard_s_ijkl_move_their_own_phantom_s_eye(g, monkeypatch):
+    _join(g, 7, KEYBOARD)
+    g.start_match()                                             # round 1: P1, on the pad, is the Phantom
+    g.vs = PLAYING
+    left, right, up, down = game.EYE_KEYS
+    g.input.joysticks[7].axes[2] = 1.0                          # right stick, pushed right
+    assert g.eye_keys(0, 7) == {right}
+    assert g.eye_keys(1, KEYBOARD) == set()
+    x = g.sim.enemy.eye[0]
+    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys())
+    g.update(STEP)
+    assert g.sim.enemy.eye[0] == x + game.VERSUS_EYE_SPEED
+    g.input.joysticks[7].axes[2] = 0.0
+    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys({up: True}))
+    assert g.eye_keys(1, KEYBOARD) == {up}
+
+
+def test_the_mouse_once_moved_draws_the_keyboard_s_eye_to_it(g, monkeypatch):
+    _join(g, KEYBOARD, 7)
+    g.start_match()
+    g.vs = PLAYING
+    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys())
+    left, right, up, down = game.EYE_KEYS
+    eye = g.sim.enemy.eye
+    where = [(int(eye[0]), int(eye[1]))]
+    monkeypatch.setattr(game, 'mouse_pos', lambda: where[0])
+    assert g.eye_keys(0, KEYBOARD) == set()                     # it has not moved: the Eye stays
+    where[0] = (int(eye[0]) + 200, int(eye[1]) - 200)
+    assert g.eye_keys(0, KEYBOARD) == {right, up}
+    for _ in range(40):
+        g.update(STEP)
+    assert abs(eye[0] - where[0][0]) <= game.VERSUS_EYE_SPEED and abs(eye[1] - where[0][1]) <= game.VERSUS_EYE_SPEED
+
+
+def test_the_eye_and_what_it_has_cast_are_drawn(g):
+    _join(g, 7, KEYBOARD)
+    g.start_match()
+    g.vs = PLAYING
+    e = g.sim.enemy
+    e.pilot = game.PhantomPad()
+    for kind, tell in (('wall', game.VERSUS_WALL_TELL_FRAMES), ('strike', game.VERSUS_STRIKE_TELL_FRAMES),
+                       ('blink', game.VERSUS_BLINK_TELL_FRAMES)):
+        e.haunts.append({'kind': kind, 'x': e.world_x + 300, 'y': game.GROUND_Y - 30.0, 'frames': tell // 2,
+                         'tell': tell})
+    drawn = []
+    real = game.gfx.circle
+    game.gfx.circle = lambda *a, **k: drawn.append(a) or real(*a, **k)
+    try:
+        g.draw()
+    finally:
+        game.gfx.circle = real
+    assert len(drawn) >= 5                                      # the Eye's rings and the strike's
 
 
 # ---- bots in the lobby (Aman, 11 November) -----------------------------------------------------

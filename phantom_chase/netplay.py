@@ -31,7 +31,9 @@ SEND_MAX = 64               # inputs in one message at most (the unacknowledged 
 
 # A player's input, one bit each: jump, Holdback, dash, shoot, Breakthrough (the Phantom's call),
 # super (the Phantom's trick)
-KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, pygame.K_q)
+KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, pygame.K_q,
+        pygame.K_j, pygame.K_l, pygame.K_i, pygame.K_k)     # ...and the Phantom's Eye: left, right, up, down
+WIDE = 2                    # bytes a frame's input takes on the wire (ten bits)
 
 INPUTS, DIGEST = 1, 2
 HELLO, WELCOME, START = 10, 11, 12      # the lobby's (NetLobby)
@@ -69,7 +71,7 @@ def digest(sim):
                     (p.world_x, p.y, p.vx, p.vy, p.health, p.coins, seat.out, seat.snared))
     e = sim.enemy
     if e is not None:
-        rows.append((e.world_x, e.y, e.vx, e.vy, e.stunned, e.stun_count))
+        rows.append((e.world_x, e.y, e.vx, e.vy, e.stunned, e.stun_count, e.dread, tuple(e.eye), len(e.haunts)))
     return zlib.crc32(repr(rows).encode())
 
 
@@ -153,7 +155,9 @@ class Session:
                 continue
             if kind == INPUTS:
                 _, _, who, first, ack, their_frame, count = _INPUTS.unpack_from(data)
-                self._take(who, first, data[_INPUTS.size:_INPUTS.size + count])
+                raw = data[_INPUTS.size:_INPUTS.size + count * WIDE]
+                self._take(who, first, [int.from_bytes(raw[k:k + WIDE], 'little')
+                                        for k in range(0, len(raw) - WIDE + 1, WIDE)])
                 if who in self.acked:
                     self.acked[who] = max(self.acked[who], ack)
                     self.their_frame[who] = max(self.their_frame[who], their_frame)
@@ -172,10 +176,11 @@ class Session:
         for seat in self.remotes + self.watchers:
             first = self.acked[seat] + 1
             last = min(self.confirmed[self.local], first + SEND_MAX - 1)
-            bits = bytes(mine[f] for f in range(first, last + 1))
+            frames = range(first, last + 1)
+            bits = b''.join(mine[f].to_bytes(WIDE, 'little') for f in frames)
             ack = self.confirmed[seat] if seat < self.seats else 0
             self.link.send(seat, _INPUTS.pack(INPUTS, self.epoch, self.local, first, ack,
-                                              self.frame, len(bits)) + bits)
+                                              self.frame, len(frames)) + bits)
 
     # ---- stepping ----------------------------------------------------------------------
     def _step(self, f, live):

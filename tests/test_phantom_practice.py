@@ -69,21 +69,22 @@ def test_each_move_waits_until_it_is_done_then_the_next_comes(p):
     _tap(p, JUMP)
     _next(p)
     order.append(p.practice_step())
-    _tap(p, SHOOT)
-    for _ in range(40):
+    _hold(p, [game.EYE_KEYS[0]], 12)                            # the Eye, pushed about
+    _hold(p, [game.EYE_KEYS[2]], 12)
+    _next(p)
+    order.append(p.practice_step())
+    _tap(p, SHOOT)                                              # a wall
+    _next(p)
+    order.append(p.practice_step())
+    _tap(p, CALL)                                               # a strike
+    _next(p)
+    order.append(p.practice_step())
+    _tap(p, SUPER)                                              # a blink: it lands after its tell
+    for _ in range(game.VERSUS_BLINK_TELL_FRAMES + 2):
         p.update(STEP)
     _next(p)
-    for trick, held in (('rage', ()), ('stealth', (BACK,)), ('phase_shift', (JUMP,))):
-        order.append(p.practice_step())
-        _hold(p, held, 2)
-        _hold(p, held + (SUPER,), 2)
-        _next(p)
     order.append(p.practice_step())
-    _tap(p, CALL)
-    _next(p)
-    order.append(p.practice_step())
-    assert order == ['back', 'sprint', 'pounce', 'air_jump', 'shoot', 'rage', 'stealth', 'phase_shift',
-                     'heli', 'catch']
+    assert order == ['back', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'catch']
 
 
 def test_doing_nothing_moves_nothing_on(p):
@@ -162,3 +163,14 @@ def test_there_is_no_clock_or_round_to_show(p, monkeypatch):
 
 def test_the_friends_strip_says_down_reaches_it(g):
     assert ("DOWN", "LEARN THE PHANTOM") in g.friends_keys()
+
+
+def test_every_cue_fits_its_panel_on_a_keyboard_and_on_a_pad(p):
+    from test_versus_game import FakePad
+    for device in ('keyboard', 'pad'):
+        if device == 'pad':
+            p.input.joysticks[3] = FakePad()
+            p.input.last_device = 'pad'
+        for step in p.STEPS:
+            wide = versus_game.text_surface(p.cue_words(step), 28, (255, 255, 255)).get_width()
+            assert wide <= 880, (device, step, wide)

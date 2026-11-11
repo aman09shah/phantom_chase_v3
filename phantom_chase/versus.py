@@ -12,7 +12,7 @@ are a first guess and every number is a setting in tuning.py.
 """
 
 from phantom_chase.screen import WIDTH
-from phantom_chase.tuning import (VERSUS_CALL_COOLDOWN_S, VERSUS_CALL_S, VERSUS_COOP_ROUNDS, VERSUS_EDGE_PX,
+from phantom_chase.tuning import (VERSUS_COOP_ROUNDS, VERSUS_EDGE_PX,
                                   VERSUS_LEAD_AT,
                                   VERSUS_PHANTOM_EDGE_PX, VERSUS_ROUND_S, VERSUS_SNARE_FRAMES,
                                   VERSUS_SNARE_PACE)
@@ -32,10 +32,8 @@ class VersusRules:
         self.round_frames = int(round_s * FPS)
         self.teammates = teammates  # the room's setting: runners as teammates cannot snare each other
         self.frames = 0
-        self.events = []            # this step's: ('snare', seat), ('out', seat, how), ('call', kind)
+        self.events = []            # this step's: ('snare', seat), ('out', seat, how)
         self.over = None            # 'phantom' (every runner out) or 'runners' (the clock ran out)
-        self.call_ready_at = 0      # the frame the Phantom may call in the Heli again
-        self.call_ends_at = None
 
     # ---- each step -----------------------------------------------------------------------
     def before(self, sim):
@@ -55,7 +53,6 @@ class VersusRules:
         for e in (sim.enemy, sim.rival):
             if e is not None:
                 e.world_x = max(e.world_x, cam.x + VERSUS_PHANTOM_EDGE_PX)    # the edge is theirs
-        self._call_in(sim)
         for seat in runners:
             p = seat.player
             how = (CAUGHT if events[seat]['caught'] else
@@ -99,27 +96,6 @@ class VersusRules:
         self.events.append(('snare', sim.seats.index(seat)))
         sim.sound.play('enemy_hit')
         sim.particles.emit(x, y, 12, (255, 200, 60), speed=(2, 6), life=(10, 22), size=(2, 4))
-
-    # ---- the Phantom's call ----------------------------------------------------------------
-    def call_ready(self):
-        return self.frames >= self.call_ready_at
-
-    def _call_in(self, sim):
-        """The Phantom's player calls in the Heli: it flies over for VERSUS_CALL_S, bombing the
-        runner nearest the Phantom, and leaves.  In a room the threats come only when called."""
-        heli = sim.heli_bomber
-        called = any(e.pilot.call_in for e in sim.pilot_bodies())     # either Phantom's player, one Heli
-        if called and self.call_ready():
-            heli.appear_time = sim.game_time
-            heli.drop_timer = sim.game_time - heli.drop_interval(sim.difficulty)   # its first bomb at once
-            self.call_ready_at = self.frames + int(VERSUS_CALL_COOLDOWN_S * FPS)
-            self.call_ends_at = self.frames + int(VERSUS_CALL_S * FPS)
-            self.events.append(('call', 'heli'))
-            sim.sound.play('phantom_tell')
-        if self.call_ends_at is not None and self.frames >= self.call_ends_at:
-            heli.active, heli.appear_time = False, float('inf')
-            self.call_ends_at = None
-
 
 # ---- the match: rounds, who is the Phantom, points ------------------------------------------
 

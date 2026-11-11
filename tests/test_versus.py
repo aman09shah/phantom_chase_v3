@@ -7,8 +7,8 @@ from phantom.headless import game
 from phantom.nulls import NO_KEYS, Keys
 from phantom.runner import make_sim
 from phantom_chase import versus
-from phantom_chase.tuning import (VERSUS_CALL_COOLDOWN_S, VERSUS_CALL_S, VERSUS_LEAD_AT, VERSUS_PHANTOM_EDGE_PX,
-                                  VERSUS_ROUND_S, VERSUS_SNARE_FRAMES, VERSUS_SNARE_PACE)
+from phantom_chase.tuning import (VERSUS_LEAD_AT, VERSUS_PHANTOM_EDGE_PX, VERSUS_ROUND_S, VERSUS_SNARE_FRAMES,
+                                  VERSUS_SNARE_PACE, VERSUS_STRIKE_TELL_FRAMES)
 
 Seat = game.Seat
 MAXED = {'shoot': 3, 'dash': 3, 'double_jump': 3, 'trap': 3, 'super': 1}
@@ -92,26 +92,18 @@ def test_dashing_through_another_runner_snares_them():
     assert b.snared == VERSUS_SNARE_FRAMES and a.snared == 0
 
 
-def test_the_heli_comes_only_when_the_phantom_calls_it_and_leaves_again():
+def test_no_heli_comes_to_a_room_and_the_phantom_s_b_is_its_strike():
+    """A room has no threat calendar, and the Heli a person's Phantom used to call in is gone:
+    B casts a strike where its Eye is."""
     back = Keys({pygame.K_LEFT})                           # the Phantom keeps away: the round goes on
     call = Keys({pygame.K_LEFT, game.BREAKTHROUGH_KEY})
     sim = _round(Seat.RUNNER, Seat.PHANTOM)
-    _steps(sim, 40 * 60, [NO_KEYS, back])
-    assert not sim.rules.over
-    assert not sim.heli_bomber.active                      # no calendar in a room
+    _steps(sim, 20 * 60, [NO_KEYS, back])
+    assert not sim.rules.over and not sim.heli_bomber.active
     sim.step(1 / 60, [NO_KEYS, call])
-    assert ('call', 'heli') in sim.rules.events
-    _steps(sim, 2, [NO_KEYS, back])
-    assert sim.heli_bomber.active
-    _steps(sim, int(VERSUS_CALL_S * 60), [NO_KEYS, back])
-    assert not sim.heli_bomber.active
-    sim.step(1 / 60, [NO_KEYS, call])                      # too soon
-    _steps(sim, 2, [NO_KEYS, back])
-    assert not sim.heli_bomber.active
-    _steps(sim, int((VERSUS_CALL_COOLDOWN_S - VERSUS_CALL_S) * 60), [NO_KEYS, back])
-    sim.step(1 / 60, [NO_KEYS, call])
-    _steps(sim, 2, [NO_KEYS, back])
-    assert sim.heli_bomber.active
+    assert ('cast', 'strike') == sim.haunt_events[0][:2]
+    _steps(sim, VERSUS_STRIKE_TELL_FRAMES + 2, [NO_KEYS, back])
+    assert not sim.heli_bomber.active and not sim.enemy.haunts
 
 
 def test_the_round_is_the_phantom_s_once_every_runner_is_out():

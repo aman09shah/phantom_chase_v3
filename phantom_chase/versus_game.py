@@ -1,0 +1,349 @@
+"""Local versus: two to four people on one screen, one of them the Phantom each round.
+
+The shell around phantom_chase/versus.py's rules: who has joined on which device, the rounds of
+a match, and drawing every runner on the one camera.  Built on the game itself (build(game)
+subclasses its Game), so the street, the bodies and the effects are the ones a run has; it never
+writes the save, and reads only the player's settings and bindings from it.
+
+    python phantoms_assasin.py --versus
+
+Join with JUMP (A, or SPACE on the keyboard), leave with B (BACKSPACE), start with START (ENTER)
+once two have joined.  ESC goes back to the lobby, and from the lobby closes the game.
+"""
+
+import random
+
+import pygame
+
+from phantom_chase import versus
+from phantom_chase.render import alpha_rect, text_surface
+from phantom_chase.screen import HEIGHT, WIDTH
+from phantom_chase.tuning import SHOP_ITEMS, VERSUS_SPRINT_S
+
+MAX_PLAYERS = 4
+COLOURS = ('cyan', 'pink', 'gold', 'green')                 # SKIN_COLOURS names, P1-P4
+RGB = ((0, 255, 255), (255, 60, 200), (255, 200, 50), (57, 255, 20))
+LOBBY, INTRO, PLAYING, ROUND_OVER, MATCH_OVER = 'lobby', 'intro', 'playing', 'round_over', 'match_over'
+INTRO_S = 3.0               # the round's name and who is the Phantom, over the held street
+ROUND_OVER_S = 3.5
+KEYBOARD = 'keyboard'
+
+
+def maxed_loadout(skin):
+    """Everyone plays maxed out (Aman, 22 October): every move and the armour at its top level,
+    read from the shop's own table so a new level is in versus the day it is in the shop."""
+    out = {key: len(levels) for key, _, _, levels in SHOP_ITEMS
+           if key in ('shoot', 'dash', 'double_jump', 'trap', 'armor_level', 'magnet_upgrade')}
+    out['super'] = 1
+    out['skin'] = skin
+    return out
+
+
+class Lobby:
+    """Who has joined, on what: a device each (KEYBOARD, or a pad's instance id)."""
+
+    def __init__(self):
+        self.devices = []
+
+    def join(self, device):
+        if device not in self.devices and len(self.devices) < MAX_PLAYERS:
+            self.devices.append(device)
+            return True
+        return False
+
+    def leave(self, device):
+        if device in self.devices:
+            self.devices.remove(device)
+
+
+def build(pa):
+    """The VersusGame class, on *pa*: the game module (phantoms_assasin)."""
+
+    class VersusGame(pa.Game):
+        """Local versus.  Its own screens (lobby, round, result) over the Game's machinery."""
+
+        def __init__(self):
+            super().__init__()
+            self.boot_screen.enabled = False
+            self.state = pa.STATE_PLAYING           # Game.advance steps update() in this state
+            self.lobby = Lobby()
+            self.vs = LOBBY
+            self.match = None
+            self.match_seed = 0
+            self.timer = 0.0
+            self.result = None
+            self._held = {}                         # device -> the controls it held last frame
+            self._lobby_keys = set()
+            self.sound.play_music('menu')
+
+        def _save(self, *args, **kwargs):
+            """Versus never writes the save."""
+
+        # ---- devices ----------------------------------------------------------------------
+        def _devices(self):
+            return [KEYBOARD] + list(self.input.joysticks)
+
+        def _controls(self, device):
+            """What a device holds that the lobby and menus care about: join, leave, start."""
+            if device == KEYBOARD:
+                pressed = pygame.key.get_pressed()
+                return {name for name, keys in (('join', (pygame.K_SPACE,)), ('leave', (pygame.K_BACKSPACE,)),
+                                                ('start', (pygame.K_RETURN, pygame.K_KP_ENTER)))
+                        if any(pressed[k] for k in keys)}
+            pad_device = self.input.pad(device)
+            if pad_device is None:
+                return set()
+            out = set()
+            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start')):
+                try:
+                    if pad_device.held(control):
+                        out.add(name)
+                except (pygame.error, KeyError, IndexError):
+                    pass
+            return out
+
+        def _pressed(self):
+            """(device, control) pressed afresh this frame, on every device."""
+            fresh = []
+            for device in self._devices():
+                now = self._controls(device)
+                fresh += [(device, c) for c in now - self._held.get(device, set())]
+                self._held[device] = now
+            return fresh
+
+        def seat_keys(self):
+            """Each player's keys this frame, from their own device, in player order."""
+            pressed = pygame.key.get_pressed()
+            return [self.input.device_keys(pressed, device) for device in self.lobby.devices]
+
+        # ---- events ----------------------------------------------------------------------
+        def handle_event(self, event):
+            if event.type == pygame.QUIT:
+                return False
+            if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+                self.input.handle_device(event)
+                if event.type == pygame.JOYDEVICEREMOVED and self.vs == LOBBY:
+                    self.lobby.leave(event.instance_id)
+                return True
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                if self.vs == LOBBY:
+                    return False
+                self.to_lobby()
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+                self.toggle_fullscreen()
+            return True
+
+        def to_lobby(self):
+            self.vs = LOBBY
+            self.match = None
+            self.sound.play_music('menu')
+
+        # ---- the match -------------------------------------------------------------------
+        def start_match(self):
+            self.match = versus.Match(len(self.lobby.devices))
+            self.match_seed = random.getrandbits(32)
+            self.start_round()
+
+        def start_round(self):
+            hunter = self.match.phantom()
+            seats = [pa.Seat(pa.Seat.PHANTOM) if i == hunter else pa.Seat(pa.Seat.RUNNER, maxed_loadout(COLOURS[i]))
+                     for i in range(self.match.players)]
+            self.sim.rules = versus.VersusRules()
+            self.sim.reset(seed=self.match_seed + self.match.round, seats=seats)
+            for seat in self.sim.runners:
+                seat.player.character = 'droid'     # told apart by colour: each player's own
+            self.vs, self.timer = INTRO, INTRO_S
+            self.sound.play_music('game')
+
+        def update(self, dt):
+            fresh = self._pressed()
+            if self.vs == LOBBY:
+                for device, control in fresh:
+                    if control == 'join':
+                        self.lobby.join(device)
+                    elif control == 'leave':
+                        self.lobby.leave(device)
+                    elif control == 'start' and len(self.lobby.devices) >= 2:
+                        self.start_match()
+                return
+            if self.vs == INTRO:
+                self.timer -= dt
+                if self.timer <= 0:
+                    self.vs = PLAYING
+            elif self.vs == PLAYING:
+                self.sim.step(dt, self.seat_keys())
+                if self.sim.rules.over:
+                    self.result = self.sim.rules.over
+                    self.match.score_round(self.sim.rules, self.sim.seats)
+                    self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
+            elif self.vs == ROUND_OVER:
+                self.particles.update()
+                self.timer -= dt
+                if self.timer <= 0:
+                    if self.match.done():
+                        self.vs = MATCH_OVER
+                        self.sound.play_music('menu')
+                    else:
+                        self.start_round()
+            elif self.vs == MATCH_OVER:
+                for device, control in fresh:
+                    if control == 'start':
+                        self.start_match()
+                    elif control == 'leave':
+                        self.to_lobby()
+
+        # ---- drawing ---------------------------------------------------------------------
+        def draw(self):
+            pa.frame_surface()
+            screen = pa.screen
+            pa.gfx.set_clip(screen, None)
+            if self.vs == LOBBY:
+                self._draw_lobby(screen)
+            else:
+                self._draw_round(screen)
+                if self.vs == INTRO:
+                    self._draw_intro(screen)
+                elif self.vs == ROUND_OVER:
+                    self._draw_round_over(screen)
+                elif self.vs == MATCH_OVER:
+                    self._draw_match_over(screen)
+            pa.present()
+
+        def _draw_round(self, screen):
+            sim, t = self.sim, pygame.time.get_ticks() / 1000
+            cam_x = self.camera.get_x()
+            self.background.draw(screen, cam_x, t, sim.game_time, world_x=cam_x + WIDTH / 2)
+            self._draw_grid(cam_x)
+            sim.world.draw(screen, cam_x, t)
+            for field in sim.rubble:
+                pa.shatter.draw_rubble(screen, cam_x, field)
+            e = sim.enemy
+            if e is not None:
+                e.draw(screen, cam_x, t)
+            if sim.heli_bomber:
+                sim.heli_bomber.draw(screen, cam_x, t)
+            for i, seat in enumerate(sim.seats):
+                if seat.role == pa.Seat.RUNNER and not seat.out:
+                    seat.player.draw(screen, cam_x, t, blink=self.vs == PLAYING)
+            self.particles.draw(screen, cam_x)
+            self._draw_tags(screen, cam_x)
+            self._draw_hud(screen)
+
+        def _draw_tags(self, screen, cam_x):
+            """P1-P4 over each body, in the player's colour; SLOWED over a snared runner."""
+            sim = self.sim
+            for i, seat in enumerate(sim.seats):
+                if seat.role == pa.Seat.PHANTOM:
+                    e = sim.enemy
+                    x, top = e.world_x - cam_x, e.y - e.height
+                    label = f"P{i + 1}  PHANTOM"
+                elif not seat.out:
+                    p = seat.player
+                    x, top = p.world_x - cam_x, p.y - p.height
+                    label = f"P{i + 1}" + ("  SLOWED" if seat.snared else "")
+                else:
+                    continue
+                tag = text_surface(label, 20, RGB[i])
+                left = min(max(4, int(x - tag.get_width() / 2)), WIDTH - tag.get_width() - 4)   # on screen
+                pa.gfx.blit(screen, tag, (left, int(top - 30)))
+
+        def _draw_hud(self, screen):
+            """Each player's card along the top, and the round's clock in the middle."""
+            sim, rules, match = self.sim, self.sim.rules, self.match
+            w = 230
+            for i, seat in enumerate(sim.seats):
+                x, y = 16 + i * (w + 12), 12
+                pa.gfx.blit(screen, alpha_rect(w, 64, (10, 10, 24, 190), 8), (x, y))
+                pa.gfx.rect(screen, RGB[i], (x, y, w, 64), 2, border_radius=8)
+                if seat.role == pa.Seat.PHANTOM:
+                    role, colour = "PHANTOM", (255, 80, 120)
+                elif seat.out:
+                    role, colour = "OUT", (140, 140, 160)
+                else:
+                    role, colour = "RUNNING", RGB[i]
+                pa.gfx.blit(screen, text_surface(f"P{i + 1}  {role}", 22, colour), (x + 10, y + 6))
+                pa.gfx.blit(screen, text_surface(f"{match.points[i]} PTS", 20, (230, 230, 240)), (x + w - 76, y + 8))
+                if seat.role == pa.Seat.PHANTOM:
+                    e = sim.enemy
+                    full = VERSUS_SPRINT_S * 60
+                    share = max(0.0, min(1.0, e.sprint_fuel / full))
+                    pa.gfx.rect(screen, (60, 30, 50), (x + 10, y + 38, 120, 10), border_radius=4)
+                    pa.gfx.rect(screen, (255, 80, 120), (x + 10, y + 38, int(120 * share), 10), border_radius=4)
+                    call = "HELI READY" if rules.call_ready() else "HELI ..."
+                    pa.gfx.blit(screen, text_surface(call, 16, (255, 200, 120) if rules.call_ready() else (130, 110, 120)),
+                                (x + 140, y + 36))
+                elif not seat.out:
+                    p = seat.player
+                    for k in range(p.max_health):
+                        lit = k < p.health
+                        pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (x + 10 + k * 16, y + 38, 12, 14),
+                                    border_radius=3)
+            left = max(0, rules.round_frames - rules.frames) / 60
+            clock = text_surface(f"{int(left // 60)}:{int(left % 60):02d}", 40, (240, 240, 255))
+            pa.gfx.blit(screen, clock, (WIDTH - clock.get_width() - 24, 14))
+            name = text_surface(f"ROUND {match.round + (self.vs != ROUND_OVER and self.vs != MATCH_OVER)}"
+                                f" OF {match.players}", 18, (180, 180, 210))
+            pa.gfx.blit(screen, name, (WIDTH - name.get_width() - 24, 60))
+
+        def _panel(self, screen, lines, top=200):
+            h = 70 + 46 * len(lines)
+            pa.gfx.blit(screen, alpha_rect(720, h, (8, 8, 20, 215), 14), (WIDTH // 2 - 360, top))
+            for k, (words, size, colour) in enumerate(lines):
+                s = text_surface(words, size, colour)
+                pa.gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, top + 30 + k * 46))
+
+        def _draw_intro(self, screen):
+            hunter = self.match.phantom()
+            self._panel(screen, [
+                (f"ROUND {self.match.round + 1}", 30, (200, 200, 230)),
+                (f"P{hunter + 1} IS THE PHANTOM", 52, RGB[hunter]),
+                ("PHANTOM: DASH SPRINTS  -  HOLDBACK TURNS BACK  -  SHOOT FIRES", 20, (220, 220, 235)),
+                ("SUPER: ITS TRICK  -  B: CALL IN THE HELI", 20, (220, 220, 235)),
+                ("RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
+                (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),
+            ])
+
+        def _draw_round_over(self, screen):
+            hunter = (self.match.round - 1) % self.match.players       # the round just scored
+            won = (f"P{hunter + 1} CAUGHT EVERYONE" if self.result == 'phantom' else "THE RUNNERS HELD OUT")
+            self._panel(screen, [(won, 46, (255, 255, 255)),
+                                 ("  ".join(f"P{i + 1}: {p}" for i, p in enumerate(self.match.points)), 28,
+                                  (220, 220, 240))])
+
+        def _draw_match_over(self, screen):
+            order = self.match.standings()
+            lines = [(f"P{order[0] + 1} WINS", 60, RGB[order[0]])]
+            lines += [(f"{rank + 1}.  P{i + 1}   {self.match.points[i]} PTS", 30, RGB[i]) for rank, i in enumerate(order)]
+            lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
+            self._panel(screen, lines, top=140)
+
+        def _draw_lobby(self, screen):
+            t = pygame.time.get_ticks() / 1000
+            self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
+            title = text_surface("VERSUS", 72, (255, 255, 255))
+            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 60))
+            sub = text_surface("ONE SCREEN, 2-4 PLAYERS, EVERYONE THE PHANTOM ONCE", 22, (200, 200, 230))
+            pa.gfx.blit(screen, sub, (WIDTH // 2 - sub.get_width() // 2, 150))
+            w = 260
+            left = WIDTH // 2 - (MAX_PLAYERS * w + (MAX_PLAYERS - 1) * 16) // 2
+            for i in range(MAX_PLAYERS):
+                x, y = left + i * (w + 16), 240
+                joined = i < len(self.lobby.devices)
+                pa.gfx.blit(screen, alpha_rect(w, 260, (10, 10, 24, 200), 14), (x, y))
+                pa.gfx.rect(screen, RGB[i] if joined else (70, 70, 90), (x, y, w, 260), 3, border_radius=14)
+                name = text_surface(f"P{i + 1}", 48, RGB[i] if joined else (90, 90, 110))
+                pa.gfx.blit(screen, name, (x + w // 2 - name.get_width() // 2, y + 30))
+                if joined:
+                    device = self.lobby.devices[i]
+                    what = "KEYBOARD" if device == KEYBOARD else (self.input.pad(device).name.upper()[:18]
+                                                                  if self.input.pad(device) else "CONTROLLER")
+                    label = text_surface(what, 20, (230, 230, 240))
+                else:
+                    label = text_surface("PRESS A / SPACE", 20, (150, 150, 170))
+                pa.gfx.blit(screen, label, (x + w // 2 - label.get_width() // 2, y + 150))
+            ready = len(self.lobby.devices) >= 2
+            hint = text_surface("START / ENTER TO PLAY    B / BACKSPACE TO LEAVE    ESC TO QUIT" if ready else
+                                "TWO PLAYERS TO START", 24, (255, 255, 255) if ready else (160, 160, 180))
+            pa.gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 110))
+
+    return VersusGame

@@ -1,0 +1,171 @@
+"""Local versus's shell (phantom_chase/versus_game.py): the lobby, the rounds, the devices."""
+
+import os
+
+import pytest
+
+from phantom.headless import game
+from phantom_chase import versus, versus_game
+from phantom_chase.versus_game import INTRO, INTRO_S, KEYBOARD, LOBBY, MATCH_OVER, PLAYING, ROUND_OVER
+
+pg = game.pygame
+STEP = 1 / 60
+
+
+class FakePad:
+    """A raw joystick with Xbox numbering: A 0, B 1, X 2, Y 3, LB 4, RB 5, START 7."""
+
+    def __init__(self, name="Xbox Controller"):
+        self._name, self.buttons, self.axes, self.hat = name, set(), [0.0] * 6, (0, 0)
+
+    def get_name(self): return self._name
+    def get_numbuttons(self): return 12
+    def get_button(self, i): return i in self.buttons
+    def get_numhats(self): return 1
+    def get_hat(self, i): return self.hat
+    def get_numaxes(self): return 6
+    def get_axis(self, i): return self.axes[i]
+
+
+class NoKeys(dict):
+    def __missing__(self, key):
+        return False
+
+
+@pytest.fixture
+def g(monkeypatch, tmp_path):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    shell = versus_game.build(game)()
+    shell.input.joysticks[7] = FakePad()
+    shell.input.joysticks[8] = FakePad("PS5 Controller")
+    return shell
+
+
+def _join(g, *devices):
+    for device in devices:
+        assert g.lobby.join(device)
+
+
+# ---- one device each ---------------------------------------------------------------------------
+
+def test_each_device_is_read_on_its_own(g):
+    pressed = NoKeys({pg.K_SPACE: True})
+    g.input.joysticks[7].buttons = {2}                              # X: shoot, on the first pad
+    kb, first, second = (g.input.device_keys(pressed, d) for d in (KEYBOARD, 7, 8))
+    assert kb[pg.K_SPACE] and not kb[pg.K_f]
+    assert first[pg.K_f] and not first[pg.K_SPACE]
+    assert not second[pg.K_f] and not second[pg.K_SPACE]
+    assert not g.input.device_keys(pressed, 99)[pg.K_SPACE]         # a pad that is gone holds nothing
+
+
+def test_a_pad_s_b_and_rb_are_its_call_and_its_trick(g):
+    g.input.joysticks[7].buttons = {1, 5}
+    keys = g.input.device_keys(NoKeys(), 7)
+    assert keys[game.BREAKTHROUGH_KEY] and keys[game.SUPER_KEY]
+
+
+# ---- the lobby ---------------------------------------------------------------------------------
+
+def test_players_join_with_a_and_start_once_two_have(g, monkeypatch):
+    held = {KEYBOARD: set(), 7: set(), 8: set()}
+    monkeypatch.setattr(g, '_controls', lambda device: held.get(device, set()))
+    held[7] = {'start'}
+    g.update(STEP)
+    assert g.vs == LOBBY                                             # no one has joined
+    held[7] = {'join'}
+    g.update(STEP)
+    held[7] = set()
+    g.update(STEP)
+    held[7] = {'start'}
+    g.update(STEP)
+    assert g.lobby.devices == [7] and g.vs == LOBBY                  # one is not a match
+    held[KEYBOARD] = {'join'}
+    g.update(STEP)
+    held[7] = set()
+    g.update(STEP)
+    held[7] = {'start'}
+    g.update(STEP)
+    assert g.lobby.devices == [7, KEYBOARD] and g.vs == INTRO
+
+
+def test_a_fifth_player_waits(g):
+    _join(g, KEYBOARD, 7, 8, 9)
+    assert not g.lobby.join(10)
+
+
+# ---- a match -----------------------------------------------------------------------------------
+
+def _play_round(g, frames=None):
+    for _ in range(int(INTRO_S * 60) + 2):
+        g.update(STEP)
+    assert g.vs == PLAYING
+    g.sim.rules.round_frames = 120 if frames is None else frames
+    while g.vs == PLAYING:
+        g.update(STEP)
+
+
+def test_everyone_is_the_phantom_once_and_the_match_ends(g):
+    _join(g, KEYBOARD, 7, 8)
+    g.start_match()
+    hunters = []
+    while g.vs != MATCH_OVER:
+        assert g.vs == INTRO
+        hunters.append(next(i for i, s in enumerate(g.sim.seats) if s.role == game.Seat.PHANTOM))
+        _play_round(g)
+        assert g.vs == ROUND_OVER
+        for _ in range(int(versus_game.ROUND_OVER_S * 60) + 2):
+            g.update(STEP)
+    assert hunters == [0, 1, 2]
+    assert sum(g.match.points) > 0
+
+
+def test_every_runner_plays_maxed_out_in_their_own_colour(g):
+    _join(g, KEYBOARD, 7, 8)
+    g.start_match()
+    runners = g.sim.runners
+    assert [s.player.skin_color for s in runners] == ['pink', 'gold']
+    for seat in runners:
+        assert seat.player.can_trap and seat.player.aero_dash and seat.player.can_super
+        assert seat.player.max_health > game.Player(0, 0).max_health
+
+
+def test_each_round_is_a_new_street_and_the_same_street_for_everyone_in_it(g):
+    _join(g, KEYBOARD, 7)
+    g.start_match()
+    street = lambda: [(p.x, p.y, p.width) for p in g.sim.world.platforms] + [(o.x, o.otype) for o in g.sim.world.obstacles]
+    first = street()
+    _play_round(g)
+    for _ in range(int(versus_game.ROUND_OVER_S * 60) + 2):
+        g.update(STEP)
+    assert street()[:len(first)] != first
+
+
+def test_versus_never_writes_the_save(g, tmp_path):
+    _join(g, KEYBOARD, 7)
+    g.start_match()
+    _play_round(g)
+    g._save()
+    assert not os.path.exists(tmp_path / "save.json")
+
+
+def test_escape_goes_back_to_the_lobby_and_from_there_closes(g):
+    _join(g, KEYBOARD, 7)
+    g.start_match()
+    esc = pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE, mod=0, unicode='', scancode=0)
+    assert g.handle_event(esc) and g.vs == LOBBY
+    assert g.handle_event(esc) is False
+
+
+@pytest.mark.parametrize('stage', [LOBBY, INTRO, PLAYING, ROUND_OVER, MATCH_OVER])
+def test_every_screen_draws(g, stage):
+    _join(g, KEYBOARD, 7, 8)
+    if stage != LOBBY:
+        g.start_match()
+        for _ in range(30):
+            g.update(STEP)
+        if stage != INTRO:
+            _play_round(g, frames=600 if stage == PLAYING else 60)
+        if stage == MATCH_OVER:
+            g.match.round = g.match.players
+        g.vs = stage
+    g.draw()

@@ -883,6 +883,45 @@ class InputState:
             held.append(SUPER_KEY)
         return ActionKeys(held)
 
+    def device_keys(self, pressed, device='keyboard'):
+        """The keys one device holds, on its own: the keyboard (with the player's bindings), or
+        the pad with that instance id.  Local versus gives every player a device of their own,
+        where game_keys() reads them all as one."""
+        held = []
+        if device == 'keyboard':
+            for action in ACTIONS:
+                if any(pressed[k] for k in self.keys_for(action)):
+                    held.append(DEFAULT_BINDINGS[action])
+            held += [k for k in (BREAKTHROUGH_KEY, SUPER_KEY) if pressed[k]]
+            return ActionKeys(held)
+        device = self.pad(device)
+        if device is None:
+            return ActionKeys(())
+
+        def on(control):
+            try:
+                return device.held(control)
+            except (pygame.error, KeyError, IndexError):
+                return False
+        for action in ACTIONS:
+            if any(on(c) for c in pad.controls_for(self.pad_bindings, action)):
+                held.append(DEFAULT_BINDINGS[action])
+        if on(pad.BREAKTHROUGH):
+            held.append(BREAKTHROUGH_KEY)
+        if self.super_on_pad() and on(SUPER_PAD):
+            held.append(SUPER_KEY)
+        return ActionKeys(held)
+
+    def pad(self, instance_id):
+        """The connected pad with *instance_id*, as a PadDevice; None if it is not connected."""
+        device = self.joysticks.get(instance_id)
+        if device is None or isinstance(device, pad.PadDevice):
+            return device
+        wrapped = self._wrapped.get(instance_id)
+        if wrapped is None or wrapped.device is not device:
+            wrapped = self._wrapped[instance_id] = pad.PadDevice(device)
+        return wrapped
+
     def super_on_pad(self):
         """RB is the sticky bomb's, unless a move has been bound to it."""
         return not any(SUPER_PAD in pad.controls_for(self.pad_bindings, a) for a in ACTIONS)
@@ -14566,12 +14605,19 @@ def main(argv=None):
     ap.add_argument("--mode", choices=MODES,
                     help="who chases you: rookie (scripted) or hunter (the learned chaser); "
                          "default: the last one played")
+    ap.add_argument("--versus", action="store_true",
+                    help="local versus: 2-4 players on one screen, a controller each (or the keyboard)")
     args = ap.parse_args(argv)
 
-    game = Game()
-    if args.mode:
-        game.set_mode(args.mode)
-    print(f"mode: {game.settings['mode']}")
+    if args.versus:
+        from phantom_chase import versus_game
+        game = versus_game.build(sys.modules[__name__])()
+        print("local versus: join with A (or SPACE), start with START (or ENTER)")
+    else:
+        game = Game()
+        if args.mode:
+            game.set_mode(args.mode)
+        print(f"mode: {game.settings['mode']}")
     sys.excepthook = report_crash           # for anything outside the loop below
     crash.install_native(CRASH_DIR)         # and anything below Python, in SDL or a driver
     _fine_system_timer()

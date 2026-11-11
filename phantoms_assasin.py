@@ -7535,8 +7535,10 @@ class SimCore:
 
     @property
     def time_scale(self):
-        """How fast the world runs for the shell: slowed while the throw is lined up."""
-        return SUPER_TIME_SCALE if self.super_slow > 0 else 1.0
+        """How fast the world runs for the shell: slowed while any runner lines up a throw (in a
+        room it is everyone's world, so one player's slow is the room's)."""
+        slowing = any(getattr(seat, 'super_slow', 0) > 0 for seat in self.seats if seat.role == Seat.RUNNER)
+        return SUPER_TIME_SCALE if slowing else 1.0
 
     def _bomb_targets(self):
         """What a bomb sticks to: the Phantom and its echo, a little generously."""

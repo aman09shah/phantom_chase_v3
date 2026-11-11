@@ -203,3 +203,13 @@ def test_either_phantom_catches_and_each_goes_for_the_runner_nearest_it():
 def test_with_one_phantom_seat_there_is_no_rival():
     assert _room(Seat.RUNNER, Seat.PHANTOM).rival is None
     assert make_sim().reset(seed=2).rival is None
+
+
+def test_any_runner_lining_up_a_bomb_slows_the_room():
+    """With a Phantom in the first seat, the slow of a runner's bomb never reached the shell:
+    time_scale read whichever seat the sim was left on."""
+    sim = _room(Seat.PHANTOM, Seat.RUNNER, Seat.RUNNER)
+    assert sim.time_scale == 1.0
+    sim.seats[2].super_slow = game.SUPER_AIM_FRAMES
+    sim.step(1 / 60, [NO_KEYS] * 3)
+    assert sim.time_scale == game.SUPER_TIME_SCALE

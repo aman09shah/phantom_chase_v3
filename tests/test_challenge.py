@@ -91,7 +91,7 @@ def g(monkeypatch, tmp_path):
     return shell
 
 
-def _play_out(g, kind='cautious', limit=150 * 60):
+def _play_out(g, kind='cautious', limit=600 * 60):
     """Play the run under way with a scripted runner until its card comes up."""
     player = make_player(kind, 2)
     g._runin = 0
@@ -175,3 +175,58 @@ def test_online_versus_is_handed_the_window_from_friends(g):
     g.open_friends()
     g.friends_go('online')
     assert g.handoff == 'online'
+
+
+# ---- the whole kit: a challenge plays the game as it is ----------------------------------------
+
+def test_a_challenge_runner_has_every_move_at_its_top_level_the_trap_and_the_bomb():
+    """Challenges played by the Daily Run's kit: one jump of boots, no hover, no trap, no bomb."""
+    sim = challenge.setup(make_sim(), 9)
+    p = sim.player
+    assert p.can_super and p.can_trap and p.jet_fuel_max > 0 and p.can_double_jump
+    for key, _, _, levels in game.SHOP_ITEMS:
+        if key in ('shoot', 'dash', 'double_jump', 'trap', 'armor_level'):
+            assert challenge.CHALLENGE_LOADOUT[key] == len(levels), key
+
+
+def test_the_bomb_s_key_goes_in_the_code_and_comes_back_out():
+    keys = challenge.Held(challenge.mask({**{k: False for k in challenge.KEYS}, game.SUPER_KEY: True}))
+    assert keys[game.SUPER_KEY]
+    ch = Challenge(1, inputs=[challenge.mask({**{k: False for k in challenge.KEYS}, game.SUPER_KEY: True})] * 3)
+    assert challenge.Held(challenge.decode(challenge.encode(ch)).inputs[0])[game.SUPER_KEY]
+
+
+def test_a_run_that_sets_off_a_bomb_and_throws_a_trap_replays_exactly():
+    sim = challenge.setup(make_sim(), 31)
+    sim.god = True
+    sim.super_charge = game.SUPER_CHARGE                        # both start full: the replay is the test
+    player, inputs, trail = make_player('gunner', 2), [], []
+    for frame in range(40 * 60):
+        keys = player(sim, frame)
+        held = {k: keys[k] for k in challenge.KEYS}
+        if frame % 400 in (200, 230, 330):                      # the bomb: slow, throw, set off
+            held[game.SUPER_KEY] = True
+        if frame % 300 in range(100, 112):                      # Holdback held, a shot to throw the trap
+            held[pg.K_LEFT] = True
+            held[pg.K_f] = frame % 300 == 108
+        inputs.append(challenge.mask(held))
+        sim.step(1 / 60, challenge.Held(inputs[-1]))
+        trail.append((round(sim.player.world_x, 4), round(sim.player.y, 4)))
+    assert sim.bombs_set_off and sim.traps_thrown, 'the run needs a bomb set off and a trap thrown'
+    twin = challenge.setup(make_sim(), 31)
+    twin.god, twin.super_charge = True, game.SUPER_CHARGE
+    ghost = Ghost(Challenge(31, inputs=inputs), twin)
+    seen = []
+    for frame in range(1, len(trail) + 1):
+        ghost.advance_to(frame)
+        seen.append((round(ghost.player.world_x, 4), round(ghost.player.y, 4)))
+    assert seen == trail
+
+
+def test_in_the_game_a_challenge_s_trap_is_never_aimed_so_its_ghost_throws_it_the_same(g):
+    g.friends_go('new')
+    g._mouse_aim = True                                         # the mouse has moved: an ordinary run aims by it
+    g._runin = 0
+    g.input.game_keys = lambda pressed: game.ActionKeys(())
+    g.advance(g.STEP)
+    assert g.sim.trap_aim is None

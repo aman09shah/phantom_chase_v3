@@ -677,6 +677,18 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 )
 
 # ---- multiplayer -------------------------------------------------------------------------------
+# Everyone in a room, and both sides of a friend challenge, plays maxed out (Aman, 22 October):
+# every move and the armour at the shop's top level, read from the shop's own table so a new
+# level is in the moment it is in the shop, and the sticky bomb.
+MAXED_LINES = ('shoot', 'dash', 'double_jump', 'trap', 'armor_level', 'magnet_upgrade')
+
+
+def maxed_loadout():
+    out = {key: len(levels) for key, _, _, levels in SHOP_ITEMS if key in MAXED_LINES}
+    out.update(SUPER_LOADOUT)
+    return out
+
+
 VERSUS_SPAWN_GAP = 60           # px between runners at the start of a run with more than one
 VERSUS_LEAD_AT = 760            # px from the screen's left where the runner furthest on is held
 VERSUS_EDGE_PX = 0              # a runner wholly past the left edge by this much is caught

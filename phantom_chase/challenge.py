@@ -8,8 +8,8 @@ inputs (phantom/seeding.py, SimCore.rng), and the inputs are a few hundred bytes
 positions would be several thousand.  No server: the code goes on the clipboard, and from there
 into WhatsApp or Discord.
 
-Both play by the Daily Run's rules (CHALLENGE_LOADOUT, the scripted Phantom, one life, no score
-upgrades), so a challenge is the street and the runner, nothing bought.
+Both play the whole kit maxed out (CHALLENGE_LOADOUT), with the scripted Phantom, one life, no score
+upgrades: the same moves for both, so a challenge is the street and the runner, nothing bought.
 """
 
 import base64
@@ -18,14 +18,14 @@ import zlib
 
 import pygame
 
-from phantom_chase.tuning import DAILY_LOADOUT
+from phantom_chase.tuning import maxed_loadout
 
 PREFIX = 'PHANTOM-'
-FORMAT = 1                      # the code's own layout
-CHALLENGE_LOADOUT = dict(DAILY_LOADOUT)
+FORMAT = 2                      # the code's own layout (2: the bomb's key, the whole kit)
+CHALLENGE_LOADOUT = maxed_loadout()     # the game as it is: every move at its top, trap, hover, bomb
 NAME_MAX = 12
-# The inputs a run reads, one bit each: jump, Holdback, dash, shoot, Breakthrough
-KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b)
+# The inputs a run reads, one bit each: jump, Holdback, dash, shoot, Breakthrough, the bomb
+KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, pygame.K_q)
 
 
 class ChallengeError(ValueError):
@@ -155,7 +155,7 @@ class Ghost:
 
 
 def setup(sim, seed):
-    """Make *sim* a challenge's: the Daily Run's rules on the street *seed*.  Returns it reset."""
+    """Make *sim* a challenge's: one life, every move maxed out, on the street *seed*.  Returns it reset."""
     sim.world_seed = seed
     sim.owned_abilities = dict(CHALLENGE_LOADOUT)
     sim.controller_factory = None

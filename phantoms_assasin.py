@@ -742,7 +742,7 @@ DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'holdback': pygame.K_LEFT,
 # what names it reads this, so nothing types its key in
 BREAKTHROUGH_KEY = pygame.K_b
 SUPER_KEY = pygame.K_q          # the sticky bomb, as fixed as Breakthrough's for now
-SUPER_PAD = 'rb'                # ...and RB on a pad, unless the player has given RB to a move
+SUPER_PAD = pad.SUPER           # ...and RB on a pad, unless the player has given RB to a move
 ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'holdback': (pygame.K_a,),
                   'dash': (pygame.K_RSHIFT,), 'shoot': ()}
 RESERVED_KEYS = (pygame.K_ESCAPE, pygame.K_p, pygame.K_m, pygame.K_F11, pygame.K_RETURN)
@@ -9967,6 +9967,8 @@ class Game:
         p = self.player
         if p is None or not p.can_trap:
             return None
+        if getattr(self, 'challenge', None) is not None:
+            return None                 # a challenge's code holds keys, not aim: its ghost lobs the same
         if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
             stick = self.input.aim_stick()
             return None if stick is None else ('stick', *stick)
@@ -11532,7 +11534,7 @@ class Game:
     FRIENDS = ('new', 'paste', 'versus', 'online')
     FRIENDS_INFO = {
         'new': ("CHALLENGE", (0, 255, 255), "A FRIEND",
-                ["A new street, by the", "Daily Run's rules.", "At the end your run is a code:", "paste it to them."]),
+                ["A new street, one life,", "every move maxed out.", "At the end your run is a code:", "paste it to them."]),
         'paste': ("ANSWER", (255, 60, 200), "A FRIEND'S CODE",
                   ["Copy the code they sent,", "then pick this.", "Their ghost runs beside you", "on their street."]),
         'versus': ("VERSUS", (255, 200, 50), "ON THIS SCREEN",

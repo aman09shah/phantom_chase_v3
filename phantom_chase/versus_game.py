@@ -20,7 +20,8 @@ import pygame
 from phantom_chase import netplay, versus
 from phantom_chase.render import alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import SHOP_ITEMS, VERSUS_SPRINT_S
+from phantom_chase.tuning import VERSUS_SPRINT_S
+from phantom_chase.tuning import maxed_loadout as maxed_loadout_of_tuning
 
 MAX_PLAYERS = 4
 COLOURS = ('cyan', 'pink', 'gold', 'green')                 # SKIN_COLOURS names, P1-P4
@@ -32,13 +33,8 @@ KEYBOARD = 'keyboard'
 
 
 def maxed_loadout(skin):
-    """Everyone plays maxed out (Aman, 22 October): every move and the armour at its top level,
-    read from the shop's own table so a new level is in versus the day it is in the shop."""
-    out = {key: len(levels) for key, _, _, levels in SHOP_ITEMS
-           if key in ('shoot', 'dash', 'double_jump', 'trap', 'armor_level', 'magnet_upgrade')}
-    out['super'] = 1
-    out['skin'] = skin
-    return out
+    """Everyone plays maxed out (tuning.maxed_loadout), each in their own colour."""
+    return {**maxed_loadout_of_tuning(), 'skin': skin}
 
 
 class Lobby:

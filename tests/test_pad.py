@@ -442,3 +442,12 @@ def test_two_real_presses_are_two_steps(menu):
     menu.clock[0] += 0.5                                               # well apart: two presses
     menu.handle_event(down_key)
     assert order.index(menu.menu.selected) == 2
+
+
+def test_the_diagram_names_the_bomb_on_rb_and_the_trap_s_aim_on_the_right_stick():
+    """RB threw the sticky bomb with nothing round the drawn pad to say so."""
+    texts = pad.callouts(dict(pad.PAD_DEFAULTS))
+    assert texts["rb"] == "BOMB"
+    assert texts["rs"] == "AIM TRAP"
+    taken = pad.callouts({**pad.PAD_DEFAULTS, "shoot": "rb"})
+    assert taken["rb"] == "SHOOT"                          # given to a move, RB is that move's

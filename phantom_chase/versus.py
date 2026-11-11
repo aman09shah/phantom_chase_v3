@@ -12,11 +12,13 @@ are a first guess and every number is a setting in tuning.py.
 """
 
 from phantom_chase.screen import WIDTH
-from phantom_chase.tuning import (VERSUS_CALL_COOLDOWN_S, VERSUS_CALL_S, VERSUS_EDGE_PX, VERSUS_LEAD_AT,
+from phantom_chase.tuning import (VERSUS_CALL_COOLDOWN_S, VERSUS_CALL_S, VERSUS_COOP_ROUNDS, VERSUS_EDGE_PX,
+                                  VERSUS_LEAD_AT,
                                   VERSUS_PHANTOM_EDGE_PX, VERSUS_ROUND_S, VERSUS_SNARE_FRAMES,
                                   VERSUS_SNARE_PACE)
 
 FPS = 60
+COOP_ROUNDS = VERSUS_COOP_ROUNDS
 CAUGHT, EDGE, DOWN = 'caught', 'edge', 'down'      # how a runner went out: the Phantom, the edge, pips
 
 
@@ -128,16 +130,21 @@ class Match:
     Phantom; lasting the round is a point for each runner who did; a
     draw on points goes to whoever caught fastest.  A first guess, for the play-test to settle."""
 
-    def __init__(self, players, phantoms=1):
+    def __init__(self, players, phantoms=1, fixed_phantom=False):
         assert phantoms == 1 or (phantoms == 2 and players == 4), '2v2 is four players'
-        self.players = players          # how many are playing, 2-4
+        self.players = players          # how many are playing, 2-4 (5 with the room's bot Phantom)
         self.phantoms = phantoms
+        # The room's setting PHANTOM: BOT -- the last player is a bot that is the Phantom in every
+        # round, and everyone else runs in every round, together against it
+        self.fixed_phantom = fixed_phantom
         self.round = 0
         self.points = [0] * players
         self.catch_frames = [[] for _ in range(players)]    # how long each catch took, per Phantom
 
     def phantom_seats(self):
         """Who is the Phantom this round: (k,), or a team of two in 2v2."""
+        if self.fixed_phantom:
+            return (self.players - 1,)
         if self.phantoms == 2:
             return self.teams()[self.round % 2]
         return (self.round % self.players,)
@@ -150,6 +157,8 @@ class Match:
         return ((0, 1), (2, 3)) if self.phantoms == 2 else tuple((i,) for i in range(self.players))
 
     def rounds(self):
+        if self.fixed_phantom:
+            return COOP_ROUNDS
         return 2 if self.phantoms == 2 else self.players
 
     def done(self):

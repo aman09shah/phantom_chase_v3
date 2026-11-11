@@ -632,3 +632,129 @@ def test_the_phantom_s_card_lights_each_move_it_has_ready(g):
     ready = g.phantom_moves(e)
     assert not ready['pounce'] and not ready['rage'] and ready['stealth']
     g.draw()
+
+
+# ---- bots in the lobby (Aman, 11 November) -----------------------------------------------------
+
+def _press(g, monkeypatch, device, *controls):
+    """Press *controls* on *device* for a frame, then let go."""
+    held = {device: set(controls)}
+    monkeypatch.setattr(g, '_controls', lambda d: held.get(d, set()))
+    g.update(STEP)
+    held[device] = set()
+    g.update(STEP)
+
+
+def test_under_each_slot_a_bot_can_be_put_in_and_its_level_cycled(g, monkeypatch):
+    _join(g, 7)
+    assert g.bot_cursor == 0
+    _press(g, monkeypatch, 7, 'right')
+    assert g.bot_cursor == 1
+    for level in versus_game.bots.LEVELS:
+        _press(g, monkeypatch, 7, 'bot')
+        assert g.lobby.bot_level(1) == level
+    _press(g, monkeypatch, 7, 'bot')
+    assert g.lobby.devices == [7]                                   # past HARD: no bot
+
+
+def test_a_player_s_slot_can_be_made_a_bot(g, monkeypatch):
+    _join(g, 7, KEYBOARD)
+    _press(g, monkeypatch, 7, 'right')                              # P2's slot: the keyboard's
+    _press(g, monkeypatch, 7, 'bot')
+    assert g.lobby.bot_level(1) == 'easy' and KEYBOARD not in g.lobby.devices
+
+
+def test_one_person_and_a_bot_is_a_match_and_the_bot_plays_its_seat(g, monkeypatch):
+    _join(g, 7)
+    g.lobby.add_bot('hard')
+    assert g.lobby.ready()
+    g.start_match()
+    g.vs = PLAYING
+    bot_seat = g.sim.seats[1]
+    for _ in range(240):
+        g.update(STEP)
+    assert g.match.phantom_seats() == (0,) and bot_seat.role == game.Seat.RUNNER
+    assert bot_seat.player.jump_count > 0 or bot_seat.player.dash_timer or bot_seat.player.distance > 0
+
+
+def test_a_bot_takes_its_turn_as_the_phantom(g):
+    _join(g, 7)
+    g.lobby.add_bot('normal')
+    g.start_match()
+    g.match.round = 1
+    g.start_round()
+    assert g.sim.seats[1].role == game.Seat.PHANTOM
+    g.vs = PLAYING
+    for _ in range(120):
+        g.update(STEP)
+    assert g.sim.enemy.pilot is not None and g.sim.seats[1].keys is not None
+
+
+def test_none_but_bots_is_not_a_match(g):
+    g.lobby.add_bot('easy')
+    g.lobby.add_bot('easy')
+    assert not g.lobby.ready()
+
+
+def test_with_the_room_s_phantom_a_bot_everyone_runs_every_round(g, monkeypatch):
+    _join(g, 7, 8)
+    for want in ('easy', 'normal', 'hard', None):
+        _press(g, monkeypatch, 7, 'room')
+        assert g.bot_phantom == want
+    g.bot_phantom = 'hard'
+    assert g.lobby.ready(bot_phantom=True)
+    g.start_match()
+    assert g.match.players == 3 and g.match.rounds() == versus.COOP_ROUNDS
+    for _ in range(g.match.rounds()):
+        assert g.match.phantom_seats() == (2,)
+        g.start_round()
+        assert [s.role for s in g.sim.seats] == [game.Seat.RUNNER, game.Seat.RUNNER, game.Seat.PHANTOM]
+        g.match.round += 1
+
+
+def test_one_person_against_the_room_s_bot_phantom_is_a_match(g):
+    _join(g, 7)
+    assert not g.lobby.ready() and g.lobby.ready(bot_phantom=True)
+
+
+def test_slowed_frames_never_step_a_bot(g):
+    """A bot is asked for its keys once a step: the frames latched while time is slowed must not
+    ask it again, or it would see the run twice and be a different bot in every room."""
+    _join(g, 7)
+    g.lobby.add_bot('hard')
+    g.start_match()
+    g.vs = PLAYING
+    asked = []
+    real = versus_game.bots.RunnerBot.__call__
+    versus_game.bots.RunnerBot.__call__ = lambda self, sim, seat: asked.append(sim.frame) or real(self, sim, seat)
+    try:
+        g.sim.seats[0].super_slow = game.SUPER_AIM_FRAMES
+        g._lag = 0.0
+        for _ in range(8):
+            g.advance(game.Game.STEP)
+    finally:
+        versus_game.bots.RunnerBot.__call__ = real
+    assert len(asked) == len(set(asked))
+
+
+def test_the_lobby_and_a_round_with_bots_draw(g):
+    _join(g, 7)
+    g.lobby.add_bot('easy')
+    g.bot_phantom = 'normal'
+    g.draw()
+    g.start_match()
+    g.draw()
+    g.vs = PLAYING
+    g.draw()
+
+
+def test_the_room_s_bot_phantom_has_its_own_colour_and_its_intro_names_no_phantom_buttons(g, monkeypatch):
+    _join(g, 7, 8, 9, KEYBOARD)
+    g.bot_phantom = 'hard'
+    g.start_match()
+    assert g.colour(4) == versus_game.RGB[4] and g.player_name(4) == "BOT"
+    words = " | ".join(_words(g, monkeypatch))
+    assert "BOT IS THE PHANTOM" in words and "SURVIVE IT TOGETHER" in words
+    assert "POUNCE" not in words.split("BOT IS THE PHANTOM")[1].split("RUNNERS")[0]
+    g.vs = PLAYING
+    g.draw()

@@ -694,6 +694,7 @@ VERSUS_LEAD_AT = 760            # px from the screen's left where the runner fur
 VERSUS_EDGE_PX = 0              # a runner wholly past the left edge by this much is caught
 VERSUS_PHANTOM_EDGE_PX = 70     # the Phantom is never further back than this from the left edge: all of it on screen
 VERSUS_ROUND_S = 75.0           # a round the runners last this long is theirs
+VERSUS_COOP_ROUNDS = 3          # rounds against the room's bot Phantom, everyone running in each
 VERSUS_SNARE_FRAMES = 60        # a runner hit by another's shot or dash is slowed this long...
 VERSUS_SNARE_PACE = 0.6         # ...to this share of their pace
 VERSUS_CALL_S = 7.0             # the Heli, called in by the Phantom's player, stays this long

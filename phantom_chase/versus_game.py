@@ -18,7 +18,7 @@ import socket
 
 import pygame
 
-from phantom_chase import netplay, versus
+from phantom_chase import bots, netplay, versus
 from phantom_chase.render import alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import VERSUS_SPRINT_S
@@ -26,7 +26,7 @@ from phantom_chase.tuning import maxed_loadout as maxed_loadout_of_tuning
 
 MAX_PLAYERS = 4
 COLOURS = ('cyan', 'pink', 'gold', 'green')                 # SKIN_COLOURS names, P1-P4
-RGB = ((0, 255, 255), (255, 60, 200), (255, 200, 50), (57, 255, 20))
+RGB = ((0, 255, 255), (255, 60, 200), (255, 200, 50), (57, 255, 20), (255, 60, 90))   # the 5th: the room's bot Phantom
 LOBBY, INTRO, PLAYING, ROUND_OVER, MATCH_OVER = 'lobby', 'intro', 'playing', 'round_over', 'match_over'
 INTRO_S = 3.0               # the round's name and who is the Phantom, over the held street
 ROUND_OVER_S = 3.5
@@ -38,11 +38,52 @@ def maxed_loadout(skin):
     return {**maxed_loadout_of_tuning(), 'skin': skin}
 
 
+class Bot:
+    """A slot played by the game (phantom_chase/bots.py), at its own level."""
+
+    def __init__(self, level):
+        self.level = level
+
+    def __repr__(self):
+        return f"Bot({self.level!r})"
+
+
 class Lobby:
-    """Who has joined, on what: a device each (KEYBOARD, or a pad's instance id)."""
+    """Who has joined, on what: a device each (KEYBOARD, or a pad's instance id), or a Bot."""
 
     def __init__(self):
         self.devices = []
+
+    def add_bot(self, level):
+        if len(self.devices) < MAX_PLAYERS:
+            self.devices.append(Bot(level))
+            return True
+        return False
+
+    def bot_level(self, i):
+        """The level of the bot in slot *i*, or None: a person, or no one."""
+        device = self.devices[i] if i < len(self.devices) else None
+        return device.level if isinstance(device, Bot) else None
+
+    def humans(self):
+        return sum(not isinstance(d, Bot) for d in self.devices)
+
+    def ready(self, bot_phantom=False):
+        """Enough for a match: a person, and someone to play against (or the room's bot Phantom)."""
+        return self.humans() >= 1 and (len(self.devices) >= 2 or (bot_phantom and len(self.devices) >= 1))
+
+    def cycle_bot(self, i):
+        """Slot *i*'s BOT option, pressed: a person or no one becomes an EASY bot, a bot the next
+        level up, and a HARD bot no one."""
+        level = self.bot_level(i)
+        if level is None and i < len(self.devices):
+            self.devices[i] = Bot(bots.LEVELS[0])
+        elif level is None:
+            self.add_bot(bots.LEVELS[0])
+        elif level == bots.LEVELS[-1]:
+            del self.devices[i]
+        else:
+            self.devices[i] = Bot(bots.LEVELS[bots.LEVELS.index(level) + 1])
 
     def join(self, device):
         if device not in self.devices and len(self.devices) < MAX_PLAYERS:
@@ -68,6 +109,9 @@ def build(pa):
             self.lobby = Lobby()
             self.two_phantoms = False               # 2v2: with four in, Y (TAB) chooses it
             self.teammates = False                  # runners as rivals (snares), or teammates (X / T)
+            self.bot_cursor = 0                     # the slot whose BOT option LEFT / RIGHT is on
+            self.bot_phantom = None                 # the room's PHANTOM: BOT setting, its level, or None
+            self._bots = {}                         # slot -> its bot this round
             self.vs = LOBBY
             self.match = None
             self.match_seed = 0
@@ -110,14 +154,16 @@ def build(pa):
                 pressed = pygame.key.get_pressed()
                 return {name for name, keys in (('join', (pygame.K_SPACE,)), ('leave', (pygame.K_BACKSPACE,)),
                                                 ('start', (pygame.K_RETURN, pygame.K_KP_ENTER)),
-                                                ('mode', (pygame.K_TAB,)), ('side', (pygame.K_t,)))
+                                                ('mode', (pygame.K_TAB,)), ('side', (pygame.K_t,)),
+                                                ('bot', (pygame.K_b,)), ('room', (pygame.K_p,)),
+                                                ('slot_left', (pygame.K_LEFT,)), ('slot_right', (pygame.K_RIGHT,)))
                         if any(pressed[k] for k in keys)}
             pad_device = self.input.pad(device)
             if pad_device is None:
                 return set()
             out = set()
             for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y'), ('side', 'x'),
-                                  ('left', 'dpad_left'), ('right', 'dpad_right')):
+                                  ('left', 'dpad_left'), ('right', 'dpad_right'), ('bot', 'rb'), ('room', 'lb')):
                 try:
                     if pad_device.held(control):
                         out.add(name)
@@ -138,7 +184,7 @@ def build(pa):
             """Slowed, each player's held keys wait for the next step (Game._latch), per device."""
             if getattr(self, 'net', None) is not None:
                 return super()._latch()
-            now = self.seat_keys()
+            now = self.seat_keys(people_only=True)
             was = self._latched or [None] * len(now)
             self._latched = [pa.merged_keys(a, b) for a, b in zip(was, now)]
 
@@ -148,10 +194,27 @@ def build(pa):
             was, self._latched = self._latched, None
             return keys if not isinstance(was, list) else [pa.merged_keys(a, b) for a, b in zip(was, keys)]
 
-        def seat_keys(self):
-            """Each player's keys this frame, from their own device, in player order."""
+        def slot_level(self, i):
+            """The level of the bot playing slot *i*, or None for a person."""
+            if i >= len(self.lobby.devices):
+                return self.bot_phantom             # the room's bot Phantom, after everyone
+            return self.lobby.bot_level(i)
+
+        def seat_keys(self, people_only=False):
+            """Each player's keys this frame, from their own device or their bot, in player order.
+            *people_only*: a bot's are None (a bot is asked once a step, and this is not one)."""
             pressed = pygame.key.get_pressed()
-            return [self.input.device_keys(pressed, device) for device in self.lobby.devices]
+            out = []
+            for i, seat in enumerate(self.sim.seats):
+                if self.slot_level(i) is None:
+                    out.append(self.input.device_keys(pressed, self.lobby.devices[i]))
+                elif people_only:
+                    out.append(None)
+                elif seat.role == pa.Seat.RUNNER:
+                    out.append(self._bots[i](self.sim, seat))
+                else:
+                    out.append(self._bots[i](self.sim, seat, self.body_of(i)))
+            return out
 
         # ---- events ----------------------------------------------------------------------
         def handle_event(self, event):
@@ -178,11 +241,11 @@ def build(pa):
 
         # ---- the match -------------------------------------------------------------------
         def phantoms_wanted(self, players):
-            return 2 if self.two_phantoms and players == 4 else 1
+            return 2 if self.two_phantoms and players == 4 and not self.bot_phantom else 1
 
         def start_match(self):
-            players = len(self.lobby.devices)
-            self.match = versus.Match(players, self.phantoms_wanted(players))
+            players = len(self.lobby.devices) + (1 if self.bot_phantom else 0)
+            self.match = versus.Match(players, self.phantoms_wanted(players), fixed_phantom=bool(self.bot_phantom))
             self.match_seed = random.getrandbits(32)
             self.start_round()
 
@@ -190,8 +253,10 @@ def build(pa):
             hunters = self.match.phantom_seats()
             seats = [pa.Seat(pa.Seat.PHANTOM) if i in hunters else pa.Seat(pa.Seat.RUNNER, maxed_loadout(COLOURS[i]))
                      for i in range(self.match.players)]
-            self.sim.rules = versus.VersusRules(teammates=self.teammates)
+            self.sim.rules = versus.VersusRules(teammates=self.teammates or bool(self.bot_phantom))
             self.sim.reset(seed=self.match_seed + self.match.round, seats=seats)
+            self._bots = {i: bots.make(seat.role, self.slot_level(i), self.match_seed + 7 * self.match.round + i)
+                          for i, seat in enumerate(seats) if self.slot_level(i) is not None}
             for seat in self.sim.runners:
                 seat.player.character = 'droid'     # told apart by colour: each player's own
             self.vs, self.timer = INTRO, INTRO_S
@@ -207,12 +272,21 @@ def build(pa):
                         self.lobby.leave(device)
                     elif control == 'leave' and not self.lobby.devices:
                         self.handoff = 'menu'           # B with no one in: back to the menu, as ESC
-                    elif control == 'start' and len(self.lobby.devices) >= 2:
+                    elif control == 'start' and self.lobby.ready(bot_phantom=bool(self.bot_phantom)):
                         self.start_match()
                     elif control == 'mode':
                         self.two_phantoms = not self.two_phantoms
                     elif control == 'side':
                         self.teammates = not self.teammates
+                    elif control in ('left', 'slot_left'):
+                        self.bot_cursor = max(0, self.bot_cursor - 1)
+                    elif control in ('right', 'slot_right'):
+                        self.bot_cursor = min(MAX_PLAYERS - 1, self.bot_cursor + 1)
+                    elif control == 'bot':
+                        self.lobby.cycle_bot(min(self.bot_cursor, len(self.lobby.devices)))
+                    elif control == 'room':
+                        order = (None,) + bots.LEVELS
+                        self.bot_phantom = order[(order.index(self.bot_phantom) + 1) % len(order)]
                 return
             if self.vs in (INTRO, PLAYING, ROUND_OVER) and any(c == 'start' for _, c in fresh):
                 self.to_lobby()                         # START in a round: back to the lobby, as ESC
@@ -390,8 +464,16 @@ def build(pa):
                     bx = x - e.facing * 14 * k
                     pa.gfx.line(screen, self.POUNCE_RGB, (bx, feet - 40 + 6 * k), (bx - e.facing * 30, feet - 40 + 6 * k), 2)
 
+        def colour(self, i):
+            """Player *i*'s colour: the room's bot Phantom, after everyone, has its own."""
+            if getattr(self, 'net', None) is None and self.bot_phantom and i >= len(self.lobby.devices):
+                return RGB[4]
+            return RGB[i]
+
         def player_name(self, i):
-            """Player *i* as shown: P1-P4, and their name where they gave one (online)."""
+            """Player *i* as shown: P1-P4, and their name where they gave one (online); a bot is BOT."""
+            if getattr(self, 'net', None) is None and self.slot_level(i) is not None:
+                return "BOT" if i >= len(self.lobby.devices) else f"P{i + 1} BOT"
             names = getattr(getattr(self, 'net', None), 'names', None) or {}
             return f"P{i + 1} {names[i]}" if names.get(i) else f"P{i + 1}"
 
@@ -409,7 +491,7 @@ def build(pa):
                     label = self.player_name(i) + ("  (YOU)" if i == self.you else "") + ("  SLOWED" if seat.snared else "")
                 else:
                     continue
-                tag = text_surface(label, 20, RGB[i])
+                tag = text_surface(label, 20, self.colour(i))
                 left = min(max(4, int(x - tag.get_width() / 2)), WIDTH - tag.get_width() - 4)   # on screen
                 lift = 24 if seat.role == pa.Seat.PHANTOM and self.body_of(i) is sim.rival else 0   # 2v2: not on P1's
                 pa.gfx.blit(screen, tag, (left, int(top - 30 - lift)))
@@ -457,17 +539,17 @@ def build(pa):
             """Each player's card along the top, and the round's clock in the middle."""
             sim, rules, match = self.sim, self.sim.rules, self.match
             t = pygame.time.get_ticks() / 1000
-            w, h = 230, self.CARD_H
+            w, h = min(230, (WIDTH - 200) // len(sim.seats) - 12), self.CARD_H
             for i, seat in enumerate(sim.seats):
                 x, y = 16 + i * (w + 12), 12
                 pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 190), 8), (x, y))
-                pa.gfx.rect(screen, RGB[i], (x, y, w, h), 2, border_radius=8)
+                pa.gfx.rect(screen, self.colour(i), (x, y, w, h), 2, border_radius=8)
                 if seat.role == pa.Seat.PHANTOM:
                     role, colour = "PHANTOM", (255, 80, 120)
                 elif seat.out:
                     role, colour = "OUT", (140, 140, 160)
                 else:
-                    role, colour = "RUNNING", RGB[i]
+                    role, colour = "RUNNING", self.colour(i)
                 pa.gfx.blit(screen, text_surface(f"{self.player_name(i)[:11]}  {role}", 20, colour), (x + 10, y + 7))
                 pa.gfx.blit(screen, text_surface(f"{match.points[i]} PTS", 20, (230, 230, 240)), (x + w - 76, y + 8))
                 if seat.role == pa.Seat.PHANTOM:
@@ -503,15 +585,18 @@ def build(pa):
 
         def _draw_intro(self, screen):
             hunters = self.match.phantom_seats()
-            named = (f"P{hunters[0] + 1} IS THE PHANTOM" if len(hunters) == 1 else
+            named = (f"{self.player_name(hunters[0])} IS THE PHANTOM" if len(hunters) == 1 else
                      f"{self._phantom_names(hunters)} ARE THE PHANTOMS")
             self._panel(screen, [
                 (f"ROUND {self.match.round + 1}", 30, (200, 200, 230)),
-                (named, 52 if len(hunters) == 1 else 44, RGB[hunters[0]]),
+                (named, 52 if len(hunters) == 1 else 44, self.colour(hunters[0])),
+            ] + ([] if self.slot_level(hunters[0]) is not None else [
                 (self.phantom_controls(hunters[0]), 20, (220, 220, 235)),
                 (self.phantom_tricks(hunters[0]), 20, (220, 220, 235)),
+            ]) + [
                 (self.runner_controls(), 20, (220, 220, 235)),
-                ("RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
+                ("EVERYONE RUNS: SURVIVE IT TOGETHER" if self.bot_phantom else
+                 "RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
                  "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
                 (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),
                 ("START OR ESC: BACK TO THE LOBBY", 18, (170, 170, 200)),
@@ -540,46 +625,89 @@ def build(pa):
                 self._panel(screen, lines, top=160)
                 return
             order = m.standings()
-            lines = [(f"P{order[0] + 1} WINS", 60, RGB[order[0]])]
-            lines += [(f"{rank + 1}.  P{i + 1}   {m.points[i]} PTS", 30, RGB[i]) for rank, i in enumerate(order)]
+            if m.fixed_phantom:                                 # together against the room's bot
+                bot = m.players - 1
+                saved, caught = sum(m.points[:bot]), m.points[bot]
+                won = "THE RUNNERS WIN" if saved > caught else "THE BOT WINS" if caught > saved else "A DRAW"
+                lines = [(won, 56, (255, 255, 255)), (f"RUNNERS   {saved} PTS", 30, RGB[0]),
+                         (f"BOT PHANTOM   {caught} PTS", 30, RGB[4])]
+                lines += [(f"{self.player_name(i)}   {m.points[i]} PTS", 24, self.colour(i)) for i in range(bot)]
+                lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
+                self._panel(screen, lines, top=120)
+                return
+            lines = [(f"{self.player_name(order[0])} WINS", 60, self.colour(order[0]))]
+            lines += [(f"{rank + 1}.  {self.player_name(i)}   {m.points[i]} PTS", 30, self.colour(i))
+                      for rank, i in enumerate(order)]
             lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
             self._panel(screen, lines, top=140)
+
+        def lobby_hint(self):
+            ready = self.lobby.ready(bot_phantom=bool(self.bot_phantom))
+            if ready:
+                return "START / ENTER: PLAY    B / BACKSPACE: LEAVE    ESC: MENU"
+            if self.lobby.humans() == 0:
+                return "A / SPACE TO JOIN    ESC / B: MENU"
+            return "ADD A PLAYER OR A BOT, OR A BOT PHANTOM, TO START    ESC: MENU"
+
+        def room_words(self):
+            if self.bot_phantom:
+                return (f"PHANTOM: A {bots.LEVEL_NAMES[self.bot_phantom]} BOT CHASES EVERYONE, "
+                        f"{versus.COOP_ROUNDS} ROUNDS    (LB / P)")
+            return "PHANTOM: EVERYONE TAKES A TURN    (LB / P: A BOT PHANTOM)"
 
         def _draw_lobby(self, screen):
             t = pygame.time.get_ticks() / 1000
             self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
             title = text_surface("VERSUS", 72, (255, 255, 255))
-            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 60))
-            sub = text_surface("ONE SCREEN, 2-4 PLAYERS, EVERYONE THE PHANTOM ONCE", 22, (200, 200, 230))
-            pa.gfx.blit(screen, sub, (WIDTH // 2 - sub.get_width() // 2, 150))
-            w = 260
+            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 50))
+            sub = text_surface("ONE SCREEN, 1-4 PLAYERS, AND BOTS", 22, (200, 200, 230))
+            pa.gfx.blit(screen, sub, (WIDTH // 2 - sub.get_width() // 2, 135))
+            w, h = 260, 190
             left = WIDTH // 2 - (MAX_PLAYERS * w + (MAX_PLAYERS - 1) * 16) // 2
+            devices = self.lobby.devices
             for i in range(MAX_PLAYERS):
-                x, y = left + i * (w + 16), 240
-                joined = i < len(self.lobby.devices)
-                pa.gfx.blit(screen, alpha_rect(w, 260, (10, 10, 24, 200), 14), (x, y))
-                pa.gfx.rect(screen, RGB[i] if joined else (70, 70, 90), (x, y, w, 260), 3, border_radius=14)
+                x, y = left + i * (w + 16), 190
+                joined = i < len(devices)
+                level = self.lobby.bot_level(i)
+                pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 200), 14), (x, y))
+                pa.gfx.rect(screen, RGB[i] if joined else (70, 70, 90), (x, y, w, h), 3, border_radius=14)
                 name = text_surface(f"P{i + 1}", 48, RGB[i] if joined else (90, 90, 110))
-                pa.gfx.blit(screen, name, (x + w // 2 - name.get_width() // 2, y + 30))
-                if joined:
-                    device = self.lobby.devices[i]
+                pa.gfx.blit(screen, name, (x + w // 2 - name.get_width() // 2, y + 24))
+                if level is not None:
+                    label = text_surface(f"BOT  -  {bots.LEVEL_NAMES[level]}", 22, (230, 230, 240))
+                elif joined:
+                    device = devices[i]
                     what = "KEYBOARD" if device == KEYBOARD else (self.input.pad(device).name.upper()[:18]
                                                                   if self.input.pad(device) else "CONTROLLER")
                     label = text_surface(what, 20, (230, 230, 240))
                 else:
                     label = text_surface("PRESS A / SPACE", 20, (150, 150, 170))
-                pa.gfx.blit(screen, label, (x + w // 2 - label.get_width() // 2, y + 150))
-            if len(self.lobby.devices) == 4:
+                pa.gfx.blit(screen, label, (x + w // 2 - label.get_width() // 2, y + 120))
+                # under the slot: its BOT option, which LEFT / RIGHT walks and RB / B presses
+                on = i == min(self.bot_cursor, len(devices))
+                bw, bh, by = w - 40, 36, y + h + 12
+                pa.gfx.blit(screen, alpha_rect(bw, bh, (10, 10, 24, 200), 8), (x + 20, by))
+                pa.gfx.rect(screen, (255, 220, 120) if on else (70, 70, 90), (x + 20, by, bw, bh), 2, border_radius=8)
+                words = f"BOT: {bots.LEVEL_NAMES[level]}" if level else ("MAKE BOT" if joined else "ADD BOT")
+                tag = text_surface(words, 18, (255, 220, 120) if on else (150, 150, 170))
+                pa.gfx.blit(screen, tag, (x + 20 + bw // 2 - tag.get_width() // 2, by + bh // 2 - tag.get_height() // 2))
+            how = text_surface("LEFT / RIGHT: CHOOSE A SLOT    RB / B: ITS BOT (EASY, NORMAL, HARD, OFF)", 20,
+                               (180, 180, 210))
+            pa.gfx.blit(screen, how, (WIDTH // 2 - how.get_width() // 2, 448))
+            room = text_surface(self.room_words(), 22, (255, 120, 150) if self.bot_phantom else (255, 220, 120))
+            pa.gfx.blit(screen, room, (WIDTH // 2 - room.get_width() // 2, 488))
+            line = 524
+            if len(devices) == 4 and not self.bot_phantom:
                 mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
-                choice = text_surface(f"{mode}    (Y / TAB TO CHANGE)", 24, (255, 220, 120))
-                pa.gfx.blit(screen, choice, (WIDTH // 2 - choice.get_width() // 2, HEIGHT - 190))
-            if len(self.lobby.devices) >= 3:
-                side = text_surface(self._side_words(), 24, (255, 220, 120))
-                pa.gfx.blit(screen, side, (WIDTH // 2 - side.get_width() // 2, HEIGHT - 155))
-            ready = len(self.lobby.devices) >= 2
-            hint = text_surface("START: PLAY    B: LEAVE    ESC, OR B WITH NO ONE IN: MENU" if ready else
-                                "TWO PLAYERS TO START    ESC / B: MENU", 24, (255, 255, 255) if ready else (160, 160, 180))
-            pa.gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 110))
+                choice = text_surface(f"{mode}    (Y / TAB TO CHANGE)", 22, (255, 220, 120))
+                pa.gfx.blit(screen, choice, (WIDTH // 2 - choice.get_width() // 2, line))
+                line += 34
+            if len(devices) >= 3 and not self.bot_phantom:
+                side = text_surface(self._side_words(), 22, (255, 220, 120))
+                pa.gfx.blit(screen, side, (WIDTH // 2 - side.get_width() // 2, line))
+            ready = self.lobby.ready(bot_phantom=bool(self.bot_phantom))
+            hint = text_surface(self.lobby_hint(), 24, (255, 255, 255) if ready else (160, 160, 180))
+            pa.gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 80))
 
     return VersusGame
 

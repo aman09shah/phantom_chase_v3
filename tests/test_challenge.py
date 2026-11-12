@@ -196,7 +196,7 @@ def test_the_bomb_s_key_goes_in_the_code_and_comes_back_out():
     assert challenge.Held(challenge.decode(challenge.encode(ch)).inputs[0])[game.SUPER_KEY]
 
 
-def test_a_run_that_sets_off_a_bomb_and_throws_a_trap_replays_exactly():
+def test_a_run_with_a_reversal_and_a_trap_thrown_replays_exactly():
     sim = challenge.setup(make_sim(), 31)
     sim.god = True
     sim.super_charge = game.SUPER_CHARGE                        # both start full: the replay is the test
@@ -204,7 +204,7 @@ def test_a_run_that_sets_off_a_bomb_and_throws_a_trap_replays_exactly():
     for frame in range(40 * 60):
         keys = player(sim, frame)
         held = {k: keys[k] for k in challenge.KEYS}
-        if frame % 400 in (200, 230, 330):                      # the bomb: slow, throw, set off
+        if frame == 200:                                        # the Reversal, and the hunt after it
             held[game.SUPER_KEY] = True
         if frame % 300 in range(100, 112):                      # Holdback held, a shot to throw the trap
             held[pg.K_LEFT] = True
@@ -212,7 +212,7 @@ def test_a_run_that_sets_off_a_bomb_and_throws_a_trap_replays_exactly():
         inputs.append(challenge.mask(held))
         sim.step(1 / 60, challenge.Held(inputs[-1]))
         trail.append((round(sim.player.world_x, 4), round(sim.player.y, 4)))
-    assert sim.bombs_set_off and sim.traps_thrown, 'the run needs a bomb set off and a trap thrown'
+    assert sim.reversals and sim.traps_thrown, 'the run needs a Reversal and a trap thrown'
     twin = challenge.setup(make_sim(), 31)
     twin.god, twin.super_charge = True, game.SUPER_CHARGE
     ghost = Ghost(Challenge(31, inputs=inputs), twin)

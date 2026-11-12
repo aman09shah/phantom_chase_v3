@@ -414,7 +414,7 @@ def build(pa):
 
         def runner_controls(self):
             """What a runner has beyond running and jumping, said once for every device."""
-            return "RUNNERS:  RB / Q BOMB   HOLD BACK + SHOOT: TRAP   B BREAKTHROUGH"
+            return "RUNNERS:  RB / Q REVERSAL   HOLD BACK + SHOOT: TRAP   B BREAKTHROUGH"
 
         def _side_words(self):
             return (("RUNNERS ARE TEAMMATES: NO SNARING EACH OTHER" if self.teammates else
@@ -447,7 +447,7 @@ def build(pa):
             self._draw_hud(screen)
 
         def _draw_kits(self, cam_x, t):
-            """Every runner's trap (its aim, or it thrown) and bomb (lined up, flying, stuck), drawn
+            """Every runner's trap (its aim, or it thrown) and Reversal (the hunt's marks), drawn
             by the Game's own code with the sim stepped to that runner's seat, and put back."""
             sim = self.sim
             was = sim.seat
@@ -463,10 +463,10 @@ def build(pa):
             finally:
                 sim.seat, self._label_seat = was, None
 
-        _label_seat = None                          # the runner whose bomb is being drawn
+        _label_seat = None                          # the runner whose kit is being drawn
 
         def label_for(self, i):
-            """The bomb's key on player *i*'s own device: RB (or its name on their pad), or Q."""
+            """The Reversal's key on player *i*'s own device: RB (or its name on their pad), or Q."""
             devices = self.lobby.devices
             device = devices[i] if i < len(devices) else KEYBOARD
             found = None if device == KEYBOARD else self.input.pad(device)
@@ -480,12 +480,10 @@ def build(pa):
             return super().super_label()
 
         @staticmethod
-        def card_bomb(seat):
-            """A runner's bomb, as their card shows it: (state, how full)."""
-            if seat.bomb_on is not None:
-                return 'stuck', 1.0
-            if seat.super_slow > 0 or seat.bomb is not None:
-                return 'throwing', 1.0
+        def card_super(seat):
+            """A runner's Reversal, as their card shows it: (state, how full)."""
+            if seat.hunt > 0:
+                return 'hunting', seat.hunt / pa.REVERSAL_FRAMES
             if seat.super_charge >= pa.SUPER_CHARGE:
                 return 'ready', 1.0
             return 'charging', seat.super_charge / pa.SUPER_CHARGE
@@ -613,14 +611,15 @@ def build(pa):
                 x += surf.get_width() + 8
 
         def _draw_card_kit(self, screen, seat, x, y, t):
-            """Under a runner's pips: their bomb's meter and whether their trap is ready."""
-            state, full = self.card_bomb(seat)
+            """Under a runner's pips: their Reversal's meter and whether their trap is ready."""
+            state, full = self.card_super(seat)
             pulse = 0.5 + 0.5 * math.sin(t * 6)
-            colour = {'stuck': (255, int(70 + 90 * pulse), 70), 'throwing': (255, 255, 255),
+            colour = {'hunting': (255, 255, 255),
                       'ready': pa.hl.mix(self.BOMB_RGB, (255, 255, 255), pulse * 0.6)}.get(state, self.BOMB_RGB)
-            word = text_surface("BOMB", 14, colour if state != 'charging' else (200, 190, 120))
+            word = text_surface("HUNT" if state == 'hunting' else "REVERSAL", 14,
+                                colour if state != 'charging' else (200, 190, 120))
             pa.gfx.blit(screen, word, (x, y - 1))
-            bx, bw = x + word.get_width() + 6, 92
+            bx, bw = x + word.get_width() + 6, 70
             pa.gfx.rect(screen, (40, 44, 70), (bx, y, bw, 10), border_radius=3)
             if full > 0:
                 pa.gfx.rect(screen, colour, (bx, y, max(2, int(bw * full)), 10), border_radius=3)
@@ -1236,7 +1235,7 @@ def build_practice(pa):
         def start_round(self):
             super().start_round()
             bot = self._bots[1]
-            bot.t = dict(bot.t, kit=0, shoot_at=0)      # no shot, trap, bomb or snare: nothing stuns a lesson
+            bot.t = dict(bot.t, kit=0, shoot_at=0)      # no shot, trap, Reversal or snare: nothing stuns a lesson
             self.sim.rules.round_frames = 10 ** 9
             self.vs = PLAYING
 

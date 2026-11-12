@@ -44,7 +44,7 @@ BINDINGS_VERSION = 3
 # extras to other actions: one of these is always free, with only three others to take them
 SPARE_CONTROLS = ('ls_down', 'dpad_down', 'rb', 'y')     # LB was one, until it held back
 AIM_STICK = 'r'                 # the trap is aimed with the right stick
-SUPER = 'rb'                    # the sticky bomb's button, while no move is bound to it
+SUPER = 'rb'                    # the Reversal's button, while no move is bound to it
 
 # ---- names, by the family of pad -----------------------------------------------------
 
@@ -263,6 +263,6 @@ def callouts(bindings, family='xbox'):
         else:
             texts[part] = " / ".join(action for _, action in entries)
     texts[BREAKTHROUGH] = "BREAKTHROUGH"     # and BACK in the menus, which the strip along their foot says
-    texts.setdefault(SUPER, "BOMB")         # the sticky bomb's, unless a move has been given it
+    texts.setdefault(SUPER, "REVERSAL")     # the Reversal's, unless a move has been given it
     texts.setdefault(AIM_STICK + 's', "AIM TRAP")
     return texts

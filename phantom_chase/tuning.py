@@ -155,6 +155,12 @@ TRAP_COOLDOWN_STARTER = 1500    # the trap's level 1: 25 s (level 2 is TRAP_COOL
 TRAP_JAM_LONG_S = 7.0           # the trap's level 3: jammed (and exposed) this long
 TRAP_JAM_LONG_FRAMES = round(TRAP_JAM_LONG_S * 60)
 TRAP_PAYOUT_COINS = 10          # an exposed perfect dash pays this, and refills the dash and Breakthrough
+# Sprung, it goes off (Aman, 12 November: the trap "seems quite pointless" -- its jam stopped
+# tricks nobody saw not happen, while the Phantom ran on at the same pace).  The Phantom is
+# thrown back and stunned as well as jammed: the biggest single gap any move opens, on the
+# longest recharge.  A split's echo is burst by it; a person's Phantom is only jammed.
+TRAP_BLAST_PX = 400             # thrown back this far: more than the blaster's best stun is worth
+TRAP_BLAST_STUN = 60            # ...and down this long
 TRAP_GRAVITY = GRAVITY          # it falls as everything else in the world does
 TRAP_HAND_PX = 34               # it leaves the runner's hand this far above its feet
 # The mouse: it lands on the point under the cursor, at most this far from the hand, on a lob
@@ -314,21 +320,38 @@ CYBER_GUN_FROM_DISTRICT = 1
 PHANTOM_SHOOTS_FROM_DISTRICT = 2
 HELI_FROM_DISTRICT = 3
 # The difficulty level (DIFFICULTY_STEP_PX each) the Foundry opens on
-# ---- the super: the sticky bomb -------------------------------------------------------------
-# Slow time, stick a bomb on the Phantom, set it off whenever you choose (tests/test_super.py).
+# ---- the super: the Reversal ------------------------------------------------------------------
+# For a few seconds the chase turns round (tests/test_super.py).  The sticky bomb it replaces was
+# a bigger stun on a three-press key, where the blaster, the perfect dash, a bulkhead's rubble
+# and a laser gate already stun; this is the one thing nothing else in the run does.  Pac-Man's
+# power pellet is the reference: prey for most of the round, predator for a few seconds of it.
 # It charges from play -- every point the combo is fed is a point of charge, and a hit takes
-# none of it -- and one key does all of it: full, it slows time and shows the throw; again, it
-# throws; with a bomb stuck, it sets it off.  The trap stops the Phantom's tricks where you
-# leave it; this moves the Phantom, when you say.
+# none of it.  Its key, full, starts it at once: the Phantom is thrown out ahead, floating, and
+# flees at a share of the hunter's own pace, so running closes on it and a dash closes faster.
+# Touching it is a STRIKE, which pays and knocks it further ahead; the last one banishes it far
+# behind and gives a pip back.  Nothing hurts the hunter while it lasts.
 SUPER_LOADOUT = {'super': 1}    # carried into every ordinary run, on top of what the save holds: not a shop line yet
 SUPER_CHARGE = 60               # points to fill it: about a district of coins, fewer with style
-SUPER_TIME_SCALE = 0.25         # the world's speed while the throw is lined up...
-SUPER_AIM_FRAMES = 45           # ...for this many of its frames: 3 s on the clock
-SUPER_BOMB_SPEED = 26           # px a frame: across the screen before the Phantom has moved far
-SUPER_BOMB_FRAMES = 45          # ...and gone after this long with nothing hit
-SUPER_BLAST_PX = 600            # set off, it throws the Phantom back this far...
-SUPER_STUN_FRAMES = 150         # ...and stuns it this long (the blaster's best is 150 too)
-COMBO_STYLE_BOMB = 5            # setting one off, on the combo: as a perfect dash
+REVERSAL_S = 6.0                # the hunt lasts this long at the most (the power pellet's is about that)
+REVERSAL_FRAMES = round(REVERSAL_S * 60)
+REVERSAL_AHEAD_PX = 300         # the Phantom is put this far ahead of the hunter...
+REVERSAL_FLEE_SHARE = 0.55      # ...and flees at this share of whatever pace the hunter makes
+REVERSAL_FLOAT_PX = 26          # it floats: its feet this far above the hunter's footing at the lowest...
+REVERSAL_BOB_PX = 120           # ...and this much higher at the top of its bob, which takes a jump to reach
+REVERSAL_BOB_FRAMES = 96        # one bob, down to up to down
+REVERSAL_REACH_PX = 14          # a strike lands from this far outside its body
+REVERSAL_STRIKE_FRAMES = 20     # struck, it cannot be struck again for this long
+REVERSAL_KNOCK_PX = 260         # a strike knocks it this much further ahead
+REVERSAL_SLIP_PX = 60           # run this far past it without a strike and it slips ahead again...
+REVERSAL_SLIP_AHEAD_PX = 200    # ...to here
+REVERSAL_STRIKES = 3            # the strike that banishes it and ends the hunt
+REVERSAL_STRIKE_COINS = (10, 20, 30)    # what the first, second and last strike pay
+REVERSAL_HEAL_PIPS = 1          # banishing it gives this back
+REVERSAL_BANISH_PX = 700        # banished, it is put this far behind the hunter...
+REVERSAL_BANISH_STUN = 150      # ...and stunned this long (the blaster's best)
+REVERSAL_ESCAPE_PX = 350        # out of time, it slips back to this far behind...
+REVERSAL_ESCAPE_STUN = 60       # ...with only this long before it comes again
+COMBO_STYLE_STRIKE = 5          # a strike, on the combo: as a perfect dash
 
 # A district reached is worth something: a pip back and coins, more the deeper it is.  A run
 # was six pips draining with nothing to aim for between its start and its end; the next
@@ -624,7 +647,7 @@ SHOP_ITEMS = (
             f'Jet Boots: hold jump in the air, {seconds_text(jet_fuel_frames(2))} of hover',
             f'More fuel: {seconds_text(jet_fuel_frames(2))} -> {seconds_text(jet_fuel_frames(3))} of hover')))),
     ('trap', 'Trap', 'ability', (
-        (None, 'Hold Holdback, aim, throw: it jams the Phantom'),
+        (None, f'Hold Holdback, aim, throw: a {TRAP_BLAST_PX // PX_PER_M} m blast'),
         *zip(level_prices(2), (
             f'Faster recharge: {seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 1))} -> '
             f'{seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 2))}',
@@ -690,7 +713,7 @@ DIFFICULTY = {
 # ---- multiplayer -------------------------------------------------------------------------------
 # Everyone in a room, and both sides of a friend challenge, plays maxed out (Aman, 22 October):
 # every move and the armour at the shop's top level, read from the shop's own table so a new
-# level is in the moment it is in the shop, and the sticky bomb.
+# level is in the moment it is in the shop, and the Reversal.
 MAXED_LINES = ('shoot', 'dash', 'double_jump', 'trap', 'armor_level', 'magnet_upgrade')
 
 
@@ -749,3 +772,4 @@ VERSUS_BLINK_ARRIVE_FRAMES = 30 # arrived, it catches no one for this long: the 
 # cannot cast for this long (the scripted Phantom's jam, whole seconds, locked a player out)
 VERSUS_JAM_FRAMES = 90
 VERSUS_JAM_DREAD = 25
+VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this much Dread from a person's Phantom

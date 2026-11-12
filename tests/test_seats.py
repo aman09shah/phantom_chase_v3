@@ -206,11 +206,14 @@ def test_with_one_phantom_seat_there_is_no_rival():
     assert make_sim().reset(seed=2).rival is None
 
 
-def test_any_runner_lining_up_a_bomb_slows_the_room():
-    """With a Phantom in the first seat, the slow of a runner's bomb never reached the shell:
-    time_scale read whichever seat the sim was left on."""
+def test_a_runner_s_reversal_turns_the_room_s_phantom_whatever_seat_it_is_in():
+    """With a Phantom in the first seat, the super read whichever seat the sim was left on (the
+    bomb's slow never reached the shell that way).  The Reversal is the runner's who pressed it,
+    and nothing slows the room."""
     sim = _room(Seat.PHANTOM, Seat.RUNNER, Seat.RUNNER)
+    hunter = sim.seats[2]
+    hunter.super_charge = game.SUPER_CHARGE
+    sim.step(1 / 60, [NO_KEYS, NO_KEYS, Keys({game.SUPER_KEY})])
+    assert hunter.hunt > 0 and sim.seats[1].hunt == 0
+    assert sim.enemy.fleeing > 0 and sim.enemy.world_x > hunter.player.world_x
     assert sim.time_scale == 1.0
-    sim.seats[2].super_slow = game.SUPER_AIM_FRAMES
-    sim.step(1 / 60, [NO_KEYS] * 3)
-    assert sim.time_scale == game.SUPER_TIME_SCALE

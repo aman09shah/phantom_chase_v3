@@ -741,7 +741,7 @@ DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'holdback': pygame.K_LEFT,
 # Breakthrough is not in ACTIONS yet (it cannot be rebound while it is being tried out), but
 # what names it reads this, so nothing types its key in
 BREAKTHROUGH_KEY = pygame.K_b
-SUPER_KEY = pygame.K_q          # the sticky bomb, as fixed as Breakthrough's for now
+SUPER_KEY = pygame.K_q          # the Reversal, as fixed as Breakthrough's for now
 SUPER_PAD = pad.SUPER           # ...and RB on a pad, unless the player has given RB to a move
 ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'holdback': (pygame.K_a,),
                   'dash': (pygame.K_RSHIFT,), 'shoot': ()}
@@ -958,7 +958,7 @@ class InputState:
         self.last_device = other.last_device
 
     def super_on_pad(self):
-        """RB is the sticky bomb's, unless a move has been bound to it."""
+        """RB is the Reversal's, unless a move has been bound to it."""
         return not any(SUPER_PAD in pad.controls_for(self.pad_bindings, a) for a in ACTIONS)
 
     def _pad_any(self, control):
@@ -2106,6 +2106,8 @@ class Player:
     MOVE_FLAGS: ClassVar[dict] = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot',
                                   'trap': 'can_trap'}
 
+    HUNT_RGB = (255, 220, 60)       # the Reversal's gold: its meter, the hunter's aura, its words
+
     def has_move(self, move):
         return getattr(self, self.MOVE_FLAGS[move])
 
@@ -2133,7 +2135,8 @@ class Player:
         self.invincible = 0
         self.can_shoot = False; self.can_dash = False; self.can_double_jump = False
         self.can_trap = False           # the thrown trap (SimCore aims, throws and springs it)
-        self.can_super = False          # the sticky bomb (SimCore charges, throws and sets it off)
+        self.can_super = False          # the Reversal (SimCore charges and runs it)
+        self.hunting = 0                # frames of a Reversal's hunt left: SimCore's, here for the drawing
         self.last_hurt_by = None   # 'phantom', 'pit', 'spikes'...: at death, the cause of it
         self.fireball_cooldown = 0; self.fireballs = []
         self.dash_cooldown = 0; self.dash_timer = 0; self.dash_ease = 0
@@ -2535,7 +2538,7 @@ class Player:
         hidden half, a revived runner was missing for the whole 3-2-1."""
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
-            if blink and self.invincible > 0 and self.invincible % 4 < 2: return
+            if blink and self.invincible > 0 and not self.hunting and self.invincible % 4 < 2: return
             dw, dh = self.width, self.height
             if self.state == "jump" and self.vy < -5:
                 dw = int(self.width * 0.85); dh = int(self.height * 1.12)
@@ -2553,6 +2556,7 @@ class Player:
             if boosted > 0:
                 color, accent = hl.mix(color, NEON_YELLOW, boosted), hl.mix(accent, (255, 180, 0), boosted)
             if self.invincible > 0: color = WHITE; accent = NEON_CYAN
+            if self.hunting > 0: accent = Player.HUNT_RGB
 
             cx = int(sx)
             btm = int(self.y)
@@ -2629,6 +2633,19 @@ class Player:
                 hx, hy = runner_joints(pose, frame).eye
                 gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
                          (cx + int(hx) - 8, btm + int(hy) - 8))
+
+            # ─── THE HUNT: a Reversal's aura, thinning as its time runs out ───
+            if self.hunting > 0:
+                left = min(1.0, self.hunting / 90)
+                rad = int(max(dw, dh) * 0.72)
+                hs = gfx.surface((rad * 2 + 12, rad * 2 + 12), pygame.SRCALPHA)
+                hc = rad + 6
+                beat = abs(math.sin(gt * 6))
+                r, g, b = Player.HUNT_RGB
+                gfx.circle(hs, (r, g, b, int((26 + 20 * beat) * left)), (hc, hc), rad)
+                gfx.circle(hs, (r, g, b, int((120 + 90 * beat) * left)), (hc, hc), rad, 3)
+                gfx.circle(hs, (255, 255, 255, int(90 * left)), (hc, hc), rad - 5, 1)
+                gfx.blit(surface, hs, (cx - hc, btm - dh // 2 - hc))
 
             # ─── SHIELD BUBBLE ───
             if self.shield_timer > 0:
@@ -2895,6 +2912,17 @@ class ChaserEnemy:
         self._runner_untouchable = False    # invincible after a hit: nothing to close in for
         self.catch_stun = CATCH_STUN_FRAMES
         self.knockback = 0.0            # px still to be thrown back by a catch's blast
+        # A runner's Reversal (SimCore._reverse): frames left in flight from them, how far ahead
+        # of the hunter it is and how far a strike has still to knock it, where in its bob it
+        # is, the footing it floats over, and frames until it can be struck again
+        self.fleeing = 0
+        self.hunter = None
+        self.flee_lead = 0.0
+        self.flee_push = 0.0
+        self.flee_bob = 0
+        self.flee_floor = float(y)
+        self.struck = 0
+        self._hunter_x = 0.0
         self.action_repeat = self.ACTION_REPEAT
         self.auto_traverse = auto_traverse
         self.current_action = 'advance'
@@ -3354,6 +3382,36 @@ class ChaserEnemy:
         self.phase_shift_active = False
         self.speed = self.base_speed
 
+    def interrupt(self):
+        """Whatever it was doing is over: a trick running, one being wound up, a shot charging."""
+        self.telegraph, self.telegraph_timer, self.shot_charge = None, 0, 0
+        self.tell_started, self.shot_charge_started = None, False
+        self.current_ability, self.stealth_alpha = None, 255
+        self.rage_active = self.phase_shift_active = False
+        self.speed = self.base_speed
+        self.announce_timer = 0                         # ...and so is the banner that named it
+        self.pounce_tell = self.pouncing = 0
+        self.haunts = []
+
+    def flee(self, hunter):
+        """One frame of flight from *hunter*, for a Phantom the game plays: it keeps flee_lead
+        ahead of them, which their own pace eats into, and bobs over their footing."""
+        ran = max(0.0, hunter.world_x - self._hunter_x)
+        self._hunter_x = hunter.world_x
+        self.flee_lead -= ran * (1.0 - REVERSAL_FLEE_SHARE)
+        if self.flee_push > 0:
+            move = min(self.flee_push, max(1.0, self.flee_push * KNOCKBACK_SHARE))
+            self.flee_lead += move
+            self.flee_push -= move
+        if hunter.on_ground:
+            self.flee_floor += (hunter.y - self.flee_floor) * 0.2
+        self.flee_bob = (self.flee_bob + 1) % REVERSAL_BOB_FRAMES
+        up = 0.5 - 0.5 * math.cos(2 * math.pi * self.flee_bob / REVERSAL_BOB_FRAMES)
+        self.world_x = hunter.world_x + self.flee_lead
+        self.y = self.flee_floor - REVERSAL_FLOAT_PX - REVERSAL_BOB_PX * up
+        self.vx, self.vy, self.target_vx = 0.0, 0.0, 0.0
+        self.facing, self.on_ground = 1, False
+
     def jam(self, frames):
         """A trap sprung: JAMMED for *frames*, and EXPOSED.  It keeps chasing at full pace, but
         every trick it has stops at once -- the ability running ends (its banner with it), a
@@ -3765,6 +3823,16 @@ class ChaserEnemy:
                 # The split's echo: a ghost of it, solid enough to see coming
                 self._blit_sprite(surface, feet, phantom_frame((180, 30, 60), NEON_RED, frame, 0, 170, flip), flip)
                 self._draw_eyes(surface, feet, 0, NEON_PINK, 3, 120, flip)
+                return
+
+            if self.fleeing > 0:
+                # Hunted: turned pale and shaking, its eyes wide and white; with the time nearly
+                # out it flickers back to its own red, no faster than HUD_MAX_FLASH_HZ
+                ending = self.fleeing < 90 and (self.fleeing // 10) % 2 == 0
+                feet = (feet[0] + (2 if self.fleeing % 4 < 2 else -2), feet[1])
+                fill, edge_col = ((230, 60, 60), NEON_RED) if ending else ((60, 120, 255), (190, 230, 255))
+                self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, flip), flip)
+                self._draw_eyes(surface, feet, 0, WHITE, 5, 160, flip)
                 return
 
             # Stealth rendering
@@ -7095,38 +7163,6 @@ class Blast:
         self.x, self.y, self.age = x, y, 0
 
 
-class StickyBomb:
-    """The super's bomb in flight: a straight line from the runner's hand, until it meets the
-    Phantom (stuck), anything solid, or the end of its reach (lost)."""
-    FLYING, STUCK, LOST = 'flying', 'stuck', 'lost'
-    SUBSTEPS = 4                # 26 px a frame is more than a Phantom's half-width: stepped finer
-
-    def __init__(self, x, y, dx, dy):
-        self.x, self.y = float(x), float(y)
-        self.vx, self.vy = dx * SUPER_BOMB_SPEED, dy * SUPER_BOMB_SPEED
-        self.life = SUPER_BOMB_FRAMES
-        self.state = self.FLYING
-        self.hit = None             # the Phantom it stuck to
-        self.trail = deque(maxlen=6)
-
-    def step(self, solids, targets):
-        """One frame.  *solids*: rects that stop it; *targets*: (rect, who) it sticks to."""
-        self.trail.append((self.x, self.y))
-        for _ in range(self.SUBSTEPS):
-            self.x += self.vx / self.SUBSTEPS
-            self.y += self.vy / self.SUBSTEPS
-            for rect, who in targets:
-                if rect.collidepoint(self.x, self.y):
-                    self.state, self.hit = self.STUCK, who
-                    return
-            if any(r.collidepoint(self.x, self.y) for r in solids):
-                self.state = self.LOST
-                return
-        self.life -= 1
-        if self.life <= 0:
-            self.state = self.LOST
-
-
 class _Masked:
     """Held keys with some hidden: the throw keys while they are the trap's."""
     __slots__ = ('keys', 'hidden')
@@ -7190,7 +7226,7 @@ class Seat:
     STATE = ('player', 'owned_abilities', 'blasts', 'score', 'ran_from',
              'trap', 'trap_charge', 'trap_jam_frames', 'trap_aim', 'trap_aiming', '_trap_keys',
              '_trap_swallowed', 'traps_thrown', 'jams',
-             'super_charge', 'super_slow', 'bomb', 'bomb_on', '_super_held', 'bombs_set_off',
+             'super_charge', 'hunt', 'strikes', '_super_held', 'reversals', 'banishes',
              '_coin_step', '_coin_frame', 'pads_taken', 'powerups_taken', 'vent_frames',
              'bulkheads_broken')
 
@@ -7304,14 +7340,14 @@ class SimCore:
         self._trap_swallowed = set()    # ...and those held while aiming, kept from the dash and blaster
         self.traps_thrown = 0
         self.jams = 0                   # times a trap jammed a Phantom
-        # The super (tuning: the sticky bomb): its charge, the slowed frames left while the
-        # throw is lined up, the bomb in flight, and the Phantom one is stuck to
+        # The super (tuning: the Reversal): its charge, the frames of the hunt left, the
+        # strikes landed in it, and how many were started and how many ended in a banishing
         self.super_charge = 0
-        self.super_slow = 0
-        self.bomb = None
-        self.bomb_on = None
+        self.hunt = 0
+        self.strikes = 0
         self._super_held = False
-        self.bombs_set_off = 0
+        self.reversals = 0
+        self.banishes = 0
 
     # The threat calendar (tuning): walls and spikes by chunk, the Cyber Gun and the Heli Bomber
     # by district.  Off, nothing arrives that is not brought: the tutorial brings its own.
@@ -7441,7 +7477,7 @@ class SimCore:
         n = districts.number(chunk)
         at = n * districts.DISTRICT_CHUNKS + (SETPIECE_FIRST_CHUNK if n == 0 else SETPIECE_AT_CHUNK)
         if (n in self.setpieces_done or chunk < at or e is None or not e.active
-                or e.stunned > 0 or e.jammed > 0 or self.echo is not None):
+                or e.stunned > 0 or e.jammed > 0 or e.fleeing > 0 or self.echo is not None):
             return
         self.setpieces_done.add(n)
         kind = districts.setpiece_at(chunk)
@@ -7586,6 +7622,12 @@ class SimCore:
             return
         if t.state == traps.FLYING:
             t.step(self._trap_solids())
+            for e in self.phantoms():               # thrown straight into one: it goes off at once
+                if e.active and e.fleeing <= 0 and pygame.Rect(
+                        int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height).collidepoint(t.x, t.y):
+                    self._jam(e, events, at=(t.x, t.y))
+                    self.trap = None
+                    return
             if t.state == traps.LOST:
                 self.trap, events['trap'] = None, 'lost'
                 return
@@ -7604,7 +7646,7 @@ class SimCore:
                 t.y = float(support.get_rect().top)            # it rides a moving platform
             zone = pygame.Rect(*(int(v) for v in t.trigger_rect()))
             for e in self.phantoms():
-                if not e.active:
+                if not e.active or e.fleeing > 0:
                     continue
                 body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
                 if body.colliderect(zone):
@@ -7626,116 +7668,174 @@ class SimCore:
         if after > before:
             events['combo'] = ('tier', after)
             self.trap_charge.refill()
-        if p.can_super and not self.super_slow and self.bomb is None and self.bomb_on is None:
-            self.super_charge = min(SUPER_CHARGE, self.super_charge + n)   # one bomb at a time
+        if p.can_super and not self.hunt:
+            self.super_charge = min(SUPER_CHARGE, self.super_charge + n)   # a hunt's own style is not charge
 
-    # ---- the super: the sticky bomb ------------------------------------------------------
+    # ---- the super: the Reversal ----------------------------------------------------------
 
-    @property
-    def time_scale(self):
-        """How fast the world runs for the shell: slowed while any runner lines up a throw (in a
-        room it is everyone's world, so one player's slow is the room's)."""
-        slowing = any(getattr(seat, 'super_slow', 0) > 0 for seat in self.seats if seat.role == Seat.RUNNER)
-        return SUPER_TIME_SCALE if slowing else 1.0
-
-    def _bomb_targets(self):
-        """What a bomb sticks to: the Phantom and its echo, a little generously."""
-        return [(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height).inflate(24, 24), e)
-                for e in self.phantoms() if e.active]
-
-    def bomb_aim(self):
-        """The throw's direction, a unit (dx, dy): the trap's aim (the mouse, the right stick) when
-        there is one, otherwise straight at the nearest Phantom."""
-        ox, oy = self.trap_origin()
-        aim = self.trap_aim
-        if aim is not None:
-            dx, dy = float(aim[1]), float(aim[2])
-        else:
-            targets = self._bomb_targets()
-            if not targets:
-                return -1.0, 0.0
-            rect, _ = min(targets, key=lambda t: abs(t[0].centerx - ox))
-            dx, dy = rect.centerx - ox, rect.centery - oy
-        d = math.hypot(dx, dy)
-        return (dx / d, dy / d) if d > 1e-6 else (-1.0, 0.0)
-
-    def bomb_preview(self):
-        """Where a throw on the current aim would go: (its points, whether it would stick)."""
-        probe = StickyBomb(*self.trap_origin(), *self.bomb_aim())
-        solids, targets = [r for r, _ in self._trap_solids()], self._bomb_targets()
-        points = [(probe.x, probe.y)]
-        while probe.state == StickyBomb.FLYING:
-            probe.step(solids, targets)
-            points.append((probe.x, probe.y))
-        return points, probe.state == StickyBomb.STUCK
+    time_scale = 1.0        # how fast the world runs for the shell: nothing slows it now
 
     def _super_input(self, keys, events):
-        """The super's one key: full, it slows time; pressed again, or the slow run out, the bomb
-        is thrown; with a bomb stuck, it sets it off."""
+        """The super's key: full, with a Phantom to turn on, it starts the hunt.  And the hunt's
+        own clock: nothing hurts the hunter while it runs."""
         held = bool(keys[SUPER_KEY])
         fresh, self._super_held = held and not self._super_held, held
-        if not self.player.can_super:
+        p = self.player
+        if self.hunt > 0:
+            self.hunt -= 1
+            p.invincible = max(p.invincible, 2)
+            p.hunting = self.hunt
             return
-        if self.super_slow > 0:
-            self.super_slow -= 1
-            if fresh or self.super_slow == 0:
-                self.super_slow = 0
-                self.bomb = StickyBomb(*self.trap_origin(), *self.bomb_aim())
-                events['super'] = 'thrown'
-                self.sound.play('shoot')
-        elif fresh and self.bomb_on is not None:
-            self._set_off(events)
-        elif fresh and self.bomb is None and self.super_charge >= SUPER_CHARGE:
-            self.super_charge = 0
-            self.super_slow = SUPER_AIM_FRAMES
-            events['super'] = 'slow'
-            self.sound.play('powerup')
-
-    def _update_bomb(self, events):
-        if self.bomb_on is not None and not self.bomb_on.active:
-            self.bomb_on = None                         # what it was stuck to is gone
-        b = self.bomb
-        if b is None:
+        p.hunting = 0
+        if not (fresh and p.can_super and self.super_charge >= SUPER_CHARGE):
             return
-        b.step([r for r, _ in self._trap_solids()], self._bomb_targets())
-        if b.state == StickyBomb.STUCK:
-            self.bomb, self.bomb_on = None, b.hit
-            events['super'] = 'stuck'
-            self.sound.play('static_click')
-            self.particles.emit(b.x, b.y, 8, NEON_YELLOW, speed=(1, 4), life=(8, 16), size=(1, 3))
-        elif b.state == StickyBomb.LOST:
-            self.bomb = None
-            events['super'] = 'lost'
-            self.particles.emit(b.x, b.y, 8, (150, 150, 180), speed=(1, 3), life=(8, 16), size=(1, 3))
+        prey = [e for e in (self.enemy, self.rival) if e is not None and e.active and e.fleeing <= 0]
+        if prey:
+            self._reverse(prey, events)
 
-    def _set_off(self, events):
-        """The stuck bomb goes off: the Phantom is thrown back and stunned, and whatever it was
-        doing is over."""
-        e = self.bomb_on
-        self._feed_combo(COMBO_STYLE_BOMB, events)      # before the bomb is gone: its own style is not charge
-        self.bomb_on = None
-        self.bombs_set_off += 1
-        e.stunned = max(e.stunned, SUPER_STUN_FRAMES)
-        e.stun_count += 1
-        e.knockback = max(e.knockback, SUPER_BLAST_PX)
-        e.telegraph, e.telegraph_timer, e.shot_charge = None, 0, 0
-        e.current_ability, e.stealth_alpha = None, 255
-        e.rage_active = e.phase_shift_active = False
-        e.speed = e.base_speed
-        e.announce_timer = 0                            # ...and so is the banner that named it
+    def _reverse(self, prey, events):
+        """The chase turns round: every Phantom in *prey* is thrown out ahead of this runner
+        and flees, an echo bursts, and a set piece being warned is called off."""
+        p = self.player
+        self.super_charge, self.hunt, self.strikes = 0, REVERSAL_FRAMES, 0
+        p.hunting = self.hunt
+        self.reversals += 1
+        p.invincible = max(p.invincible, 2)
+        if self.echo is not None:
+            echo = self.echo
+            self.particles.emit(echo.world_x, echo.y - echo.height // 2, 18, NEON_CYAN, speed=(2, 7),
+                                life=(12, 26), size=(2, 5))
+            self.echo = None
+        if self.setpiece is not None:
+            kind = self.setpiece[0]
+            self.setpiece = None
+            self.setpieces_done.discard(self.district)
+            events['setpiece'] = ('cancel', kind)
+        for k, e in enumerate(prey):
+            self.particles.emit(e.world_x, e.y - e.height // 2, 18, NEON_PURPLE, speed=(2, 6), life=(12, 26), size=(2, 5))
+            e.interrupt()
+            e.stunned, e.knockback, e.jammed, e.exposed = 0, 0.0, 0, False
+            e.fleeing, e.hunter, e.struck = REVERSAL_FRAMES, p, 0
+            e.flee_lead, e.flee_push, e.flee_bob = float(REVERSAL_AHEAD_PX + 90 * k), 0.0, 0
+            e.flee_floor = float(p.y if p.on_ground else (self._ground_under(p.world_x, p.y) or GROUND_Y))
+            e._hunter_x = p.world_x
+            e.world_x = p.world_x + e.flee_lead
+            e.y = e.flee_floor - REVERSAL_FLOAT_PX if e.pilot is None else min(e.y, e.flee_floor)
+            e.vx = e.vy = 0.0
+            self.particles.emit(e.world_x, e.y - e.height // 2, 22, NEON_CYAN, speed=(2, 7), life=(12, 26), size=(2, 5))
+        events['super'] = 'reversal'
+        self.sound.play('powerup')
+        self.sound.play('perfect')
+        self.camera.add_shake(8)
+
+    def _flee(self, e, events, runners):
+        """A hunted Phantom's turn: it flees (one the game plays), or flies itself (a person's),
+        catches no one, and any runner on a hunt who touches it has struck it."""
+        e.fleeing -= 1
+        e.struck = max(0, e.struck - 1)
+        hunter = e.hunter
+        if e.pilot is None:
+            e.flee(hunter)
+            if e.flee_lead < -REVERSAL_SLIP_PX and not e.struck:     # run past, and no strike: it slips ahead
+                e.flee_push += REVERSAL_SLIP_AHEAD_PX - e.flee_lead
+                e.struck = REVERSAL_STRIKE_FRAMES
+        else:
+            self.seat = self._quarry(e)
+            e.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
+                     self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
+            e.pad_fired = e.ability_started = e.tell_started = None
+            if e.flee_push > 0:
+                move = min(e.flee_push, max(1.0, e.flee_push * KNOCKBACK_SHARE))
+                e.world_x += move
+                e.flee_push -= move
+        if self.frame % 3 == 0:
+            self.particles.emit_trail(e.world_x, e.y - e.height // 2, NEON_CYAN)
+        body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+        body.inflate_ip(2 * REVERSAL_REACH_PX, 2 * REVERSAL_REACH_PX)
+        for seat in runners:
+            self.seat = seat
+            if self.hunt > 0 and not e.struck and e.fleeing > 0 and body.colliderect(self.player.get_rect()):
+                self._strike(e, events[seat])
+        if e.fleeing <= 0 and e.hunter is not None:
+            self._escape(e, events, runners)
+
+    def _strike(self, e, events):
+        """The hunter has caught the Phantom up: it pays, and knocks it on -- or, the last of
+        them, banishes it."""
+        p = self.player
+        self.strikes += 1
+        n = self.strikes
+        p.coins += REVERSAL_STRIKE_COINS[min(n, len(REVERSAL_STRIKE_COINS)) - 1]
+        self._feed_combo(COMBO_STYLE_STRIKE, events)
+        events['strike'] = n
+        e.struck = REVERSAL_STRIKE_FRAMES
+        e.stun_count += 1                       # a strike is a hit on it, to whoever counts them
+        if e.pilot is not None:
+            e.dread = max(0.0, e.dread - VERSUS_REVERSAL_DREAD)
+            e.haunts = []
         x, y = e.world_x, e.y - e.height / 2
         self.blasts.append(Blast(x, y))
-        events['super'] = 'detonated'
-        self.sound.play('damage')
         self.sound.play('enemy_hit')
-        self.camera.add_shake(12)
-        self.particles.emit(x, y, 26, NEON_YELLOW, speed=(4, 11), life=(12, 28), size=(2, 6), gravity=0)
-        self.particles.emit(x, y, 14, WHITE, speed=(6, 13), life=(8, 16), size=(1, 3), gravity=0)
+        self.sound.play('coin')
+        self.camera.add_shake(7)
+        self.particles.emit(x, y, 20, NEON_CYAN, speed=(4, 10), life=(12, 26), size=(2, 5), gravity=0)
+        self.particles.emit(x, y, 12, NEON_YELLOW, speed=(2, 7), life=(14, 28), size=(2, 4), angles=(200, 340))
+        if n >= REVERSAL_STRIKES:
+            self._banish(e, events)
+        else:
+            e.flee_push += REVERSAL_KNOCK_PX
 
-    def _jam(self, e, events):
-        """A trap sprung on *e*.  A set piece being warned is called off, and can come again
-        in this district once the jam is over: it is a trick like the rest."""
+    def _put_behind(self, e, gap, stun):
+        """*e* is back behind this runner, on the street, *gap* away and stunned *stun* frames."""
+        p = self.player
+        e.fleeing, e.hunter, e.flee_push, e.struck = 0, None, 0.0, 0
+        e.world_x = p.world_x - gap
+        e.y = float(self._ground_under(e.world_x, GROUND_Y - 200) or GROUND_Y)
+        e.vx = e.vy = e.target_vx = 0.0
+        e.knockback = 0.0
+        e.stunned = max(e.stunned, stun)
+        e._last_dx, e.facing = 1.0, 1
+        e._decision_timer = 0
+        self.particles.emit(e.world_x, e.y - e.height // 2, 18, NEON_PURPLE, speed=(2, 6), life=(12, 26), size=(2, 5))
+
+    def _banish(self, e, events):
+        """The last strike: the hunt is over, the Phantom is thrown far behind, and a pip comes back."""
+        p = self.player
+        self.hunt = p.hunting = 0
+        self.banishes += 1
+        p.invincible = max(p.invincible, HIT_INVINCIBLE_FRAMES)       # a moment to land the hunt in
+        p.health = min(p.max_health, p.health + REVERSAL_HEAL_PIPS)
+        self._put_behind(e, REVERSAL_BANISH_PX, REVERSAL_BANISH_STUN)
+        events['super'] = 'banished'
+        self.sound.play('damage')
+        self.sound.play('powerup')
+        self.camera.add_shake(12)
+
+    def _escape(self, e, events, runners):
+        """Out of time.  One the game plays slips back behind its hunter; a person's stays where
+        its player has taken it, and can catch again after a moment."""
+        seat = next((s for s in runners if s.player is e.hunter), None)
+        if e.pilot is not None or seat is None:
+            e.fleeing, e.hunter, e.flee_push = 0, None, 0.0
+            e.attack_cooldown = max(e.attack_cooldown, VERSUS_BLINK_ARRIVE_FRAMES)
+            return
+        self.seat = seat
+        self._put_behind(e, REVERSAL_ESCAPE_PX, REVERSAL_ESCAPE_STUN)
+        events[seat]['super'] = 'escaped'
+
+    def _jam(self, e, events, at=None):
+        """A trap sprung on *e*: it goes off.  The Phantom is thrown back, stunned and jammed;
+        an echo is burst; a person's Phantom is only jammed (ChaserEnemy.jam).  A set piece
+        being warned is called off, and can come again in this district once the jam is over."""
         e.jam(self.trap_jam_frames)
+        x, y = at if at is not None else (self.trap.x if self.trap is not None else e.world_x, e.y - e.height / 2)
+        self.blasts.append(Blast(x, y))
+        if e.is_echo:
+            e.life = 0                              # it bursts: gone on its next turn
+        elif e.pilot is None:
+            e.stunned = max(e.stunned, TRAP_BLAST_STUN)
+            e.stun_count += 1
+            e.knockback = max(e.knockback, TRAP_BLAST_PX)
         self.jams += 1
         self._feed_combo(COMBO_STYLE_JAM, events)
         events['jammed'] = 'echo' if e.is_echo else 'phantom'
@@ -7911,7 +8011,8 @@ class SimCore:
         """What a step has to tell the shell, nothing yet."""
         return {'died': False, 'district': None, 'district_reward': None, 'perfect': False, 'setpiece': None,
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
-                'super': None,     # 'slow', 'thrown', 'stuck', 'lost' or 'detonated'
+                'super': None,     # 'reversal', 'banished' or 'escaped'
+                'strike': None,    # which strike of the hunt just landed: 1, 2, ...
                 'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
 
@@ -7964,7 +8065,6 @@ class SimCore:
         for seat in runners:
             self.seat = seat
             self._update_trap(events[seat])
-            self._update_bomb(events[seat])
         self.seat = self._quarry()
         self._shots()
         for seat in runners:
@@ -8063,9 +8163,6 @@ class SimCore:
                 self.particles.emit(echo.world_x, echo.y - echo.height // 2, 16, NEON_RED,
                                     speed=(1, 4), life=(15, 30), size=(2, 4))
                 self.echo = None
-                for seat in runners:
-                    if seat.bomb_on is echo:
-                        seat.bomb_on = None         # the bomb goes with the echo it was on
         self.seat = lead
 
     def _shots(self):
@@ -8286,6 +8383,9 @@ class SimCore:
 
     def _hunt(self, e, events, runners):
         """One Phantom's turn: at the runner nearest it, then each runner checked against it."""
+        if e.fleeing > 0:
+            self._flee(e, events, runners)
+            return
         self.seat = self._quarry(e)
         e.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
                  self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
@@ -9788,7 +9888,7 @@ class Game:
         else:
             self.sim.world_seed = None
             self.loadout, spent = self._spend_consumables()
-            self.sim.owned_abilities = {**self.loadout, **SUPER_LOADOUT}     # ...and the sticky bomb
+            self.sim.owned_abilities = {**self.loadout, **SUPER_LOADOUT}     # ...and the Reversal
             # A newcomer's Rookie eases off over their first runs (the Hunter never does: SimCore)
             self.sim.runs_played = int(self.stats.get('runs', 0) or 0)
             level = self.settings.get('difficulty', 'normal')
@@ -10182,14 +10282,32 @@ class Game:
             self._payout = (events['trap_payout'], self.game_time)
 
     def _super_news(self, events):
-        """What the step said about the bomb: thrown and set off retire their tips, and set off it
-        lands like a stun, with the word for it over the runner."""
-        if events['super'] == 'thrown':
-            self._retire_tip('bomb')
-        elif events['super'] == 'detonated':
-            self._retire_tip('detonate')
+        """What the step said about the Reversal: started, it retires its tip; each strike, the
+        banishing and an escape are said over the runner, and the hits land with a hitstop."""
+        said = None
+        if events['super'] == 'reversal':
+            self._retire_tip('reversal')
+            self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
+            said = "REVERSAL!  HUNT IT"
+        if events['strike']:
+            n = events['strike']
+            self._retire_tip('hunt')
             self._hitstop = max(self._hitstop, HITSTOP_STUN)
-            self._bomb_word_at = self.game_time
+            said = f"STRIKE {n}!  +{REVERSAL_STRIKE_COINS[min(n, len(REVERSAL_STRIKE_COINS)) - 1]}"
+        if events['super'] == 'banished':
+            self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
+            said = f"BANISHED!  +{REVERSAL_STRIKE_COINS[-1]}  +{REVERSAL_HEAL_PIPS} PIP"
+        elif events['super'] == 'escaped':
+            said = "IT SLIPS AWAY"
+        if said:
+            self._super_word = (said, self.game_time)
+
+    def _super_said(self):
+        """(the Reversal's word over the runner, its age), or None once it has had its time."""
+        word = getattr(self, '_super_word', None)
+        if word is None or not 0 <= self.game_time - word[1] < self.PERFECT_S:
+            return None
+        return word[0], self.game_time - word[1]
 
     def _trap_keys(self):
         """(hold, throw): the controls the trap is used with, as the player has them.  On a pad,
@@ -10220,7 +10338,8 @@ class Game:
             age = None if word is None or word[0] != kind else self.game_time - word[1]
             if age is not None and 0 <= age < self.JAM_WORD_S:
                 alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
-                text = text_surface("JAMMED!", 40, traps.COLOUR, alpha)
+                text = text_surface("ECHO BURST!" if e.is_echo else f"BLASTED BACK!  +{TRAP_BLAST_PX // PX_PER_M} m",
+                                    40, traps.COLOUR, alpha)
                 y = top - 52 - int(age * 30)
                 gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x - text.get_width() // 2)), y))
             elif e.exposed and 0 <= x <= WIDTH and not self.tutorial:
@@ -10263,7 +10382,7 @@ class Game:
     def _phantom_pressure(self):
         """The gap to the Phantom in pixels, and how hard that presses, from 0 to 1."""
         enemy = self.enemy
-        if enemy is None or not enemy.active or not self.world_ready:
+        if enemy is None or not enemy.active or not self.world_ready or enemy.fleeing > 0:
             return None, 0.0
         gap = self.player.world_x - enemy.world_x
         if gap <= PROXIMITY_CLOSE_PX:
@@ -10314,7 +10433,7 @@ class Game:
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
     # thing retires its tip for good.
-    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'detonate', 'bomb', 'trap',
+    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'hunt', 'reversal', 'trap',
                  'holdback')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
@@ -10397,10 +10516,10 @@ class Game:
             return self.TIP_TEXT['holdback_bomb']
         if self._tip == 'hover':                    # the key is named in the words: it is held, not pressed
             return None, f"HOLD {self.action_label('jump')} IN THE AIR TO HOVER"
-        if self._tip == 'bomb':                     # its key is not an action's: named in the words
-            return None, f"BOMB READY: {self.super_label()} TO SLOW TIME"
-        if self._tip == 'detonate':
-            return None, f"BOMB STUCK: {self.super_label()} TO SET IT OFF"
+        if self._tip == 'reversal':                 # its key is not an action's: named in the words
+            return None, f"REVERSAL READY: {self.super_label()} AND YOU HUNT IT"
+        if self._tip == 'hunt':
+            return None, f"RUN INTO IT!  {self.action_label('dash')} CATCHES IT UP"
         if self._tip == 'trap':                     # two controls, so no one keycap: both named
             hold, throw = self._trap_keys()
             return None, f"HOLD {hold}, AIM, {throw} TO THROW A TRAP"
@@ -10415,6 +10534,8 @@ class Game:
     def _tip_applies(self, tip):
         p, enemy = self.player, self.enemy
         behind = p.world_x - enemy.world_x if enemy is not None and enemy.active else float('inf')
+        if self.sim.hunt > 0:
+            return tip == 'hunt'                         # the Phantom is in flight: nothing about escaping it
         if tip == 'vent':
             return bool(p.lift) and not p.lifting
         if tip == 'jump':
@@ -10438,13 +10559,11 @@ class Game:
                     and (0 < behind < self.DASH_TIP_PX or self._hazard_ahead_px() < 260))
         if tip == 'shoot':
             return p.can_shoot and p.fireball_cooldown == 0 and 0 < behind < 520
-        if tip == 'bomb':
-            # full and unused, with a Phantom to throw it at, until the first throw
+        if tip == 'reversal':
+            # full and unused, with a Phantom to turn on, until the first one
             sim = self.sim
-            return (p.can_super and sim.super_charge >= SUPER_CHARGE and not sim.super_slow and sim.bomb is None
-                    and sim.bomb_on is None and enemy is not None and enemy.active)
-        if tip == 'detonate':
-            return self.sim.bomb_on is not None          # until the first one is set off
+            return (p.can_super and sim.super_charge >= SUPER_CHARGE and not sim.hunt
+                    and enemy is not None and enemy.active)
         if tip == 'trap':
             # once earned, with one in hand and a Phantom to throw it at, until the first throw
             return p.can_trap and self.sim.trap_charge.ready and enemy is not None and enemy.active
@@ -10508,6 +10627,14 @@ class Game:
                 return d
         return nearest
 
+    def _word_showing(self):
+        """Is a word about what just happened up where a tip would go?  PERFECT DASH!, the
+        Reversal's, or the trap's (its Phantom is blasted off the screen, so it is at the edge
+        beside the runner)."""
+        jam = getattr(self, '_jam_word', None)
+        return (self._perfect_showing() or self._super_said() is not None
+                or (jam is not None and 0 <= self.game_time - jam[1] < self.JAM_WORD_S))
+
     def _perfect_showing(self):
         """Is PERFECT DASH! up? It and the tips share the space over the runner."""
         return 0 <= self.game_time - self._perfect_at < self.PERFECT_S and self.world_ready
@@ -10523,7 +10650,7 @@ class Game:
             since = self._tip_since
         if shown is None:
             return
-        if self._perfect_showing():
+        if self._word_showing():
             # Both of these are drawn over the runner's head, and they landed on
             # top of each other.  What you just did well comes before what to
             # press next; the tip is still there a moment later.
@@ -10953,11 +11080,11 @@ class Game:
             family = self.input.pad_family()
             parts.append(f"{name('breakthrough')}:Breakthrough")
             if p.can_super and self.input.super_on_pad():
-                parts.append(f"{self.super_label()}:Bomb")
+                parts.append(f"{self.super_label()}:Reversal")
             return "  ".join(parts + [f"{pad.label('start', family)}:Pause"])
         parts.append(f"{name('breakthrough')}:Breakthrough")
         if p.can_super:
-            parts.append(f"{self.super_label()}:Bomb")
+            parts.append(f"{self.super_label()}:Reversal")
         return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
 
     def _begin_countdown(self):
@@ -12442,9 +12569,9 @@ class Game:
             self._draw_setpiece_banner()
             self._draw_perfect()
             self._draw_adrenaline()
-            age = self.game_time - getattr(self, '_bomb_word_at', -99.0)
-            if 0 <= age < self.PERFECT_S and self.world_ready:
-                self._draw_word_over_runner(f"BLOWN BACK!  +{SUPER_BLAST_PX // PX_PER_M} m", self.SUPER_RGB, age)
+            said = self._super_said()
+            if said is not None and self.world_ready:
+                self._draw_word_over_runner(said[0], self.SUPER_RGB, said[1])
             self._draw_jam_words()
             self._draw_mission_news()
             self._draw_tip()
@@ -12818,12 +12945,12 @@ class Game:
         self._draw_super_meter(t)
         self._draw_hud_rest(self.player)
 
-    # ---- the super: the sticky bomb, as drawn ----------------------------------------------
+    # ---- the super: the Reversal, as drawn -------------------------------------------------
     SUPER_METER: ClassVar[tuple] = (96, 118, 276, 26)      # under the left plate, beside the mode's tag
-    SUPER_RGB: ClassVar[tuple] = (255, 220, 60)
+    SUPER_RGB: ClassVar[tuple] = Player.HUNT_RGB
     SUPER_BAR_INSET = 4                                     # the bar's margin inside the meter
     SUPER_WORD_PX = 20
-    SUPER_WORDS: ClassVar[dict] = {'ready': "BOMB READY", 'slow': "THROW", 'stuck': "DETONATE"}
+    SUPER_WORDS: ClassVar[dict] = {'ready': "REVERSAL READY", 'hunt': "HUNT IT  {n}/{of}"}
 
     def super_label(self):
         """The super's key as this player has it."""
@@ -12831,8 +12958,17 @@ class Game:
             return pad.label(SUPER_PAD, self.input.pad_family())
         return key_label(SUPER_KEY).upper()
 
+    def super_words(self):
+        """What the meter says: nothing while it fills, READY when it is full, and through a hunt
+        the strikes landed of those that banish."""
+        sim = self.sim
+        if sim.hunt > 0:
+            return self.SUPER_WORDS['hunt'].format(n=sim.strikes, of=REVERSAL_STRIKES)
+        return self.SUPER_WORDS['ready'] if sim.super_charge >= SUPER_CHARGE else ""
+
     def _draw_super_meter(self, t):
-        """The bomb's charge and its key; READY when it is full, and what the key does next."""
+        """The Reversal's charge and its key; READY when it is full; through a hunt, its time
+        running down and the strikes landed."""
         sim, p = self.sim, self.player
         if p is None or not p.can_super:
             return
@@ -12841,17 +12977,13 @@ class Game:
         gfx.rect(screen, (12, 14, 28), (x, y, w, h), border_radius=6)
         chip = text_surface(self.super_label(), 20, (12, 14, 28))
         cw = chip.get_width() + 14
-        words = self.SUPER_WORDS
-        if sim.bomb_on is not None:
-            colour, word, frac = (255, int(70 + 90 * pulse), 70), words['stuck'], 1.0
-        elif sim.super_slow > 0:
-            colour, word, frac = WHITE, words['slow'], sim.super_slow / SUPER_AIM_FRAMES
-        elif sim.bomb is not None:
-            colour, word, frac = self.SUPER_RGB, "", 0.0
+        word = self.super_words()
+        if sim.hunt > 0:
+            colour, frac = hl.mix(self.SUPER_RGB, WHITE, 0.5), sim.hunt / REVERSAL_FRAMES
         elif sim.super_charge >= SUPER_CHARGE:
-            colour, word, frac = hl.mix(self.SUPER_RGB, WHITE, pulse * 0.6), words['ready'], 1.0
+            colour, frac = hl.mix(self.SUPER_RGB, WHITE, pulse * 0.6), 1.0
         else:
-            colour, word, frac = self.SUPER_RGB, "", sim.super_charge / SUPER_CHARGE
+            colour, frac = self.SUPER_RGB, sim.super_charge / SUPER_CHARGE
         gfx.rect(screen, colour, (x, y, cw, h), border_radius=6)
         gfx.blit(screen, chip, (x + 7, y + (h - chip.get_height()) // 2))
         inset = self.SUPER_BAR_INSET
@@ -12860,43 +12992,36 @@ class Game:
         if frac > 0:
             gfx.rect(screen, colour, (bx, y + inset, max(2, int(bar * frac)), bh), border_radius=3)
         if word:
-            # dark on the lit bar where the bar is behind it, lit on the dark track where it is not
-            lit = frac >= 0.75
-            said = text_surface(word, self.SUPER_WORD_PX, (12, 14, 28) if lit else colour)
-            gfx.blit(screen, said, (bx + (bar - said.get_width()) // 2, y + (h - said.get_height()) // 2))
+            # a plate behind the words, so they read whether the bar is behind them or not
+            said = text_surface(word, self.SUPER_WORD_PX, WHITE if sim.hunt > 0 else (12, 14, 28))
+            sx, sy = bx + (bar - said.get_width()) // 2, y + (h - said.get_height()) // 2
+            if sim.hunt > 0:
+                gfx.rect(screen, (12, 14, 28), (sx - 6, y + inset, said.get_width() + 12, bh), border_radius=3)
+            gfx.blit(screen, said, (sx, sy))
         gfx.rect(screen, colour, (x, y, w, h), 1, border_radius=6)
 
     def _draw_super(self, cam_x, t):
-        """The throw being lined up, the bomb in flight, and the bomb on the Phantom."""
+        """The hunt: gold brackets on the Phantom in flight, an arrow at the edge when it is off
+        the screen ahead, and the strikes still to land over it."""
         sim = self.sim
-        if sim.super_slow > 0:
-            points, sticks = sim.bomb_preview()
-            colour = self.SUPER_RGB if sticks else (170, 175, 200)
-            for i in range(0, len(points) - 1, 2):          # dashed: every other step of its flight
-                (x0, y0), (x1, y1) = points[i], points[i + 1]
-                gfx.line(screen, colour, (x0 - cam_x, y0), (x1 - cam_x, y1), 3)
-            ex, ey = points[-1]
-            r = 16 + 3 * math.sin(t * 12)
-            gfx.circle(screen, colour, (ex - cam_x, ey), r, 2)
-            if sticks:
-                gfx.line(screen, colour, (ex - cam_x - r - 6, ey), (ex - cam_x + r + 6, ey), 2)
-                gfx.line(screen, colour, (ex - cam_x, ey - r - 6), (ex - cam_x, ey + r + 6), 2)
-            say = text_surface(f"{self.super_label()}  THROW" if sticks else "NO CLEAR THROW", 26, colour)
-            sx = max(10, min(WIDTH - say.get_width() - 10, ex - cam_x - say.get_width() // 2))
-            gfx.blit(screen, say, (sx, max(150, ey - r - 44)))
-        b = sim.bomb
-        if b is not None:
-            for i, (tx, ty) in enumerate(b.trail):
-                gfx.circle(screen, self.SUPER_RGB, (tx - cam_x, ty), 2 + i // 2)
-            gfx.circle(screen, WHITE, (b.x - cam_x, b.y), 7)
-            gfx.circle(screen, self.SUPER_RGB, (b.x - cam_x, b.y), 10, 2)
-        e = sim.bomb_on
-        if e is not None and e.active:
-            bx, by = e.world_x - cam_x, e.y - e.height * 0.62
-            on = int(t * 6) % 2 == 0                        # 3 blinks a second
-            gfx.circle(screen, (30, 20, 40), (bx, by), 9)
-            gfx.circle(screen, (255, 70, 70) if on else self.SUPER_RGB, (bx, by), 6)
-            gfx.circle(screen, self.SUPER_RGB, (bx, by), 12 + (4 if on else 0), 2)
+        if sim.hunt <= 0:
+            return
+        for e in sim.phantoms():
+            if not e.active or e.fleeing <= 0:
+                continue
+            x, y = e.world_x - cam_x, e.y - e.height / 2
+            if x > WIDTH - 30:                              # off ahead: an arrow says where
+                ay = max(140, min(HEIGHT - 120, y))
+                gfx.polygon(screen, self.SUPER_RGB, [(WIDTH - 12, ay), (WIDTH - 34, ay - 14), (WIDTH - 34, ay + 14)])
+                continue
+            box = pygame.Rect(0, 0, e.width + 30, e.height + 26)
+            box.center = (int(x), int(y))
+            hl.brackets(screen, box, self.SUPER_RGB, 10, 3)
+            left = REVERSAL_STRIKES - sim.strikes
+            for k in range(REVERSAL_STRIKES):               # a pip for each strike: lit ones are still to land
+                px = box.centerx + (k - (REVERSAL_STRIKES - 1) / 2) * 16
+                gfx.circle(screen, (12, 14, 28), (px, box.top - 14), 6)
+                gfx.circle(screen, self.SUPER_RGB if k < left else (70, 74, 100), (px, box.top - 14), 4)
 
     HUD_POWER_UPS: ClassVar[tuple] = (('shield', 'shield_timer', SHIELD_FRAMES, "SHIELD", NEON_BLUE),
                                       ('speed', 'speed_boost_timer', SPEED_BOOST_FRAMES, "SPEED", NEON_YELLOW),
@@ -13164,13 +13289,13 @@ class Game:
                 "                    or in the air: stay on the roofs, keep a coin line, let a bomb land ahead.",
                 f"                    Holding back also recharges the dash and Breakthrough {HOLDBACK_RECHARGE_MULT:g}x as fast.",
                 "SPACE (in air)  —  Double Jump",
-                f"Q  (RB on a pad) —  STICKY BOMB: the yellow meter under your pips fills as you take coins and",
-                f"                    play with style ({SUPER_CHARGE} points; a hit takes none). Full, Q slows time for"
-                f" {SUPER_AIM_FRAMES / SUPER_TIME_SCALE / 60:g} s",
-                "                    and shows the throw: at the Phantom, or where the mouse or right stick aims.",
-                "                    Q again throws it. It sticks and does nothing, until you press Q once more:",
-                f"                    it blows the Phantom back {SUPER_BLAST_PX // PX_PER_M} m and stuns it"
-                f" {SUPER_STUN_FRAMES / 60:g} s. Not in the Daily Run.",
+                f"Q  (RB on a pad) —  REVERSAL: the yellow meter under your pips fills as you take coins and",
+                f"                    play with style ({SUPER_CHARGE} points; a hit takes none). Full, Q turns the chase",
+                f"                    round for {REVERSAL_S:g} s: the Phantom is thrown out ahead of you and flees, and",
+                "                    nothing can hurt you. Run into it to STRIKE it (a dash catches it up; jump",
+                f"                    when it floats high): coins each time, and strike {REVERSAL_STRIKES} banishes it"
+                f" {REVERSAL_BANISH_PX // PX_PER_M} m behind",
+                f"                    and gives {REVERSAL_HEAL_PIPS} pip back. Not in the Daily Run.",
                 f"HOLD SPACE      —  Jet Boots (Anti-Grav Boots Lv {JET_BOOTS_LEVEL}): hover for "
                 f"{seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL))} ({seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL + 1))}"
                 f" at Lv {JET_BOOTS_LEVEL + 1}),",
@@ -13194,7 +13319,8 @@ class Game:
                 "                    the mouse; F or SHIFT throws it, and letting go of Holdback puts it away.",
                 f"                    One at a time, recharging in {seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 1))}"
                 f" ({seconds_text(at_level(TRAP_COOLDOWN_BY_LEVEL, 2))} from Lv 2). It sticks where it lands,",
-                "                    and the Phantom that runs into it is JAMMED. Your next dash into it",
+                f"                    and the Phantom that runs into it is BLASTED BACK {TRAP_BLAST_PX // PX_PER_M} m, stunned",
+                "                    and JAMMED (throw it straight at the Phantom and it goes off at once). Your next dash into it",
                 f"                    is a PERFECT DASH: +{TRAP_PAYOUT_COINS} coins, and the dash and Breakthrough recharged.",
                 "ESC / P         —  Pause game",
                 "M               —  Toggle sound on/off",
@@ -13250,9 +13376,9 @@ class Game:
                 "SHIELD BREAK   — Removes your shield power-up",
                 "PHASE SHIFT    — Phantom passes through platforms",
                 "",
-                f"JAMMED         — A trap you throw stops all of it for {TRAP_JAM_S:g} s: no stealth, rage,",
-                "                    shield break, phase or shots, and the one it is using ends at once.",
-                "                    It still chases flat out, and the next dash into it staggers it.",
+                f"JAMMED         — A trap you throw blasts it back and stops all of it for {TRAP_JAM_S:g} s: no stealth,",
+                "                    rage, shield break, phase or shots, and the one it is using ends at once.",
+                "                    Back on its feet it chases flat out, and the next dash into it staggers it.",
                 "",
                 f"From {districts.DISTRICTS[PHANTOM_SHOOTS_FROM_DISTRICT].name} it shoots too: a ball swells in front of it first, so you see it coming.",
                 f"Shoot it with fireballs (F key) to stun it for {FIREBALL_STUN / 60:g} seconds.",
@@ -14456,7 +14582,7 @@ class Game:
             return
         lines = [(self._controls_message, NEON_RED)] if self._controls_message else []
         lines += [("ENTER on an action, then press its new key  (ESC cancels)", (150, 160, 190)),
-                  (f"{key_label(SUPER_KEY)} the bomb, {key_label(BREAKTHROUGH_KEY)} Breakthrough; "
+                  (f"{key_label(SUPER_KEY)} the Reversal, {key_label(BREAKTHROUGH_KEY)} Breakthrough; "
                    f"hold HOLDBACK and SHOOT for a trap", (150, 160, 190)),
                   ("CONTROLLER shows your pad, and remaps it", (150, 160, 190))]
         self.controls_menu.draw(screen, "CONTROLS", caption="KEYBOARD", keys=self.overlay_keys(STATE_CONTROLS),
@@ -14520,7 +14646,7 @@ class Game:
             lines.append((f"Press the button for {ACTION_LABELS[self._pad_rebinding]}  (ESC cancels)", NEON_YELLOW))
         else:
             kept = f"{pad.label('start', family)} pauses, {pad.label(pad.BREAKTHROUGH, family)} is Breakthrough."
-            bomb = f"{pad.label(SUPER_PAD, family)} the bomb; " if self.input.super_on_pad() else ""
+            bomb = f"{pad.label(SUPER_PAD, family)} the Reversal; " if self.input.super_on_pad() else ""
             lines += [("Select an action, then press its new button.", (150, 160, 190)),
                       (kept, (150, 160, 190)),      # two lines: one ran under the pad's labels
                       (f"{bomb}hold {pad.label('lb', family)} and press {self.input.pad_label('shoot')} for a trap.",
@@ -14737,7 +14863,7 @@ class Game:
     def _draw_adrenaline(self):
         """ADRENALINE! over the runner: why the Phantom that just caught it is reeling."""
         age = self.game_time - self._adrenaline_at
-        bomb = 0 <= self.game_time - getattr(self, '_bomb_word_at', -99.0) < self.PERFECT_S     # its word has the place
+        bomb = self._super_said() is not None           # the Reversal's word has the place
         if 0 <= age < self.PERFECT_S and self.world_ready and not self._perfect_showing() and not bomb:
             self._draw_word_over_runner("ADRENALINE!", (255, 70, 200), age)
 

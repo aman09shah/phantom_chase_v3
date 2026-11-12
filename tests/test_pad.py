@@ -444,10 +444,10 @@ def test_two_real_presses_are_two_steps(menu):
     assert order.index(menu.menu.selected) == 2
 
 
-def test_the_diagram_names_the_bomb_on_rb_and_the_trap_s_aim_on_the_right_stick():
+def test_the_diagram_names_the_reversal_on_rb_and_the_trap_s_aim_on_the_right_stick():
     """RB threw the sticky bomb with nothing round the drawn pad to say so."""
     texts = pad.callouts(dict(pad.PAD_DEFAULTS))
-    assert texts["rb"] == "BOMB"
+    assert texts["rb"] == "REVERSAL"
     assert texts["rs"] == "AIM TRAP"
     taken = pad.callouts({**pad.PAD_DEFAULTS, "shoot": "rb"})
     assert taken["rb"] == "SHOOT"                          # given to a move, RB is that move's
@@ -461,10 +461,10 @@ def test_the_controls_pages_name_the_fixed_keys_and_the_trap(g, monkeypatch):
     g.open_controls()
     g.draw()
     said = " | ".join(drawn)
-    assert "Q the bomb" in said and "B Breakthrough" in said and "trap" in said
+    assert "Q the Reversal" in said and "B Breakthrough" in said and "trap" in said
     drawn.clear()
     g.input.joysticks[1] = FakePad()
     g.open_controls()
     g.draw()
     said = " | ".join(drawn)
-    assert "RB the bomb" in said and "trap" in said
+    assert "RB the Reversal" in said and "trap" in said

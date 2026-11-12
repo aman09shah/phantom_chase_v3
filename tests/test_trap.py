@@ -240,7 +240,7 @@ def test_the_phantom_running_into_an_armed_trap_is_jammed_once(sim):
     assert e.jammed > 0
 
 
-def test_its_split_echo_is_jammed_too(sim):
+def test_its_split_echo_is_burst_by_one(sim):
     p, e = sim.player, sim.enemy
     p.invincible = 9999
     e.world_x = p.world_x - 2500
@@ -249,7 +249,68 @@ def test_its_split_echo_is_jammed_too(sim):
     echo.world_x, echo.y, echo.stunned = p.world_x - 300, float(game.GROUND_Y), 0
     _armed_at(sim, p.world_x - 100)
     seen = _phantom_runs_over(sim, echo)
-    assert "echo" in seen and echo.jammed > 0 and not e.jammed
+    assert "echo" in seen and sim.echo is None and not e.jammed
+
+
+# ---- the blast: what a player sees it do ---------------------------------------------------------
+# Aman, 12 November: the trap "seems quite pointless".  Its jam stopped tricks the player never
+# saw not happen, and the Phantom ran on at the same pace.  Sprung, it now goes off: the Phantom
+# is thrown back TRAP_BLAST_PX and stunned, as well as jammed.
+
+def _spring(sim):
+    """The Phantom run onto a trap: (where the trap was, the events of the frame it went off)."""
+    p, e = sim.player, sim.enemy
+    p.invincible = 9999
+    e.world_x, e.y = p.world_x - 300, float(game.GROUND_Y)
+    at = _armed_at(sim, p.world_x - 100).x
+    for _ in range(120):
+        e._decision_timer = 99
+        e._pending_action = game.ChaserEnemy.ACTIONS.index("advance")
+        events = step(sim)
+        if events["jammed"]:
+            return at, events
+    raise AssertionError("it never reached the trap")
+
+
+def test_sprung_it_blasts_the_phantom_back_and_stuns_it(sim):
+    e = sim.enemy
+    stuns = e.stun_count
+    at, _ = _spring(sim)
+    assert e.stunned > 0 and e.stun_count == stuns + 1 and e.jammed > 0
+    for _ in range(20):
+        step(sim)
+    assert at - e.world_x > tuning.TRAP_BLAST_PX * 0.8
+    assert e.stunned > 0                                    # still down: the stun outlasts the throw
+
+
+def test_the_blast_is_seen_where_it_went_off(sim):
+    before = len(sim.blasts)
+    at, _ = _spring(sim)
+    assert len(sim.blasts) == before + 1
+    assert abs(sim.blasts[-1].x - at) < 80
+
+
+def test_thrown_straight_into_the_phantom_it_goes_off_at_once(sim):
+    p, e = sim.player, sim.enemy
+    p.invincible = 9999
+    e.world_x, e.y = p.world_x - 60, float(game.GROUND_Y)
+    sim.trap = tp.Trap(e.world_x, e.y - 20, 0.0, -12.0)       # rising through its body
+    assert step(sim)["jammed"] == "phantom"
+    assert sim.trap is None and e.stunned > 0
+
+
+def test_a_person_s_phantom_is_jammed_by_it_and_neither_thrown_nor_stunned():
+    set_seed(2)
+    s = make_sim()
+    s.reset(seed=3, seats=[game.Seat(game.Seat.RUNNER, tuning.maxed_loadout()), game.Seat(game.Seat.PHANTOM)])
+    _flat(s)
+    e, runner = s.enemy, s.seats[0]
+    e.world_x, e.y = runner.player.world_x - 400, float(game.GROUND_Y)
+    runner.trap = tp.Trap.armed_at(e.world_x + 30, float(game.GROUND_Y))
+    x = e.world_x
+    for _ in range(30):
+        s.step(STEP, [Keys(), Keys()])
+    assert e.jammed > 0 and e.stunned == 0 and e.world_x > x
 
 
 def test_the_runner_never_sets_off_its_own_trap(sim):
@@ -260,11 +321,10 @@ def test_the_runner_never_sets_off_its_own_trap(sim):
     assert p.world_x > t.x + 100 and sim.trap is t and t.state == tp.ARMED
 
 
-def test_a_trap_in_flight_sets_off_nothing(sim):
-    p, e = sim.player, sim.enemy
-    e.world_x, e.y = p.world_x - 60, float(game.GROUND_Y)
-    sim.trap = tp.Trap(e.world_x, e.y - 20, 0.0, -12.0)       # rising through its body
-    assert step(sim)["jammed"] is None and not e.jammed
+def test_a_trap_in_flight_past_the_runner_sets_off_nothing(sim):
+    p = sim.player
+    sim.trap = tp.Trap(p.world_x, p.y - 20, 0.0, -12.0)       # rising through the runner's own body
+    assert step(sim)["jammed"] is None and sim.trap is not None
 
 
 # ---- JAMMED: no tricks --------------------------------------------------------------------------

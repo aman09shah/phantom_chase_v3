@@ -561,3 +561,36 @@ def test_the_perfect_tip_waits_for_the_phantom_to_outpace_the_runner(g):
     assert not g._tip_applies("perfect")
     _perfect_ready(g, game.FULL_SPEED_MULT * 1.2)
     assert g._tip_applies("perfect")
+
+
+def test_a_tip_waits_while_the_reversal_s_or_the_trap_s_word_is_up(g, monkeypatch):
+    """REVERSAL!, STRIKE and BANISHED! are drawn over the runner and BLASTED BACK! beside them
+    (the Phantom it is over has just been thrown off the screen), and a tip landed on each."""
+    drawn = []
+    monkeypatch.setattr(g, "_draw_prompt", lambda *a, behind=False: drawn.append(a))
+    g.state = game.STATE_PLAYING
+    g._tip, g._tip_since = "jump", g.game_time - 1
+    g._draw_tip()
+    assert len(drawn) == 1
+    g._super_word = ("STRIKE 1!  +10", g.game_time)
+    g._draw_tip()
+    assert len(drawn) == 1
+    g._super_word = None
+    g._jam_word = ("phantom", g.game_time)
+    g._draw_tip()
+    assert len(drawn) == 1
+    g._jam_word = ("phantom", g.game_time - g.JAM_WORD_S - 0.1)
+    g._draw_tip()
+    assert len(drawn) == 2
+
+
+def test_in_a_hunt_the_only_tip_is_the_hunt_s(g, monkeypatch):
+    """DASH THROUGH came up under REVERSAL! HUNT IT: with the Phantom in flight, the tips about
+    getting away from it say the wrong thing."""
+    p = g.sim.player
+    p.can_dash = True
+    monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 100)
+    assert g._tip_applies("dash")
+    g.sim.hunt = 100
+    assert not g._tip_applies("dash")
+    assert g._tip_applies("hunt")

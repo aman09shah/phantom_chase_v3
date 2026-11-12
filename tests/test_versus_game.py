@@ -562,16 +562,17 @@ def _words(g, monkeypatch):
     return drawn
 
 
-def test_each_runner_s_card_shows_their_bomb_and_their_trap(g, monkeypatch):
-    """A runner had a bomb and a trap and nothing on screen said whether either was ready."""
+def test_each_runner_s_card_shows_their_reversal_and_their_trap(g, monkeypatch):
+    """A runner had a super and a trap and nothing on screen said whether either was ready."""
     runners = _round(g)
     runners[0].super_charge = game.SUPER_CHARGE
     words = _words(g, monkeypatch)
-    assert words.count("BOMB") == len(runners) and words.count("TRAP") == len(runners)
-    assert g.card_bomb(runners[0]) == ('ready', 1.0)
-    assert g.card_bomb(runners[1]) == ('charging', 0.0)
-    runners[1].bomb_on = g.sim.enemy
-    assert g.card_bomb(runners[1])[0] == 'stuck'
+    assert words.count("REVERSAL") == len(runners) and words.count("TRAP") == len(runners)
+    assert g.card_super(runners[0]) == ('ready', 1.0)
+    assert g.card_super(runners[1]) == ('charging', 0.0)
+    runners[1].hunt = game.REVERSAL_FRAMES // 2
+    assert g.card_super(runners[1]) == ('hunting', 0.5)
+    assert "HUNT" in _words(g, monkeypatch)
 
 
 def test_every_runner_s_bomb_and_trap_are_drawn_on_the_street(g, monkeypatch):
@@ -611,7 +612,7 @@ def test_the_intro_names_each_side_s_buttons_on_the_phantom_s_own_device(g, monk
     words = " | ".join(_words(g, monkeypatch))
     assert "TAP RT POUNCE, HOLD SPRINT" in words and "RIGHT STICK AIMS" in words
     assert "X WALL" in words and "B STRIKE" in words and "RB BLINK" in words
-    assert "BOMB" in words and "TRAP" in words
+    assert "REVERSAL" in words and "TRAP" in words
     assert "ITS TRICK" not in words
 
 
@@ -785,7 +786,7 @@ def test_slowed_frames_never_step_a_bot(g):
     real = versus_game.bots.RunnerBot.__call__
     versus_game.bots.RunnerBot.__call__ = lambda self, sim, seat: asked.append(sim.frame) or real(self, sim, seat)
     try:
-        g.sim.seats[0].super_slow = game.SUPER_AIM_FRAMES
+        g.sim.time_scale = 0.25                 # nothing in the game slows the room now: the shell still must cope
         g._lag = 0.0
         for _ in range(8):
             g.advance(game.Game.STEP)

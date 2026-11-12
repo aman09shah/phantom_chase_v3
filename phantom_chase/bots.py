@@ -120,7 +120,7 @@ def wall_ahead(p, platforms, obstacles):
 
 class RunnerBot:
     """A runner played by the game: jumps what is coming, runs from the Phantom, and uses the
-    whole kit -- dash, blaster, double jump and hover, the trap, the bomb -- and, against rivals,
+    whole kit -- dash, blaster, double jump and hover, the trap, the Reversal -- and, against rivals,
     shoots one behind into the Phantom's way."""
 
     role = 'runner'
@@ -197,20 +197,21 @@ class RunnerBot:
         if 0 < gap < t['shoot_at'] and shot_ready and rng.random() < 0.04 + 0.12 * t['kit']:
             fingers.tap(SHOOT)
 
-        # the bomb: slow it, throw it, set it off when the Phantom is close
+        # the Reversal: started with the Phantom close behind; then it is run down -- a dash to
+        # catch it up, a jump when it floats out of a runner's reach
         if getattr(p, 'can_super', False):
-            if seat.bomb_on is not None:
-                if 0 < gap < 200 and fingers.free(BOMB):
-                    fingers.tap(BOMB)
-            elif seat.super_slow > 0:
-                self._bomb_wait += 1
-                if self._bomb_wait > 4 + t['reaction'] // 2:
-                    fingers.tap(BOMB)
-            else:
-                self._bomb_wait = 0
-                if (seat.super_charge >= SUPER_CHARGE and 0 < gap < 450
-                        and rng.random() < 0.03 * t['kit']):
-                    fingers.tap(BOMB)
+            if seat.hunt > 0:
+                prey = [e for e in sim.phantoms() if e.active and e.fleeing > 0]
+                if prey:
+                    e = min(prey, key=lambda e: abs(e.world_x - p.world_x))
+                    ahead = e.world_x - p.world_x
+                    if ahead > 140 and dash_ready and rng.random() < 0.06 + 0.2 * t['kit']:
+                        fingers.tap(DASH)
+                    if 0 < ahead < 110 and e.y < p.y - p.height and p.on_ground and rng.random() < 0.3 + 0.7 * t['kit']:
+                        fingers.tap(JUMP, 10)
+            elif (seat.super_charge >= SUPER_CHARGE and 0 < gap < 450
+                    and rng.random() < 0.03 * t['kit']):
+                fingers.tap(BOMB)
 
         # the trap: hold back a moment and throw it, with the Phantom near
         if self._trap_frames:
@@ -265,6 +266,13 @@ class PhantomBot:
         if body is None or not runners:
             return Held(fingers.held())
         target = min(runners, key=lambda q: abs(q.world_x - body.world_x))
+        if body.fleeing > 0:
+            # hunted, in a runner's Reversal: away from them at a sprint, over them if they close
+            hunter = body.hunter
+            if hunter is not None and 0 < body.world_x - hunter.world_x < 170 and body.on_ground:
+                fingers.tap(JUMP)
+            self._plan = None
+            return Held(fingers.held({DASH}))
         dx, dy = target.world_x - body.world_x, target.y - body.y
         if self._think > 0:
             self._think -= 1

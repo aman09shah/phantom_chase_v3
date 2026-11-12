@@ -21,10 +21,10 @@ import pygame
 from phantom_chase.tuning import maxed_loadout
 
 PREFIX = 'PHANTOM-'
-FORMAT = 2                      # the code's own layout (2: the bomb's key, the whole kit)
-CHALLENGE_LOADOUT = maxed_loadout()     # the game as it is: every move at its top, trap, hover, bomb
+FORMAT = 3                      # the code's own layout (3: the Reversal's key and the trap's blast, the whole kit)
+CHALLENGE_LOADOUT = maxed_loadout()     # the game as it is: every move at its top, trap, hover, Reversal
 NAME_MAX = 12
-# The inputs a run reads, one bit each: jump, Holdback, dash, shoot, Breakthrough, the bomb
+# The inputs a run reads, one bit each: jump, Holdback, dash, shoot, Breakthrough, the Reversal
 KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, pygame.K_q)
 
 

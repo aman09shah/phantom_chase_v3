@@ -7799,12 +7799,14 @@ class SimCore:
         self.particles.emit(e.world_x, e.y - e.height // 2, 18, NEON_PURPLE, speed=(2, 6), life=(12, 26), size=(2, 5))
 
     def _banish(self, e, events):
-        """The last strike: the hunt is over, the Phantom is thrown far behind, and a pip comes back."""
+        """The last strike: the hunt is over, the Phantom is thrown far behind, and the trap, the
+        dash and Breakthrough are ready again."""
         p = self.player
         self.hunt = p.hunting = 0
         self.banishes += 1
         p.invincible = max(p.invincible, HIT_INVINCIBLE_FRAMES)       # a moment to land the hunt in
-        p.health = min(p.max_health, p.health + REVERSAL_HEAL_PIPS)
+        p.dash_cooldown = p.breakthrough_cooldown = 0
+        self.trap_charge.refill()
         self._put_behind(e, REVERSAL_BANISH_PX, REVERSAL_BANISH_STUN)
         events['super'] = 'banished'
         self.sound.play('damage')
@@ -10296,7 +10298,7 @@ class Game:
             said = f"STRIKE {n}!  +{REVERSAL_STRIKE_COINS[min(n, len(REVERSAL_STRIKE_COINS)) - 1]}"
         if events['super'] == 'banished':
             self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
-            said = f"BANISHED!  +{REVERSAL_STRIKE_COINS[-1]}  +{REVERSAL_HEAL_PIPS} PIP"
+            said = f"BANISHED!  +{REVERSAL_STRIKE_COINS[-1]}  KIT READY"
         elif events['super'] == 'escaped':
             said = "IT SLIPS AWAY"
         if said:
@@ -13295,7 +13297,7 @@ class Game:
                 "                    nothing can hurt you. Run into it to STRIKE it (a dash catches it up; jump",
                 f"                    when it floats high): coins each time, and strike {REVERSAL_STRIKES} banishes it"
                 f" {REVERSAL_BANISH_PX // PX_PER_M} m behind",
-                f"                    and gives {REVERSAL_HEAL_PIPS} pip back. Not in the Daily Run.",
+                "                    with your trap, dash and Breakthrough ready again. Not in the Daily Run.",
                 f"HOLD SPACE      —  Jet Boots (Anti-Grav Boots Lv {JET_BOOTS_LEVEL}): hover for "
                 f"{seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL))} ({seconds_text(jet_fuel_frames(JET_BOOTS_LEVEL + 1))}"
                 f" at Lv {JET_BOOTS_LEVEL + 1}),",

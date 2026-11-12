@@ -329,9 +329,12 @@ HELI_FROM_DISTRICT = 3
 # none of it.  Its key, full, starts it at once: the Phantom is thrown out ahead, floating, and
 # flees at a share of the hunter's own pace, so running closes on it and a dash closes faster.
 # Touching it is a STRIKE, which pays and knocks it further ahead; the last one banishes it far
-# behind and gives a pip back.  Nothing hurts the hunter while it lasts.
+# behind and hands the kit back ready.  Nothing hurts the hunter while it lasts.
 SUPER_LOADOUT = {'super': 1}    # carried into every ordinary run, on top of what the save holds: not a shop line yet
-SUPER_CHARGE = 60               # points to fill it: about a district of coins, fewer with style
+# Measured with the kit bots (a normal bot, every move maxed, 6 seeds): at 60 points and a pip
+# back for a banishing a run fed on itself, 180 s before the Reversal and 346 s with it.  At
+# 100 and with no pip it is 225 s, and the chase is turned round about every 50 s.
+SUPER_CHARGE = 100              # points to fill it: a district and a half of coins, fewer with style
 REVERSAL_S = 6.0                # the hunt lasts this long at the most (the power pellet's is about that)
 REVERSAL_FRAMES = round(REVERSAL_S * 60)
 REVERSAL_AHEAD_PX = 300         # the Phantom is put this far ahead of the hunter...
@@ -346,9 +349,10 @@ REVERSAL_SLIP_PX = 60           # run this far past it without a strike and it s
 REVERSAL_SLIP_AHEAD_PX = 200    # ...to here
 REVERSAL_STRIKES = 3            # the strike that banishes it and ends the hunt
 REVERSAL_STRIKE_COINS = (10, 20, 30)    # what the first, second and last strike pay
-REVERSAL_HEAL_PIPS = 1          # banishing it gives this back
-REVERSAL_BANISH_PX = 700        # banished, it is put this far behind the hunter...
-REVERSAL_BANISH_STUN = 150      # ...and stunned this long (the blaster's best)
+# Banishing it hands back what was spent getting there: the trap, the dash and Breakthrough
+# are ready at once.  Not a pip (see SUPER_CHARGE).
+REVERSAL_BANISH_PX = 500        # banished, it is put this far behind the hunter...
+REVERSAL_BANISH_STUN = 90       # ...and stunned this long (as the blaster stuns)
 REVERSAL_ESCAPE_PX = 350        # out of time, it slips back to this far behind...
 REVERSAL_ESCAPE_STUN = 60       # ...with only this long before it comes again
 COMBO_STYLE_STRIKE = 5          # a strike, on the combo: as a perfect dash

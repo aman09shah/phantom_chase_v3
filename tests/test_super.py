@@ -143,25 +143,32 @@ def test_touching_it_is_a_strike_that_pays_and_knocks_it_further_ahead(sim):
     assert e.world_x - p.world_x > game.REVERSAL_KNOCK_PX * 0.6
 
 
-def test_the_last_strike_banishes_it_behind_and_gives_a_pip_back(sim):
+def test_the_last_strike_banishes_it_behind_and_hands_the_kit_back_ready(sim):
+    """It gave a pip back, and runs fed on themselves: a kit bot's median run went from 180 s to
+    346 s, each banishing paying for the hits before the next.  It hands back what the runner
+    spent getting there instead -- the trap, the dash, Breakthrough -- and no pip."""
     _reverse(sim)
     p, e = sim.player, sim.enemy
     p.health = p.max_health - 2
+    p.breakthrough_cooldown = 500
+    sim.trap_charge.spend()
+    assert not sim.trap_charge.ready
     for k in range(game.REVERSAL_STRIKES):
         events = _onto(sim)
         assert events['strike'] == k + 1
     assert events['super'] == 'banished'
     assert sim.hunt == 0 and e.fleeing == 0
-    assert p.health == p.max_health - 2 + game.REVERSAL_HEAL_PIPS
+    assert p.health == p.max_health - 2
+    assert sim.trap_charge.ready and p.dash_cooldown == 0 and p.breakthrough_cooldown == 0
     assert p.world_x - e.world_x >= game.REVERSAL_BANISH_PX - 30
     assert e.stunned > 0 and sim.banishes == 1
 
 
-def test_a_full_set_of_pips_is_not_overfilled(sim):
-    _reverse(sim)
-    for _ in range(game.REVERSAL_STRIKES):
-        _onto(sim)
-    assert sim.player.health == sim.player.max_health
+def test_the_meter_takes_a_combo_past_its_second_tier_to_fill():
+    """At 60 points a kit bot turned the chase round every 33 s and the Phantom was hunted or
+    thrown back for a third of the run.  It is a super: it comes about as often as a combo
+    reaches x3, not as often as it reaches x2."""
+    assert game.COMBO_TIERS[1] <= game.SUPER_CHARGE <= game.COMBO_TIERS[2]
 
 
 def test_out_of_time_it_slips_back_behind_and_the_chase_is_on_again(sim):

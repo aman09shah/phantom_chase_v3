@@ -30,7 +30,7 @@ def test_a_runner_bot_uses_the_reversal_and_the_trap():
     bot = bots.RunnerBot('hard', 1)
     for _ in range(90 * 60):
         sim.step(1 / 60, bot(sim, sim.seats[0]))
-    assert sim.reversals > 0 and sim.strikes > 0 and sim.traps_thrown > 0
+    assert sim.reversals > 0 and sim.banishes + sim.strikes > 0 and sim.traps_thrown > 0
 
 
 def _room(phantom_level, runner_level, seed, frames=75 * 60):

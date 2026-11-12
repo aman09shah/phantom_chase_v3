@@ -1696,6 +1696,7 @@ class PowerUp:
         'speed': {'color': NEON_YELLOW, 'duration': SPEED_BOOST_FRAMES},
         'magnet': {'color': NEON_PINK, 'duration': MAGNET_FRAMES},
         'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': HEAL_PIPS},
+        'surge': {'color': (255, 220, 60), 'duration': 0},     # a bulkhead ledge's charge cell
     }
     HEAL_SPAN, HEAL_ARM = 15, 5         # the heal's plus: 30 px across, arms 10 thick
 
@@ -1724,6 +1725,18 @@ class PowerUp:
                 cross = [(int(x), int(y)) for x, y in cross]
                 gfx.polygon(surface, col, cross)
                 gfx.polygon(surface, WHITE, cross, 2)
+            elif self.ptype == 'surge':
+                # A charge cell, for the Reversal's meter: a battery standing up, three bars lit in
+                # turn, so it is not read as the speed boost's yellow diamond
+                gfx.blit(surface, glow_circle(56, int(22 + pulse), (*col, 70)), (int(sx - 28), int(fy - 28)))
+                body = pygame.Rect(int(sx) - 10, int(fy) - 14, 20, 28)
+                gfx.rect(surface, (30, 26, 10), body, border_radius=4)
+                gfx.rect(surface, WHITE, (body.centerx - 4, body.top - 4, 8, 4), border_radius=1)
+                lit = int(t * 3 + self.phase) % 4
+                for k in range(3):
+                    gfx.rect(surface, col if k < lit or lit == 0 else (110, 90, 30),
+                             (body.left + 4, body.bottom - 8 - k * 8, 12, 5), border_radius=1)
+                gfx.rect(surface, WHITE, body, 2, border_radius=4)
             else:
                 gfx.blit(surface, glow_circle(40, int(16+pulse), (*col, 60)), (int(sx-20), int(fy-20)))
                 pts = [(sx, fy-12), (sx+10, fy), (sx, fy+12), (sx-10, fy)]
@@ -1867,7 +1880,7 @@ def bulkhead(x0, chunk_id, group, rng=random):
              for i in range(BULKHEAD_STEPS)]
     ledge = Platform(x0 + BULKHEAD_STEPS * BULKHEAD_STEP_W, GROUND_Y - BULKHEAD_STEPS * BULKHEAD_STEP_RISE,
                      BULKHEAD_LEDGE_W, 25, chunk_id, rng=rng)
-    ledge.lure = True               # where a reward for climbing will go
+    ledge.lure = True               # the climb's pay is up here: coins, and a charge cell
     return steps, ledge
 
 
@@ -4249,6 +4262,7 @@ class HeliBomb:
         self.active = True
         self.blast_radius = BOMB_BLAST_RADIUS
         self.damage = BOMB_DAMAGE
+        self.crossed = False            # its blast has been looked at for a Phantom in it (SimCore._crossfire)
         self.explosion_timer = 0
         self.explosion_max = 30  # 0.5 second explosion visual
 
@@ -5191,6 +5205,9 @@ class InfiniteWorldGenerator:
                 self._add_coin(int(step.x), GROUND_Y - step.height - _COIN_Y_ABOVE_SURFACE, chunk_id, 'roof')
             for x in (ledge.x + COIN_EDGE_INSET, ledge.x + ledge.width - COIN_EDGE_INSET):
                 self._add_coin(int(x), int(ledge.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, 'roof')
+            # ...and the cell in its middle, which takes nothing from the random stream
+            self.powerups.append(PowerUp(int(ledge.x + ledge.width / 2), int(ledge.y) - _COIN_Y_ABOVE_SURFACE,
+                                         'surge', chunk_id, rng=_NoPhase))
             self.keep_clear.append((left, right))
             self.since_bulkhead = 0
             return True
@@ -7309,6 +7326,7 @@ class SimCore:
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
+        self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.world_ready = False
         for seat in self.seats:
@@ -7945,6 +7963,38 @@ class SimCore:
                 self.particles.emit(gate.x, e.y - e.height // 2, 18, (255, 120, 150),
                                     speed=(2, 7), life=(12, 26), size=(2, 5))
 
+    def _crossfire(self, events):
+        """The city's guns hit whoever is in the way: a Cyber Gun shot that reaches a Phantom, or a
+        bomb that goes off on one, stuns it, and the runner it was meant for has the style.  One
+        hunted in a Reversal is the runner's to strike, and a person's Phantom is a player."""
+        gun, heli = self.cyber_gun, self.heli_bomber
+        blasts = [b for b in (heli.bombs if heli is not None else ()) if b.exploded and not b.crossed]
+        for e in self.phantoms():
+            if not e.active or e.pilot is not None or e.fleeing > 0 or e.stunned > 0:
+                continue
+            body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+            shot = next((s for s in (gun.projectiles if gun is not None else ())
+                         if body.inflate(12, 8).collidepoint(s['wx'], s['y'])), None)
+            what = None
+            if shot is not None:
+                gun.projectiles.remove(shot)
+                what = 'gun'
+            elif any(math.hypot(e.world_x - b.world_x, body.centery - b.y) < b.blast_radius for b in blasts):
+                what = 'bomb'
+            if what is None:
+                continue
+            e.stunned = CROSSFIRE_STUN
+            e.stun_count += 1
+            e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+            self.crossfires += 1
+            events['crossfire'] = what
+            self._feed_combo(COMBO_STYLE_CROSSFIRE, events)
+            self.sound.play('enemy_hit')
+            self.particles.emit(e.world_x, body.centery, 18, (255, 120, 150),
+                                speed=(2, 7), life=(12, 26), size=(2, 5))
+        for b in blasts:
+            b.crossed = True
+
     def _trip_on_rubble(self, e):
         """A Phantom running through a field of shards trips and goes down: once per field."""
         if e is None or not e.active or e.stunned > 0 or e.y < GROUND_Y - 6:
@@ -8014,6 +8064,7 @@ class SimCore:
         return {'died': False, 'district': None, 'district_reward': None, 'perfect': False, 'setpiece': None,
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
                 'super': None,     # 'reversal', 'banished' or 'escaped'
+                'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom
                 'strike': None,    # which strike of the hunt just landed: 1, 2, ...
                 'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
@@ -8069,6 +8120,7 @@ class SimCore:
             self._update_trap(events[seat])
         self.seat = self._quarry()
         self._shots()
+        self._crossfire(events[self.seat])
         for seat in runners:
             self.seat = seat
             self._pickups(events[seat])
@@ -8297,6 +8349,11 @@ class SimCore:
                     elif pu.ptype == 'heal':
                         self.player.health = min(self.player.max_health,
                                                  self.player.health + pu.info['heal_amount'])
+                    elif pu.ptype == 'surge':
+                        if self.player.can_super and not self.hunt:
+                            self.super_charge = min(SUPER_CHARGE, self.super_charge + BULKHEAD_SURGE)
+                        else:
+                            self.player.coins += TRAP_PAYOUT_COINS
 
         # Obstacle collision
         pr = self.player.get_rect()
@@ -10304,6 +10361,27 @@ class Game:
         if said:
             self._super_word = (said, self.game_time)
 
+    def _crossfire_news(self, events):
+        """A Cyber Gun shot or a bomb landed on the Phantom: said over it, with a hitstop."""
+        if events['crossfire']:
+            self._crossfire_at = (events['crossfire'], self.game_time)
+            self._hitstop = max(self._hitstop, HITSTOP_STUN)
+
+    def _draw_crossfire(self):
+        """CROSSFIRE! over the Phantom one of the city's guns just hit."""
+        said = getattr(self, '_crossfire_at', None)
+        e = self.enemy
+        if said is None or e is None or not self.world_ready:
+            return
+        age = self.game_time - said[1]
+        if not 0 <= age < self.JAM_WORD_S:
+            return
+        alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
+        text = text_surface("CROSSFIRE!", 40, NEON_ORANGE, alpha)
+        x = int(e.world_x - self.camera.get_x()) - text.get_width() // 2
+        y = int(e.y - e.height) - 52 - int(age * 30)
+        gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x)), y))
+
     def _super_said(self):
         """(the Reversal's word over the runner, its age), or None once it has had its time."""
         word = getattr(self, '_super_word', None)
@@ -10634,8 +10712,9 @@ class Game:
         Reversal's, or the trap's (its Phantom is blasted off the screen, so it is at the edge
         beside the runner)."""
         jam = getattr(self, '_jam_word', None)
+        cross = getattr(self, '_crossfire_at', None)
         return (self._perfect_showing() or self._super_said() is not None
-                or (jam is not None and 0 <= self.game_time - jam[1] < self.JAM_WORD_S))
+                or any(w is not None and 0 <= self.game_time - w[1] < self.JAM_WORD_S for w in (jam, cross)))
 
     def _perfect_showing(self):
         """Is PERFECT DASH! up? It and the tips share the space over the runner."""
@@ -12464,6 +12543,7 @@ class Game:
             self.challenge.ghost.advance_to(self.sim.frame)
         self._trap_news(events)
         self._super_news(events)
+        self._crossfire_news(events)
         self.reading.frame(self.game_time, hunter_events(body_before, hunter_body_state(self.player)),
                            self.player.world_x - self.enemy.world_x,
                            self.enemy.contact_count > catches_before, self.player.has_move('dash'))
@@ -12575,6 +12655,7 @@ class Game:
             if said is not None and self.world_ready:
                 self._draw_word_over_runner(said[0], self.SUPER_RGB, said[1])
             self._draw_jam_words()
+            self._draw_crossfire()
             self._draw_mission_news()
             self._draw_tip()
         self._draw_save_warning()
@@ -13391,11 +13472,13 @@ class Game:
                 "  A violet sentinel eye on the right edge of the screen that tests players who are",
                 "  cruising: go long enough without taking a hit and it puts a reticle on you.",
                 "  When the reticle closes it fires at your height. Jump it or dash through.",
+                f"  CROSSFIRE: a shot you get out of the way of flies on, and stuns the Phantom behind you"
+                f" for {CROSSFIRE_STUN / 60:g} s.",
                 "",
                 f"HELI BOMBER  (from {districts.DISTRICTS[HELI_FROM_DISTRICT].name})",
                 f"  A violet drone that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
                 "  A ring on the street marks it and fills as the bomb falls:",
-                "  hold back, let go, or jump before it lands.",
+                "  hold back, let go, or jump before it lands.  One that goes off on the Phantom stuns it too.",
             ]),
             ("DAILY RUN, MISSIONS AND REVIVES", NEON_YELLOW, [
                 "DAILY RUN (main menu): one level a day, the same on every attempt.",
@@ -13445,8 +13528,9 @@ class Game:
                 "  it armed and it costs a pip, or dash through. It re-arms behind you: a Phantom",
                 f"  that runs into it is zapped for {LASER_GATE_STAGGER / 60:g} s.",
                 "BULKHEAD  (amber, cracked, four steps up to a ledge) — Every so often one stands",
-                "  across the street. Climb it for the coins over its steps and along its ledge,",
-                "  or press B for Breakthrough and smash it: the Phantom trips on the rubble.",
+                "  across the street. Climb it for the coins over its steps and the gold charge cell",
+                f"  on its ledge (+{BULKHEAD_SURGE} on the Reversal's meter), or press B for Breakthrough",
+                "  and smash it: the Phantom trips on the rubble.",
             ]),
             ("SCORING", NEON_YELLOW, [
                 "10 points per metre, plus 25 points per coin collected.",
@@ -13456,7 +13540,8 @@ class Game:
                 + " in a row: what each coin is worth. Each new tier refills your trap.",
                 f"  STYLE: a coin over a gap or off a launch pad counts {COMBO_STYLE_AIR}; a perfect dash adds"
                 f" {COMBO_STYLE_PERFECT},",
-                f"  a trap that jams the Phantom {COMBO_STYLE_JAM}, a laser gate you hold back through {COMBO_STYLE_GATE}.",
+                f"  a trap that jams the Phantom {COMBO_STYLE_JAM}, a laser gate you hold back through {COMBO_STYLE_GATE},",
+                f"  a Cyber Gun shot or a bomb that lands on the Phantom {COMBO_STYLE_CROSSFIRE}.",
                 "Spending coins in the shop never lowers your score.",
                 "Score Multiplier (shop) doubles the whole score.",
             ]),

@@ -94,6 +94,10 @@ BULKHEAD_CHANCE = 0.3           # a chunk's chance of trying for one, where it f
 BULKHEAD_EVERY_MAX = 9          # ...and after this many chunks without, the next clear one makes room
 BULKHEAD_MIN_SHARE = 0.09       # of chunks, at any speed: about one every 200 m at the least
 BULKHEAD_DISTRICTS = None       # None: every district, while it is being tried; ('blackout',) to confine it
+# The ledge's pay: a charge cell, which puts this many points on the Reversal's meter (a
+# runner with no Reversal, in the Daily Run, gets TRAP_PAYOUT_COINS for it).  So the choice is
+# real: climb, and the chase turns round sooner; smash, and the Phantom trips now.
+BULKHEAD_SURGE = 40
 # A Phantom that runs into a smashed bulkhead's rubble trips on it, once a field.
 BULKHEAD_STAGGER = 90           # as long as a blaster stun
 # The perfect dash: dash as the Phantom closes in to catch you, or as it winds up close
@@ -385,6 +389,11 @@ HELI_DROP_LATE_PER_LEVEL = 0.25     # beyond level 8
 HELI_SCREEN_X = 860           # clear of the distance and score at the top centre
 HELI_DRIFT_PX = 40
 HELI_DRIFT_PERIOD_S = 12
+# Crossfire: the city's guns hit whoever is in the way (tests/test_crossfire.py).  A shot the
+# runner jumps flies on into the Phantom behind them, and a bomb outrun goes off on it: the
+# two threats that were only ever dodged are something to line the Phantom up for, as a laser
+# gate and a bulkhead's rubble already were.
+CROSSFIRE_STUN = 60             # it is down this long: a perfect dash's worth
 BOMB_FALL_FRAMES = 60
 BOMB_BLAST_RADIUS = 70
 
@@ -545,6 +554,7 @@ COMBO_STYLE_AIR = 2             # a coin taken in the air over a gap, or in the 
 COMBO_STYLE_PERFECT = 5         # a perfect dash
 COMBO_STYLE_JAM = 5             # a trap that jams the Phantom or its echo
 COMBO_STYLE_GATE = 3            # a laser gate got through by holding back
+COMBO_STYLE_CROSSFIRE = 3       # a Cyber Gun shot or a bomb got out of the way of, that lands on the Phantom
 # Each new tier also refills the trap at once (SimCore._feed_combo); TRAP_COOLDOWN stays the floor.
 
 # ---- continues --------------------------------------------------------------------------

@@ -580,6 +580,10 @@ def test_a_tip_waits_while_the_reversal_s_or_the_trap_s_word_is_up(g, monkeypatc
     g._draw_tip()
     assert len(drawn) == 1
     g._jam_word = ("phantom", g.game_time - g.JAM_WORD_S - 0.1)
+    g._crossfire_at = ("gun", g.game_time)
+    g._draw_tip()
+    assert len(drawn) == 1
+    g._crossfire_at = None
     g._draw_tip()
     assert len(drawn) == 2
 

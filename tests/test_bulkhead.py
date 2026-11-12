@@ -86,3 +86,35 @@ def test_bulkheads_come_about_every_140_m(diff):
     gaps = [b - a for a, b in zip(placed, placed[1:])]
     mean = sum(gaps) / len(gaps)
     assert 7.0 <= mean <= 11.0, f"one every {mean:.1f} chunks at difficulty {diff}"
+
+
+def test_every_bulkhead_ledge_holds_a_charge_cell_and_the_world_is_built_as_before():
+    """The climb paid six coins, two more than the street it stands on: smashing through was
+    always worth more, and the ledge was a choice nobody had to make.  A charge cell up there
+    puts the Reversal nearer for the runner who climbs; the one who smashes trips the Phantom.
+    It takes nothing from the world's random stream, so every street is laid out as it was."""
+    w, placed = _street(2, chunks=120)
+    ledges = [p for p in w.platforms if getattr(p, 'lure', False)]
+    assert ledges
+    for ledge in ledges:
+        cells = [u for u in w.powerups if u.ptype == 'surge' and ledge.x <= u.x <= ledge.x + ledge.width]
+        assert len(cells) == 1, f"the ledge at {ledge.x} has {len(cells)} cells"
+        assert ledge.y - 60 < cells[0].y < ledge.y
+    random.seed(1)
+    plain = g.InfiniteWorldGenerator()
+    plain.speed_factor = g.speed_factor(3.0)
+    plain.allowed_obstacle_types = ['barrier', 'hazard']
+    for c in range(3, 123):
+        plain.generate_chunk(c)
+    assert [(o.x, o.height) for o in plain.obstacles] == [(o.x, o.height) for o in w.obstacles]
+
+
+def test_a_charge_cell_fills_the_reversal_s_meter():
+    from phantom.runner import make_sim
+    from phantom.nulls import Keys
+    sim = make_sim({**g.STARTER_LOADOUT, **g.SUPER_LOADOUT}).reset(seed=3)
+    p = sim.player
+    cell = g.PowerUp(p.world_x + 4, p.y - p.height // 2, 'surge', 0, rng=g._NoPhase)
+    sim.world.powerups.append(cell)
+    sim.step(1 / 60, Keys())
+    assert cell.collected and sim.super_charge == g.BULKHEAD_SURGE

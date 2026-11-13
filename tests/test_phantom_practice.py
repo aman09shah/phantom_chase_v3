@@ -156,6 +156,12 @@ def _do(p, step):
                 p.update(STEP)
             if p._achieved:
                 break
+    elif step == 'reversal':
+        for _ in range(int(game.REVERSAL_S * 60) + 120):     # hunted: away from them until it ends
+            if p._achieved:
+                break
+            r, e = _runner(p), p.sim.enemy
+            _hold(p, [DASH, JUMP] if 0 < e.world_x - r.world_x < 120 else [DASH], 1)
     elif step == 'trap':
         for _ in range(240):                        # it is thrown; jump it as it comes
             t = p.sim.seats[1].trap
@@ -195,7 +201,7 @@ def test_each_move_waits_until_it_is_done_then_the_next_comes(p):
         assert p.practice_step() != step, (step, p.note_words())
     order.append(p.practice_step())
     assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'turn', 'meet', 'trap',
-                     'catch']
+                     'reversal', 'catch']
 
 
 def _at(p, step):
@@ -287,7 +293,7 @@ def test_a_stuck_player_is_told_more_after_a_while(p):
 def test_what_matters_on_the_hud_is_pointed_at_in_its_step(p):
     wanted = {'sprint': {'tank'}, 'pounce': {'pounce', 'reach'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
               'strike': {'eye', 'dread', 'lead', 'pips'}, 'blink': {'eye', 'dread', 'lead'}, 'turn': set(), 'meet': {'eye', 'aim'},
-              'trap': {'trap'}, 'catch': {'reach', 'dread'}}
+              'trap': {'trap'}, 'reversal': {'hunted'}, 'catch': {'reach', 'dread'}}
     for step, marks in wanted.items():
         _at(p, step)
         assert p.callouts() == marks, step
@@ -316,6 +322,7 @@ def test_the_hunt_has_a_clock_and_a_runner_who_holds_out_wins_it(p, monkeypatch)
     monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
     p.draw()
     assert f"0:{int(versus_game.PRACTICE_HUNT_S):02d}" in drawn
+    p._countdown = 0                                        # (its 3-2-1 has its own test)
     p.sim.rules.round_frames = p.sim.rules.frames + 2
     for _ in range(int(versus_game.PRACTICE_CAUGHT_S * 60) + 10):
         p.update(STEP)
@@ -326,6 +333,7 @@ def test_the_hunt_has_a_clock_and_a_runner_who_holds_out_wins_it(p, monkeypatch)
 
 def test_a_catch_ends_the_hunt_with_the_point_and_what_comes_next(p):
     _at(p, 'catch')
+    p._countdown = 0
     p.sim.seats[1].out = 'caught'
     p.sim.rules.over = 'phantom'
     p.update(STEP)
@@ -469,7 +477,7 @@ def test_a_trap_is_thrown_at_you_and_what_it_does_is_said(p):
     assert p.sim.enemy.jammed and "JAMMED" in p.note_words()
     for _ in range(game.VERSUS_JAM_FRAMES + int((versus_game.PRACTICE_READ_S + versus_game.PRACTICE_NICE_S) * 60) + 10):
         p.update(STEP)
-    assert p.practice_step() == 'catch'                     # met it once: on to the hunt
+    assert p.practice_step() == 'reversal'                  # met it once: on to the next
 
 
 def test_jumping_the_trap_passes(p):
@@ -562,8 +570,11 @@ def test_the_hunt_starts_out_of_reach_and_the_runner_throws_a_trap_in_it(p):
     _at(p, 'catch')
     e, r = p.sim.enemy, _runner(p)
     assert r.world_x - e.world_x >= versus_game.PRACTICE_HUNT_GAP_PX and not p.in_reach()
-    e.world_x = r.world_x - 250
-    for _ in range(int(6 * 60)):
+    for _ in range(int((versus_game.PRACTICE_COUNTDOWN_S + 1) * 60)):
+        p.update(STEP)
+    assert p.sim.seats[1].trap is None                      # not at once: once you have closed on them
+    for _ in range(int(8 * 60)):
+        e.world_x = r.world_x - 250                         # closed on them
         p.update(STEP)
         if p.sim.seats[1].trap is not None:
             break
@@ -675,3 +686,93 @@ def test_the_turn_s_slowing_is_gone_when_the_next_step_begins(p):
     p.update(STEP)
     _at(p, 'meet')
     assert p.sim.seats[1].snared == 0
+
+
+# ---- the fifth judge (7.4): CAUGHT! on NICE!, the Reversal never met, a ghost in mid-air for a
+# wall on the street, tags on tags, a hunt opening 235 px off with its trap thrown at once --------
+
+def test_a_catch_says_caught_not_nice_on_top_of_it(p):
+    _at(p, 'meet')
+    e, r = p.sim.enemy, _runner(p)
+    p._blinked = True
+    for _ in range(5):
+        r.world_x, r.y, r.invincible = e.world_x + 10, e.y, 0
+        p.update(STEP)
+        if p._achieved:
+            break
+    assert p._achieved and p._caught_at is not None and p._pop is None
+
+
+def test_their_reversal_is_met_once_before_the_hunt_and_passes_once_it_ends(p):
+    _at(p, 'reversal')
+    e = p.sim.enemy
+    assert e.fleeing > 0                                    # the hunt is on you
+    assert str(int(game.REVERSAL_S)) in p.why_words() and "UNTIL IT ENDS" in p.cue_words()
+    _do(p, 'reversal')
+    assert p._achieved and e.fleeing == 0
+
+
+def test_the_wall_s_ghost_stands_on_the_street(p):
+    _at(p, 'wall')
+    r = _runner(p)
+    r.y = game.GROUND_Y - 200                               # up in the air
+    box, _ = p.ghost_layout()
+    assert box.bottom == game.GROUND_Y or box.bottom == p.sim._ground_under(r.world_x + r.vx * 36, game.GROUND_Y - 5)
+
+
+def test_blink_here_is_on_open_street(p):
+    _at(p, 'meet')
+    for _ in range(200):
+        p.update(STEP)
+        x = p.blink_here()
+        if x is None:
+            continue
+        wx = x + p.sim.camera.x
+        assert p.sim._ground_under(wx, game.GROUND_Y - 5) is not None
+        assert not any(o.get_rect().collidepoint(wx, game.GROUND_Y - 10) for o in p.sim.world.obstacles if o.active)
+
+
+def test_your_eye_is_named_only_while_it_is_new_in_a_step(p, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'wall')
+    p.draw()
+    assert "YOUR EYE" in drawn
+    for _ in range(int(versus_game.PRACTICE_TAG_S * 60) + 2):
+        p.update(STEP)
+    drawn.clear()
+    p.draw()
+    assert "YOUR EYE" not in drawn and 'eye' in p.callouts()            # the ring stays
+
+
+def test_the_pounce_bracket_is_named_before_it_lights(p, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'pounce')
+    p.sim.enemy.world_x = _runner(p).world_x - 400
+    p.draw()
+    assert "POUNCE REACH" in drawn
+
+
+def test_the_hunt_opens_on_a_count_with_the_world_held(p):
+    _at(p, 'catch')
+    frame = p.sim.frame
+    for _ in range(int(versus_game.PRACTICE_COUNTDOWN_S * 60) - 2):
+        p.update(STEP)
+    assert p.sim.frame == frame and p.hunt_left() == pytest.approx(versus_game.PRACTICE_HUNT_S)
+    for _ in range(4):
+        p.update(STEP)
+    assert p.sim.frame > frame
+
+
+def test_the_count_is_three_two_one(p, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'catch')
+    seen = []
+    while p._countdown > 0:
+        drawn.clear()
+        p.draw()
+        seen += [w for w in drawn if w in ('1', '2', '3', '4') and w not in seen]
+        p.update(STEP)
+    assert seen == ['3', '2', '1']

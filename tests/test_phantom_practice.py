@@ -64,12 +64,15 @@ def _eye_to(p, ahead, frames=60, y=None):
     p.held = set()
 
 
-def _eye_to_lead(p, beyond=0, y=None, frames=40):
-    """Steer the Eye onto the ghost of where they will be (and *beyond* it)."""
-    for _ in range(frames):
+def _eye_to_lead(p, beyond=0, y=None, frames=200):
+    """Steer the Eye onto the ghost of where they will be (and *beyond* it), and stop there once
+    it is where the Eye can go -- a dashing runner's ghost can be off past the screen's edge."""
+    for k in range(frames):
         lx, ly = p.lead_point()
         want = (lx + beyond, ly if y is None else y)
         e = p.sim.enemy
+        if k > 20 and p.lead_reachable() and abs(e.eye[0] - want[0]) < 16 and abs(e.eye[1] - want[1]) < 16:
+            break
         p.held = set()
         if e.eye[0] < want[0] - 12: p.held.add(RIGHT)
         if e.eye[0] > want[0] + 12: p.held.add(LEFT)
@@ -116,7 +119,7 @@ def _do(p, step):
         _hold(p, [RIGHT], 12)
         _hold(p, [UP], 12)
     elif step == 'wall':
-        _eye_to_lead(p, 60, game.GROUND_Y - 20)
+        _eye_to_lead(p, 110, game.GROUND_Y - 20)    # past the ghost: on it, it rises under them
         _tap(p, SHOOT)
         _hold(p, (), game.VERSUS_WALL_TELL_FRAMES + 4)
     elif step == 'strike':
@@ -129,9 +132,14 @@ def _do(p, step):
         _tap(p, CALL)
         _hold(p, (), game.VERSUS_STRIKE_TELL_FRAMES + 4)
     elif step == 'blink':
-        _eye_to(p, 220, y=game.GROUND_Y - 30)
+        _eye_to_lead(p, 120, game.GROUND_Y - 30)    # past where they will be when you land
         _tap(p, SUPER)
         _hold(p, (), game.VERSUS_BLINK_TELL_FRAMES + 4)
+    elif step == 'turn':
+        for _ in range(240):                        # ahead of them: LEFT, back to them
+            if p._achieved:
+                break
+            _hold(p, [BACK], 1)
     elif step == 'meet':
         for _ in range(4):                          # (a catch in passing stuns you: blink again)
             for _ in range(120):                    # its stun over, and them back
@@ -184,7 +192,8 @@ def test_each_move_waits_until_it_is_done_then_the_next_comes(p):
         _next(p)
         assert p.practice_step() != step, (step, p.note_words())
     order.append(p.practice_step())
-    assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'meet', 'trap', 'catch']
+    assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'turn', 'meet', 'trap',
+                     'catch']
 
 
 def _at(p, step):
@@ -241,15 +250,19 @@ def test_a_success_clears_the_miss_said_before_it(p):
     assert p._achieved and p.note_words() is None
 
 
-def test_success_waits_until_the_cue_has_been_read(p):
-    """The double jump passed 0.6 s in, and NICE! covered the cue before a newcomer had read it."""
+def test_a_move_is_praised_at_once_but_its_cue_stays_until_read(p):
+    """The double jump passed 0.6 s in, and NICE! covered the cue before a newcomer had read it;
+    then NICE! waited out the read, which the third judge saw as praise coming late."""
     _at(p, 'air_jump')
     _do(p, 'air_jump')
     assert p._shown < versus_game.PRACTICE_READ_S and p._achieved
-    assert p._nice <= 0                                     # not yet
+    assert p._nice > 0                                      # praised on the frame
+    while p._shown < versus_game.PRACTICE_READ_S - 0.05:
+        p.update(STEP)
+        assert p.practice_step() == 'air_jump'              # ...and the cue up until it has been read
     for _ in range(int(versus_game.PRACTICE_READ_S * 60)):
         p.update(STEP)
-    assert p._nice > 0
+    assert p.practice_step() == 'eye'
 
 
 def test_a_counted_move_shows_how_far_along_it_is(p):
@@ -271,7 +284,7 @@ def test_a_stuck_player_is_told_more_after_a_while(p):
 
 def test_what_matters_on_the_hud_is_pointed_at_in_its_step(p):
     wanted = {'sprint': {'tank'}, 'pounce': {'pounce', 'reach'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
-              'strike': {'eye', 'dread', 'lead', 'pips'}, 'blink': {'eye', 'dread'}, 'meet': {'eye'},
+              'strike': {'eye', 'dread', 'lead', 'pips'}, 'blink': {'eye', 'dread', 'lead'}, 'turn': set(), 'meet': {'eye', 'aim'},
               'trap': {'trap'}, 'catch': {'reach', 'dread'}}
     for step, marks in wanted.items():
         _at(p, step)
@@ -504,3 +517,92 @@ def test_turning_back_is_taught_where_it_is_needed(p):
     p.sim.enemy.world_x = _runner(p).world_x - 150          # they got by
     p.update(STEP)
     assert "PAST" in p.note_words() and "SHIFT" in p.note_words()
+
+
+# ---- the third judge (7.3): silent catches in steps not about catching, a runner back out of the
+# sky, a hunt that starts in pounce reach with nothing thrown at you, turning back untaught -------
+
+@pytest.mark.parametrize('step', ['sprint', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'turn', 'trap'])
+def test_no_one_is_caught_in_a_step_that_is_not_about_catching(p, step):
+    _at(p, step)
+    r, e = _runner(p), p.sim.enemy
+    contacts = e.contact_count
+    for _ in range(30):
+        r.world_x, r.y = e.world_x + 5, e.y                 # right on top of it
+        r.invincible = 0
+        p.update(STEP)
+    assert e.contact_count == contacts                      # (a catch, then a revive, left no other mark)
+
+
+def test_the_bot_dodges_no_trick_while_it_is_being_learned_but_does_in_the_hunt(p):
+    """An easy bot dashes out from under a quarter of the strikes it reads: a strike aimed right
+    failed the lesson one time in four."""
+    _at(p, 'strike')
+    assert p._bots[1].DODGE_BASE == 0
+    _at(p, 'catch')
+    assert p._bots[1].DODGE_BASE == versus_game.bots.RunnerBot.DODGE_BASE > 0
+
+
+def test_a_catch_where_catching_is_the_lesson_is_shown_and_they_come_back_on_their_feet(p):
+    _at(p, 'meet')
+    e, r = p.sim.enemy, _runner(p)
+    for _ in range(5):
+        r.world_x, r.y, r.invincible = e.world_x + 10, e.y, 0
+        p.update(STEP)
+        if p.note_words():
+            break
+    assert "CAUGHT" in p.note_words() and "ENDS" in p.note_words()
+    assert p._caught_at is not None                          # CAUGHT! where it happened
+    assert r.y == p.sim._ground_under(r.world_x, game.GROUND_Y - 5) and r.vy == 0      # on the street
+
+
+def test_the_hunt_starts_out_of_reach_and_the_runner_throws_a_trap_in_it(p):
+    _at(p, 'catch')
+    e, r = p.sim.enemy, _runner(p)
+    assert r.world_x - e.world_x >= versus_game.PRACTICE_HUNT_GAP_PX and not p.in_reach()
+    e.world_x = r.world_x - 250
+    for _ in range(int(6 * 60)):
+        p.update(STEP)
+        if p.sim.seats[1].trap is not None:
+            break
+    assert p.sim.seats[1].trap is not None
+
+
+def test_falling_behind_in_the_hunt_is_said_at_once(p):
+    _at(p, 'catch')
+    p.sim.enemy.world_x = _runner(p).world_x - 600
+    assert "BLINK" in p.note_words()
+    p.sim.enemy.world_x = _runner(p).world_x - 150
+    assert p.note_words() is None
+
+
+def test_turning_back_is_a_move_of_its_own_passed_only_going_at_them(p):
+    _at(p, 'turn')
+    e, r = p.sim.enemy, _runner(p)
+    assert e.world_x - r.world_x >= 300                     # ahead of them, to turn back to them
+    _hold(p, (), 40)
+    assert not p._achieved
+    _do(p, 'turn')
+    assert p._achieved
+
+
+def test_in_the_pounce_step_only_a_pounce_catches(p):
+    """Sprinting into them caught them, which is not a pounce: no pass, and they came back out of
+    reach -- the scripted player failed the step twice that way."""
+    _at(p, 'pounce')
+    r, e = _runner(p), p.sim.enemy
+    contacts = e.contact_count
+    for _ in range(20):
+        r.world_x, r.y, r.invincible = e.world_x + 5, e.y, 0
+        p.update(STEP)
+    assert e.contact_count == contacts
+
+
+def test_left_far_behind_in_the_pounce_step_you_are_put_back_behind_them(p):
+    """The runner up on the ledges and the tank run dry, the gap only grew: a scripted player
+    sprinted 5 s without getting close."""
+    _at(p, 'pounce')
+    _hold(p, (), 120)                                       # the street under way
+    p.sim.enemy.world_x = _runner(p).world_x - 680
+    p.update(STEP)
+    assert _runner(p).world_x - p.sim.enemy.world_x <= versus_game.PRACTICE_POUNCE_FROM_PX + 20

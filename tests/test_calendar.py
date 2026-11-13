@@ -112,9 +112,9 @@ def test_the_tutorial_brings_its_own_threats():
 
 # ---- a district reached is worth something ----------------------------------------------------
 
-def test_reaching_a_district_gives_a_pip_back_and_pays_more_the_deeper_it_is():
-    """A run was six pips draining with nothing to aim for between the start and the end of it.
-    The next district is now a place to get to: a pip back and coins, more each district."""
+def test_reaching_a_district_pays_more_the_deeper_it_is_and_gives_no_pip_back():
+    """The next district is a place to get to: coins, more each district.  It gave a pip back
+    too, and Aman had it taken out (13 November): the pips you lose stay lost."""
     sim = _sim()
     p = sim.player
     p.health = p.max_health - 2
@@ -122,31 +122,24 @@ def test_reaching_a_district_gives_a_pip_back_and_pays_more_the_deeper_it_is():
     coins = p.coins
     events = _put(sim, _first(1), into=0.1)
     assert events['district'] == 1
-    assert events['district_reward'] == (game.DISTRICT_HEAL_PIPS, game.district_coins(1))
-    assert p.health == p.max_health - 2 + game.DISTRICT_HEAL_PIPS and p.coins >= coins + game.district_coins(1)
+    assert events['district_reward'] == game.district_coins(1)
+    assert p.health == p.max_health - 2 and p.coins >= coins + game.district_coins(1)
     assert game.district_coins(1) < game.district_coins(3) <= game.DISTRICT_COINS_MAX == game.district_coins(99)
-
-
-def test_a_full_set_of_pips_gets_the_coins_alone():
-    sim = _sim()
-    _put(sim, _first(1) - 1)
-    events = _put(sim, _first(1), into=0.1)
-    assert events['district_reward'] == (0, game.district_coins(1)) and sim.player.health == sim.player.max_health
 
 
 def test_the_district_card_says_what_it_paid_and_what_is_new(monkeypatch, tmp_path):
     monkeypatch.setattr(game, 'SAVE_FILE', str(tmp_path / 'save.json'))
     g = game.Game()
     g.start_game()
-    g._enter_district(game.CYBER_GUN_FROM_DISTRICT, (1, game.district_coins(1)))
+    g._enter_district(game.CYBER_GUN_FROM_DISTRICT, game.district_coins(1))
     said = " | ".join(text for text, *_ in g._district_lines())
-    assert "THE STACKS" in said and "+1 PIP" in said and f"+{game.district_coins(1)} COINS" in said
+    assert "THE STACKS" in said and "PIP" not in said and f"+{game.district_coins(1)} COINS" in said
     assert "NEW" in said and "CYBER GUN" in said and "LASER GATE" in said
-    g._enter_district(game.HELI_FROM_DISTRICT, (0, game.district_coins(3)))
+    g._enter_district(game.HELI_FROM_DISTRICT, game.district_coins(3))
     said = " | ".join(text for text, *_ in g._district_lines())
     assert "HELI BOMBER" in said and "PIP" not in said
     lap2 = game.CYBER_GUN_FROM_DISTRICT + len(districts.DISTRICTS) - 1          # The Stacks again
-    g._enter_district(lap2, (0, game.district_coins(lap2)))
+    g._enter_district(lap2, game.district_coins(lap2))
     assert "NEW" not in " | ".join(text for text, *_ in g._district_lines())    # nothing new the second time
     g._banner_now = 'district'
     g._draw_district_card()

@@ -20,7 +20,9 @@ def _alone(level, seed, kit=None, limit=120 * 60):
 
 
 def test_a_harder_runner_bot_lasts_longer():
-    lasted = {level: sorted(_alone(level, seed).frame for seed in range(3))[1] for level in bots.LEVELS}
+    """Over four minutes: with no pip back for a district, a normal and a hard bot both outlast
+    two minutes, and a two-minute window could not tell them apart."""
+    lasted = {level: sorted(_alone(level, seed, limit=240 * 60).frame for seed in range(3))[1] for level in bots.LEVELS}
     assert lasted['easy'] < lasted['normal'] < lasted['hard'], lasted
 
 

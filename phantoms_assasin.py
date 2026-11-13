@@ -8191,11 +8191,8 @@ class SimCore:
                 self.seat, ev = seat, events[seat]
                 ev['district'] = here             # the shell names it and changes the music
                 if here > 0 and self.calendar:    # a run's districts: the tutorial's course has none
-                    p = self.player
-                    healed = min(DISTRICT_HEAL_PIPS, p.max_health - p.health) if p.health > 0 else 0
-                    p.health += healed
-                    p.coins += district_coins(here)
-                    ev['district_reward'] = (healed, district_coins(here))
+                    self.player.coins += district_coins(here)
+                    ev['district_reward'] = district_coins(here)
             self.seat = lead
         self._update_setpiece(events[self.seats[0]])
 
@@ -9935,7 +9932,6 @@ class Game:
         elif into == self.RUNIN_FALL:
             # Touchdown: weight arriving, not a sprite appearing
             p.land_squash = 8
-            self.camera.add_shake(10)
             self.particles.emit(p.world_x, p.y - 4, 26, (150, 225, 255), speed=(2, 7), life=(14, 30),
                                 size=(2, 5), gravity=0.25, angles=(190, 350))
             self.particles.emit(p.world_x, p.y - 2, 10, NEON_CYAN, speed=(4, 9), life=(8, 16),
@@ -9950,9 +9946,7 @@ class Game:
                                 size=(2, 6), gravity=0.0)
             self.particles.emit(e.world_x, cy, 14, (255, 150, 170), speed=(1, 3), life=(18, 34),
                                 size=(3, 7), gravity=-0.05)
-            self.camera.add_shake(6)
             self.sound.play('phantom_tell')
-        self.camera.shake *= 0.84           # nothing else is stepping the camera while this plays
         self.particles.update()
         if self._runin == 0:
             self.sound.play('beep_go')      # and now it is yours
@@ -13533,7 +13527,7 @@ class Game:
                 f"  finished in {missions.ROTATE_RUNS} runs makes way for another.",
                 "",
                 "DISTRICTS: the city changes every ~300 m, and each new district brings one new threat the",
-                f"  first time through. Reaching one gives {DISTRICT_HEAL_PIPS} pip back and pays coins:"
+                f"  first time through. Reaching one pays coins:"
                 f" {district_coins(1)} for the second, {DISTRICT_COINS} more for each after it.",
                 "",
                 f"CHARACTERS: {len(unlocks.FEATS)} other bodies for the droid, each earned by a feat: reaching a district,",
@@ -15010,9 +15004,7 @@ class Game:
     def _enter_district(self, n, reward=None):
         d = districts.of_chunk(n * districts.DISTRICT_CHUNKS)
         self._district_card = (n, d, self.game_time)
-        self._district_reward = reward              # (pips given back, coins paid) for reaching it
-        if reward and reward[0]:
-            self.sound.play('powerup')
+        self._district_reward = reward              # the coins paid for reaching it
         self.sound.play_music(d.music, fade_ms=1500)
 
     def _district_lines(self):
@@ -15028,9 +15020,7 @@ class Game:
             y += 36
         reward = getattr(self, '_district_reward', None)
         if reward:
-            pips, coins = reward
-            paid = ([f"+{pips} PIP" + ("S" if pips != 1 else "")] if pips else []) + [f"+{coins} COINS"]
-            lines.append(("   ".join(paid), 30, NEON_GREEN, y))
+            lines.append((f"+{reward} COINS", 30, NEON_GREEN, y))
         return lines
 
     def _draw_district_card(self):

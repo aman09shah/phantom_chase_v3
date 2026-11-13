@@ -369,10 +369,10 @@ REVERSAL_ESCAPE_ARC_PX = 50
 REVERSAL_FLOOR_FOLLOW = 0.08    # how fast its flight's floor follows the hunter's footing, a frame
 COMBO_STYLE_STRIKE = 5         # a strike, on the combo: as a perfect dash
 
-# A district reached is worth something: a pip back and coins, more the deeper it is.  A run
-# was six pips draining with nothing to aim for between its start and its end; the next
-# district is now somewhere to get to, and a long run out-earns the same distance in short ones.
-DISTRICT_HEAL_PIPS = 1
+# A district reached is worth something: coins, more the deeper it is.  A run was six pips
+# draining with nothing to aim for between its start and its end; the next district is now
+# somewhere to get to, and a long run out-earns the same distance in short ones.  (It gave a
+# pip back as well, until Aman had that taken out: the pips you lose stay lost.)
 DISTRICT_COINS = 25             # for the second district, and this much more for each after it...
 DISTRICT_COINS_MAX = 250        # ...up to this
 

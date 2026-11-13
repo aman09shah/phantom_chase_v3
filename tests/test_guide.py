@@ -139,5 +139,5 @@ def test_the_guide_does_not_send_holdback_to_a_pad(g):
 
 def test_the_guide_says_what_a_district_pays_and_how_characters_are_earned(g):
     text = _guide(g)
-    assert f"{game.DISTRICT_HEAL_PIPS} pip back" in text and f"{game.district_coins(1)} for the second" in text
+    assert "pip back" not in text and f"{game.district_coins(1)} for the second" in text
     assert "CHARACTERS" in text and "earned by a feat" in text

@@ -72,14 +72,14 @@ def test_players_join_with_a_and_start_once_two_have(g, monkeypatch):
     held[7] = {'start'}
     g.update(STEP)
     assert g.vs == LOBBY                                             # no one has joined
-    held[7] = {'join'}
+    held[7] = {'select'}                                             # A: in
     g.update(STEP)
     held[7] = set()
     g.update(STEP)
     held[7] = {'start'}
     g.update(STEP)
     assert g.lobby.devices == [7] and g.vs == LOBBY                  # one is not a match
-    held[KEYBOARD] = {'join'}
+    held[KEYBOARD] = {'select'}                                      # ENTER, on a slot: the keyboard is in
     g.update(STEP)
     held[7] = set()
     g.update(STEP)
@@ -153,11 +153,17 @@ def test_versus_never_writes_the_save(g, tmp_path):
     assert not os.path.exists(tmp_path / "save.json")
 
 
-def test_escape_goes_back_to_the_lobby_and_from_there_to_the_menu(g):
+def test_escape_pauses_a_round_and_from_the_lobby_goes_to_the_menu(g):
+    """ESC in a round went straight back to the lobby, the match thrown away (Aman: very poor
+    mapping).  It pauses it; from the pause, BACK TO THE LOBBY; from the lobby, the menu."""
     _join(g, KEYBOARD, 7)
     g.start_match()
     esc = pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE, mod=0, unicode='', scancode=0)
-    assert g.handle_event(esc) and g.vs == LOBBY and g.handoff is None
+    assert g.handle_event(esc) and g.paused and g.vs == INTRO and g.handoff is None
+    assert g.handle_event(esc) and not g.paused                    # ESC again: on with it
+    g.handle_event(esc)
+    g.pick('lobby', KEYBOARD)
+    assert g.vs == LOBBY and not g.paused
     assert g.handle_event(esc) and g.handoff == 'menu'      # the window goes back to the game's menu
 
 
@@ -373,10 +379,10 @@ def test_on_a_pad_the_d_pad_chooses_and_a_goes(monkeypatch, tmp_path):
     pad_.hat = (-1, 0)
     g.update(STEP)
     pad_.hat = (0, 0)
-    pad_.buttons = {0}                                              # A
+    pad_.buttons = {0}                                              # A, on HOST A ROOM
     g.update(STEP)
     try:
-        assert g.choice == 'host' and g.vs == versus_game.NET_LOBBY
+        assert g.vs == versus_game.NET_LOBBY and g.net.host is None
     finally:
         g.net.link.close()
 
@@ -436,11 +442,12 @@ def test_a_watcher_sees_the_whole_match_the_players_play(monkeypatch, tmp_path):
             m.net.link.close()
 
 
-def test_x_makes_the_runners_teammates_for_the_match(g, monkeypatch):
+def test_the_runners_row_makes_them_teammates_for_the_match(g, monkeypatch):
     held = {KEYBOARD: set(), 7: set(), 8: set()}
     monkeypatch.setattr(g, '_controls', lambda device: held.get(device, set()))
     _join(g, KEYBOARD, 7, 8)
-    held[8] = {'side'}
+    g.focus = 'side'
+    held[8] = {'select'}
     g.update(STEP)
     held[8] = set()
     assert g.teammates
@@ -522,7 +529,7 @@ def test_b_with_no_one_joined_goes_back_to_the_menu(g):
     assert g.handoff == 'menu'
 
 
-def test_b_on_a_joined_pad_leaves_and_start_in_a_round_goes_back_to_the_lobby(g):
+def test_b_on_a_joined_pad_leaves_and_start_in_a_round_pauses_it(g):
     pad_ = g.input.joysticks[7]
     _join(g, 7, 8)
     pad_.buttons = {1}
@@ -534,7 +541,12 @@ def test_b_on_a_joined_pad_leaves_and_start_in_a_round_goes_back_to_the_lobby(g)
     g.start_match()
     pad_.buttons = {7}                                            # START
     g.update(STEP)
-    assert g.vs == LOBBY
+    assert g.paused and g.vs == INTRO and g.match is not None     # the match waits: it is not thrown away
+    pad_.buttons = set()
+    g.update(STEP)
+    pad_.buttons = {7}                                            # START again: on with it
+    g.update(STEP)
+    assert not g.paused
 
 
 def test_b_on_the_online_screen_goes_back_to_the_menu(monkeypatch, tmp_path):
@@ -703,23 +715,27 @@ def _press(g, monkeypatch, device, *controls):
     g.update(STEP)
 
 
-def test_under_each_slot_a_bot_can_be_put_in_and_its_level_cycled(g, monkeypatch):
+def test_an_open_slot_picked_gets_a_bot_and_picked_again_its_level_goes_up(g, monkeypatch):
     _join(g, 7)
-    assert g.bot_cursor == 0
+    assert g.focus == 'slot0'
     _press(g, monkeypatch, 7, 'right')
-    assert g.bot_cursor == 1
+    assert g.focus == 'slot1'
     for level in versus_game.bots.LEVELS:
-        _press(g, monkeypatch, 7, 'bot')
+        _press(g, monkeypatch, 7, 'select')
         assert g.lobby.bot_level(1) == level
-    _press(g, monkeypatch, 7, 'bot')
+    _press(g, monkeypatch, 7, 'select')
     assert g.lobby.devices == [7]                                   # past HARD: no bot
 
 
-def test_a_player_s_slot_can_be_made_a_bot(g, monkeypatch):
+def test_a_player_s_slot_is_theirs_and_they_leave_it_themselves(g, monkeypatch):
+    """B made a bot on the keyboard and left on a pad, and a pad's RB turned someone else's slot into
+    a bot.  Another player's slot is theirs; B (or BACKSPACE) is leaving, on every device."""
     _join(g, 7, KEYBOARD)
     _press(g, monkeypatch, 7, 'right')                              # P2's slot: the keyboard's
-    _press(g, monkeypatch, 7, 'bot')
-    assert g.lobby.bot_level(1) == 'easy' and KEYBOARD not in g.lobby.devices
+    _press(g, monkeypatch, 7, 'select')
+    assert g.lobby.devices == [7, KEYBOARD]
+    _press(g, monkeypatch, KEYBOARD, 'leave')                       # BACKSPACE
+    assert g.lobby.devices == [7]
 
 
 def test_one_person_and_a_bot_is_a_match_and_the_bot_plays_its_seat(g, monkeypatch):
@@ -756,9 +772,12 @@ def test_none_but_bots_is_not_a_match(g):
 
 def test_with_the_room_s_phantom_a_bot_everyone_runs_every_round(g, monkeypatch):
     _join(g, 7, 8)
+    g.focus = 'phantom'
     for want in ('easy', 'normal', 'hard', None):
-        _press(g, monkeypatch, 7, 'room')
+        _press(g, monkeypatch, 7, 'select')
         assert g.bot_phantom == want
+    _press(g, monkeypatch, 7, 'left')                               # LEFT on a setting: the other way
+    assert g.bot_phantom == 'hard'
     g.bot_phantom = 'hard'
     assert g.lobby.ready(bot_phantom=True)
     g.start_match()
@@ -816,3 +835,248 @@ def test_the_room_s_bot_phantom_has_its_own_colour_and_its_intro_names_no_phanto
     assert "POUNCE" not in words.split("BOT IS THE PHANTOM")[1].split("RUNNERS")[0]
     g.vs = PLAYING
     g.draw()
+
+
+# ---- one cursor, for the keyboard, every pad and the mouse (Aman, 13 November) -------------------------
+# "text hard to read in versus screen. add clickable options too in versus and friends screens" and
+# "very poor keyboard and controller controls and mapping in friends section and all its options".
+
+def _click(g, pos, button=1):
+    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, pos=pos, button=button))
+
+
+def _hover(g, pos):
+    g.handle_event(pg.event.Event(pg.MOUSEMOTION, pos=pos, rel=(0, 0), buttons=(0, 0, 0)))
+
+
+def _rect(g, what):
+    return next(r for i, r, _ in g.items() if i == what)
+
+
+@pytest.fixture
+def plain_mouse(monkeypatch):
+    """Clicks at the positions given: the window's scaling is not what is being tested."""
+    monkeypatch.setattr(game, 'logical_event', lambda event: event)
+
+
+def test_the_lobby_is_clicked_through(g, plain_mouse):
+    _hover(g, _rect(g, 'slot0').center)
+    assert g.focus == 'slot0'
+    _click(g, _rect(g, 'slot0').center)                         # the keyboard is in
+    _click(g, _rect(g, 'slot1').center)                         # ...and a bot beside it
+    assert g.lobby.devices[0] == KEYBOARD and g.lobby.bot_level(1) == 'easy'
+    _click(g, (_rect(g, 'phantom').right - 10, _rect(g, 'phantom').centery))   # its right: the next one
+    assert g.bot_phantom == 'easy'
+    _click(g, (_rect(g, 'phantom').x + 10, _rect(g, 'phantom').centery))   # ...its left: the one before
+    assert g.bot_phantom is None
+    _hover(g, _rect(g, 'start').center)
+    assert g.focus == 'start'
+    _click(g, _rect(g, 'start').center)
+    assert g.vs == INTRO
+
+
+def test_the_key_strip_s_back_is_clicked_to_leave(g, plain_mouse):
+    g.draw()
+    _click(g, g._strip_back.center)
+    assert g.handoff == 'menu'
+
+
+def test_the_cursor_goes_down_to_the_settings_and_back_up_to_the_slot_it_left(g, monkeypatch):
+    _join(g, 7, 8)
+    _press(g, monkeypatch, 7, 'right')
+    _press(g, monkeypatch, 7, 'right')
+    assert g.focus == 'slot2'
+    _press(g, monkeypatch, 7, 'down')
+    assert g.focus == 'phantom'
+    _press(g, monkeypatch, 7, 'up')
+    assert g.focus == 'slot2'
+
+
+def test_the_left_stick_and_wasd_move_the_cursor_as_the_d_pad_and_arrows_do(g, monkeypatch):
+    pad_ = g.input.joysticks[7]
+    pad_.axes[0] = 1.0                                          # left stick, right
+    g.update(STEP)
+    pad_.axes[0] = 0.0
+    g.update(STEP)
+    assert g.focus == 'slot1'
+    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys({pg.K_a: True}))
+    g.update(STEP)
+    assert g.focus == 'slot0'
+
+
+def test_a_setting_that_does_not_apply_is_passed_over_and_says_why(g, monkeypatch):
+    _join(g, 7)
+    _press(g, monkeypatch, 7, 'down')
+    assert g.focus == 'phantom'
+    _press(g, monkeypatch, 7, 'down')                           # TEAMS and RUNNERS take more players
+    assert g.focus == 'start' or g.focus == 'phantom'
+    assert g.focus not in ('teams', 'side')
+    assert "FOUR" in g.row_words('teams')[1] and "THREE" in g.row_words('side')[1]
+
+
+def test_a_pad_not_in_yet_joins_with_a_wherever_the_cursor_is(g, monkeypatch):
+    _join(g, KEYBOARD)
+    g.lobby.add_bot('easy')
+    g.focus = 'start'
+    _press(g, monkeypatch, 8, 'select')                         # the friend picking up a pad: in, not START
+    assert g.lobby.devices[-1] == 8 and g.vs == LOBBY
+
+
+def test_each_slot_says_what_picking_it_does_in_the_buttons_of_the_device_in_use(g):
+    _join(g, KEYBOARD)
+    g.lobby.add_bot('normal')
+    assert g.slot_hint(1) == "ENTER: MAKE IT HARD" and g.slot_hint(2) == "ENTER: ADD A BOT"
+    assert g.slot_hint(0) == "BACKSPACE: LEAVE"
+    g._nav = 7
+    assert g.slot_hint(2) == "A: JOIN"                          # that pad is not in yet
+
+
+def test_a_paused_round_does_not_go_on_and_resume_carries_it_on(g, monkeypatch):
+    _join(g, 7, 8)
+    g.start_match()
+    g.vs = PLAYING
+    g.toggle_pause()
+    frame = g.sim.frame
+    for _ in range(30):
+        g.update(STEP)
+    assert g.sim.frame == frame and g.paused
+    _press(g, monkeypatch, 7, 'select')                         # RESUME, where the cursor starts
+    assert not g.paused
+    assert g.sim.frame > frame                                  # on again
+
+
+def test_the_result_s_buttons_play_again_or_go_to_the_lobby(g, plain_mouse, monkeypatch):
+    _join(g, 7, 8)
+    g.start_match()
+    g.match.round = g.match.players
+    g.vs, g.focus = MATCH_OVER, 'again'
+    g.draw()
+    _press(g, monkeypatch, 7, 'select')
+    assert g.vs == INTRO and g.match.round == 0
+    g.match.round = g.match.players
+    g.vs, g.focus = MATCH_OVER, 'again'
+    _click(g, _rect(g, 'lobby').center)
+    assert g.vs == LOBBY
+
+
+def _sizes(g, monkeypatch, draw):
+    sizes, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface',
+                        lambda text, size, *a, **k: sizes.append((size, str(text))) or real(text, size, *a, **k))
+    draw(game.screen)
+    return sizes
+
+
+def test_nothing_on_the_lobby_or_over_a_round_is_too_small_to_read(g, monkeypatch):
+    """The lobby's lines were 18-20 px straight on the bright city, its BOT tags 18, the intro's
+    controls 20 and 18.  The screens sit on the menus' darkened page now, and no line is under
+    TEXT_MIN_PX."""
+    _join(g, KEYBOARD, 7, 8)
+    g.lobby.add_bot('hard')
+    for focus in ('slot0', 'slot3', 'phantom', 'start'):
+        g.focus = focus
+        assert min(_sizes(g, monkeypatch, g._draw_lobby))[0] >= versus_game.TEXT_MIN_PX
+    g.start_match()
+    assert min(_sizes(g, monkeypatch, g._draw_intro))[0] >= versus_game.TEXT_MIN_PX
+    g.toggle_pause()
+    assert min(_sizes(g, monkeypatch, g._draw_pause))[0] >= versus_game.TEXT_MIN_PX
+    g.match.round = g.match.players
+    assert min(_sizes(g, monkeypatch, g._draw_match_over))[0] >= versus_game.TEXT_MIN_PX
+
+
+def test_the_round_s_cards_are_not_in_14_px_print(g, monkeypatch):
+    _round(g)
+    assert min(_sizes(g, monkeypatch, g._draw_hud))[0] >= 16
+
+
+def test_the_lobby_is_on_the_menus_darkened_page(g, monkeypatch):
+    drawn = []
+    monkeypatch.setattr(g.menu, 'draw_page', lambda surface, chase=True: drawn.append(chase))
+    g.draw()
+    assert drawn
+
+
+# ---- online, the same -------------------------------------------------------------------------------
+
+def test_host_join_and_watch_are_clicked(monkeypatch, tmp_path, plain_mouse):
+    from phantom_chase import challenge
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    monkeypatch.setattr(challenge, 'copy', lambda t: True)
+    monkeypatch.setattr(challenge, 'paste', lambda: 'not a code')
+    g = versus_game.build_net(game)()
+    _hover(g, _rect(g, 'watch').center)
+    assert g.choice == 'watch'
+    _click(g, _rect(g, 'join').center)                          # nothing on the clipboard: it says so
+    assert g.vs == versus_game.ONLINE and g.note
+    _click(g, _rect(g, 'host').center)
+    try:
+        assert g.vs == versus_game.NET_LOBBY and g.net.host is None
+    finally:
+        g.net.link.close()
+
+
+def test_typing_a_code_is_not_read_as_wasd(monkeypatch, tmp_path):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = versus_game.build_net(game)()
+    g.choice = 'join'
+    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys({pg.K_d: True}))
+    g.update(STEP)
+    g.handle_event(_key('D'))
+    assert g.choice == 'join' and g.typed == 'D'
+
+
+def _hosting(monkeypatch, tmp_path, players):
+    from phantom_chase import challenge
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    copied = []
+    monkeypatch.setattr(challenge, 'copy', lambda t: copied.append(t) or True)
+    g = versus_game.build_net(game)()
+    g.host_room()
+    for k in range(1, players):
+        g.net.roster[k] = ('127.0.0.1', 40000 + k)
+    return g, copied
+
+
+def test_the_host_s_room_is_clicked_too(monkeypatch, tmp_path, plain_mouse):
+    g, copied = _hosting(monkeypatch, tmp_path, 3)
+    try:
+        g.draw()
+        _click(g, _rect(g, 'side').center)
+        assert g.teammates
+        _click(g, _rect(g, 'copy').center)
+        assert copied[-1] == g.code
+        assert not dict((i, ok) for i, _, ok in g.items())['teams']     # 2v2 takes four
+        _click(g, _rect(g, 'start').center)
+        assert g.net.started
+    finally:
+        g.net.link.close()
+
+
+def test_online_start_asks_before_leaving_and_sends_nothing_while_it_asks(monkeypatch, tmp_path):
+    host, friend, hl, jl = _started_pair(monkeypatch, tmp_path)
+    try:
+        pad_ = FakePad()
+        friend.input.joysticks[3] = pad_
+        for _ in range(int(INTRO_S * 60) + 2):
+            friend.update(STEP)
+        assert friend.vs == PLAYING
+        pad_.buttons = {7}                                          # START
+        friend.update(STEP)
+        assert friend.paused and friend.handoff is None and friend.vs == PLAYING
+        pad_.buttons = set()
+        friend.input.game_keys = lambda pressed: game.ActionKeys([pg.K_SPACE])   # jump held all along
+        friend.update(STEP)
+        mine = friend.session.inputs[friend.session.local]
+        assert mine[max(mine)] == 0                                 # nothing went in while it asked
+        friend.focus = 'menu'                                       # LEAVE THE MATCH
+        pad_.buttons = {0}
+        friend.update(STEP)
+        assert friend.handoff == 'menu'
+    finally:
+        hl.link.close(), jl.link.close()
+
+
+def test_friends_names_the_pad_s_d_pad_on_a_pad():
+    g = game.Game()
+    g.input.last_device = 'pad'
+    assert ("D-PAD", "CHOOSE") in g.friends_keys()

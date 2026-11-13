@@ -7,9 +7,9 @@ writes the save, and reads only the player's settings and bindings from it.
 
     python phantoms_assasin.py --versus
 
-Join with JUMP (A, or SPACE on the keyboard), leave with B (BACKSPACE), start with START (ENTER)
-once two have joined.  ESC goes back to the lobby, and from the lobby to the game's menu.  It is
-also FRIENDS > VERSUS on the menu.
+Every screen has one cursor: the arrows, WASD, the D-pad or the left stick move it, ENTER, SPACE or
+A picks, the mouse points and clicks.  A on a pad not in yet joins it; B (BACKSPACE) leaves; START
+or ESC in a round pauses it.  It is also FRIENDS > VERSUS on the menu.
 """
 
 import math
@@ -96,6 +96,68 @@ class Lobby:
         if device in self.devices:
             self.devices.remove(device)
 
+    def press_slot(self, i, device):
+        """Slot *i* picked by *device*: a device not in yet joins; an open slot gets an EASY bot; a
+        bot goes up a level, and past HARD is taken out.  A person's slot is theirs (they leave
+        with B or BACKSPACE).  What happened: 'join', 'bot', 'level', 'removed' or None."""
+        if not isinstance(device, Bot) and device not in self.devices:
+            return 'join' if self.join(device) else None
+        level = self.bot_level(i)
+        if i >= len(self.devices):
+            return 'bot' if self.add_bot(bots.LEVELS[0]) else None
+        if level is not None:
+            self.cycle_bot(i)
+            return 'removed' if level == bots.LEVELS[-1] else 'level'
+        return None
+
+
+# ---- one cursor, for the keyboard, every pad and the mouse ---------------------------------------
+# Aman, 13 November: "very poor keyboard and controller controls and mapping in friends section and
+# all its options".  The lobby was a page of hotkeys -- TAB, T, P, B, RB, LB, X, Y -- with B a bot
+# on the keyboard and LEAVE on a pad, nothing to click, and START in a round quit it outright.
+# Every screen here is now a set of things to point at, as the game's own menus are: the arrows,
+# WASD, the D-pad or the left stick move one cursor; ENTER, SPACE or A picks what it is on; the
+# mouse points and clicks; B, BACKSPACE or ESC go back.  START (or ESC) in a round pauses it.
+
+KEY_CONTROLS = (('up', (pygame.K_UP, pygame.K_w)), ('down', (pygame.K_DOWN, pygame.K_s)),
+                ('left', (pygame.K_LEFT, pygame.K_a)), ('right', (pygame.K_RIGHT, pygame.K_d)),
+                ('select', (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)),
+                ('leave', (pygame.K_BACKSPACE,)))
+PAD_CONTROLS = (('up', ('dpad_up', 'ls_up')), ('down', ('dpad_down', 'ls_down')),
+                ('left', ('dpad_left', 'ls_left')), ('right', ('dpad_right', 'ls_right')),
+                ('select', ('a',)), ('leave', ('b',)), ('start', ('start',)))
+MOVES = {'up': (0, -1), 'down': (0, 1), 'left': (-1, 0), 'right': (1, 0)}
+LOBBY_ROWS = ('phantom', 'teams', 'side')       # the lobby's settings: LEFT and RIGHT change them
+
+
+def nearest(items, at, dx, dy):
+    """The id of the enabled item nearest *at* in the direction (*dx*, *dy*), or *at* when there is
+    none that way.  *items*: (id, rect, enabled)."""
+    rects = {i: r for i, r, _ in items}
+    here = rects.get(at)
+    if here is None:
+        return next((i for i, _, ok in items if ok), at)
+    best, score = at, None
+    for i, r, ok in items:
+        if i == at or not ok:
+            continue
+        ox, oy = r.centerx - here.centerx, r.centery - here.centery
+        along = ox * dx + oy * dy
+        if along <= 0:
+            continue
+        s = along + 2 * (abs(ox * dy) + abs(oy * dx))         # straight on beats off to the side
+        if score is None or s < score:
+            best, score = i, s
+    return best
+
+
+def item_at(items, pos):
+    """The id of the enabled item under *pos*, or None."""
+    return next((i for i, r, ok in items if ok and r.collidepoint(pos)), None)
+
+
+TEXT_MIN_PX = 20            # nothing on these screens is drawn smaller: the 14-18 px lines were hard to read
+
 
 def build(pa):
     """The VersusGame class, on *pa*: the game module (phantoms_assasin)."""
@@ -108,10 +170,14 @@ def build(pa):
             self.boot_screen.enabled = False
             self.state = pa.STATE_PLAYING           # Game.advance steps update() in this state
             self.lobby = Lobby()
-            self.two_phantoms = False               # 2v2: with four in, Y (TAB) chooses it
-            self.teammates = False                  # runners as rivals (snares), or teammates (X / T)
-            self.bot_cursor = 0                     # the slot whose BOT option LEFT / RIGHT is on
+            self.two_phantoms = False               # 2v2: with four in, the TEAMS row chooses it
+            self.teammates = False                  # runners as rivals (snares), or teammates (RUNNERS row)
             self.bot_phantom = None                 # the room's PHANTOM: BOT setting, its level, or None
+            self.focus = 'slot0'                    # the cursor, on the screen showing
+            self._slot_col = 0                      # the slot it was last on, to come back up to
+            self._nav = KEYBOARD                    # the device that last moved it: the prompts name its buttons
+            self.paused = False                     # START or ESC in a round: its menu over it
+            self._strip_back = None
             self._bots = {}                         # slot -> its bot this round
             self.vs = LOBBY
             self.match = None
@@ -149,28 +215,57 @@ def build(pa):
         def _devices(self):
             return [KEYBOARD] + list(self.input.joysticks)
 
+        keys_by_event = False                       # a screen being typed on reads the keyboard as text
+
         def _controls(self, device):
-            """What a device holds that the lobby and menus care about: join, leave, start."""
+            """What a device holds that the menus care about: up, down, left, right, select, leave
+            (B, BACKSPACE) and start (a pad's START)."""
             if device == KEYBOARD:
+                if self.keys_by_event:
+                    return set()
                 pressed = pygame.key.get_pressed()
-                return {name for name, keys in (('join', (pygame.K_SPACE,)), ('leave', (pygame.K_BACKSPACE,)),
-                                                ('start', (pygame.K_RETURN, pygame.K_KP_ENTER)),
-                                                ('mode', (pygame.K_TAB,)), ('side', (pygame.K_t,)),
-                                                ('bot', (pygame.K_b,)), ('room', (pygame.K_p,)),
-                                                ('slot_left', (pygame.K_LEFT,)), ('slot_right', (pygame.K_RIGHT,)))
-                        if any(pressed[k] for k in keys)}
+                return {name for name, keys in KEY_CONTROLS if any(pressed[k] for k in keys)}
             pad_device = self.input.pad(device)
             if pad_device is None:
                 return set()
             out = set()
-            for name, control in (('join', 'a'), ('leave', 'b'), ('start', 'start'), ('mode', 'y'), ('side', 'x'),
-                                  ('left', 'dpad_left'), ('right', 'dpad_right'), ('bot', 'rb'), ('room', 'lb')):
-                try:
-                    if pad_device.held(control):
-                        out.add(name)
-                except (pygame.error, KeyError, IndexError):
-                    pass
+            for name, controls in PAD_CONTROLS:
+                for control in controls:
+                    try:
+                        if pad_device.held(control):
+                            out.add(name)
+                    except (pygame.error, KeyError, IndexError):
+                        pass
             return out
+
+        # ---- the cursor: what each device's buttons are called, and moving it ---------------
+        def nav_words(self):
+            """The buttons of whichever device last moved the cursor: move, select, leave, start."""
+            found = None if self._nav == KEYBOARD else self.input.pad(self._nav)
+            if found is None:
+                return {'move': "ARROWS", 'select': "ENTER", 'leave': "BACKSPACE", 'back': "ESC", 'start': "ENTER"}
+            f = found.family
+            return {'move': "D-PAD", 'select': pa.pad.label('a', f), 'leave': pa.pad.label('b', f),
+                    'back': pa.pad.label('b', f), 'start': pa.pad.label('start', f)}
+
+        def _move(self, items, control):
+            """The cursor one step *control*-wards over *items*; True if it moved."""
+            dx, dy = MOVES[control]
+            to = nearest(items, self.focus, dx, dy)
+            if to != self.focus:
+                self.focus = to
+                self.sound.play('click')
+                return True
+            return False
+
+        def _draw_strip(self, keys):
+            """The key strip along the bottom, as the game's menus have, its BACK clickable."""
+            spans = self.menu.draw_key_strip(pa.screen, keys, hover=pa.mouse_pos())
+            self._strip_back = next((r for (key, what), r in zip(keys, spans) if what.endswith("BACK")), None)
+
+        def _clicked_back(self, event):
+            return (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
+                    and self._strip_back is not None and self._strip_back.collidepoint(event.pos))
 
         def _pressed(self):
             """(device, control) pressed afresh this frame, on every device."""
@@ -263,19 +358,155 @@ def build(pa):
                 if event.type == pygame.JOYDEVICEREMOVED and self.vs == LOBBY:
                     self.lobby.leave(event.instance_id)
                 return True
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                if self.vs == LOBBY:
-                    self.handoff = 'menu'           # back to the game's menu, on the same window
+            event = pa.logical_event(event)         # a click lands where it looks as if it does
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_F11:
+                    self.toggle_fullscreen()
+                if event.key == pygame.K_ESCAPE:
+                    self._nav = KEYBOARD
+                    self.escape()
                     return True
-                self.to_lobby()
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
-                self.toggle_fullscreen()
+            if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+                self._mouse(event)
             return True
+
+        def escape(self):
+            """ESC: out of the lobby to the menu; in a round, its pause menu (and out of it again);
+            from the match's result, to the lobby."""
+            if self.vs == LOBBY:
+                self.handoff = 'menu'               # back to the game's menu, on the same window
+            elif self.vs == MATCH_OVER:
+                self.to_lobby()
+            else:
+                self.toggle_pause()
 
         def to_lobby(self):
             self.vs = LOBBY
             self.match = None
+            self.paused = False
+            self.focus = 'start' if self.lobby.ready(bot_phantom=bool(self.bot_phantom)) else 'slot0'
             self.sound.play_music('menu')
+
+        # ---- what the cursor is over, on each screen ----------------------------------------
+        def items(self):
+            """(id, rect, enabled) for everything on the screen showing that can be picked."""
+            if self.paused:
+                return self._pause_items()
+            if self.vs == LOBBY:
+                return self._lobby_items()
+            if self.vs == MATCH_OVER:
+                return self._result_items()
+            return []
+
+        def _mouse(self, event):
+            """The mouse: over something, the cursor goes to it; a click picks it."""
+            if self._clicked_back(event):
+                self.sound.play('click')
+                self.escape()
+                return
+            items = self.items()
+            under = item_at(items, event.pos)
+            if under is None:
+                return
+            self._nav = KEYBOARD
+            if event.type == pygame.MOUSEMOTION:
+                if under != self.focus:
+                    self.focus = under
+                return
+            if event.button != 1:
+                return
+            self.focus = under
+            rect = next(r for i, r, _ in items if i == under)
+            self.pick(under, KEYBOARD, step=-1 if event.pos[0] < rect.x + rect.w // 3 and under in LOBBY_ROWS else 1)
+
+        def pick(self, what, device, step=1):
+            """*what* chosen, by *device* (a click is the keyboard's)."""
+            self.sound.play('click')
+            if self.paused:
+                self._pause_pick(what)
+            elif self.vs == LOBBY:
+                self._lobby_pick(what, device, step)
+            elif self.vs == MATCH_OVER:
+                self._result_pick(what)
+
+        def press(self, device, control):
+            """One fresh press, on a screen with a cursor."""
+            if control in MOVES:
+                self._nav = device
+                if self.vs == LOBBY and not self.paused and self.focus in LOBBY_ROWS and control in ('left', 'right'):
+                    self._lobby_pick(self.focus, device, -1 if control == 'left' else 1)
+                    self.sound.play('click')
+                    return
+                was = self.focus
+                self._move(self.items(), control)
+                if self.vs == LOBBY and not self.paused and self.focus.startswith('slot'):
+                    if not was.startswith('slot'):
+                        self.focus = f'slot{self._slot_col}'    # back up to the slot it came down from
+                    self._slot_col = int(self.focus[4:])
+                return
+            if control == 'select':
+                self._nav = device
+                if self.vs == LOBBY and not self.paused and device != KEYBOARD and device not in self.lobby.devices:
+                    if self.lobby.join(device):     # A on a pad not in yet: in, wherever the cursor is
+                        self.sound.play('click')
+                    return
+                if any(i == self.focus and ok for i, _, ok in self.items()):
+                    self.pick(self.focus, device)
+                return
+            if self.paused:
+                if control in ('leave', 'start'):
+                    self.toggle_pause()
+                return
+            if self.vs == LOBBY:
+                if control == 'leave' and device in self.lobby.devices:
+                    self.lobby.leave(device)
+                    self.sound.play('click')
+                elif control == 'leave' and device != KEYBOARD:
+                    self.handoff = 'menu'           # B from a pad not in: back to the menu, as ESC
+                elif control == 'start' and self.lobby.ready(bot_phantom=bool(self.bot_phantom)):
+                    self.start_match()
+            elif self.vs == MATCH_OVER:
+                if control == 'start':
+                    self.start_match()
+                elif control == 'leave':
+                    self.to_lobby()
+            elif control == 'start':
+                self.toggle_pause()
+
+        # ---- pause ------------------------------------------------------------------------
+        PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "BACK TO THE LOBBY"), ('menu', "QUIT TO THE MENU"))
+        PAUSE_TITLE = "PAUSED"
+
+        def toggle_pause(self):
+            self.paused = not self.paused
+            if self.paused:
+                self.focus = self.PAUSE_ITEMS[0][0]
+            self.sound.play('click')
+
+        def _pause_items(self):
+            w, h, gap = 440, 54, 14
+            top = HEIGHT // 2 - (len(self.PAUSE_ITEMS) * (h + gap)) // 2 + 30
+            return [(key, pygame.Rect(WIDTH // 2 - w // 2, top + k * (h + gap), w, h), True)
+                    for k, (key, _) in enumerate(self.PAUSE_ITEMS)]
+
+        def _pause_pick(self, what):
+            self.paused = False
+            if what == 'lobby':
+                self.to_lobby()
+            elif what == 'menu':
+                self.handoff = 'menu'
+
+        def _draw_pause(self, screen):
+            pa.gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))
+            items = self._pause_items()
+            top = items[0][1].top
+            title = text_surface(self.PAUSE_TITLE, 64, (255, 255, 255))
+            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, top - 100))
+            words = dict(self.PAUSE_ITEMS)
+            for key, rect, ok in items:
+                self._draw_button(screen, rect, words[key], key == self.focus, ok)
+            n = self.nav_words()
+            self._draw_strip([(n['move'], "CHOOSE"), (n['select'], "SELECT"), (n['back'], "RESUME")])
 
         # ---- the match -------------------------------------------------------------------
         def phantoms_wanted(self, players):
@@ -302,33 +533,20 @@ def build(pa):
 
         def update(self, dt):
             fresh = self._pressed()
-            if self.vs == LOBBY:
+            if self.vs in (LOBBY, MATCH_OVER) or self.paused:
                 for device, control in fresh:
-                    if control == 'join':
-                        self.lobby.join(device)
-                    elif control == 'leave' and device in self.lobby.devices:
-                        self.lobby.leave(device)
-                    elif control == 'leave' and not self.lobby.devices:
-                        self.handoff = 'menu'           # B with no one in: back to the menu, as ESC
-                    elif control == 'start' and self.lobby.ready(bot_phantom=bool(self.bot_phantom)):
-                        self.start_match()
-                    elif control == 'mode':
-                        self.two_phantoms = not self.two_phantoms
-                    elif control == 'side':
-                        self.teammates = not self.teammates
-                    elif control in ('left', 'slot_left'):
-                        self.bot_cursor = max(0, self.bot_cursor - 1)
-                    elif control in ('right', 'slot_right'):
-                        self.bot_cursor = min(MAX_PLAYERS - 1, self.bot_cursor + 1)
-                    elif control == 'bot':
-                        self.lobby.cycle_bot(min(self.bot_cursor, len(self.lobby.devices)))
-                    elif control == 'room':
-                        order = (None,) + bots.LEVELS
-                        self.bot_phantom = order[(order.index(self.bot_phantom) + 1) % len(order)]
+                    self.press(device, control)
+                    if self.handoff is not None or self.vs not in (LOBBY, MATCH_OVER) and not self.paused:
+                        break
                 return
             if self.vs in (INTRO, PLAYING, ROUND_OVER) and any(c == 'start' for _, c in fresh):
-                self.to_lobby()                         # START in a round: back to the lobby, as ESC
+                self._nav = next(d for d, c in fresh if c == 'start')
+                self.toggle_pause()                     # START in a round: its pause menu
                 return
+            self._advance_round(dt)
+
+        def _advance_round(self, dt):
+            """The round's clock: the intro, the round itself and its result, on to the next."""
             if self.vs == INTRO:
                 self.timer -= dt
                 if self.timer <= 0:
@@ -345,15 +563,10 @@ def build(pa):
                 if self.timer <= 0:
                     if self.match.done():
                         self.vs = MATCH_OVER
+                        self.focus = self._result_items()[0][0]
                         self.sound.play_music('menu')
                     else:
                         self.start_round()
-            elif self.vs == MATCH_OVER:
-                for device, control in fresh:
-                    if control == 'start':
-                        self.start_match()
-                    elif control == 'leave':
-                        self.to_lobby()
 
         # ---- drawing ---------------------------------------------------------------------
         def draw(self):
@@ -364,7 +577,9 @@ def build(pa):
                 self._draw_lobby(screen)
             else:
                 self._draw_round(screen)
-                if self.vs == INTRO:
+                if self.paused:
+                    self._draw_pause(screen)
+                elif self.vs == INTRO:
                     self._draw_intro(screen)
                 elif self.vs == ROUND_OVER:
                     self._draw_round_over(screen)
@@ -415,10 +630,6 @@ def build(pa):
         def runner_controls(self):
             """What a runner has beyond running and jumping, said once for every device."""
             return "RUNNERS:  RB / Q REVERSAL   HOLD BACK + SHOOT: TRAP   B BREAKTHROUGH"
-
-        def _side_words(self):
-            return (("RUNNERS ARE TEAMMATES: NO SNARING EACH OTHER" if self.teammates else
-                     "RUNNERS ARE RIVALS: SHOOT OR DASH INTO EACH OTHER") + "    (X / T TO CHANGE)")
 
         def _phantom_names(self, seats):
             return " AND ".join(f"P{i + 1}" for i in seats)
@@ -582,7 +793,8 @@ def build(pa):
                 lift = 24 if seat.role == pa.Seat.PHANTOM and self.body_of(i) is sim.rival else 0   # 2v2: not on P1's
                 pa.gfx.blit(screen, tag, (left, int(top - 30 - lift)))
 
-        CARD_H = 74
+        CARD_H = 80
+        CARD_TEXT_PX = 16                           # its small print: 14 px read as noise at speed
         SHOW_CLOCK = True                           # the round's clock and number (not in LEARN THE PHANTOM)
         BOMB_RGB = (255, 220, 60)
 
@@ -600,14 +812,14 @@ def build(pa):
         def _draw_card_moves(self, screen, e, x, y):
             """Under the Phantom's sprint: its Dread, and each cast lit while there is Dread for it."""
             ready = self.phantom_moves(e)
-            bw = 56
+            bw = 46
             pa.gfx.rect(screen, (40, 30, 60), (x, y, bw, 10), border_radius=3)
             pa.gfx.rect(screen, self.DREAD_RGB, (x, y, max(2, int(bw * e.dread / pa.VERSUS_DREAD_MAX)), 10),
                         border_radius=3)
             x += bw + 8
             for move, word in self.MOVE_WORDS:
                 lit = ready[move] and not e.jammed and not e.stunned
-                surf = text_surface(word, 14, self.DREAD_RGB if lit else (90, 80, 100))
+                surf = text_surface(word, self.CARD_TEXT_PX, self.DREAD_RGB if lit else (110, 100, 125))
                 pa.gfx.blit(screen, surf, (x, y - 1))
                 x += surf.get_width() + 8
 
@@ -617,22 +829,22 @@ def build(pa):
             pulse = 0.5 + 0.5 * math.sin(t * 6)
             colour = {'hunting': (255, 255, 255),
                       'ready': pa.hl.mix(self.BOMB_RGB, (255, 255, 255), pulse * 0.6)}.get(state, self.BOMB_RGB)
-            word = text_surface("HUNT" if state == 'hunting' else "REVERSAL", 14,
+            word = text_surface("HUNT" if state == 'hunting' else "REVERSAL", self.CARD_TEXT_PX,
                                 colour if state != 'charging' else (200, 190, 120))
             pa.gfx.blit(screen, word, (x, y - 1))
-            bx, bw = x + word.get_width() + 6, 70
+            bx, bw = x + word.get_width() + 6, 60
             pa.gfx.rect(screen, (40, 44, 70), (bx, y, bw, 10), border_radius=3)
             if full > 0:
                 pa.gfx.rect(screen, colour, (bx, y, max(2, int(bw * full)), 10), border_radius=3)
             ready = seat.trap_charge is not None and seat.trap_charge.ready and seat.player.can_trap
-            trap = text_surface("TRAP", 14, pa.traps.COLOUR if ready else (90, 90, 110))
+            trap = text_surface("TRAP", self.CARD_TEXT_PX, pa.traps.COLOUR if ready else (110, 110, 130))
             pa.gfx.blit(screen, trap, (bx + bw + 12, y - 1))
 
         def _draw_hud(self, screen):
             """Each player's card along the top, and the round's clock in the middle."""
             sim, rules, match = self.sim, self.sim.rules, self.match
             t = pygame.time.get_ticks() / 1000
-            w, h = min(230, (WIDTH - 200) // len(sim.seats) - 12), self.CARD_H
+            w, h = min(250, (WIDTH - 200) // len(sim.seats) - 12), self.CARD_H
             for i, seat in enumerate(sim.seats):
                 x, y = 16 + i * (w + 12), 12
                 pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 190), 8), (x, y))
@@ -652,51 +864,67 @@ def build(pa):
                     pa.gfx.rect(screen, (60, 30, 50), (x + 10, y + 36, 120, 10), border_radius=4)
                     pa.gfx.rect(screen, (255, 80, 120), (x + 10, y + 36, int(120 * share), 10), border_radius=4)
                     ready = e.pounce_ready() and not e.jammed
-                    pa.gfx.blit(screen, text_surface("POUNCE", 14, (255, 110, 150) if ready else (90, 80, 100)),
+                    pa.gfx.blit(screen, text_surface("POUNCE", self.CARD_TEXT_PX, (255, 110, 150) if ready else (110, 100, 125)),
                                 (x + 138, y + 34))
-                    self._draw_card_moves(screen, e, x + 10, y + 52)
+                    self._draw_card_moves(screen, e, x + 10, y + 56)
                 elif not seat.out:
                     p = seat.player
                     for k in range(p.max_health):
                         lit = k < p.health
                         pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (x + 10 + k * 16, y + 34, 12, 12),
                                     border_radius=3)
-                    self._draw_card_kit(screen, seat, x + 10, y + 52, t)
+                    self._draw_card_kit(screen, seat, x + 10, y + 56, t)
             if not self.SHOW_CLOCK:
                 return
             left = max(0, rules.round_frames - rules.frames) / 60
             clock = text_surface(f"{int(left // 60)}:{int(left % 60):02d}", 40, (240, 240, 255))
             pa.gfx.blit(screen, clock, (WIDTH - clock.get_width() - 24, 14))
             name = text_surface(f"ROUND {match.round + (self.vs != ROUND_OVER and self.vs != MATCH_OVER)}"
-                                f" OF {match.rounds()}", 18, (180, 180, 210))
+                                f" OF {match.rounds()}", 20, (190, 190, 220))
             pa.gfx.blit(screen, name, (WIDTH - name.get_width() - 24, 60))
 
+        PANEL_W = 960                               # the intro's, the round's and the result's plate
+        PANEL_TEXT_PX = 22                          # its small print: it was 18-20 px, hard to read over a run
+
+        PANEL_GAP = 14
+
+        def _panel_height(self, lines):
+            return 50 + sum(text_surface(w, size, c).get_height() + self.PANEL_GAP for w, size, c in lines)
+
         def _panel(self, screen, lines, top=200):
-            h = 70 + 46 * len(lines)
-            pa.gfx.blit(screen, alpha_rect(720, h, (8, 8, 20, 215), 14), (WIDTH // 2 - 360, top))
-            for k, (words, size, colour) in enumerate(lines):
+            """Lines on a plate, each under the last by its own height: at a fixed pitch a 60 px
+            title ran into the line under it."""
+            h = self._panel_height(lines)
+            pa.gfx.blit(screen, alpha_rect(self.PANEL_W, h, (8, 8, 20, 225), 14), (WIDTH // 2 - self.PANEL_W // 2, top))
+            y = top + 25
+            for words, size, colour in lines:
                 s = text_surface(words, size, colour)
-                pa.gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, top + 30 + k * 46))
+                pa.gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, y))
+                y += s.get_height() + self.PANEL_GAP
 
         def _draw_intro(self, screen):
             hunters = self.match.phantom_seats()
             named = (f"{self.player_name(hunters[0])} IS THE PHANTOM" if len(hunters) == 1 else
                      f"{self._phantom_names(hunters)} ARE THE PHANTOMS")
+            small, grey = self.PANEL_TEXT_PX, (225, 225, 238)
             self._panel(screen, [
                 (f"ROUND {self.match.round + 1}", 30, (200, 200, 230)),
                 (named, 52 if len(hunters) == 1 else 44, self.colour(hunters[0])),
             ] + ([] if self.slot_level(hunters[0]) is not None else [
-                (self.phantom_controls(hunters[0]), 20, (220, 220, 235)),
-                (self.phantom_tricks(hunters[0]), 20, (220, 220, 235)),
+                (self.phantom_controls(hunters[0]), small, grey),
+                (self.phantom_tricks(hunters[0]), small, grey),
             ]) + [
-                (self.runner_controls(), 20, (220, 220, 235)),
+                (self.runner_controls(), small, grey),
                 ("EVERYONE RUNS: SURVIVE IT TOGETHER" if self.bot_phantom else
                  "RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
-                 "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", 20, (220, 220, 235)),
+                 "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", small, grey),
                 (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),
-                ("START OR ESC: BACK TO THE LOBBY", 18, (170, 170, 200)),
-            ] + ([("QUICK-CHAT: 1-6, OR HOLD VIEW + A B X Y", 18, (170, 170, 200))]
-                 if getattr(self, 'chat', None) is not None else []))
+                (self.pause_words(), small, (185, 185, 210)),
+            ] + ([("QUICK-CHAT: 1-6, OR HOLD VIEW + A B X Y", small, (185, 185, 210))]
+                 if getattr(self, 'chat', None) is not None else []), top=130)
+
+        def pause_words(self):
+            return "START OR ESC: PAUSE"
 
         def _draw_round_over(self, screen):
             m = self.match
@@ -709,100 +937,218 @@ def build(pa):
                                  ("  ".join(f"P{i + 1}: {p}" for i, p in enumerate(self.match.points)), 28,
                                   (220, 220, 240))])
 
-        def _draw_match_over(self, screen):
+        # ---- the result, and its buttons ---------------------------------------------------
+        RESULT_ITEMS = (('again', "PLAY AGAIN"), ('lobby', "LOBBY"))
+
+        def _result_items(self):
+            w, h, gap = 300, 56, 24
+            total = len(self.RESULT_ITEMS) * w + (len(self.RESULT_ITEMS) - 1) * gap
+            left = WIDTH // 2 - total // 2
+            return [(key, pygame.Rect(left + k * (w + gap), HEIGHT - 150, w, h), True)
+                    for k, (key, _) in enumerate(self.RESULT_ITEMS)]
+
+        def _result_pick(self, what):
+            if what == 'again':
+                self.start_match()
+            elif what == 'lobby':
+                self.to_lobby()
+            elif what == 'menu':
+                self.handoff = 'menu'
+
+        def _match_lines(self):
+            """The standings, as the result shows them: (words, size, colour)."""
             m = self.match
             if m.phantoms == 2:                                 # 2v2: the teams' points
                 a, b = m.team_points()
                 won = "P1 AND P2 WIN" if a > b else "P3 AND P4 WIN" if b > a else "A DRAW"
-                lines = [(won, 56, RGB[0] if a > b else RGB[2] if b > a else (255, 255, 255)),
-                         (f"P1 + P2   {a} PTS", 30, RGB[0]), (f"P3 + P4   {b} PTS", 30, RGB[2])]
-                lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
-                self._panel(screen, lines, top=160)
-                return
+                return [(won, 56, RGB[0] if a > b else RGB[2] if b > a else (255, 255, 255)),
+                        (f"P1 + P2   {a} PTS", 30, RGB[0]), (f"P3 + P4   {b} PTS", 30, RGB[2])]
             order = m.standings()
             if m.fixed_phantom:                                 # together against the room's bot
                 bot = m.players - 1
                 saved, caught = sum(m.points[:bot]), m.points[bot]
                 won = "THE RUNNERS WIN" if saved > caught else "THE BOT WINS" if caught > saved else "A DRAW"
-                lines = [(won, 56, (255, 255, 255)), (f"RUNNERS   {saved} PTS", 30, RGB[0]),
+                return ([(won, 56, (255, 255, 255)), (f"RUNNERS   {saved} PTS", 30, RGB[0]),
                          (f"BOT PHANTOM   {caught} PTS", 30, RGB[4])]
-                lines += [(f"{self.player_name(i)}   {m.points[i]} PTS", 24, self.colour(i)) for i in range(bot)]
-                lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
-                self._panel(screen, lines, top=120)
-                return
-            lines = [(f"{self.player_name(order[0])} WINS", 60, self.colour(order[0]))]
-            lines += [(f"{rank + 1}.  {self.player_name(i)}   {m.points[i]} PTS", 30, self.colour(i))
-                      for rank, i in enumerate(order)]
-            lines.append(("START: AGAIN    B: LOBBY", 22, (200, 200, 220)))
-            self._panel(screen, lines, top=140)
+                        + [(f"{self.player_name(i)}   {m.points[i]} PTS", 26, self.colour(i)) for i in range(bot)])
+            return ([(f"{self.player_name(order[0])} WINS", 60, self.colour(order[0]))]
+                    + [(f"{rank + 1}.  {self.player_name(i)}   {m.points[i]} PTS", 30, self.colour(i))
+                       for rank, i in enumerate(order)])
+
+        def _draw_match_over(self, screen):
+            pa.gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))      # the round is over: held back
+            lines = self._match_lines()
+            self._panel(screen, lines, top=max(40, HEIGHT - 176 - self._panel_height(lines)))
+            words = dict(self.RESULT_ITEMS)
+            for key, rect, ok in self._result_items():
+                self._draw_button(screen, rect, words[key], key == self.focus, ok)
+            n = self.nav_words()
+            self._draw_strip([(n['move'], "CHOOSE"), (n['select'], "SELECT"), (n['back'], "BACK")])
+
+        # ---- the lobby ------------------------------------------------------------------------
+        LOBBY_CARD_TOP, LOBBY_CARD_H = 168, 176
+        LOBBY_ROW_TOP, LOBBY_ROW_H, LOBBY_ROW_GAP = 360, 46, 8
+
+        def _lobby_layout(self):
+            left = pa.MenuSystem.MENU_LEFT
+            right, gap = WIDTH - left, 16
+            w = (right - left - (MAX_PLAYERS - 1) * gap) // MAX_PLAYERS
+            out = {f'slot{i}': pygame.Rect(left + i * (w + gap), self.LOBBY_CARD_TOP, w, self.LOBBY_CARD_H)
+                   for i in range(MAX_PLAYERS)}
+            step = self.LOBBY_ROW_H + self.LOBBY_ROW_GAP
+            for k, row in enumerate(LOBBY_ROWS):
+                out[row] = pygame.Rect(left, self.LOBBY_ROW_TOP + k * step, right - left, self.LOBBY_ROW_H)
+            out['start'] = pygame.Rect(WIDTH // 2 - 190, self.LOBBY_ROW_TOP + len(LOBBY_ROWS) * step + 14, 380, 56)
+            return out
+
+        def _row_on(self, row):
+            """Whether a lobby setting applies to who is in: 2v2 takes four, rivals or teammates three."""
+            n = len(self.lobby.devices)
+            if row == 'teams':
+                return n == MAX_PLAYERS and not self.bot_phantom
+            if row == 'side':
+                return n >= 3 and not self.bot_phantom
+            return True
+
+        def _lobby_items(self):
+            ready = self.lobby.ready(bot_phantom=bool(self.bot_phantom))
+            return [(key, rect, self._row_on(key) if key in LOBBY_ROWS else ready if key == 'start' else True)
+                    for key, rect in self._lobby_layout().items()]
+
+        def _lobby_pick(self, what, device, step=1):
+            if what.startswith('slot'):
+                self.lobby.press_slot(int(what[4:]), device)
+            elif what == 'phantom':
+                order = (None,) + bots.LEVELS
+                self.bot_phantom = order[(order.index(self.bot_phantom) + step) % len(order)]
+            elif what == 'teams' and self._row_on('teams'):
+                self.two_phantoms = not self.two_phantoms
+            elif what == 'side' and self._row_on('side'):
+                self.teammates = not self.teammates
+            elif what == 'start' and self.lobby.ready(bot_phantom=bool(self.bot_phantom)):
+                self.start_match()
+
+        def row_words(self, row):
+            """A lobby setting, as (its name, what it is set to -- or why it does not apply)."""
+            n = len(self.lobby.devices)
+            if row == 'phantom':
+                return "THE PHANTOM", (f"A {bots.LEVEL_NAMES[self.bot_phantom]} BOT CHASES YOU ALL, "
+                                       f"{versus.COOP_ROUNDS} ROUNDS" if self.bot_phantom else "EACH OF YOU, IN TURN")
+            if row == 'teams':
+                if self.bot_phantom:
+                    return "TEAMS", "ALL OF YOU AGAINST THE BOT"
+                if n < MAX_PLAYERS:
+                    return "TEAMS", "2 V 2 TAKES FOUR PLAYERS"
+                return "TEAMS", "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
+            if self.bot_phantom:
+                return "RUNNERS", "TEAMMATES, AGAINST THE BOT"
+            if n < 3:
+                return "RUNNERS", "RIVALS OR TEAMMATES, WITH THREE OR MORE"
+            return "RUNNERS", self._side_words()
+
+        def _side_words(self):
+            return "TEAMMATES: NO SNARING EACH OTHER" if self.teammates else "RIVALS: SHOTS AND DASHES SLOW EACH OTHER"
 
         def lobby_hint(self):
-            ready = self.lobby.ready(bot_phantom=bool(self.bot_phantom))
-            if ready:
-                return "START / ENTER: PLAY    B / BACKSPACE: LEAVE    ESC: MENU"
+            """Under START MATCH, while it cannot be: what to do first."""
             if self.lobby.humans() == 0:
-                return "A / SPACE TO JOIN    ESC / B: MENU"
-            return "ADD A PLAYER OR A BOT, OR A BOT PHANTOM, TO START    ESC: MENU"
+                return "PRESS A ON A PAD, OR ENTER HERE, TO JOIN"
+            return "ADD A PLAYER OR A BOT, OR SET A BOT PHANTOM, TO START"
 
-        def room_words(self):
-            if self.bot_phantom:
-                return (f"PHANTOM: A {bots.LEVEL_NAMES[self.bot_phantom]} BOT CHASES EVERYONE, "
-                        f"{versus.COOP_ROUNDS} ROUNDS    (LB / P)")
-            return "PHANTOM: EVERYONE TAKES A TURN    (LB / P: A BOT PHANTOM)"
+        def slot_hint(self, i):
+            """What picking slot *i* does, in the buttons of whoever has the cursor."""
+            n, devices, dev = self.nav_words(), self.lobby.devices, self._nav
+            level = self.lobby.bot_level(i)
+            if dev not in devices:
+                return f"{n['select']}: JOIN" if len(devices) < MAX_PLAYERS else ""
+            if i >= len(devices):
+                return f"{n['select']}: ADD A BOT" if len(devices) < MAX_PLAYERS else ""
+            if level is not None:
+                up = bots.LEVELS.index(level) + 1
+                return f"{n['select']}: " + (f"MAKE IT {bots.LEVEL_NAMES[bots.LEVELS[up]]}" if up < len(bots.LEVELS)
+                                              else "TAKE IT OUT")
+            return f"{n['leave']}: LEAVE" if devices[i] == dev else ""
 
         def _draw_lobby(self, screen):
-            t = pygame.time.get_ticks() / 1000
-            self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
-            title = text_surface("VERSUS", 72, (255, 255, 255))
-            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 50))
-            sub = text_surface("ONE SCREEN, 1-4 PLAYERS, AND BOTS", 22, (200, 200, 230))
-            pa.gfx.blit(screen, sub, (WIDTH // 2 - sub.get_width() // 2, 135))
-            w, h = 260, 190
-            left = WIDTH // 2 - (MAX_PLAYERS * w + (MAX_PLAYERS - 1) * 16) // 2
-            devices = self.lobby.devices
+            self.menu.draw_page(screen, chase=False)
+            self.menu.draw_heading(screen, "VERSUS", "ON ONE SCREEN: 1-4 PLAYERS, AND BOTS FOR THE REST", scrim=False)
+            layout = self._lobby_layout()
+            on = {key: ok for key, _, ok in self._lobby_items()}
             for i in range(MAX_PLAYERS):
-                x, y = left + i * (w + 16), 190
-                joined = i < len(devices)
-                level = self.lobby.bot_level(i)
-                pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 200), 14), (x, y))
-                pa.gfx.rect(screen, RGB[i] if joined else (70, 70, 90), (x, y, w, h), 3, border_radius=14)
-                name = text_surface(f"P{i + 1}", 48, RGB[i] if joined else (90, 90, 110))
-                pa.gfx.blit(screen, name, (x + w // 2 - name.get_width() // 2, y + 24))
-                if level is not None:
-                    label = text_surface(f"BOT  -  {bots.LEVEL_NAMES[level]}", 22, (230, 230, 240))
-                elif joined:
-                    device = devices[i]
-                    what = "KEYBOARD" if device == KEYBOARD else (self.input.pad(device).name.upper()[:18]
-                                                                  if self.input.pad(device) else "CONTROLLER")
-                    label = text_surface(what, 20, (230, 230, 240))
-                else:
-                    label = text_surface("PRESS A / SPACE", 20, (150, 150, 170))
-                pa.gfx.blit(screen, label, (x + w // 2 - label.get_width() // 2, y + 120))
-                # under the slot: its BOT option, which LEFT / RIGHT walks and RB / B presses
-                on = i == min(self.bot_cursor, len(devices))
-                bw, bh, by = w - 40, 36, y + h + 12
-                pa.gfx.blit(screen, alpha_rect(bw, bh, (10, 10, 24, 200), 8), (x + 20, by))
-                pa.gfx.rect(screen, (255, 220, 120) if on else (70, 70, 90), (x + 20, by, bw, bh), 2, border_radius=8)
-                words = f"BOT: {bots.LEVEL_NAMES[level]}" if level else ("MAKE BOT" if joined else "ADD BOT")
-                tag = text_surface(words, 18, (255, 220, 120) if on else (150, 150, 170))
-                pa.gfx.blit(screen, tag, (x + 20 + bw // 2 - tag.get_width() // 2, by + bh // 2 - tag.get_height() // 2))
-            how = text_surface("LEFT / RIGHT: CHOOSE A SLOT    RB / B: ITS BOT (EASY, NORMAL, HARD, OFF)", 20,
-                               (180, 180, 210))
-            pa.gfx.blit(screen, how, (WIDTH // 2 - how.get_width() // 2, 448))
-            room = text_surface(self.room_words(), 22, (255, 120, 150) if self.bot_phantom else (255, 220, 120))
-            pa.gfx.blit(screen, room, (WIDTH // 2 - room.get_width() // 2, 488))
-            line = 524
-            if len(devices) == 4 and not self.bot_phantom:
-                mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
-                choice = text_surface(f"{mode}    (Y / TAB TO CHANGE)", 22, (255, 220, 120))
-                pa.gfx.blit(screen, choice, (WIDTH // 2 - choice.get_width() // 2, line))
-                line += 34
-            if len(devices) >= 3 and not self.bot_phantom:
-                side = text_surface(self._side_words(), 22, (255, 220, 120))
-                pa.gfx.blit(screen, side, (WIDTH // 2 - side.get_width() // 2, line))
-            ready = self.lobby.ready(bot_phantom=bool(self.bot_phantom))
-            hint = text_surface(self.lobby_hint(), 24, (255, 255, 255) if ready else (160, 160, 180))
-            pa.gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 80))
+                self._draw_slot(screen, i, layout[f'slot{i}'], self.focus == f'slot{i}')
+            for row in LOBBY_ROWS:
+                label, value = self.row_words(row)
+                self._draw_option(screen, layout[row], label, value, self.focus == row, on[row])
+            self._draw_button(screen, layout['start'], "START MATCH", self.focus == 'start', on['start'])
+            if not on['start']:
+                note = text_surface(self.lobby_hint(), 22, (200, 200, 222))
+                pa.gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, layout['start'].bottom + 12))
+            n = self.nav_words()
+            if self._nav == KEYBOARD:
+                keys = [(n['move'], "MOVE"), (n['select'], "SELECT"), (n['leave'], "LEAVE"), (n['back'], "BACK")]
+            else:
+                keys = [(n['move'], "MOVE"), (n['select'], "SELECT / JOIN"), (n['start'], "START"),
+                        (n['leave'], "LEAVE / BACK")]
+            self._draw_strip(keys)
+
+        def _draw_slot(self, screen, i, rect, focused):
+            devices = self.lobby.devices
+            joined, level, colour = i < len(devices), self.lobby.bot_level(i), RGB[i]
+            pa.gfx.blit(screen, alpha_rect(rect.w, rect.h, (12, 14, 30, 225), 10), rect.topleft)
+            if focused:
+                pa.gfx.blit(screen, pa.edge_glow(rect.w, rect.h, colour, 50), rect.topleft)
+            edge = colour if joined or focused else pa.CARD_EDGE
+            pa.gfx.rect(screen, edge, rect, 3 if focused else 2 if joined else 1, border_radius=10)
+            name = text_surface(f"P{i + 1}", 48, colour if joined else tuple(c * 3 // 5 for c in colour))
+            pa.gfx.blit(screen, name, (rect.centerx - name.get_width() // 2, rect.y + 10))
+            if level is not None:
+                who, sub, sub_rgb = "BOT", bots.LEVEL_NAMES[level], (255, 220, 120)
+            elif joined:
+                device = devices[i]
+                found = None if device == KEYBOARD else self.input.pad(device)
+                who = "KEYBOARD" if device == KEYBOARD else (found.name.upper()[:16] if found else "CONTROLLER")
+                sub, sub_rgb = "IN", (120, 255, 150)
+            else:
+                who, sub, sub_rgb = "OPEN", "A ON A PAD, OR ENTER", (175, 175, 200)
+            for words, size, rgb, y in ((who, 28, (240, 240, 250), 70), (sub, 22, sub_rgb, 104)):
+                surf = text_surface(words, size, rgb)
+                pa.gfx.blit(screen, surf, (rect.centerx - surf.get_width() // 2, rect.y + y))
+            hint = self.slot_hint(i) if focused else ""
+            if hint:
+                surf = text_surface(hint, 22, (255, 220, 120))
+                pa.gfx.blit(screen, surf, (rect.centerx - surf.get_width() // 2, rect.bottom - 36))
+
+        ROW_ACCENT = (0, 255, 255)
+
+        def _draw_option(self, screen, rect, label, value, focused, enabled):
+            """A setting: its name on the left, what it is on the right, arrows round it when it is
+            the cursor's to change."""
+            pa.gfx.blit(screen, alpha_rect(rect.w, rect.h, (12, 14, 30, 215), 8), rect.topleft)
+            live = focused and enabled
+            if live:
+                pa.gfx.blit(screen, pa.edge_glow(rect.w, rect.h, self.ROW_ACCENT, 40), rect.topleft)
+            pa.gfx.rect(screen, self.ROW_ACCENT if live else (60, 70, 105), (rect.x, rect.y + 6, 4, rect.h - 12))
+            lab = text_surface(label, 26, (255, 255, 255) if enabled else (130, 130, 150))
+            pa.gfx.blit(screen, lab, (rect.x + 22, rect.centery - lab.get_height() // 2))
+            val = text_surface(value, 22, self.ROW_ACCENT if live else (180, 195, 225) if enabled else (120, 120, 140))
+            vx = rect.right - 24 - val.get_width() - (26 if live else 0)
+            pa.gfx.blit(screen, val, (vx, rect.centery - val.get_height() // 2))
+            if live:                                     # LEFT and RIGHT change it
+                cy = rect.centery
+                for tip, back in ((vx - 16, vx - 8), (rect.right - 18, rect.right - 26)):
+                    pa.gfx.polygon(screen, self.ROW_ACCENT, ((tip, cy), (back, cy - 6), (back, cy + 6)))
+
+        BUTTON_RGB = (57, 255, 20)
+
+        def _draw_button(self, screen, rect, label, focused, enabled=True):
+            pa.gfx.blit(screen, alpha_rect(rect.w, rect.h, (12, 14, 30, 230), 10), rect.topleft)
+            edge = self.BUTTON_RGB if enabled else (85, 85, 105)
+            if focused and enabled:
+                pa.gfx.blit(screen, pa.edge_glow(rect.w, rect.h, self.BUTTON_RGB, 60), rect.topleft)
+            pa.gfx.rect(screen, edge, rect, 3 if focused else 2, border_radius=10)
+            rgb = (255, 255, 255) if focused and enabled else edge if enabled else (125, 125, 145)
+            words = text_surface(label, 28, rgb)
+            pa.gfx.blit(screen, words, (rect.centerx - words.get_width() // 2, rect.centery - words.get_height() // 2))
 
     return VersusGame
 
@@ -859,6 +1205,7 @@ def build_net(pa, lobby=None):
             """Into the room's lobby, hosting or joining."""
             self.net = net
             self.vs = NET_LOBBY
+            self.focus = 'start' if net.host is None else 'leave'
             self.address = f"{lan_address()}:{net.link.port}"
             if net.host is None:                        # hosting: the code, ready to paste
                 self.code = netplay.room_code(lan_address(), net.link.port)
@@ -885,22 +1232,86 @@ def build_net(pa, lobby=None):
             self._enter(netplay.NetLobby.joining(ip, port, watch=watch, name=self.my_name()))
             return True
 
-        def handle_event(self, event):
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+        # The cursor on HOST / JOIN / WATCH is the choice the screen has always had
+        @property
+        def choice(self):
+            return self.focus
+
+        @choice.setter
+        def choice(self, value):
+            self.focus = value
+
+        @property
+        def keys_by_event(self):
+            return self.vs == ONLINE                    # a code is typed there: the keys are text
+
+        PAUSE_ITEMS = (('resume', "KEEP PLAYING"), ('menu', "LEAVE THE MATCH"))
+        PAUSE_TITLE = "THE MATCH GOES ON"           # online it cannot wait for one player
+        RESULT_ITEMS = (('menu', "LEAVE THE ROOM"),)    # a rematch is hosted afresh
+
+        def pause_words(self):
+            return "START OR ESC: LEAVE THE MATCH"
+
+        def escape(self):
+            if self.vs in (ONLINE, NET_LOBBY, MATCH_OVER):
                 self.handoff = 'menu'                   # the socket closes once the window is handed back
-                return True
+            else:
+                self.toggle_pause()
+
+        def handle_event(self, event):
             if event.type == pygame.QUIT:
                 return False
-            if self.vs == ONLINE and event.type == pygame.KEYDOWN:
+            if (self.vs == ONLINE and event.type == pygame.KEYDOWN
+                    and event.key not in (pygame.K_ESCAPE, pygame.K_F11)):
+                self._nav = KEYBOARD
                 self._online_key(event)
                 return True
             return super().handle_event(event)
 
+        def items(self):
+            if self.vs == ONLINE:
+                return self._online_items()
+            if self.vs == NET_LOBBY:
+                return self._net_items()
+            return super().items()
+
+        def pick(self, what, device, step=1):
+            if self.vs == ONLINE:
+                self.sound.play('click')
+                self.choice = what
+                self._online_go()
+            elif self.vs == NET_LOBBY:
+                self.sound.play('click')
+                self._net_pick(what)
+            else:
+                super().pick(what, device, step)
+
+        def press(self, device, control):
+            if self.vs not in (ONLINE, NET_LOBBY):
+                super().press(device, control)
+                return
+            self._nav = device
+            if control in MOVES:
+                if self.vs == NET_LOBBY and self.focus in LOBBY_ROWS and control in ('left', 'right'):
+                    self.pick(self.focus, device)
+                else:
+                    self._move(self.items(), control)
+            elif control == 'start' and self.vs == NET_LOBBY:
+                self.pick('start', device)
+            elif control in ('select', 'start'):
+                if any(i == self.focus and ok for i, _, ok in self.items()):
+                    self.pick(self.focus, device)
+            elif control == 'leave':
+                self.handoff = 'menu'                   # B: back, as ESC
+
         def _online_key(self, event):
-            """HOST / JOIN: LEFT and RIGHT choose, ENTER goes; on JOIN, letters type the code."""
+            """HOST / JOIN / WATCH: LEFT and RIGHT choose, ENTER goes; on JOIN or WATCH, letters type
+            the code (so not WASD here), BACKSPACE takes one off and CTRL+V pastes it."""
             if event.key in (pygame.K_LEFT, pygame.K_RIGHT) and not self.typed:
                 self._switch(1 if event.key == pygame.K_RIGHT else -1)
+                self.sound.play('click')
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.sound.play('click')
                 self._online_go()
             elif self.choice != 'host' and event.key == pygame.K_BACKSPACE:
                 self.typed = self.typed[:-1]
@@ -1007,36 +1418,27 @@ def build_net(pa, lobby=None):
 
         def update(self, dt):
             fresh = self._pressed()
-            if self.vs == ONLINE:                       # a pad: A goes, the stick or D-pad chooses
-                for _, control in fresh:
-                    if control == 'leave':
-                        self.handoff = 'menu'           # B: back, as ESC
+            if self.vs in (ONLINE, NET_LOBBY):          # a pad, or the arrows: the cursor
+                for device, control in fresh:
+                    self.press(device, control)
+                    if self.handoff is not None or self.vs not in (ONLINE, NET_LOBBY):
                         return
-                    if control in ('join', 'start'):
-                        self._online_go()
-                    elif control in ('mode', 'right'):
-                        self._switch(1)
-                    elif control == 'left':
-                        self._switch(-1)
-                return
-            if self.vs == NET_LOBBY and any(c == 'leave' for _, c in fresh):
-                self.handoff = 'menu'                   # B: out of the room, as ESC
-                return
-            if self.vs in (INTRO, PLAYING, ROUND_OVER) and self.net is not None and any(c == 'start' for _, c in fresh):
-                self.handoff = 'menu'                   # START in a match: out of the room
-                return
             if self.vs == NET_LOBBY:
                 self.net.poll()
-                hosting = self.net.host is None
-                if hosting and any(c == 'mode' for _, c in fresh):
-                    self.two_phantoms = not self.two_phantoms
-                if hosting and any(c == 'side' for _, c in fresh):
-                    self.teammates = not self.teammates
-                if hosting and any(c == 'start' for _, c in fresh) and self.net.players() >= 2:
-                    self.net.start(random.getrandbits(32), self.phantoms_wanted(self.net.players()), self.teammates)
                 if self.net.started:
                     self._begin()
+            if self.vs in (ONLINE, NET_LOBBY):
                 return
+            # In a match: the room goes on for everyone else, so START or ESC asks before leaving
+            # it, and nothing this player holds goes in while it is asking
+            if self.paused or self.vs == MATCH_OVER:
+                for device, control in fresh:
+                    self.press(device, control)
+                    if self.handoff is not None:
+                        return
+            elif any(c == 'start' for _, c in fresh):
+                self._nav = next(d for d, c in fresh if c == 'start')
+                self.toggle_pause()
             self._talk()
             if (self.session is not None and self.session.watching and self.net.round == self.match.round
                     and self.net.points and self.match.round == self.net.watch_from.get(self.net.seat)):
@@ -1053,7 +1455,7 @@ def build_net(pa, lobby=None):
                 keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
                 if self.sim.seats[self.net.seat].role == pa.Seat.PHANTOM:
                     keys = pa.merged_keys(keys, pa.ActionKeys(self.eye_keys(self.net.seat)))
-                bits = netplay.mask(keys)
+                bits = 0 if self.paused else netplay.mask(keys)
                 if self._viewing():                     # VIEW held: A B X Y are chat's
                     bits &= netplay.mask(game_keys_of(netplay.KEYS[1], netplay.KEYS[2]))
                 if self.session.frame + self.session.delay not in self.session.inputs[self.session.local]:
@@ -1065,9 +1467,8 @@ def build_net(pa, lobby=None):
                     self.match.score_round(rules, self.sim.seats)
                     self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
                 return
-            if self.vs == MATCH_OVER:
-                return                                  # ESC leaves: a rematch is hosted afresh
-            super().update(dt)
+            if self.vs in (INTRO, ROUND_OVER):
+                self._advance_round(dt)
 
         # ---- drawing -----------------------------------------------------------------------
         def draw(self):
@@ -1082,36 +1483,6 @@ def build_net(pa, lobby=None):
             else:
                 self._draw_net_lobby(screen)
             pa.present()
-
-        def _draw_online(self, screen):
-            """HOST A ROOM / JOIN WITH A CODE."""
-            t = pygame.time.get_ticks() / 1000
-            self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
-            title = text_surface("VERSUS ONLINE", 64, (255, 255, 255))
-            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, 70))
-            w, h, gap = 360, 240, 30
-            for k, (key, name, lines) in enumerate((
-                    ('host', "HOST A ROOM", ["You get a code to send", "to up to three friends."]),
-                    ('join', "JOIN", ["Copy the code a friend sent", "(or type it), then ENTER."]),
-                    ('watch', "WATCH", ["Join a room with its code", "to watch, not to play."]))):
-                x, y = WIDTH // 2 - (3 * w + 2 * gap) // 2 + k * (w + gap), 190
-                chosen = self.choice == key
-                colour = (57, 255, 20) if chosen else (90, 110, 100)
-                pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 215), 14), (x, y))
-                pa.gfx.rect(screen, colour, (x, y, w, h), 3 if chosen else 1, border_radius=14)
-                head = text_surface(name, 40, colour)
-                pa.gfx.blit(screen, head, (x + w // 2 - head.get_width() // 2, y + 30))
-                for i, line in enumerate(lines):
-                    surf = text_surface(line, 24, (215, 215, 230))
-                    pa.gfx.blit(screen, surf, (x + w // 2 - surf.get_width() // 2, y + 100 + 32 * i))
-                if key == self.choice and key != 'host' and self.typed:
-                    field = text_surface(self.typed, 32, (255, 255, 255))
-                    pa.gfx.blit(screen, field, (x + w // 2 - field.get_width() // 2, y + 180))
-            if self.note:
-                note = text_surface(self.note, 24, (255, 90, 90))
-                pa.gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, 470))
-            keys = text_surface("LEFT / RIGHT  CHOOSE     ENTER / A  GO     ESC / B  BACK", 22, (170, 170, 200))
-            pa.gfx.blit(screen, keys, (WIDTH // 2 - keys.get_width() // 2, HEIGHT - 80))
 
         def _draw_round(self, screen):
             super()._draw_round(screen)
@@ -1148,51 +1519,180 @@ def build_net(pa, lobby=None):
                 pa.gfx.blit(screen, alpha_rect(w, h, (*RGB[i], 235), 10), (x, y))
                 pa.gfx.blit(screen, tag, (x + 10, y + 5))
 
-        def _draw_net_lobby(self, screen):
-            t = pygame.time.get_ticks() / 1000
-            self.background.draw(screen, t * 120, t, t, world_x=t * 120 + WIDTH / 2)
-            hosting = self.net.host is None
-            lines = [("VERSUS ONLINE", 64, (255, 255, 255))]
-            if hosting:
-                lines += [("YOUR ROOM'S CODE" + ("  (COPIED: PASTE IT TO YOUR FRIENDS)" if self.copied else ""),
-                           24, (200, 200, 230)),
-                          (self.code or self.address, 48, (0, 255, 255)),
-                          ("ON THE SAME NETWORK IT JUST WORKS; OVER THE INTERNET YOUR PORT "
-                           f"{self.net.link.port} HAS TO BE OPEN", 18, (150, 150, 175))]
-                for seat, address in sorted(self.net.roster.items()):
-                    who = "YOU" if address is None else address[0]
-                    name = self.net.names.get(seat)
-                    lines.append((f"P{seat + 1}   {name + '  ' if name else ''}({who})", 28, RGB[seat]))
-                if self.net.watching:
-                    lines.append((f"WATCHING: {len(self.net.watching)}", 22, (180, 180, 200)))
-                if self.net.players() == 4:
-                    mode = "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
-                    lines.append((f"{mode}    (Y / TAB TO CHANGE)", 22, (255, 220, 120)))
-                if self.net.players() >= 3:
-                    lines.append((self._side_words(), 22, (255, 220, 120)))
-                ready = self.net.players() >= 2
-                lines.append(("START / ENTER TO PLAY    ESC / B TO LEAVE" if ready else "WAITING FOR A FRIEND TO JOIN    ESC / B TO LEAVE",
-                              24, (255, 255, 255) if ready else (160, 160, 180)))
+        # ---- HOST A ROOM / JOIN / WATCH ----------------------------------------------------
+        ONLINE_INFO = {'host': ("HOST A ROOM", ["You get a code to send", "to up to three friends."]),
+                       'join': ("JOIN", ["Copy the code a friend", "sent, or type it in."]),
+                       'watch': ("WATCH", ["A room's code, to watch", "the match, not to play."])}
+        ONLINE_TOP, ONLINE_H = 168, 270
+
+        def _online_items(self):
+            left = pa.MenuSystem.MENU_LEFT
+            gap = 24
+            w = (WIDTH - 2 * left - 2 * gap) // 3
+            return [(key, pygame.Rect(left + k * (w + gap), self.ONLINE_TOP, w, self.ONLINE_H), True)
+                    for k, key in enumerate(self.ONLINE_CARDS)]
+
+        def _code_prompt(self):
+            """What the code box says before anything is in it, on the device in use."""
+            if self._nav != KEYBOARD:
+                return f"{self.nav_words()['select']}: USE THE CODE YOU COPIED"
+            return "TYPE IT, OR CTRL+V"
+
+        def _draw_online(self, screen):
+            """HOST A ROOM / JOIN / WATCH: three cards, as FRIENDS' are, the cursor on one."""
+            self.menu.draw_page(screen, chase=False)
+            self.menu.draw_heading(screen, "VERSUS ONLINE", "A PC EACH: HOST A ROOM, OR JOIN A FRIEND'S", scrim=False)
+            colour = (57, 255, 20)
+            for key, card, _ in self._online_items():
+                name, lines = self.ONLINE_INFO[key]
+                chosen = key == self.choice
+                pa.gfx.blit(screen, alpha_rect(card.w, card.h, (12, 14, 30, 225), 10), card.topleft)
+                if chosen:
+                    pa.gfx.blit(screen, pa.edge_glow(card.w, card.h, colour, 40), card.topleft)
+                pa.gfx.rect(screen, colour if chosen else pa.CARD_EDGE, card, 3 if chosen else 1, border_radius=10)
+                head = text_surface(name, 40, colour if chosen else (150, 190, 160))
+                pa.gfx.blit(screen, head, (card.centerx - head.get_width() // 2, card.y + 24))
+                for i, line in enumerate(lines):
+                    surf = text_surface(line, 24, (215, 215, 230))
+                    pa.gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, card.y + 92 + 32 * i))
+                if key != 'host':                       # the code, in its own box
+                    box = pygame.Rect(card.x + 20, card.bottom - 74, card.w - 40, 50)
+                    pa.gfx.blit(screen, alpha_rect(box.w, box.h, (4, 6, 16, 235), 8), box.topleft)
+                    pa.gfx.rect(screen, colour if chosen else (60, 70, 105), box, 2, border_radius=8)
+                    typed = self.typed if chosen else ""
+                    words = (typed + ("_" if int(pygame.time.get_ticks() / 400) % 2 and self._nav == KEYBOARD else "")
+                             if typed else self._code_prompt() if chosen else "THE ROOM'S CODE")
+                    surf = text_surface(words, 30 if typed else 20,
+                                        (255, 255, 255) if typed else (170, 175, 200))
+                    pa.gfx.blit(screen, surf, (box.centerx - surf.get_width() // 2, box.centery - surf.get_height() // 2))
+            if self.note:
+                note = text_surface(self.note, 24, (255, 110, 110))
+                pa.gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, self.ONLINE_TOP + self.ONLINE_H + 28))
+            n = self.nav_words()
+            if self._nav == KEYBOARD:
+                keys = [("LEFT / RIGHT", "CHOOSE"), ("ENTER", "GO"), ("CTRL+V", "PASTE"), ("ESC", "BACK")]
             else:
-                host = f"{self.net.host[0]}:{self.net.host[1]}"
-                if self.net.seat is None:
-                    lines += [(f"LOOKING FOR {host}...", 28, (200, 200, 230)),
-                              ("THE HOST HAS TO BE HOSTING, AND ITS PORT OPEN", 22, (160, 160, 180))]
-                elif self.net.is_watcher:
-                    lines += [("IN THE ROOM, WATCHING", 34, (200, 200, 230)),
-                              ("THE MATCH SHOWS WHEN THE NEXT ROUND BEGINS", 24, (200, 200, 230))]
+                keys = [(n['move'], "CHOOSE"), (n['select'], "GO"), (n['back'], "BACK")]
+            self._draw_strip(keys)
+
+        # ---- the room, before the match --------------------------------------------------------
+        def _net_lines(self):
+            """What the room says, top to bottom: (words, size, colour)."""
+            if self.net.host is None:
+                return [("YOUR ROOM'S CODE" + ("   (COPIED: PASTE IT TO YOUR FRIENDS)" if self.copied else ""),
+                         22, (200, 200, 230)),
+                        (self.code or self.address, 44, (0, 255, 255)),
+                        ("ON THE SAME NETWORK IT JUST WORKS; OVER THE INTERNET YOUR PORT "
+                         f"{self.net.link.port} HAS TO BE OPEN", 20, (165, 165, 190))]
+            host = f"{self.net.host[0]}:{self.net.host[1]}"
+            if self.net.seat is None:
+                return [(f"LOOKING FOR {host}...", 30, (200, 200, 230)),
+                        ("THE HOST HAS TO BE HOSTING, AND ITS PORT OPEN", 22, (170, 170, 195))]
+            if self.net.is_watcher:
+                return [("IN THE ROOM, WATCHING", 34, (200, 200, 230)),
+                        ("THE MATCH SHOWS WHEN THE NEXT ROUND BEGINS", 24, (200, 200, 230))]
+            return [(f"IN THE ROOM AS P{self.net.seat + 1}", 34, RGB[self.net.seat]),
+                    ("WAITING FOR THE HOST TO START", 24, (200, 200, 230))]
+
+        NET_TOP = 168
+
+        def _net_layout(self):
+            """The plate of what the room says, the seats under it, and the cursor's items."""
+            left = pa.MenuSystem.MENU_LEFT
+            width = WIDTH - 2 * left
+            h = sum(text_surface(w, size, c).get_height() + 14 for w, size, c in self._net_lines()) + 26
+            plate = pygame.Rect(left, self.NET_TOP, width, h)
+            y = plate.bottom + 14
+            seats = []
+            if self.net.host is None:
+                gap = 16
+                sw = (width - 3 * gap) // 4
+                seats = [pygame.Rect(left + k * (sw + gap), y, sw, 44) for k in range(4)]
+                y += 44 + (36 if self.net.watching else 14)
+            items = []
+            if self.net.host is None:
+                step = self.LOBBY_ROW_H + self.LOBBY_ROW_GAP
+                for k, row in enumerate(('teams', 'side')):
+                    items.append((row, pygame.Rect(left, y + k * step, width, self.LOBBY_ROW_H)))
+                y += 2 * step + 8
+                items += [('start', pygame.Rect(WIDTH // 2 - 400, y, 380, 56)),
+                          ('copy', pygame.Rect(WIDTH // 2 + 20, y, 380, 56))]
+            else:
+                items.append(('leave', pygame.Rect(WIDTH // 2 - 190, y + 10, 380, 56)))
+            return plate, seats, items
+
+        def _net_on(self, key):
+            players = self.net.players()
+            return {'teams': players == 4, 'side': players >= 3, 'start': players >= 2,
+                    'copy': bool(self.code)}.get(key, True)
+
+        def _net_items(self):
+            return [(key, rect, self._net_on(key)) for key, rect in self._net_layout()[2]]
+
+        def _net_pick(self, what):
+            hosting = self.net.host is None
+            if what == 'leave':
+                self.handoff = 'menu'
+            elif not hosting:
+                return
+            elif what == 'teams' and self._net_on('teams'):
+                self.two_phantoms = not self.two_phantoms
+            elif what == 'side' and self._net_on('side'):
+                self.teammates = not self.teammates
+            elif what == 'copy' and self.code:
+                self.copied = challenge.copy(self.code)
+            elif what == 'start' and self._net_on('start'):
+                self.net.start(random.getrandbits(32), self.phantoms_wanted(self.net.players()), self.teammates)
+
+        def _net_row_words(self, row):
+            players = self.net.players()
+            if row == 'teams':
+                if players < 4:
+                    return "TEAMS", "2 V 2 TAKES FOUR PLAYERS"
+                return "TEAMS", "2 V 2: P1 + P2 AGAINST P3 + P4" if self.two_phantoms else "ONE PHANTOM, THREE RUNNERS"
+            if players < 3:
+                return "RUNNERS", "RIVALS OR TEAMMATES, WITH THREE OR MORE"
+            return "RUNNERS", self._side_words()
+
+        def _draw_net_lobby(self, screen):
+            self.menu.draw_page(screen, chase=False)
+            hosting = self.net.host is None
+            self.menu.draw_heading(screen, "VERSUS ONLINE", "YOUR ROOM" if hosting else "A FRIEND'S ROOM", scrim=False)
+            plate, seats, _ = self._net_layout()
+            pa.gfx.blit(screen, alpha_rect(plate.w, plate.h, (12, 14, 30, 225), 10), plate.topleft)
+            pa.gfx.rect(screen, pa.CARD_EDGE, plate, 1, border_radius=10)
+            y = plate.y + 16
+            for words, size, colour in self._net_lines():
+                surf = text_surface(words, size, colour)
+                pa.gfx.blit(screen, surf, (plate.centerx - surf.get_width() // 2, y))
+                y += surf.get_height() + 14
+            for k, rect in enumerate(seats):
+                address = self.net.roster.get(k, False)
+                taken = address is not False
+                pa.gfx.blit(screen, alpha_rect(rect.w, rect.h, (12, 14, 30, 225), 8), rect.topleft)
+                pa.gfx.rect(screen, RGB[k] if taken else pa.CARD_EDGE, rect, 2 if taken else 1, border_radius=8)
+                name = self.net.names.get(k)
+                who = ("YOU" if address is None else name or address[0]) if taken else "OPEN"
+                surf = text_surface(f"P{k + 1}  {who}"[:22], 22, RGB[k] if taken else (150, 150, 175))
+                pa.gfx.blit(screen, surf, (rect.centerx - surf.get_width() // 2, rect.centery - surf.get_height() // 2))
+            if hosting and self.net.watching:
+                surf = text_surface(f"WATCHING: {len(self.net.watching)}", 22, (190, 190, 210))
+                pa.gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, seats[0].bottom + 8))
+            words = {'start': "START MATCH", 'copy': "COPY THE CODE AGAIN", 'leave': "LEAVE THE ROOM"}
+            for key, rect, ok in self._net_items():
+                if key in ('teams', 'side'):
+                    label, value = self._net_row_words(key)
+                    self._draw_option(screen, rect, label, value, key == self.focus, ok)
                 else:
-                    lines += [(f"IN THE ROOM AS P{self.net.seat + 1}", 34, RGB[self.net.seat]),
-                              ("WAITING FOR THE HOST TO START", 24, (200, 200, 230))]
-                lines.append(("ESC / B TO LEAVE", 22, (160, 160, 180)))
-            surfs = [text_surface(words, size, colour) for words, size, colour in lines]
-            h = sum(surf.get_height() + 22 for surf in surfs) + 40
-            w = max(surf.get_width() for surf in surfs) + 80
-            pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 215), 14), (WIDTH // 2 - w // 2, 90))
-            y = 110
-            for surf in surfs:
-                pa.gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y))
-                y += surf.get_height() + 22
+                    self._draw_button(screen, rect, words[key], key == self.focus, ok)
+            if hosting and not self._net_on('start'):
+                note = text_surface("WAITING FOR A FRIEND TO JOIN", 22, (200, 200, 222))
+                start = next(r for k, r, _ in self._net_items() if k == 'start')
+                pa.gfx.blit(screen, note, (start.centerx - note.get_width() // 2, start.bottom + 10))
+            n = self.nav_words()
+            keys = [(n['move'], "CHOOSE"), (n['select'], "SELECT")]
+            keys.append((n['back'], "LEAVE / BACK" if self._nav != KEYBOARD else "BACK"))
+            self._draw_strip(keys)
 
     return NetVersusGame
 
@@ -1220,6 +1720,7 @@ def build_practice(pa):
 
     class PhantomPractice(VersusGame):
         SHOW_CLOCK = False                          # no clock and no rounds: it waits on you
+        PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "LEAVE THE LESSON"))
         STEPS = ('back', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'catch')
 
         def __init__(self):
@@ -1288,8 +1789,15 @@ def build_practice(pa):
         # ---- each frame ------------------------------------------------------------------
         def update(self, dt):
             fresh = self._pressed()
+            if self.paused:
+                for device, control in fresh:
+                    self.press(device, control)
+                    if not self.paused or self.handoff is not None:
+                        break
+                return
             if any(c == 'start' for _, c in fresh):
-                self.handoff = 'menu'
+                self._nav = next(d for d, c in fresh if c == 'start')
+                self.toggle_pause()                     # START: the lesson waits, as a round does
                 return
             self.sim.step(dt, self._take_latched(self.seat_keys()))
             if self._done_timer is not None:
@@ -1368,6 +1876,8 @@ def build_practice(pa):
             pa.gfx.set_clip(screen, None)
             self._draw_round(screen)
             self._draw_cue(screen)
+            if self.paused:
+                self._draw_pause(screen)
             pa.present()
 
         def _draw_cue(self, screen):
@@ -1377,7 +1887,7 @@ def build_practice(pa):
             pa.gfx.rect(screen, (255, 60, 90), (left, top, w, h), 2, border_radius=12)
             done = self._done_timer is not None
             head = text_surface("LEARN THE PHANTOM" + ("" if done else f"   {self.step_at + 1} / {len(self.STEPS)}"),
-                                18, (200, 180, 200))
+                                20, (210, 190, 210))
             pa.gfx.blit(screen, head, (WIDTH // 2 - head.get_width() // 2, top + 10))
             if self._nice > 0:
                 words, colour, size = "NICE!", (57, 255, 20), 40

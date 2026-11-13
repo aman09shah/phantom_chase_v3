@@ -115,8 +115,14 @@ def test_the_cue_names_the_move_s_buttons(p):
     p.draw()
 
 
-def test_esc_goes_back(p):
+def test_esc_pauses_the_lesson_and_leave_the_lesson_goes_back(p):
+    """ESC and START left the lesson at once, wherever you were in it (Aman: very poor mapping)."""
     p.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode='', scancode=0))
+    assert p.paused and p.handoff is None
+    frame = p.sim.frame
+    p.update(STEP)
+    assert p.sim.frame == frame                                     # the lesson waits
+    p.pick('lobby', 'keyboard')                                     # LEAVE THE LESSON
     assert p.handoff == 'menu'
 
 

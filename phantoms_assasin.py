@@ -12148,9 +12148,10 @@ class Game:
     def friends_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        return [("LEFT / RIGHT", "CHOOSE"), ("DOWN", "LEARN THE PHANTOM"),
-                (pad.label('a', family) if on_pad else "ENTER", "GO"),
-                (pad.label('b', family) if on_pad else "ESC", "BACK")]
+        if on_pad:                              # it named the arrow keys to someone holding a pad
+            return [("D-PAD", "CHOOSE"), ("DOWN", "LEARN THE PHANTOM"),
+                    (pad.label('a', family), "GO"), (pad.label('b', family), "BACK")]
+        return [("LEFT / RIGHT", "CHOOSE"), ("DOWN", "LEARN THE PHANTOM"), ("ENTER", "GO"), ("ESC", "BACK")]
 
     def _draw_friends(self):
         """FRIENDS: three cards, as PLAY's are, and a line for a code that would not paste."""

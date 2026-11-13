@@ -136,10 +136,12 @@ def _do(p, step):
         _tap(p, SUPER)
         _hold(p, (), game.VERSUS_BLINK_TELL_FRAMES + 4)
     elif step == 'turn':
-        for _ in range(240):                        # ahead of them: LEFT, back to them
+        for k in range(600):                        # ahead of them: LEFT, back to them...
             if p._achieved:
                 break
-            _hold(p, [BACK], 1)
+            r, e = _runner(p), p.sim.enemy
+            up = r.y < e.y - 60 and 0 < e.world_x - r.world_x < 140 and k % 8 == 0
+            _hold(p, [BACK, JUMP] if up else [BACK], 1)     # ...and up to them if they are over you
     elif step == 'meet':
         for _ in range(4):                          # (a catch in passing stuns you: blink again)
             for _ in range(120):                    # its stun over, and them back
@@ -522,7 +524,7 @@ def test_turning_back_is_taught_where_it_is_needed(p):
 # ---- the third judge (7.3): silent catches in steps not about catching, a runner back out of the
 # sky, a hunt that starts in pounce reach with nothing thrown at you, turning back untaught -------
 
-@pytest.mark.parametrize('step', ['sprint', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'turn', 'trap'])
+@pytest.mark.parametrize('step', ['sprint', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'trap'])
 def test_no_one_is_caught_in_a_step_that_is_not_about_catching(p, step):
     _at(p, step)
     r, e = _runner(p), p.sim.enemy
@@ -576,14 +578,17 @@ def test_falling_behind_in_the_hunt_is_said_at_once(p):
     assert p.note_words() is None
 
 
-def test_turning_back_is_a_move_of_its_own_passed_only_going_at_them(p):
+def test_turning_back_is_a_move_of_its_own_passed_on_a_catch_made_running_at_them(p):
+    """It passed in 0.35 s, a reflex, and the runner went through the Phantom uncaught (the fourth
+    judge).  Now they are slowed while it is learned, and it ends in the catch."""
     _at(p, 'turn')
     e, r = p.sim.enemy, _runner(p)
-    assert e.world_x - r.world_x >= 300                     # ahead of them, to turn back to them
+    assert e.world_x - r.world_x >= 400                     # well ahead of them
+    contacts = e.contact_count
     _hold(p, (), 40)
-    assert not p._achieved
+    assert not p._achieved and p.sim.seats[1].snared        # slowed, while you take it in
     _do(p, 'turn')
-    assert p._achieved
+    assert p._achieved and e.contact_count > contacts
 
 
 def test_in_the_pounce_step_only_a_pounce_catches(p):
@@ -606,3 +611,67 @@ def test_left_far_behind_in_the_pounce_step_you_are_put_back_behind_them(p):
     p.sim.enemy.world_x = _runner(p).world_x - 680
     p.update(STEP)
     assert _runner(p).world_x - p.sim.enemy.world_x <= versus_game.PRACTICE_POUNCE_FROM_PX + 20
+
+
+# ---- the fourth judge (7.3): the Eye on the ghost's words, rings cut by the cue band, the
+# Phantom 800 px from the tricks it is aiming, LEFT named to a mouse player ----------------------
+
+def test_the_ghost_s_words_are_over_it_clear_of_an_eye_ring_on_it(p):
+    _at(p, 'strike')
+    box, words = p.ghost_layout()
+    assert words.bottom <= box.centery - 40                 # a ring of the Eye's size on the ghost misses them
+
+
+def test_nothing_pointed_at_is_cut_off_by_the_cue(p, monkeypatch):
+    clips, real = [], p._draw_callouts
+    _at(p, 'eye')
+    monkeypatch.setattr(p, '_draw_callouts', lambda screen: clips.append(screen.get_clip()) or real(screen))
+    p.draw()
+    assert clips == [game.screen.get_rect()]
+
+
+def test_blink_here_goes_once_the_meet_is_done(p):
+    _at(p, 'meet')
+    assert 'aim' in p.callouts()
+    p._achieved = True
+    assert 'aim' not in p.callouts()
+
+
+@pytest.mark.parametrize('step', ['wall', 'strike', 'blink'])
+def test_a_trick_is_learned_near_them_not_from_the_screen_s_edge(p, step):
+    _at(p, step)
+    assert _runner(p).world_x - p.sim.enemy.world_x <= versus_game.PRACTICE_TRICK_FROM_PX + 20
+
+
+def test_a_keyboard_player_is_told_both_keys_that_turn_back(p):
+    assert "LEFT OR A" in p.cue_words('turn')
+
+
+def test_the_result_says_how_to_answer_a_reversal(p):
+    p.result = 'phantom'
+    said = " ".join(words for words, _, _ in p._match_lines())
+    assert "REVERSAL" in said and "UNTIL IT ENDS" in said
+
+
+def test_a_move_done_says_nice_where_you_are(p):
+    _at(p, 'air_jump')
+    _do(p, 'air_jump')
+    assert p._pop is not None and p._pop[0] == "NICE!"
+
+
+def test_nice_and_caught_are_drawn_in_a_step_with_nothing_to_ring(p, monkeypatch):
+    """The callouts returned early in a step with nothing ringed, and took NICE! and CAUGHT! with them."""
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'turn')
+    e = p.sim.enemy
+    p._pop, p._caught_at = ("NICE!", e.world_x, e.y, 1.0), (e.world_x, e.y, 1.0)
+    p.draw()
+    assert "NICE!" in drawn and "CAUGHT!" in drawn
+
+
+def test_the_turn_s_slowing_is_gone_when_the_next_step_begins(p):
+    _at(p, 'turn')
+    p.update(STEP)
+    _at(p, 'meet')
+    assert p.sim.seats[1].snared == 0

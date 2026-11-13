@@ -789,7 +789,15 @@ def build(pa):
         def tag_layout(self, cam_x):
             """Each body's name tag and where it goes: [(surface, rect)].  A tag that would print over
             one already placed -- two bodies met -- is lifted clear of it (the ninth judge)."""
-            sim, out = self.sim, []
+            sim, out, bodies = self.sim, [], {}
+            for i, seat in enumerate(sim.seats):        # where each body is drawn
+                if seat.role == pa.Seat.PHANTOM:
+                    b = self.body_of(i)
+                    bx, by = b.drawn_at()
+                    bodies[i] = pygame.Rect(int(bx - cam_x - b.width / 2), int(by - b.height), b.width, b.height)
+                elif not seat.out:
+                    q = seat.player
+                    bodies[i] = pygame.Rect(int(q.world_x - cam_x - q.width / 2), int(q.y - q.height), q.width, q.height)
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.PHANTOM:
                     e = self.body_of(i)
@@ -805,7 +813,10 @@ def build(pa):
                 tag = text_surface(label, 20, self.colour(i))
                 left = min(max(4, int(x - tag.get_width() / 2)), WIDTH - tag.get_width() - 4)   # on screen
                 rect = pygame.Rect(left, int(top - 30), tag.get_width(), tag.get_height())
-                while any(rect.colliderect(o) for _, o in out):
+                others = [o for k, o in bodies.items() if k != i]     # nor on another body (a Phantom thrown
+                for _ in range(8):                                     # over them: the eleventh judge)
+                    if not any(rect.colliderect(o) for o in [o for _, o in out] + others):
+                        break
                     rect.y -= tag.get_height() + 4
                 out.append((tag, rect))
             return out
@@ -1746,7 +1757,10 @@ PRACTICE_REVIVE_PX = 350        # a runner caught in a lesson comes back this fa
 PRACTICE_TURN_AHEAD_PX = 450    # turning back is learned this far in front of them, them slowed...
 PRACTICE_TURN_HELD = 20         # ...and done by a catch made with it held this many frames, running at them
 PRACTICE_COMBO_FROM_PX = 160    # strike-then-pounce starts this near: a hit slows them only a second
-PRACTICE_TRICK_FROM_PX = 300    # a trick is learned from this far behind them: you, them and the Eye in one look
+PRACTICE_TRICK_FROM_PX = 300
+PRACTICE_JUMP_FROM_PX = 300     # the double jump: this far behind them, slowed (the screen's edge does not
+PRACTICE_JUMP_WALL_AHEAD_PX = 150   # carry you through it), with a wall this far ahead, between you and them...
+PRACTICE_JUMP_WALL_H = 150      # ...this tall: over one jump's rise (about 115 px), under two's (about 185)    # a trick is learned from this far behind them: you, them and the Eye in one look
 PRACTICE_HUNT_GAP_PX = 450      # the hunt starts with them this far ahead: out of reach, a chase
 PRACTICE_BEHIND_PX = 450        # this far behind them in the hunt, and the cue says how to catch up
 PRACTICE_CATCH_STEPS = ('pounce', 'turn', 'meet', 'catch')     # the steps a catch is part of; in the rest, none
@@ -1838,13 +1852,14 @@ def build_practice(pa):
             if step != 'catch':
                 e.pounce_cooldown = e.blink_cooldown = 0
                 e.dread = float(pa.VERSUS_DREAD_MAX)
-            behind = {'pounce': PRACTICE_POUNCE_FROM_PX, 'trap': PRACTICE_TRAP_FROM_PX, 'wall': PRACTICE_TRICK_FROM_PX,
+            behind = {'pounce': PRACTICE_POUNCE_FROM_PX, 'air_jump': PRACTICE_JUMP_FROM_PX, 'trap': PRACTICE_TRAP_FROM_PX, 'wall': PRACTICE_TRICK_FROM_PX,
                       'strike': PRACTICE_TRICK_FROM_PX, 'blink': PRACTICE_TRICK_FROM_PX, 'combo': PRACTICE_COMBO_FROM_PX,
                       'turn': -PRACTICE_TURN_AHEAD_PX}.get(step)
             if behind is not None and abs(r.world_x - behind - e.world_x) > 40:
                 was = e.drawn_at()
                 e.world_x = r.world_x - behind
                 e.glide_from(*was, pa.REVERSAL_FLIGHT_FRAMES)       # drawn going there, not jumping
+            self._jump_wall = self._raise_jump_wall() if step == 'air_jump' else None
             self._blinked, self._jam_said, self._trap_seen, self._wall_x = False, False, False, None
             self._said_now, self._jams = False, 0
             seat.snared = 0                             # the turn's slowing is the turn's
@@ -1862,6 +1877,18 @@ def build_practice(pa):
             self._eye_was, self._air_was = tuple(e.eye), e.air_jumps
             if step == 'goal':
                 self.focus = 'begin'
+
+        def _raise_jump_wall(self):
+            """A wall ahead of you that one jump does not clear: the double jump with a reason."""
+            e = self.sim.enemy
+            x = e.world_x + PRACTICE_JUMP_WALL_AHEAD_PX
+            ground = self.sim._ground_under(x, pa.GROUND_Y - 5)
+            wall = pa.Obstacle(x, ground if ground is not None else pa.GROUND_Y, 'barrier', width=pa.VERSUS_WALL_W,
+                               height=PRACTICE_JUMP_WALL_H, rng=pa._NoPhase)
+            wall.raised = True                          # gone when the next step begins, as a cast wall is
+            self.sim.world.obstacles.append(wall)
+            self._over_top = False
+            return wall
 
         def _advance(self):
             self.step_at += 1
@@ -1897,7 +1924,7 @@ def build_practice(pa):
                 'goal': "YOU ARE THE PHANTOM",
                 'sprint': f"HOLD {L('dash')} TO SPRINT AFTER THEM",
                 'pounce': f"TAP {L('dash')} TO POUNCE WHEN POUNCE REACH LIGHTS UP",
-                'air_jump': f"{L('jump')} TO JUMP, THEN {L('jump')} AGAIN IN THE AIR",
+                'air_jump': f"{L('jump')} TO JUMP, {L('jump')} AGAIN IN THE AIR: OVER THE WALL",
                 'eye': f"MOVE YOUR EYE WITH {self.eye_label()}",
                 'wall': f"{L('shoot')}: A WALL AT YOUR EYE, WELL AHEAD OF THEM",
                 'strike': f"{L('breakthrough')}: A STRIKE AT YOUR EYE.  HIT THEM",
@@ -1931,8 +1958,8 @@ def build_practice(pa):
                 'meet': "LET THEM RUN INTO YOU: A TOUCH CATCHES",
                 'trap': f"STEP ON IT: NO TRICKS FOR {pa.VERSUS_JAM_FRAMES / 60:g} S",
                 'reversal': f"{VERSUS_SPRINT_S:g} S OF TANK: SPRINT AS THEY CLOSE",
-                'catch': (f"BLINK AHEAD ({L('super')}) AND TURN BACK, "
-                          f"OR STRIKE ({L('breakthrough')}) THEN POUNCE ({L('dash')})"),
+                'catch': (f"STRIKE ({L('breakthrough')}), THEN POUNCE ({L('dash')})" if self._hunt_close() else
+                          f"BLINK AHEAD ({L('super')}), THEN TURN BACK INTO THEM"),
             }[step or self.practice_step()]
 
         def help_words(self, step=None):
@@ -1942,7 +1969,7 @@ def build_practice(pa):
                 'goal': "",
                 'sprint': f"KEEP {L('dash')} HELD DOWN: YOU SPEED UP WHILE IT IS HELD",
                 'pounce': f"HOLD {L('dash')} UNTIL YOU ARE RIGHT BEHIND THEM, LET GO, THEN TAP IT",
-                'air_jump': f"PRESS {L('jump')}, AND PRESS IT AGAIN WHILE YOU ARE STILL UP",
+                'air_jump': f"RUN AT THE WALL, PRESS {L('jump')}, AND PRESS IT AGAIN AT THE TOP",
                 'eye': ("PUSH THE RIGHT STICK: THE RING ON THE STREET MOVES" if self._on_pad() else
                         "PRESS I J K L, OR MOVE THE MOUSE: THE RING ON THE STREET MOVES"),
                 'wall': f"PUT THE RING ON THE STREET JUST PAST THE GHOST OF THEM, THEN {L('shoot')}",
@@ -1955,6 +1982,13 @@ def build_practice(pa):
                 'reversal': f"HOLD {L('dash')} AS THEY CLOSE IN, EASE OFF AS THEY FALL BACK: THE TANK REFILLS",
                 'catch': f"FALLING BEHIND?  {L('super')} BLINKS YOU AHEAD OF THEM; HOLD {L('dash')} TO SPRINT",
             }[step or self.practice_step()]
+
+        def _hunt_close(self):
+            """In the hunt, close behind them: strike and pounce; else blink ahead and turn back."""
+            if self.practice_step() != 'catch':
+                return False
+            gap = self.sim.seats[1].player.world_x - self.sim.enemy.world_x
+            return 0 < gap < PRACTICE_TRICK_FROM_PX
 
         def trap_jump_now(self):
             """An armed trap one jump ahead of you, on the street: the moment to jump it."""
@@ -2060,7 +2094,7 @@ def build_practice(pa):
             return (int(e.eye[0]), int(e.eye[1])), to
 
         def _ghost_words(self):
-            return "THEY'LL BE HERE" if self.lead_reachable() else "TOO FAST: WAIT FOR IT"
+            return "GHOST: THEY'LL BE HERE" if self.lead_reachable() else "GHOST: TOO FAST, WAIT"
 
         def ghost_layout(self):
             """The ghost's box on the screen, and the rect of its words: over it, with room between for
@@ -2155,7 +2189,7 @@ def build_practice(pa):
                 e.dread = max(e.dread, float(pa.VERSUS_STRIKE_COST))   # a strike for every try
             if not catchable:
                 e.attack_cooldown = max(e.attack_cooldown, 2)       # a catch here would teach nothing
-            if step in ('turn', 'pounce'):
+            if step in ('turn', 'pounce', 'air_jump'):
                 seat.snared = max(seat.snared, 2)       # slowed: time to take it in, and a pounce that reaches
             self.sim.step(dt, self._take_latched(self.seat_keys()))
             self._shown += dt
@@ -2204,9 +2238,18 @@ def build_practice(pa):
                 self._eye_was = tuple(e.eye)
             if step in PRACTICE_COUNTS:
                 return self._count >= PRACTICE_COUNTS[step]
-            if step == 'air_jump':                     # the jump in the air, made in this step
-                spent, self._air_was = e.air_jumps < self._air_was and not e.on_ground, e.air_jumps
-                return spent
+            if step == 'air_jump':                     # over the wall, which takes the jump in the air
+                wall = self._jump_wall.get_rect()
+                if wall.left - e.width / 2 <= e.world_x <= wall.right + e.width / 2 and e.y <= wall.top + 2:
+                    self._over_top = True
+                if e.world_x - e.width / 2 > wall.right:
+                    if self._over_top:
+                        return True
+                    self._say(f"OVER IT, NOT THROUGH: {self.label('jump')}, THEN AGAIN AT THE TOP")
+                    self._jump_wall = self._raise_jump_wall()  # carried past it by the screen's edge: another
+                elif e.on_ground and wall.left - (e.world_x + e.width / 2) < 6 and self._note_left <= 0:
+                    self._say(f"ONE JUMP IS NOT ENOUGH: {self.label('jump')} AGAIN AT THE TOP OF IT")
+                return False
             if step == 'pounce':
                 if not (e.pounce_tell or e.pouncing) and r.world_x - e.world_x > 2 * PRACTICE_POUNCE_FROM_PX:
                     was = e.drawn_at()                  # left behind: back in behind them, to try again
@@ -2360,10 +2403,7 @@ def build_practice(pa):
                 return False
             if self._jam_said:                          # a jam just over
                 self._jam_said = False
-                if self._jams >= 2:
-                    self._say("MET TWICE: IN A ROUND, JUMP IT AND KEEP YOUR TRICKS")
-                    return True
-                self._throw_again(e, seat)
+                self._throw_again(e, seat)              # until one is jumped (the eleventh judge)
                 return False
             if t is not None:
                 self._trap_seen = True
@@ -2588,7 +2628,8 @@ def build_practice(pa):
                 tag = text_surface("YOUR EYE", 20, colour)
                 tw, th = tag.get_width(), tag.get_height()
                 self._put(screen, 'eye', tag, [(ex + r + 8, ey - th / 2), (ex - r - 8 - tw, ey - th / 2),
-                                               (ex - tw / 2, ey - r - th - 4), (ex - tw / 2, ey - r - th - 34)])
+                                               (ex - tw / 2, ey - r - th - 4), (ex - tw / 2, ey - r - th - 34)],
+                          plate=True)
             ax = self.blink_here() if 'aim' in marks else None
             if ax is not None:                          # where a blink puts you well ahead of them
                 ay = int(pa.GROUND_Y - 30)
@@ -2596,7 +2637,8 @@ def build_practice(pa):
                 pa.gfx.line(screen, colour, (ax - 30, ay), (ax + 30, ay), 2)
                 word = text_surface("BLINK HERE", 20, colour)
                 ww = word.get_width()
-                self._put(screen, 'aim', word, [(ax - ww / 2, ay - 56), (ax - ww / 2, ay - 86), (ax - ww - 34, ay - 40)])
+                self._put(screen, 'aim', word, [(ax - ww / 2, ay - 56), (ax - ww / 2, ay - 86), (ax - ww - 34, ay - 40)],
+                          plate=True)
             if 'reach' in marks and seat.out is None:   # how near a pounce reaches, lit when they are in it
                 lit = self.in_reach()
                 reach_colour = (57, 255, 20) if lit else (150, 150, 175)
@@ -2610,17 +2652,21 @@ def build_practice(pa):
                 word = text_surface(said, 20, (255, 90, 90) if short else reach_colour)
                 ww = word.get_width()
                 wx = fx + 10 if (e.facing or 1) > 0 else fx - 10 - ww       # beyond the mark, or over it: always
-                self._put(screen, 'reach', word, [(wx, feet - 40), (wx, feet - 84), (fx - ww / 2, feet - 84)])
+                spots = [(wx, feet - 40), (wx, feet - 84), (fx - ww / 2, feet - 84)]
+                if short:                               # over the mark it is about, not beside it on them
+                    spots = [(fx - ww / 2, feet - 84), (fx - ww / 2, feet - 112), (fx - ww / 2, feet - 140)]
+                self._put(screen, 'reach', word, spots, plate=True)
             trap = seat.trap if 'trap' in marks else None
             if trap is not None:
                 tx, ty = int(trap.x - cam_x), int(trap.y)
                 tr = int(26 + 4 * math.sin(t * 6))     # over the cue, not across its header
                 pa.gfx.circle(screen, colour, (tx, min(ty - 6, self.CUE_TOP - 2 - tr)), tr, 3)
                 word = text_surface("TRAP", 20, colour)
-                self._put(screen, 'trap', word, [(tx - word.get_width() / 2, ty - 62), (tx + 32, ty - 40)])
+                self._put(screen, 'trap', word, [(tx - word.get_width() / 2, ty - 62), (tx + 32, ty - 40)], plate=True)
             if 'hunted' in marks and e.fleeing > 0:     # you, hunted: ringed (its clock is in the cue)
-                pa.gfx.circle(screen, (120, 200, 255), (int(ex_ - cam_x), int(min(ey_ - e.height / 2, self.CUE_TOP - 42))),
-                              40, 3)
+                hr = int(e.height / 2) + 6              # round the body, under its name tag
+                pa.gfx.circle(screen, (120, 200, 255),
+                              (int(ex_ - cam_x), int(min(ey_ - e.height / 2, self.CUE_TOP - 2 - hr))), hr, 3)
 
         def _shape_rects(self, marks):
             """What the lesson rings or shows on the street, and the two bodies: (what, rect) on the screen."""

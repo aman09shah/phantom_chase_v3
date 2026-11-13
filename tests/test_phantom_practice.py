@@ -113,10 +113,16 @@ def _do(p, step):
             if p._achieved:
                 break
     elif step == 'air_jump':
-        _hold(p, (), 3)
-        _tap(p, JUMP)
-        _hold(p, (), 6)
-        _tap(p, JUMP)
+        for _ in range(900):                        # on to the wall: jump at it, again at the top
+            if p._achieved:
+                break
+            e, wall = p.sim.enemy, p._jump_wall.get_rect()
+            if e.on_ground and 0 < wall.left - (e.world_x + e.width / 2) < 70:
+                _tap(p, JUMP)
+            elif not e.on_ground and e.vy > -2 and e.air_jumps and e.world_x < wall.left:
+                _tap(p, JUMP)
+            else:
+                p.update(STEP)
     elif step == 'eye':
         _hold(p, [RIGHT], 12)
         _hold(p, [UP], 12)
@@ -158,9 +164,16 @@ def _do(p, step):
             if p._achieved:
                 break
     elif step == 'blink':
-        _eye_to_lead(p, 120, game.GROUND_Y - 30)    # past where they will be when you land
-        _tap(p, SUPER)
-        _hold(p, (), game.VERSUS_BLINK_TELL_FRAMES + 4)
+        for _ in range(3):                          # (a runner who dashes off mid-aim: again)
+            for _ in range(600):
+                if p.sim.enemy.blink_ready():
+                    break
+                p.update(STEP)
+            _eye_to_lead(p, 120, game.GROUND_Y - 30)    # past where they will be when you land
+            _tap(p, SUPER)
+            _hold(p, (), game.VERSUS_BLINK_TELL_FRAMES + 4)
+            if p._achieved:
+                break
     elif step == 'turn':
         for k in range(600):                        # ahead of them: LEFT, back to them...
             if p._achieved:
@@ -169,7 +182,7 @@ def _do(p, step):
             up = r.y < e.y - 60 and 0 < e.world_x - r.world_x < 140 and k % 8 == 0
             _hold(p, [BACK, JUMP] if up else [BACK], 1)     # ...and up to them if they are over you
     elif step == 'meet':
-        for _ in range(4):                          # (a catch in passing stuns you: blink again)
+        for _ in range(10):                         # (a catch in passing stuns you, or they jump you: again)
             for _ in range(120):                    # its stun over, and them back
                 if not p.sim.enemy.stunned and not _runner(p).invincible:
                     break
@@ -189,15 +202,16 @@ def _do(p, step):
             close = abs(_runner(p).world_x - p.sim.enemy.world_x) < 220
             _hold(p, [DASH] if close else [], 1)
     elif step == 'trap':
-        for _ in range(240):                        # it is thrown; jump it as it comes
-            t = p.sim.seats[1].trap
-            if t is not None and t.state == 'armed' and 0 < t.x - p.sim.enemy.world_x < 80:
+        for _ in range(1200):                       # it is thrown; jump it when JUMP NOW says to,
+            if p._achieved:                         # again until one is cleared
+                break
+            if p.trap_jump_now():
                 _tap(p, JUMP)                       # and again in the air: one jump comes down on it
                 _hold(p, (), 5)
                 _tap(p, JUMP)
-                break
-            p.update(STEP)
-        _hold(p, (), 40)
+                _hold(p, (), 40)
+            else:
+                p.update(STEP)
 
 
 def test_it_opens_on_what_the_phantom_is_for_with_the_world_held(p, monkeypatch):
@@ -605,8 +619,13 @@ def test_pounce_reach_lights_when_they_are_in_it(p):
 
 
 def test_the_hunt_names_the_buttons_of_its_moves(p):
-    words = p.why_words('catch')
-    assert "(Q)" in words and "(B)" in words and "LEFT SHIFT" in words
+    """One plan at a time, by where you are: far, blink ahead and turn back; close, strike and pounce."""
+    _at(p, 'catch')
+    p._countdown = 0
+    e, r = p.sim.enemy, _runner(p)
+    assert "(Q)" in p.why_words() and "TURN BACK" in p.why_words()    # 450 px behind them
+    e.world_x = r.world_x - 150
+    assert "(B)" in p.why_words() and "LEFT SHIFT" in p.why_words()
 
 
 def test_turning_back_is_taught_where_it_is_needed(p):
@@ -888,7 +907,7 @@ def test_the_trap_is_cleared_only_once_you_are_down_past_it_unjammed(p):
     assert not p._achieved
 
 
-def test_jammed_by_the_trap_another_is_thrown_and_a_second_jam_still_moves_on(p):
+def test_jammed_by_the_trap_another_is_thrown_and_it_ends_only_on_a_clear(p):
     _at(p, 'trap')
     seat, e = p.sim.seats[1], p.sim.enemy
     for _ in range(400):                                    # pressing nothing: run into it
@@ -899,11 +918,9 @@ def test_jammed_by_the_trap_another_is_thrown_and_a_second_jam_still_moves_on(p)
     for _ in range(game.VERSUS_JAM_FRAMES + 60):
         p.update(STEP)
     assert not p._achieved and (seat.trap is not None or p._bots[1]._trap_frames)     # another
-    for _ in range(600):
+    for _ in range(900):                                    # jammed again and again: never passed
         p.update(STEP)
-        if p.practice_step() != 'trap':
-            break
-    assert p.practice_step() == 'reversal'                  # met twice: on, not stuck
+    assert p.practice_step() == 'trap' and not p._achieved     # you leave it having jumped one (the 11th judge)
 
 
 def test_the_hunt_s_runner_uses_its_reversal_once(p):
@@ -1146,7 +1163,7 @@ def test_the_hunt_s_reversal_takes_over_the_cue_and_drops_the_reach_mark(p):
 
 
 @pytest.mark.parametrize('step', ['sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'combo', 'blink', 'turn',
-                                  'meet', 'trap', 'reversal'])
+                                  'meet', 'trap', 'reversal', 'catch'])
 def test_every_why_line_is_eight_words_or_fewer(p, step):
     """Read on the run.  (The hunt's names its buttons, and is read under the 3-2-1, the world held.)"""
     assert len(p.why_words(step).split()) <= 8, p.why_words(step)
@@ -1187,3 +1204,88 @@ def test_in_reach_stays_dark_while_a_pounce_would_land_on_their_invincible_blink
     assert p.in_reach()
     r.invincible = game.SHOT_INVINCIBLE_FRAMES
     assert not p.in_reach()
+
+
+# ---- the eleventh judge (7.7): a double jump over nothing, a trap step passed jammed twice, labels
+# on the bodies and rings, a ghost the screen never calls one ------------------------------------
+
+def test_the_double_jump_is_learned_over_a_wall_one_jump_does_not_clear(p):
+    _at(p, 'air_jump')
+    wall = p._jump_wall
+    assert wall in p.sim.world.obstacles
+    e, r = p.sim.enemy, _runner(p)
+    assert e.world_x < wall.get_rect().left < r.world_x                 # between you and them
+    assert "WALL" in p.cue_words()
+
+
+def test_the_double_jump_passes_once_you_are_over_the_wall(p):
+    _at(p, 'air_jump')
+    _do(p, 'air_jump')
+    assert p._achieved and p.sim.enemy.world_x > p._jump_wall.get_rect().right
+
+
+def test_a_single_jump_does_not_clear_the_lesson_s_wall(p):
+    _at(p, 'air_jump')
+    e = p.sim.enemy
+    for _ in range(900):
+        wall = p._jump_wall.get_rect()
+        if e.on_ground and 0 < wall.left - (e.world_x + e.width / 2) < 70:
+            _tap(p, JUMP)                                   # one jump only
+            break
+        p.update(STEP)
+    _hold(p, (), 90)
+    assert not p._achieved and e.world_x < p._jump_wall.get_rect().left
+
+
+def test_name_tags_keep_off_the_other_body(p):
+    """The BOT tag was buried under the Phantom as their Reversal threw it over them."""
+    _at(p, 'turn')
+    _hold(p, (), game.REVERSAL_FLIGHT_FRAMES + 2)
+    e, r = p.sim.enemy, _runner(p)
+    ex, ey = e.drawn_at()
+    r.world_x, r.y = ex, ey + r.height + 20                 # the Phantom right over the runner's head
+    tags = p._tag_rects()
+    phantom = pygame.Rect(int(ex - p.camera.get_x() - e.width / 2), int(ey - e.height), e.width, e.height)
+    assert not tags[1].colliderect(phantom)
+
+
+def test_the_hunted_ring_keeps_off_your_name_tag(p, monkeypatch):
+    rings, real = [], game.gfx.circle
+    monkeypatch.setattr(game.gfx, 'circle', lambda s, c, at, rad, *a, **k: rings.append((at, rad)) if tuple(c)[:3] == (120, 200, 255)
+                        else None or real(s, c, at, rad, *a, **k))
+    _at(p, 'reversal')
+    _hold(p, (), game.REVERSAL_FLIGHT_FRAMES + 2)
+    rings.clear()
+    p.draw()
+    tag = p._tag_rects()[0]
+    blue = [ring for ring in rings if ring[1] >= 20]
+    assert blue
+    for (x, y), rad in blue:
+        assert y - rad > tag.bottom, ((x, y), rad, tag)
+
+
+def test_out_of_reach_is_said_on_the_mark_it_is_about(p):
+    _at(p, 'pounce')
+    p._lunge_near = 150
+    p.update(STEP)
+    e = p.sim.enemy
+    e.world_x = _runner(p).world_x - 300
+    p.draw()
+    rect = dict(p._placed)['reach']
+    fx = e.world_x - p.camera.get_x() + (e.facing or 1) * p.pounce_reach()
+    assert rect.left <= fx <= rect.right
+
+
+def test_labels_on_the_street_sit_on_plates(p, monkeypatch):
+    plated, real = {}, p._put
+    monkeypatch.setattr(p, '_put', lambda screen, name, surf, spots, plate=False: plated.__setitem__(name, plate)
+                        or real(screen, name, surf, spots, plate))
+    _at(p, 'strike')
+    p._shown = 0.5
+    p.draw()
+    assert plated.get('eye') and plated.get('ghost')
+
+
+def test_the_ghost_is_called_a_ghost_where_it_is_drawn(p):
+    _at(p, 'strike')
+    assert "GHOST" in p._ghost_words()

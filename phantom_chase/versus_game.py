@@ -1743,6 +1743,8 @@ PRACTICE_CATCH_STEPS = ('pounce', 'turn', 'meet', 'catch')     # the steps a cat
 PRACTICE_CAUGHT_WORD_S = 1.2    # CAUGHT! where a lesson's catch happened, this long
 PRACTICE_COUNTDOWN_S = 2.0      # 3-2-1 over the held street before the hunt
 PRACTICE_HUNT_TRAP_AFTER_S = 5.0    # the hunt's trap: not before this far in, once you have closed on them
+PRACTICE_HUNT_REVERSAL_AFTER_S = 12.0  # the hunt's runner turns it on you once, this far in, once you are close
+PRACTICE_STRIKE_POUNCE_S = 2.5  # a strike that hits leaves the step open this long: a pounce on the slowed runner
 PRACTICE_TAG_S = 3.0            # YOUR EYE is named this long into a step; the ring stays
 PRACTICE_TRAP_FROM_PX = 380     # the trap is met this far behind the runner: they throw it back at you
 PRACTICE_COUNTS = {'sprint': 30, 'eye': 300}     # frames sprinting, px the Eye moves
@@ -1761,7 +1763,7 @@ def build_practice(pa):
         CALLOUTS = {'sprint': {'tank'}, 'pounce': {'pounce', 'reach'}, 'eye': {'eye'},
                     'wall': {'eye', 'dread', 'lead'}, 'strike': {'eye', 'dread', 'lead', 'pips'},
                     'blink': {'eye', 'dread', 'lead'}, 'meet': {'eye', 'aim'}, 'trap': {'trap'}, 'reversal': {'hunted'},
-                    'catch': {'reach', 'dread'}}
+                    'catch': {'reach', 'dread', 'hunted'}}
         LEAD_FRAMES = {'wall': pa.VERSUS_WALL_TELL_FRAMES, 'strike': pa.VERSUS_STRIKE_TELL_FRAMES,
                        'blink': pa.VERSUS_BLINK_TELL_FRAMES}
 
@@ -1816,6 +1818,7 @@ def build_practice(pa):
                 e, r = self.sim.enemy, self.sim.seats[1].player
                 r.world_x = max(r.world_x, e.world_x + PRACTICE_HUNT_GAP_PX)     # ...with them out of reach (the
                 self._hunt_traps = 1                    # street's start holds you at its edge); a trap in it
+                self._hunt_reversals = 1                # and their Reversal, as the result says they have
                 self._countdown = PRACTICE_COUNTDOWN_S  # and 3-2-1 first
             e, seat = self.sim.enemy, self.sim.seats[1]
             r = seat.player
@@ -1832,7 +1835,7 @@ def build_practice(pa):
                 e.world_x = r.world_x - behind
                 e.glide_from(*was, pa.REVERSAL_FLIGHT_FRAMES)       # drawn going there, not jumping
             self._blinked, self._jam_said, self._trap_seen, self._wall_x = False, False, False, None
-            self._said_now = False
+            self._said_now, self._jams = False, 0
             seat.snared = 0                             # the turn's slowing is the turn's
             if step == 'reversal':                      # their Reversal: the hunt turned on you, once
                 sim, was_seat = self.sim, self.sim.seat
@@ -1882,16 +1885,16 @@ def build_practice(pa):
             return {
                 'goal': "YOU ARE THE PHANTOM",
                 'sprint': f"HOLD {L('dash')} TO SPRINT AFTER THEM",
-                'pounce': f"SPRINT IN CLOSE, AND WHEN IN REACH LIGHTS UP, TAP {L('dash')} TO POUNCE",
+                'pounce': f"TAP {L('dash')} TO POUNCE WHEN IN REACH LIGHTS UP",
                 'air_jump': f"{L('jump')} TO JUMP, THEN {L('jump')} AGAIN IN THE AIR",
                 'eye': f"MOVE YOUR EYE WITH {self.eye_label()}",
                 'wall': f"{L('shoot')}: A WALL AT YOUR EYE, WELL AHEAD OF THEM",
                 'strike': f"{L('breakthrough')}: A STRIKE AT YOUR EYE.  HIT THEM",
                 'blink': f"{L('super')}: BLINK TO YOUR EYE, AHEAD OF THEM",
-                'turn': f"AHEAD OF THEM?  HOLD {L('holdback')} TO TURN BACK AND MEET THEM",
+                'turn': f"HOLD {L('holdback')} TO TURN BACK AND MEET THEM",
                 'meet': f"{L('super')}: BLINK WELL AHEAD OF THEM, AND LET THEM RUN INTO YOU",
                 'trap': f"RUNNERS FIGHT BACK: A TRAP!  {L('jump')}, {L('jump')} AGAIN: JUMP OVER IT",
-                'reversal': f"THEIR REVERSAL!  KEEP AWAY UNTIL IT ENDS: HOLD {L('dash')} TO RUN, {L('jump')} TO JUMP",
+                'reversal': f"THEIR REVERSAL!  HOLD {L('dash')} AND SPRINT AWAY UNTIL IT ENDS",
                 'catch': "CATCH THEM BEFORE THE CLOCK RUNS OUT",
             }[step or self.practice_step()]
 
@@ -1933,7 +1936,7 @@ def build_practice(pa):
                 'turn': f"KEEP {L('holdback')} HELD DOWN UNTIL YOU TOUCH THEM",
                 'meet': f"PUT THE RING ON BLINK HERE, {L('super')}, THEN WAIT FOR THEM TO COME TO YOU",
                 'trap': f"AS YOU NEAR THE TRAP, {L('jump')} AND {L('jump')} AGAIN: ONE JUMP COMES DOWN ON IT",
-                'reversal': f"STAY OUT OF THEIR REACH: HOLD {L('dash')} TO SPRINT ON, {L('jump')} TO JUMP CLEAR",
+                'reversal': f"KEEP {L('dash')} HELD DOWN: SPRINTING, YOU STAY AHEAD OF THEM; STOOD STILL, THEY CATCH YOU",
                 'catch': f"FALLING BEHIND?  {L('super')} BLINKS YOU AHEAD OF THEM; HOLD {L('dash')} TO SPRINT",
             }[step or self.practice_step()]
 
@@ -2016,6 +2019,17 @@ def build_practice(pa):
                 if not solid and self.sim._ground_under(wx, pa.GROUND_Y - 5) is not None:
                     return int(wx - cam)
             return None
+
+        def help_arrow(self):
+            """Stuck on a slow trick: from your Eye to where it should go, (start, end) on the screen."""
+            step = self.practice_step()
+            if step not in self.LEAD_FRAMES or self.note_words() != self.help_words():
+                return None
+            lx, ly = self.lead_point()
+            e = self.sim.enemy
+            to = (int(lx + (110 if step == 'wall' else 120 if step == 'blink' else 0)),
+                  int(pa.GROUND_Y - 20 if step in ('wall', 'blink') else ly))
+            return (int(e.eye[0]), int(e.eye[1])), to
 
         def _ghost_words(self):
             return "THEY'LL BE HERE" if self.lead_reachable() else "TOO FAST: WAIT FOR IT"
@@ -2135,6 +2149,8 @@ def build_practice(pa):
                 if not self._said_now:
                     self._note_left = 0.0               # done: what was said about a miss is over
                 self._nice = max(PRACTICE_NICE_S, PRACTICE_READ_S - self._shown)  # praised now; the cue stays
+                if step == 'strike':
+                    self._nice = max(self._nice, PRACTICE_STRIKE_POUNCE_S)       # and time for the pounce it opens
                 self.sound.play('perfect_dash')                                    # up until it has been read
                 self._pop = ("NICE!", e.world_x, e.y - e.height, PRACTICE_CAUGHT_WORD_S)
                 self.particles.emit(e.world_x, e.y - e.height / 2, 18, (57, 255, 20), speed=(2, 6), life=(10, 22),
@@ -2192,7 +2208,7 @@ def build_practice(pa):
                     self._say(f"THROWN BACK: THEY TOUCHED YOU {pa.REVERSAL_STRIKES} TIMES.  AGAIN: KEEP AWAY")
                 return False
             if step == 'trap':
-                return self._trapped(e, seat)
+                return self._check_trap(e, seat)
             for what, kind, x, y in self.sim.haunt_events:
                 if kind != step:
                     continue
@@ -2253,31 +2269,60 @@ def build_practice(pa):
             return False
 
         def _hunt_trap(self):
-            """In the hunt the runner fights back once: a trap, thrown when you are close behind them."""
+            """In the hunt the runner fights back: a trap, thrown when you are close behind them, and
+            later their Reversal, once you are near enough to catch them."""
             seat, e = self.sim.seats[1], self.sim.enemy
             gap = seat.player.world_x - e.world_x
+            if (self._hunt_reversals and seat.out is None and e.fleeing <= 0 and 0 < gap < self.pounce_reach() + 120
+                    and self._shown >= PRACTICE_HUNT_REVERSAL_AFTER_S):
+                self._hunt_reversals -= 1
+                sim, was_seat = self.sim, self.sim.seat
+                sim.seat = seat
+                sim._reverse([e], {'setpiece': None, 'super': None})
+                sim.seat = was_seat
+                self._say("THEIR REVERSAL!  KEEP AWAY UNTIL IT ENDS, THEN AFTER THEM AGAIN")
+                self._note_left = pa.REVERSAL_S
             if (self._hunt_traps and seat.out is None and 0 < gap < 320 and seat.player.on_ground
                     and self._shown >= PRACTICE_HUNT_TRAP_AFTER_S):
                 self._hunt_traps -= 1
                 seat.trap_charge.refill()
                 self._bots[1]._trap_frames = 6
 
-        def _trapped(self, e, seat):
-            """The trap they threw: jumped, or stepped on and sat out.  Either way it has been met."""
+        def _check_trap(self, e, seat):
+            """The trap they threw: cleared once you are down past it, unjammed.  Jammed, you are told so
+            and they throw another; jammed twice, it has been met, and the lesson goes on.  (It passed in
+            the air over it, and a Phantom that came down on it was jammed under a NICE!.)"""
             t = seat.trap
+            if e.jammed:
+                if not self._jam_said:
+                    self._jam_said, self._jams = True, self._jams + 1
+                    self._say(f"JAMMED: NO TRICKS FOR {pa.VERSUS_JAM_FRAMES / 60:g} S.  JUMP THE NEXT ONE")
+                    self._note_left = pa.VERSUS_JAM_FRAMES / 60 + 0.5
+                return False
+            if self._jam_said:                          # a jam just over
+                self._jam_said = False
+                if self._jams >= 2:
+                    self._say("MET TWICE: IN A ROUND, JUMP IT AND KEEP YOUR TRICKS")
+                    return True
+                self._throw_again(e, seat)
+                return False
             if t is not None:
                 self._trap_seen = True
-                return t.state == 'armed' and t.x < e.world_x - 30 and not e.jammed      # jumped: behind you
-            if e.jammed and not self._jam_said:
-                self._jam_said = True
-                self._say(f"JAMMED: NO TRICKS FOR {pa.VERSUS_JAM_FRAMES / 60:g} S.  JUMP THE NEXT ONE")
-                self._note_left = pa.VERSUS_JAM_FRAMES / 60 + 0.5
-            if self._trap_seen and not e.jammed:
-                return True
-            if not self._trap_seen and self._shown > 4 and not self._bots[1]._trap_frames:
-                seat.trap_charge.refill()               # it went astray: another
-                self._bots[1]._trap_frames = 6
+                return t.state == 'armed' and t.x < e.world_x - 30 and e.on_ground     # down past it, whole
+            if self._shown > 4 and not self._bots[1]._trap_frames:
+                self._throw_again(e, seat)              # it went astray: another
             return False
+
+        def _throw_again(self, e, seat):
+            """Behind them once more, and another trap thrown back at you."""
+            r = seat.player
+            if abs(r.world_x - PRACTICE_TRAP_FROM_PX - e.world_x) > 40:
+                was = e.drawn_at()
+                e.world_x = r.world_x - PRACTICE_TRAP_FROM_PX
+                e.glide_from(*was, pa.REVERSAL_FLIGHT_FRAMES)
+            seat.trap_charge.refill()
+            self._bots[1]._trap_frames = 6
+            self._trap_seen, self._shown = False, 0.0
 
         def _revive(self):
             """A runner out before the hunt is back, ahead: the lesson goes on."""
@@ -2384,7 +2429,7 @@ def build_practice(pa):
                     f"LEARN THE PHANTOM   MOVE {self.step_at} OF {moves}")
             head = text_surface(head, 20, (210, 190, 210))
             pa.gfx.blit(screen, head, (left + 16, top + 6))
-            if step == 'reversal' and self.sim.enemy.fleeing > 0:      # their Reversal's clock and touches
+            if step in ('reversal', 'catch') and self.sim.enemy.fleeing > 0:     # their Reversal's clock, touches
                 count = text_surface(f"HUNTED  {self.sim.enemy.fleeing / 60:.1f} S    TOUCHED "
                                      f"{self.sim.seats[1].strikes} / {pa.REVERSAL_STRIKES}", 20, (120, 200, 255))
                 pa.gfx.blit(screen, count, (left + 16 + head.get_width() + 24, top + 6))
@@ -2450,6 +2495,15 @@ def build_practice(pa):
                 ex, ey = int(e.eye[0]), int(e.eye[1])
                 r = int(30 + 5 * math.sin(t * 6))
                 pa.gfx.circle(screen, colour, (ex, ey), r, 3)
+            arrow = self.help_arrow()
+            if arrow is not None:                       # the help drawn: from your Eye to where it goes
+                (sx, sy), (tx, ty) = arrow
+                dist = max(1.0, math.hypot(tx - sx, ty - sy))
+                ux, uy = (tx - sx) / dist, (ty - sy) / dist
+                for k in range(0, int(dist) - 14, 18):
+                    pa.gfx.line(screen, colour, (sx + ux * k, sy + uy * k), (sx + ux * (k + 10), sy + uy * (k + 10)), 3)
+                pa.gfx.line(screen, colour, (tx, ty), (tx - ux * 16 - uy * 10, ty - uy * 16 + ux * 10), 3)
+                pa.gfx.line(screen, colour, (tx, ty), (tx - ux * 16 + uy * 10, ty - uy * 16 - ux * 10), 3)
             if 'eye' in marks and self._shown < PRACTICE_TAG_S:     # named while it is new; after, it crowds
                 tag = text_surface("YOUR EYE", 20, colour)
                 right = (lead is None or lead[0] < ex) and 'aim' not in marks     # away from the ghost, its
@@ -2457,7 +2511,10 @@ def build_practice(pa):
                 tx = ex + r + 8 if right else ex - r - 8 - tag.get_width()
                 if tx + tag.get_width() > WIDTH - 4 or tx < 4:
                     tx = ex - r - 8 - tag.get_width() if right else ex + r + 8
-                pa.gfx.blit(screen, tag, (tx, ey - tag.get_height() // 2))
+                ty = ey - tag.get_height() // 2
+                if ey > pa.GROUND_Y - 50:               # on the street line: over the ring, not on the line
+                    tx, ty = ex - tag.get_width() // 2, ey - r - tag.get_height() - 4
+                pa.gfx.blit(screen, tag, (tx, ty))
             if 'reach' in marks and seat.out is None:   # how near a pounce reaches, lit when they are in it
                 lit = self.in_reach()
                 reach_colour = (57, 255, 20) if lit else (150, 150, 175)
@@ -2468,7 +2525,9 @@ def build_practice(pa):
                 pa.gfx.line(screen, reach_colour, (fx, feet), (fx - (e.facing or 1) * 10, feet), 3)
                 word = text_surface(f"IN REACH: TAP {self.label('dash')}" if lit else "POUNCE REACH", 20, reach_colour)
                 wx = fx + 10 if (e.facing or 1) > 0 else fx - 10 - word.get_width()        # beyond the mark,
-                pa.gfx.blit(screen, word, (max(4, min(WIDTH - word.get_width() - 4, wx)), feet - 40))   # off its tag
+                clear = lit or abs(seat.player.world_x - cam_x - (wx + word.get_width() / 2)) > word.get_width()
+                if clear:                               # (unlit, not printed across them)
+                    pa.gfx.blit(screen, word, (max(4, min(WIDTH - word.get_width() - 4, wx)), feet - 40))
             trap = seat.trap if 'trap' in marks else None
             if trap is not None:
                 tx, ty = int(trap.x - cam_x), int(trap.y)

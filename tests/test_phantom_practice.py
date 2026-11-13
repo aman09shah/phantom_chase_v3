@@ -165,8 +165,7 @@ def _do(p, step):
         for _ in range(int(game.REVERSAL_S * 60) + 120):     # hunted: away from them until it ends
             if p._achieved:
                 break
-            r, e = _runner(p), p.sim.enemy
-            _hold(p, [DASH, JUMP] if 0 < e.world_x - r.world_x < 120 else [DASH], 1)
+            _hold(p, [DASH], 1)
     elif step == 'trap':
         for _ in range(240):                        # it is thrown; jump it as it comes
             t = p.sim.seats[1].trap
@@ -292,7 +291,7 @@ def test_the_reversal_says_its_buttons_and_counts_the_touches(p, monkeypatch):
     drawn, real = [], versus_game.text_surface
     monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
     _at(p, 'reversal')
-    assert "LEFT SHIFT" in p.cue_words() and "SPACE" in p.cue_words()
+    assert "LEFT SHIFT" in p.cue_words() and "SPRINT" in p.cue_words()     # (jumping did worse than running)
     p.draw()
     assert any("TOUCHED 0 / 3" in w for w in drawn)
 
@@ -370,7 +369,7 @@ def test_a_stuck_player_is_told_more_after_a_while(p):
 def test_what_matters_on_the_hud_is_pointed_at_in_its_step(p):
     wanted = {'sprint': {'tank'}, 'pounce': {'pounce', 'reach'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
               'strike': {'eye', 'dread', 'lead', 'pips'}, 'blink': {'eye', 'dread', 'lead'}, 'turn': set(), 'meet': {'eye', 'aim'},
-              'trap': {'trap'}, 'reversal': {'hunted'}, 'catch': {'reach', 'dread'}}
+              'trap': {'trap'}, 'reversal': {'hunted'}, 'catch': {'reach', 'dread', 'hunted'}}
     for step, marks in wanted.items():
         _at(p, step)
         assert p.callouts() == marks, step
@@ -552,9 +551,6 @@ def test_a_trap_is_thrown_at_you_and_what_it_does_is_said(p):
         if p.sim.enemy.jammed:
             break
     assert p.sim.enemy.jammed and "JAMMED" in p.note_words()
-    for _ in range(game.VERSUS_JAM_FRAMES + int((versus_game.PRACTICE_READ_S + versus_game.PRACTICE_NICE_S) * 60) + 10):
-        p.update(STEP)
-    assert p.practice_step() == 'reversal'                  # met it once: on to the next
 
 
 def test_jumping_the_trap_passes(p):
@@ -853,3 +849,72 @@ def test_the_count_is_three_two_one(p, monkeypatch):
         seen += [w for w in drawn if w in ('1', '2', '3', '4') and w not in seen]
         p.update(STEP)
     assert seen == ['3', '2', '1']
+
+
+# ---- the seventh judge (7.7): NICE! over a trap the Phantom then landed on, a hunt whose runner
+# never used the Reversal the result warns of, a strike's pounce promised and never given time ----
+
+def test_the_trap_is_cleared_only_once_you_are_down_past_it_unjammed(p):
+    _at(p, 'trap')
+    seat, e = p.sim.seats[1], p.sim.enemy
+    for _ in range(240):                                    # the trap, armed
+        p.update(STEP)
+        if seat.trap is not None and seat.trap.state == 'armed':
+            break
+    e.world_x = seat.trap.x + 35                            # just past it...
+    e.y, e.vy, e.on_ground = game.GROUND_Y - 120, 0.0, False     # ...and still up over it
+    p._check_trap(e, seat)
+    assert not p._achieved
+
+
+def test_jammed_by_the_trap_another_is_thrown_and_a_second_jam_still_moves_on(p):
+    _at(p, 'trap')
+    seat, e = p.sim.seats[1], p.sim.enemy
+    for _ in range(400):                                    # pressing nothing: run into it
+        p.update(STEP)
+        if e.jammed:
+            break
+    assert e.jammed and "JAMMED" in p.note_words()
+    for _ in range(game.VERSUS_JAM_FRAMES + 60):
+        p.update(STEP)
+    assert not p._achieved and (seat.trap is not None or p._bots[1]._trap_frames)     # another
+    for _ in range(600):
+        p.update(STEP)
+        if p.practice_step() != 'trap':
+            break
+    assert p.practice_step() == 'reversal'                  # met twice: on, not stuck
+
+
+def test_the_hunt_s_runner_uses_its_reversal_once(p):
+    _at(p, 'catch')
+    p._countdown = 0
+    e, r = p.sim.enemy, _runner(p)
+    turned = 0
+    for _ in range(int(25 * 60)):
+        if e.fleeing <= 0:
+            e.world_x = r.world_x - 150                     # close on them
+        p.update(STEP)
+        turned = max(turned, e.fleeing)
+        if p.vs != versus_game.PLAYING:
+            break
+    assert turned > 0 and p._hunt_reversals == 0
+
+
+def test_stuck_on_a_trick_an_arrow_shows_where_the_eye_should_go(p):
+    _at(p, 'wall')
+    assert p.help_arrow() is None
+    for _ in range(int(versus_game.PRACTICE_STUCK_S * 60) + 2):
+        p.update(STEP)
+    start, end = p.help_arrow()
+    e = p.sim.enemy
+    assert start == (int(e.eye[0]), int(e.eye[1]))
+    p.draw()
+
+
+def test_a_strike_that_hits_leaves_time_to_pounce_them(p):
+    _at(p, 'strike')
+    _do(p, 'strike')
+    assert p._achieved
+    for _ in range(int(2.0 * 60)):
+        p.update(STEP)
+    assert p.practice_step() == 'strike'                    # still open: POUNCE NOW

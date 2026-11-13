@@ -252,16 +252,14 @@ def test_the_pounce_is_learned_on_a_slowed_runner_and_says_why(p):
     assert p.sim.seats[1].snared and "SLOW" in p.why_words()
 
 
-def test_a_strike_that_hits_opens_a_pounce_on_them(p):
+def test_a_strike_that_hits_says_how_long_it_slows_them_and_promises_no_pounce(p):
+    """A hit slows them for a second; the step promised a pounce from 300 px behind that could not
+    land, then moved on without it (the ninth judge)."""
     _at(p, 'strike')
     _do(p, 'strike')
-    assert p._achieved and "IN REACH" in p.note_words()
-    e, r = p.sim.enemy, _runner(p)
-    contacts = e.contact_count
-    for _ in range(3):
-        r.world_x, r.y, r.invincible = e.world_x + 5, e.y, 0
-        p.update(STEP)
-    assert e.contact_count > contacts                       # slowed by the hit: catchable
+    said = p.note_words()
+    assert p._achieved and f"{game.VERSUS_STRIKE_SNARE_FRAMES / 60:g} S" in said and "POUNCE" not in said
+    assert 'reach' not in p.callouts()
 
 
 def test_a_wall_passes_once_they_have_come_to_it(p):
@@ -912,15 +910,6 @@ def test_stuck_on_a_trick_an_arrow_shows_where_the_eye_should_go(p):
     p.draw()
 
 
-def test_a_strike_that_hits_leaves_time_to_pounce_them(p):
-    _at(p, 'strike')
-    _do(p, 'strike')
-    assert p._achieved
-    for _ in range(int(2.0 * 60)):
-        p.update(STEP)
-    assert p.practice_step() == 'strike'                    # still open: POUNCE NOW
-
-
 # ---- the eighth judge (7.7): a strike's pounce promised from 400 px, labels printed on labels and
 # off the screen, a Reversal asking 6 s of sprint of a 3 s tank, the hunt's trap unringed ---------
 
@@ -948,12 +937,6 @@ def test_no_label_lands_on_another_or_off_the_screen(p, step):
                 p.sim.enemy.eye[:] = [game.WIDTH - game.VERSUS_EYE_MARGIN, game.GROUND_Y - 10]
                 p._shown = 0.5
             _labels_apart(p)
-
-
-def test_a_strike_s_hit_shows_the_pounce_s_reach_and_says_close_in(p):
-    _at(p, 'strike')
-    _do(p, 'strike')
-    assert 'reach' in p.callouts() and "CLOSE IN" in p.note_words()
 
 
 def test_the_reversal_fits_the_sprint_tank(p):
@@ -993,3 +976,103 @@ def test_jump_now_is_said_when_the_trap_is_one_jump_ahead(p):
         if t is not None and t.state == 'armed' and 0 < t.x - e.world_x < 95:
             break
     assert p.trap_jump_now() and "JUMP NOW" in p.note_words()
+
+
+# ---- the ninth judge (7.7): a strike's pounce that could not land, a hunt whose Reversal a good
+# player never met, a reach mark gone nameless when it mattered, rings on the cue's header ---------
+
+def test_the_hunt_s_reversal_comes_the_first_time_you_close_on_them(p):
+    """It waited 12 s; a good player had caught them in 12."""
+    _at(p, 'catch')
+    p._countdown = 0
+    e, r = p.sim.enemy, _runner(p)
+    p.update(STEP)
+    e.world_x = r.world_x - 100                             # in on them, a second in
+    p.update(STEP)
+    assert e.fleeing > 0 and p._hunt_reversals == 0
+
+
+def test_the_hunt_s_reversal_comes_when_you_are_ahead_of_them_too(p):
+    _at(p, 'catch')
+    p._countdown = 0
+    e, r = p.sim.enemy, _runner(p)
+    p.update(STEP)
+    e.world_x = r.world_x + 100                             # blinked in front of them
+    p.update(STEP)
+    assert e.fleeing > 0
+
+
+def test_the_result_claims_no_jam_that_never_happened(p):
+    p.result = 'phantom'
+    said = " ".join(words for words, _, _ in p._match_lines())
+    assert "AS YOU SAW" not in said and "TRAP" in said
+    p.sim.enemy.jammed = 30
+    p.update(STEP)
+    p.result = 'phantom'
+    said = " ".join(words for words, _, _ in p._match_lines())
+    assert "AS YOU SAW" in said
+
+
+def test_the_pounce_cue_names_the_mark_it_waits_on(p):
+    assert "POUNCE REACH" in p.cue_words('pounce')
+
+
+def test_the_reach_mark_is_named_even_with_them_where_its_name_goes(p):
+    _at(p, 'pounce')
+    e, r = p.sim.enemy, _runner(p)
+    p.update(STEP)
+    e.facing = 1
+    r.world_x = e.world_x + p.pounce_reach() + 60           # unlit, and on the mark's words
+    r.y = e.y
+    p.draw()
+    assert any(name == 'reach' for name, _ in p._placed)
+
+
+def test_a_short_pounce_says_out_of_reach_on_the_mark(p, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'pounce')
+    p._lunge_near = 150
+    p.update(STEP)
+    p.sim.enemy.world_x = _runner(p).world_x - 300
+    drawn.clear()
+    p.draw()
+    assert "OUT OF REACH" in drawn
+
+
+@pytest.mark.parametrize('step', ['trap', 'reversal'])
+def test_rings_on_the_street_stay_over_the_cue(p, monkeypatch, step):
+    rings, real = [], game.gfx.circle
+    monkeypatch.setattr(game.gfx, 'circle', lambda s, c, at, r, *a, **k: rings.append((at, r)) or real(s, c, at, r, *a, **k))
+    _at(p, step)
+    for k in range(240):
+        p.update(STEP)
+        if k % 20 == 0:
+            rings.clear()
+            p.draw()
+            for (x, y), r in [ring for ring in rings if ring[1] >= 20]:     # rings, not the cue's dots
+                assert y + r <= p.CUE_TOP, (step, k, y, r)
+
+
+def test_name_tags_do_not_print_over_each_other_when_the_bodies_meet(p):
+    _at(p, 'turn')
+    _hold(p, (), game.REVERSAL_FLIGHT_FRAMES + 2)           # any glide into place over
+    e, r = p.sim.enemy, _runner(p)
+    r.world_x, r.y = e.drawn_at()
+    tags = p._tag_rects()
+    assert len(tags) == 2 and not tags[0].colliderect(tags[1])
+
+
+def test_the_reversal_s_why_is_one_short_clause(p):
+    assert len(p.why_words('reversal')) <= 60
+
+
+def test_the_hunt_cue_names_the_combos_just_taught(p):
+    assert "TURN BACK" in p.why_words('catch')
+
+
+def test_labels_keep_off_your_eye_even_where_it_is_not_ringed(p):
+    """POUNCE REACH was printed across the Eye's crosshair in the pounce step."""
+    _at(p, 'pounce')
+    p.draw()
+    assert 'eye' in [what for what, _ in p._shapes]

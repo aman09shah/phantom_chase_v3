@@ -1080,3 +1080,22 @@ def test_friends_names_the_pad_s_d_pad_on_a_pad():
     g = game.Game()
     g.input.last_device = 'pad'
     assert ("D-PAD", "CHOOSE") in g.friends_keys()
+
+
+def test_the_phantom_is_drawn_over_the_round_s_end_not_left_mid_blink(g, monkeypatch):
+    """A catch stuns the Phantom, and the round ends with it: nothing steps the stun on after
+    that, and frozen at a hidden frame of its blink the Phantom vanished for the round's result
+    (the judge of LEARN THE PHANTOM saw a speck where it stood)."""
+    _round(g)
+    e = g.sim.enemy
+
+    def caught(dt, keys):
+        e.stunned = 30                                  # 30 % 6 < 3: a hidden frame
+        g.sim.rules.over = 'phantom'
+    monkeypatch.setattr(g.sim, 'step', caught)
+    g.update(STEP)
+    assert g.vs == ROUND_OVER
+    blits = []
+    monkeypatch.setattr(e, '_blit_sprite', lambda *a, **k: blits.append(a))
+    g.draw()
+    assert blits

@@ -1,5 +1,13 @@
 """LEARN THE PHANTOM (Aman, 11 November: "a tutorial for phantom controls/movements"): you are the
-Phantom against an easy bot runner, shown one move at a time, each waiting until you have done it."""
+Phantom against an easy bot runner, told first what the Phantom is for, then shown one move at a
+time -- each passing only once it has done its job -- and last a timed hunt, a real round.
+
+Aman, 13 November: improve it until an outside judge rates it 8/10.  The first judge's 4.9 came
+from a lesson that never said what the Phantom is for, passed a pounce at nothing and a wall
+anywhere, never pointed at the HUD, left a stuck player alone, and ended in a hunt with no clock
+that sent you to the menu."""
+
+import random
 
 import pygame
 import pytest
@@ -10,13 +18,16 @@ from phantom_chase import versus_game
 
 pg = game.pygame
 STEP = 1 / 60
+KEYBOARD = versus_game.KEYBOARD
 DASH, JUMP, BACK, SHOOT, SUPER, CALL = (pg.K_LSHIFT, pg.K_SPACE, pg.K_LEFT, pg.K_f, game.SUPER_KEY,
                                         game.BREAKTHROUGH_KEY)
+LEFT, RIGHT, UP, DOWN = game.EYE_KEYS
 
 
 @pytest.fixture
 def p(monkeypatch, tmp_path):
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    random.seed(7)                                  # the lesson's street and its bot
     shell = versus_game.build_practice(game)()
     shell.held = set()
     shell.input.game_keys = lambda pressed: Keys(set(shell.held))
@@ -35,88 +46,284 @@ def _tap(p, *keys):
     _hold(p, (), 3)
 
 
+def _runner(p):
+    return p.sim.seats[1].player
+
+
+def _eye_to(p, ahead, frames=60, y=None):
+    """Steer the Eye to *ahead* px in front of the runner, at their middle (or at *y*)."""
+    for _ in range(frames):
+        r, e = _runner(p), p.sim.enemy
+        want = (r.world_x - p.sim.camera.x + ahead, (r.y - r.height / 2) if y is None else y)
+        p.held = set()
+        if e.eye[0] < want[0] - 12: p.held.add(RIGHT)
+        if e.eye[0] > want[0] + 12: p.held.add(LEFT)
+        if e.eye[1] < want[1] - 12: p.held.add(DOWN)
+        if e.eye[1] > want[1] + 12: p.held.add(UP)
+        p.update(STEP)
+    p.held = set()
+
+
+def _eye_to_lead(p, beyond=0, y=None, frames=40):
+    """Steer the Eye onto the ghost of where they will be (and *beyond* it)."""
+    for _ in range(frames):
+        lx, ly = p.lead_point()
+        want = (lx + beyond, ly if y is None else y)
+        e = p.sim.enemy
+        p.held = set()
+        if e.eye[0] < want[0] - 12: p.held.add(RIGHT)
+        if e.eye[0] > want[0] + 12: p.held.add(LEFT)
+        if e.eye[1] < want[1] - 12: p.held.add(DOWN)
+        if e.eye[1] > want[1] + 12: p.held.add(UP)
+        p.update(STEP)
+    p.held = set()
+
+
 def _next(p):
-    """Let the NICE! beat run out, on to the next move."""
-    for _ in range(int(versus_game.PRACTICE_NICE_S * 60) + 2):
+    """Wait out the read and the NICE! beat, on to the next move."""
+    step = p.practice_step()
+    for _ in range(int((versus_game.PRACTICE_READ_S + versus_game.PRACTICE_NICE_S) * 60) + 10):
+        if p.practice_step() != step:
+            return
         p.update(STEP)
 
 
-def test_you_are_the_phantom_and_an_easy_bot_runs_with_no_kit(p):
-    seats = p.sim.seats
-    assert seats[0].role == game.Seat.PHANTOM and seats[1].role == game.Seat.RUNNER
-    assert p.practice_step() == 'back' and p.vs == versus_game.PLAYING
-    bot = p._bots[1]
-    assert bot.level == 'easy' and bot.t['kit'] == 0 and bot.t['shoot_at'] == 0
+def _begin(p):
+    assert p.practice_step() == 'goal'
+    p.pick('begin', KEYBOARD)
+
+
+def _do(p, step):
+    """Each move, done the way the lesson asks for it."""
+    if step == 'goal':
+        _begin(p)
+    elif step == 'sprint':
+        _hold(p, [DASH], 90)
+    elif step == 'pounce':
+        for _ in range(300):                        # sprint in close...
+            if _runner(p).world_x - p.sim.enemy.world_x < 90:
+                break
+            _hold(p, [DASH], 1)
+        _hold(p, (), 3)
+        _tap(p, DASH)                               # ...then tap
+        _hold(p, (), 30)
+    elif step == 'air_jump':
+        _hold(p, (), 3)
+        _tap(p, JUMP)
+        _hold(p, (), 6)
+        _tap(p, JUMP)
+    elif step == 'eye':
+        _hold(p, [RIGHT], 12)
+        _hold(p, [UP], 12)
+    elif step == 'wall':
+        _eye_to_lead(p, 60, game.GROUND_Y - 20)
+        _tap(p, SHOOT)
+        _hold(p, (), game.VERSUS_WALL_TELL_FRAMES + 4)
+    elif step == 'strike':
+        for _ in range(240):                        # them running on the street
+            r = _runner(p)
+            if r.invincible == 0 and r.y == game.GROUND_Y:
+                break
+            p.update(STEP)
+        _eye_to_lead(p)
+        _tap(p, CALL)
+        _hold(p, (), game.VERSUS_STRIKE_TELL_FRAMES + 4)
+    elif step == 'blink':
+        _eye_to(p, 220, y=game.GROUND_Y - 30)
+        _tap(p, SUPER)
+        _hold(p, (), game.VERSUS_BLINK_TELL_FRAMES + 4)
+    elif step == 'back':
+        _hold(p, [BACK], 30)
+
+
+def test_it_opens_on_what_the_phantom_is_for_with_the_world_held(p, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    frame = p.sim.frame
+    for _ in range(120):
+        p.update(STEP)
+    assert p.practice_step() == 'goal' and p.sim.frame == frame         # it waits for you, the world held
+    p.draw()
+    said = " | ".join(drawn)
+    assert "YOU ARE THE PHANTOM" in said and "CLOCK" in said and "CATCH" in said and "EDGE" in said
+    assert p.focus == 'begin'
+    _hold(p, (), 1)
+    monkeypatch.setattr(p, '_controls', lambda d: {'select'} if d == KEYBOARD else set())
+    p.update(STEP)                                  # ENTER (or A, or a click) and it starts
+    assert p.practice_step() == 'sprint'
 
 
 def test_each_move_waits_until_it_is_done_then_the_next_comes(p):
     order = []
+    for _ in range(len(p.STEPS) - 1):
+        step = p.practice_step()
+        order.append(step)
+        _do(p, step)
+        _next(p)
+        assert p.practice_step() != step, (step, p.note_words())
     order.append(p.practice_step())
-    _hold(p, [BACK], 30)
-    _next(p)
-    order.append(p.practice_step())
-    _hold(p, [DASH], versus_game.pa_tuning.VERSUS_POUNCE_TELL_FRAMES + versus_game.pa_tuning.VERSUS_POUNCE_FRAMES + 50)
-    _next(p)
-    order.append(p.practice_step())
+    assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'back', 'catch']
+
+
+def _at(p, step):
+    if p.practice_step() == 'goal':
+        _begin(p)
+    p.step_at = p.STEPS.index(step)
+    p._enter_step()
+
+
+def test_a_pounce_at_nothing_does_not_pass_and_says_to_get_closer(p):
+    _at(p, 'pounce')
+    p.sim.enemy.world_x = _runner(p).world_x - 700          # far behind
+    _hold(p, (), 2)
     _tap(p, DASH)
-    for _ in range(20):
-        p.update(STEP)
-    _next(p)
-    order.append(p.practice_step())
-    _tap(p, JUMP)
-    for _ in range(8):
-        p.update(STEP)
-    _tap(p, JUMP)
-    _next(p)
-    order.append(p.practice_step())
-    _hold(p, [game.EYE_KEYS[0]], 12)                            # the Eye, pushed about
-    _hold(p, [game.EYE_KEYS[2]], 12)
-    _next(p)
-    order.append(p.practice_step())
-    _tap(p, SHOOT)                                              # a wall
-    _next(p)
-    order.append(p.practice_step())
-    _tap(p, CALL)                                               # a strike
-    _next(p)
-    order.append(p.practice_step())
-    _tap(p, SUPER)                                              # a blink: it lands after its tell
-    for _ in range(game.VERSUS_BLINK_TELL_FRAMES + 2):
-        p.update(STEP)
-    _next(p)
-    order.append(p.practice_step())
-    assert order == ['back', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'catch']
+    _hold(p, (), 40)
+    assert p.practice_step() == 'pounce' and "CLOSE" in p.note_words()
 
 
-def test_doing_nothing_moves_nothing_on(p):
-    for _ in range(300):
+def test_the_pounce_starts_within_reach_of_a_sprint(p):
+    _at(p, 'pounce')
+    gap = _runner(p).world_x - p.sim.enemy.world_x
+    assert gap <= versus_game.PRACTICE_POUNCE_FROM_PX + 40
+
+
+def test_a_wall_behind_them_does_not_pass(p):
+    _at(p, 'wall')
+    _eye_to(p, -300, y=game.GROUND_Y - 20)
+    _tap(p, SHOOT)
+    _hold(p, (), game.VERSUS_WALL_TELL_FRAMES + 4)
+    assert p.practice_step() == 'wall' and "AHEAD" in p.note_words()
+
+
+def test_a_strike_that_misses_does_not_pass_and_says_so(p):
+    _at(p, 'strike')
+    _eye_to(p, -400)
+    _tap(p, CALL)
+    _hold(p, (), game.VERSUS_STRIKE_TELL_FRAMES + 4)
+    assert p.practice_step() == 'strike' and "MISSED" in p.note_words()
+
+
+def test_a_blink_behind_them_does_not_pass(p):
+    _at(p, 'blink')
+    _eye_to(p, -250, y=game.GROUND_Y - 30)
+    _tap(p, SUPER)
+    _hold(p, (), game.VERSUS_BLINK_TELL_FRAMES + 4)
+    assert p.practice_step() == 'blink' and "AHEAD" in p.note_words()
+
+
+def test_a_success_clears_the_miss_said_before_it(p):
+    """NICE! went up beside TOO FAR TO REACH THEM, from the miss just before."""
+    _at(p, 'pounce')
+    p._say("TOO FAR TO REACH THEM: GET CLOSE FIRST, THEN TAP")
+    _do(p, 'pounce')
+    assert p._achieved and p.note_words() is None
+
+
+def test_success_waits_until_the_cue_has_been_read(p):
+    """The double jump passed 0.6 s in, and NICE! covered the cue before a newcomer had read it."""
+    _at(p, 'air_jump')
+    _do(p, 'air_jump')
+    assert p._shown < versus_game.PRACTICE_READ_S and p._achieved
+    assert p._nice <= 0                                     # not yet
+    for _ in range(int(versus_game.PRACTICE_READ_S * 60)):
         p.update(STEP)
-    assert p.practice_step() == 'back'
+    assert p._nice > 0
 
 
-def test_a_runner_caught_before_the_end_comes_back_and_the_last_catch_ends_it(p):
+def test_a_counted_move_shows_how_far_along_it_is(p):
+    _at(p, 'sprint')
+    assert p.progress() == 0
+    _hold(p, [DASH], 30)
+    assert 0 < p.progress() < 1
+    _at(p, 'pounce')
+    assert p.progress() is None                             # done in one go: nothing to count
+
+
+def test_a_stuck_player_is_told_more_after_a_while(p):
+    _at(p, 'wall')
+    assert p.note_words() is None
+    for _ in range(int(versus_game.PRACTICE_STUCK_S * 60) + 2):
+        p.update(STEP)
+    assert p.note_words() == p.help_words()
+
+
+def test_what_matters_on_the_hud_is_pointed_at_in_its_step(p):
+    wanted = {'sprint': {'tank'}, 'pounce': {'pounce'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
+              'strike': {'eye', 'dread', 'lead'}, 'blink': {'eye', 'dread'}, 'back': set()}
+    for step, marks in wanted.items():
+        _at(p, step)
+        assert p.callouts() == marks, step
+        p.draw()
+
+
+def test_every_cue_says_why_as_well_as_what(p):
+    for step in p.STEPS[1:]:
+        assert p.cue_words(step) and p.why_words(step) and p.help_words(step), step
+
+
+def test_the_bot_card_shows_no_kit_it_is_not_using(p, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'sprint')
+    p.draw()
+    assert "REVERSAL" not in drawn and "TRAP" not in drawn
+
+
+# ---- the hunt: a real round ----------------------------------------------------------------------
+
+def test_the_hunt_has_a_clock_and_a_runner_who_holds_out_wins_it(p, monkeypatch):
+    _at(p, 'catch')
+    assert p.hunt_left() == pytest.approx(versus_game.PRACTICE_HUNT_S, abs=0.1)
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    p.draw()
+    assert f"0:{int(versus_game.PRACTICE_HUNT_S):02d}" in drawn
+    p.sim.rules.round_frames = p.sim.rules.frames + 2
+    for _ in range(int(versus_game.PRACTICE_CAUGHT_S * 60) + 10):
+        p.update(STEP)
+    assert p.vs == versus_game.MATCH_OVER and p.result == 'runners'
+    assert [k for k, _, _ in p.items()] == ['versus', 'again', 'menu']
+
+
+def test_a_catch_ends_the_hunt_with_the_point_and_what_comes_next(p):
+    _at(p, 'catch')
+    p.sim.seats[1].out = 'caught'
+    p.sim.rules.over = 'phantom'
+    p.update(STEP)
+    assert p.practice_step() == 'catch' and p.vs != versus_game.MATCH_OVER     # CAUGHT! first
+    for _ in range(int(versus_game.PRACTICE_CAUGHT_S * 60) + 2):
+        p.update(STEP)
+    assert p.vs == versus_game.MATCH_OVER and p.result == 'phantom' and p.match.points[0] == 1
+    assert p.sim.enemy.stunned == 0                          # drawn, not frozen mid-blink
+    p.draw()
+    p.pick('again', KEYBOARD)                                # HUNT AGAIN: the hunt, from its start
+    assert p.practice_step() == 'catch' and p.vs == versus_game.PLAYING and p.sim.seats[1].out is None
+    assert p.sim.seats[0].role == game.Seat.PHANTOM          # still you
+    p.vs = versus_game.MATCH_OVER
+    p.pick('versus', KEYBOARD)
+    assert p.handoff == 'versus'
+
+
+def test_a_runner_caught_before_the_hunt_comes_back_ahead(p):
+    _at(p, 'sprint')
     runner = p.sim.seats[1]
     runner.out = 'caught'
     p.sim.rules.over = 'phantom'
     p.update(STEP)
     assert runner.out is None and p.sim.rules.over is None and runner.player.world_x > p.sim.enemy.world_x
-    p.step_at = p.STEPS.index('catch')
-    runner.out = 'caught'
-    p.update(STEP)
-    assert p.practice_step() is None                            # done: it says so, then goes back
-    for _ in range(int(versus_game.PRACTICE_DONE_S * 60) + 2):
-        p.update(STEP)
-    assert p.handoff == 'menu'
 
 
 def test_the_cue_names_the_move_s_buttons(p):
-    assert "LEFT" in p.cue_words()
-    p.step_at = p.STEPS.index('pounce')
-    assert "TAP LEFT SHIFT" in p.cue_words()
+    assert "LEFT SHIFT" in p.cue_words('sprint')
+    assert "TAP LEFT SHIFT" in p.cue_words('pounce')
+    assert "LEFT" in p.cue_words('back')
+    _at(p, 'pounce')
     p.draw()
 
 
 def test_esc_pauses_the_lesson_and_leave_the_lesson_goes_back(p):
     """ESC and START left the lesson at once, wherever you were in it (Aman: very poor mapping)."""
+    _at(p, 'sprint')
     p.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode='', scancode=0))
     assert p.paused and p.handoff is None
     frame = p.sim.frame
@@ -149,7 +356,7 @@ def test_friends_has_learn_the_phantom_under_its_cards(g):
     _key(g, pygame.K_RETURN)
     assert g.handoff == 'practice'
     nxt = game._next_game('practice', g)
-    assert isinstance(nxt, game.Game) and nxt.practice_step() == 'back'
+    assert isinstance(nxt, game.Game) and nxt.practice_step() == 'goal'
 
 
 def test_up_goes_back_to_the_cards(g):
@@ -159,9 +366,10 @@ def test_up_goes_back_to_the_cards(g):
     assert g._friends_choice in g.FRIENDS
 
 
-def test_there_is_no_clock_or_round_to_show(p, monkeypatch):
+def test_there_is_no_clock_or_round_to_show_before_the_hunt(p, monkeypatch):
     drawn, real = [], versus_game.text_surface
     monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'blink')
     p.draw()
     assert not any(":" in w and w.replace(":", "").isdigit() for w in drawn)
     assert not any(w.startswith("ROUND") for w in drawn)
@@ -180,3 +388,19 @@ def test_every_cue_fits_its_panel_on_a_keyboard_and_on_a_pad(p):
         for step in p.STEPS:
             wide = versus_game.text_surface(p.cue_words(step), 28, (255, 255, 255)).get_width()
             assert wide <= 880, (device, step, wide)
+
+
+def test_every_line_under_the_cue_and_on_the_cards_fits(p):
+    from test_versus_game import FakePad
+    room = p.CUE_W - 40
+    for device in ('keyboard', 'pad'):
+        if device == 'pad':
+            p.input.joysticks[3] = FakePad()
+            p.input.last_device = 'pad'
+        for step in p.STEPS:
+            for words in (p.why_words(step), p.help_words(step)):
+                assert versus_game.text_surface(words, 22, (255, 255, 255)).get_width() <= room, (device, step, words)
+        for p.result in ('phantom', 'runners'):
+            for words, size, _ in p._match_lines() + p._goal_lines():
+                wide = versus_game.text_surface(words, size, (255, 255, 255)).get_width()
+                assert wide <= p.PANEL_W - 40, (device, words, wide)

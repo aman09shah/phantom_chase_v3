@@ -554,9 +554,7 @@ def build(pa):
             elif self.vs == PLAYING:
                 self.sim.step(dt, self._take_latched(self.seat_keys()))
                 if self.sim.rules.over:
-                    self.result = self.sim.rules.over
-                    self.match.score_round(self.sim.rules, self.sim.seats)
-                    self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
+                    self.end_round()
             elif self.vs == ROUND_OVER:
                 self.particles.update()
                 self.timer -= dt
@@ -567,6 +565,16 @@ def build(pa):
                         self.sound.play_music('menu')
                     else:
                         self.start_round()
+
+        def end_round(self):
+            """The round decided: scored, and its result shown over it as it stood.  Nothing steps
+            the round after this, so a Phantom stunned by the catch that ended it is shown whole:
+            frozen at a hidden frame of the stun's blink, it vanished from the result."""
+            self.result = self.sim.rules.over
+            self.match.score_round(self.sim.rules, self.sim.seats)
+            for e in self.sim.phantoms():
+                e.stunned = 0
+            self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
 
         # ---- drawing ---------------------------------------------------------------------
         def draw(self):
@@ -840,13 +848,20 @@ def build(pa):
             trap = text_surface("TRAP", self.CARD_TEXT_PX, pa.traps.COLOUR if ready else (110, 110, 130))
             pa.gfx.blit(screen, trap, (bx + bw + 12, y - 1))
 
+        def card_width(self):
+            return min(250, (WIDTH - 200) // len(self.sim.seats) - 12)
+
+        def card_origin(self, i):
+            """The top left of player *i*'s card along the top."""
+            return 16 + i * (self.card_width() + 12), 12
+
         def _draw_hud(self, screen):
             """Each player's card along the top, and the round's clock in the middle."""
             sim, rules, match = self.sim, self.sim.rules, self.match
             t = pygame.time.get_ticks() / 1000
-            w, h = min(250, (WIDTH - 200) // len(sim.seats) - 12), self.CARD_H
+            w, h = self.card_width(), self.CARD_H
             for i, seat in enumerate(sim.seats):
-                x, y = 16 + i * (w + 12), 12
+                x, y = self.card_origin(i)
                 pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 190), 8), (x, y))
                 pa.gfx.rect(screen, self.colour(i), (x, y, w, h), 2, border_radius=8)
                 if seat.role == pa.Seat.PHANTOM:
@@ -1447,9 +1462,7 @@ def build_net(pa, lobby=None):
                 self.session.tick()                     # nothing pressed: only what the players did
                 rules = self.sim.rules
                 if rules.over and self.session.settled() >= self.sim.frame - 1:
-                    self.result = rules.over
-                    self.match.score_round(rules, self.sim.seats)
-                    self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
+                    self.end_round()
                 return
             if self.vs == PLAYING:
                 keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
@@ -1463,9 +1476,7 @@ def build_net(pa, lobby=None):
                 self.session.tick()
                 rules = self.sim.rules
                 if rules.over and self.session.settled() >= self.sim.frame - 1:     # settled: everyone agrees
-                    self.result = rules.over
-                    self.match.score_round(rules, self.sim.seats)
-                    self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
+                    self.end_round()
                 return
             if self.vs in (INTRO, ROUND_OVER):
                 self._advance_round(dt)
@@ -1708,10 +1719,20 @@ def game_keys_of(*codes):
 # ---- LEARN THE PHANTOM ---------------------------------------------------------------------------
 # Aman, 11 November: "a tutorial for phantom controls/movements to understand/learn how to play as
 # phantom".  You are the Phantom against an easy bot runner that uses none of its kit (a jam or a
-# bomb would spoil a lesson), shown one move at a time, each waiting until it has been done.
+# bomb would spoil a lesson).  It opens on what the Phantom is for, shows one move at a time --
+# each passing only once it has done its job, a pounce that reaches them, a wall in their way --
+# and ends in the hunt: a round with a clock, a point and a result, as a match has.
 
-PRACTICE_NICE_S = 1.0       # the NICE! between one move and the next
-PRACTICE_DONE_S = 3.5       # the last card, then back to the menu
+PRACTICE_READ_S = 1.5           # a move done sooner than this after its cue is praised only then
+PRACTICE_NICE_S = 1.0           # the NICE! between one move and the next
+PRACTICE_STUCK_S = 6.0          # this long on a move without it, and the cue says more
+PRACTICE_NOTE_S = 2.5           # a miss is explained this long
+PRACTICE_HUNT_S = 45.0          # the hunt: a round, shorter than a match's
+PRACTICE_CAUGHT_S = 1.5         # CAUGHT! (or TIME!) over the street, before the result
+PRACTICE_POUNCE_FROM_PX = 200   # the pounce is learned this far behind the runner: in reach
+PRACTICE_POUNCE_NEAR_PX = 120   # a lunge that comes this near them counts
+PRACTICE_WALL_AHEAD_PX = 600    # a wall up to this far in front of them is in their way
+PRACTICE_COUNTS = {'sprint': 30, 'eye': 300, 'back': 20}     # frames sprinting, px of Eye, frames back
 
 
 def build_practice(pa):
@@ -1719,20 +1740,25 @@ def build_practice(pa):
     VersusGame = build(pa)
 
     class PhantomPractice(VersusGame):
-        SHOW_CLOCK = False                          # no clock and no rounds: it waits on you
+        SHOW_CLOCK = False                          # the hunt draws its own: there are no rounds
         PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "LEAVE THE LESSON"))
-        STEPS = ('back', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'catch')
+        RESULT_ITEMS = (('versus', "PLAY VERSUS"), ('again', "HUNT AGAIN"), ('menu', "MENU"))
+        STEPS = ('goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'back', 'catch')
+        CALLOUTS = {'sprint': {'tank'}, 'pounce': {'pounce'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
+                    'strike': {'eye', 'dread', 'lead'}, 'blink': {'eye', 'dread'}}
+        LEAD_FRAMES = {'wall': pa.VERSUS_WALL_TELL_FRAMES, 'strike': pa.VERSUS_STRIKE_TELL_FRAMES}
 
         def __init__(self):
             super().__init__()
             self.lobby.devices = [KEYBOARD, Bot('easy')]
-            self.match = versus.Match(2)
-            self.match_seed = random.getrandbits(32)
             self.step_at = 0
-            self._count = 0
-            self._nice = 0.0
-            self._done_timer = None
+            self._fresh_match()
             self.start_round()
+            self._enter_step()
+
+        def _fresh_match(self):
+            self.match = versus.Match(2)            # round 0 of it: you, seat 0, are the Phantom
+            self.match_seed = random.getrandbits(32)
 
         def start_round(self):
             super().start_round()
@@ -1745,7 +1771,10 @@ def build_practice(pa):
             return "YOU" if i == 0 else "BOT"
 
         def to_lobby(self):
-            self.handoff = 'menu'                       # ESC or START: back to the game's menu
+            self.handoff = 'menu'                       # out of the lesson: back to the game's menu
+
+        def start_match(self):
+            self._hunt_again()                          # START on the result: the hunt again
 
         def seat_keys(self, people_only=False):
             """You steer the Phantom on any device; the bot runs."""
@@ -1753,10 +1782,37 @@ def build_practice(pa):
             return [me, None if people_only else self._bots[1](self.sim, self.sim.seats[1])]
 
         def practice_step(self):
-            """The move being learned, or None once they all are."""
-            if self._done_timer is not None or self.step_at >= len(self.STEPS):
-                return None
-            return self.STEPS[self.step_at]
+            """The step being learned: 'goal' (what the Phantom is for), a move, or 'catch' (the hunt)."""
+            return self.STEPS[min(self.step_at, len(self.STEPS) - 1)]
+
+        def _enter_step(self):
+            """A step begins: its counters at nought and, for a move, every trick and the pounce ready."""
+            step = self.practice_step()
+            if step == 'catch':
+                self._fresh_match()                     # the hunt starts as a round does
+                self.start_round()
+                self.sim.rules.round_frames = int(PRACTICE_HUNT_S * 60)
+            e, r = self.sim.enemy, self.sim.seats[1].player
+            if step != 'catch':
+                e.pounce_cooldown = e.blink_cooldown = 0
+                e.dread = float(pa.VERSUS_DREAD_MAX)
+            if step == 'pounce' and r.world_x - e.world_x > PRACTICE_POUNCE_FROM_PX:
+                was = e.drawn_at()
+                e.world_x = r.world_x - PRACTICE_POUNCE_FROM_PX
+                e.glide_from(*was, pa.REVERSAL_FLIGHT_FRAMES)       # drawn going there, not jumping
+            self._count, self._shown, self._achieved, self._nice = 0, 0.0, False, 0.0
+            self._note, self._note_left, self._lunge_near = None, 0.0, None
+            self._eye_was, self._air_was = tuple(e.eye), e.air_jumps
+            if step == 'goal':
+                self.focus = 'begin'
+
+        def _advance(self):
+            self.step_at += 1
+            self._enter_step()
+
+        def _hunt_again(self):
+            self.step_at = self.STEPS.index('catch')
+            self._enter_step()
 
         # ---- the buttons, as this player has them ---------------------------------------
         def label(self, action):
@@ -1767,99 +1823,231 @@ def build_practice(pa):
             key = {'super': pa.SUPER_KEY, 'breakthrough': pa.BREAKTHROUGH_KEY}.get(action)
             return pa.key_label(key if key else self.input.bindings[action]).upper()
 
+        def _on_pad(self):
+            return self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+
         def eye_label(self):
-            on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
-            return "THE RIGHT STICK" if on_pad else "THE MOUSE, OR I J K L"
+            return "THE RIGHT STICK" if self._on_pad() else "THE MOUSE, OR I J K L"
 
         def cue_words(self, step=None):
+            """What to do, with this player's buttons: one line, read at a glance."""
             L = self.label
-            step = step or self.practice_step()
             return {
-                'back': f"YOU RUN ON BY YOURSELF.  HOLD {L('holdback')} TO TURN BACK",
-                'sprint': f"HOLD {L('dash')} TO SPRINT.  IT RUNS ON A TANK",
-                'pounce': f"TAP {L('dash')} TO POUNCE: A LUNGE THAT CATCHES",
+                'goal': "YOU ARE THE PHANTOM",
+                'sprint': f"HOLD {L('dash')} TO SPRINT AFTER THEM",
+                'pounce': f"SPRINT IN CLOSE, THEN TAP {L('dash')} TO POUNCE",
                 'air_jump': f"{L('jump')} TO JUMP, THEN {L('jump')} AGAIN IN THE AIR",
-                'eye': f"YOUR EYE IS THE RETICLE.  MOVE IT WITH {self.eye_label()}",
-                'wall': f"{L('shoot')}: RAISE A WALL WHERE YOUR EYE IS.  PUT IT IN THEIR WAY",
-                'strike': f"{L('breakthrough')}: A STRIKE WHERE YOUR EYE IS.  AIM AHEAD OF THEM",
-                'blink': f"{L('super')}: BLINK TO YOUR EYE.  ALL THREE COST DREAD, WHICH REFILLS",
-                'catch': f"NOW CATCH THEM: WALL THEM IN, BLINK AHEAD, POUNCE ({L('dash')})",
-            }.get(step, "YOU ARE READY TO HUNT")
+                'eye': f"MOVE YOUR EYE WITH {self.eye_label()}",
+                'wall': f"{L('shoot')}: A WALL AT YOUR EYE, WELL AHEAD OF THEM",
+                'strike': f"{L('breakthrough')}: A STRIKE AT YOUR EYE.  HIT THEM",
+                'blink': f"{L('super')}: BLINK TO YOUR EYE, AHEAD OF THEM",
+                'back': f"HOLD {L('holdback')} TO TURN BACK",
+                'catch': "CATCH THEM BEFORE THE CLOCK RUNS OUT",
+            }[step or self.practice_step()]
+
+        def why_words(self, step=None):
+            """What the move is for, under it."""
+            return {
+                'goal': "",
+                'sprint': f"THE RED BAR IS YOUR TANK: {VERSUS_SPRINT_S:g} S OF SPRINT, REFILLED WHEN YOU EASE OFF",
+                'pounce': "A SHORT LUNGE THAT CATCHES.  IT IS READY WHEN POUNCE IS LIT",
+                'air_jump': "RUNNERS GO OVER WALLS AND UP ON LEDGES: FOLLOW THEM UP",
+                'eye': "THE RING IS YOUR EYE: YOUR THREE TRICKS LAND WHERE IT IS",
+                'wall': "IT RISES A MOMENT LATER, IN THEIR WAY.  TRICKS COST DREAD, THE PURPLE BAR",
+                'strike': "IT FALLS A MOMENT LATER: AIM AT THE GHOST, WHERE THEY WILL BE.  A HIT SLOWS THEM",
+                'blink': "YOU APPEAR WHERE YOUR EYE IS: THE QUICKEST WAY TO CATCH UP",
+                'back': "AHEAD OF THEM NOW?  TURN AND MEET THEM HEAD ON",
+                'catch': "BLINK AHEAD, WALL THEM IN, AND POUNCE WHEN YOU ARE CLOSE",
+            }[step or self.practice_step()]
+
+        def help_words(self, step=None):
+            """More, for a player who has not done it after a while."""
+            L = self.label
+            return {
+                'goal': "",
+                'sprint': f"KEEP {L('dash')} HELD DOWN: YOU SPEED UP WHILE IT IS HELD",
+                'pounce': f"HOLD {L('dash')} UNTIL YOU ARE RIGHT BEHIND THEM, LET GO, THEN TAP IT",
+                'air_jump': f"PRESS {L('jump')}, AND PRESS IT AGAIN WHILE YOU ARE STILL UP",
+                'eye': ("PUSH THE RIGHT STICK: THE RING ON THE STREET MOVES" if self._on_pad() else
+                        "PRESS I J K L, OR MOVE THE MOUSE: THE RING ON THE STREET MOVES"),
+                'wall': f"PUT THE RING ON THE STREET JUST PAST THE GHOST OF THEM, THEN {L('shoot')}",
+                'strike': f"PUT THE RING ON THE GHOST OF THEM, THEN {L('breakthrough')}",
+                'blink': f"PUT THE RING ON THE STREET IN FRONT OF THEM, THEN {L('super')}",
+                'back': f"KEEP {L('holdback')} HELD: YOU RUN THE OTHER WAY",
+                'catch': f"FALLING BEHIND?  {L('super')} BLINKS YOU AHEAD OF THEM",
+            }[step or self.practice_step()]
+
+        def note_words(self):
+            """A miss explained, or more help for a player stuck on a move; None if there is nothing."""
+            if self._note_left > 0:
+                return self._note
+            step = self.practice_step()
+            stuck = PRACTICE_STUCK_S * (2 if step == 'catch' else 1)
+            if step != 'goal' and not self._achieved and self._shown >= stuck:
+                return self.help_words()
+            return None
+
+        def _say(self, words):
+            self._note, self._note_left = words, PRACTICE_NOTE_S
+            e = self.sim.enemy
+            e.dread = max(e.dread, float(pa.VERSUS_BLINK_COST))         # a miss costs no second wait
+            e.pounce_cooldown = 0
+
+        def progress(self):
+            """How far along a counted move is, 0 to 1; None for a move done in one go."""
+            need = PRACTICE_COUNTS.get(self.practice_step())
+            return None if need is None else min(1.0, self._count / need)
+
+        def callouts(self):
+            """What on the screen the step is about, to be pointed at: 'tank', 'pounce', 'dread', 'eye'."""
+            return set(self.CALLOUTS.get(self.practice_step(), ()))
+
+        def lead_point(self):
+            """Where on the screen the runner will be when this step's trick lands, if it is cast now:
+            a wall or a strike takes a moment, and at their pace they are several hundred px on by then."""
+            frames = self.LEAD_FRAMES.get(self.practice_step())
+            if frames is None:
+                return None
+            r = self.sim.seats[1].player
+            return r.world_x + r.vx * frames - self.sim.camera.x, r.y - r.height / 2
+
+        def hunt_left(self):
+            rules = self.sim.rules
+            return max(0, rules.round_frames - rules.frames) / 60
+
+        # ---- the screen's buttons: START on the first card, the result's after the hunt -----
+        def _goal_lines(self):
+            small, grey = self.PANEL_TEXT_PX, (225, 225, 238)
+            return [("LEARN THE PHANTOM", 26, (210, 190, 210)),
+                    ("YOU ARE THE PHANTOM", 56, (255, 80, 120)),
+                    ("CATCH THE RUNNER BEFORE THE ROUND'S CLOCK RUNS OUT", 28, (255, 255, 255)),
+                    ("THEY ARE OUT IF YOU CATCH THEM, THEIR PIPS RUN OUT, OR THEY FALL OFF THE LEFT EDGE",
+                     small, grey),
+                    ("A RUNNER WHO HOLDS OUT TO THE END SCORES THE ROUND INSTEAD", small, grey),
+                    ("FIRST YOUR MOVES, ONE AT A TIME.  THEN A REAL HUNT", small, grey)]
+
+        GOAL_TOP = 130
+
+        def _begin_rect(self):
+            top = self.GOAL_TOP + self._panel_height(self._goal_lines()) + 24
+            return pygame.Rect(WIDTH // 2 - 170, top, 340, 58)
+
+        def items(self):
+            if not self.paused and self.vs == PLAYING and self.practice_step() == 'goal':
+                return [('begin', self._begin_rect(), True)]
+            return super().items()
+
+        def pick(self, what, device, step=1):
+            if what == 'begin' and not self.paused:
+                self.sound.play('click')
+                self._advance()
+                return
+            super().pick(what, device, step)
+
+        def _result_pick(self, what):
+            if what == 'again':
+                self._hunt_again()
+            elif what == 'versus':
+                self.handoff = 'versus'                 # the lobby, to play it for real
+            elif what == 'menu':
+                self.handoff = 'menu'
 
         # ---- each frame ------------------------------------------------------------------
         def update(self, dt):
             fresh = self._pressed()
-            if self.paused:
+            step = self.practice_step()
+            if self.paused or self.vs == MATCH_OVER or step == 'goal':
+                before = (self.paused, self.vs, step)
                 for device, control in fresh:
                     self.press(device, control)
-                    if not self.paused or self.handoff is not None:
+                    if self.handoff is not None or (self.paused, self.vs, self.practice_step()) != before:
                         break
                 return
             if any(c == 'start' for _, c in fresh):
                 self._nav = next(d for d, c in fresh if c == 'start')
                 self.toggle_pause()                     # START: the lesson waits, as a round does
                 return
-            self.sim.step(dt, self._take_latched(self.seat_keys()))
-            if self._done_timer is not None:
-                self._done_timer -= dt
-                if self._done_timer <= 0:
-                    self.handoff = 'menu'
+            if self.vs == ROUND_OVER:                   # CAUGHT! or TIME!, then the result
+                self.particles.update()
+                self.timer -= dt
+                if self.timer <= 0:
+                    self.vs = MATCH_OVER
+                    self.focus = self._result_items()[0][0]
                 return
-            step = self.practice_step()
+            self.sim.step(dt, self._take_latched(self.seat_keys()))
+            self._shown += dt
+            self._note_left = max(0.0, self._note_left - dt)
+            if step == 'catch':
+                if self.sim.rules.over:
+                    self.end_round()
+                    self.timer = PRACTICE_CAUGHT_S
+                    self.sound.play('beep_go' if self.result == 'phantom' else 'death')
+                return
+            if not self._achieved and self._done(step):
+                self._achieved, self._note_left = True, 0.0     # done: what was said about a miss is over
             if self._nice > 0:
                 self._nice -= dt
                 if self._nice <= 0:
                     self._advance()
-            elif self._done(step):
-                if step == 'catch':
-                    self._done_timer = PRACTICE_DONE_S
-                    self.sound.play('beep_go')
-                    return
+            elif self._achieved and self._shown >= PRACTICE_READ_S:
                 self._nice = PRACTICE_NICE_S
                 self.sound.play('perfect_dash')
             self._revive()
 
-        def _advance(self):
-            """On to the next move, with every trick and the pounce ready for it."""
-            self.step_at += 1
-            self._count = 0
-            e = self.sim.enemy
-            e.pounce_cooldown = e.blink_cooldown = 0
-            e.dread = float(pa.VERSUS_DREAD_MAX)
-            self._eye_was = tuple(e.eye)
-
         def _done(self, step):
-            e, rules = self.sim.enemy, self.sim.rules
-            pad = e.pilot
+            e, seat = self.sim.enemy, self.sim.seats[1]
+            pad, r = e.pilot, seat.player
             if pad is None:
                 return False
-            if step == 'back':
-                self._count += 1 if pad.back else 0
-                return self._count >= 20
             if step == 'sprint':
                 self._count += 1 if pad.sprint and not e.pouncing and not e.pounce_tell and e.vx > e.base_speed * 1.2 else 0
-                return self._count >= 30
-            if step == 'pounce':
-                return e.pouncing > 0
-            if step == 'air_jump':
-                return not e.on_ground and e.air_jumps == 0
-            if step == 'eye':
-                was = getattr(self, '_eye_was', None) or tuple(e.eye)
+            elif step == 'back':
+                self._count += 1 if pad.back else 0
+            elif step == 'eye':
+                was = self._eye_was
                 self._count += abs(e.eye[0] - was[0]) + abs(e.eye[1] - was[1])
                 self._eye_was = tuple(e.eye)
-                return self._count >= 300
-            if step in ('wall', 'strike'):
-                return any(ev[0] == 'cast' and ev[1] == step for ev in self.sim.haunt_events)
-            if step == 'blink':
-                return any(ev[0] == 'land' and ev[1] == 'blink' for ev in self.sim.haunt_events)
-            if step == 'catch':
-                return self.sim.seats[1].out is not None
+            if step in PRACTICE_COUNTS:
+                return self._count >= PRACTICE_COUNTS[step]
+            if step == 'air_jump':                     # the jump in the air, made in this step
+                spent, self._air_was = e.air_jumps < self._air_was and not e.on_ground, e.air_jumps
+                return spent
+            if step == 'pounce':
+                if e.pounce_tell or e.pouncing:         # the lunge: how near it comes to them
+                    near = 0.0 if seat.out else abs(r.world_x - e.world_x)
+                    self._lunge_near = near if self._lunge_near is None else min(self._lunge_near, near)
+                    return False
+                if self._lunge_near is None:
+                    return False
+                reached, self._lunge_near = self._lunge_near <= PRACTICE_POUNCE_NEAR_PX, None
+                if not reached:
+                    self._say("TOO FAR TO REACH THEM: GET CLOSE FIRST, THEN TAP")
+                return reached
+            for what, kind, x, y in self.sim.haunt_events:
+                if kind != step:
+                    continue
+                if step == 'wall' and what == 'fizzle':
+                    self._say("IT CANNOT RISE UNDER THEM: A LITTLE FURTHER AHEAD")
+                elif step == 'wall' and what == 'land':
+                    if 0 < x - r.world_x <= PRACTICE_WALL_AHEAD_PX:
+                        return True
+                    self._say("IT ROSE BEHIND THEM: IT TAKES A MOMENT, SO PUT IT FURTHER AHEAD")
+                elif step == 'strike' and what == 'land':      # on them, as the player sees it
+                    if math.hypot(r.world_x - x, (r.y - r.height / 2) - y) < pa.VERSUS_STRIKE_RADIUS:
+                        return True
+                    self._say("MISSED: AIM WHERE THEY WILL BE WHEN IT FALLS")
+                elif step == 'blink' and what == 'land':
+                    if e.world_x > r.world_x:
+                        return True
+                    self._say("THAT WAS BEHIND THEM: PUT YOUR EYE AHEAD OF THEM FIRST")
+            if step == 'wall' and pad.wall and not any(ev[0] == 'cast' for ev in self.sim.haunt_events):
+                self._say("NOT ON TOP OF THEM, OR OVER A GAP: ON THE STREET, AHEAD")
             return False
 
         def _revive(self):
-            """A runner out before the last move is back, ahead: the lesson goes on."""
+            """A runner out before the hunt is back, ahead: the lesson goes on."""
             seat = self.sim.seats[1]
-            if seat.out is None or self.practice_step() == 'catch':
+            if seat.out is None:
                 return
             p, e = seat.player, self.sim.enemy
             seat.out = seat.out_at = None
@@ -1875,31 +2063,141 @@ def build_practice(pa):
             screen = pa.screen
             pa.gfx.set_clip(screen, None)
             self._draw_round(screen)
-            self._draw_cue(screen)
+            step = self.practice_step()
+            if self.vs == MATCH_OVER:
+                self._draw_match_over(screen)
+            elif step == 'goal':
+                self._draw_goal(screen)
+            elif self.vs == ROUND_OVER:
+                self._draw_ending(screen)
+            else:
+                self._draw_callouts(screen)
+                self._draw_cue(screen)
+                if step == 'catch':
+                    self._draw_hunt_clock(screen)
             if self.paused:
                 self._draw_pause(screen)
             pa.present()
 
+        def _draw_card_kit(self, screen, seat, x, y, t):
+            """The bot's Reversal and trap: not shown, it is not using them in a lesson."""
+
+        def _draw_goal(self, screen):
+            self._panel(screen, self._goal_lines(), top=self.GOAL_TOP)
+            self._draw_button(screen, self._begin_rect(), "START", self.focus == 'begin', True)
+            n = self.nav_words()
+            self._draw_strip([(n['select'], "START THE LESSON"), (n['start'] if self._nav != KEYBOARD else "ESC",
+                                                                  "PAUSE")])
+
+        def _draw_hunt_clock(self, screen):
+            left = self.hunt_left()
+            clock = text_surface(f"{int(left // 60)}:{int(left % 60):02d}", 40,
+                                 (255, 120, 120) if left < 10 else (240, 240, 255))
+            pa.gfx.blit(screen, clock, (WIDTH - clock.get_width() - 24, 14))
+            name = text_surface("THE HUNT", 20, (190, 190, 220))
+            pa.gfx.blit(screen, name, (WIDTH - name.get_width() - 24, 60))
+
+        def _draw_ending(self, screen):
+            caught = self.result == 'phantom'
+            word = text_surface("CAUGHT!" if caught else "TIME!", 96, (255, 80, 120) if caught else (255, 255, 255))
+            pa.gfx.blit(screen, alpha_rect(word.get_width() + 80, word.get_height() + 30, (8, 8, 20, 200), 16),
+                        (WIDTH // 2 - word.get_width() // 2 - 40, 185))
+            pa.gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, 200))
+
+        def _match_lines(self):
+            small, grey, white = self.PANEL_TEXT_PX, (225, 225, 238), (255, 255, 255)
+            L = self.label
+            if self.result == 'phantom':
+                took = (self.sim.seats[1].out_at or 0) / 60
+                return [("CAUGHT!", 64, (255, 80, 120)),
+                        (f"YOU CAUGHT THEM IN {took:.0f} S: THE ROUND IS YOURS, +1 POINT", 26, white),
+                        ("IN A MATCH EVERYONE TAKES A TURN AS THE PHANTOM: MOST POINTS WINS", small, grey),
+                        ("AND RUNNERS FIGHT BACK.  A TRAP JAMS YOU; THE REVERSAL TURNS THE HUNT ON YOU", small, grey)]
+            return [("THEY HELD OUT", 64, white),
+                    ("THE CLOCK RAN OUT, SO THE RUNNER SCORES THE ROUND", 26, white),
+                    (f"NEXT TIME: {L('super')} TO BLINK AHEAD, {L('shoot')} TO WALL THEM IN, THEN POUNCE",
+                     small, grey)]
+
+        CUE_W, CUE_H, CUE_TOP = 960, 140, 132           # under the cards and what is pointed at on them
+
         def _draw_cue(self, screen):
-            w, h, top = 900, 118, 104
+            w, h, top = self.CUE_W, self.CUE_H, self.CUE_TOP
             left = WIDTH // 2 - w // 2
-            pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 215), 12), (left, top))
+            pa.gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 220), 12), (left, top))
             pa.gfx.rect(screen, (255, 60, 90), (left, top, w, h), 2, border_radius=12)
-            done = self._done_timer is not None
-            head = text_surface("LEARN THE PHANTOM" + ("" if done else f"   {self.step_at + 1} / {len(self.STEPS)}"),
-                                20, (210, 190, 210))
+            step = self.practice_step()
+            moves = len(self.STEPS) - 2                 # less the first card and the hunt
+            head = ("LEARN THE PHANTOM:  THE HUNT" if step == 'catch' else
+                    f"LEARN THE PHANTOM   MOVE {self.step_at} OF {moves}")
+            head = text_surface(head, 20, (210, 190, 210))
             pa.gfx.blit(screen, head, (WIDTH // 2 - head.get_width() // 2, top + 10))
             if self._nice > 0:
                 words, colour, size = "NICE!", (57, 255, 20), 40
             else:
                 words, colour, size = self.cue_words(), (255, 255, 255), 28
             said = text_surface(words, size, colour)
-            pa.gfx.blit(screen, said, (WIDTH // 2 - said.get_width() // 2, top + 38))
-            dots = len(self.STEPS)
-            x0 = WIDTH // 2 - (dots * 18) // 2
-            for k in range(dots):
-                lit = k < self.step_at or done
-                pa.gfx.rect(screen, (255, 60, 90) if lit else (60, 50, 70), (x0 + k * 18, top + h - 20, 12, 8),
+            pa.gfx.blit(screen, said, (WIDTH // 2 - said.get_width() // 2, top + 36))
+            note = self.note_words()
+            t = pygame.time.get_ticks() / 1000
+            if note:
+                more = text_surface(note, 22, pa.hl.mix((255, 220, 80), (255, 255, 255), 0.3 + 0.3 * math.sin(t * 5)))
+            else:
+                more = text_surface(self.why_words(), 22, (200, 190, 225))
+            pa.gfx.blit(screen, more, (WIDTH // 2 - more.get_width() // 2, top + 80))
+            share = self.progress()
+            if share is not None:
+                bw = 260
+                pa.gfx.rect(screen, (60, 50, 70), (WIDTH // 2 - bw // 2, top + h - 30, bw, 8), border_radius=4)
+                pa.gfx.rect(screen, (57, 255, 20), (WIDTH // 2 - bw // 2, top + h - 30, int(bw * share), 8),
+                            border_radius=4)
+            x0 = WIDTH // 2 - (moves * 18) // 2
+            for k in range(moves):
+                lit = k + 1 < self.step_at or (k + 1 == self.step_at and self._nice > 0)
+                pa.gfx.rect(screen, (255, 60, 90) if lit else (60, 50, 70), (x0 + k * 18, top + h - 16, 12, 8),
                             border_radius=3)
+
+        def _draw_callouts(self, screen):
+            """What the step is about, ringed: the tank, POUNCE, the Dread bar on your card, your Eye."""
+            marks = self.callouts()
+            if not marks:
+                return
+            t = pygame.time.get_ticks() / 1000
+            colour = pa.hl.mix((255, 220, 80), (255, 255, 255), 0.5 + 0.5 * math.sin(t * 6))
+            x, y = self.card_origin(0)
+            pounce_w = text_surface("POUNCE", self.CARD_TEXT_PX, colour).get_width()
+            spots = (('tank', pygame.Rect(x + 5, y + 31, 130, 20), "SPRINT TANK"),
+                     ('pounce', pygame.Rect(x + 133, y + 29, pounce_w + 10, 24), "POUNCE: LIT WHEN READY"),
+                     ('dread', pygame.Rect(x + 5, y + 51, 56, 20), "DREAD: TRICKS SPEND IT, IT REFILLS"))
+            said = []
+            for name, rect, words in spots:
+                if name in marks:
+                    pa.gfx.rect(screen, colour, rect, 2, border_radius=5)
+                    said.append(words)
+            if said:
+                label = text_surface("   ".join(said), 20, colour)
+                pa.gfx.blit(screen, alpha_rect(label.get_width() + 16, label.get_height() + 6, (8, 8, 20, 200), 6),
+                            (x, y + self.CARD_H + 4))
+                pa.gfx.blit(screen, label, (x + 8, y + self.CARD_H + 7))
+            lead = self.lead_point() if 'lead' in marks else None
+            if lead is not None:                        # a ghost of them, where they will be
+                r = self.sim.seats[1].player
+                gx, gy = int(lead[0]), int(lead[1])
+                box = pygame.Rect(gx - r.width // 2, gy - r.height // 2, r.width, r.height)
+                for k in range(0, box.h, 8):
+                    pa.gfx.line(screen, colour, (box.left, box.top + k), (box.left, box.top + min(box.h, k + 4)), 2)
+                    pa.gfx.line(screen, colour, (box.right, box.top + k), (box.right, box.top + min(box.h, k + 4)), 2)
+                ahead = text_surface("THEY'LL BE HERE", 20, colour)
+                pa.gfx.blit(screen, ahead, (min(WIDTH - ahead.get_width() - 4, gx - ahead.get_width() // 2),
+                                            box.bottom + 6))
+            if 'eye' in marks:
+                e = self.sim.enemy
+                ex, ey = int(e.eye[0]), int(e.eye[1])
+                r = int(30 + 5 * math.sin(t * 6))
+                pa.gfx.circle(screen, colour, (ex, ey), r, 3)
+                tag = text_surface("YOUR EYE", 20, colour)
+                tx = ex + r + 8                         # beside the ring: over it, it ran into the runner's
+                if tx + tag.get_width() > WIDTH - 4:
+                    tx = ex - r - 8 - tag.get_width()
+                pa.gfx.blit(screen, tag, (tx, ey - tag.get_height() // 2))
 
     return PhantomPractice

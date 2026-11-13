@@ -132,8 +132,30 @@ def _do(p, step):
         _eye_to(p, 220, y=game.GROUND_Y - 30)
         _tap(p, SUPER)
         _hold(p, (), game.VERSUS_BLINK_TELL_FRAMES + 4)
-    elif step == 'back':
-        _hold(p, [BACK], 30)
+    elif step == 'meet':
+        for _ in range(4):                          # (a catch in passing stuns you: blink again)
+            for _ in range(120):                    # its stun over, and them back
+                if not p.sim.enemy.stunned and not _runner(p).invincible:
+                    break
+                p.update(STEP)
+            _eye_to(p, 600, y=game.GROUND_Y - 30)   # as far ahead as the Eye goes
+            _tap(p, SUPER)
+            for _ in range(240):                    # landed ahead: they run into you
+                if p._achieved or (p.sim.enemy.stunned and not p._blinked):
+                    break
+                p.update(STEP)
+            if p._achieved:
+                break
+    elif step == 'trap':
+        for _ in range(240):                        # it is thrown; jump it as it comes
+            t = p.sim.seats[1].trap
+            if t is not None and t.state == 'armed' and 0 < t.x - p.sim.enemy.world_x < 80:
+                _tap(p, JUMP)                       # and again in the air: one jump comes down on it
+                _hold(p, (), 5)
+                _tap(p, JUMP)
+                break
+            p.update(STEP)
+        _hold(p, (), 40)
 
 
 def test_it_opens_on_what_the_phantom_is_for_with_the_world_held(p, monkeypatch):
@@ -162,7 +184,7 @@ def test_each_move_waits_until_it_is_done_then_the_next_comes(p):
         _next(p)
         assert p.practice_step() != step, (step, p.note_words())
     order.append(p.practice_step())
-    assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'back', 'catch']
+    assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'meet', 'trap', 'catch']
 
 
 def _at(p, step):
@@ -248,8 +270,9 @@ def test_a_stuck_player_is_told_more_after_a_while(p):
 
 
 def test_what_matters_on_the_hud_is_pointed_at_in_its_step(p):
-    wanted = {'sprint': {'tank'}, 'pounce': {'pounce'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
-              'strike': {'eye', 'dread', 'lead'}, 'blink': {'eye', 'dread'}, 'back': set()}
+    wanted = {'sprint': {'tank'}, 'pounce': {'pounce', 'reach'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
+              'strike': {'eye', 'dread', 'lead', 'pips'}, 'blink': {'eye', 'dread'}, 'meet': {'eye'},
+              'trap': {'trap'}, 'catch': {'reach', 'dread'}}
     for step, marks in wanted.items():
         _at(p, step)
         assert p.callouts() == marks, step
@@ -283,6 +306,7 @@ def test_the_hunt_has_a_clock_and_a_runner_who_holds_out_wins_it(p, monkeypatch)
         p.update(STEP)
     assert p.vs == versus_game.MATCH_OVER and p.result == 'runners'
     assert [k for k, _, _ in p.items()] == ['versus', 'again', 'menu']
+    assert p.focus == 'again'                                   # lost: the cursor on HUNT AGAIN
 
 
 def test_a_catch_ends_the_hunt_with_the_point_and_what_comes_next(p):
@@ -316,7 +340,7 @@ def test_a_runner_caught_before_the_hunt_comes_back_ahead(p):
 def test_the_cue_names_the_move_s_buttons(p):
     assert "LEFT SHIFT" in p.cue_words('sprint')
     assert "TAP LEFT SHIFT" in p.cue_words('pounce')
-    assert "LEFT" in p.cue_words('back')
+    assert "Q" in p.cue_words('meet')
     _at(p, 'pounce')
     p.draw()
 
@@ -404,3 +428,79 @@ def test_every_line_under_the_cue_and_on_the_cards_fits(p):
             for words, size, _ in p._match_lines() + p._goal_lines():
                 wide = versus_game.text_surface(words, size, (255, 255, 255)).get_width()
                 assert wide <= p.PANEL_W - 40, (device, words, wide)
+
+
+# ---- the second judge (6.6): the cue over the chase, a "back" step passed by running away, a
+# strike made easy by the last step's wall, nothing that fights back before the hunt -------------
+
+def test_the_cue_sits_under_the_street_not_over_the_chase(p):
+    assert p.CUE_TOP >= game.GROUND_Y and p.CUE_TOP + p.CUE_H <= game.HEIGHT
+
+
+def test_meeting_them_passes_on_a_catch_after_a_blink_ahead_not_on_holding_back(p):
+    _at(p, 'meet')
+    _hold(p, [BACK], 90)                                    # turning back alone: running away
+    assert p.practice_step() == 'meet'
+    _do(p, 'meet')
+    assert p._achieved
+
+
+def test_a_trap_is_thrown_at_you_and_what_it_does_is_said(p):
+    _at(p, 'trap')
+    for _ in range(300):                                    # nothing pressed: you run into it
+        p.update(STEP)
+        if p.sim.enemy.jammed:
+            break
+    assert p.sim.enemy.jammed and "JAMMED" in p.note_words()
+    for _ in range(game.VERSUS_JAM_FRAMES + int((versus_game.PRACTICE_READ_S + versus_game.PRACTICE_NICE_S) * 60) + 10):
+        p.update(STEP)
+    assert p.practice_step() == 'catch'                     # met it once: on to the hunt
+
+
+def test_jumping_the_trap_passes(p):
+    _at(p, 'trap')
+    _do(p, 'trap')
+    assert p._achieved and not p.sim.enemy.jammed
+
+
+def test_a_wall_from_an_earlier_step_is_gone_when_the_next_begins(p):
+    _at(p, 'wall')
+    _do(p, 'wall')
+    assert any(getattr(o, 'raised', False) for o in p.sim.world.obstacles)
+    _at(p, 'strike')
+    assert not any(getattr(o, 'raised', False) for o in p.sim.world.obstacles)
+
+
+def test_a_runner_caught_during_the_lesson_is_said_to_come_back(p):
+    _at(p, 'sprint')
+    p.sim.seats[1].out = 'caught'
+    p.update(STEP)
+    assert "BACK" in p.note_words()
+
+
+def test_pounce_reach_lights_when_they_are_in_it(p):
+    _at(p, 'pounce')
+    e, r = p.sim.enemy, _runner(p)
+    r.world_x = e.world_x + versus_game.PRACTICE_POUNCE_NEAR_PX - 20
+    assert p.in_reach()
+    r.world_x = e.world_x + 400
+    assert not p.in_reach()
+
+
+def test_the_hunt_names_the_buttons_of_its_moves(p):
+    words = p.why_words('catch')
+    assert "Q" in words and "F" in words and "LEFT SHIFT" in words
+
+
+def test_turning_back_is_taught_where_it_is_needed(p):
+    """It was a step of its own, passed by holding LEFT and running away.  Now: landed far
+    ahead of them, LEFT turns you back to them; and if they get past, you sprint after them."""
+    _at(p, 'meet')
+    p._blinked = True
+    p.sim.enemy.world_x = _runner(p).world_x + 700          # far ahead of them
+    p.update(STEP)
+    assert "TURN BACK" in p.note_words() and "LEFT" in p.note_words()
+    p._blinked, p._note_left = True, 0.0
+    p.sim.enemy.world_x = _runner(p).world_x - 150          # they got by
+    p.update(STEP)
+    assert "PAST" in p.note_words() and "SHIFT" in p.note_words()

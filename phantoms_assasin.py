@@ -2934,6 +2934,9 @@ class ChaserEnemy:
         self.flee_push = 0.0
         self.flee_bob = 0
         self.flee_floor = float(y)
+        # Drawn only: where it was before the sim moved it at a stroke (thrown out ahead, banished,
+        # slipped back), as [dx, dy, frames left, frames, arc].  It is drawn flying from there.
+        self.glide = None
         self.struck = 0
         self._hunter_x = 0.0
         self.action_repeat = self.ACTION_REPEAT
@@ -3417,13 +3420,33 @@ class ChaserEnemy:
             self.flee_lead += move
             self.flee_push -= move
         if hunter.on_ground:
-            self.flee_floor += (hunter.y - self.flee_floor) * 0.2
+            self.flee_floor += (hunter.y - self.flee_floor) * REVERSAL_FLOOR_FOLLOW
         self.flee_bob = (self.flee_bob + 1) % REVERSAL_BOB_FRAMES
         up = 0.5 - 0.5 * math.cos(2 * math.pi * self.flee_bob / REVERSAL_BOB_FRAMES)
         self.world_x = hunter.world_x + self.flee_lead
         self.y = self.flee_floor - REVERSAL_FLOAT_PX - REVERSAL_BOB_PX * up
         self.vx, self.vy, self.target_vx = 0.0, 0.0, 0.0
         self.facing, self.on_ground = 1, False
+
+    def glide_from(self, x, y, frames, arc=0.0):
+        """The sim has just moved it at a stroke from (*x*, *y*): it is drawn flying from there to
+        where it is now over *frames*, rising *arc* px at the middle of the flight."""
+        self.glide = [x - self.world_x, y - self.y, frames, frames, arc]
+
+    def tick_glide(self):
+        if self.glide is not None:
+            self.glide[2] -= 1
+            if self.glide[2] <= 0:
+                self.glide = None
+
+    def drawn_at(self):
+        """Where it is drawn: where it is, or on its way there from where the sim moved it from."""
+        if self.glide is None:
+            return self.world_x, self.y
+        dx, dy, left, total, arc = self.glide
+        s = left / total                        # 1 as it sets off, 0 as it arrives
+        ease = s * s * (3 - 2 * s)
+        return self.world_x + dx * ease, self.y + dy * ease - arc * math.sin(math.pi * s)
 
     def jam(self, frames):
         """A trap sprung: JAMMED for *frames*, and EXPOSED.  It keeps chasing at full pace, but
@@ -3817,6 +3840,16 @@ class ChaserEnemy:
         self._draw_announcement(surface)
         for fb in self.fireballs:
             fb.draw(surface, cam_x)
+        if self.glide is not None:
+            # On its way from where the sim moved it from: drawn there, and put back exactly
+            # (a run is the same on every machine, so a draw must not leave a rounding in it)
+            here = self.world_x, self.y
+            self.world_x, self.y = self.drawn_at()
+            try:
+                self._draw_body(surface, cam_x, t)
+            finally:
+                self.world_x, self.y = here
+            return
         self._draw_body(surface, cam_x, t)
         sx = self.world_x - cam_x
         if self.jammed > 0 and -100 < sx < WIDTH + 100:     # a trap sprung on it: torn by static
@@ -3825,8 +3858,8 @@ class ChaserEnemy:
     def _draw_body(self, surface, cam_x, t):
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
-            # Stunned blink
-            if self.stunned > 0 and self.stunned % 6 < 3: return
+            # Stunned blink -- not while it is flung through the air, which is the thing to see
+            if self.stunned > 0 and self.stunned % 6 < 3 and self.glide is None: return
 
             frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
             feet = (int(sx), int(self.y))
@@ -3839,10 +3872,10 @@ class ChaserEnemy:
                 return
 
             if self.fleeing > 0:
-                # Hunted: turned pale and shaking, its eyes wide and white; with the time nearly
-                # out it flickers back to its own red, no faster than HUD_MAX_FLASH_HZ
+                # Hunted: turned pale, its eyes wide and white; with the time nearly out it
+                # flickers back to its own red, no faster than HUD_MAX_FLASH_HZ.  It shook from side
+                # to side 2 px every other frame, which read as a mess, not as fear (Aman)
                 ending = self.fleeing < 90 and (self.fleeing // 10) % 2 == 0
-                feet = (feet[0] + (2 if self.fleeing % 4 < 2 else -2), feet[1])
                 fill, edge_col = ((230, 60, 60), NEON_RED) if ending else ((60, 120, 255), (190, 230, 255))
                 self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, flip), flip)
                 self._draw_eyes(surface, feet, 0, WHITE, 5, 160, flip)
@@ -7731,6 +7764,7 @@ class SimCore:
             events['setpiece'] = ('cancel', kind)
         for k, e in enumerate(prey):
             self.particles.emit(e.world_x, e.y - e.height // 2, 18, NEON_PURPLE, speed=(2, 6), life=(12, 26), size=(2, 5))
+            was = e.drawn_at()
             e.interrupt()
             e.stunned, e.knockback, e.jammed, e.exposed = 0, 0.0, 0, False
             e.fleeing, e.hunter, e.struck = REVERSAL_FRAMES, p, 0
@@ -7740,7 +7774,7 @@ class SimCore:
             e.world_x = p.world_x + e.flee_lead
             e.y = e.flee_floor - REVERSAL_FLOAT_PX if e.pilot is None else min(e.y, e.flee_floor)
             e.vx = e.vy = 0.0
-            self.particles.emit(e.world_x, e.y - e.height // 2, 22, NEON_CYAN, speed=(2, 7), life=(12, 26), size=(2, 5))
+            e.glide_from(*was, REVERSAL_FLIGHT_FRAMES, REVERSAL_THROW_ARC_PX)     # thrown out over the runner
         events['super'] = 'reversal'
         self.sound.play('powerup')
         self.sound.play('perfect')
@@ -7803,9 +7837,11 @@ class SimCore:
         else:
             e.flee_push += REVERSAL_KNOCK_PX
 
-    def _put_behind(self, e, gap, stun):
-        """*e* is back behind this runner, on the street, *gap* away and stunned *stun* frames."""
+    def _put_behind(self, e, gap, stun, arc):
+        """*e* is back behind this runner, on the street, *gap* away and stunned *stun* frames;
+        drawn flying there, *arc* px high."""
         p = self.player
+        was = e.drawn_at()
         e.fleeing, e.hunter, e.flee_push, e.struck = 0, None, 0.0, 0
         e.world_x = p.world_x - gap
         e.y = float(self._ground_under(e.world_x, GROUND_Y - 200) or GROUND_Y)
@@ -7814,7 +7850,7 @@ class SimCore:
         e.stunned = max(e.stunned, stun)
         e._last_dx, e.facing = 1.0, 1
         e._decision_timer = 0
-        self.particles.emit(e.world_x, e.y - e.height // 2, 18, NEON_PURPLE, speed=(2, 6), life=(12, 26), size=(2, 5))
+        e.glide_from(*was, REVERSAL_FLIGHT_FRAMES, arc)
 
     def _banish(self, e, events):
         """The last strike: the hunt is over, the Phantom is thrown far behind, and the trap, the
@@ -7825,7 +7861,7 @@ class SimCore:
         p.invincible = max(p.invincible, HIT_INVINCIBLE_FRAMES)       # a moment to land the hunt in
         p.dash_cooldown = p.breakthrough_cooldown = 0
         self.trap_charge.refill()
-        self._put_behind(e, REVERSAL_BANISH_PX, REVERSAL_BANISH_STUN)
+        self._put_behind(e, REVERSAL_BANISH_PX, REVERSAL_BANISH_STUN, REVERSAL_BANISH_ARC_PX)
         events['super'] = 'banished'
         self.sound.play('damage')
         self.sound.play('powerup')
@@ -7840,7 +7876,7 @@ class SimCore:
             e.attack_cooldown = max(e.attack_cooldown, VERSUS_BLINK_ARRIVE_FRAMES)
             return
         self.seat = seat
-        self._put_behind(e, REVERSAL_ESCAPE_PX, REVERSAL_ESCAPE_STUN)
+        self._put_behind(e, REVERSAL_ESCAPE_PX, REVERSAL_ESCAPE_STUN, REVERSAL_ESCAPE_ARC_PX)
         events[seat]['super'] = 'escaped'
 
     def _jam(self, e, events, at=None):
@@ -8442,6 +8478,7 @@ class SimCore:
 
     def _hunt(self, e, events, runners):
         """One Phantom's turn: at the runner nearest it, then each runner checked against it."""
+        e.tick_glide()
         if e.fleeing > 0:
             self._flee(e, events, runners)
             return
@@ -13092,7 +13129,8 @@ class Game:
         for e in sim.phantoms():
             if not e.active or e.fleeing <= 0:
                 continue
-            x, y = e.world_x - cam_x, e.y - e.height / 2
+            ex, ey = e.drawn_at()                           # the brackets fly with it
+            x, y = ex - cam_x, ey - e.height / 2
             if x > WIDTH - 30:                              # off ahead: an arrow says where
                 ay = max(140, min(HEIGHT - 120, y))
                 gfx.polygon(screen, self.SUPER_RGB, [(WIDTH - 12, ay), (WIDTH - 34, ay - 14), (WIDTH - 34, ay + 14)])

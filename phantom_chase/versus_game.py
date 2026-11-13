@@ -568,7 +568,8 @@ def build(pa):
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.PHANTOM:
                     e = self.body_of(i)
-                    x, top = e.world_x - cam_x, e.y - e.height
+                    ex, ey = e.drawn_at()               # its tag goes with it when it is thrown
+                    x, top = ex - cam_x, ey - e.height
                     label = f"{self.player_name(i)}  PHANTOM" + ("  (YOU)" if i == self.you else "")
                 elif not seat.out:
                     p = seat.player

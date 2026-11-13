@@ -359,7 +359,15 @@ REVERSAL_BANISH_PX = 500        # banished, it is put this far behind the hunter
 REVERSAL_BANISH_STUN = 90       # ...and stunned this long (as the blaster stuns)
 REVERSAL_ESCAPE_PX = 350        # out of time, it slips back to this far behind...
 REVERSAL_ESCAPE_STUN = 60       # ...with only this long before it comes again
-COMBO_STYLE_STRIKE = 5          # a strike, on the combo: as a perfect dash
+# Each of those moves is made at a stroke in the sim, and was drawn as one: a teleport across the
+# screen (Aman: "very messy").  It is drawn flying there over this many frames, arcing this high
+# at the middle -- thrown out over the runner's head, flung back past them, slipping back low.
+REVERSAL_FLIGHT_FRAMES = 24
+REVERSAL_THROW_ARC_PX = 150
+REVERSAL_BANISH_ARC_PX = 130
+REVERSAL_ESCAPE_ARC_PX = 50
+REVERSAL_FLOOR_FOLLOW = 0.08    # how fast its flight's floor follows the hunter's footing, a frame
+COMBO_STYLE_STRIKE = 5         # a strike, on the combo: as a perfect dash
 
 # A district reached is worth something: a pip back and coins, more the deeper it is.  A run
 # was six pips draining with nothing to aim for between its start and its end; the next

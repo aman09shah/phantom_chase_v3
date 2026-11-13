@@ -80,6 +80,36 @@ def test_a_bot_starts_afresh_on_a_new_round():
     assert len(bot._seen) == 1                                  # its memory of the last round is gone
 
 
+def test_a_hunted_phantom_bot_flees_without_hopping_the_whole_way():
+    """In a runner's Reversal it jumped every time its hunter came within 170 px, so for the six
+    seconds of it the bot's Phantom bounced up and down the street (Aman: "very messy")."""
+    seats = [Seat(Seat.PHANTOM), Seat(Seat.RUNNER, maxed_loadout())]
+    sim = make_sim()
+    sim.rules = versus.VersusRules()
+    sim.reset(seed=8, seats=seats)
+    w = sim.world
+    w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
+    for name in ('gaps', 'obstacles', 'pads', 'vents', 'coins', 'powerups', 'lasers'):
+        getattr(w, name)[:] = []
+    w.update = lambda *a, **k: None
+    sim.god = True
+    runner = sim.seats[1]
+    sim.seat = runner
+    sim._feed_combo(game.SUPER_CHARGE, sim._events())
+    bot = bots.PhantomBot('hard', 1)
+    none = bots.Held()
+    sim.step(1 / 60, [bot(sim, sim.seats[0], sim.enemy), bots.Held({game.SUPER_KEY})])
+    e, p = sim.enemy, runner.player
+    assert e.fleeing > 0
+    hops, grounded = 0, e.on_ground
+    for _ in range(150):
+        p.world_x = e.world_x - 120                         # its hunter, close behind it all the while
+        sim.step(1 / 60, [bot(sim, sim.seats[0], e), none])
+        hops += grounded and not e.on_ground and e.vy < 0
+        grounded = e.on_ground
+    assert hops <= 2, hops
+
+
 @pytest.mark.parametrize('role', ['runner', 'phantom'])
 def test_make_gives_a_bot_for_either_role(role):
     bot = bots.make(role, 'easy', 0)

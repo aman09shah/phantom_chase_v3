@@ -244,6 +244,8 @@ class PhantomBot:
     PLANS = (('wall', VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES, 150, WALL),
              ('strike', VERSUS_STRIKE_COST, VERSUS_STRIKE_TELL_FRAMES, 0, STRIKE),
              ('blink', VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, 70, BLINK))
+    FLEE_DODGE_PX = 130             # hunted: it jumps its hunter only once they are this close...
+    FLEE_HOP_GAP = 90               # ...and not again for this many frames
 
     def __init__(self, level='normal', seed=0):
         self.level = level
@@ -255,6 +257,7 @@ class PhantomBot:
         self._sprint = False
         self._back = False
         self._plan = None                   # (kind, tell, lead px, key, aim error) it is lining up
+        self._flee_hop = 0                  # hunted: frames before it will jump its hunter again
         self._frame = None
 
     def __call__(self, sim, seat, body):
@@ -267,10 +270,15 @@ class PhantomBot:
             return Held(fingers.held())
         target = min(runners, key=lambda q: abs(q.world_x - body.world_x))
         if body.fleeing > 0:
-            # hunted, in a runner's Reversal: away from them at a sprint, over them if they close
+            # hunted, in a runner's Reversal: away from them at a sprint, and one late jump to dodge
+            # a hunter right on it -- it jumped whenever they were within 170 px and bounced the
+            # whole six seconds
             hunter = body.hunter
-            if hunter is not None and 0 < body.world_x - hunter.world_x < 170 and body.on_ground:
+            self._flee_hop = max(0, self._flee_hop - 1)
+            if (hunter is not None and 0 < body.world_x - hunter.world_x < self.FLEE_DODGE_PX and body.on_ground
+                    and not self._flee_hop):
                 fingers.tap(JUMP)
+                self._flee_hop = self.FLEE_HOP_GAP
             self._plan = None
             return Held(fingers.held({DASH}))
         dx, dy = target.world_x - body.world_x, target.y - body.y

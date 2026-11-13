@@ -262,6 +262,79 @@ def test_a_snapshot_taken_mid_hunt_plays_on_the_same():
     assert first == again
 
 
+# ---- how its flight looks (Aman, 13 November: "during reversal phantom movement is very messy") -------
+# The sim moves it at a stroke three times -- thrown out ahead, banished, slipped back -- and each
+# was drawn as a teleport across the screen (557 px in one frame for a banishing).  It is drawn
+# flying there instead: the sim's numbers are as they were, only the picture travels.
+
+DRAWN_STEP_PX = 60          # the most it is drawn moving in a frame, past what the camera moves
+
+
+def _drawn(e):
+    return e.drawn_at()
+
+
+def test_thrown_out_ahead_it_is_drawn_flying_there_over_the_runner(sim):
+    e, p = sim.enemy, sim.player
+    before = _drawn(e)
+    _reverse(sim)
+    assert abs((e.world_x - p.world_x) - game.REVERSAL_AHEAD_PX) < 30      # where the sim put it
+    x, y = _drawn(e)
+    assert abs(x - before[0]) < DRAWN_STEP_PX + 20                         # ...not where it is drawn yet
+    trail = [_drawn(e)]
+    for _ in range(40):
+        sim.step(1 / 60, NONE)
+        trail.append(_drawn(e))
+    assert all(abs(b[0] - a[0]) < DRAWN_STEP_PX + 12 for a, b in zip(trail, trail[1:]))
+    assert min(y for _, y in trail) < p.y - p.height - 20                  # over the runner's head
+    assert trail[-1] == (e.world_x, e.y)                                   # and it has arrived
+
+
+def test_banished_it_is_drawn_flung_back_not_teleported(sim):
+    _reverse(sim)
+    e, p = sim.enemy, sim.player
+    for _ in range(game.REVERSAL_STRIKES - 1):
+        _onto(sim)
+    e.flee_lead, e.flee_push, e.struck, e.glide = 0.0, 0.0, 0, None
+    e.flee_bob = 0
+    struck_at = e.world_x + (p.world_x - e.world_x)     # it is on the runner when the last strike lands
+    events = sim.step(1 / 60, NONE)
+    assert events['super'] == 'banished' and p.world_x - e.world_x >= game.REVERSAL_BANISH_PX - 30
+    assert abs(_drawn(e)[0] - struck_at) < DRAWN_STEP_PX + 20
+    trail = [_drawn(e)]
+    for _ in range(40):
+        sim.step(1 / 60, NONE)
+        trail.append(_drawn(e))
+    assert all(abs(b[0] - a[0]) < DRAWN_STEP_PX + 12 for a, b in zip(trail, trail[1:]))
+    assert trail[-1] == (e.world_x, e.y)
+
+
+def test_out_of_time_it_is_drawn_slipping_back(sim):
+    _reverse(sim)
+    e = sim.enemy
+    trail = []
+    for _ in range(game.REVERSAL_FRAMES + 40):
+        e.flee_lead = max(e.flee_lead, 200.0)
+        sim.step(1 / 60, NONE)
+        trail.append(_drawn(e))
+    assert all(abs(b[0] - a[0]) < DRAWN_STEP_PX + 12 for a, b in zip(trail[30:], trail[31:]))
+
+
+def test_in_flight_it_does_not_shake_from_side_to_side(sim, monkeypatch):
+    _reverse(sim)
+    e = sim.enemy
+    for _ in range(40):
+        sim.step(1 / 60, NONE)
+    feet = []
+    monkeypatch.setattr(e, '_blit_sprite', lambda surface, at, *a, **k: feet.append(at))
+    surface = pg.Surface((game.WIDTH, game.HEIGHT))
+    cam = e.world_x - 400
+    for frames in (e.fleeing, e.fleeing - 1, e.fleeing - 2, e.fleeing - 3):
+        e.fleeing = frames
+        e._draw_body(surface, cam, 1.0)
+    assert len(set(x for x, _ in feet)) == 1, feet
+
+
 # ---- in a room: a person's Phantom ---------------------------------------------------------------
 
 def _room():

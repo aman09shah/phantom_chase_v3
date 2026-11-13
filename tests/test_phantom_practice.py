@@ -103,13 +103,15 @@ def _do(p, step):
     elif step == 'sprint':
         _hold(p, [DASH], 90)
     elif step == 'pounce':
-        for _ in range(300):                        # sprint in close...
-            if _runner(p).world_x - p.sim.enemy.world_x < 90:
+        for _ in range(5):
+            for _ in range(300):                    # sprint in close, till IN REACH...
+                if p.in_reach() and _runner(p).y == game.GROUND_Y:
+                    break
+                _hold(p, [DASH], 1)
+            _tap(p, DASH)                           # ...then tap
+            _hold(p, (), 30)
+            if p._achieved:
                 break
-            _hold(p, [DASH], 1)
-        _hold(p, (), 3)
-        _tap(p, DASH)                               # ...then tap
-        _hold(p, (), 30)
     elif step == 'air_jump':
         _hold(p, (), 3)
         _tap(p, JUMP)
@@ -121,7 +123,10 @@ def _do(p, step):
     elif step == 'wall':
         _eye_to_lead(p, 110, game.GROUND_Y - 20)    # past the ghost: on it, it rises under them
         _tap(p, SHOOT)
-        _hold(p, (), game.VERSUS_WALL_TELL_FRAMES + 4)
+        for _ in range(240):                        # and they come to it
+            if p._achieved:
+                break
+            p.update(STEP)
     elif step == 'strike':
         for _ in range(240):                        # them running on the street
             r = _runner(p)
@@ -220,6 +225,78 @@ def test_a_pounce_at_nothing_does_not_pass_and_says_to_get_closer(p):
     assert p.practice_step() == 'pounce' and "CLOSE" in p.note_words()
 
 
+def test_a_lunge_that_misses_them_is_not_praised(p):
+    """A lunge that ended within 120 px passed, NICE! and all, without touching them (the sixth judge)."""
+    _at(p, 'pounce')
+    e = p.sim.enemy
+    p._lunge_near = 50                                      # a lunge just ended, near them, no catch
+    e.pounce_tell = e.pouncing = 0
+    p.update(STEP)
+    assert not p._achieved and p.note_words()
+
+
+def test_in_reach_is_what_a_pounce_reaches_at_their_speed(p):
+    """A pounce gains little on a runner at full speed: IN REACH at 120 px lit for lunges that fell
+    short.  Its reach is worked out from both speeds."""
+    _at(p, 'pounce')
+    r = _runner(p)
+    r.vx = 5.3                                              # this lesson's runner at its pace...
+    fast = p.pounce_reach()
+    r.vx = 5.3 * game.VERSUS_SNARE_PACE                     # ...and slowed: catches land from 80 px, not 100
+    slow = p.pounce_reach()
+    assert fast < 60 and 80 < slow < 100
+
+
+def test_the_pounce_is_learned_on_a_slowed_runner_and_says_why(p):
+    _at(p, 'pounce')
+    p.update(STEP)
+    assert p.sim.seats[1].snared and "SLOW" in p.why_words()
+
+
+def test_a_strike_that_hits_opens_a_pounce_on_them(p):
+    _at(p, 'strike')
+    _do(p, 'strike')
+    assert p._achieved and "POUNCE" in p.note_words()
+    e, r = p.sim.enemy, _runner(p)
+    contacts = e.contact_count
+    for _ in range(3):
+        r.world_x, r.y, r.invincible = e.world_x + 5, e.y, 0
+        p.update(STEP)
+    assert e.contact_count > contacts                       # slowed by the hit: catchable
+
+
+def test_a_wall_passes_once_they_have_come_to_it(p):
+    _at(p, 'wall')
+    _eye_to_lead(p, 110, game.GROUND_Y - 20)
+    _tap(p, SHOOT)
+    _hold(p, (), game.VERSUS_WALL_TELL_FRAMES + 2)
+    assert not p._achieved                                  # up, and they have not reached it yet
+    for _ in range(240):
+        if p._achieved:
+            break
+        p.update(STEP)
+    assert p._achieved and "OVER IT" in p.note_words()
+
+
+def test_thrown_back_by_their_reversal_is_tried_again(p):
+    _at(p, 'reversal')
+    seat, e = p.sim.seats[1], p.sim.enemy
+    seat.strikes = game.REVERSAL_STRIKES                    # touched three times...
+    e.fleeing = 1                                           # ...and it ends
+    p.update(STEP)
+    p.update(STEP)
+    assert not p._achieved and e.fleeing > 0 and "THROWN BACK" in p.note_words()
+
+
+def test_the_reversal_says_its_buttons_and_counts_the_touches(p, monkeypatch):
+    drawn, real = [], versus_game.text_surface
+    monkeypatch.setattr(versus_game, 'text_surface', lambda text, *a, **k: drawn.append(str(text)) or real(text, *a, **k))
+    _at(p, 'reversal')
+    assert "LEFT SHIFT" in p.cue_words() and "SPACE" in p.cue_words()
+    p.draw()
+    assert any("TOUCHED 0 / 3" in w for w in drawn)
+
+
 def test_the_pounce_starts_within_reach_of_a_sprint(p):
     _at(p, 'pounce')
     gap = _runner(p).world_x - p.sim.enemy.world_x
@@ -255,7 +332,7 @@ def test_a_success_clears_the_miss_said_before_it(p):
     _at(p, 'pounce')
     p._say("TOO FAR TO REACH THEM: GET CLOSE FIRST, THEN TAP")
     _do(p, 'pounce')
-    assert p._achieved and p.note_words() is None
+    assert p._achieved and "TOO FAR" not in (p.note_words() or "")
 
 
 def test_a_move_is_praised_at_once_but_its_cue_stays_until_read(p):
@@ -433,8 +510,8 @@ def test_every_cue_fits_its_panel_on_a_keyboard_and_on_a_pad(p):
             p.input.joysticks[3] = FakePad()
             p.input.last_device = 'pad'
         for step in p.STEPS:
-            wide = versus_game.text_surface(p.cue_words(step), 28, (255, 255, 255)).get_width()
-            assert wide <= 880, (device, step, wide)
+            wide = versus_game.text_surface(f"NICE!   {p.cue_words(step)}", 28, (255, 255, 255)).get_width()
+            assert wide <= p.CUE_W - 40, (device, step, wide)
 
 
 def test_every_line_under_the_cue_and_on_the_cards_fits(p):
@@ -504,7 +581,7 @@ def test_a_runner_caught_during_the_lesson_is_said_to_come_back(p):
 def test_pounce_reach_lights_when_they_are_in_it(p):
     _at(p, 'pounce')
     e, r = p.sim.enemy, _runner(p)
-    r.world_x = e.world_x + versus_game.PRACTICE_POUNCE_NEAR_PX - 20
+    r.world_x, r.y = e.world_x + p.pounce_reach() - 10, e.y
     assert p.in_reach()
     r.world_x = e.world_x + 400
     assert not p.in_reach()

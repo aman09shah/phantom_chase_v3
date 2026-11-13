@@ -110,6 +110,124 @@ def test_a_hunted_phantom_bot_flees_without_hopping_the_whole_way():
     assert hops <= 2, hops
 
 
+# ---- playing it as a player would (Aman, 13 November: "improve bot behavior in pvp") ----------------
+# Measured over rounds of bots, before: the bot Phantom spent a quarter of every round held at the
+# screen's edge, out of the chase; it jumped at runners on ledges anywhere ahead, 40 times a round;
+# it cast whatever it could afford at random, and wherever its Eye happened to be when the spot it
+# wanted was off the screen.  Runner bots stood against a step they were pressed on with both jumps
+# unused, wore themselves out on tired dashes, dodged every strike they saw, and never smashed a
+# bulkhead.  Each test here is one of those, put right.
+
+def _bare_room(seed=8, level='normal'):
+    seats = [Seat(Seat.PHANTOM), Seat(Seat.RUNNER, maxed_loadout())]
+    sim = make_sim()
+    sim.rules = versus.VersusRules()
+    sim.reset(seed=seed, seats=seats)
+    w = sim.world
+    w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
+    for name in ('gaps', 'obstacles', 'pads', 'vents', 'coins', 'powerups', 'lasers'):
+        getattr(w, name)[:] = []
+    w.update = lambda *a, **k: None
+    sim.god = True
+    return sim, sim.seats[1], sim.seats[1].player, sim.enemy
+
+
+def test_a_wall_the_runner_is_pressed_against_is_one_it_sees():
+    sim, seat, p, e = _bare_room()
+    front = p.world_x + p.width / 2
+    sim.world.obstacles.append(game.Obstacle(front - 0.5 + 20, game.GROUND_Y, 'barrier', width=40, height=60,
+                                             rng=game._NoPhase))
+    wall = sim.world.obstacles[-1].get_rect()
+    p.world_x += wall.left - (p.world_x + p.width / 2) + 0.5            # flush, as the collision leaves it
+    assert bots.wall_ahead(p, sim.world.platforms, sim.world.obstacles) == 0
+
+
+def test_a_runner_bot_waits_for_its_dash_to_be_fresh():
+    sim, seat, p, e = _bare_room()
+    bot = bots.RunnerBot('hard', 2)
+    tired = dashes = 0
+    for _ in range(900):
+        e.world_x = p.world_x - 150                             # close behind, all the while
+        keys = bot(sim, seat)
+        before = p.dash_timer
+        sim.step(1 / 60, [bots.Held(), keys])
+        if p.dash_timer > before:
+            dashes += 1
+            tired += p.dash_fatigue > 0
+    assert dashes >= 3 and tired <= dashes // 4, (dashes, tired)
+
+
+def test_a_runner_bot_reads_each_strike_once_and_dodges_some_of_them():
+    sim, seat, p, e = _bare_room()
+    e.world_x = p.world_x + 5000                                # nothing behind to dash from
+    bot = bots.RunnerBot('normal', 4)
+    dodged = 0
+    for k in range(60):
+        strike = {'kind': 'strike', 'x': p.world_x + 10.0, 'y': p.y - 30.0 - k, 'frames': 20, 'tell': 42}
+        e.haunts = [strike]
+        p.dash_cooldown = p.dash_timer = 0
+        hit = False
+        for frames in range(20, 0, -1):
+            strike['frames'] = frames
+            hit |= bot(sim, seat)[bots.DASH]
+        dodged += hit
+        bot._fingers = bots._Fingers()
+    assert 0.3 < dodged / 60 < 0.8, dodged
+
+
+def test_a_runner_bot_smashes_a_bulkhead_in_its_way():
+    sim, seat, p, e = _bare_room()
+    steps, _ = game.bulkhead(p.world_x + p.width / 2 + 30, 0, ('bulkhead', 1), rng=game._NoPhase)
+    sim.world.obstacles.extend(steps)
+    bot = bots.RunnerBot('hard', 1)
+    assert any(bot(sim, seat)[bots.CALL] for _ in range(10))
+
+
+def test_a_runner_bot_about_to_be_caught_turns_the_chase_round():
+    for seed in range(5):
+        sim, seat, p, e = _bare_room(seed)
+        seat.super_charge = game.SUPER_CHARGE
+        e.world_x = p.world_x - 60
+        bot = bots.RunnerBot('hard', seed)
+        assert any(bot(sim, seat)[bots.BOMB] for _ in range(3)), seed
+
+
+def test_a_phantom_bot_left_far_behind_blinks_back_in_first():
+    for seed in range(5):
+        sim, seat, p, e = _bare_room(seed)
+        e.pilot = e.pilot or game.PhantomPad()
+        e.world_x, e.dread, e.blink_cooldown = p.world_x - 700, float(game.VERSUS_DREAD_MAX), 0
+        bot = bots.PhantomBot('hard', seed)
+        first = None
+        for _ in range(240):
+            e.world_x = p.world_x - 700
+            sim.step(1 / 60, [bot(sim, sim.seats[0], e), bots.Held()])
+            casts = [ev[1] for ev in sim.haunt_events if ev[0] == 'cast']
+            if casts:
+                first = casts[0]
+                break
+        assert first == 'blink', (seed, first)
+
+
+def test_a_phantom_bot_does_not_jump_at_a_runner_on_a_ledge_far_ahead():
+    sim, seat, p, e = _bare_room()
+    p.world_x, p.y = e.world_x + 600, game.GROUND_Y - 160.0     # up on a ledge, a long way off
+    e.on_ground = True
+    bot = bots.PhantomBot('hard', 3)
+    assert not any(bot(sim, sim.seats[0], e)[bots.JUMP] for _ in range(120))
+
+
+def test_a_phantom_bot_waits_for_a_spot_off_the_screen_rather_than_cast_blind():
+    sim, seat, p, e = _bare_room()
+    p.world_x, p.vx = sim.camera.x + 1200, 7.0                  # near the right edge, going on
+    e.world_x, e.on_ground = p.world_x - 150, True
+    e.dread = float(game.VERSUS_DREAD_MAX)
+    bot = bots.PhantomBot('hard', 3)
+    bot._think = 10 ** 6                                        # only the plan given it
+    bot._plan = ('strike', game.VERSUS_STRIKE_TELL_FRAMES, 0, bots.STRIKE, 0.0)
+    assert not any(bot(sim, sim.seats[0], e)[bots.STRIKE] for _ in range(30))
+
+
 @pytest.mark.parametrize('role', ['runner', 'phantom'])
 def test_make_gives_a_bot_for_either_role(role):
     bot = bots.make(role, 'easy', 0)

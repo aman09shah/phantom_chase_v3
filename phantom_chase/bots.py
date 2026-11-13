@@ -16,9 +16,10 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import (SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
-                                  VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
-                                  VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
+from phantom_chase.tuning import (DASH_CHAIN_FRAMES, SUPER_CHARGE,VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
+                                  VERSUS_EDGE_PX, VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
+                                  VERSUS_EYE_MARGIN, VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
+from phantom_chase.screen import WIDTH
 
 LEVELS = ('easy', 'normal', 'hard')
 LEVEL_NAMES = {'easy': "EASY", 'normal': "NORMAL", 'hard': "HARD"}
@@ -39,9 +40,10 @@ RUNNER = {
 # ---- and a Phantom bot ----------------------------------------------------------------------------
 PHANTOM = {
     #          thinks every  pounces from-to (px)  casts (a think)  aims off by (px)  sprints from (px)
-    'easy':   dict(think=20, pounce=(80, 120), cast=0.08, aim=140, sprint_at=600),
-    'normal': dict(think=7, pounce=(60, 200), cast=0.2, aim=60, sprint_at=340),
-    'hard':   dict(think=2, pounce=(50, 250), cast=0.5, aim=12, sprint_at=260),
+    #          and, left far behind, blinks back into it (a think)
+    'easy':   dict(think=20, pounce=(80, 120), cast=0.08, aim=140, sprint_at=600, catch_up=0.15),
+    'normal': dict(think=7, pounce=(60, 200), cast=0.2, aim=60, sprint_at=340, catch_up=0.5),
+    'hard':   dict(think=2, pounce=(50, 250), cast=0.5, aim=12, sprint_at=260, catch_up=0.9),
 }
 
 
@@ -105,17 +107,34 @@ def gap_ahead(p, platforms):
     return HORIZON
 
 
+FLUSH = 6.0                         # a face this far behind the runner's front is one they are pressed on
+
+
 def wall_ahead(p, platforms, obstacles):
-    """How far ahead the nearest thing is that the runner's body would run into."""
+    """How far ahead the nearest thing is that the runner's body would run into: 0 for one it is
+    already pressed against, which the collision leaves a fraction of a pixel behind its front --
+    unseen, a bot stood at a bulkhead's step with both its jumps until the screen left it."""
     front = p.world_x + p.width / 2
     top, bottom = p.y - p.height, p.y
     best = HORIZON
     rects = [pygame.Rect(int(r.x), int(r.y), int(r.width), int(r.height)) for r in platforms]
     rects += [o.get_rect() for o in obstacles if o.active and o.otype in ('barrier', 'hazard')]
     for r in rects:
-        if front <= r.left <= front + HORIZON and r.bottom > top + 1 and r.top < bottom - 1:
-            best = min(best, r.left - front)
+        if front - FLUSH <= r.left <= front + HORIZON and r.bottom > top + 1 and r.top < bottom - 1:
+            best = min(best, max(0.0, r.left - front))
     return best
+
+
+def bulkhead_ahead(p, obstacles, within):
+    """A bulkhead's step (a barrier Breakthrough smashes) at most *within* ahead, in the runner's way."""
+    front = p.world_x + p.width / 2
+    top, bottom = p.y - p.height, p.y
+    for o in obstacles:
+        if o.active and o.otype == 'barrier' and getattr(o, 'breakable', False):
+            r = o.get_rect()
+            if front - FLUSH <= r.left <= front + within and r.bottom > top + 1 and r.top < bottom - 1:
+                return o
+    return None
 
 
 class RunnerBot:
@@ -124,6 +143,11 @@ class RunnerBot:
     shoots one behind into the Phantom's way."""
 
     role = 'runner'
+    EDGE_DANGER_PX = 140            # this near the left edge of a shared screen, it dashes clear...
+    EDGE_LAST_PX = 50               # ...and this near, tired or not
+    CAUGHT_PX = 90                  # the Phantom this close behind: the Reversal, if it is full
+    SMASH_PX = 70                   # a bulkhead this near: Breakthrough
+    DODGE_BASE, DODGE_KIT = 0.25, 0.6   # a cast it reads is dodged this often, and more with its kit
 
     def __init__(self, level='normal', seed=0):
         self.level = level
@@ -135,6 +159,7 @@ class RunnerBot:
         self._blind = 0                     # frames it has missed what is coming
         self._bomb_wait = 0
         self._trap_frames = 0
+        self._reads = {}                    # a Phantom's cast seen: whether this bot dodges it
         self._frame = None
 
     def _look(self, sim, seat):
@@ -172,27 +197,55 @@ class RunnerBot:
             else:
                 fingers.tap(JUMP, 10)
         nothing_under = not _ground_under(sim.world.platforms, p.world_x, p.y)
+        pressed_on = wall_ahead(p, sim.world.platforms, sim.world.obstacles) < 2
         if not p.on_ground and p.vy > 0 and nothing_under:
             if p.jumps_left > 0:
                 fingers.tap(JUMP, 8)                    # the second jump, falling short
             elif getattr(p, 'jet_fuel', 0) > 0:
                 held.add(JUMP)                          # and the hover after it
+        elif not p.on_ground and pressed_on and p.vy > -2 and p.jumps_left > 0:
+            fingers.tap(JUMP, 8)                        # the second jump, up a face it is pressed on
+
+        # a bulkhead in the way: smashed with Breakthrough, as much as the kit is used
+        if (getattr(p, 'breakthrough_cooldown', 1) <= 0 and p.breakthrough_timer <= 0
+                and bulkhead_ahead(p, sim.world.obstacles, self.SMASH_PX) is not None
+                and rng.random() < t['kit']):
+            fingers.tap(CALL)
 
         # what the Phantom's player has cast: out of a strike's ring, away from a blink's outline
+        # -- each read once: whether it is dodged is decided when it is first seen, not rolled
+        # every frame, which made a NORMAL bot dodge all but 4 of 28 strikes
         for e in (sim.phantoms() if hasattr(sim, 'phantoms') else ()):
             for h in getattr(e, 'haunts', ()):
+                key = (h['kind'], round(h['x']), round(h['y']))
+                if key not in self._reads:
+                    self._reads[key] = rng.random() < self.DODGE_BASE + self.DODGE_KIT * t['kit']
+                if not self._reads[key]:
+                    continue
                 near = abs(h['x'] - p.world_x)
                 soon = h['frames'] < 10 + t['reaction']
-                if h['kind'] == 'strike' and near < VERSUS_STRIKE_RADIUS + 30 and soon and rng.random() < t['kit']:
+                if h['kind'] == 'strike' and near < VERSUS_STRIKE_RADIUS + 30 and soon:
                     fingers.tap(DASH)
-                elif h['kind'] == 'blink' and 0 < h['x'] - p.world_x < 160 and soon and rng.random() < t['kit']:
+                elif h['kind'] == 'blink' and 0 < h['x'] - p.world_x < 160 and soon:
                     fingers.tap(JUMP, 10)
+        if len(self._reads) > 64:
+            self._reads.clear()
 
-        # the Phantom, behind
+        # the Phantom, behind.  A dash taken within DASH_CHAIN_FRAMES of the last coming back is a
+        # tired one that leaves the runner winded at 60% pace: the bots pressed it the moment it
+        # was ready, every time, and wore themselves out until a shared screen left them behind.
+        # So they wait for it to be fresh, as a player who knows it does -- unless it is now or never.
         gap = seen['chaser']
         dash_ready = p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
+        fresh = dash_ready and getattr(p, '_since_ready', DASH_CHAIN_FRAMES + 1) > DASH_CHAIN_FRAMES
         shot_ready = p.can_shoot and p.fireball_cooldown == 0
-        if 0 < gap < t['dash_at'] and dash_ready and rng.random() < 0.1 + 0.3 * t['kit']:
+        if 0 < gap < t['dash_at'] and (fresh or (dash_ready and gap < self.CAUGHT_PX)) \
+                and rng.random() < 0.1 + 0.3 * t['kit']:
+            fingers.tap(DASH)
+        # slipping off the back of a shared screen, which is out: the dash forward
+        edge = p.world_x - sim.camera.x - VERSUS_EDGE_PX
+        if getattr(sim, 'rules', None) is not None and (
+                (fresh and edge < self.EDGE_DANGER_PX) or (dash_ready and edge < self.EDGE_LAST_PX)):
             fingers.tap(DASH)
         if 0 < gap < t['shoot_at'] and shot_ready and rng.random() < 0.04 + 0.12 * t['kit']:
             fingers.tap(SHOOT)
@@ -205,12 +258,13 @@ class RunnerBot:
                 if prey:
                     e = min(prey, key=lambda e: abs(e.world_x - p.world_x))
                     ahead = e.world_x - p.world_x
-                    if ahead > 140 and dash_ready and rng.random() < 0.06 + 0.2 * t['kit']:
+                    if ahead > 140 and fresh and rng.random() < 0.06 + 0.2 * t['kit']:
                         fingers.tap(DASH)
                     if 0 < ahead < 110 and e.y < p.y - p.height and p.on_ground and rng.random() < 0.3 + 0.7 * t['kit']:
                         fingers.tap(JUMP, 10)
-            elif (seat.super_charge >= SUPER_CHARGE and 0 < gap < 450
-                    and rng.random() < 0.03 * t['kit']):
+            elif seat.super_charge >= SUPER_CHARGE and (
+                    (0 < gap < 450 and rng.random() < 0.03 * t['kit'])
+                    or (0 < gap < self.CAUGHT_PX and rng.random() < t['kit'])):   # about to be caught: now
                 fingers.tap(BOMB)
 
         # the trap: hold back a moment and throw it, with the Phantom near
@@ -244,7 +298,11 @@ class PhantomBot:
     PLANS = (('wall', VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES, 150, WALL),
              ('strike', VERSUS_STRIKE_COST, VERSUS_STRIKE_TELL_FRAMES, 0, STRIKE),
              ('blink', VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, 70, BLINK))
-    FLEE_DODGE_PX = 130             # hunted: it jumps its hunter only once they are this close...
+    FAR_PX = 480                    # this far behind the runner it is after, it wants to blink back in
+    JUMP_NEAR_PX = 260              # it jumps up to a runner above it only from this near
+    STRIKE_FROM_PX = 360            # nearer than this, a strike to slow them comes before a wall
+    AIM_GIVE_UP = 90               # frames it will wait for a spot to aim at to come on screen
+    FLEE_DODGE_PX = 130            # hunted: it jumps its hunter only once they are this close...
     FLEE_HOP_GAP = 90               # ...and not again for this many frames
 
     def __init__(self, level='normal', seed=0):
@@ -258,6 +316,7 @@ class PhantomBot:
         self._back = False
         self._plan = None                   # (kind, tell, lead px, key, aim error) it is lining up
         self._flee_hop = 0                  # hunted: frames before it will jump its hunter again
+        self._aiming = 0                    # frames spent lining up the plan
         self._frame = None
 
     def __call__(self, sim, seat, body):
@@ -292,15 +351,15 @@ class PhantomBot:
             if (lo < dx < hi and abs(dy) < 50 and body.pounce_ready() and not target.invincible
                     and fingers.free(DASH)):
                 fingers.tap(DASH)
-            if dy < -70 and body.on_ground:
+            # up to a runner above it, only once it is near them: it jumped at every runner on a
+            # ledge anywhere ahead, 40 times a round, and bounced along the street
+            near = abs(dx) < self.JUMP_NEAR_PX
+            if dy < -70 and body.on_ground and near:
                 fingers.tap(JUMP)
-            elif not body.on_ground and body.vy > 0 and dy < -40 and body.air_jumps > 0:
+            elif not body.on_ground and body.vy > 0 and dy < -40 and body.air_jumps > 0 and near:
                 fingers.tap(JUMP)
-            if self._plan is None and not body.stunned and not body.jammed and rng.random() < t['cast']:
-                can = [p for p in self.PLANS if body.dread >= p[1] and (p[0] != 'blink' or (body.blink_ready() and dx > 260))]
-                if can:
-                    kind, _, tell, lead, key = rng.choice(can)
-                    self._plan = (kind, tell, lead, key, rng.uniform(-t['aim'], t['aim']))
+            if self._plan is None and not body.stunned and not body.jammed:
+                self._plan = self._choose(body, dx, rng, t)
         # the Eye: to where the runner will be when the cast lands, and cast once it is there
         also = set()
         if self._plan is not None:
@@ -314,15 +373,52 @@ class PhantomBot:
             if want_x > ex + reach: also.add(EYE_RIGHT)
             if want_y < ey - reach: also.add(EYE_UP)
             if want_y > ey + reach: also.add(EYE_DOWN)
-            if not also & {EYE_LEFT, EYE_RIGHT, EYE_UP, EYE_DOWN} or not (0 < want_x < 1280):
+            # cast once the Eye is there.  A spot off the screen it waits on, and gives up after a
+            # while: it cast wherever the Eye happened to be, and five strikes in six hit no one
+            reachable = VERSUS_EYE_MARGIN < want_x < WIDTH - VERSUS_EYE_MARGIN
+            self._aiming += 1
+            if reachable and not also & {EYE_LEFT, EYE_RIGHT, EYE_UP, EYE_DOWN}:
                 if fingers.free(key):
                     fingers.tap(key)
+                self._plan = None
+            elif self._aiming > self.AIM_GIVE_UP:
                 self._plan = None
         if self._back:
             also.add(BACK)
         if self._sprint and fingers.free(DASH):
             also.add(DASH)
         return Held(fingers.held(also))
+
+    def _choose(self, body, dx, rng, t):
+        """What to line up this think, or None.  Left far behind -- held at the screen's edge,
+        where it spent a third of every round out of the chase -- it blinks back in, and saves its
+        Dread for that rather than spend it on walls it is too far back to use."""
+        can_blink = body.dread >= VERSUS_BLINK_COST and body.blink_ready()
+        if dx > self.FAR_PX:
+            if can_blink and rng.random() < t['catch_up']:
+                return self._plan_of('blink', rng, t)
+            if body.blink_ready():
+                return None                                 # saving up for it
+        if rng.random() >= t['cast']:
+            return None
+        # By how far off it is, as a player plays it: in reach of a strike, the strike, which slows
+        # them for the pounce; further, a wall in their way to make up the ground; a blink once
+        # it is far enough to be worth one.  It picked one of the three at random.
+        if dx <= 0:
+            return None
+        order = ('strike', 'wall') if dx < self.STRIKE_FROM_PX else ('wall', 'strike')
+        if can_blink and dx > 260:
+            order = ('blink',) + order
+        for kind in order:
+            cost = next(p[1] for p in self.PLANS if p[0] == kind)
+            if body.dread >= cost:
+                return self._plan_of(kind, rng, t)
+        return None
+
+    def _plan_of(self, kind, rng, t):
+        _, _, tell, lead, key = next(p for p in self.PLANS if p[0] == kind)
+        self._aiming = 0
+        return (kind, tell, lead, key, rng.uniform(-t['aim'], t['aim']))
 
 
 def make(role, level, seed):

@@ -136,6 +136,27 @@ def _do(p, step):
         _eye_to_lead(p)
         _tap(p, CALL)
         _hold(p, (), game.VERSUS_STRIKE_TELL_FRAMES + 4)
+    elif step == 'combo':
+        for _ in range(4):
+            for _ in range(240):                    # them running on the street
+                r = _runner(p)
+                if r.invincible == 0 and r.y == game.GROUND_Y and not p.sim.enemy.stunned:
+                    break
+                p.update(STEP)
+            _eye_to_lead(p)
+            _tap(p, CALL)                           # the strike...
+            for _ in range(game.VERSUS_STRIKE_TELL_FRAMES + 60):
+                if p._achieved:
+                    break
+                if p.sim.seats[1].snared and p.in_reach():
+                    _hold(p, (), 1)                 # let go of the sprint...
+                    _tap(p, DASH)                   # ...and, slowed, the pounce as POUNCE REACH lights
+                    _hold(p, (), 30)
+                    break
+                hit = p.sim.seats[1].snared > 0     # the strike falls where the Eye is: sprint once it has
+                _hold(p, [DASH] if hit else [], 1)  # (held, not tapped: no stray pounce)
+            if p._achieved:
+                break
     elif step == 'blink':
         _eye_to_lead(p, 120, game.GROUND_Y - 30)    # past where they will be when you land
         _tap(p, SUPER)
@@ -162,10 +183,11 @@ def _do(p, step):
             if p._achieved:
                 break
     elif step == 'reversal':
-        for _ in range(int(game.REVERSAL_S * 60) + 120):     # hunted: away from them until it ends
-            if p._achieved:
+        for _ in range(3 * (int(game.REVERSAL_S * 60) + 120)):   # hunted: away from them until it ends,
+            if p._achieved:                                     # sprinting as they close (the tank is 3 s)
                 break
-            _hold(p, [DASH], 1)
+            close = abs(_runner(p).world_x - p.sim.enemy.world_x) < 220
+            _hold(p, [DASH] if close else [], 1)
     elif step == 'trap':
         for _ in range(240):                        # it is thrown; jump it as it comes
             t = p.sim.seats[1].trap
@@ -187,7 +209,7 @@ def test_it_opens_on_what_the_phantom_is_for_with_the_world_held(p, monkeypatch)
     assert p.practice_step() == 'goal' and p.sim.frame == frame         # it waits for you, the world held
     p.draw()
     said = " | ".join(drawn)
-    assert "YOU ARE THE PHANTOM" in said and "CLOCK" in said and "CATCH" in said and "EDGE" in said
+    assert "YOU ARE THE PHANTOM" in said and "CLOCK" in said and "CATCH" in said and "HOLDS OUT" in said
     assert p.focus == 'begin'
     _hold(p, (), 1)
     monkeypatch.setattr(p, '_controls', lambda d: {'select'} if d == KEYBOARD else set())
@@ -204,7 +226,7 @@ def test_each_move_waits_until_it_is_done_then_the_next_comes(p):
         _next(p)
         assert p.practice_step() != step, (step, p.note_words())
     order.append(p.practice_step())
-    assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'blink', 'turn', 'meet', 'trap',
+    assert order == ['goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'combo', 'blink', 'turn', 'meet', 'trap',
                      'reversal', 'catch']
 
 
@@ -366,7 +388,7 @@ def test_a_stuck_player_is_told_more_after_a_while(p):
 
 def test_what_matters_on_the_hud_is_pointed_at_in_its_step(p):
     wanted = {'sprint': {'tank'}, 'pounce': {'pounce', 'reach'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
-              'strike': {'eye', 'dread', 'lead', 'pips'}, 'blink': {'eye', 'dread', 'lead'}, 'turn': set(), 'meet': {'eye', 'aim'},
+              'strike': {'eye', 'dread', 'lead', 'pips'}, 'combo': {'eye', 'lead', 'reach'}, 'blink': {'eye', 'dread', 'lead'}, 'turn': set(), 'meet': {'eye', 'aim'},
               'trap': {'trap'}, 'reversal': {'hunted', 'tank'},
               'catch': {'reach', 'dread', 'hunted', 'trap'}}
     for step, marks in wanted.items():
@@ -584,7 +606,7 @@ def test_pounce_reach_lights_when_they_are_in_it(p):
 
 def test_the_hunt_names_the_buttons_of_its_moves(p):
     words = p.why_words('catch')
-    assert "Q" in words and "F" in words and "LEFT SHIFT" in words
+    assert "(Q)" in words and "(B)" in words and "LEFT SHIFT" in words
 
 
 def test_turning_back_is_taught_where_it_is_needed(p):
@@ -779,7 +801,7 @@ def test_their_reversal_is_met_once_before_the_hunt_and_passes_once_it_ends(p):
     _at(p, 'reversal')
     e = p.sim.enemy
     assert e.fleeing > 0                                    # the hunt is on you
-    assert str(int(game.REVERSAL_S)) in p.why_words() and "UNTIL IT ENDS" in p.cue_words()
+    assert "hunted" in p.callouts() and "UNTIL IT ENDS" in p.cue_words()     # its seconds: the HUNTED clock
     _do(p, 'reversal')
     assert p._achieved and e.fleeing == 0
 
@@ -1076,3 +1098,92 @@ def test_labels_keep_off_your_eye_even_where_it_is_not_ringed(p):
     _at(p, 'pounce')
     p.draw()
     assert 'eye' in [what for what, _ in p._shapes]
+
+
+# ---- the tenth judge (7.7): the game's real combo, strike then pounce, never practised; a hunt
+# that said CATCH THEM under a Reversal; why-lines too long to read on the run --------------------
+
+def test_strike_then_pounce_is_learned_right_after_the_strike(p):
+    assert p.STEPS.index('combo') == p.STEPS.index('strike') + 1
+
+
+def test_the_combo_runner_runs_at_full_speed_until_hit(p):
+    _at(p, 'combo')
+    _hold(p, (), 30)
+    assert p.sim.seats[1].snared == 0
+
+
+def test_the_combo_passes_on_a_pounce_that_catches_them_slowed(p):
+    _at(p, 'combo')
+    _do(p, 'combo')
+    assert p._achieved
+
+
+def test_in_the_combo_a_touch_without_the_hit_catches_no_one(p):
+    _at(p, 'combo')
+    e, r = p.sim.enemy, _runner(p)
+    contacts = e.contact_count
+    for _ in range(3):
+        r.world_x, r.y, r.invincible = e.world_x + 5, e.y, 0
+        p.update(STEP)
+    assert e.contact_count == contacts and not p._achieved
+
+
+def test_the_combo_s_cue_names_both_buttons(p):
+    words = p.cue_words('combo')
+    assert "B" in words and "LEFT SHIFT" in words and "POUNCE" in words
+
+
+def test_the_hunt_s_reversal_takes_over_the_cue_and_drops_the_reach_mark(p):
+    _at(p, 'catch')
+    p._countdown = 0
+    e, r = p.sim.enemy, _runner(p)
+    p.update(STEP)
+    e.world_x = r.world_x - 100
+    p.update(STEP)
+    assert e.fleeing > 0
+    assert "REVERSAL" in p.cue_words() and 'reach' not in p.callouts()
+
+
+@pytest.mark.parametrize('step', ['sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'combo', 'blink', 'turn',
+                                  'meet', 'trap', 'reversal'])
+def test_every_why_line_is_eight_words_or_fewer(p, step):
+    """Read on the run.  (The hunt's names its buttons, and is read under the 3-2-1, the world held.)"""
+    assert len(p.why_words(step).split()) <= 8, p.why_words(step)
+
+
+@pytest.mark.parametrize('step', ['eye', 'wall', 'strike'])
+def test_the_eye_s_ring_stays_over_the_cue(p, monkeypatch, step):
+    rings, real = [], game.gfx.circle
+    monkeypatch.setattr(game.gfx, 'circle', lambda s, c, at, r, *a, **k: rings.append((at, r)) or real(s, c, at, r, *a, **k))
+    _at(p, step)
+    p.sim.enemy.eye[:] = [game.WIDTH // 2, game.GROUND_Y - 4]     # on the street
+    p._shown = 0.5
+    p.draw()
+    big = [ring for ring in rings if ring[1] >= 20]
+    assert big and all(y + r <= p.CUE_TOP for (x, y), r in big), big
+
+
+def test_the_loss_card_s_advice_is_the_hunt_s(p):
+    p.result = 'runner'
+    said = " ".join(words for words, _, _ in p._match_lines())
+    assert "TURN BACK" in said
+
+
+def test_the_first_card_is_three_lines_under_its_title(p):
+    lines = p._goal_lines()
+    assert len(lines) <= 5, lines                           # LEARN THE PHANTOM, the title, three lines
+
+
+def test_in_reach_stays_dark_while_a_pounce_would_land_on_their_invincible_blink(p):
+    """A hit leaves them untouchable 30 of its 60 slowed frames: IN REACH lit over that lit for
+    pounces that passed through them."""
+    _at(p, 'pounce')
+    e, r = p.sim.enemy, _runner(p)
+    p.update(STEP)
+    e.facing = 1
+    r.world_x, r.y = e.world_x + 50, e.y
+    r.invincible = 0
+    assert p.in_reach()
+    r.invincible = game.SHOT_INVINCIBLE_FRAMES
+    assert not p.in_reach()

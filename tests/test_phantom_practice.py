@@ -255,7 +255,7 @@ def test_the_pounce_is_learned_on_a_slowed_runner_and_says_why(p):
 def test_a_strike_that_hits_opens_a_pounce_on_them(p):
     _at(p, 'strike')
     _do(p, 'strike')
-    assert p._achieved and "POUNCE" in p.note_words()
+    assert p._achieved and "IN REACH" in p.note_words()
     e, r = p.sim.enemy, _runner(p)
     contacts = e.contact_count
     for _ in range(3):
@@ -369,7 +369,8 @@ def test_a_stuck_player_is_told_more_after_a_while(p):
 def test_what_matters_on_the_hud_is_pointed_at_in_its_step(p):
     wanted = {'sprint': {'tank'}, 'pounce': {'pounce', 'reach'}, 'eye': {'eye'}, 'wall': {'eye', 'dread', 'lead'},
               'strike': {'eye', 'dread', 'lead', 'pips'}, 'blink': {'eye', 'dread', 'lead'}, 'turn': set(), 'meet': {'eye', 'aim'},
-              'trap': {'trap'}, 'reversal': {'hunted'}, 'catch': {'reach', 'dread', 'hunted'}}
+              'trap': {'trap'}, 'reversal': {'hunted', 'tank'},
+              'catch': {'reach', 'dread', 'hunted', 'trap'}}
     for step, marks in wanted.items():
         _at(p, step)
         assert p.callouts() == marks, step
@@ -918,3 +919,77 @@ def test_a_strike_that_hits_leaves_time_to_pounce_them(p):
     for _ in range(int(2.0 * 60)):
         p.update(STEP)
     assert p.practice_step() == 'strike'                    # still open: POUNCE NOW
+
+
+# ---- the eighth judge (7.7): a strike's pounce promised from 400 px, labels printed on labels and
+# off the screen, a Reversal asking 6 s of sprint of a 3 s tank, the hunt's trap unringed ---------
+
+def _labels_apart(p):
+    """Every label the lesson put on the street: on the screen, over the cue, and none on another
+    or on a name tag."""
+    p.draw()
+    placed = p._placed
+    screen = pygame.Rect(0, 0, game.WIDTH, p.CUE_TOP)
+    for k, (name, rect) in enumerate(placed):
+        assert screen.contains(rect), (name, rect)
+        for other_name, other in placed[:k]:
+            assert not rect.colliderect(other), (name, other_name)
+        for what, shape in p._shapes:                       # nor on a ring, the ghost, a body
+            assert not rect.colliderect(shape), (name, what)
+
+
+@pytest.mark.parametrize('step', ['eye', 'wall', 'strike', 'blink', 'meet', 'pounce', 'trap', 'reversal'])
+def test_no_label_lands_on_another_or_off_the_screen(p, step):
+    _at(p, step)
+    for k in range(150):
+        p.update(STEP)
+        if k % 15 == 0:
+            if step == 'meet':                              # the Eye near BLINK HERE and the screen's edge
+                p.sim.enemy.eye[:] = [game.WIDTH - game.VERSUS_EYE_MARGIN, game.GROUND_Y - 10]
+                p._shown = 0.5
+            _labels_apart(p)
+
+
+def test_a_strike_s_hit_shows_the_pounce_s_reach_and_says_close_in(p):
+    _at(p, 'strike')
+    _do(p, 'strike')
+    assert 'reach' in p.callouts() and "CLOSE IN" in p.note_words()
+
+
+def test_the_reversal_fits_the_sprint_tank(p):
+    assert 'tank' in p.CALLOUTS['reversal']
+    assert f"{game.VERSUS_SPRINT_S:g} S" in p.why_words('reversal')
+
+
+def test_the_hunt_s_trap_is_ringed_and_said(p):
+    _at(p, 'catch')
+    p._countdown = 0
+    assert 'trap' in p.callouts()
+    e, r = p.sim.enemy, _runner(p)
+    p._shown = versus_game.PRACTICE_HUNT_TRAP_AFTER_S
+    for _ in range(300):
+        e.world_x = r.world_x - 250
+        p.update(STEP)
+        if p.sim.seats[1].trap is not None:
+            break
+    p.update(STEP)
+    assert "TRAP" in p.note_words()
+
+
+def test_the_pounce_claims_no_far_reach_and_a_short_lunge_says_close_in(p):
+    assert "FAR" not in p.why_words('pounce')
+    _at(p, 'pounce')
+    p._lunge_near = 150
+    p.update(STEP)
+    assert "CLOSE IN" in p.note_words()
+
+
+def test_jump_now_is_said_when_the_trap_is_one_jump_ahead(p):
+    _at(p, 'trap')
+    seat, e = p.sim.seats[1], p.sim.enemy
+    for _ in range(300):
+        p.update(STEP)
+        t = seat.trap
+        if t is not None and t.state == 'armed' and 0 < t.x - e.world_x < 95:
+            break
+    assert p.trap_jump_now() and "JUMP NOW" in p.note_words()

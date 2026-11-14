@@ -81,7 +81,7 @@ def test_power_ups_come_about_as_often_as_before(worlds):
 
 
 def _drawn_extent(ptype):
-    """How wide and tall a power-up's white outline is drawn, glow left out."""
+    """How wide and tall a power-up's capsule is drawn, glow left out."""
     surf = g.pygame.Surface((200, 200), g.pygame.SRCALPHA)
     pu = g.PowerUp(100, 100, ptype)
     pu.phase = 0.0
@@ -90,7 +90,7 @@ def _drawn_extent(ptype):
     for x in range(200):
         for y in range(200):
             r, gr, b, a = surf.get_at((x, y))
-            if a > 200 and min(r, gr, b) > 230:
+            if a > 200:
                 xs.append(x)
                 ys.append(y)
     return max(xs) - min(xs) + 1, max(ys) - min(ys) + 1

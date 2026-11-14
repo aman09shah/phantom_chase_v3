@@ -46,7 +46,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
-from phantom_chase import coin_art, glyphs, movelist
+from phantom_chase import coin_art, glyphs, movelist, powerup_art
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -1687,7 +1687,6 @@ class PowerUp:
         'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': HEAL_PIPS},
         'surge': {'color': (255, 220, 60), 'duration': 0},     # a bulkhead ledge's charge cell
     }
-    HEAL_SPAN, HEAL_ARM = 15, 5         # the heal's plus: 30 px across, arms 10 thick
 
     def __init__(self, x, y, ptype, chunk_id=0, rng=random):
         self.x = x; self.y = y
@@ -1701,36 +1700,9 @@ class PowerUp:
         sx = self.x - cam_x
         if -30 < sx < WIDTH + 30:
             fy = self.y + math.sin(t*2+self.phase)*8
-            col = self.info['color']
-            pulse = abs(math.sin(t*3+self.phase))*6
-            if self.ptype == 'heal':
-                # A big plus, outlined as one shape: the thing you need when you are low on
-                # pips was the smallest thing on the street, at 14 px against the others' 24.
-                gfx.blit(surface, glow_circle(56, int(22 + pulse), (*col, 70)), (int(sx - 28), int(fy - 28)))
-                a, b = self.HEAL_ARM, self.HEAL_SPAN
-                cross = [(sx - a, fy - b), (sx + a, fy - b), (sx + a, fy - a), (sx + b, fy - a),
-                         (sx + b, fy + a), (sx + a, fy + a), (sx + a, fy + b), (sx - a, fy + b),
-                         (sx - a, fy + a), (sx - b, fy + a), (sx - b, fy - a), (sx - a, fy - a)]
-                cross = [(int(x), int(y)) for x, y in cross]
-                gfx.polygon(surface, col, cross)
-                gfx.polygon(surface, WHITE, cross, 2)
-            elif self.ptype == 'surge':
-                # A charge cell, for the Reversal's meter: a battery standing up, three bars lit in
-                # turn, so it is not read as the speed boost's yellow diamond
-                gfx.blit(surface, glow_circle(56, int(22 + pulse), (*col, 70)), (int(sx - 28), int(fy - 28)))
-                body = pygame.Rect(int(sx) - 10, int(fy) - 14, 20, 28)
-                gfx.rect(surface, (30, 26, 10), body, border_radius=4)
-                gfx.rect(surface, WHITE, (body.centerx - 4, body.top - 4, 8, 4), border_radius=1)
-                lit = int(t * 3 + self.phase) % 4
-                for k in range(3):
-                    gfx.rect(surface, col if k < lit or lit == 0 else (110, 90, 30),
-                             (body.left + 4, body.bottom - 8 - k * 8, 12, 5), border_radius=1)
-                gfx.rect(surface, WHITE, body, 2, border_radius=4)
-            else:
-                gfx.blit(surface, glow_circle(40, int(16+pulse), (*col, 60)), (int(sx-20), int(fy-20)))
-                pts = [(sx, fy-12), (sx+10, fy), (sx, fy+12), (sx-10, fy)]
-                gfx.polygon(surface, col, [(int(p[0]),int(p[1])) for p in pts])
-                gfx.polygon(surface, WHITE, [(int(p[0]),int(p[1])) for p in pts], 2)
+            # A hex capsule with its own picture on it (phantom_chase/powerup_art.py): shield,
+            # speed and magnet were one diamond in three colours
+            powerup_art.draw(surface, int(sx), int(fy), self.ptype)
 
 
 # ============================================================================

@@ -515,6 +515,26 @@ def _gun(c, s, S):
     pygame.draw.circle(s, WHITE, (S / 2, S / 2), S * 0.08)
 
 
+def _heal(c, s, S):
+    """The heal: a plus, its core white."""
+    a, b, m = S * 0.16, S * 0.42, S / 2
+    rr = max(1, round(S * 0.05))
+    pygame.draw.rect(s, c, (m - a, m - b, 2 * a, 2 * b), border_radius=rr)
+    pygame.draw.rect(s, c, (m - b, m - a, 2 * b, 2 * a), border_radius=rr)
+    pygame.draw.rect(s, WHITE, (m - a * 0.35, m - b * 0.8, a * 0.7, b * 1.6))
+    pygame.draw.rect(s, WHITE, (m - b * 0.8, m - a * 0.35, b * 1.6, a * 0.7))
+
+
+def _surge(c, s, S):
+    """The surge: a charge cell standing up, three bars lit."""
+    body = pygame.Rect(S * 0.28, S * 0.16, S * 0.44, S * 0.76)
+    pygame.draw.rect(s, WHITE, (S * 0.42, S * 0.06, S * 0.16, S * 0.12), border_radius=max(1, round(S * 0.03)))
+    pygame.draw.rect(s, WHITE, body, max(1, round(S * 0.07)), border_radius=max(1, round(S * 0.08)))
+    for k in range(3):
+        pygame.draw.rect(s, c, (body.x + S * 0.08, body.bottom - S * 0.08 - (k + 1) * S * 0.2,
+                                body.w - S * 0.16, S * 0.15), border_radius=max(1, round(S * 0.03)))
+
+
 def _trap(c, s, S):
     """The trap: a mine on its base, two prongs and a lit core (phantom_chase/trap.py draws it so)."""
     w = max(1, round(S * 0.08))
@@ -553,9 +573,10 @@ def _jam(c, s, S):
 
 
 ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun,
-         'trap': _trap, 'jam': _jam, 'jet': _jet}
+         'trap': _trap, 'jam': _jam, 'jet': _jet, 'heal': _heal, 'surge': _surge}
 ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED,
-               'trap': TRAP_COLOUR, 'jam': TRAP_COLOUR, 'jet': JET_COLOUR}
+               'trap': TRAP_COLOUR, 'jam': TRAP_COLOUR, 'jet': JET_COLOUR, 'heal': NEON_GREEN,
+               'surge': (255, 220, 60)}
 
 
 @cached(32)

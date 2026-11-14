@@ -46,7 +46,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
-from phantom_chase import glyphs, movelist
+from phantom_chase import coin_art, glyphs, movelist
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -1672,11 +1672,7 @@ class Coin:
         sx = self.x - cam_x
         if -30 < sx < WIDTH + 30:
             fy = self.y + math.sin(t*3+self.phase)*5
-            gr = 12 + abs(math.sin(t*4+self.phase))*5
-            gfx.blit(surface, glow_circle(30, int(gr), (*NEON_YELLOW, 80)), (int(sx-15), int(fy-15)))
-            gfx.circle(surface, NEON_YELLOW, (int(sx), int(fy)), 8)
-            gfx.circle(surface, WHITE, (int(sx), int(fy)), 8, 2)
-            gfx.circle(surface, NEON_RED, (int(sx), int(fy)), 4)
+            coin_art.draw(surface, int(sx), int(fy), spin=coin_art.spin_at(t, self.phase))
 
 
 # ============================================================================
@@ -3782,7 +3778,7 @@ class ChaserEnemy:
             self.contact_count += 1   # reward signal (env diffs this)
             if player.shield_timer <= 0:
                 player.take_hit(PHANTOM_CONTACT_DAMAGE, 'phantom')
-                sound.play('damage')
+                sound.play('damage')
                 particles.emit(player.world_x, player.y - player.height//2, 8, NEON_RED,
                               speed=(2,5), life=(10,20), size=(2,5))
             player.invincible = HIT_INVINCIBLE_FRAMES
@@ -7573,7 +7569,7 @@ class SimCore:
         p.dash_fatigue = p._fatigue_before
         p.dash_cooldown = p.dash_cooldown_now = int(p.dash_cooldown_max * (1 + DASH_FATIGUE_STEP * p.dash_fatigue))
         self.sound.play('perfect')
-        self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_CYAN, speed=(3, 7), life=(12, 24), size=(2, 5))
+        self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_CYAN, speed=(3, 7), life=(12, 24), size=(2, 5))
 
     def _exposed_perfect(self, events):
         """A dash that meets a jammed, EXPOSED Phantom -- or comes within PERFECT_TELL_PX of it --
@@ -7764,7 +7760,7 @@ class SimCore:
             e.glide_from(*was, REVERSAL_FLIGHT_FRAMES, REVERSAL_THROW_ARC_PX)     # thrown out over the runner
         events['super'] = 'reversal'
         self.sound.play('powerup')
-        self.sound.play('perfect')
+        self.sound.play('perfect')
 
     def _flee(self, e, events, runners):
         """A hunted Phantom's turn: it flees (one the game plays), or flies itself (a person's),
@@ -7814,7 +7810,7 @@ class SimCore:
         x, y = e.world_x, e.y - e.height / 2
         self.blasts.append(Blast(x, y))
         self.sound.play('enemy_hit')
-        self.sound.play('coin')
+        self.sound.play('coin')
         self.particles.emit(x, y, 20, NEON_CYAN, speed=(4, 10), life=(12, 26), size=(2, 5), gravity=0)
         self.particles.emit(x, y, 12, NEON_YELLOW, speed=(2, 7), life=(14, 28), size=(2, 4), angles=(200, 340))
         if n >= REVERSAL_STRIKES:
@@ -7849,7 +7845,7 @@ class SimCore:
         self._put_behind(e, REVERSAL_BANISH_PX, REVERSAL_BANISH_STUN, REVERSAL_BANISH_ARC_PX)
         events['super'] = 'banished'
         self.sound.play('damage')
-        self.sound.play('powerup')
+        self.sound.play('powerup')
 
     def _escape(self, e, events, runners):
         """Out of time.  One the game plays slips back behind its hunter; a person's stays where
@@ -7884,7 +7880,7 @@ class SimCore:
             self.setpiece = None
             self.setpieces_done.discard(self.district)
             events['setpiece'] = ('cancel', kind)
-        self.sound.play('enemy_hit')
+        self.sound.play('enemy_hit')
         self.particles.emit(e.world_x, e.y - e.height // 2, 22, traps.COLOUR, speed=(2, 7), life=(12, 26),
                             size=(2, 5))
         self.particles.emit(e.world_x, e.y - e.height // 2, 10, WHITE, speed=(3, 8), life=(8, 16), size=(1, 3))
@@ -7929,7 +7925,7 @@ class SimCore:
             self.rubble.append(shatter.Rubble.from_wall(left, right, seed=self.bulkheads_broken))
             self.particles.emit((left + right) / 2, GROUND_Y - 120, 24, (255, 190, 90),
                                 speed=(4, 11), life=(10, 22), size=(1, 3), angles=(-80, 20), gravity=0.25)
-        self.bulkheads_broken += 1
+        self.bulkheads_broken += 1
         self.sound.play('smash')
 
     def _update_lasers(self, events):
@@ -7962,7 +7958,7 @@ class SimCore:
             if pr.colliderect(beam) and p.invincible == 0:
                 if p.shield_timer <= 0:
                     p.take_hit(LASER_GATE_DAMAGE, 'laser_gate')
-                    self.sound.play('damage')
+                    self.sound.play('damage')
                     self.particles.emit(p.world_x, p.y - p.height // 2, 12, (255, 90, 120),
                                         speed=(2, 6), life=(10, 20), size=(2, 4))
                 p.invincible = HIT_INVINCIBLE_FRAMES
@@ -8040,7 +8036,7 @@ class SimCore:
         pip, the end of the run.  It used to be the end of the run whatever was left."""
         p = self.player
         p.take_hit(PIT_DAMAGE, 'pit')
-        self.sound.play('damage')
+        self.sound.play('damage')
         if p.health > 0:
             self.respawn_past_gap()
             p.invincible = HIT_INVINCIBLE_FRAMES
@@ -8340,7 +8336,7 @@ class SimCore:
                 padd.fire()
                 self.player.launch()
                 self.pads_taken += 1
-                self.sound.play('launch')
+                self.sound.play('launch')
                 self.particles.emit(padd.x, padd.y, 14, (0, 255, 170),
                                     speed=(3, 8), life=(12, 26), size=(2, 6), angles=(240, 300))
                 break
@@ -8378,7 +8374,7 @@ class SimCore:
                 if pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0:
                     if self.player.shield_timer <= 0:
                         self.player.take_hit(obs.info['damage'], 'spikes')
-                        self.sound.play('damage')
+                        self.sound.play('damage')
                         self.particles.emit(self.player.world_x, self.player.y, 8, NEON_RED,
                                             speed=(2, 5), life=(10, 20), size=(2, 5))
                     self.player.invincible = HIT_INVINCIBLE_FRAMES
@@ -8481,7 +8477,7 @@ class SimCore:
             self.sound.play('phantom_charge')   # a shot is coming: heard as well as seen
             e.shot_charge_started = False
         if e.shot_landed:              # landed as every other hit does
-            self.sound.play('damage')
+            self.sound.play('damage')
             self.particles.emit(self.player.world_x, self.player.y - self.player.height // 2, 8,
                                 NEON_RED, speed=(2, 5), life=(10, 20), size=(2, 5))
             e.shot_landed = False
@@ -8568,7 +8564,7 @@ class SimCore:
 
     def _land_strike(self, e, h):
         self.haunt_events.append(('land', 'strike', h['x'], h['y']))
-        self.sound.play('explosion')
+        self.sound.play('explosion')
         self.particles.emit(h['x'], h['y'], 26, NEON_RED, speed=(3, 9), life=(12, 30), size=(3, 8), angles=(0, 360))
         for seat in self.runners:
             p = seat.player
@@ -10175,7 +10171,7 @@ class Game:
             i, kind, _ = self._tutorial_card        # ...and the card has had its say: hidden for the
             self._tutorial_card = (i, kind, self.game_time - self.TUTORIAL_CARD_S)   # wait, it came back after
         elif news == 'failed':
-            self.sound.play('damage')
+            self.sound.play('damage')
             self._tut_say = None                    # nothing said before it stays up over the cross
         elif news == 'respawn':
             self._tut_say = ("CHECKPOINT", self.game_time, NEON_CYAN)
@@ -12413,7 +12409,7 @@ class Game:
         self._death_at = (p.world_x, min(p.y, GROUND_Y) - p.height // 2)
         x, y = self._death_at
         self.particles.emit(x, y, 26, NEON_CYAN, speed=(2, 7), life=(20, 40), size=(2, 5))
-        self.particles.emit(x, y, 14, WHITE, speed=(1, 4), life=(15, 30), size=(2, 4))
+        self.particles.emit(x, y, 14, WHITE, speed=(1, 4), life=(15, 30), size=(2, 4))
 
     def _draw_death_moment(self):
         """Frozen frame, a ring spreading from where the runner fell, and the word for how."""
@@ -13066,17 +13062,8 @@ class Game:
         return surf
 
     def _draw_coin_icon(self, x, y, size=10):
-        """Draw a small animated coin icon."""
-        t = pygame.time.get_ticks() / 1000
-        glow = abs(math.sin(t * 3)) * 3
-        # Outer glow
-        gfx.blit(screen, glow_circle(size * 3, int(size + glow), (*NEON_YELLOW, 60)),
-                    (x - size * 3 // 2 + size, y - size * 3 // 2 + size))
-        # Coin body
-        gfx.circle(screen, NEON_YELLOW, (x + size, y + size), size)
-        gfx.circle(screen, WHITE, (x + size, y + size), size, 2)
-        # Inner detail
-        gfx.circle(screen, NEON_RED, (x + size, y + size), size // 2)
+        """The coin, face-on in its glow, *size* across, its box's corner at (x, y)."""
+        coin_art.draw(screen, x + size, y + size, size)
 
     PIP_W, PIP_H, PIP_GAP = 26, 14, 7
 

@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 import pygame
 
-from phantom_chase import draw as gfx
+from phantom_chase import coin_art, draw as gfx
 from phantom_chase.render import text_surface
 from phantom_chase.screen import FPS, WIDTH
 from phantom_chase.trap import COLOUR as trap_colour
@@ -469,10 +469,7 @@ def text_at(surf, words, size, colour, pos, anchor='midtop'):
 # ---- icons -----------------------------------------------------------------------------------
 
 def _coin(c, s, S):
-    m = S / 2
-    pygame.draw.circle(s, NEON_YELLOW, (m, m), S * 0.46)
-    pygame.draw.circle(s, WHITE, (m, m), S * 0.46, max(1, round(S * 0.09)))
-    pygame.draw.circle(s, NEON_RED, (m, m), S * 0.2)
+    coin_art.paint_face(s, S / 2, S / 2, S * 0.46)              # the street's coin, face-on
 
 
 def _shield(c, s, S):

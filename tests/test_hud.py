@@ -398,7 +398,7 @@ def test_a_slot_widens_the_status_plate_and_sits_inside_it(g):
 
 # ---- the Phantom's banner keeps clear of it ---------------------------------------------------
 
-ABILITIES = ["STEALTH MODE!", "RAGE BURST!", "SHIELD BREAK!", "PHASE SHIFT!"]
+ABILITIES = ["STEALTH MODE!", "RAGE BURST!", "PHASE SHIFT!"]
 BAND = (game.ChaserEnemy.BANNER_Y + game.ChaserEnemy.BANNER_LINE_Y[0],
         game.ChaserEnemy.BANNER_Y + game.ChaserEnemy.BANNER_H)
 

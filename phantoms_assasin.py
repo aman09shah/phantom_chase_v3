@@ -2788,7 +2788,7 @@ class ScriptedChaser(ChaseController):
 
 class ChaserEnemy:
     # Abilities cycle in a fixed, predictable order
-    ABILITY_CYCLE = ['stealth', 'rage', 'shield_break', 'phase_shift']
+    ABILITY_CYCLE = ['stealth', 'rage', 'phase_shift']
 
     # The chaser's controls.  Every one of these does something distinct and
     # observable — the previous set had two actions ('chase', 'use_ability')
@@ -2847,6 +2847,12 @@ class ChaserEnemy:
         self.stealth_alpha = 255  # For stealth fade
         self.rage_active = False
         self.phase_shift_active = False
+        self.erupt_x = 0.0              # where a Phase Shift comes up: a place in the street...
+        self.erupt_y = float(GROUND_Y)  # ...and the street's top there
+        self._rift_from = None          # how far the rift had to run when it went under, and in how long
+        self._rift_frames = 1
+        self._rift_runner = 0.0         # where the runner was then: their pace since sets the mark's lead
+        self.phase_event = None         # 'mark', 'erupt', 'caught' or 'dodged', for the sim to pass on
         self.ability_announce = ""; self.announce_timer = 0
         # Cycle-based activation: fixed interval, cycles through abilities in order
         self.ability_cycle_index = 0  # Index into the cycle
@@ -3256,10 +3262,6 @@ class ChaserEnemy:
         available = {'stealth'}
         if player is None or player.can_dash:
             available.add('rage')
-        # Only when there is a shield to break: it used to fill the screen with
-        # "YOUR SHIELD IS NULLIFIED!" at players who had no shield.
-        if difficulty > SHIELD_BREAK_FROM_LEVEL and (player is None or player.shield_timer > 0):
-            available.add('shield_break')
         if difficulty > PHASE_SHIFT_FROM_LEVEL: available.add('phase_shift')
 
         # Walk the master cycle to find the next available ability
@@ -3305,12 +3307,10 @@ class ChaserEnemy:
             self.ability_timer = RAGE_FRAMES
             self.rage_active = True
             self.ability_announce = "RAGE BURST!"
-        elif chosen == 'shield_break':
-            self.ability_timer = SHIELD_BREAK_FRAMES
-            self.ability_announce = "SHIELD BREAK!"
         elif chosen == 'phase_shift':
-            self.ability_timer = PHASE_SHIFT_FRAMES
+            self.ability_timer = PHASE_DIVE_FRAMES + PHASE_MARK_FRAMES + PHASE_ERUPT_FRAMES
             self.phase_shift_active = True
+            self._rift_from, self.erupt_y = None, float(GROUND_Y)
             self.ability_announce = "PHASE SHIFT!"
         self.ability_cooldown = PHANTOM_ABILITY_COOLDOWN  # after each ability ends
         self.announce_timer = 90
@@ -3341,15 +3341,13 @@ class ChaserEnemy:
                 self.speed = self.base_speed * RAGE_SPEED_MULT
                 particles.emit_trail(self.world_x, self.y - self.height//2,
                                     NEON_RED, 2, 4)
-            elif self.current_ability == 'shield_break':
-                # Nullify player's shield
-                player.shield_timer = 0
-            elif self.current_ability == 'phase_shift':
-                # Move through platforms (handled in physics)
-                particles.emit_trail(self.world_x, self.y - self.height//2,
-                                    (0, 150, 255), 1, 3)
 
             if self.ability_timer <= 0:
+                if self.current_ability == 'phase_shift':
+                    # Up through its mark and it caught no one: spent, and theirs to run past
+                    self.stunned = max(self.stunned, PHASE_SPENT_FRAMES)
+                    self.stun_count += 1
+                    self.phase_event = 'dodged'
                 self._end_ability()
         if self.ability_cooldown > 0: self.ability_cooldown -= 1
         if self.announce_timer > 0: self.announce_timer -= 1
@@ -3373,6 +3371,85 @@ class ChaserEnemy:
         self.announce_timer = 0                         # ...and so is the banner that named it
         self.pounce_tell = self.pouncing = 0
         self.haunts = []
+
+    # ---- Phase Shift: under the street, then up through it --------------------------------
+    @property
+    def buried(self):
+        """Under the street in a Phase Shift: nothing touches it, and it catches no one."""
+        return self.phase_shift_active and self.ability_timer > PHASE_ERUPT_FRAMES
+
+    @property
+    def erupting(self):
+        """Coming up through its mark: what is in the column over it is caught."""
+        return self.phase_shift_active and 0 < self.ability_timer <= PHASE_ERUPT_FRAMES
+
+    @property
+    def marking(self):
+        """Stopped under its mark, about to come up: 0 as the mark appears, 1 as it erupts."""
+        left = self.ability_timer - PHASE_ERUPT_FRAMES
+        return 1.0 - left / PHASE_MARK_FRAMES if self.buried and left <= PHASE_MARK_FRAMES else None
+
+    @property
+    def erupt_due(self):
+        """Frames until it comes up through its mark, while the mark is showing; else None."""
+        return self.ability_timer - PHASE_ERUPT_FRAMES if self.marking is not None else None
+
+    def erupt_rect(self):
+        """What the eruption catches: a column over its mark."""
+        return pygame.Rect(int(self.erupt_x) - PHASE_ERUPT_WIDTH // 2, int(self.erupt_y) - PHASE_ERUPT_HEIGHT,
+                           PHASE_ERUPT_WIDTH, PHASE_ERUPT_HEIGHT)
+
+    @staticmethod
+    def _street_near(x, platforms, obstacles=()):
+        """(x, top) of the open street nearest *x* with room for an eruption -- not over a pit,
+        and not inside a wall, a bulkhead or spikes: *x* itself if it can be."""
+        half = PHASE_ERUPT_WIDTH // 2
+        street = [p.get_rect() for p in platforms if p.height >= 100]
+        blocked = [o.get_rect() for o in obstacles or () if o.active]
+        for d in range(0, PHASE_STREET_SEARCH_PX + 1, 20):
+            for at in (x + d, x - d):
+                under = next((r for r in street if r.left + half <= at <= r.right - half), None)
+                if under is not None and not any(r.left - half - 8 < at < r.right + half + 8
+                                                 and r.bottom > under.top - PHASE_ERUPT_HEIGHT for r in blocked):
+                    return at, float(under.top)
+        return x, float(GROUND_Y)
+
+    def _ride_rift(self, player, platforms, particles, obstacles=()):
+        """One frame of a Phase Shift.  The rift runs to a mark PHASE_MARK_FRAMES of the runner's
+        full speed ahead of them, arriving as the dive ends; the mark is a place in the street
+        from then on, and it comes up through it."""
+        self.vx = self.vy = 0.0
+        self.on_ground, self._stood_on = True, None
+        left = self.ability_timer - PHASE_MARK_FRAMES - PHASE_ERUPT_FRAMES     # of the dive
+        if left >= 0:
+            full = player.scroll_speed * FULL_SPEED_MULT
+            if self._rift_from is None:
+                self._rift_runner = player.world_x
+            dived = self._rift_frames - left - 1 if self._rift_from is not None else 0
+            pace = full
+            # As they have been going, a dash's burst not counted -- unless they are holding back,
+            # which is an answer whenever it is begun: held back, they are short of a full-speed mark
+            if dived >= PHASE_PACE_FRAMES and player.holdback <= 0:
+                pace = max(PHASE_PACE_FLOOR * full, min(full, (player.world_x - self._rift_runner) / dived))
+            mark = player.world_x + PHASE_MARK_FRAMES * pace
+            if self._rift_from is None:
+                self._rift_from, self._rift_frames = mark - self.world_x, left + 1
+            self.world_x = mark - self._rift_from * left / self._rift_frames
+            self.y = self._street_near(self.world_x, platforms)[1]
+            if left == 0:
+                self.world_x, self.y = self._street_near(self.world_x, platforms, obstacles)
+                self.erupt_x, self.erupt_y = self.world_x, self.y
+                self.phase_event = 'mark'
+            particles.emit_trail(self.world_x, self.y - 2, (0, 150, 255), 1, 3)
+        else:
+            self.world_x = self.erupt_x
+            if self.ability_timer == PHASE_ERUPT_FRAMES:
+                self.phase_event = 'erupt'
+            if self.ability_timer <= PHASE_ERUPT_FRAMES:    # thrown up its pillar: it falls from the top
+                up = 1.0 - (self.ability_timer - 1) / PHASE_ERUPT_FRAMES
+                self.y = self.erupt_y - (PHASE_ERUPT_HEIGHT - self.height) * up
+                self.on_ground = False
+        self.facing = 1
 
     def flee(self, hunter, platforms=(), obstacles=()):
         """One frame of flight from *hunter*, for a Phantom the game plays: it keeps flee_lead
@@ -3544,6 +3621,10 @@ class ChaserEnemy:
         # Ability cycling: timer always ticks; activation gated by grace
         self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
         self._update_ability(player, particles)
+        if self.phase_shift_active:         # under the street: the rift is all that moves it
+            self._ride_rift(player, platforms, particles, obstacles)
+            self._after_move(player)
+            return
 
         if self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
@@ -3636,9 +3717,6 @@ class ChaserEnemy:
             # --- Platform collision ---
             for p in platforms:
                 pr = p.get_rect()
-                # During phase_shift, only collide with ground-level platforms (height >= 100)
-                if self.phase_shift_active and p.height < 100:
-                    continue
                 # It hits ledges like the runner does: a jump that comes up under one bumps its head.
                 if er.colliderect(pr):
                     # 4-axis overlap resolution (same as player)
@@ -3682,7 +3760,7 @@ class ChaserEnemy:
                                      int(self.y) - self.height, self.width, self.height)
 
             # --- Obstacle (barrier) collision — sub-step safe ---
-            if obstacles and not self.phase_shift_active:
+            if obstacles:
                 for obs in obstacles:
                     if not obs.active or obs.otype != 'barrier' or obs.breakable:
                         continue
@@ -3729,9 +3807,8 @@ class ChaserEnemy:
         if not self.on_ground and self.vy >= 0:
             probe = pygame.Rect(int(self.world_x) - self.width // 2, int(self.y) - self.height,
                                 self.width, self.height + GROUND_SNAP)
-            solids = [p.get_rect() for p in platforms
-                      if not (self.phase_shift_active and p.height < 100)]
-            if obstacles and not self.phase_shift_active:
+            solids = [p.get_rect() for p in platforms]
+            if obstacles:
                 solids += [o.get_rect() for o in obstacles if o.active and o.otype == 'barrier']
             for r in solids:
                 if probe.colliderect(r) and r.top >= self.y - 1:
@@ -3760,7 +3837,10 @@ class ChaserEnemy:
                 self.vy = self.jump_power
                 self.on_ground = False
 
-        # Update fireballs
+        self._after_move(player)
+
+    def _after_move(self, player):
+        """The end of its turn, however it moved: its shots fly, and its clocks run."""
         for fb in self.fireballs[:]:
             fb.update()
             pdx = fb.x - player.world_x
@@ -3785,10 +3865,16 @@ class ChaserEnemy:
 
     def check_contact(self, player, sound, particles, camera):
         """Catch the player if close enough.  True if it did."""
-        if self.stunned > 0 or self.attack_cooldown > 0: return False
-        d, _, _ = self.get_dist(player)
-        if d < 40 and player.invincible == 0:
+        if self.stunned > 0 or self.attack_cooldown > 0 or self.buried: return False
+        if self.erupting:
+            reached = self.erupt_rect().colliderect(player.get_rect())
+        else:
+            reached = self.get_dist(player)[0] < 40
+        if reached and player.invincible == 0:
             self.contact_count += 1   # reward signal (env diffs this)
+            if self.erupting:           # it came up into them: the Phase Shift is over, and no miss
+                self._end_ability()
+                self.phase_event = 'caught'
             if player.shield_timer <= 0:
                 player.take_hit(PHANTOM_CONTACT_DAMAGE, 'phantom')
                 sound.play('damage')
@@ -3807,7 +3893,7 @@ class ChaserEnemy:
         return False
 
     def check_hit(self, player_fbs, particles, sound):
-        if self.stunned > 0: return False
+        if self.stunned > 0 or self.buried: return False
         for fb in player_fbs[:]:
             if not fb.active: continue
             dx = fb.x - self.world_x
@@ -3865,6 +3951,10 @@ class ChaserEnemy:
             frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
             feet = (int(sx), int(self.y))
             flip = self.facing < 0              # coming at the runner from ahead
+
+            if self.phase_shift_active:
+                self._draw_phase(surface, feet, frame)
+                return
 
             if self.is_echo:
                 # The split's echo: a ghost of it, solid enough to see coming
@@ -3936,13 +4026,78 @@ class ChaserEnemy:
             # Ability indicator above head
             if self.current_ability and self.ability_timer > 0:
                 indicator_col = {'stealth': NEON_PURPLE, 'rage': NEON_RED,
-                                'teleport': NEON_PURPLE, 'shield_break': NEON_ORANGE,
+                                'teleport': NEON_PURPLE,
                                 'phase_shift': NEON_BLUE}.get(self.current_ability, WHITE)
                 gfx.circle(surface, indicator_col, (int(sx), int(self.y - self.height - 12)), 6)
                 gfx.circle(surface, WHITE, (int(sx), int(self.y - self.height - 12)), 6, 2)
 
             if self.can_shoot:
                 gfx.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
+
+    # ---- Phase Shift, drawn: a rift in the street, its mark, and it coming up ---------------
+    RIFT_GLOW = (150, 215, 255)
+    RIFT_DARK = (6, 8, 30)
+    RIFT_EYES = (230, 120, 255)
+    RIFT_TAIL = 96                  # how far the crack trails behind it as it runs
+    RIFT_ZIGZAG = (0, 5, -4, 6, -5, 3, -6, 4, -3, 5, -4, 2, 0)
+
+    def _draw_crack(self, surface, x, y, left, right):
+        """A jagged crack along the street from *left* to *right* of *x*: dark, with a lit core."""
+        n = len(self.RIFT_ZIGZAG) - 1
+        points = [(x + left + (right - left) * i / n, y + 5 + dy) for i, dy in enumerate(self.RIFT_ZIGZAG)]
+        gfx.lines(surface, self.RIFT_DARK, False, points, 7)
+        gfx.lines(surface, self.RIFT_GLOW, False, points, 2)
+
+    def _draw_rift_eyes(self, surface, x, y):
+        for ex in (x - 7, x + 7):
+            gfx.circle(surface, self.RIFT_DARK, (ex, y + 15), 6)
+            gfx.circle(surface, self.RIFT_EYES, (ex, y + 15), 4)
+            gfx.circle(surface, WHITE, (ex, y + 15), 2)
+
+    def _draw_phase(self, surface, feet, frame):
+        """Under the street it is a crack that runs with it, its eyes in it; stopped, the crack
+        spreads under a column of light that fills to the height it will reach; then it comes
+        up through the street, out of that column."""
+        x, y = feet
+        w, h = PHASE_ERUPT_WIDTH, PHASE_ERUPT_HEIGHT
+        mark = self.marking
+        if self.buried and mark is None:
+            gfx.blit(surface, alpha_ellipse(64, 16, (*self.RIFT_GLOW, 90)), (x - 32, y - 4))
+            self._draw_crack(surface, x, y, -self.RIFT_TAIL, 16)
+            self._draw_rift_eyes(surface, x, y)
+            return
+        if self.buried:
+            # The mark: where it will come up, how wide and how high, filling as the time runs out
+            spread = w // 2 + int(26 * mark)
+            self._draw_crack(surface, x, y, -spread, spread)
+            for side in (-1, 1):                        # ...the cracks breaking up out of the street
+                gfx.line(surface, self.RIFT_DARK, (x + side * 8, y + 4), (x + side * (14 + int(10 * mark)), y - 8), 5)
+                gfx.line(surface, self.RIFT_GLOW, (x + side * 8, y + 4), (x + side * (14 + int(10 * mark)), y - 8), 2)
+            full = max(4, int(h * mark) // 4 * 4)
+            # ...in its own violet and without a frame: outlined in the street's cyan it was a crate
+            gfx.blit(surface, alpha_rect(w, h, (*self.RIFT_EYES, 60)), (x - w // 2, y - h))
+            gfx.blit(surface, alpha_rect(w, full, (*self.RIFT_EYES, 150)), (x - w // 2, y - full))
+            gfx.line(surface, WHITE, (x - w // 2, y - full), (x + w // 2, y - full), 2)
+            for i in range(2):                          # two chevrons over it, pointing up
+                top = y - h - 14 - 12 * i - int(6 * mark)
+                tips = [(x - 12, top + 8), (x, top), (x + 12, top + 8)]
+                gfx.lines(surface, self.RIFT_DARK, False, tips, 6)
+                gfx.lines(surface, WHITE if i == 0 else self.RIFT_EYES, False, tips, 3)
+            self._draw_rift_eyes(surface, x, y)
+            return
+        # Coming up: thrown up a pillar of its own light, the street thrown up with it
+        up = 1.0 - (self.ability_timer - 1) / PHASE_ERUPT_FRAMES
+        y = int(self.erupt_y)                           # the street: its feet are on their way up
+        gfx.blit(surface, alpha_rect(w, h, (*self.RIFT_EYES, 120)), (x - w // 2, y - h))
+        gfx.blit(surface, alpha_rect(w // 3, h, (255, 255, 255, 130)), (x - w // 6, y - h))
+        fill, edge_col = self._palette(0.0)
+        self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, False))
+        self._draw_eyes(surface, feet, 0, WHITE, 4, 160, False)
+        self._draw_crack(surface, x, y, -w // 2 - 26, w // 2 + 26)
+        for side in (-1, 1):                            # the street thrown up either side of it
+            for i in range(3):
+                reach = 14 + 9 * i + int(18 * up)
+                gfx.line(surface, self.RIFT_GLOW, (x + side * (10 + 6 * i), y), (x + side * reach, y - int((34 - 8 * i) * up)), 3)
 
     # Pulsing colours are stepped, so the baked frames stay a small, fixed set.
     PULSE_STEPS = 6
@@ -3961,9 +4116,6 @@ class ChaserEnemy:
             return (min(255, 120 + int(pulse * 135)), 20, min(255, 180 + int(pulse * 75))), NEON_PURPLE
         if self.current_ability == 'stealth':
             return (50, 20, 70), (100, 50, 150)          # fading in or out: dark shadow
-        if self.current_ability == 'shield_break':
-            pulse = stepped(8)                             # orange-black pulsing
-            return (int(200 * pulse), int(80 * pulse), 0), NEON_ORANGE
         if self.stunned > 0:
             return (80, 80, 80), NEON_RED                  # grey when stunned
         return (min(255, 100 + int(self.difficulty) * 20), 40, 40), NEON_RED
@@ -4028,8 +4180,7 @@ class ChaserEnemy:
         return {
             'STEALTH MODE!': (NEON_PURPLE, 'PHANTOM FADES OUT: WATCH AND LISTEN!'),
             'RAGE BURST!': (NEON_RED, f'PHANTOM SPEED x{RAGE_SPEED_MULT:g}!'),
-            'SHIELD BREAK!': (NEON_ORANGE, 'YOUR SHIELD IS NULLIFIED!'),
-            'PHASE SHIFT!': (NEON_BLUE, 'PHANTOM PASSES THROUGH WALLS!'),
+            'PHASE SHIFT!': (NEON_BLUE, "IT'S UNDER THE STREET: STAY OFF ITS MARK!"),
         }.get(announce, (NEON_RED, ''))
 
     @classmethod
@@ -7351,6 +7502,7 @@ class SimCore:
         self.setpieces_done = set()     # districts whose set piece has been played
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
         self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
+        self.slips = 0                  # Phase Shift eruptions got out of the way of
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.world_ready = False
         for seat in self.seats:
@@ -7664,7 +7816,7 @@ class SimCore:
         if t.state == traps.FLYING:
             t.step(self._trap_solids())
             for e in self.phantoms():               # thrown straight into one: it goes off at once
-                if e.active and e.fleeing <= 0 and pygame.Rect(
+                if e.active and e.fleeing <= 0 and not e.buried and pygame.Rect(
                         int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height).collidepoint(t.x, t.y):
                     self._jam(e, events, at=(t.x, t.y))
                     self.trap = None
@@ -7687,7 +7839,7 @@ class SimCore:
                 t.y = float(support.get_rect().top)            # it rides a moving platform
             zone = pygame.Rect(*(int(v) for v in t.trigger_rect()))
             for e in self.phantoms():
-                if not e.active or e.fleeing > 0:
+                if not e.active or e.fleeing > 0 or e.buried:
                     continue
                 body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
                 if body.colliderect(zone):
@@ -7979,7 +8131,7 @@ class SimCore:
                                         speed=(2, 6), life=(10, 20), size=(2, 4))
                 p.invincible = HIT_INVINCIBLE_FRAMES
             for e in self.phantoms():
-                if (not e.active or e.stunned > 0 or e.eid in gate.zapped
+                if (not e.active or e.stunned > 0 or e.buried or e.eid in gate.zapped
                         or not beam.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                             e.width, e.height))):
                     continue
@@ -7999,7 +8151,7 @@ class SimCore:
         gun, heli = self.cyber_gun, self.heli_bomber
         blasts = [b for b in (heli.bombs if heli is not None else ()) if b.exploded and not b.crossed]
         for e in self.phantoms():
-            if not e.active or e.pilot is not None or e.fleeing > 0 or e.stunned > 0:
+            if not e.active or e.pilot is not None or e.fleeing > 0 or e.stunned > 0 or e.buried:
                 continue
             body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
             shot = next((s for s in (gun.projectiles if gun is not None else ())
@@ -8026,7 +8178,7 @@ class SimCore:
 
     def _trip_on_rubble(self, e):
         """A Phantom running through a field of shards trips and goes down: once per field."""
-        if e is None or not e.active or e.stunned > 0 or e.y < GROUND_Y - 6:
+        if e is None or not e.active or e.stunned > 0 or e.buried or e.y < GROUND_Y - 6:
             return
         for field in self.rubble:
             if field.armed and field.covers(e.world_x):
@@ -8093,6 +8245,7 @@ class SimCore:
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
                 'super': None,     # 'reversal', 'banished' or 'escaped'
                 'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom
+                'phase': None,     # a Phase Shift's 'mark', 'erupt', and then 'caught' or 'dodged'
                 'strike': None,    # which strike of the hunt just landed: 1, 2, ...
                 'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
@@ -8483,9 +8636,10 @@ class SimCore:
             self.particles.emit(pad.x, pad.y, 14, (255, 60, 110),
                                 speed=(3, 8), life=(12, 26), size=(2, 6), angles=(240, 300))
             e.pad_fired = None
-        if e.ability_started == 'stealth':
+        if e.ability_started in ('stealth', 'phase_shift'):
             self.sound.play('stealth')          # heard when it can't be seen
         e.ability_started = None
+        self._phase_news(e, events[self.seat])
         if e.tell_started:
             self.sound.play('phantom_tell')     # it is gathering itself: a tell you can hear
             e.tell_started = None
@@ -8507,6 +8661,25 @@ class SimCore:
             if e.check_contact(self.player, self.sound, self.particles, self.camera):
                 events[seat]['caught'] = self.player.health < health
                 self.adrenaline(events[seat])
+            self._phase_news(e, events[seat])
+
+    def _phase_news(self, e, events):
+        """What a Phase Shift just did, heard and passed on: its mark, its eruption, and whether
+        that caught the runner or they got out of its way (which is style)."""
+        what, e.phase_event = e.phase_event, None
+        if what is None:
+            return
+        events['phase'] = what
+        if what == 'mark':
+            self.sound.play('phantom_tell')
+        elif what == 'erupt':
+            self.sound.play('smash')
+            self.particles.emit(e.world_x, e.y - 4, 22, (120, 190, 255), speed=(3, 9), life=(12, 26),
+                                size=(2, 5), angles=(-150, -30))
+        elif what == 'dodged':
+            self.slips += 1
+            self._feed_combo(COMBO_STYLE_SLIP, events)
+            self.sound.play('perfect')
 
     def _quarry(self, e=None):
         """The runner a Phantom (*e*, the Phantom itself if not given) is after: the one nearest
@@ -13642,11 +13815,12 @@ class Game:
                 "STEALTH MODE   — Phantom fades to a faint outline; listen for it",
                 f"RAGE BURST     — Phantom gets {RAGE_SPEED_MULT:g}x speed for {RAGE_FRAMES / 60:.0f} seconds",
                 "                    (only once you have the dash to answer it with)",
-                "SHIELD BREAK   — Removes your shield power-up",
-                "PHASE SHIFT    — Phantom passes through platforms",
+                "PHASE SHIFT    — Phantom drops under the street and runs ahead as a rift, then",
+                f"                    erupts through its mark {PHASE_MARK_FRAMES / 60:g} s later, higher than a jump: hold back",
+                f"                    short of it, dash past it or be up above it, and it is down {PHASE_SPENT_FRAMES / 60:g} s.",
                 "",
                 f"JAMMED         — A trap you throw blasts it back and stops all of it for {TRAP_JAM_S:g} s: no stealth,",
-                "                    rage, shield break, phase or shots, and the one it is using ends at once.",
+                "                    rage, phase or shots, and the one it is using ends at once.",
                 "                    Back on its feet it chases flat out, and the next dash into it staggers it.",
                 "",
                 f"From {districts.DISTRICTS[PHANTOM_SHOOTS_FROM_DISTRICT].name} it shoots too: a ball swells in front of it first, so you see it coming.",

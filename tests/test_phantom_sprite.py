@@ -52,9 +52,8 @@ def test_the_cloak_moves():
 
 
 def test_pulsing_colours_come_from_a_small_fixed_set():
-    """Rage, phase shift and shield break pulse; stepped, they bake a handful of frames, not thousands."""
-    for flags in ({'rage_active': True}, {'phase_shift_active': True},
-                  {'current_ability': 'shield_break'}):
+    """Rage and phase shift pulse; stepped, they bake a handful of frames, not thousands."""
+    for flags in ({'rage_active': True}, {'phase_shift_active': True}):
         enemy = game.ChaserEnemy(0, 0)
         for k, v in flags.items():
             setattr(enemy, k, v)
@@ -77,7 +76,10 @@ def test_every_state_draws():
     states = [{}, {'rage_active': True}, {'phase_shift_active': True},
               {'current_ability': 'stealth', 'stealth_alpha': 30},
               {'current_ability': 'stealth', 'stealth_alpha': 200},
-              {'current_ability': 'shield_break'}, {'stunned': 4},
+              {'phase_shift_active': True, 'ability_timer': 9_999},        # the rift, running
+              {'phase_shift_active': True, 'ability_timer': game.PHASE_ERUPT_FRAMES + 10},    # its mark
+              {'phase_shift_active': True, 'ability_timer': 2},            # coming up
+              {'stunned': 4},
               {'telegraph': 'rage', 'telegraph_timer': 10}]
     for state in states:
         enemy = game.ChaserEnemy(300, 500)

@@ -114,24 +114,6 @@ def test_no_jump_comes_down_on_spikes_or_in_a_pit(seed, speed):
 
 # ---- the Phantom's abilities -------------------------------------------------------------------
 
-def _ability_fired(shield):
-    enemy = game.ChaserEnemy(500, game.GROUND_Y)
-    enemy.ability_cycle_index = game.ChaserEnemy.ABILITY_CYCLE.index("shield_break")
-    enemy.ability_cycle_timer = 10_000
-    enemy.ability_requested = True
-    player = game.Player()
-    player.shield_timer = 300 if shield else 0
-    enemy._activate_ability(difficulty=4, allow_activation=True, player=player)
-    for _ in range(game.PHANTOM_TELL_FRAMES):          # it winds up before it fires
-        enemy._update_ability(player, game.ParticleSystem())
-    return enemy.current_ability
-
-
-def test_shield_break_only_fires_at_a_shield():
-    assert _ability_fired(shield=True) == "shield_break"
-    assert _ability_fired(shield=False) not in (None, "shield_break")
-
-
 def _next_ability(can_dash):
     enemy = game.ChaserEnemy(500, game.GROUND_Y)
     enemy.ability_cycle_index = game.ChaserEnemy.ABILITY_CYCLE.index("rage")

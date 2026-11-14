@@ -148,7 +148,7 @@ def jet_fuel_frames(level):
 # ---- the trap -----------------------------------------------------------------------------
 # Held only while holding back: Holdback aims it, the shoot or dash input throws it, and letting
 # go puts it away.  It flies on the game's gravity, sticks where it lands, and the Phantom (or
-# its split echo) that touches it is JAMMED -- no stealth, rage, shield break, phase or shots,
+# its split echo) that touches it is JAMMED -- no stealth, rage, phase or shots,
 # and an active one ends at once -- and EXPOSED: the next dash that meets it is a perfect one,
 # whatever its timing, and pays.  docs/research/2026-10-22-rework-research.md, section 7.
 # Its charge is a timer, in one place (trap.Charge), and every new combo tier refills it at once.
@@ -286,13 +286,34 @@ PHANTOM_ABILITY_INTERVAL_PER_LEVEL = 30
 PHANTOM_ABILITY_COOLDOWN = 300  # after each ability ends
 PHANTOM_TELL_FRAMES = 30        # it gathers itself this long first: the tell you can read
 PHANTOM_TELL_SLOWDOWN = 0.55    # ...moving at this share of its speed while it does
-SHIELD_BREAK_FROM_LEVEL = 3     # available above this level
 PHASE_SHIFT_FROM_LEVEL = 5      # available above this level
 STEALTH_FRAMES = 300
 RAGE_FRAMES = 240
 RAGE_SPEED_MULT = 2.5
-SHIELD_BREAK_FRAMES = 60
-PHASE_SHIFT_FRAMES = 180
+# Phase Shift (tests/test_phase_shift.py): it drops under the street, where nothing touches it and
+# it catches no one, runs ahead as a rift, and erupts where the runner will be when it does, in a
+# pillar taller than a jump.  Holding back short of its mark, a dash past it, a second jump over
+# it or a ledge overhead answers it, and then it comes down spent.  It used to pass through slabs
+# for 3 s, which changed nothing a player could see.
+PHASE_DIVE_FRAMES = 54          # the rift runs from where it was to its mark...
+# The mark is a third of its lead further off for a runner holding back (1 - 1 / FULL_SPEED_MULT),
+# and that has to be more than the column's reach and what they walk in the eruption: at the
+# slowest street that is 45 frames (measured: 70 px short, 61 needed).  The pillar is taller than
+# a jump (PLAYER_JUMP_POWER**2 / 2g = 140): a runner here is in the air half the time, and at
+# waist height (45) it came up under ten of a NORMAL bot's jumps in real runs and caught none.
+PHASE_MARK_FRAMES = 45          # ...which flares this long, this many frames of full speed ahead of the runner...
+PHASE_ERUPT_FRAMES = 6          # ...and it comes up through it for this long
+PHASE_ERUPT_WIDTH = 50          # what it catches coming up: this wide...
+PHASE_ERUPT_HEIGHT = 150        # ...and this far off the street: it is thrown to the top of it
+PHASE_SPENT_FRAMES = 60         # missed, it is down this long: a perfect dash's worth
+# Its lead is the runner's own pace over the dive, not full speed: walls and jumps hold a runner
+# up, and a full-speed lead came up far ahead of all ten a NORMAL bot met in real runs.  A runner
+# holding back is the exception: that is the answer, and they are short of a full-speed mark.
+PHASE_PACE_FRAMES = 12          # the pace is measured once the dive has run this long (full speed until then)
+PHASE_PACE_FLOOR = 0.5          # ...and is never taken for less than this share of full speed, nor for more than it
+PHASE_STREET_SEARCH_PX = 600    # a mark over a pit moves to the nearest street within this
+# The scripted players and the bots hold back short of a mark ahead of them, and not every time
+PHASE_BOT_READ = 0.8            # a scripted player reads this share of the marks it meets
 PHANTOM_SHOT_RANGE = 400
 PHANTOM_SHOT_CHANCE = 0.006     # per frame, in range and off cooldown
 PHANTOM_SHOT_COOLDOWN = 200
@@ -576,6 +597,7 @@ COMBO_STYLE_PERFECT = 5         # a perfect dash
 COMBO_STYLE_JAM = 5             # a trap that jams the Phantom or its echo
 COMBO_STYLE_GATE = 3            # a laser gate got through by holding back
 COMBO_STYLE_CROSSFIRE = 3       # a Cyber Gun shot or a bomb got out of the way of, that lands on the Phantom
+COMBO_STYLE_SLIP = 3            # a Phase Shift's eruption got out of the way of
 # Each new tier also refills the trap at once (SimCore._feed_combo); TRAP_COOLDOWN stays the floor.
 
 # ---- continues --------------------------------------------------------------------------

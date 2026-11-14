@@ -12,7 +12,7 @@ ENV = 'PHANTOM_CHASE_DEV'
 COINS = 10_000                                   # one press: more than every upgrade bar the multiplier
 RUNS = (0, 1, 3, 5, 9, 10, 25, 50)               # runs played, round the newcomer ease (NEWCOMER_RUNS)
 SPEEDS = (0.25, 0.5, 1.0, 2.0)                   # the game's speed: slow to watch, fast to get somewhere
-SPAWNS = ('LASER GATE', 'CYBER GUN', 'HELI BOMBER', 'RAGE BURST', 'STEALTH', 'PHASE SHIFT', 'SHIELD BREAK')
+SPAWNS = ('LASER GATE', 'CYBER GUN', 'HELI BOMBER', 'RAGE BURST', 'STEALTH', 'PHASE SHIFT')
 GATE_AHEAD = 700                                 # a spawned laser gate stands this far in front
 
 

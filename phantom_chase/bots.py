@@ -16,7 +16,7 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import (DASH_CHAIN_FRAMES, SUPER_CHARGE,VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
+from phantom_chase.tuning import (DASH_CHAIN_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
                                   VERSUS_EDGE_PX, VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
                                   VERSUS_EYE_MARGIN, VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
 from phantom_chase.screen import WIDTH
@@ -228,6 +228,16 @@ class RunnerBot:
                     fingers.tap(DASH)
                 elif h['kind'] == 'blink' and 0 < h['x'] - p.world_x < 160 and soon:
                     fingers.tap(JUMP, 10)
+            # a Phase Shift's mark ahead: read once like a cast, and held back short of.  Read from
+            # a stream of its own, so a round without one plays out as it always did
+            due = getattr(e, 'erupt_due', None)
+            if due is not None:
+                key = ('mark', round(e.erupt_x), 0)
+                if key not in self._reads:
+                    read = random.Random(f"mark:{self.level}:{self.seed}:{key[1]}").random()
+                    self._reads[key] = read < self.DODGE_BASE + self.DODGE_KIT * t['kit']
+                if self._reads[key] and e.erupt_x > p.world_x:
+                    held.add(BACK)
         if len(self._reads) > 64:
             self._reads.clear()
 

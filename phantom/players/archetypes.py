@@ -181,6 +181,14 @@ class ArchetypePlayer:
         if any(gate.can_open and gate.in_zone(front) for gate in sim.world.lasers):
             holding_back = True
 
+        # a Phase Shift's mark ahead: held back short of, by most.  A reflex as the gate's is, read
+        # once a mark from a stream of its own, so a run without one plays as it always did
+        chaser = getattr(sim, "enemy", None)
+        if (getattr(chaser, "erupt_due", None) is not None and chaser.erupt_x > player.world_x
+                and random.Random(f"{self.profile.player_id}:mark:{round(chaser.erupt_x)}").random()
+                < game.PHASE_BOT_READ):
+            holding_back = True
+
         # terrain: jump what is coming, as late as this player perceives it
         obstacle = min(seen["gap_distance"], seen["wall_distance"])
         if seen["on_ground"] and obstacle < t["lookahead"]:

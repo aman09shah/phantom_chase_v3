@@ -161,7 +161,7 @@ def test_spawn_brings_in_the_gun_and_the_bomber_now(run, what, attr):
 
 
 @pytest.mark.parametrize('what, ability', [('RAGE BURST', 'rage'), ('STEALTH', 'stealth'),
-                                            ('PHASE SHIFT', 'phase_shift'), ('SHIELD BREAK', 'shield_break')])
+                                            ('PHASE SHIFT', 'phase_shift')])
 def test_spawn_sets_the_phantom_off_on_a_trick(run, what, ability):
     _spawn(run, what)
     assert run.sim.enemy.current_ability == ability

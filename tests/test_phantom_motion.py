@@ -236,6 +236,9 @@ def test_running_under_a_runner_overhead_it_arrives_rather_than_overshooting():
             p, e = sim.player, sim.enemy
             dx = p.world_x - e.world_x
             overhead = p.y < e.y - game.PHANTOM_OVERHEAD
+            if e.phase_shift_active:
+                before = None                       # a Phase Shift's rift runs under them on purpose
+                continue
             if before is not None and before * dx < 0 and e.stunned <= 0 and e.on_ground and overhead:
                 crossings += 1
             before = dx
@@ -251,7 +254,8 @@ def _in_a_vent(sim, e):
 def test_in_the_air_it_only_ever_falls_like_a_jump_does(seed):
     """The rule, over real runs: once off the ground nothing pushes it up but what pushes the
     runner up -- a pad, a vent -- and otherwise gravity is all that changes how fast it climbs
-    or falls, until it lands or bumps its head."""
+    or falls, until it lands or bumps its head.  A Phase Shift is its own: it comes up through
+    the street and is thrown up its pillar, and falls from there like anything else."""
     set_seed(seed)
     sim = make_sim({"shoot": 2, "dash": 2, "double_jump": 1})
     sim.reset()
@@ -261,7 +265,7 @@ def test_in_the_air_it_only_ever_falls_like_a_jump_does(seed):
     for step in range(60 * 90):
         sim.player.health = sim.player.max_health
         was_air, vy, stunned = not e.on_ground, e.vy, e.stunned
-        riding = _in_a_vent(sim, e)
+        riding = _in_a_vent(sim, e) or e.phase_shift_active
         sim.step(1 / 60, policy(sim, step))
         takeoff = e.vy in (e.jump_power, e.jump_power * 0.85, game.LAUNCH_POWER)   # touched down, went again
         riding = riding or _in_a_vent(sim, e)                               # a vent's draught, as the runner's
@@ -387,24 +391,6 @@ def test_a_slab_out_of_reach_it_waits_beneath_rather_than_climbing():
         _tick(sim, player_y=slab.y)
     assert e.y == pytest.approx(game.GROUND_Y, abs=2), f"it is at {e.y:.0f}, off the street"
     assert abs(e.world_x - (slab.x + 80)) < 60, "and beneath the runner"
-
-
-def test_phase_shift_still_goes_straight_through():
-    """Phasing is the one time it passes through a slab: stood on one, it drops through."""
-    sim = _sim()
-    e = sim.enemy
-    e.controller = Fixed('advance')
-    low = game.Platform(int(e.world_x) - 100, game.GROUND_Y - 80, 200, 22)
-    sim.world.platforms[:] = [p for p in sim.world.platforms if p.height >= 100] + [low]
-    e.y, e.vy = float(low.y), 0.0
-    e.phase_shift_active = True
-    e.current_ability, e.ability_timer = 'phase_shift', 10_000
-    through = 0
-    for _ in range(60):
-        sim.player.world_x = e.world_x
-        _tick(sim, player_y=game.GROUND_Y)
-        through += _inside(e, low)
-    assert through > 0 and e.y == pytest.approx(game.GROUND_Y, abs=2)
 
 
 # ---- standing on things --------------------------------------------------------------------

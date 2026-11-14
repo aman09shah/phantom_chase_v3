@@ -345,11 +345,10 @@ def test_a_jam_ends_a_rage_at_once(sim):
     assert not e.rage_active and e.current_ability is None and e.speed == e.base_speed
 
 
-@pytest.mark.parametrize("ability", ["shield_break", "phase_shift"])
-def test_a_jam_ends_a_shield_break_or_a_phase_shift(sim, ability):
+def test_a_jam_ends_a_phase_shift(sim):
     e = sim.enemy
-    e.current_ability, e.ability_timer = ability, 100
-    e.phase_shift_active = ability == "phase_shift"
+    e.current_ability, e.ability_timer = "phase_shift", 100
+    e.phase_shift_active = True
     e.jam(tuning.TRAP_JAM_FRAMES)
     assert e.current_ability is None and not e.phase_shift_active
 

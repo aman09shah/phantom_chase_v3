@@ -500,13 +500,18 @@ def test_a_new_player_has_one_from_the_first_run(g):
     g.draw()
 
 
-def test_the_daily_run_has_no_trap(g):
-    assert "trap" not in game.DAILY_LOADOUT
+def test_the_daily_run_has_the_trap_and_the_reversal_the_same_for_everyone(g):
+    """It had neither while they were being tried out, which left the one mode everyone runs alike
+    without the two moves the chase is built round (scored 5/10)."""
+    assert game.DAILY_LOADOUT["trap"] == game.STARTER_LOADOUT["trap"] and game.DAILY_LOADOUT["super"] == 1
+    g.owned_abilities["trap"] = 2                           # what the save holds changes nothing
     g.start_game(ranked=True)
-    assert not g.sim.player.can_trap
+    p = g.sim.player
+    assert p.can_trap and p.can_super
+    assert g.sim.trap_charge.full == tuning.TRAP_COOLDOWN_STARTER
     g.sim.player.distance = 2_000 * game.PX_PER_M
     g.update(STEP)
-    assert not g.sim.player.can_trap and g.owned_abilities["trap"] == 1
+    assert g.sim.player.can_trap and g.owned_abilities["trap"] == 2     # and the run changes nothing in the save
     g.start_game(ranked=False)
     assert g.sim.player.can_trap
 

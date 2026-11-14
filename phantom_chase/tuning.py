@@ -623,7 +623,9 @@ COMBO_STYLE_SLIP = 3            # a Phase Shift's eruption got out of the way of
 # The Daily Run: one level a day, the same for every attempt, on ranked rules --
 # everyone runs with the same moves, nothing that changes the score, and one life.
 # The levels that play as the moves did before the starter levels: dash and blaster level 2.
-DAILY_LOADOUT = {'double_jump': 1, 'dash': 2, 'shoot': 2}   # no trap yet: it is still being tried out
+# With the starter trap and the Reversal, the same for everyone: it had neither while they were
+# being tried out, which left it without the two moves the chase is built round.
+DAILY_LOADOUT = {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1, 'super': 1}
 DAILY_HISTORY_DAYS = 14
 # The streak was counted and shown and paid nothing, so the only reason to come back the
 # next day was the number itself.  It pays per day kept, which is worth coming back for now

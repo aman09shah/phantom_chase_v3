@@ -272,12 +272,12 @@ def test_a_very_old_bought_moves_save_is_refunded_and_moved_up(tmp_path, monkeyp
 # ---- the Daily Run keeps today's numbers ------------------------------------------------
 
 def test_the_daily_loadout_plays_with_the_numbers_it_always_had():
-    assert tuning.DAILY_LOADOUT == {"double_jump": 1, "dash": 2, "shoot": 2}
+    assert tuning.DAILY_LOADOUT == {"double_jump": 1, "dash": 2, "shoot": 2, "trap": 1, "super": 1}
     p = _sim(tuning.DAILY_LOADOUT).player
     assert p.dash_cooldown_max == tuning.DASH_COOLDOWN and not p.aero_dash
     assert p.fireball_cooldown_max == tuning.FIREBALL_COOLDOWN_MAX
     assert p.fireball_stun == tuning.FIREBALL_STUN
-    assert p.can_double_jump and p.jet_fuel_max == 0 and not p.can_trap
+    assert p.can_double_jump and p.jet_fuel_max == 0 and p.can_trap and p.can_super
 
 
 # ---- a gentler Rookie for a newcomer ---------------------------------------------------

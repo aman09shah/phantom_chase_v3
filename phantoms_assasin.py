@@ -8416,9 +8416,15 @@ class SimCore:
 
 
     def _settle(self):
-        """The camera on the runner furthest on, and the street behind tidied."""
-        self.camera.follow(self.player.world_x, self.player.scroll_speed,
-                           SPAWN_X if self.rules is None else self.rules.lead_at)
+        """The camera on the runner furthest on -- or, while a Reversal has the Phantom fleeing a runner
+        alone, on the Phantom, so it holds its place on the screen and the hunter is seen to close
+        on it -- and the street behind tidied."""
+        e = self.enemy
+        if self.rules is None and e is not None and e.fleeing > 0 and e.pilot is None and e.hunter is self.player:
+            self.camera.follow(e.world_x, self.player.scroll_speed, REVERSAL_HOLD_AT)
+        else:
+            self.camera.follow(self.player.world_x, self.player.scroll_speed,
+                               SPAWN_X if self.rules is None else self.rules.lead_at)
         if self.heli_bomber:
             self.heli_bomber.place(self.camera.x)
         self._update_rubble()
@@ -13385,8 +13391,8 @@ class Game:
                 f"Q  (RB on a pad) —  REVERSAL: the yellow meter under your pips fills as you take coins and",
                 f"                    play with style ({SUPER_CHARGE} points; a hit takes none). Full, Q turns the chase",
                 f"                    round for {REVERSAL_S:g} s: the Phantom is thrown out ahead of you and flees, and",
-                "                    nothing can hurt you. Run into it to STRIKE it (a dash catches it up; jump",
-                f"                    when it floats high): coins each time, and strike {REVERSAL_STRIKES} banishes it"
+                "                    nothing can hurt you. Run into it to STRIKE it (a dash catches it up):",
+                f"                    coins each time, and strike {REVERSAL_STRIKES} banishes it"
                 f" {REVERSAL_BANISH_PX // PX_PER_M} m behind",
                 "                    with your trap, dash and Breakthrough ready again. Not in the Daily Run.",
                 f"HOLD SPACE      —  Jet Boots (Anti-Grav Boots Lv {JET_BOOTS_LEVEL}): hover for "

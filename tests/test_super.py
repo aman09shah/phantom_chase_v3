@@ -386,3 +386,55 @@ def test_a_person_s_phantom_left_alone_is_free_again_when_the_time_is_up():
     assert e.fleeing == 0 and s.seats[0].hunt == 0
     assert e.world_x > p.world_x                        # where its player took it: not put behind
     assert e.attack_cooldown > 0                        # ...and a moment before it can catch
+
+
+# ---- how it moves on the screen (Aman, 15 November: "phantom movement still not fixed in reversal":
+# it slid back at the hunter while facing away, its trail saying it fled; and it rode a 120 px wave) -
+
+def _screen_x(sim):
+    return sim.enemy.drawn_at()[0] - sim.camera.x
+
+
+def test_while_it_flees_it_holds_its_place_on_the_screen_and_the_hunter_runs_up_on_it(sim):
+    _reverse(sim)
+    for _ in range(game.REVERSAL_FLIGHT_FRAMES + 20):      # thrown out, and the camera settled on it
+        sim.step(1 / 60, NONE)
+    e, p = sim.enemy, sim.player
+    ex, px = [], []
+    for _ in range(25):
+        sim.step(1 / 60, NONE)
+        ex.append(_screen_x(sim))
+        px.append(p.world_x - sim.camera.x)
+    assert sim.strikes == 0 and e.fleeing > 0
+    assert max(ex) - min(ex) < 12, (min(ex), max(ex))       # it holds its place: no sliding back at you
+    assert px[-1] - px[0] > 40                               # it is the hunter who closes, on the screen
+    assert e.facing == 1                                     # facing the way it holds: away from them
+
+
+def test_it_hovers_gently_and_a_runner_on_the_street_reaches_it_without_jumping(sim):
+    _reverse(sim)
+    ys = []
+    for _ in range(game.REVERSAL_BOB_FRAMES):
+        sim.step(1 / 60, NONE)
+        ys.append(sim.enemy.y)
+    assert max(ys) - min(ys) <= 12
+    for _ in range(game.REVERSAL_FRAMES):
+        if sim.strikes:
+            break
+        sim.step(1 / 60, NONE)                              # running, never a jump
+    assert sim.strikes >= 1
+
+
+def test_the_camera_comes_back_to_the_runner_smoothly_after_the_hunt(sim):
+    p = sim.player
+    for _ in range(60):
+        sim.step(1 / 60, NONE)
+    runner_at = p.world_x - sim.camera.x                    # where the camera keeps the runner, running
+    _reverse(sim)
+    cams = []
+    for _ in range(game.REVERSAL_FRAMES + 120):
+        sim.step(1 / 60, NONE)
+        cams.append(sim.camera.x)
+    steps = [b - a for a, b in zip(cams, cams[1:])]
+    assert max(abs(s) for s in steps) < 40                  # never a jump
+    assert abs((p.world_x - sim.camera.x) - runner_at) < 10

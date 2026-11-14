@@ -344,8 +344,9 @@ REVERSAL_FRAMES = round(REVERSAL_S * 60)
 REVERSAL_AHEAD_PX = 300         # the Phantom is put this far ahead of the hunter...
 REVERSAL_FLEE_SHARE = 0.55      # ...and flees at this share of whatever pace the hunter makes
 REVERSAL_FLOAT_PX = 26          # it floats: its feet this far above the hunter's footing at the lowest...
-REVERSAL_BOB_PX = 120           # ...and this much higher at the top of its bob, which takes a jump to reach
-REVERSAL_BOB_FRAMES = 96        # one bob, down to up to down
+REVERSAL_BOB_PX = 10            # ...and this much higher at the top of a gentle hover: in reach of a runner
+REVERSAL_BOB_FRAMES = 120       # on the street.  It rode a 120 px wave that took a jump to reach, and Aman
+                                # found it messy (15 November).  One hover, down to up to down
 REVERSAL_REACH_PX = 14          # a strike lands from this far outside its body
 REVERSAL_STRIKE_FRAMES = 20     # struck, it cannot be struck again for this long
 REVERSAL_KNOCK_PX = 260         # a strike knocks it this much further ahead
@@ -366,6 +367,9 @@ REVERSAL_FLIGHT_FRAMES = 24
 REVERSAL_THROW_ARC_PX = 150
 REVERSAL_BANISH_ARC_PX = 130
 REVERSAL_ESCAPE_ARC_PX = 50
+REVERSAL_HOLD_AT = 300 + 300   # while it flees the camera keeps it here on the screen (SPAWN_X + the
+                                # throw): the hunter visibly runs up on it.  Following the hunter, it slid
+                                # back at them facing away, as if reeled in (Aman: messy)
 REVERSAL_FLOOR_FOLLOW = 0.08    # how fast its flight's floor follows the hunter's footing, a frame
 COMBO_STYLE_STRIKE = 5         # a strike, on the combo: as a perfect dash
 

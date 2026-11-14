@@ -61,6 +61,14 @@ def test_every_move_says_what_it_does_and_when_to_use_it(g, who, key_):
     assert move.name and len(move.what) > 20 and len(move.use) > 20 and move.inputs
 
 
+def test_the_reversal_says_it_is_the_dash_that_runs_the_phantom_down(g):
+    """Running alone barely gains on it (REVERSAL_GAIN_PX): "Run into it" was the old hunt, where
+    it was caught three times without doing anything."""
+    move = _move(g, 'runner', 'reversal')
+    said = (move.what + " " + move.use).lower()
+    assert "dash" in said and "readies" in said
+
+
 def test_holding_back_says_it_switches_a_laser_gate_off(g):
     assert "laser gate" in _move(g, 'runner', 'holdback').use and "switches off" in _move(g, 'runner', 'holdback').use
 
@@ -176,6 +184,15 @@ def test_the_strike_lands_on_the_runner_and_the_phantom_closes_while_they_are_sl
     end = movelist.P_STRIKE_LAND + movelist.P_STRIKE_SLOW - 0.01
     rx2, _, px2 = movelist.p_strike_path(end)
     assert rx2 - px2 < rx - px
+
+
+def test_the_reversal_s_runner_barely_gains_running_and_strikes_it_in_a_dash(g):
+    path = [(p, *movelist.reversal_path(p)) for p in _samples(movelist.PERIODS['reversal'])]
+    first = next(i for i, (p, rx, dashing, struck) in enumerate(path) if struck)
+    assert path[first - 1][2]                                        # it is a dash that reaches it
+    ran = [(p, rx) for p, rx, dashing, struck in path[:first] if not dashing and p >= movelist.REV_LANDED]
+    assert ran[-1][0] - ran[0][0] > 0.4 and ran[-1][1] - ran[0][1] < 20     # running a while gains little
+    assert movelist.reversal_path(movelist.PERIODS['reversal'] - 0.01)[2]   # ...and it stays struck
 
 
 def test_turning_back_meets_the_runner(g):

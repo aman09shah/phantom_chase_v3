@@ -6,9 +6,9 @@ stun on a three-press key, in a game that already stuns the Phantom four other w
 the one thing no other move does (Pac-Man's power pellet is the reference: prey for most of the
 round, predator for a few seconds of it):
 - it charges as before: every point the combo is fed is a point, SUPER_CHARGE fill it;
-- its key (Q; RB on a pad), full, starts it at once: the Phantom is put REVERSAL_AHEAD_PX ahead,
-  floating, and flees at a share of the hunter's own pace, so running closes on it and a dash
-  closes faster; nothing hurts the hunter while it lasts;
+- its key (Q; RB on a pad), full, starts it at once: the Phantom is put REVERSAL_AHEAD_PX ahead
+  and flees on its feet about as fast as the hunter runs, so running alone barely gains on it and
+  a dash or a charge gains all it is worth; nothing hurts the hunter while it lasts;
 - touching it is a STRIKE: coins, style, and it is knocked further ahead; the REVERSAL_STRIKES-th
   banishes it far behind, stunned, and gives a pip back; out of time, it slips back behind.
 """
@@ -91,20 +91,103 @@ def test_time_runs_at_its_own_pace_through_it(sim):
     assert sim.time_scale == 1.0
 
 
-def test_running_closes_on_it_and_a_dash_closes_faster(sim):
+# ---- catching it takes doing something ----------------------------------------------------------
+# Aman, 14 November: "in reversal phantom is easily caught for all three times, dont even have to do
+# anything".  It fled at a share of whatever pace the hunter made, so running alone ate 45% of its
+# own pace off the lead and a dash only 45% of its burst: kit bots that never chased it struck it
+# 2.1 times a hunt, all three in a third of them, and dashing at it only made that 2.6.
+
+def _lead(sim):
+    return sim.enemy.world_x - sim.player.world_x
+
+
+def test_running_flat_out_gains_only_a_little_on_it(sim):
     _reverse(sim)
-    e, p = sim.enemy, sim.player
-    lead = e.world_x - p.world_x
+    lead = _lead(sim)
     for _ in range(30):
         sim.step(1 / 60, NONE)
-    ran = lead - (e.world_x - p.world_x)
-    assert ran > 20                                     # running alone gains on it
-    lead = e.world_x - p.world_x
+    gained = lead - _lead(sim)
+    assert 0.8 * game.REVERSAL_GAIN_PX * 30 <= gained <= game.REVERSAL_GAIN_PX * 30 + 1, gained
+
+
+def test_a_dash_gains_its_whole_burst_on_it(sim):
+    _reverse(sim)
+    p = sim.player
+    for _ in range(30):
+        sim.step(1 / 60, NONE)
+    lead = _lead(sim)
     p.dash_cooldown = 0
     sim.step(1 / 60, Keys({pg.K_LSHIFT}))
     for _ in range(29):
         sim.step(1 / 60, NONE)
-    assert lead - (e.world_x - p.world_x) > ran + 40    # the dash gains much more
+    burst = (game.DASH_SPEED_MULT - game.FULL_SPEED_MULT) * p.scroll_speed * game.DASH_DURATION
+    assert lead - _lead(sim) >= 0.9 * burst + game.REVERSAL_GAIN_PX * 30, (lead - _lead(sim), burst)
+
+
+def test_a_speed_boost_gains_no_more_on_it_than_running(sim):
+    """It is a power-up's, picked up on the way, not a move made at the Phantom."""
+    _reverse(sim)
+    sim.player.speed_boost_timer = game.SPEED_BOOST_FRAMES
+    for _ in range(30):
+        sim.step(1 / 60, NONE)
+    lead = _lead(sim)
+    for _ in range(30):
+        sim.step(1 / 60, NONE)
+    assert lead - _lead(sim) <= game.REVERSAL_GAIN_PX * 30 + 1
+
+
+def test_running_alone_strikes_it_once_and_no_more(sim):
+    _reverse(sim)
+    said = []
+    for _ in range(game.REVERSAL_FRAMES + 2):
+        said.append(sim.step(1 / 60, NONE)['super'])
+    assert sim.strikes == 1 and 'escaped' in said
+
+
+def test_dashing_and_charging_at_it_banishes_it_inside_the_hunt(sim):
+    """A dash whenever it is ready and the Phantom has settled from its knock, Breakthrough when it
+    is near: three strikes, inside REVERSAL_S."""
+    _reverse(sim)
+    e, p = sim.enemy, sim.player
+    for k in range(game.REVERSAL_FRAMES):
+        held = set()
+        settled = e.flee_push < 20 and k % 2 == 0
+        if settled and p.dash_cooldown <= 0 and p.dash_timer <= 0:
+            held.add(pg.K_LSHIFT)
+        elif settled and p.breakthrough_cooldown <= 0 and _lead(sim) < 100:
+            held.add(pg.K_b)
+        if sim.step(1 / 60, Keys(held))['super'] == 'banished':
+            break
+    assert sim.banishes == 1, sim.strikes
+
+
+def test_the_hunt_starts_with_the_dash_and_breakthrough_ready_and_rested(sim):
+    p = sim.player
+    p.dash_cooldown, p.dash_fatigue, p.breakthrough_cooldown = 150, game.DASH_FATIGUE_MAX, 400
+    _reverse(sim)
+    assert p.dash_cooldown == 0 and p.dash_fatigue == 0 and p.breakthrough_cooldown == 0
+    sim.step(1 / 60, Keys({pg.K_LSHIFT}))
+    assert p.dash_timer > 0 and p.dash_fatigue == 0             # not a tired dash: no winding
+
+
+def test_a_strike_readies_the_dash_again(sim):
+    _reverse(sim)
+    p = sim.player
+    p.dash_cooldown, p.dash_fatigue = 150, 1
+    assert _onto(sim)['strike'] == 1
+    assert p.dash_cooldown == 0 and p.dash_fatigue == 0
+
+
+def test_caught_while_its_knock_still_carries_it_is_a_strike(sim):
+    """A dash readied by a strike catches it as it sprints off: barred, the runner went through it."""
+    _reverse(sim)
+    e = sim.enemy
+    _onto(sim)
+    while e.struck:
+        sim.step(1 / 60, NONE)
+    assert e.flee_push > 0                                       # still being carried
+    e.flee_lead = 0.0                                            # ...and run down
+    assert sim.step(1 / 60, NONE)['strike'] == 2
 
 
 # ---- how it flees: on its feet, as it chases ---------------------------------------------------
@@ -127,14 +210,15 @@ class _Hunter:
     """A runner at a steady pace that nothing blocks: the wall in a test stops a real one, and the
     Phantom's place is kept from its hunter's."""
 
-    def __init__(self, x):
+    def __init__(self, x, pace):
         self.world_x, self.y, self.on_ground = x, game.GROUND_Y, True
+        self.scroll_speed = pace / game.FULL_SPEED_MULT          # running flat out
 
 
 def _fled(sim, frames, pace=4.0):
     """The settled Phantom's flight, frame by frame, from a hunter at *pace*."""
     e = sim.enemy
-    h = _Hunter(e._hunter_x)
+    h = _Hunter(e._hunter_x, pace)
     for _ in range(frames):
         h.world_x += pace
         e.flee(h, sim.world.platforms, sim.world.obstacles)
@@ -279,11 +363,11 @@ def test_out_of_time_it_slips_back_behind_and_the_chase_is_on_again(sim):
 def test_run_past_it_and_it_slips_ahead_again_without_a_strike(sim):
     _reverse(sim)
     p, e = sim.player, sim.enemy
-    e.flee_lead = -game.REVERSAL_SLIP_PX - 5.0                 # run past, out of reach behind
+    e.flee_lead = -game.REVERSAL_SLIP_PX - 40.0                # run well past it, out of reach behind
     events = sim.step(1 / 60, NONE)
     assert events['strike'] is None
-    for _ in range(20):
-        sim.step(1 / 60, NONE)
+    for _ in range(60):                                         # slipping by the runner is no strike
+        assert sim.step(1 / 60, NONE)['strike'] is None
     assert e.world_x > p.world_x and sim.strikes == 0
 
 
@@ -497,7 +581,7 @@ def test_while_it_flees_it_holds_its_place_on_the_screen_and_the_hunter_runs_up_
         px.append(p.world_x - sim.camera.x)
     assert sim.strikes == 0 and e.fleeing > 0
     assert max(ex) - min(ex) < 12, (min(ex), max(ex))       # it holds its place: no sliding back at you
-    assert px[-1] - px[0] > 40                               # it is the hunter who closes, on the screen
+    assert px[-1] - px[0] > 0.8 * game.REVERSAL_GAIN_PX * 24  # it is the hunter who closes, on the screen
     assert e.facing == 1                                     # facing the way it holds: away from them
 
 

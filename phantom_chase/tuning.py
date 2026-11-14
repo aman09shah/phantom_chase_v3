@@ -330,8 +330,8 @@ HELI_FROM_DISTRICT = 3
 # and a laser gate already stun; this is the one thing nothing else in the run does.  Pac-Man's
 # power pellet is the reference: prey for most of the round, predator for a few seconds of it.
 # It charges from play -- every point the combo is fed is a point of charge, and a hit takes
-# none of it.  Its key, full, starts it at once: the Phantom is thrown out ahead, floating, and
-# flees at a share of the hunter's own pace, so running closes on it and a dash closes faster.
+# none of it.  Its key, full, starts it at once: the Phantom is thrown out ahead and flees about as
+# fast as the hunter runs, so it is the dash and Breakthrough that run it down.
 # Touching it is a STRIKE, which pays and knocks it further ahead; the last one banishes it far
 # behind and hands the kit back ready.  Nothing hurts the hunter while it lasts.
 SUPER_LOADOUT = {'super': 1}    # carried into every ordinary run, on top of what the save holds: not a shop line yet
@@ -342,7 +342,13 @@ SUPER_CHARGE = 100              # points to fill it: a district and a half of co
 REVERSAL_S = 6.0                # the hunt lasts this long at the most (the power pellet's is about that)
 REVERSAL_FRAMES = round(REVERSAL_S * 60)
 REVERSAL_AHEAD_PX = 300         # the Phantom is put this far ahead of the hunter...
-REVERSAL_FLEE_SHARE = 0.55      # ...and flees at this share of whatever pace the hunter makes
+# ...and running flat out gains this much a frame on it (less, held up); whatever the hunter makes
+# over that pace -- a dash, Breakthrough -- it gains in full, and the hunt starts with both ready and
+# a strike readies the dash again.  It fled at 55% of whatever pace the hunter made: running alone
+# gained 2-3 px a frame and a dash only 45% of its burst, and a kit bot that never chased it struck it
+# 2.1 times a hunt (Aman: "dont even have to do anything").  At this, running alone strikes it once at
+# the most, and dashing at it once settled banishes it in two hunts of three (rev_measure, 26 hunts).
+REVERSAL_GAIN_PX = 1.2
 # It flees on its feet, as it chases: on whatever is under it, hopping up onto anything as high as
 # this and dropping off the far side.  It floated at the runner's height, through bulkheads and
 # steps, and rode a wave (Aman, twice: messy; "random floating ... out of character").
@@ -353,7 +359,7 @@ REVERSAL_SPRINT_PX = 7          # a strike's knock or a slip ahead is paid out n
                                 # what was left, it leapt 130 px in a frame
 REVERSAL_REACH_PX = 14          # a strike lands from this far outside its body
 REVERSAL_STRIKE_FRAMES = 20     # struck, it cannot be struck again for this long
-REVERSAL_KNOCK_PX = 260         # a strike knocks it this much further ahead
+REVERSAL_KNOCK_PX = 180         # a strike knocks it this much further ahead: a dash and a little running
 REVERSAL_SLIP_PX = 60           # run this far past it without a strike and it slips ahead again...
 REVERSAL_SLIP_AHEAD_PX = 200    # ...to here
 REVERSAL_STRIKES = 3            # the strike that banishes it and ends the hunt

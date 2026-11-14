@@ -2195,6 +2195,11 @@ class Player:
             return 0.0
         return smoothstep(self.jet) * max(0.0, GRAVITY + JET_BRAKE * (self.vy - JET_SINK))
 
+    def ready_dash(self):
+        """The dash ready at once, and rested: the next one is not a tired one."""
+        self.dash_cooldown, self.dash_fatigue = 0, 0
+        self._since_ready = DASH_REST_FRAMES + 1
+
     def running_speed(self):
         """What the runner runs at with no dash, charge or winded spell: full speed, eased
         down towards the street's pace by Holdback.  A dash holds holdback where it was, so
@@ -3371,10 +3376,12 @@ class ChaserEnemy:
 
     def flee(self, hunter, platforms=(), obstacles=()):
         """One frame of flight from *hunter*, for a Phantom the game plays: it keeps flee_lead
-        ahead of them, which their own pace eats into, on its feet on whatever is under it."""
+        ahead of them, on its feet on whatever is under it.  Running flat out gains
+        REVERSAL_GAIN_PX on it (less, held up); what they make over that pace, a burst, in full."""
         ran = max(0.0, hunter.world_x - self._hunter_x)
         self._hunter_x = hunter.world_x
-        self.flee_lead -= ran * (1.0 - REVERSAL_FLEE_SHARE)
+        full = max(1e-6, hunter.scroll_speed * FULL_SPEED_MULT)
+        self.flee_lead -= REVERSAL_GAIN_PX * min(1.0, ran / full) + max(0.0, ran - full)
         if self.flee_push > 0:                      # knocked or slipping ahead: a sprint, not a leap
             move = min(self.flee_push, REVERSAL_SPRINT_PX, max(1.0, self.flee_push * KNOCKBACK_SHARE))
             self.flee_lead += move
@@ -7761,6 +7768,8 @@ class SimCore:
                 e.y = min(e.y, e.flee_floor)
             e.vx = e.vy = 0.0
             e.glide_from(*was, REVERSAL_FLIGHT_FRAMES, REVERSAL_THROW_ARC_PX)     # thrown out over the runner
+        p.ready_dash()                              # what runs it down, ready for the hunt
+        p.breakthrough_cooldown = 0
         events['super'] = 'reversal'
         self.sound.play('powerup')
         self.sound.play('perfect')
@@ -7775,7 +7784,8 @@ class SimCore:
             e.flee(hunter, self.world.platforms, self.world.obstacles)
             if e.flee_lead < -REVERSAL_SLIP_PX and not e.struck:     # run past, and no strike: it slips ahead
                 e.flee_push += REVERSAL_SLIP_AHEAD_PX - e.flee_lead
-                e.struck = REVERSAL_STRIKE_FRAMES
+                # ...through the runner, which is no strike: not for as long as the slip carries it
+                e.struck = REVERSAL_STRIKE_FRAMES + math.ceil(e.flee_push / REVERSAL_SPRINT_PX)
         else:
             self.seat = self._quarry(e)
             e.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
@@ -7791,10 +7801,9 @@ class SimCore:
         body.inflate_ip(2 * REVERSAL_REACH_PX, 2 * REVERSAL_REACH_PX)
         for seat in runners:
             self.seat = seat
-            # Not while a knock or a slip is still carrying it: on its feet, slipping ahead it runs
-            # through the runner who ran past it, and that is no strike
-            if (self.hunt > 0 and not e.struck and e.flee_push <= 0 and e.fleeing > 0
-                    and body.colliderect(self.player.get_rect())):
+            # A knock still carrying it is no bar: a dash readied by the strike catches it as it
+            # sprints off (barred, the runner went straight through it).  A slip is barred by struck.
+            if self.hunt > 0 and not e.struck and e.fleeing > 0 and body.colliderect(self.player.get_rect()):
                 self._strike(e, events[seat])
         if e.fleeing <= 0 and e.hunter is not None:
             self._escape(e, events, runners)
@@ -7806,6 +7815,7 @@ class SimCore:
         self.strikes += 1
         n = self.strikes
         p.coins += REVERSAL_STRIKE_COINS[min(n, len(REVERSAL_STRIKE_COINS)) - 1]
+        p.ready_dash()                              # ...to run it down again
         self._feed_combo(COMBO_STYLE_STRIKE, events)
         events['strike'] = n
         e.struck = REVERSAL_STRIKE_FRAMES

@@ -95,8 +95,8 @@ def moves(game, pa, who):
             Move('reversal', NAMES['reversal'], [A('super')],
                  f"With the yellow meter full, the chase turns round for {pa.REVERSAL_S:g} s: the Phantom is "
                  "thrown ahead and flees, and nothing can hurt you.",
-                 f"Run into it to strike it: strike {pa.REVERSAL_STRIKES} banishes it far behind you. "
-                 "Save it for when you are cornered."),
+                 "It runs about as fast as you: dash into it to strike it, and each strike readies "
+                 f"your dash. Strike {pa.REVERSAL_STRIKES} banishes it far behind you."),
         ]
     return [
         Move('p_sprint', "SPRINT", ["HOLD", A('dash')],
@@ -521,25 +521,41 @@ def _breakthrough(st, p):
     return charge <= p < charge + 0.2
 
 
+REV_PRESS, REV_LANDED, REV_DASH = 1.0, 1.6, 2.3     # the key, the Phantom down ahead, the dash
+REV_RUN = 12                                        # px/s the runner gains on it running: next to nothing
+REV_DASH_SPEED = 620                                # ...and dashing
+
+
+def reversal_path(p):
+    """The Reversal's runner at *p* s: (x, dashing, struck).  Running alone barely gains on the
+    Phantom (REVERSAL_GAIN_PX); it is a dash that reaches it."""
+    if p < REV_LANDED:
+        return -40.0, False, False
+    if p < REV_DASH:
+        return -40 + REV_RUN * (p - REV_LANDED), False, False
+    x = -40 + REV_RUN * (REV_DASH - REV_LANDED) + REV_DASH_SPEED * (p - REV_DASH)
+    end = 140 - TOUCH_PX
+    return min(x, end), x < end, x >= end
+
+
 def _reversal(st, p):
     pa = st.pa
     st.floor()
-    press, landed = 1.0, 1.6
-    strike = landed + (140 + 40 - TOUCH_PX) / 110
+    press, landed = REV_PRESS, REV_LANDED
+    rx, dashing, struck = reversal_path(p)
     full = min(1.0, p / press)
     st.bar(0, 142, full if p < press else max(0.0, 1 - (p - press) / pa.REVERSAL_S), pa.NEON_YELLOW if p < press else FLEE[1], 120)
     st.word("REVERSAL METER" if p < press else "THE CHASE IS TURNED", 0, 166, (170, 180, 210), 16)
-    rx = -40 if p < landed else min(-40 + 110 * (p - landed), 140 - TOUCH_PX)
     if p < press:
         st.phantom(-190 + 40 * p)
     elif p < landed:
         k = (p - press) / (landed - press)              # thrown out ahead, over your head
         st.phantom(-150 + 290 * k, 96 * math.sin(math.pi * k), flee=True)
-    elif p < strike:
+    elif not struck:
         st.phantom(140, 0, flee=True, flip=False)
         st.word("IT FLEES", 140, 104, FLEE[1], 18)
     else:
-        s = p - strike
+        s = p - (REV_DASH + (140 - TOUCH_PX - reversal_path(REV_DASH)[0]) / REV_DASH_SPEED)
         st.phantom(140 + 90 * min(1.0, s / 0.4), 30 * math.sin(math.pi * min(1.0, s / 0.4)), flee=True,
                    alpha=max(0, int(255 * (1 - s / 0.8))) if s < 0.8 else 0)
         if s < 0.4:
@@ -547,7 +563,9 @@ def _reversal(st, p):
         st.word(f"STRIKE 1 OF {pa.REVERSAL_STRIKES}", 100, 124, pa.NEON_YELLOW, 22)
     if press <= p < press + 0.3:
         st.burst(-40, 34, (p - press) / 0.3, FLEE[1])
-    st.runner(rx)
+    if dashing:
+        st.streaks(rx, 30, pa.NEON_CYAN)
+    st.runner(rx, 0, 'dash' if dashing else 'run')
     return press <= p < press + 0.2
 
 

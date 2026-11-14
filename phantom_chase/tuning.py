@@ -496,7 +496,17 @@ HEARTBEAT_SLOW_S = 1.05         # seconds between beats as it comes into range
 HEARTBEAT_FAST_S = 0.34         # ...and when it is on your heels
 
 # ---- pickups ----------------------------------------------------------------------------
-SHIELD_FRAMES = 600
+# The power-ups, each part of the chase (tests/test_powerups.py).  The shield takes ONE hit and
+# breaks -- on the Phantom's catch it goes off in its face like a trap's blast -- where it used to
+# make the runner untouchable for 10 s; so it is kept until it is needed, and lasts longer.
+# The speed boost is OVERDRIVE: the dash never tires while it runs, so it can be chained.  (It
+# also recharged twice as fast at first: the scripted players, who dash the moment it is ready,
+# lasted 59 s against the Rookie with that and 69 s without.)  The magnet counts each coin more
+# than once on the combo, and so on the Reversal's meter.
+SHIELD_FRAMES = 1800
+SHIELD_BLAST_PX = 400           # caught on the shield, the Phantom is thrown back this far: a trap's blast...
+SHIELD_BLAST_STUN = 60          # ...and is down this long
+MAGNET_COMBO_MULT = 2           # what a coin counts on the combo with the magnet running
 SPEED_BOOST_FRAMES = 480
 SPEED_BOOST_MULT = 1.5
 SPEED_BOOST_EASE_S = 0.3        # the boost eases in and out over this long, not in a frame

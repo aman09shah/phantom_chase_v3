@@ -2150,6 +2150,7 @@ class Player:
         self.combo = 0; self.best_combo = 0   # coins collected in a row...
         self.combo_grace = 0                  # ...and, after a miss, frames left to collect the next
         self.combo_broke = None               # (why, how long) when it ended this frame, for SimCore
+        self.shield_broke = False             # the shield took a hit this frame, for SimCore
         self.pad_flight = False               # in the air off a launch pad, until landing: style
         self.rank_bonus = 0.0                 # the missions' rank, as a share more score (Game.start_game)
         self.coin_points = 0                   # points from coins, at the combo value of each pickup
@@ -2160,6 +2161,16 @@ class Player:
     def get_rect(self):
         return pygame.Rect(int(self.world_x) - self.width//2,
                            int(self.y) - self.height, self.width, self.height)
+
+    def absorb(self):
+        """A hit is on its way: True if the shield took it.  It takes one and breaks, leaving a
+        moment to get clear of whatever it was."""
+        if self.shield_timer <= 0:
+            return False
+        self.shield_timer = 0
+        self.shield_broke = True
+        self.invincible = max(self.invincible, HIT_INVINCIBLE_FRAMES)
+        return True
 
     def take_hit(self, damage, cause):
         """Every hit that costs a pip comes through here, and it ends the combo.  A hit the shield
@@ -2246,8 +2257,10 @@ class Player:
         if self.can_dash and pressed and ready:
             self.dash_started, self._fatigue_before = True, self.dash_fatigue
             self._ready_for = self._since_ready     # how long it was held in reserve
-            # Straight away again: it tires, and the next recharge is longer
-            if self._since_ready <= DASH_CHAIN_FRAMES:
+            # Straight away again: it tires, and the next recharge is longer -- not in OVERDRIVE
+            if self.speed_boost_timer > 0:
+                self.dash_fatigue = 0
+            elif self._since_ready <= DASH_CHAIN_FRAMES:
                 self.dash_fatigue = min(DASH_FATIGUE_MAX, self.dash_fatigue + 1)
             elif self._since_ready > DASH_REST_FRAMES:
                 self.dash_fatigue = 0
@@ -2853,6 +2866,7 @@ class ChaserEnemy:
         self._rift_frames = 1
         self._rift_runner = 0.0         # where the runner was then: their pace since sets the mark's lead
         self.phase_event = None         # 'mark', 'erupt', 'caught' or 'dodged', for the sim to pass on
+        self.shield_blasted = False     # a catch just went off on the runner's shield, for the sim
         self.ability_announce = ""; self.announce_timer = 0
         # Cycle-based activation: fixed interval, cycles through abilities in order
         self.ability_cycle_index = 0  # Index into the cycle
@@ -3846,7 +3860,7 @@ class ChaserEnemy:
             pdx = fb.x - player.world_x
             pdy = fb.y - (player.y - player.height//2)
             if fb.active and math.hypot(pdx, pdy) < 25 and player.invincible == 0:
-                if player.shield_timer <= 0:
+                if not player.absorb():
                     player.take_hit(PHANTOM_FIREBALL_DAMAGE, 'phantom_shot'); player.invincible = SHOT_INVINCIBLE_FRAMES
                     self.shot_landed = True
                 fb.active = False
@@ -3875,13 +3889,23 @@ class ChaserEnemy:
             if self.erupting:           # it came up into them: the Phase Shift is over, and no miss
                 self._end_ability()
                 self.phase_event = 'caught'
-            if player.shield_timer <= 0:
+            shielded = player.absorb()
+            if not shielded:
                 player.take_hit(PHANTOM_CONTACT_DAMAGE, 'phantom')
                 sound.play('damage')
                 particles.emit(player.world_x, player.y - player.height//2, 8, NEON_RED,
                               speed=(2,5), life=(10,20), size=(2,5))
             player.invincible = HIT_INVINCIBLE_FRAMES
             self.attack_cooldown = PHANTOM_ATTACK_COOLDOWN
+            if shielded and self.pilot is None and not self.is_echo:
+                # Caught on a shield, it goes off in its face: thrown back and down like a
+                # trap's blast.  (A person's Phantom, and an echo, take the catch's own stagger.)
+                self.shield_blasted = True
+                self.stun_count += 1
+                self.knockback = SHIELD_BLAST_PX
+                self.stunned = max(self.stunned, SHIELD_BLAST_STUN)
+                self._knock()
+                return True
             # The catch sets off an Adrenaline Rush around the runner (SimCore.adrenaline),
             # which throws it back: a moment to recover from rather than the first of a
             # run of catches.  It used to stagger from its own hit, for no reason anyone
@@ -4333,7 +4357,7 @@ class CyberGun:
             dy = proj['y'] - (player.y - player.height // 2)
             crossed = ahead > 0 >= dx           # went through the runner between two frames
             if (abs(dx) < 25 or crossed) and abs(dy) < 30 and player.invincible == 0:
-                if player.shield_timer <= 0:
+                if not player.absorb():
                     player.take_hit(CYBER_GUN_DAMAGE, 'cyber_gun')
                     player.invincible = SHOT_INVINCIBLE_FRAMES
                     sound.play('damage')
@@ -4483,7 +4507,7 @@ class HeliBomb:
         dx = player.world_x - self.world_x
         dy = (player.y - player.height // 2) - self.y
         if math.hypot(dx, dy) < self.blast_radius and player.invincible == 0:
-            if player.shield_timer <= 0:
+            if not player.absorb():
                 player.take_hit(self.damage, 'bomb')
                 player.invincible = SHOT_INVINCIBLE_FRAMES
                 sound.play('damage')
@@ -7503,6 +7527,7 @@ class SimCore:
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
         self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
         self.slips = 0                  # Phase Shift eruptions got out of the way of
+        self.shield_blasts = 0          # catches that went off on a shield
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.world_ready = False
         for seat in self.seats:
@@ -8124,7 +8149,7 @@ class SimCore:
             if not gate.live(frame):
                 continue
             if pr.colliderect(beam) and p.invincible == 0:
-                if p.shield_timer <= 0:
+                if not p.absorb():
                     p.take_hit(LASER_GATE_DAMAGE, 'laser_gate')
                     self.sound.play('damage')
                     self.particles.emit(p.world_x, p.y - p.height // 2, 12, (255, 90, 120),
@@ -8246,6 +8271,7 @@ class SimCore:
                 'super': None,     # 'reversal', 'banished' or 'escaped'
                 'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom
                 'phase': None,     # a Phase Shift's 'mark', 'erupt', and then 'caught' or 'dodged'
+                'shield': None,    # the shield took a hit: 'broke', or 'blast' on the Phantom's catch
                 'strike': None,    # which strike of the hunt just landed: 1, 2, ...
                 'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
@@ -8472,7 +8498,8 @@ class SimCore:
                     self.player.coins_collected += 1
                     # In the air over a gap, or in the flight off a pad, a coin is style
                     air = not self.player.on_ground and (coin.kind == 'trail' or self.player.pad_flight)
-                    self._feed_combo(COMBO_STYLE_AIR if air else 1, events)
+                    worth = MAGNET_COMBO_MULT if self.player.magnet_timer > 0 else 1   # the magnet: each counts more
+                    self._feed_combo((COMBO_STYLE_AIR if air else 1) * worth, events)
                     self.player.coin_points += COIN_POINTS * combo_multiplier(self.player.combo)
                     # a run of coins climbs the coin's scale; a pause starts it over
                     chained = self.frame - self._coin_frame <= COIN_CHAIN_FRAMES
@@ -8541,7 +8568,7 @@ class SimCore:
             if obs.otype == 'hazard':
                 # Spikes hurt and bounce the player off; they block nothing
                 if pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0:
-                    if self.player.shield_timer <= 0:
+                    if not self.player.absorb():
                         self.player.take_hit(obs.info['damage'], 'spikes')
                         self.sound.play('damage')
                         self.particles.emit(self.player.world_x, self.player.y, 8, NEON_RED,
@@ -8604,6 +8631,13 @@ class SimCore:
         if watch and self.seat is self.seats[0]:
             watch(body_before, hunter_body_state(self.player))
 
+        if self.player.shield_broke:            # it took a hit and broke: heard and seen
+            p = self.player
+            p.shield_broke = False
+            events['shield'] = events['shield'] or 'broke'
+            self.sound.play('smash')
+            self.particles.emit(p.world_x, p.y - p.height // 2, 16, (100, 200, 255), speed=(3, 8),
+                                life=(10, 22), size=(2, 5))
         if self.player.combo_broke is not None:  # a hit or the clock ended it this frame
             events['combo'] = ('lost', *self.player.combo_broke)
             self.player.combo_broke = None
@@ -8661,6 +8695,10 @@ class SimCore:
             if e.check_contact(self.player, self.sound, self.particles, self.camera):
                 events[seat]['caught'] = self.player.health < health
                 self.adrenaline(events[seat])
+                if e.shield_blasted:
+                    e.shield_blasted = False
+                    events[seat]['shield'] = 'blast'
+                    self.shield_blasts += 1
             self._phase_news(e, events[seat])
 
     def _phase_news(self, e, events):
@@ -8761,7 +8799,7 @@ class SimCore:
                 continue
             if p.invincible > 0 or p.dash_timer > 0:
                 continue                # dashed through, or still blinking from the last hit
-            if p.shield_timer <= 0:
+            if not p.absorb():
                 if not self.god:
                     p.take_hit(VERSUS_STRIKE_DAMAGE, 'bomb')
                 self.sound.play('damage')
@@ -10564,13 +10602,16 @@ class Game:
             self._super_word = (said, self.game_time)
 
     def _crossfire_news(self, events):
-        """A Cyber Gun shot or a bomb landed on the Phantom: said over it, with a hitstop."""
-        if events['crossfire']:
-            self._crossfire_at = (events['crossfire'], self.game_time)
+        """A Cyber Gun shot or a bomb landed on the Phantom, or its catch went off on a shield:
+        said over it, with a hitstop."""
+        what = events['crossfire'] or ('shield' if events['shield'] == 'blast' else None)
+        if what:
+            self._crossfire_at = (what, self.game_time)
             self._hitstop = max(self._hitstop, HITSTOP_STUN)
 
     def _draw_crossfire(self):
-        """CROSSFIRE! over the Phantom one of the city's guns just hit."""
+        """CROSSFIRE! over the Phantom one of the city's guns just hit; SHIELD BLAST! over one
+        whose catch a shield took."""
         said = getattr(self, '_crossfire_at', None)
         e = self.enemy
         if said is None or e is None or not self.world_ready:
@@ -10579,7 +10620,10 @@ class Game:
         if not 0 <= age < self.JAM_WORD_S:
             return
         alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
-        text = text_surface("CROSSFIRE!", 40, NEON_ORANGE, alpha)
+        if said[0] == 'shield':
+            text = text_surface("SHIELD BLAST!", 40, WHITE, alpha)      # the shield's blue is lost on a day sky
+        else:
+            text = text_surface("CROSSFIRE!", 40, NEON_ORANGE, alpha)
         x = int(e.world_x - self.camera.get_x()) - text.get_width() // 2
         y = int(e.y - e.height) - 52 - int(age * 30)
         gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x)), y))
@@ -13439,7 +13483,7 @@ class Game:
                 gfx.circle(screen, self.SUPER_RGB if k < left else (70, 74, 100), (px, box.top - 14), 4)
 
     HUD_POWER_UPS: ClassVar[tuple] = (('shield', 'shield_timer', SHIELD_FRAMES, "SHIELD", NEON_BLUE),
-                                      ('speed', 'speed_boost_timer', SPEED_BOOST_FRAMES, "SPEED", NEON_YELLOW),
+                                      ('speed', 'speed_boost_timer', SPEED_BOOST_FRAMES, "OVERDRIVE", NEON_YELLOW),
                                       ('magnet', 'magnet_timer', MAGNET_FRAMES, "MAGNET", NEON_PINK))
 
     def _hud_effects(self):
@@ -13866,11 +13910,14 @@ class Game:
                 "  In ordinary runs a post marks your best distance in the mode you are playing.",
             ]),
             ("POWER-UPS", NEON_PINK, [
-                "Diamond-shaped pickups that float on platforms:",
+                "Hex capsules that float over the street and the ledges:",
                 "",
-                f"SHIELD  (blue)    — Absorbs every hit for {SHIELD_FRAMES / 60:.0f} seconds",
-                f"SPEED   (yellow)  — {SPEED_BOOST_MULT:g}x speed boost for {SPEED_BOOST_FRAMES / 60:.0f} seconds",
-                f"MAGNET  (pink)    — Pulls coins toward you for {MAGNET_FRAMES / 60:.0f} seconds",
+                f"SHIELD    (blue)   — Takes the next hit and breaks; kept up to {SHIELD_FRAMES / 60:.0f} seconds.",
+                f"                     Caught on it, the Phantom is blasted back and down {SHIELD_BLAST_STUN / 60:g} s.",
+                f"OVERDRIVE (yellow) — {SPEED_BOOST_MULT:g}x speed for {SPEED_BOOST_FRAMES / 60:.0f} seconds, and your dashes never tire:",
+                "                     chain them.",
+                f"MAGNET    (pink)   — Pulls coins toward you for {MAGNET_FRAMES / 60:.0f} seconds, and each one",
+                f"                     counts {MAGNET_COMBO_MULT}x on the combo and the Reversal's meter.",
                 "",
                 "HEAL   (green +)  — Restores one integrity pip",
                 "  Only spawns once you are down to half your pips.",

@@ -43,14 +43,14 @@ def test_the_same_run_again_keeps_level_with_its_own_ghost(g):
     The ghost is a sample every GHOST_EVERY frames, so even a perfect repeat shows a
     gap: the live runner moves on between samples while the ghost's figure waits for
     the next one.  How big that gets is set by the fastest the runner can travel --
-    the speed ramp, full speed and a dash on top -- so the bound is computed rather
-    than guessed at.  The median is what says the two runs really are the same run.
+    the speed ramp, a speed boost and a dash on top -- so the bound is computed rather
+    than guessed at.  (It left the boost out, and held only until a run dashed in one.)  The median is what says the two runs really are the same run.
     """
     _daily_attempt(g)
     gaps = []
     _daily_attempt(g, watch=lambda g: gaps.append(g.ghost_gap_m()))
     seen = [abs(x) for x in gaps if x is not None]
-    top = game.BASE_SCROLL_SPEED * (1 + game.SPEED_RAMP_MAX) * game.DASH_SPEED_MULT
+    top = game.BASE_SCROLL_SPEED * (1 + game.SPEED_RAMP_MAX) * game.SPEED_BOOST_MULT * game.DASH_SPEED_MULT
     resolution = top * game.GHOST_EVERY / game.PX_PER_M + 1 / game.PX_PER_M
     assert seen and max(seen) <= resolution
     assert statistics.median(seen) < 0.1

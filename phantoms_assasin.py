@@ -4301,6 +4301,8 @@ class CyberGun:
         self.charge_timer = 0
         self.charge_max = CYBER_GUN_CHARGE_FRAMES
         self.appear_anim = 0.0
+        self.lock_y = None              # the height it will fire along, from the frame its charge begins
+        self.volley_left = 0            # shots still to come in this volley, after the one charging
 
     def update(self, game_time, player, cam_x, particles, sound, difficulty=0):
         self._difficulty = difficulty  # Store for _fire speed scaling
@@ -4323,28 +4325,40 @@ class CyberGun:
 
         # Where you are on the screen, for the reticle it puts on you as it charges
         self._player_at = (player.world_x - cam_x, player.y - player.height // 2)
-        # Track player Y smoothly
+        # It follows the runner's height while it watches; charging, it is locked on a line
         self.target_y = player.y - player.height // 2
-        self.y += (self.target_y - self.y) * 0.08
+        if self.lock_y is None:
+            self.y += (self.target_y - self.y) * 0.08
+        else:
+            self.y += (self.lock_y - self.y) * CYBER_GUN_LOCK_EASE
         self.y = max(60, min(HEIGHT - 80, self.y))
 
-        # Detect damage — if player health decreased, reset timer
+        # Detect damage — if player health decreased, reset timer, and a volley is called off
         if player.health < self.last_player_health:
             self.last_damage_time = game_time
-            self.charge_timer = 0
+            self.charge_timer, self.volley_left, self.lock_y = 0, 0, None
         self.last_player_health = player.health
 
         # Fire logic
         time_since_damage = game_time - self.last_damage_time
         if time_since_damage >= self.no_damage_threshold:
+            if self.charge_timer == 0:      # the charge begins: locked where the runner is now
+                self._lock()
+                self.volley_left = 1 if difficulty >= CYBER_GUN_VOLLEY_FROM_LEVEL else 0
             if self.charge_timer < self.charge_max:
                 self.charge_timer += 1
             else:
+                self.y = self.lock_y
                 self._fire(player, cam_x, sound, particles)
-                self.last_damage_time = game_time
-                self.charge_timer = 0
+                if self.volley_left > 0:    # the next of the volley: locked afresh, and soon
+                    self.volley_left -= 1
+                    self._lock()
+                    self.charge_timer = self.charge_max - CYBER_GUN_VOLLEY_GAP_FRAMES + 1
+                else:
+                    self.last_damage_time = game_time
+                    self.charge_timer, self.lock_y = 0, None
         else:
-            self.charge_timer = 0
+            self.charge_timer, self.lock_y = 0, None
 
         # The shots fly through the world at the pace they were fired at.  They used to live
         # on the screen, so a dash that threw the camera forward carried them with it and
@@ -4367,6 +4381,14 @@ class CyberGun:
                 continue
             if proj['life'] <= 0 or proj['wx'] - cam_x < -100:
                 self.projectiles.remove(proj)
+
+    def _lock(self):
+        """Lock the line it will fire along: the runner's height now, as far as it can turn."""
+        self.lock_y = max(60, min(HEIGHT - 80, self.target_y))
+
+    def sight_line(self):
+        """The height of the line it is locked on, while it charges; else None."""
+        return self.lock_y if self.active and self.charge_timer > 0 else None
 
     def _fire(self, player, cam_x, sound, particles):
         """Fire a projectile from the barrel tip."""
@@ -4398,15 +4420,15 @@ class CyberGun:
         return self.charge_timer / self.charge_max if self.charge_timer > 0 else 0.0
 
     def lock_on(self):
-        """The reticle it puts on you while it charges, as (x, y, radius) on the screen, or None.
+        """The reticle it puts on its line while it charges, as (x, y, radius) on the screen, or None.
 
         Its only warning used to be its own barrel tip glowing at the edge of the screen, out
-        of the way of where you are looking.  This one is on you, and closes as the shot comes.
+        of the way of where you are looking.  This one is where you are looking -- at the
+        runner's place on the screen, on the line it is locked on -- and closes as the shot comes.
         """
-        if not self.active or self.charge_timer <= 0 or not hasattr(self, '_player_at'):
+        if not self.active or self.charge_timer <= 0 or not hasattr(self, '_player_at') or self.lock_y is None:
             return None
-        x, y = self._player_at
-        return x, y, int(46 - 26 * self.charge())
+        return self._player_at[0], self.lock_y, int(46 - 26 * self.charge())
 
     def draw(self, surface, cam_x, t):
         """A sentinel eye in a broken ring of light, turning faster as it charges."""
@@ -4419,6 +4441,9 @@ class CyberGun:
         reticle = self.lock_on()
         if reticle is not None:
             px, py, r = reticle
+            # Its sight line, from the eye to the far edge: thin at first, solid as the shot comes
+            for x in range(0, gx - 24, 28):
+                gfx.line(surface, locked, (x, py), (x + 8 + int(18 * charge), py), 1 + int(2 * charge))
             spin = t * (2 + 6 * charge)
             for q in range(4):
                 a0 = spin + q * math.pi / 2
@@ -13873,9 +13898,10 @@ class Game:
             ]),
             ("THREATS", NEON_ORANGE, [
                 f"CYBER GUN  (from {districts.DISTRICTS[CYBER_GUN_FROM_DISTRICT].name})",
-                "  A violet sentinel eye on the right edge of the screen that tests players who are",
-                "  cruising: go long enough without taking a hit and it puts a reticle on you.",
-                "  When the reticle closes it fires at your height. Jump it or dash through.",
+                "  A violet sentinel eye on the right edge of the screen.  When it charges it locks the",
+                "  height you are at and draws its sight line there: be off the line when the reticle",
+                f"  closes, {CYBER_GUN_CHARGE_FRAMES / 60:g} s later. Jump, drop, or dash through the shot. Late in a run it fires two,",
+                "  the second locked afresh.  A hit you take holds its fire for a while.",
                 f"  CROSSFIRE: a shot you get out of the way of flies on, and stuns the Phantom behind you"
                 f" for {CROSSFIRE_STUN / 60:g} s.",
                 "",

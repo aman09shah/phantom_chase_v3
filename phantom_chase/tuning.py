@@ -421,6 +421,12 @@ CYBER_GUN_THRESHOLD_S = 20.0    # untouched this long and it charges a shot
 CYBER_GUN_THRESHOLD_MIN_S = 10.0
 CYBER_GUN_THRESHOLD_PER_LEVEL = 1.25
 CYBER_GUN_CHARGE_FRAMES = 45
+# It locks the height it fires along as its charge begins, and shows it as a sight line: the answer
+# is to be off the line when the shot comes.  It used to follow the runner until the frame it
+# fired, which left one answer, a jump at the last moment (tests/test_cyber_gun.py).
+CYBER_GUN_LOCK_EASE = 0.3       # locked, the gun itself closes on its line by this share a frame
+CYBER_GUN_VOLLEY_FROM_LEVEL = 20    # from this level (about 100 s in) it fires two...
+CYBER_GUN_VOLLEY_GAP_FRAMES = 30    # ...the second this long after the first, locked afresh
 CYBER_GUN_SHOT_SPEED = 9
 HELI_DROP_INTERVAL_S = 20.0
 HELI_DROP_INTERVAL_MIN_S = 6.0

@@ -5,7 +5,6 @@ docs/research/2026-10-22-rework-research.md, section 7.  Everything runs on a re
 """
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -13,7 +12,7 @@ from phantom.headless import game
 from phantom.nulls import CountingSound, Keys
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
-from phantom_chase import hud, pad, tuning
+from phantom_chase import pad, tuning
 from phantom_chase import trap as tp
 
 pg = game.pygame
@@ -612,7 +611,7 @@ def test_the_hud_has_a_trap_slot_only_with_a_trap(g):
     assert not g._hud_state().slots
     p.can_trap = True
     slot, = g._hud_state().slots
-    assert slot.key == g.action_label("shoot", short=True) and slot.ready and slot.frac == 1.0
+    assert slot.label == "TRAP" and not slot.key and slot.ready and slot.frac == 1.0      # its name, not its key
     g.sim.trap_charge.spend()
     for _ in range(30):
         g.sim.trap_charge.tick()
@@ -620,12 +619,12 @@ def test_the_hud_has_a_trap_slot_only_with_a_trap(g):
     assert not slot.ready and slot.frac == pytest.approx(30 / tuning.TRAP_COOLDOWN_STARTER)
 
 
-def test_on_a_pad_the_slot_names_the_throw_trigger(g):
+def test_on_a_pad_the_slot_still_names_the_trap(g):
     g.input.joysticks[1] = FakePad("PS5 Controller")
     g.input.last_device = 'pad'
     g.sim.player.can_trap = True
     slot, = g._hud_state().slots
-    assert slot.key == pad.label(g.input.pad_bindings["dash"], "playstation") == "R2"
+    assert slot.label == "TRAP" and not slot.key
 
 
 def _fits(layout):

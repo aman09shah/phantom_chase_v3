@@ -127,9 +127,16 @@ def test_no_light_runs_along_the_rule_under_the_title(menu):
         assert brightest < 120, f"a light at t={t} on the rule at y={rule}"
 
 
-def test_the_status_strip_has_no_control_legend(menu):
-    surf = gfx.surface((game.WIDTH, game.HEIGHT))
-    gfx.fill(surf, (0, 0, 0))
-    menu._draw_menu_status(surf, menu._menu_cache(), 1234, 56)
-    right = surf.subsurface((game.WIDTH // 2, game.HEIGHT - 40, game.WIDTH // 2 - menu.MENU_LEFT, 30))
-    assert pg.transform.average_color(right)[:3] == (0, 0, 0)
+def test_the_main_menu_has_no_footnote_of_rank_best_and_coins(monkeypatch, tmp_path):
+    """Aman: the RANK / BEST / COINS strip along the foot "gives it the feel of vibecoded".  The
+    coins are on SHOP and LOCKER, the best and the rank on PROFILE."""
+    from phantom_chase import render
+    said, real = [], render.MonoFont.render
+    monkeypatch.setattr(render.MonoFont, 'render', lambda self, text, *a, **k: said.append(text) or real(self, text, *a, **k))
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    shell = game.Game()
+    shell.state = game.STATE_MENU
+    shell._menu_enter_time -= 99
+    shell.total_coins = 46_217
+    shell.draw()
+    assert not {"RANK", "BEST", "COINS", "46,217"} & set(said), said

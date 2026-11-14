@@ -42,10 +42,16 @@ FLEE = ((60, 120, 255), (190, 230, 255))    # the hunted Phantom's body and edge
 
 # ---- what each move is ----------------------------------------------------------------------
 
+# The runner's moves that the HUD shows a gauge or a slot for, named as this list names them:
+# the HUD labels them by these, not by their keys, so the two say the same thing.
+NAMES = {'dash': "DASH", 'breakthrough': "BREAKTHROUGH", 'trap': "TRAP", 'jet': "JET BOOTS",
+         'reversal': "REVERSAL"}
+
+
 def moves(game, pa, who):
     """The moves of *who* ('runner' or 'phantom'), in the order they are listed.  Every figure
     comes from tuning, and the runner's from the level the player owns."""
-    A = lambda action: ('act', action)                  # noqa: E731
+    A = lambda action: ('act', action)
     secs = pa.seconds_text
     if who == 'runner':
         dash_s = secs(pa.at_level(pa.DASH_COOLDOWN_BY_LEVEL, game._owned_level('dash')))
@@ -58,11 +64,11 @@ def moves(game, pa, who):
             Move('double_jump', "DOUBLE JUMP", [A('jump'), "THEN", A('jump')],
                  "A second jump in the air, at any point of the first.",
                  "A wall too tall for one jump, a pit you jumped short of, a rooftop just out of reach."),
-            Move('jet', "JET BOOTS", ["HOLD", A('jump')],
+            Move('jet', NAMES['jet'], ["HOLD", A('jump')],
                  f"Both jumps spent, hold jump as you fall and you hover for {hover_s}. It never climbs. "
                  f"Needs Anti-Grav Boots level {pa.JET_BOOTS_LEVEL} from the Shop.",
                  "Carrying a jump across a wide pit, or hanging in the air while a bomb lands."),
-            Move('dash', "DASH", [A('dash')],
+            Move('dash', NAMES['dash'], [A('dash')],
                  f"A burst forward that nothing can hurt you during. It recharges in {dash_s}.",
                  "Straight through spikes, a live laser gate, a Cyber Gun shot or the Phantom itself."),
             Move('perfect_dash', "PERFECT DASH", [A('dash')],
@@ -78,15 +84,15 @@ def moves(game, pa, who):
                  f"A fireball back at the Phantom. A hit stuns it for {stun_s}.",
                  "As it is about to catch you, or when it crouches with its eyes flaring: shot then, "
                  "its ability never comes out."),
-            Move('trap', "TRAP", ["HOLD", A('holdback'), "+", A('aim'), "THEN", A('shoot')],
+            Move('trap', NAMES['trap'], ["HOLD", A('holdback'), "+", A('aim'), "THEN", A('shoot')],
                  f"Aim while holding back, then throw: it sticks where it lands. A Phantom that runs "
                  f"onto it is blasted back {pa.TRAP_BLAST_PX // pa.PX_PER_M} m and jammed for {pa.TRAP_JAM_S:g} s.",
                  "Throw it where the Phantom will run, or straight at it. Your next dash into a jammed "
                  "Phantom is a perfect dash."),
-            Move('breakthrough', "BREAKTHROUGH", [A('breakthrough')],
+            Move('breakthrough', NAMES['breakthrough'], [A('breakthrough')],
                  f"A shoulder charge that smashes a bulkhead. It recharges in {secs(pa.BREAKTHROUGH_COOLDOWN)}.",
                  "An amber bulkhead across the street: smash it, and the Phantom trips on the rubble."),
-            Move('reversal', "REVERSAL", [A('super')],
+            Move('reversal', NAMES['reversal'], [A('super')],
                  f"With the yellow meter full, the chase turns round for {pa.REVERSAL_S:g} s: the Phantom is "
                  "thrown ahead and flees, and nothing can hurt you.",
                  f"Run into it to strike it: strike {pa.REVERSAL_STRIKES} banishes it far behind you. "
@@ -384,7 +390,6 @@ def _jet(st, p):
     game, pa = st.game, st.pa
     game._draw_jet_scene(st.area, st.ground, st.mid, st.colour, st.t, st.frame,
                          max(pa.JET_BOOTS_LEVEL, game._owned_level('double_jump')))
-    return None
 
 
 def _dash(st, p):
@@ -473,7 +478,6 @@ def _shoot(st, p):
 
 def _trap(st, p):
     st.game._draw_trap_scene(st.area, st.ground, st.mid, st.colour, st.t, st.frame, lambda x, w=60: st.shadow(x - st.mid, w))
-    return None
 
 
 BULKHEAD = (40, 60, 96)             # left, width, height

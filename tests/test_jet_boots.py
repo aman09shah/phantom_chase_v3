@@ -13,7 +13,7 @@ from phantom.headless import game
 from phantom.nulls import Keys, NullParticles, NullSound
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
-from phantom_chase import hud, loadout, pad, tuning
+from phantom_chase import hud, loadout, tuning
 
 pg = game.pygame
 JUMP, DASH = pg.K_SPACE, pg.K_LSHIFT
@@ -393,7 +393,7 @@ def test_the_jet_scene_hovers_across_the_pit():
 # ---- the HUD and the tip -------------------------------------------------------------------------------
 
 def _jet_slots(g):
-    return [s for s in g._hud_state().slots if s.label == "JET"]
+    return [s for s in g._hud_state().slots if s.icon == "jet"]
 
 
 def test_the_fuel_gauge_is_on_the_hud_only_with_jet_boots(g):
@@ -403,7 +403,7 @@ def test_the_fuel_gauge_is_on_the_hud_only_with_jet_boots(g):
     g.owned_abilities["double_jump"] = 2
     g.start_game()
     slot, = _jet_slots(g)
-    assert slot.key == g.action_label("jump", short=True) and slot.frac == 1.0 and slot.ready
+    assert slot.label == "JET BOOTS" and not slot.key and slot.frac == 1.0 and slot.ready
     p = g.player
     p.jet_fuel = p.jet_fuel_max // 2
     slot, = _jet_slots(g)
@@ -453,11 +453,9 @@ def test_the_fuel_gauge_fits_its_plate(g, case):
     layout = g._hud_layout
     bad = [(name, words) for name, words, ink, plate in layout.texts if not plate.contains(ink)]
     assert not bad, bad
-    names = [s.label for s in g._hud_state().slots]
-    i = names.index("JET")
+    names = [s.icon for s in g._hud_state().slots]
+    i = names.index("jet")
     assert layout.rects["left"].contains(layout.rects[f"slot_{i}"])
-    if case == "pad":
-        assert _jet_slots(g)[0].key == pad.label(g.input.pad_bindings["jump"], "playstation")
 
 
 def _falling_with_jumps_spent(g):

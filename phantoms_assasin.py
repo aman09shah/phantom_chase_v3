@@ -5900,8 +5900,6 @@ class MenuSystem:
             # Teaser: brief flashes before the list materialises
             if random.random() < 0.75 * (menu_elapsed - self.TEASER_AT_S) / (self.BUTTONS_AT_S - self.TEASER_AT_S):
                 self._draw_menu_items(surface, t, cache, 0.9)
-        # === STATUS STRIP ===
-        self._draw_menu_status(surface, cache, high_score, total_coins)
         # === SCANLINES AND VIGNETTE ===
         gfx.blit(surface, cache['scanlines'], (0, 0))
         gfx.blit(surface, cache['vignette'], (0, 0))
@@ -6300,22 +6298,6 @@ class MenuSystem:
                 # Drawn rather than typed, so it matches the bar it rides with
                 mx, my = x + 14, (sel_y if sel_y is not None and glitch <= 0.1 else y) + rect.height // 2
                 gfx.polygon(surface, NEON_CYAN, ((mx, my - 6), (mx + 10, my), (mx, my + 6)))
-
-    def _draw_menu_status(self, surface, cache, high_score, total_coins):
-        """The bottom strip: what you have, and what drives the menu."""
-        mono, y = cache['mono'], HEIGHT - 34
-        gfx.line(surface, (26, 32, 50), (self.MENU_LEFT, y - 14), (WIDTH - self.MENU_LEFT, y - 14), 1)
-        level = getattr(self, 'account_level', None)
-        fields = ([("RANK", f"{level}")] if level else []) + [
-            ("BEST", f"{high_score:,}"), ("COINS", f"{total_coins:,}")]
-        x = self.MENU_LEFT
-        for label, value in fields:
-            tag = mono.render(label, True, (74, 86, 120))
-            gfx.blit(surface, tag, (x, y))
-            x += tag.get_width() + 8
-            num = cache['mono'].render(value, True, (176, 190, 226))
-            gfx.blit(surface, num, (x, y))
-            x += num.get_width() + 26
 
     def handle_event(self, event, sound=None, menu_elapsed=999.0):
         # Don't process clicks until buttons are visible
@@ -12748,7 +12730,6 @@ class Game:
             self.boot_screen.draw(screen)
         elif self.state == STATE_MENU:
             menu_elapsed = time.time() - self._menu_enter_time
-            self.menu.account_level = self.missions['rank']
             self.menu.draw(screen, "PHANTOM CHASE", self.high_score, self.total_coins,
                           is_main_menu=True, menu_elapsed=menu_elapsed)
             self._draw_crash_notice(menu_elapsed)
@@ -13109,18 +13090,20 @@ class Game:
 
     def _hud_state(self):
         """What the HUD shows this frame (phantom_chase/hud.py), every figure read from the run
-        or derived from tuning.py, and every key named as the player has it bound."""
+        or derived from tuning.py, and every move by its name in the MOVE LIST (movelist.NAMES),
+        not by its key: the controls hint along the bottom says which key does what."""
+        names = movelist.NAMES
         p = self.player
         mult = combo_multiplier(p.combo)
         dash = None
         if p.can_dash:
             ready = p.dash_cooldown <= 0 and p.dash_timer <= 0
             frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)))
-            dash = hud.Gauge(self.action_label('dash', short=True), frac, hud.blocks(p.dash_cooldown_max, HUD_DASH_BLOCK_S),
+            dash = hud.Gauge(names['dash'], frac, hud.blocks(p.dash_cooldown_max, HUD_DASH_BLOCK_S),
                              ready, hud.DASH_COLOUR, hud.DASH_LIT, fatigue=bool(p.dash_fatigue) and not ready)
         ready = p.breakthrough_cooldown <= 0
         frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN))
-        bt = hud.Gauge(self.action_label('breakthrough', short=True), frac,
+        bt = hud.Gauge(names['breakthrough'], frac,
                        hud.blocks(BREAKTHROUGH_COOLDOWN, HUD_BREAKTHROUGH_BLOCK_S), ready, hud.BT_COLOUR, hud.BT_LIT)
         # Holdback lights the gauges by as much as it is speeding them, which is nothing at 1x
         hold = p.catching_breath if HOLDBACK_RECHARGE_MULT > 1 else 0.0
@@ -13135,13 +13118,12 @@ class Game:
         slots = []
         if p.can_trap:
             charge = self.sim.trap_charge
-            slots.append(hud.Slot("TRAP", charge.frac, traps.COLOUR, self._trap_keys_short()[1], charge.ready,
-                                  self.sim.trap_aiming))
+            slots.append(hud.Slot(names['trap'], charge.frac, traps.COLOUR, "", charge.ready, self.sim.trap_aiming,
+                                  icon='trap'))
         if p.jet_fuel_max > 0:                      # Jet Boots' tank: it glows while it burns
             fuel = max(0.0, min(1.0, p.jet_fuel / p.jet_fuel_max))
             tank = hud.JET_EMPTY if fuel <= 0 else hud.JET_LOW_COLOUR if fuel < JET_LOW else hud.JET_COLOUR
-            slots.append(hud.Slot("JET", fuel, tank, self.action_label('jump', short=True), fuel >= 1.0,
-                                  p.jetting))
+            slots.append(hud.Slot(names['jet'], fuel, tank, "", fuel >= 1.0, p.jetting, icon='jet'))
         slots = tuple(slots)
         return hud.State(
             pips=int(max(0, p.health)), max_pips=int(p.max_health), dash=dash, bt=bt,
@@ -13175,8 +13157,9 @@ class Game:
     SUPER_METER: ClassVar[tuple] = (96, 118, 276, 26)      # under the left plate, beside the mode's tag
     SUPER_RGB: ClassVar[tuple] = Player.HUNT_RGB
     SUPER_BAR_INSET = 4                                     # the bar's margin inside the meter
+    SUPER_GAP, SUPER_MIN_W = 8, 200                         # past the strip; and never narrower than
     SUPER_WORD_PX = 20
-    SUPER_WORDS: ClassVar[dict] = {'ready': "REVERSAL READY", 'hunt': "HUNT IT  {n}/{of}"}
+    SUPER_WORDS: ClassVar[dict] = {'ready': "READY", 'hunt': "HUNT IT  {n}/{of}"}   # REVERSAL is on its chip
 
     def super_label(self):
         """The super's key as this player has it."""
@@ -13193,15 +13176,22 @@ class Game:
         return self.SUPER_WORDS['ready'] if sim.super_charge >= SUPER_CHARGE else ""
 
     def _draw_super_meter(self, t):
-        """The Reversal's charge and its key; READY when it is full; through a hunt, its time
+        """The Reversal's charge under its name; READY when it is full; through a hunt, its time
         running down and the strikes landed."""
         sim, p = self.sim, self.player
         if p is None or not p.can_super:
             return
         x, y, w, h = self.SUPER_METER
+        # Past the strip beside it, however many tags it has: at a fixed x, HUNTER with its revives
+        # and the Daily's gap ran under it.  Narrower then, rather than out toward the distance.
+        strip = getattr(self, '_hud_layout', None) and self._hud_layout.rects.get('strip')
+        if strip:
+            x = max(x, strip.right + self.SUPER_GAP)
+            w = max(self.SUPER_MIN_W, min(w, WIDTH // 2 - 80 - x))
+        self._super_rect = pygame.Rect(x, y, w, h)
         pulse = 0.5 + 0.5 * math.sin(t * 8)
         gfx.rect(screen, (12, 14, 28), (x, y, w, h), border_radius=6)
-        chip = text_surface(self.super_label(), 20, (12, 14, 28))
+        chip = text_surface(movelist.NAMES['reversal'], 20, (12, 14, 28))
         cw = chip.get_width() + 14
         word = self.super_words()
         if sim.hunt > 0:

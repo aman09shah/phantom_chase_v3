@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 
 import pygame
 
-from phantom_chase import coin_art, draw as gfx
+from phantom_chase import coin_art
+from phantom_chase import draw as gfx
 from phantom_chase.render import text_surface
 from phantom_chase.screen import FPS, WIDTH
 from phantom_chase.trap import COLOUR as trap_colour
@@ -144,6 +145,7 @@ class Slot:
     key: str = ""               # the binding that uses it, for its keycap
     ready: bool = False
     aiming: bool = False        # in hand and being aimed: it glows
+    icon: str = ""              # its picture (ICONS): named apart from its label, JET BOOTS not JET
 
 
 @dataclass
@@ -754,7 +756,7 @@ def _slot(surf, x, y, w, h, slot, box, out, i):
         for sy in range(y + 3, y + h - 3, 7):
             gfx.line(surf, dash, (x, sy), (x, min(sy + 3, y + h - 3)), 2)
             gfx.line(surf, dash, (x + w - 1, sy), (x + w - 1, min(sy + 3, y + h - 3)), 2)
-    kind = slot.label.lower()
+    kind = slot.icon
     if kind in ICONS:
         img = icon(kind, max(12, min(26, well.h - 6, w - 12)))
         if not slot.ready:

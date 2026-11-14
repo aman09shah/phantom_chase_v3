@@ -46,6 +46,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
+from phantom_chase import glyphs, movelist
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -475,6 +476,7 @@ STATE_MODES = 12
 STATE_TUTORIAL_END = 13
 STATE_DEV = 14             # the developer panel: F10, run from the code (devmode)
 STATE_FRIENDS = 15         # FRIENDS: a challenge for a friend, theirs to answer, local versus
+STATE_MOVES = 16           # THE MOVE LIST: every move, its input, it happening, when to use it (movelist.py)
 
 
 # Player settings, persisted in the save file (Settings menu).
@@ -6407,9 +6409,11 @@ def burning_eye(surf, at, r, brow=0):
     gfx.polygon(surf, (255, 250, 215), lidded(x, y + r * 0.18, r * 0.5))
 
 
-def phantom_big(surf, feet, k, frame, step=0, stretch=(1.0, 1.0), eyes=1.0):
+def phantom_big(surf, feet, k, frame, step=0, stretch=(1.0, 1.0), eyes=1.0, body=None, edge=None):
     """The Phantom drawn at *k* times its size from its own shapes: sharp, where blowing up
-    a baked frame would be a thumbnail scaled up.  The intro's close-ups are seven times over."""
+    a baked frame would be a thumbnail scaled up.  The intro's close-ups are seven times over.
+    *body* and *edge* are its colours where they are not its own red (hunted, in the move list)."""
+    PHANTOM_BODY, NEON_RED = body or globals()['PHANTOM_BODY'], edge or globals()['NEON_RED']
     outline, arm, claws, wisps = phantom_parts(frame)
     cx, cy = crouch_scale(step)
     sx, sy = cx * stretch[0], cy * stretch[1]
@@ -9746,8 +9750,9 @@ class Game:
         self.menu.add_button('exit', 'EXIT', menu_row(7), self.exit_game)
         self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
         self.pause_menu.add_button('restart', 'RESTART', row(1), self.restart_game)
-        self.pause_menu.add_button('settings', 'SETTINGS', row(2), lambda: self.open_settings(STATE_PAUSED))
-        self.pause_menu.add_button('menu', 'MAIN MENU', row(3), self.to_menu)
+        self.pause_menu.add_button('moves', 'MOVE LIST', row(2), lambda: self.open_moves(STATE_PAUSED))
+        self.pause_menu.add_button('settings', 'SETTINGS', row(3), lambda: self.open_settings(STATE_PAUSED))
+        self.pause_menu.add_button('menu', 'MAIN MENU', row(4), self.to_menu)
         self.tutorial_pause_menu = MenuSystem()
         self.tutorial_pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
         self.tutorial_pause_menu.add_button('restart', 'RESTART SECTION', row(1), self._tutorial_restart)
@@ -11213,6 +11218,13 @@ class Game:
         self._guide_scroll = 0
         self._guide_jump = None
         self.state = STATE_GUIDE
+
+    def open_moves(self, back=STATE_GUIDE):
+        """The move list, from the guide or from a paused run; it goes back to whichever."""
+        movelist.open_list(self, sys.modules[__name__], back)
+
+    def close_moves(self):
+        self.state = getattr(self, '_moves_return', STATE_GUIDE)
     def exit_game(self): self._save(); pygame.quit(); sys.exit()   # exit() is absent from frozen builds
     def resume_game(self): self._begin_countdown()
 
@@ -12663,6 +12675,8 @@ class Game:
             self._draw_stats()
         elif self.state == STATE_GUIDE:
             self._draw_guide()
+        elif self.state == STATE_MOVES:
+            movelist.draw(self, sys.modules[__name__])
         elif self.state == STATE_SHOP:
             self._draw_shop()
         elif self.state in (STATE_CONTINUE, STATE_GAME_OVER) and self._dying > 0:
@@ -13612,10 +13626,12 @@ class Game:
         self.menu.draw_page(screen, chase=False)         # the page reaches down over the street
         self.menu.draw_heading(screen, "GAME GUIDE", "HOW THE CHASE WORKS")
         self._draw_guide_index()
+        self._draw_guide_moves_row()
         self._draw_guide_page()
         on_pad = self.input.last_device == 'pad'
         self._draw_back_strip([("D-PAD" if on_pad else "UP / DOWN", "SCROLL"),
                                ("LEFT / RIGHT", "SECTION"),
+                               (pad.label('a', self.input.pad_family()) if on_pad else "ENTER", "MOVE LIST"),
                                (pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])
 
     @staticmethod
@@ -13628,6 +13644,20 @@ class Game:
         step = GUIDE_INDEX_H + GUIDE_INDEX_GAP
         return [pygame.Rect(MenuSystem.MENU_LEFT, MenuSystem.COL_TOP + i * step, GUIDE_INDEX_W, GUIDE_INDEX_H)
                 for i in range(n)]
+
+    def _guide_moves_rect(self):
+        """MOVE LIST, under the sections: the way into the move list from the guide."""
+        last = self._guide_index_rows()[-1]
+        return pygame.Rect(last.x, last.bottom + 16, last.width, GUIDE_INDEX_H + 8)
+
+    def _draw_guide_moves_row(self):
+        r = self._guide_moves_rect()
+        lit = r.collidepoint(mouse_pos())
+        gfx.rect(screen, NEON_YELLOW, r, 2 if lit else 1, border_radius=6)
+        words = text_surface("MOVE LIST: EVERY MOVE, SHOWN", 22, WHITE if lit else NEON_YELLOW)
+        gfx.blit(screen, words, (r.x + 14, r.y + (r.height - words.get_height()) // 2))
+        gfx.polygon(screen, NEON_YELLOW, ((r.right - 22, r.centery - 6), (r.right - 12, r.centery),
+                                          (r.right - 22, r.centery + 6)))
 
     def _draw_guide_index(self):
         current, hover = self._guide_current(), mouse_pos()
@@ -13767,6 +13797,10 @@ class Game:
                                             (arrow + 7, view.bottom - 12)])
 
     def _handle_guide_click(self, pos):
+        if self._guide_moves_rect().collidepoint(pos):
+            self.sound.play('click')
+            self.open_moves(STATE_GUIDE)
+            return
         for i, r in enumerate(self._guide_index_rows()):
             if r.collidepoint(pos):
                 self.sound.play('click')
@@ -15324,6 +15358,7 @@ class Game:
                 elif self.state == STATE_PAUSED: self.resume_game()
                 elif event.key == pygame.K_ESCAPE:
                     if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS): self.to_menu()
+                    elif self.state == STATE_MOVES: self.close_moves()
                     elif self.state == STATE_CONTROLS: self.close_controls()
                     elif self.state == STATE_SETTINGS: self.close_settings()
                     elif self.state == STATE_DEV: self.close_dev()
@@ -15341,11 +15376,14 @@ class Game:
             elif self.state == STATE_CONTINUE:
                 if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()
-        if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS)
+        if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_MOVES)
                 and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                 and getattr(self, '_strip_back', None) is not None and self._strip_back.collidepoint(event.pos)):
             self.sound.play('click')
-            self.to_menu()
+            if self.state == STATE_MOVES:
+                self.close_moves()
+            else:
+                self.to_menu()
             return keep_running
         if self.state == STATE_MENU:
             menu_el = time.time() - self._menu_enter_time
@@ -15375,8 +15413,18 @@ class Game:
         elif self.state == STATE_CONTINUE:
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 self._handle_continue_click(event.pos)
+        elif self.state == STATE_MOVES:
+            if event.type == pygame.KEYDOWN:
+                movelist.handle_key(self, sys.modules[__name__], event.key)
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                movelist.handle_click(self, sys.modules[__name__], event.pos)
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (4, 5):
+                movelist.handle_key(self, sys.modules[__name__], pygame.K_UP if event.button == 4 else pygame.K_DOWN)
         elif self.state == STATE_GUIDE:
-            if event.type == pygame.KEYDOWN and event.key in self.GUIDE_SCROLL_KEYS:
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.sound.play('click')
+                self.open_moves(STATE_GUIDE)
+            elif event.type == pygame.KEYDOWN and event.key in self.GUIDE_SCROLL_KEYS:
                 self._scroll_guide(self.GUIDE_SCROLL_KEYS[event.key])
             elif event.type == pygame.KEYDOWN and event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1

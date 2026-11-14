@@ -1,4 +1,5 @@
-"""What the simulation asks of the senses: its sounds, its particles and its camera's shake.
+"""What the simulation asks of the senses: its sounds and its particles.  (Its camera's shake was
+one, until screen shake was taken out.)
 
 The sim never plays a sound or throws a particle itself.  Each of its devices is reached through
 an :class:`Outlet`, and what the outlet does with an effect is the sim's ``fx_mode``:
@@ -23,7 +24,7 @@ Effect = namedtuple('Effect', 'device method args kwargs')
 EFFECTS = {
     'sound': frozenset({'play'}),
     'particles': frozenset({'emit', 'emit_trail', 'update', 'clear'}),
-    'camera': frozenset({'add_shake', 'settle'}),
+    'camera': frozenset(),
 }
 
 

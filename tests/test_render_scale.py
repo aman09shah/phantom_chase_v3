@@ -154,16 +154,15 @@ def test_a_frame_smaller_than_the_window_is_stretched_to_fill_it(at_scale, monke
         assert window.get_at((10, 10))[:3] == (10, 20, 30)
 
 
-def test_only_fullscreen_switches_while_the_game_runs(monkeypatch, tmp_path):
-    """Re-opening the display mid-game is what broke; the scaling filter waits for a restart."""
+def test_nothing_re_opens_the_display_while_the_game_runs(monkeypatch, tmp_path):
+    """Re-opening the display mid-game is what broke; the scaling filter waits for a restart, and
+    there is no windowed mode to switch to (always fullscreen)."""
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     shell = game.Game()
     calls = []
     monkeypatch.setattr(game, "set_display_mode", lambda *a: calls.append(a))
     shell.toggle_setting('sharp_scaling')
     assert calls == []
-    shell.toggle_setting('fullscreen')
-    assert calls and calls[-1][0] is True
 
 
 def test_the_headless_shim_hands_back_a_running_game(monkeypatch, tmp_path):

@@ -92,12 +92,11 @@ def test_menus_work_from_the_keyboard(g):
 
 def test_settings_toggle_apply_and_persist(g):
     g.open_settings(game.STATE_MENU)
-    g.settings_menu.activate("screen_shake")
-    assert g.settings["screen_shake"] is False
-    assert g.camera.shake_scale == 0.0
-    assert g.settings_menu.buttons["screen_shake"]["text"] == "SCREEN SHAKE: OFF"
+    g.settings_menu.activate("flash_effects")
+    assert g.settings["flash_effects"] is False
+    assert g.settings_menu.buttons["flash_effects"]["text"] == "FLASH EFFECTS: OFF"
     saved = json.loads(Path(game.SAVE_FILE).read_text())
-    assert saved["settings"]["screen_shake"] is False
+    assert saved["settings"]["flash_effects"] is False
     g.settings_menu.activate("back")
     assert g.state == game.STATE_MENU
 
@@ -387,7 +386,6 @@ def test_a_continue_resumes_through_the_countdown(g):
 
 def _runner_pixels(g):
     """How many pixels around the runner change when it is drawn: 0 means it is not on screen."""
-    g.camera.shake = 0
     cam = g.camera.get_x()
     box = game.pygame.Rect(int(g.sim.player.world_x - cam) - 40, int(g.sim.player.y) - 90, 80, 100)
     shots = []
@@ -413,7 +411,6 @@ def test_a_hit_flash_does_not_freeze_over_the_countdown(g):
     """The world stops stepping, so the flash stopped fading: the 3-2-1 played tinted red."""
     _play(g, 30)
     g._begin_countdown()
-    g.camera.shake = 0
     g.damage_flash = 0
     g._draw_game()
     clear = game.screen.get_at((640, 300))[:3]

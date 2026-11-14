@@ -32,7 +32,7 @@ def _run(mode, frames=40 * 60, seed=6):
         p, e = sim.player, sim.enemy
         world.append((round(p.world_x, 4), round(p.y, 4), p.health, round(e.world_x, 4), sim.score,
                       round(camera.x, 4)))
-        senses.append((dict(sound.counts), len(particles.particles), round(camera.shake, 6)))
+        senses.append((dict(sound.counts), len(particles.particles)))
         if died:
             break
     return world, senses, sim
@@ -43,21 +43,21 @@ def test_held_effects_played_after_the_step_are_what_live_play_gives():
     held_world, held_senses, _ = _run(fx.HOLD)
     assert held_world == live_world
     assert held_senses == live_senses
-    assert live_senses[-1][0].get('shoot') and max(s[2] for s in live_senses) > 0   # it shot, and shook
+    assert live_senses[-1][0].get('shoot') and max(s[1] for s in live_senses) > 0   # it shot, and sparked
 
 
 def test_muted_effects_reach_no_device_and_change_nothing_in_the_world():
     live_world, _, _ = _run(fx.LIVE)
     muted_world, muted_senses, sim = _run(fx.MUTE)
     assert muted_world == live_world
-    assert all(counts == {} and n == 0 and shake == 0 for counts, n, shake in muted_senses)
+    assert all(counts == {} and n == 0 for counts, n in muted_senses)
     assert sim.fx == []
 
 
 def test_the_sim_never_reaches_a_device_but_through_its_outlets():
     """Held, not one call gets to a device that raises on every call."""
     class Untouchable:
-        x = shake = 0.0
+        x = 0.0
 
         def __getattr__(self, name):
             raise AssertionError(f'the sim reached past its outlet: {name}')
@@ -68,7 +68,7 @@ def test_the_sim_never_reaches_a_device_but_through_its_outlets():
     player = make_player('gunner', 2)
     for frame in range(20 * 60):
         sim.step(1 / 60, player(sim, frame))
-    assert {e.device for e in sim.fx} == {'sound', 'particles', 'camera'}
+    assert {e.device for e in sim.fx} == {'sound', 'particles'}      # (the camera has no effects: it never shakes)
 
 
 def test_a_device_given_to_the_sim_is_held_behind_an_outlet():
@@ -82,11 +82,8 @@ def test_a_device_given_to_the_sim_is_held_behind_an_outlet():
     assert sim.camera.device.x == 120.0
 
 
-def test_the_camera_s_follow_and_settle_are_its_update():
+def test_the_camera_s_follow_is_its_update():
     a, b = game.Camera(), game.Camera()
-    for cam in (a, b):
-        cam.add_shake(10)
     a.update(500.0, 6)
     b.follow(500.0, 6)
-    b.settle()
-    assert (a.x, a.shake) == (b.x, b.shake)
+    assert a.x == b.x

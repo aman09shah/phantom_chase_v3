@@ -405,7 +405,7 @@ def test_the_holdback_tip_ends_at_the_runner_clear_of_what_is_ahead(g, monkeypat
     the bomb's mark it was asking about.  It is only up with the Phantom well back, so it is
     drawn behind instead; the other prompts stay centred."""
     p = g.sim.player
-    g.camera.x, g.camera.shake = p.world_x - game.WIDTH / 2, 0      # mid-screen: no edge in the way
+    g.camera.x = p.world_x - game.WIDTH / 2      # mid-screen: no edge in the way
     front = p.world_x + p.width / 2 - g.camera.x
     x, _ = g._prompt_at(400, 44, behind=True)
     assert x + 400 <= front + 1

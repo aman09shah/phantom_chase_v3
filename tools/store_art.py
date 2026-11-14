@@ -140,7 +140,7 @@ def _staged(scale, gap, droid_y, phantom_y):
     gun = game.sim.cyber_gun
     gun.charge_timer = 0                                   # no reticle: nothing that reads as UI
     gun.projectiles.clear()
-    game.camera.x, game.camera.shake = p.world_x - g.WIDTH / 2, 0
+    game.camera.x = p.world_x - g.WIDTH / 2
     game._draw_game(live=False)
     return g.screen
 

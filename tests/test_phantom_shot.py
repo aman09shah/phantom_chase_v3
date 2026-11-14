@@ -63,7 +63,7 @@ def test_a_stun_during_the_wind_up_spoils_the_shot(monkeypatch):
     assert not sim.enemy.fireballs
 
 
-def test_a_shot_that_lands_is_heard_and_felt():
+def test_a_shot_that_lands_is_heard():
     sim = make_sim()
     sim.reset()
     p, e = sim.player, sim.enemy
@@ -71,13 +71,11 @@ def test_a_shot_that_lands_is_heard_and_felt():
     ball = game.Fireball(p.world_x, p.y - p.height // 2, 1, False)
     ball.vx = 0.0
     e.fireballs.append(ball)
-    shake_before = sim.camera.shake
     health = p.health
     sim.step(1 / 60, NO_KEYS)
     assert p.health == health - game.PHANTOM_FIREBALL_DAMAGE
     assert p.last_hurt_by == 'phantom_shot'
     assert sim.sound.counts.get('damage', 0) >= 1
-    assert sim.camera.shake > shake_before
 
 
 def test_the_tell_is_long_enough_to_react_to():

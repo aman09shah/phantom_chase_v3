@@ -191,7 +191,7 @@ def choose_render_scale(fullscreen=None):
     if os.environ.get('SDL_VIDEODRIVER') == 'dummy':
         return 1.0                  # headless: nothing is shown, so draw at 1x
     if fullscreen is None:
-        fullscreen = bool(_saved_setting('fullscreen', False))
+        fullscreen = True                   # always (Aman, 15 November: no windowed mode)
     return quality_scale(saved_quality(), fullscreen)
 
 
@@ -428,7 +428,7 @@ set_window_icon()
 # moment later: re-opening the display is what the vsync bug above is about, and
 # the render scale is chosen once, for the window that is actually going to be
 # used.  Opening windowed first picked a scale for a window the game never had.
-screen = set_display_mode(bool(_saved_setting('fullscreen', False)))
+screen = set_display_mode(True)        # fullscreen, always: there is no windowed mode (Aman, 15 November)
 # What the game is actually drawing at, as against what the settings now say: the
 # render scale is fixed before any art is built and cannot be changed under a
 # running game, so a changed quality is marked as waiting for a restart.
@@ -480,8 +480,8 @@ STATE_MOVES = 16           # THE MOVE LIST: every move, its input, it happening,
 
 
 # Player settings, persisted in the save file (Settings menu).
-DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100, 'screen_shake': True,
-                    'flash_effects': True, 'controls_hint': 'auto', 'fullscreen': False, 'sharp_scaling': True,
+DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100,
+                    'flash_effects': True, 'controls_hint': 'auto', 'sharp_scaling': True,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
                     'character': 'droid', 'player_name': '', 'difficulty': 'normal'}
 NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
@@ -509,9 +509,9 @@ MODE_INFO = {
 # Modes that have left the game, and the colour the runs played in them keep on the Stats
 # chart: Adaptive went in 1.9.0, and its runs are still in the player's history.
 RETIRED_MODE_COLOURS = {'adaptive': (180, 0, 255)}
-SETTING_LABELS = {'sound': 'SOUND', 'screen_shake': 'SCREEN SHAKE',       # on / off
-                  'flash_effects': 'FLASH EFFECTS',
-                  'fullscreen': 'FULLSCREEN', 'sharp_scaling': 'SCALING'}
+SETTING_LABELS = {'sound': 'SOUND',                                       # on / off
+                  'flash_effects': 'FLASH EFFECTS', 'sharp_scaling': 'SCALING'}
+RETIRED_SETTINGS = ('fullscreen', 'screen_shake')   # gone (Aman, 15 November): dropped from old saves
 # What an on/off setting says it is, where ON and OFF would not say: SHARP SCALING: ON
 # meant smooth, which is the opposite of what it read as.
 SETTING_WORDS = {'sharp_scaling': ('SMOOTH', 'CRISP')}
@@ -528,11 +528,9 @@ SETTING_HELP = {
     'sound': "All sound and music. M toggles it during play.",
     'music_volume': "LEFT / RIGHT change it; ENTER steps it up.",
     'sfx_volume': "LEFT / RIGHT change it; ENTER steps it up.",
-    'screen_shake': "The camera jolt when you take a hit.",
     'flash_effects': "The red flash when you are hit, and the flash when shooting unlocks.",
     'controls_hint': "The key reminder along the bottom of the screen. AUTO shows it at the "
                      "start of your first few runs and while you aim a trap; ON and OFF keep it.",
-    'fullscreen': "Fills the screen, drawn at its own resolution. F11 also toggles it.",
     'sharp_scaling': "How the picture is stretched to fill the screen when it is drawn with fewer "
                      "pixels than the screen has: at PERFORMANCE and BALANCED. SMOOTH blends "
                      "the pixels together. CRISP keeps their hard edges, a little unevenly.",
@@ -1132,25 +1130,24 @@ class InputState:
 
 
 # ============================================================================
-# CAMERA — Forward-scrolling with shake
+# CAMERA — Forward-scrolling
 # ============================================================================
 
-# Visual effects draw from their own RNG stream so that particle counts and
-# camera shake — which exist only for the renderer — can never perturb the
+# Visual effects draw from their own RNG stream so that particle counts --
+# which exist only for the renderer -- can never perturb the
 # simulated world.  Seeding `random` therefore reproduces a run regardless of
 # whether anything was drawn.  See phantom/seeding.py.
 VFX_RNG = random.Random()
 
 
 class Camera:
+    """Where the screen looks.  It never shakes: Aman had screen shake taken out (15 November)."""
+
     def __init__(self):
         self.x = 0.0
-        self.shake = 0.0
-        self.shake_scale = 1.0   # player setting: 0 turns screen shake off
 
     def update(self, player_x, scroll_speed):
         self.follow(player_x, scroll_speed)
-        self.settle()
 
     def follow(self, player_x, scroll_speed, at=SPAWN_X):
         """Where it looks, with *player_x* *at* that far from the screen's left: the world
@@ -1158,16 +1155,8 @@ class Camera:
         target = player_x - at
         self.x += (target - self.x) * 0.12
 
-    def settle(self):
-        """The shake dying away: only the eye's (an effect, phantom_chase/fx.py)."""
-        self.shake *= 0.85
-        if self.shake < 0.5: self.shake = 0
-
-    def add_shake(self, amt):
-        self.shake = max(self.shake, amt * self.shake_scale)
-
     def get_x(self):
-        return self.x + VFX_RNG.uniform(-self.shake, self.shake)
+        return self.x
 
 # ============================================================================
 # PARTICLES
@@ -3791,8 +3780,7 @@ class ChaserEnemy:
             self.contact_count += 1   # reward signal (env diffs this)
             if player.shield_timer <= 0:
                 player.take_hit(PHANTOM_CONTACT_DAMAGE, 'phantom')
-                sound.play('damage')
-                camera.add_shake(8)
+                sound.play('damage')
                 particles.emit(player.world_x, player.y - player.height//2, 8, NEON_RED,
                               speed=(2,5), life=(10,20), size=(2,5))
             player.invincible = HIT_INVINCIBLE_FRAMES
@@ -6896,16 +6884,12 @@ class IntroScreen:
         cam = 400 + (self.BOLT - self.POV) * 22 + self._cam(t) - self._cam(self.BOLT)
         if shot == 'wide':
             frame = self._wide(surface, t, cam)
-            shake = 2 + 7 * window(t, self.PHANTOM_IN, self.LUNGE)
         else:
             frame = self._closeup(t, since, cam, phantom=shot == 'cu_phantom')
-            shake = 5 if shot == 'cu_phantom' else 4
         if t > self.SLASH:
             frame = self._torn(frame, t)
-            shake = 18
-        rng = random.Random(int(t * 60))
         gfx.fill(surface, (0, 0, 0))
-        gfx.blit(surface, frame, (rng.uniform(-shake, shake), rng.uniform(-shake, shake)))
+        gfx.blit(surface, frame, (0, 0))            # still: no shake (Aman, 15 November)
         flood = window(t, self.BOLT, self.BOLT + 0.32)
         if flood < 1:
             self._bolt_tear(surface, t, flood)
@@ -7115,9 +7099,7 @@ class IntroScreen:
         x, y, w, h = self.logo_rect(t)
         art = m.logo_at(w)
         hit = t >= self.HIT
-        rng = random.Random(int(t * 60))
-        shake = 16 * (1 - window(t, self.HIT, self.HIT + 0.45)) if hit else 0
-        pos = (x + rng.uniform(-shake, shake), y + rng.uniform(-shake, shake))
+        pos = (x, y)                                # the title lands still: no shake
         fade_in = window(t, self.SLAM, self.SLAM + 0.05)
         # Its colours pulled apart as it comes in, snapping together as it lands
         split = 16 * (1 - out_cubic(window(t, self.HIT, self.HIT + 0.3)))
@@ -7589,8 +7571,7 @@ class SimCore:
         p.dash_fatigue = p._fatigue_before
         p.dash_cooldown = p.dash_cooldown_now = int(p.dash_cooldown_max * (1 + DASH_FATIGUE_STEP * p.dash_fatigue))
         self.sound.play('perfect')
-        self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_CYAN, speed=(3, 7), life=(12, 24), size=(2, 5))
-        self.camera.add_shake(5)
+        self.particles.emit(e.world_x, e.y - e.height // 2, 14, NEON_CYAN, speed=(3, 7), life=(12, 24), size=(2, 5))
 
     def _exposed_perfect(self, events):
         """A dash that meets a jammed, EXPOSED Phantom -- or comes within PERFECT_TELL_PX of it --
@@ -7781,8 +7762,7 @@ class SimCore:
             e.glide_from(*was, REVERSAL_FLIGHT_FRAMES, REVERSAL_THROW_ARC_PX)     # thrown out over the runner
         events['super'] = 'reversal'
         self.sound.play('powerup')
-        self.sound.play('perfect')
-        self.camera.add_shake(8)
+        self.sound.play('perfect')
 
     def _flee(self, e, events, runners):
         """A hunted Phantom's turn: it flees (one the game plays), or flies itself (a person's),
@@ -7832,8 +7812,7 @@ class SimCore:
         x, y = e.world_x, e.y - e.height / 2
         self.blasts.append(Blast(x, y))
         self.sound.play('enemy_hit')
-        self.sound.play('coin')
-        self.camera.add_shake(7)
+        self.sound.play('coin')
         self.particles.emit(x, y, 20, NEON_CYAN, speed=(4, 10), life=(12, 26), size=(2, 5), gravity=0)
         self.particles.emit(x, y, 12, NEON_YELLOW, speed=(2, 7), life=(14, 28), size=(2, 4), angles=(200, 340))
         if n >= REVERSAL_STRIKES:
@@ -7868,8 +7847,7 @@ class SimCore:
         self._put_behind(e, REVERSAL_BANISH_PX, REVERSAL_BANISH_STUN, REVERSAL_BANISH_ARC_PX)
         events['super'] = 'banished'
         self.sound.play('damage')
-        self.sound.play('powerup')
-        self.camera.add_shake(12)
+        self.sound.play('powerup')
 
     def _escape(self, e, events, runners):
         """Out of time.  One the game plays slips back behind its hunter; a person's stays where
@@ -7904,8 +7882,7 @@ class SimCore:
             self.setpiece = None
             self.setpieces_done.discard(self.district)
             events['setpiece'] = ('cancel', kind)
-        self.sound.play('enemy_hit')
-        self.camera.add_shake(6)
+        self.sound.play('enemy_hit')
         self.particles.emit(e.world_x, e.y - e.height // 2, 22, traps.COLOUR, speed=(2, 7), life=(12, 26),
                             size=(2, 5))
         self.particles.emit(e.world_x, e.y - e.height // 2, 10, WHITE, speed=(3, 8), life=(8, 16), size=(1, 3))
@@ -7950,8 +7927,7 @@ class SimCore:
             self.rubble.append(shatter.Rubble.from_wall(left, right, seed=self.bulkheads_broken))
             self.particles.emit((left + right) / 2, GROUND_Y - 120, 24, (255, 190, 90),
                                 speed=(4, 11), life=(10, 22), size=(1, 3), angles=(-80, 20), gravity=0.25)
-        self.bulkheads_broken += 1
-        self.camera.add_shake(10)
+        self.bulkheads_broken += 1
         self.sound.play('smash')
 
     def _update_lasers(self, events):
@@ -7984,8 +7960,7 @@ class SimCore:
             if pr.colliderect(beam) and p.invincible == 0:
                 if p.shield_timer <= 0:
                     p.take_hit(LASER_GATE_DAMAGE, 'laser_gate')
-                    self.sound.play('damage')
-                    self.camera.add_shake(6)
+                    self.sound.play('damage')
                     self.particles.emit(p.world_x, p.y - p.height // 2, 12, (255, 90, 120),
                                         speed=(2, 6), life=(10, 20), size=(2, 4))
                 p.invincible = HIT_INVINCIBLE_FRAMES
@@ -8055,7 +8030,7 @@ class SimCore:
             field.age += 1
         for e in self.phantoms():
             self._trip_on_rubble(e)
-        behind = self.camera.x - WIDTH          # unshaken: the shake is drawing's, never the world's
+        behind = self.camera.x - WIDTH
         self.rubble = [f for f in self.rubble if f.right > behind]
 
     def _fell(self):
@@ -8063,8 +8038,7 @@ class SimCore:
         pip, the end of the run.  It used to be the end of the run whatever was left."""
         p = self.player
         p.take_hit(PIT_DAMAGE, 'pit')
-        self.sound.play('damage')
-        self.camera.add_shake(6)
+        self.sound.play('damage')
         if p.health > 0:
             self.respawn_past_gap()
             p.invincible = HIT_INVINCIBLE_FRAMES
@@ -8364,8 +8338,7 @@ class SimCore:
                 padd.fire()
                 self.player.launch()
                 self.pads_taken += 1
-                self.sound.play('launch')
-                self.camera.add_shake(3)
+                self.sound.play('launch')
                 self.particles.emit(padd.x, padd.y, 14, (0, 255, 170),
                                     speed=(3, 8), life=(12, 26), size=(2, 6), angles=(240, 300))
                 break
@@ -8403,8 +8376,7 @@ class SimCore:
                 if pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0:
                     if self.player.shield_timer <= 0:
                         self.player.take_hit(obs.info['damage'], 'spikes')
-                        self.sound.play('damage')
-                        self.camera.add_shake(6)
+                        self.sound.play('damage')
                         self.particles.emit(self.player.world_x, self.player.y, 8, NEON_RED,
                                             speed=(2, 5), life=(10, 20), size=(2, 5))
                     self.player.invincible = HIT_INVINCIBLE_FRAMES
@@ -8447,7 +8419,6 @@ class SimCore:
         """The camera on the runner furthest on, and the street behind tidied."""
         self.camera.follow(self.player.world_x, self.player.scroll_speed,
                            SPAWN_X if self.rules is None else self.rules.lead_at)
-        self.camera.settle()
         if self.heli_bomber:
             self.heli_bomber.place(self.camera.x)
         self._update_rubble()
@@ -8502,8 +8473,7 @@ class SimCore:
             self.sound.play('phantom_charge')   # a shot is coming: heard as well as seen
             e.shot_charge_started = False
         if e.shot_landed:              # landed as every other hit does
-            self.sound.play('damage')
-            self.camera.add_shake(6)
+            self.sound.play('damage')
             self.particles.emit(self.player.world_x, self.player.y - self.player.height // 2, 8,
                                 NEON_RED, speed=(2, 5), life=(10, 20), size=(2, 5))
             e.shot_landed = False
@@ -8590,8 +8560,7 @@ class SimCore:
 
     def _land_strike(self, e, h):
         self.haunt_events.append(('land', 'strike', h['x'], h['y']))
-        self.sound.play('explosion')
-        self.camera.add_shake(6)
+        self.sound.play('explosion')
         self.particles.emit(h['x'], h['y'], 26, NEON_RED, speed=(3, 9), life=(12, 30), size=(3, 8), angles=(0, 360))
         for seat in self.runners:
             p = seat.player
@@ -8634,7 +8603,7 @@ class SimCore:
 
     def snapshot(self):
         """The whole run as it stands, as bytes: restore() puts it back exactly.  The camera's
-        position is in it (the world reads it); its shake, the eye's, is not."""
+        position is in it (the world reads it)."""
         state = {k: v for k, v in self.__dict__.items() if k not in self.NOT_THE_RUN}
         return pickle.dumps((state, self.camera.x), pickle.HIGHEST_PROTOCOL)
 
@@ -9653,6 +9622,8 @@ class Game:
         # consumable must never reach owned_abilities, or one run's pip would be kept.
         self.loadout = self.owned_abilities
         self.settings = {**DEFAULT_SETTINGS, **self.save_data.get('settings', {})}
+        for gone in RETIRED_SETTINGS:
+            self.settings.pop(gone, None)
         saved = self.save_data.get('settings', {})
         if isinstance(saved.get('controls_hint'), bool):
             # It was on/off, ON by default: ON is a default nobody chose, so it becomes AUTO
@@ -9712,7 +9683,6 @@ class Game:
         self._reset_armed = False
         # How the window was actually opened at import, so applying the settings
         # that opened it does not close and re-open it for no change.
-        self._fullscreen_applied = _display or (False, True)
         self.sim = SimCore(self.particles, self.sound, self.camera, self.owned_abilities)
         if moved_up:
             self._save(bank_coins=False)        # at once: a save moved up is never moved up again
@@ -9772,8 +9742,8 @@ class Game:
             return MenuSystem.column_row(i, tight=True)
 
         self.settings_menu = MenuSystem()
-        order = ('player_name', 'character', 'sound', 'music_volume', 'sfx_volume', 'screen_shake', 'flash_effects',
-                 'controls_hint', 'fullscreen', 'sharp_scaling', 'render_quality')
+        order = ('player_name', 'character', 'sound', 'music_volume', 'sfx_volume', 'flash_effects',
+                 'controls_hint', 'sharp_scaling', 'render_quality')
         # the debug readouts are F3: for tuning, not playing
         for i, key in enumerate(order):
             if key == 'player_name':
@@ -10193,8 +10163,7 @@ class Game:
             i, kind, _ = self._tutorial_card        # ...and the card has had its say: hidden for the
             self._tutorial_card = (i, kind, self.game_time - self.TUTORIAL_CARD_S)   # wait, it came back after
         elif news == 'failed':
-            self.sound.play('damage')
-            self.camera.add_shake(5)
+            self.sound.play('damage')
             self._tut_say = None                    # nothing said before it stays up over the cross
         elif news == 'respawn':
             self._tut_say = ("CHECKPOINT", self.game_time, NEON_CYAN)
@@ -10446,7 +10415,7 @@ class Game:
         jammed = self._jammed_phantoms() if self.state == STATE_PLAYING and self.world_ready else []
         if not jammed:
             return
-        cam_x = self.camera.get_x()         # (only now: its shake draws from VFX_RNG)
+        cam_x = self.camera.get_x()
         word = getattr(self, '_jam_word', None)
         for e in jammed:
             x, top = int(e.world_x - cam_x), int(e.y - e.height)
@@ -11407,7 +11376,6 @@ class Game:
             self.sound.toggle()
         if hasattr(self.sound, 'set_volumes'):
             self.sound.set_volumes(self.settings['music_volume'] / 100, self.settings['sfx_volume'] / 100)
-        self.camera.shake_scale = 1.0 if self.settings['screen_shake'] else 0.0
         for key, label in SETTING_LABELS.items():
             on, off = SETTING_WORDS.get(key, ('ON', 'OFF'))
             self.settings_menu.buttons[key]['text'] = f"{label}: {on if self.settings[key] else off}"
@@ -11418,14 +11386,10 @@ class Game:
             value = self.settings.get(key, CHOICE_VALUES[key][0])
             text = f"{label}: {str(value).upper()}"
             if key == 'render_quality':
-                w, h = quality_size(value, self.settings['fullscreen'])
+                w, h = quality_size(value, True)
                 text += f"  {w}x{h}" + ('' if value == RUNNING_QUALITY else '  (RESTART)')
             self.settings_menu.buttons[key]['text'] = text
-        display = (self.settings['fullscreen'], self.settings['sharp_scaling'])
-        set_scaling(display[1])
-        if self._fullscreen_applied[0] != display[0]:
-            set_display_mode(*display)
-        self._fullscreen_applied = display
+        set_scaling(self.settings['sharp_scaling'])
         self._refresh_control_labels()
         if self.settings.get('mode') not in MODES:
             self.settings['mode'] = 'rookie'
@@ -11677,7 +11641,7 @@ class Game:
 
     def _quality_help_lines(self):
         """Each quality as the resolution it draws on this screen, which says more than a name."""
-        full = self.settings['fullscreen']
+        full = True                             # always fullscreen
         sizes = {q: quality_size(q, full) for q in QUALITY_ORDER}
         what = {'performance': "the least work, for an older computer, and the softest picture",
                 'balanced': "sharper, and still 60 frames a second on most computers",
@@ -12324,8 +12288,7 @@ class Game:
         self._death_at = (p.world_x, min(p.y, GROUND_Y) - p.height // 2)
         x, y = self._death_at
         self.particles.emit(x, y, 26, NEON_CYAN, speed=(2, 7), life=(20, 40), size=(2, 5))
-        self.particles.emit(x, y, 14, WHITE, speed=(1, 4), life=(15, 30), size=(2, 4))
-        self.camera.add_shake(10)
+        self.particles.emit(x, y, 14, WHITE, speed=(1, 4), life=(15, 30), size=(2, 4))
 
     def _draw_death_moment(self):
         """Frozen frame, a ring spreading from where the runner fell, and the word for how."""
@@ -12723,7 +12686,7 @@ class Game:
                         'pips': f"{self.player.health}/{self.player.max_health}",
                         'revives': getattr(self, 'revives', 0)})
         out.update({'display': f"{WIDTH}x{HEIGHT} at x{gfx.scale:g}"
-                               f"{' fullscreen' if self.settings.get('fullscreen') else ' windowed'}",
+                               " fullscreen",
                     'input': self.input.last_device,
                     'sound': 'on' if self.settings.get('sound') else 'off'})
         return out
@@ -15368,7 +15331,6 @@ class Game:
             if event.key == pygame.K_m: self.toggle_setting('sound')
             if event.key == pygame.K_F3: self.toggle_setting('debug_readouts')     # for tuning
             if event.key == pygame.K_F10: self.open_dev()                         # for testing (devmode)
-            if event.key == pygame.K_F11: self.toggle_setting('fullscreen')
             if self.state == STATE_GAME_OVER:
                 # The jump key retries, as in most runners: it went to the menu, so a player
                 # still mashing jump as the card came up lost the retry (ESC leaves, above)

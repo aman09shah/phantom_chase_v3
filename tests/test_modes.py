@@ -234,11 +234,9 @@ def test_the_mode_screen_draws_with_the_bar_chosen_and_done(g):
 
 def test_the_drop_in_does_not_shake_the_screen(g):
     """It jolted the camera twice in the second before CHASE!, as the droid landed and as the
-    Phantom tore in, and Aman flagged the screen shake just before the chase starts."""
+    Phantom tore in, and Aman flagged the screen shake just before the chase starts.  (Now
+    nothing shakes the screen at all: tests/test_display_and_shake.py.)"""
     g.play_mode("rookie")
-    assert g.camera.shake_scale == 1.0                       # shake is on: it is the drop that is still
-    shakes = []
     for _ in range(game.Game.RUNIN_FRAMES):
         _frames(g, 1)
-        shakes.append(g.camera.shake)
-    assert max(shakes) == 0
+        assert g.camera.get_x() == g.camera.x

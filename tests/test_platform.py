@@ -75,14 +75,6 @@ def test_volume_steps_with_left_and_right_and_is_saved(g):
     assert json.loads(Path(game.SAVE_FILE).read_text())["settings"]["sfx_volume"] == 0
 
 
-def test_fullscreen_toggles_without_breaking_a_headless_display(g):
-    g.toggle_setting("fullscreen")
-    assert game.screen.get_size() == (game.WIDTH, game.HEIGHT)
-    g.draw()
-    g.toggle_setting("fullscreen")
-    assert g.settings["fullscreen"] is False
-
-
 # ---- key bindings ----------------------------------------------------------------------
 
 def test_a_rebound_key_drives_the_key_the_simulation_reads(g):

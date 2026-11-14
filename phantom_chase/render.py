@@ -25,7 +25,8 @@ _FONTS_MAX = 96          # sizes that animate frame by frame would otherwise pil
 # pygame's default face, which is what every quickly made pygame game looks like.
 FACES = {'display': 'ChakraPetch-Bold.ttf',       # titles, banners, the big numbers
          'text': 'ChakraPetch-SemiBold.ttf',      # everything else
-         'mono': 'ShareTechMono-Regular.ttf'}     # the terminal voice: the Phantom's HUD, small print
+         'mono': 'ShareTechMono-Regular.ttf',     # the terminal voice: the Phantom's HUD, small print
+         'menu': 'Audiowide-Regular.ttf'}         # menu rows and screen headings: the title's own face
 DISPLAY_FROM_PX = 40     # a size this large or larger is a title, and set in the display weight
 _FACE_SCALE = {}
 
@@ -58,35 +59,39 @@ def _cap_top(font):
     return font.render("HXE", True, (255, 255, 255)).get_bounding_rect().y
 
 
-def top_trim(size):
-    """Real pixels to cut from the top of text at *size*.
+def top_trim(size, face=None):
+    """Real pixels to cut from the top of text at *size* (in *face*, if not the size's own).
 
     Chakra Petch stands its capitals lower in its line than the default face did, so
     every label that a layout centres or stacks came out a few pixels low; cut, the
     capitals start where they always started.  Descenders are left alone.
     """
-    trim = _TRIM.get(size)
+    key = size if face is None else (face, size)
+    trim = _TRIM.get(key)
     if trim is None:
         px = d.font_size(size)
-        trim = _TRIM[size] = max(0, _cap_top(real_font(size)) - _cap_top(pygame.font.Font(None, px)))
+        trim = _TRIM[key] = max(0, _cap_top(real_font(size, face)) - _cap_top(pygame.font.Font(None, px)))
     return trim
 
 
-def real_font(size):
+def real_font(size, face=None):
     """The pygame font for a size in the game's coordinates, built once per size.
+
+    *face* is one of FACES; left out, the size picks it (display for a title, text for the rest).
 
     It is built at the screen's scale, so its letters are drawn with every pixel
     the screen has; what it renders is therefore bigger than the size asked for,
     which is why nothing outside this module measures or draws with it directly.
     """
-    font = _FONTS.get(size)
+    key = size if face is None else (face, size)
+    font = _FONTS.get(key)
     if font is None:
-        face = 'display' if size >= DISPLAY_FROM_PX else 'text'
-        font = _FONTS[size] = _face_font(face, d.font_size(size))
+        face = face or ('display' if size >= DISPLAY_FROM_PX else 'text')
+        font = _FONTS[key] = _face_font(face, d.font_size(size))
         if len(_FONTS) > _FONTS_MAX:
             _FONTS.popitem(last=False)          # least recently used
     else:
-        _FONTS.move_to_end(size)
+        _FONTS.move_to_end(key)
     return font
 
 
@@ -94,12 +99,12 @@ _TEXT_CACHE = OrderedDict()
 _TEXT_CACHE_MAX = 512
 
 
-def text_surface(text, size, color, alpha=None):
-    """Rendered text in the default font, cached by content, size, colour and alpha."""
-    key = (text, size, color, alpha)
+def text_surface(text, size, color, alpha=None, face=None):
+    """Rendered text, cached by content, size, colour, alpha and face (see real_font)."""
+    key = (text, size, color, alpha, face)
     surf = _TEXT_CACHE.get(key)
     if surf is None:
-        raw, trim = real_font(size).render(text, True, color), top_trim(size)
+        raw, trim = real_font(size, face).render(text, True, color), top_trim(size, face)
         if trim:
             w, h = raw.get_size()
             raw = raw.subsurface((0, trim, w, h - trim)).copy()
@@ -122,18 +127,18 @@ class CachedFont:
     screen's scale is.  Everything in the game draws text through one of these.
     """
 
-    def __init__(self, px):
-        self.px = px
+    def __init__(self, px, face=None):
+        self.px, self.face = px, face
 
     def render(self, text, antialias=True, color=(255, 255, 255)):
-        return text_surface(text, self.px, color)
+        return text_surface(text, self.px, color, face=self.face)
 
     def size(self, text):
-        w, h = real_font(self.px).size(text)
-        return (round(w / d.scale), round((h - top_trim(self.px)) / d.scale))
+        w, h = real_font(self.px, self.face).size(text)
+        return (round(w / d.scale), round((h - top_trim(self.px, self.face)) / d.scale))
 
     def get_height(self):
-        return round((real_font(self.px).get_height() - top_trim(self.px)) / d.scale)
+        return round((real_font(self.px, self.face).get_height() - top_trim(self.px, self.face)) / d.scale)
 
 
 class MonoFont:
@@ -163,11 +168,12 @@ class MonoFont:
 _SIZED_FONTS = OrderedDict()
 
 
-def get_font(size):
-    """A font for a size in the game's coordinates, built once per size."""
-    font = _CACHED_FONTS.get(size)
+def get_font(size, face=None):
+    """A font for a size in the game's coordinates, built once per size (and face)."""
+    key = size if face is None else (face, size)
+    font = _CACHED_FONTS.get(key)
     if font is None:
-        font = _CACHED_FONTS[size] = CachedFont(size)
+        font = _CACHED_FONTS[key] = CachedFont(size, face)
     return font
 
 

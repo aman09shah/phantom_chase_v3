@@ -1,4 +1,5 @@
-"""The game's type: Chakra Petch for titles and text, Share Tech Mono for the small print.
+"""The game's type: Chakra Petch for titles and text, Share Tech Mono for the small print, and
+Audiowide for the menus' rows and headings (tests/test_menu_font.py).
 
 Every layout in the game was drawn against pygame's default face, so the bundled faces are
 sized to stand their capitals as tall as that face's did at the same size; a size asked for
@@ -54,7 +55,7 @@ def test_the_faces_and_their_licences_ship_with_the_game():
         assert os.path.isfile(paths.resource("assets", "fonts", face))
     fonts = os.path.join(ROOT, "assets", "fonts")
     licences = [f for f in os.listdir(fonts) if f.startswith("OFL")]
-    assert len(licences) == 2
+    assert len(licences) == 3
     spec = open(os.path.join(ROOT, "packaging", "PhantomChase.spec"), encoding="utf-8").read()
     assert re.search(r"'assets',\s*'fonts'\)", spec)
 

@@ -190,10 +190,10 @@ def test_every_new_label_fits_its_button(g):
         split += [f"{label}: PRESS A KEY", f"{label}: PRESS A BUTTON", f"{label}: R-STICK RIGHT"]
         split += [f"{label}: {game.key_label(k)}" for k in (pg.K_RSHIFT, pg.K_BACKSPACE, pg.K_RCTRL)]
     for text in whole:
-        assert 34 + game.text_surface(text, px, game.WHITE).get_width() <= rect.width - 14, text
+        assert 34 + menu.row_text(text, px, game.WHITE).get_width() <= rect.width - 14, text
     for text in split:
         name, value = menu.split_label(text)
-        name_ends = 34 + game.text_surface(name, px, game.WHITE).get_width()
+        name_ends = 34 + menu.row_text(name, px, game.WHITE).get_width()
         value_starts = rect.width - 14 - 18 - mono.size(value)[0]      # 18: an adjustable row's arrows
         assert name_ends + 16 <= value_starts, text
 

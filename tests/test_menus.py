@@ -489,7 +489,7 @@ def test_every_menu_label_fits_its_button(g):
             rect = btn["rect"]
             for text in _labels(g, menu, key, btn):
                 label, value = game.MenuSystem.split_label(text)
-                words = game.text_surface(label, game.MenuSystem.label_px(rect), game.WHITE)
+                words = game.MenuSystem.row_text(label, game.MenuSystem.label_px(rect), game.WHITE)
                 room = rect.width - 34 - 14
                 if value is not None:
                     room -= mono.size(value)[0] + 18 + (18 if btn["adjust"] else 0)

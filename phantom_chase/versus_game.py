@@ -500,7 +500,7 @@ def build(pa):
             pa.gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))
             items = self._pause_items()
             top = items[0][1].top
-            title = text_surface(self.PAUSE_TITLE, 64, (255, 255, 255))
+            title = pa.MenuSystem.row_text(self.PAUSE_TITLE, 64, (255, 255, 255))
             pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, top - 100))
             words = dict(self.PAUSE_ITEMS)
             for key, rect, ok in items:

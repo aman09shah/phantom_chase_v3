@@ -5602,6 +5602,8 @@ class MenuSystem:
         self.font_lg = get_font(74)
         self.font_md = get_font(48)
         self.font_sm = get_font(36)
+        # The rows and the headings, in the face the title's PHANTOM is set in
+        self.row_md, self.row_sm = get_font(48, self.ROW_FACE), get_font(36, self.ROW_FACE)
         self.column = False    # drawn as a column in the main menu's language (draw_column)
 
     def add_button(self, name, text, rect, callback, adjust=None, note=None):
@@ -5666,6 +5668,13 @@ class MenuSystem:
         """What a row's label is lettered at: smaller in the tight rows of a long list."""
         return 27 if rect.height < cls.MENU_ROW_H else 36
 
+    ROW_FACE = 'menu'                   # Audiowide, as the title: render.FACES
+
+    @classmethod
+    def row_text(cls, label, px, colour):
+        """A row's label or a heading, lettered as the menus letter them."""
+        return text_surface(label, px, colour, face=cls.ROW_FACE)
+
     @staticmethod
     def split_label(text):
         """'SOUND: ON' as ('SOUND', 'ON'): a setting reads as a name and its value."""
@@ -5688,7 +5697,7 @@ class MenuSystem:
         if scrim:
             gfx.blit(surface, cache['scrim'], (0, 0))
         x = self.MENU_LEFT
-        head = text_surface(title, 58, WHITE)
+        head = self.row_text(title, 58, WHITE)
         gfx.blit(surface, head, (x, self.COL_HEAD_Y))
         gfx.line(surface, (0, 70, 95), (x, self.COL_RULE_Y), (x + self.MENU_COL_W, self.COL_RULE_Y), 2)
         if caption:
@@ -5713,7 +5722,7 @@ class MenuSystem:
             if warn:
                 label, value = btn['text'], None
             colour = NEON_RED if warn else WHITE if hot else self.ROW_IDLE
-            words = text_surface(label, self.label_px(r), colour)
+            words = self.row_text(label, self.label_px(r), colour)
             gfx.blit(surface, words, (r.x + 34, r.y + (r.height - words.get_height()) // 2))
             if value is not None:
                 vs = cache['mono'].render(value, True, NEON_CYAN if hot else (110, 150, 185))
@@ -6264,7 +6273,7 @@ class MenuSystem:
             lead = name == 'play'                   # the one thing the screen is for
             slide = int(glitch * random.uniform(-26, 26)) if glitch > 0 else 0
             x, y = rect.x + slide, rect.y
-            font = self.font_md if lead else self.font_sm
+            font = self.row_md if lead else self.row_sm
             colour = WHITE if hot or lead else (150, 162, 196)
             if hot and (sel_y is None or glitch > 0.1):
                 gfx.blit(surface, edge_glow(rect.width, rect.height,
@@ -11413,7 +11422,8 @@ class Game:
             text = f"{label}: {str(value).upper()}"
             if key == 'render_quality':
                 w, h = quality_size(value, True)
-                text += f"  {w}x{h}" + ('' if value == RUNNING_QUALITY else '  (RESTART)')
+                text += f" {w}x{h}" + ('' if value == RUNNING_QUALITY else ' (RESTART)')   # one space: the
+                # name beside it is in the menus' wider face, and two spaces each ran it into the value
             self.settings_menu.buttons[key]['text'] = text
         set_scaling(self.settings['sharp_scaling'])
         self._refresh_control_labels()
@@ -11597,7 +11607,7 @@ class Game:
             bar = colour if chosen else tuple(c // 2 for c in colour)
             gfx.rect(screen, bar, (card.x, card.y + 8, 3, card.h - 16))
             ink = (205, 205, 222)
-            title = text_surface(name, 52, colour)
+            title = self.card_title(name, colour, card)
             gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
             sub = text_surface(tagline, 28, (215, 215, 230))
             gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
@@ -11626,7 +11636,7 @@ class Game:
         else:
             gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
         gfx.rect(screen, colour if chosen else tuple(c // 2 for c in colour), (card.x, card.y + 8, 3, card.h - 16))
-        title = text_surface("DAILY RUN", 52, colour)
+        title = MenuSystem.row_text("DAILY RUN", 52, colour)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
         sub = text_surface("One level a day, the same for all", 28, (215, 215, 230))
         gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
@@ -11750,7 +11760,7 @@ class Game:
         else:
             gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
         gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), (card.x, card.y + 8, 3, card.h - 16))
-        title = text_surface("TUTORIAL", 52, NEON_GREEN)
+        title = MenuSystem.row_text("TUTORIAL", 52, NEON_GREEN)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
         sub = text_surface("Every move, safely", 28, (215, 215, 230))
         gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
@@ -12244,6 +12254,16 @@ class Game:
                     (pad.label('a', family), "GO"), (pad.label('b', family), "BACK")]
         return [("LEFT / RIGHT", "CHOOSE"), ("DOWN", "LEARN THE PHANTOM"), ("ENTER", "GO"), ("ESC", "BACK")]
 
+    CARD_TITLE_PAD = 14
+
+    def card_title(self, name, colour, card):
+        """A card's title, in the menus' face: 52 px, or as near it as fits inside the card
+        (Audiowide is wider than the face before it, and CHALLENGE ran out to its edges)."""
+        px = 52
+        while px > 30 and MenuSystem.row_text(name, px, colour).get_width() > card.w - 2 * self.CARD_TITLE_PAD:
+            px -= 2
+        return MenuSystem.row_text(name, px, colour)
+
     def _draw_friends(self):
         """FRIENDS: three cards, as PLAY's are, and a line for a code that would not paste."""
         self.menu.draw_page(screen, chase=False)
@@ -12257,7 +12277,7 @@ class Game:
             else:
                 gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
             gfx.rect(screen, colour if chosen else tuple(c // 2 for c in colour), (card.x, card.y + 8, 3, card.h - 16))
-            title = text_surface(name, 52, colour)
+            title = self.card_title(name, colour, card)
             gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
             sub_line = text_surface(tagline, 28, (215, 215, 230))
             gfx.blit(screen, sub_line, (card.centerx - sub_line.get_width() // 2, card.y + 70))
@@ -12283,7 +12303,7 @@ class Game:
         else:
             gfx.rect(screen, CARD_EDGE, bar, 1, border_radius=4)
         gfx.rect(screen, colour if chosen else (130, 40, 60), (bar.x, bar.y + 8, 3, bar.h - 16))
-        title = text_surface("LEARN THE PHANTOM", 40, colour)
+        title = MenuSystem.row_text("LEARN THE PHANTOM", 40, colour)
         gfx.blit(screen, title, (bar.x + 28, bar.centery - title.get_height() // 2))
         for k, line in enumerate(("Every move the Phantom has, one at a time,",
                                   "against a bot runner: then catch it.")):
@@ -15246,7 +15266,7 @@ class Game:
             words, colour, line = self._challenge_card()
         else:
             words, colour, line = "GAME OVER", NEON_RED, None
-        title = text_surface(words, 74, colour)
+        title = MenuSystem.row_text(words, 74, colour)
         gfx.blit(screen, title, (cx - title.get_width() // 2, 100))
         if line is not None:
             banner = text_surface(line, 28, NEON_YELLOW)

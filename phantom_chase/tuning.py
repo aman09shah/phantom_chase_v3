@@ -343,10 +343,14 @@ REVERSAL_S = 6.0                # the hunt lasts this long at the most (the powe
 REVERSAL_FRAMES = round(REVERSAL_S * 60)
 REVERSAL_AHEAD_PX = 300         # the Phantom is put this far ahead of the hunter...
 REVERSAL_FLEE_SHARE = 0.55      # ...and flees at this share of whatever pace the hunter makes
-REVERSAL_FLOAT_PX = 26          # it floats: its feet this far above the hunter's footing at the lowest...
-REVERSAL_BOB_PX = 10            # ...and this much higher at the top of a gentle hover: in reach of a runner
-REVERSAL_BOB_FRAMES = 120       # on the street.  It rode a 120 px wave that took a jump to reach, and Aman
-                                # found it messy (15 November).  One hover, down to up to down
+# It flees on its feet, as it chases: on whatever is under it, hopping up onto anything as high as
+# this and dropping off the far side.  It floated at the runner's height, through bulkheads and
+# steps, and rode a wave (Aman, twice: messy; "random floating ... out of character").
+REVERSAL_CLIMB_PX = 170
+REVERSAL_HOP_CLEAR_PX = 20      # a hop clears the top by this much
+REVERSAL_SPRINT_PX = 7          # a strike's knock or a slip ahead is paid out no faster than this a
+                                # frame (its chase pace is PHANTOM_BASE_SPEED): it sprints away.  A share of
+                                # what was left, it leapt 130 px in a frame
 REVERSAL_REACH_PX = 14          # a strike lands from this far outside its body
 REVERSAL_STRIKE_FRAMES = 20     # struck, it cannot be struck again for this long
 REVERSAL_KNOCK_PX = 260         # a strike knocks it this much further ahead
@@ -370,7 +374,6 @@ REVERSAL_ESCAPE_ARC_PX = 50
 REVERSAL_HOLD_AT = 300 + 300   # while it flees the camera keeps it here on the screen (SPAWN_X + the
                                 # throw): the hunter visibly runs up on it.  Following the hunter, it slid
                                 # back at them facing away, as if reeled in (Aman: messy)
-REVERSAL_FLOOR_FOLLOW = 0.08    # how fast its flight's floor follows the hunter's footing, a frame
 COMBO_STYLE_STRIKE = 5         # a strike, on the combo: as a perfect dash
 
 # A district reached is worth something: coins, more the deeper it is.  A run was six pips

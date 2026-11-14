@@ -58,7 +58,6 @@ def _onto(sim):
     """Put the fleeing Phantom on the runner, as catching it up does."""
     e, p = sim.enemy, sim.player
     e.flee_lead, e.flee_push, e.struck = 0.0, 0.0, 0
-    e.flee_bob = 0                                      # at the bottom of its bob: a runner's height
     return sim.step(1 / 60, NONE)
 
 
@@ -108,14 +107,103 @@ def test_running_closes_on_it_and_a_dash_closes_faster(sim):
     assert lead - (e.world_x - p.world_x) > ran + 40    # the dash gains much more
 
 
-def test_it_floats_up_and_down_ahead_of_the_runner(sim):
+# ---- how it flees: on its feet, as it chases ---------------------------------------------------
+# Aman, 14 November: "the phantom behavior in reversal still not solved, random floating movement
+# seems very out of character / abrupt / random".  It floated at the runner's height whatever was
+# under it -- through bulkheads and steps, drawn inside them -- and a slip threw it 550 px across the
+# screen in six frames.  It runs the street now, hops what is in its way, and a push is a sprint.
+
+def _settled(sim):
     _reverse(sim)
-    ys = []
-    for _ in range(game.REVERSAL_BOB_FRAMES):
+    for _ in range(game.REVERSAL_FLIGHT_FRAMES + 2):        # thrown out, and landed
         sim.step(1 / 60, NONE)
-        ys.append(sim.enemy.y)
-    assert max(ys) <= game.GROUND_Y - game.REVERSAL_FLOAT_PX + 1
-    assert max(ys) - min(ys) > game.REVERSAL_BOB_PX * 0.8
+
+
+def _body(e):
+    return pg.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+
+
+class _Hunter:
+    """A runner at a steady pace that nothing blocks: the wall in a test stops a real one, and the
+    Phantom's place is kept from its hunter's."""
+
+    def __init__(self, x):
+        self.world_x, self.y, self.on_ground = x, game.GROUND_Y, True
+
+
+def _fled(sim, frames, pace=4.0):
+    """The settled Phantom's flight, frame by frame, from a hunter at *pace*."""
+    e = sim.enemy
+    h = _Hunter(e._hunter_x)
+    for _ in range(frames):
+        h.world_x += pace
+        e.flee(h, sim.world.platforms, sim.world.obstacles)
+        yield e
+
+
+def test_it_flees_on_its_feet_along_the_street(sim):
+    _settled(sim)
+    e = sim.enemy
+    for _ in range(90):
+        sim.step(1 / 60, NONE)
+        assert e.fleeing > 0 and abs(e.y - game.GROUND_Y) <= 1 and e.on_ground, e.y
+
+
+def test_it_hops_a_wall_in_its_way_and_is_never_inside_it(sim):
+    _settled(sim)
+    e = sim.enemy
+    wall = game.Obstacle(e.world_x + 160, game.GROUND_Y, 'barrier', width=40, height=70)
+    sim.world.obstacles.append(wall)
+    tops, inside = [], []
+    for e in _fled(sim, 300):
+        tops.append(e.y)
+        overlap = _body(e).clip(wall.get_rect())
+        if overlap.w > 2 and overlap.h > 2:
+            inside.append((round(e.world_x), round(e.y)))
+        if e.world_x - e.width > wall.get_rect().right:
+            break
+    assert e.world_x - e.width > wall.get_rect().right, "it never got past the wall"
+    assert min(tops) <= wall.get_rect().top + 1              # it went over the top
+    assert not inside, inside[:5]
+
+
+def test_it_climbs_steps_and_comes_down_off_them(sim):
+    _settled(sim)
+    e = sim.enemy
+    x = e.world_x + 120
+    steps = [game.Obstacle(x + 40 * i, game.GROUND_Y, 'barrier', width=40, height=50 * (i + 1)) for i in range(3)]
+    sim.world.obstacles.extend(steps)
+    ys = []
+    for e in _fled(sim, 200):
+        ys.append(e.y)
+        for s in steps:
+            o = _body(e).clip(s.get_rect())
+            assert not (o.w > 2 and o.h > 2), (round(e.world_x), round(e.y))
+    assert min(ys) <= game.GROUND_Y - 150 + 1                # up the top step...
+    assert abs(ys[-1] - game.GROUND_Y) <= 1                  # ...and down again past them
+
+
+def test_a_rooftop_far_overhead_does_not_lift_it(sim):
+    _settled(sim)
+    e = sim.enemy
+    sim.world.platforms.append(game.Platform(e.world_x - 200, game.GROUND_Y - 320, 2000, 30))
+    for _ in range(60):
+        sim.step(1 / 60, NONE)
+        assert abs(e.y - game.GROUND_Y) <= 1
+
+
+def test_a_shove_ahead_is_a_sprint_never_a_leap(sim):
+    """A strike's knock and a slip were paid out as a share of what was left: 130 px in a frame."""
+    _settled(sim)
+    e, p = sim.enemy, sim.player
+    _onto(sim)
+    lead = []
+    for _ in range(90):
+        sim.step(1 / 60, NONE)
+        lead.append(e.world_x - p.world_x)
+    assert sim.strikes >= 1
+    gains = [b - a for a, b in zip(lead, lead[1:])]
+    assert max(gains) <= game.REVERSAL_SPRINT_PX + 1, max(gains)
 
 
 def test_nothing_hurts_the_hunter_and_the_phantom_catches_no_one(sim):
@@ -137,10 +225,12 @@ def test_touching_it_is_a_strike_that_pays_and_knocks_it_further_ahead(sim):
     assert p.coins == coins + game.REVERSAL_STRIKE_COINS[0]
     assert p.combo == combo + game.COMBO_STYLE_STRIKE
     assert sim.super_charge == 0                        # its own style is not charge
-    for _ in range(20):
+    ahead = []
+    for _ in range(60):                                 # knocked on at a sprint (REVERSAL_SPRINT_PX)
         events = sim.step(1 / 60, NONE)
         assert events['strike'] is None                 # one touch is one strike
-    assert e.world_x - p.world_x > game.REVERSAL_KNOCK_PX * 0.6
+        ahead.append(e.world_x - p.world_x)
+    assert max(ahead) > game.REVERSAL_KNOCK_PX * 0.6
 
 
 def test_the_last_strike_banishes_it_behind_and_hands_the_kit_back_ready(sim):
@@ -189,7 +279,7 @@ def test_out_of_time_it_slips_back_behind_and_the_chase_is_on_again(sim):
 def test_run_past_it_and_it_slips_ahead_again_without_a_strike(sim):
     _reverse(sim)
     p, e = sim.player, sim.enemy
-    e.flee_lead, e.flee_bob = -game.REVERSAL_SLIP_PX - 5.0, game.REVERSAL_BOB_FRAMES // 2    # behind, and high
+    e.flee_lead = -game.REVERSAL_SLIP_PX - 5.0                 # run past, out of reach behind
     events = sim.step(1 / 60, NONE)
     assert events['strike'] is None
     for _ in range(20):
@@ -411,13 +501,8 @@ def test_while_it_flees_it_holds_its_place_on_the_screen_and_the_hunter_runs_up_
     assert e.facing == 1                                     # facing the way it holds: away from them
 
 
-def test_it_hovers_gently_and_a_runner_on_the_street_reaches_it_without_jumping(sim):
+def test_a_runner_on_the_street_reaches_it_without_jumping(sim):
     _reverse(sim)
-    ys = []
-    for _ in range(game.REVERSAL_BOB_FRAMES):
-        sim.step(1 / 60, NONE)
-        ys.append(sim.enemy.y)
-    assert max(ys) - min(ys) <= 12
     for _ in range(game.REVERSAL_FRAMES):
         if sim.strikes:
             break

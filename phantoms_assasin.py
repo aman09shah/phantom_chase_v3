@@ -2916,12 +2916,11 @@ class ChaserEnemy:
         self.knockback = 0.0            # px still to be thrown back by a catch's blast
         # A runner's Reversal (SimCore._reverse): frames left in flight from them, how far ahead
         # of the hunter it is and how far a strike has still to knock it, where in its bob it
-        # is, the footing it floats over, and frames until it can be struck again
+        # is, the footing it last stood on, and frames until it can be struck again
         self.fleeing = 0
         self.hunter = None
         self.flee_lead = 0.0
         self.flee_push = 0.0
-        self.flee_bob = 0
         self.flee_floor = float(y)
         # Drawn only: where it was before the sim moved it at a stroke (thrown out ahead, banished,
         # slipped back), as [dx, dy, frames left, frames, arc].  It is drawn flying from there.
@@ -3398,24 +3397,59 @@ class ChaserEnemy:
         self.pounce_tell = self.pouncing = 0
         self.haunts = []
 
-    def flee(self, hunter):
+    def flee(self, hunter, platforms=(), obstacles=()):
         """One frame of flight from *hunter*, for a Phantom the game plays: it keeps flee_lead
-        ahead of them, which their own pace eats into, and bobs over their footing."""
+        ahead of them, which their own pace eats into, on its feet on whatever is under it."""
         ran = max(0.0, hunter.world_x - self._hunter_x)
         self._hunter_x = hunter.world_x
         self.flee_lead -= ran * (1.0 - REVERSAL_FLEE_SHARE)
-        if self.flee_push > 0:
-            move = min(self.flee_push, max(1.0, self.flee_push * KNOCKBACK_SHARE))
+        if self.flee_push > 0:                      # knocked or slipping ahead: a sprint, not a leap
+            move = min(self.flee_push, REVERSAL_SPRINT_PX, max(1.0, self.flee_push * KNOCKBACK_SHARE))
             self.flee_lead += move
             self.flee_push -= move
-        if hunter.on_ground:
-            self.flee_floor += (hunter.y - self.flee_floor) * REVERSAL_FLOOR_FOLLOW
-        self.flee_bob = (self.flee_bob + 1) % REVERSAL_BOB_FRAMES
-        up = 0.5 - 0.5 * math.cos(2 * math.pi * self.flee_bob / REVERSAL_BOB_FRAMES)
+        was = self.world_x
         self.world_x = hunter.world_x + self.flee_lead
-        self.y = self.flee_floor - REVERSAL_FLOAT_PX - REVERSAL_BOB_PX * up
-        self.vx, self.vy, self.target_vx = 0.0, 0.0, 0.0
-        self.facing, self.on_ground = 1, False
+        self._flee_footing(platforms, obstacles, self.world_x - was)
+        self.vx = self.target_vx = 0.0
+        self.facing = 1
+
+    def _flee_top(self, x0, x1, platforms, obstacles):
+        """The highest top across x0..x1 it could stand on: a platform or a wall no more than
+        REVERSAL_CLIMB_PX over its feet (a rooftop far overhead is not its footing).  None over a pit."""
+        reach = self.y - REVERSAL_CLIMB_PX
+        tops = [p.y for p in platforms if p.x < x1 and p.x + p.width > x0 and p.y >= reach]
+        for o in obstacles:
+            if o.active and o.otype == 'barrier':
+                r = o.get_rect()
+                if r.left < x1 and r.right > x0 and r.top >= reach:
+                    tops.append(r.top)
+        return min(tops) if tops else None
+
+    def _flee_footing(self, platforms, obstacles, step):
+        """Its feet, as it runs: up onto what is ahead with a hop, off an edge under gravity, and
+        level across a pit (it leaps it)."""
+        half = self.width / 2
+        under = self._flee_top(self.world_x - half, self.world_x + half, platforms, obstacles)
+        look = max(24.0, abs(step) * 12)
+        ahead = self._flee_top(self.world_x - half, self.world_x + half + look, platforms, obstacles)
+        if self.on_ground:
+            if ahead is not None and ahead < self.y - 2:            # something in its way: hop it
+                self.vy = -math.sqrt(2 * GRAVITY * (self.y - ahead + REVERSAL_HOP_CLEAR_PX))
+                self.on_ground = False
+            elif under is not None and under > self.y + 2:          # off an edge
+                self.vy, self.on_ground = 0.0, False
+        if not self.on_ground:
+            self.vy += GRAVITY
+            self.y += self.vy
+            floor = under if under is not None else self.flee_floor
+            if self.vy >= 0 and self.y >= floor:
+                self.y, self.vy, self.on_ground = floor, 0.0, True
+        elif under is not None:
+            self.y = under
+        if under is not None and self.y > under:    # never drawn inside what it stands on
+            self.y, self.vy, self.on_ground = under, 0.0, True
+        if self.on_ground:
+            self.flee_floor = self.y
 
     def glide_from(self, x, y, frames, arc=0.0):
         """The sim has just moved it at a stroke from (*x*, *y*): it is drawn flying from there to
@@ -3865,6 +3899,9 @@ class ChaserEnemy:
                 # to side 2 px every other frame, which read as a mess, not as fear (Aman)
                 ending = self.fleeing < 90 and (self.fleeing // 10) % 2 == 0
                 fill, edge_col = ((230, 60, 60), NEON_RED) if ending else ((60, 120, 255), (190, 230, 255))
+                if self.on_ground:                  # running the street, as it chases: its shadow under it
+                    gfx.blit(surface, alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
+                             (feet[0] - (self.width + 16) // 2, feet[1] - 2))
                 self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, flip), flip)
                 self._draw_eyes(surface, feet, 0, WHITE, 5, 160, flip)
                 return
@@ -7742,11 +7779,14 @@ class SimCore:
             e.interrupt()
             e.stunned, e.knockback, e.jammed, e.exposed = 0, 0.0, 0, False
             e.fleeing, e.hunter, e.struck = REVERSAL_FRAMES, p, 0
-            e.flee_lead, e.flee_push, e.flee_bob = float(REVERSAL_AHEAD_PX + 90 * k), 0.0, 0
+            e.flee_lead, e.flee_push = float(REVERSAL_AHEAD_PX + 90 * k), 0.0
             e.flee_floor = float(p.y if p.on_ground else (self._ground_under(p.world_x, p.y) or GROUND_Y))
             e._hunter_x = p.world_x
             e.world_x = p.world_x + e.flee_lead
-            e.y = e.flee_floor - REVERSAL_FLOAT_PX if e.pilot is None else min(e.y, e.flee_floor)
+            if e.pilot is None:                     # landing where it is thrown, on its feet
+                e.y, e.on_ground = e.flee_floor, False
+            else:
+                e.y = min(e.y, e.flee_floor)
             e.vx = e.vy = 0.0
             e.glide_from(*was, REVERSAL_FLIGHT_FRAMES, REVERSAL_THROW_ARC_PX)     # thrown out over the runner
         events['super'] = 'reversal'
@@ -7760,7 +7800,7 @@ class SimCore:
         e.struck = max(0, e.struck - 1)
         hunter = e.hunter
         if e.pilot is None:
-            e.flee(hunter)
+            e.flee(hunter, self.world.platforms, self.world.obstacles)
             if e.flee_lead < -REVERSAL_SLIP_PX and not e.struck:     # run past, and no strike: it slips ahead
                 e.flee_push += REVERSAL_SLIP_AHEAD_PX - e.flee_lead
                 e.struck = REVERSAL_STRIKE_FRAMES
@@ -7779,7 +7819,10 @@ class SimCore:
         body.inflate_ip(2 * REVERSAL_REACH_PX, 2 * REVERSAL_REACH_PX)
         for seat in runners:
             self.seat = seat
-            if self.hunt > 0 and not e.struck and e.fleeing > 0 and body.colliderect(self.player.get_rect()):
+            # Not while a knock or a slip is still carrying it: on its feet, slipping ahead it runs
+            # through the runner who ran past it, and that is no strike
+            if (self.hunt > 0 and not e.struck and e.flee_push <= 0 and e.fleeing > 0
+                    and body.colliderect(self.player.get_rect())):
                 self._strike(e, events[seat])
         if e.fleeing <= 0 and e.hunter is not None:
             self._escape(e, events, runners)

@@ -149,14 +149,14 @@ def g(monkeypatch, tmp_path):
     return game.Game()
 
 
-def test_the_droid_is_the_default_and_settings_offers_every_character_earned(g):
+def test_the_droid_is_the_default_and_the_locker_offers_every_character_earned(g):
     assert game.DEFAULT_SETTINGS['character'] == 'droid'
-    assert game.CHOICE_VALUES['character'] == skins.SKINS
     g.characters_all = True                                  # the roster earned (tests/test_unlocks.py)
-    assert g.settings_menu.buttons['character']['text'] == 'CHARACTER: DROID'
-    g.cycle_setting('character', 1)
+    g.open_locker()
+    rows = g._shop_rows()
+    assert [r['key'] for r in rows] == list(skins.SKINS) and rows[0]['state'] == 'equipped'
+    g._buy(rows[1])
     assert g.settings['character'] == skins.SKINS[1]
-    assert g.settings_menu.buttons['character']['text'] == f'CHARACTER: {skins.SKINS[1].upper()}'
 
 
 def test_the_choice_is_kept_and_one_that_is_gone_falls_back_to_the_droid(tmp_path, monkeypatch):
@@ -210,20 +210,17 @@ def test_a_frame_can_be_drawn_big_from_the_sheet_and_not_blown_up():
     assert big.get_bounding_rect(min_alpha=100).height > 1.8 * skins.skin_frame('shade', 'run', 3).get_bounding_rect(min_alpha=100).height
 
 
-def _settings_shot(g, name):
+def _locker_shot(g, name):
     g.characters_all = True
-    g.settings['character'] = name
-    g._apply_settings()
-    g.open_settings(game.STATE_MENU)
-    g.settings_menu.selected = 'character'
+    g.open_locker()
+    g._shop_selected = list(skins.SKINS).index(name)
     g.draw()
-    x = g.SETTING_HELP_X
-    return game.screen.subsurface(game.gfx.area(pg.Rect(x - 20, 0, game.WIDTH - x + 20, game.HEIGHT))).copy()
+    return game.screen.subsurface(game.gfx.area(g._shop_stage)).copy()
 
 
-def test_settings_shows_the_chosen_character_running_beside_the_list(g):
-    assert _lime(_settings_shot(g, 'droid')) == 0
-    assert _lime(_settings_shot(g, 'courier')) > 20
+def test_the_locker_shows_the_chosen_character_running_in_its_preview(g):
+    assert _lime(_locker_shot(g, 'droid')) == 0
+    assert _lime(_locker_shot(g, 'courier')) > 20
 
 
 def _under_the_feet(g, character):

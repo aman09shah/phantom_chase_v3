@@ -70,7 +70,7 @@ def test_every_upgrade_maxes_each_line_and_owns_every_colour(g):
     g.dev_menu.buttons['everything']['callback']()
     for key, _name, _cat, levels in game.SHOP_ITEMS:
         assert g._owned_level(key) == len(levels), key
-    assert {row['state'] for row in g._all_shop_rows() if row['category'] not in ('skin', 'consumable')} <= {'max', 'owned'}
+    assert {row['state'] for row in g._all_shop_rows() if row['category'] not in ('skin', 'consumable', 'character')} <= {'max', 'owned'}
     assert set(g.owned_abilities['owned_skins']) == {s[0] for s in game.SKINS}
 
 

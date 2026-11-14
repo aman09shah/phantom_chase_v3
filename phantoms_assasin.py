@@ -477,6 +477,7 @@ STATE_TUTORIAL_END = 13
 STATE_DEV = 14             # the developer panel: F10, run from the code (devmode)
 STATE_FRIENDS = 15         # FRIENDS: a challenge for a friend, theirs to answer, local versus
 STATE_MOVES = 16           # THE MOVE LIST: every move, its input, it happening, when to use it (movelist.py)
+STATE_CHALLENGES = 17      # CHALLENGES: the missions, the daily streak and the feats, each with its reward
 
 
 # Player settings, persisted in the save file (Settings menu).
@@ -516,15 +517,13 @@ RETIRED_SETTINGS = ('fullscreen', 'screen_shake')   # gone (Aman, 15 November): 
 # meant smooth, which is the opposite of what it read as.
 SETTING_WORDS = {'sharp_scaling': ('SMOOTH', 'CRISP')}
 # Settings that are a choice from a list rather than on or off.
-CHOICE_LABELS = {'character': 'CHARACTER', 'render_quality': 'QUALITY', 'controls_hint': 'CONTROLS HINT'}
-CHOICE_VALUES = {'character': skins.SKINS, 'render_quality': QUALITY_ORDER, 'controls_hint': ('auto', 'on', 'off')}
+CHOICE_LABELS = {'render_quality': 'QUALITY', 'controls_hint': 'CONTROLS HINT'}
+CHOICE_VALUES = {'render_quality': QUALITY_ORDER, 'controls_hint': ('auto', 'on', 'off')}
 # Shown beside the settings menu for the selected row (render quality's is worked out
 # for this screen by Game._quality_help_lines).
 SETTING_HELP = {
     'player_name': "Your name, on the friend challenges you send and in online rooms, and nowhere "
                    "else. ENTER, type it, ENTER again. Letters, numbers and spaces, up to 12.",
-    'character': "Who runs: the droid, or another body for it. Looks only: the same moves, hitbox "
-                 "and numbers. LEFT / RIGHT to choose.",
     'sound': "All sound and music. M toggles it during play.",
     'music_volume': "LEFT / RIGHT change it; ENTER steps it up.",
     'sfx_volume': "LEFT / RIGHT change it; ENTER steps it up.",
@@ -535,6 +534,8 @@ SETTING_HELP = {
                      "pixels than the screen has: at PERFORMANCE and BALANCED. SMOOTH blends "
                      "the pixels together. CRISP keeps their hard edges, a little unevenly.",
     'controls': "Move jump, holdback, dash and shoot to other keys.",
+    'guide': "How the chase works: every rule, threat, power-up and shop item, and the MOVE LIST, "
+             "every move shown happening.",
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
 VOLUME_LABELS = {'music_volume': 'MUSIC', 'sfx_volume': 'EFFECTS'}        # percent
@@ -596,7 +597,8 @@ def score_breakdown(player, owned_abilities):
 # left, the tabs under them, the list down the left and the preview on the right.
 SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending above the menu's street
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
-SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'), ('skins', 'SKINS'))
+SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'))
+LOCKER_TABS = (('characters', 'CHARACTERS'), ('skins', 'SKINS'))     # the LOCKER: the shop's list, for looks
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
 SHOP_MOVES = ('shoot', 'dash', 'double_jump', 'trap')  # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
 # The list sits to the left so the preview can have the other half: the row text is written
@@ -9716,12 +9718,15 @@ class Game:
             return pygame.Rect(m.MENU_LEFT, m.MENU_TOP + (m.MENU_ROW_H + m.MAIN_ROW_GAP) * i,
                                m.MENU_COL_W, m.MENU_ROW_H)
 
+        # As Aman approved it (22 October) and asked for it (15 November): the Daily Run is in PLAY,
+        # the missions and the feats are CHALLENGES, characters and skins the LOCKER, STATS is
+        # PROFILE, and the guide is HOW TO PLAY in SETTINGS
         self.menu.add_button('play', 'PLAY', menu_row(0), self.open_modes)
-        self.menu.add_button('friends', 'FRIENDS', menu_row(1), self.open_friends)
-        self.menu.add_button('daily', 'DAILY RUN', menu_row(2), self.start_daily, note="(in development)")
-        self.menu.add_button('shop', 'SHOP', menu_row(3), self.open_shop)
-        self.menu.add_button('stats', 'STATS', menu_row(4), self.open_stats)
-        self.menu.add_button('guide', 'GAME GUIDE', menu_row(5), self.open_guide)
+        self.menu.add_button('friends', 'PLAY WITH FRIENDS', menu_row(1), self.open_friends)
+        self.menu.add_button('challenges', 'CHALLENGES', menu_row(2), self.open_challenges)
+        self.menu.add_button('locker', 'LOCKER', menu_row(3), self.open_locker)
+        self.menu.add_button('shop', 'SHOP', menu_row(4), self.open_shop)
+        self.menu.add_button('profile', 'PROFILE', menu_row(5), self.open_stats)
         self.menu.add_button('settings', 'SETTINGS', menu_row(6), lambda: self.open_settings(STATE_MENU))
         self.menu.add_button('exit', 'EXIT', menu_row(7), self.exit_game)
         self.pause_menu.add_button('resume', 'RESUME', row(0), self.resume_game)
@@ -9748,7 +9753,7 @@ class Game:
             return MenuSystem.column_row(i, tight=True)
 
         self.settings_menu = MenuSystem()
-        order = ('player_name', 'character', 'sound', 'music_volume', 'sfx_volume', 'flash_effects',
+        order = ('player_name', 'sound', 'music_volume', 'sfx_volume', 'flash_effects',
                  'controls_hint', 'sharp_scaling', 'render_quality')
         # the debug readouts are F3: for tuning, not playing
         for i, key in enumerate(order):
@@ -9767,8 +9772,9 @@ class Game:
                                               lambda k=key: self.toggle_setting(k))
         rows = len(order)
         self.settings_menu.add_button('controls', 'CONTROLS', wide_row(rows), self.open_controls)
-        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(rows + 1), self._press_reset)
-        self.settings_menu.add_button('back', 'BACK', wide_row(rows + 2), self.close_settings)
+        self.settings_menu.add_button('guide', 'HOW TO PLAY', wide_row(rows + 1), lambda: self.open_guide(STATE_SETTINGS))
+        self.settings_menu.add_button('reset', 'RESET PROGRESS', wide_row(rows + 2), self._press_reset)
+        self.settings_menu.add_button('back', 'BACK', wide_row(rows + 3), self.close_settings)
         # The developer panel (F10, run from the code): menu rows first, then the run's own
         self.dev = {'god': False, 'speed': 1.0, 'spawn': 0}
         self.dev_menu = MenuSystem()
@@ -11187,12 +11193,30 @@ class Game:
         self.state = STATE_COUNTDOWN
 
     def open_shop(self):
+        self._shop_place = 'shop'
         self._open_shop_tab('abilities')
         self.state = STATE_SHOP
-    def open_guide(self):
+
+    def open_locker(self):
+        """The LOCKER: characters (earned by feats) and skins (bought), in the shop's list and preview."""
+        self._shop_place = 'locker'
+        self._open_shop_tab('characters')
+        self.state = STATE_SHOP
+
+    def _shop_tabs(self):
+        return LOCKER_TABS if getattr(self, '_shop_place', 'shop') == 'locker' else SHOP_TABS
+    def open_guide(self, back=STATE_MENU):
+        """HOW TO PLAY (it was GAME GUIDE, on the main menu): from SETTINGS, and back there."""
         self._guide_scroll = 0
         self._guide_jump = None
+        self._guide_return = back
         self.state = STATE_GUIDE
+
+    def close_guide(self):
+        if getattr(self, '_guide_return', STATE_MENU) == STATE_SETTINGS:
+            self.state = STATE_SETTINGS
+        else:
+            self.to_menu()
 
     def open_moves(self, back=STATE_GUIDE):
         """The move list, from the guide or from a paused run; it goes back to whichever."""
@@ -11349,7 +11373,7 @@ class Game:
 
         Not wrapping, because the ends are the two a player goes looking for.
         """
-        values = self.characters() if key == 'character' else CHOICE_VALUES[key]
+        values = CHOICE_VALUES[key]
         try:
             at = values.index(self.settings.get(key))
         except ValueError:
@@ -11447,23 +11471,21 @@ class Game:
         return {m: pygame.Rect(left + i * (w + gap), self.MODES_TOP, w, h) for i, m in enumerate(MODES)}
 
     def _tutorial_tile(self):
-        """The tutorial, a card under Rookie's: where a new player starts.
-
-        It takes a third of the row, as it did when there were three modes, and not the half
-        under Rookie: the missions beside it need the other two thirds for their longest goal,
-        its runs-left note and its count, and for the rank's line."""
+        """The tutorial, a card under Rookie's: where a new player starts."""
         rookie = self._mode_cards()['rookie']
-        w = (WIDTH - 2 * MenuSystem.MENU_LEFT - 2 * self.MODES_GAP) // 3
-        return pygame.Rect(rookie.x, rookie.bottom + self.MODES_ROW_GAP, w, rookie.h)
+        return pygame.Rect(rookie.x, rookie.bottom + self.MODES_ROW_GAP, rookie.w, rookie.h)
 
-    def _missions_block(self):
-        """The missions, in the rest of the row beside the tutorial."""
-        cards, tut = self._mode_cards(), self._tutorial_tile()
-        left = tut.right + self.MODES_GAP
-        return pygame.Rect(left, tut.y, cards[MODES[-1]].right - left, tut.h)
+    def _daily_tile(self):
+        """The Daily Run, a card under Hunter's (it was a row of the main menu; the missions that
+        were here are on CHALLENGES)."""
+        hunter = self._mode_cards()['hunter']
+        return pygame.Rect(hunter.x, hunter.bottom + self.MODES_ROW_GAP, hunter.w, hunter.h)
+
+    BAR = ('tutorial', 'daily')                         # the row under the mode cards, left to right
+    BAR_UNDER = {'rookie': 'tutorial', 'hunter': 'daily'}
 
     def _choose_mode(self, choice):
-        if choice != 'tutorial':
+        if choice not in self.BAR:
             self._mode_above = choice
         self._mode_choice = choice
 
@@ -11488,7 +11510,7 @@ class Game:
         return {lv: pygame.Rect(left + i * (w + gap), y, w, h) for i, lv in enumerate(DIFFICULTIES)}
 
     def _handle_modes_event(self, event):
-        on_bar = self._mode_choice == 'tutorial'
+        on_bar = self._mode_choice in self.BAR
         if self._mode_choice == 'difficulty':
             if event.type == pygame.KEYDOWN:
                 if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
@@ -11510,21 +11532,24 @@ class Game:
             self.sound.play('click')
             return
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d) and not on_bar:
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
-                at = MODES.index(self._mode_choice) if self._mode_choice in MODES else 0
-                self._choose_mode(MODES[(at + step) % len(MODES)])
+                row = self.BAR if on_bar else MODES
+                at = row.index(self._mode_choice) if self._mode_choice in row else 0
+                self._choose_mode(row[(at + step) % len(row)])
                 self.sound.play('click')
             elif event.key in (pygame.K_DOWN, pygame.K_s) and not on_bar:
-                self._choose_mode('tutorial')
+                self._choose_mode(self.BAR_UNDER.get(self._mode_choice, 'tutorial'))
                 self.sound.play('click')
             elif event.key in (pygame.K_UP, pygame.K_w) and on_bar:
-                above = getattr(self, '_mode_above', None)
-                self._choose_mode(above if above in MODES else MODES[0])
+                above = {bar: mode for mode, bar in self.BAR_UNDER.items()}[self._mode_choice]
+                self._choose_mode(above)
                 self.sound.play('click')
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
-                if on_bar:
+                if self._mode_choice == 'tutorial':
                     self.start_tutorial()
+                elif self._mode_choice == 'daily':
+                    self.start_daily()
                 else:
                     self.play_mode(self._mode_choice)
             return
@@ -11534,6 +11559,8 @@ class Game:
                     self._choose_mode(mode)
             if self._tutorial_tile().collidepoint(event.pos):
                 self._choose_mode('tutorial')
+            if self._daily_tile().collidepoint(event.pos):
+                self._choose_mode('daily')
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for mode, rect in self._mode_cards().items():
                 if rect.collidepoint(event.pos):
@@ -11544,11 +11571,15 @@ class Game:
                 self.sound.play('click')
                 self.start_tutorial()
                 return
+            if self._daily_tile().collidepoint(event.pos):
+                self.sound.play('click')
+                self.start_daily()
+                return
 
     def modes_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "DIFFICULTY"), ("DOWN", "TUTORIAL"),
+        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "DIFFICULTY"), ("DOWN", "TUTORIAL / DAILY"),
                 (pad.label('a', family) if on_pad else "ENTER", "RUN"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
@@ -11585,13 +11616,112 @@ class Game:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
             gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
         self._draw_tutorial_tile()
+        self._draw_daily_tile()
         self._draw_difficulty_row()
-        block = self._missions_block()
-        gfx.rect(screen, CARD_EDGE, block, 1, border_radius=4)
-        gfx.rect(screen, (150, 130, 20), (block.x, block.y + 8, 3, block.h - 16))
-        gfx.blit(screen, text_surface("MISSIONS", 22, (200, 190, 120)), (block.x + 22, block.y + 14))
-        self._draw_missions_panel(block.y + 50, left=block.x + 22, width=block.w - 44, px=26)
         self._draw_back_strip(self.modes_keys())
+
+    def _draw_daily_tile(self):
+        """The Daily Run on PLAY: one level a day, and how today has gone."""
+        card, chosen = self._daily_tile(), getattr(self, '_mode_choice', None) == 'daily'
+        colour = NEON_ORANGE
+        if chosen:
+            gfx.blit(screen, edge_glow(card.w, card.h, colour, 40), card.topleft)
+            gfx.rect(screen, colour, card, 2, border_radius=4)
+        else:
+            gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
+        gfx.rect(screen, colour if chosen else tuple(c // 2 for c in colour), (card.x, card.y + 8, 3, card.h - 16))
+        title = text_surface("DAILY RUN", 52, colour)
+        gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
+        sub = text_surface("One level a day, the same for all", 28, (215, 215, 230))
+        gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
+        d = self.daily_today()
+        lines = ([f"Today's best: {d['best_m']:,} m in {d['attempts']} tries"] if d['attempts']
+                 else ["Not run today yet."])
+        lines.append(f"Streak: {self.streak_days()} days.  More on CHALLENGES.")
+        y = card.y + self.CARD_LINES_TOP
+        for line in lines:
+            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
+            gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
+            y += 28
+        foot = text_surface("In development", 26, (150, 150, 165))
+        gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
+
+    # ---- CHALLENGES: the missions, the daily streak and the feats, each with its reward ------------
+
+    def open_challenges(self):
+        self.state = STATE_CHALLENGES
+
+    def streak_days(self):
+        """Days in a row the Daily Run has been played, still alive: played today or yesterday."""
+        d = self.daily_today()
+        today = datetime.date.fromisoformat(d['date'])
+        alive = (today.isoformat(), (today - datetime.timedelta(days=1)).isoformat())
+        return d['streak'] if d['last_day'] in alive else 0
+
+    def _challenge_plates(self):
+        """Where CHALLENGES puts its three plates: missions, the streak, the feats."""
+        left, right, top = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, 172
+        split = left + 720
+        return {'missions': pygame.Rect(left, top, 700, 250),
+                'streak': pygame.Rect(split, top, right - split, 250),
+                'feats': pygame.Rect(left, top + 268, right - left, HEIGHT - 56 - (top + 268))}
+
+    def _challenge_plate(self, rect, title, colour):
+        gfx.rect(screen, CARD_EDGE, rect, 1, border_radius=4)
+        gfx.rect(screen, colour, (rect.x, rect.y + 8, 3, rect.h - 16))
+        gfx.blit(screen, text_surface(title, 22, colour), (rect.x + 22, rect.y + 12))
+
+    def _draw_challenges(self):
+        self.menu.draw_page(screen, chase=False)
+        done = sum(unlocks.have(self.stats, f) >= f.need for f in unlocks.FEATS)
+        self.menu.draw_heading(screen, "CHALLENGES",
+                               f"RANK {self.missions['rank']}   {done} OF {len(unlocks.FEATS)} FEATS", scrim=False)
+        plates = self._challenge_plates()
+        m = plates['missions']
+        self._challenge_plate(m, "MISSIONS", (200, 190, 120))
+        self._draw_missions_panel(m.y + 46, left=m.x + 22, width=m.w - 44, px=24)
+        s = plates['streak']
+        self._challenge_plate(s, "DAILY STREAK", NEON_ORANGE)
+        days = self.streak_days()
+        big = text_surface(f"{days} DAYS", 52, NEON_ORANGE if days else (150, 150, 165))
+        gfx.blit(screen, big, (s.x + 22, s.y + 44))
+        d = self.daily_today()
+        today = ("Played today: kept." if d['last_day'] == d['date'] else
+                 "Run the Daily today to keep it." if days else "Run the Daily today to start one.")
+        lines = [today,
+                 f"The first Daily Run of a day pays {DAILY_STREAK_COINS} coins for every day kept, "
+                 f"up to {DAILY_STREAK_COINS * DAILY_STREAK_CAP_DAYS} at {DAILY_STREAK_CAP_DAYS} days."]
+        y = s.y + 110
+        for line in lines:
+            for piece in self._wrap(line, 21, s.w - 44):
+                gfx.blit(screen, text_surface(piece, 21, (205, 205, 222)), (s.x + 22, y))
+                y += 25
+            y += 8
+        f = plates['feats']
+        self._challenge_plate(f, "FEATS", NEON_PURPLE)
+        reward = text_surface("Each one earns a character for the LOCKER", 20, (150, 150, 180))
+        gfx.blit(screen, reward, (f.right - reward.get_width() - 22, f.y + 14))
+        cols, row_h = 2, 44
+        col_w = (f.w - 44) // cols
+        for i, feat in enumerate(unlocks.FEATS):
+            col, row = divmod(i, (len(unlocks.FEATS) + 1) // cols)
+            x, y = f.x + 22 + col * col_w, f.y + 46 + row * row_h
+            earned = unlocks.have(self.stats, feat) >= feat.need
+            icon = (round(skins.SKIN_W * 0.52), round(skins.SKIN_H * 0.52))
+            body = skins.skin_frame(feat.character, 'run', 0, out=icon)
+            if not earned:
+                body = body.copy()
+                body.set_alpha(90)
+            gfx.blit(screen, body, (x - 6, y - 6))
+            name = text_surface(feat.character.upper(), 22, NEON_PURPLE if earned else (160, 150, 190))
+            gfx.blit(screen, name, (x + icon[0] + 8, y))
+            words = text_surface(feat.words, 19, (205, 205, 222) if not earned else (150, 150, 170))
+            gfx.blit(screen, words, (x + icon[0] + 8, y + 22))
+            state = text_surface("EARNED" if earned else unlocks.how_far(self.stats, feat), 19,
+                                 NEON_GREEN if earned else NEON_YELLOW)
+            gfx.blit(screen, state, (x + col_w - state.get_width() - 20, y + 2))
+        on_pad = self.input.last_device == 'pad'
+        self._draw_back_strip([(pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])
 
     DIFFICULTY_RGB = {'easy': NEON_GREEN, 'normal': NEON_CYAN, 'hard': NEON_RED}
 
@@ -11663,18 +11793,7 @@ class Game:
     def _setting_help_lines(self, key):
         if key == 'render_quality':
             return self._quality_help_lines()
-        if key == 'character':
-            return [SETTING_HELP[key], *self._character_help_lines()]
         return [SETTING_HELP.get(key, "")]
-
-    def _character_help_lines(self):
-        """How much of the roster is earned, and the feat nearest done."""
-        lines = [f"{len(self.characters())} of {len(skins.SKINS)} earned."]
-        nxt = None if self.characters_all else unlocks.next_feat(self.stats)
-        if nxt:
-            feat = nxt[0]
-            lines.append(f"Next: {feat.character.upper()}. {feat.words}  ({unlocks.how_far(self.stats, feat)}).")
-        return lines
 
     def _setting_help_rows(self, key):
         """The help card's text for *key*, wrapped: (line, which paragraph it is in)."""
@@ -12646,6 +12765,8 @@ class Game:
             self._draw_guide()
         elif self.state == STATE_MOVES:
             movelist.draw(self, sys.modules[__name__])
+        elif self.state == STATE_CHALLENGES:
+            self._draw_challenges()
         elif self.state == STATE_SHOP:
             self._draw_shop()
         elif self.state in (STATE_CONTINUE, STATE_GAME_OVER) and self._dying > 0:
@@ -13220,6 +13341,8 @@ class Game:
     def _shop_tab_of(row):
         if row['category'] == 'skin':
             return 'skins'
+        if row['category'] == 'character':
+            return 'characters'
         return 'abilities' if row['key'] in SHOP_MOVES else 'upgrades'
 
     def _open_shop_tab(self, tab):
@@ -13230,15 +13353,16 @@ class Game:
     def _shop_tab_rect(self, i):
         """A tab is its word, and the room to click it: no box."""
         x = SHOP_LIST_X
-        for _, name in SHOP_TABS[:i]:
+        tabs = self._shop_tabs()
+        for _, name in tabs[:i]:
             x += text_surface(name, self.SHOP_TAB_PX, WHITE).get_width() + SHOP_TAB_GAP
-        width = text_surface(SHOP_TABS[i][1], self.SHOP_TAB_PX, WHITE).get_width()
+        width = text_surface(tabs[i][1], self.SHOP_TAB_PX, WHITE).get_width()
         return pygame.Rect(x, SHOP_TAB_Y, width, SHOP_TAB_H)
 
     def _draw_shop_tabs(self):
         """The tabs as words, the open one lit and underlined, as the menus mark a choice."""
         hover = mouse_pos()
-        for i, (tab, name) in enumerate(SHOP_TABS):
+        for i, (tab, name) in enumerate(self._shop_tabs()):
             r, on = self._shop_tab_rect(i), tab == getattr(self, '_shop_tab', 'abilities')
             hot = r.collidepoint(hover)
             label = text_surface(name, self.SHOP_TAB_PX, WHITE if on or hot else MenuSystem.ROW_IDLE)
@@ -13274,6 +13398,16 @@ class Game:
                 desc = 'Fully upgraded' if maxed else f"Lv {level + 1}: {levels[level][1]}"
             rows.append({'key': key, 'label': label, 'desc': desc, 'category': category,
                          'price': None if maxed else levels[level][0], 'state': state})
+        earned, wearing = self.characters(), self.settings.get('character', 'droid')
+        for name in skins.SKINS:                    # the characters: earned by feats, worn for nothing
+            feat = next((f for f in unlocks.FEATS if f.character == name), None)
+            if name in earned:
+                state = 'equipped' if name == wearing else 'equip'
+                desc = "Where everyone starts" if feat is None else f"Earned: {feat.words}"
+            else:
+                state, desc = 'locked', f"{feat.words}  ({unlocks.how_far(self.stats, feat)})"
+            rows.append({'key': name, 'label': name.upper(), 'desc': desc, 'category': 'character',
+                         'price': None, 'state': state})
         owned_skins = self.owned_abilities.get('owned_skins', [])
         worn = self.owned_abilities.get('skin', '')
         for skin, name, desc, price in SKINS:
@@ -13320,6 +13454,12 @@ class Game:
         after = self._row_loadout(row)
         changes = loadout.compare(self._carried(), after) if after else []
         worn = self.owned_abilities.get('skin')
+        if row['category'] == 'character':
+            blurb = ("Looks only: the droid's moves, hitbox and numbers, in another body."
+                     if row['state'] != 'locked' else      # the feat and how far, derived, are on its row
+                     "Not earned yet: do the feat on its row and it is yours to wear. Looks only.")
+            return {'title': row['label'], 'against': "WORN" if row['state'] == 'equipped' else "",
+                    'blurb': blurb, 'skin': worn, 'changes': [], 'price': None, 'left': None}
         against = ""
         if row['category'] == 'skin' and after:
             against = next((f"vs {n} (worn)" for k, n, _, _ in SKINS if k == worn), "")
@@ -13335,7 +13475,15 @@ class Game:
                 'left': None if price is None else self.total_coins - price}
 
     def _buy(self, row):
-        """Buy the next level of a row, or equip a skin.  True if anything changed."""
+        """Buy the next level of a row, or equip a skin or wear a character.  True if anything changed."""
+        if row['category'] == 'character':          # earned, never bought: worn, or locked
+            if row['state'] != 'equip':
+                return False
+            self.settings['character'] = row['key']
+            self._apply_settings()
+            self.sound.play('click')
+            self._save(bank_coins=False)
+            return True
         avail = self.total_coins + (self.player.coins if self.player else 0)
         if row['state'] == 'equip':
             self.owned_abilities['skin'] = row['key']
@@ -13593,7 +13741,7 @@ class Game:
         It was a centred cyan title with a purple shadow over a flat grid, and every section
         under a coloured bar the width of the screen."""
         self.menu.draw_page(screen, chase=False)         # the page reaches down over the street
-        self.menu.draw_heading(screen, "GAME GUIDE", "HOW THE CHASE WORKS")
+        self.menu.draw_heading(screen, "HOW TO PLAY", "HOW THE CHASE WORKS")
         self._draw_guide_index()
         self._draw_guide_moves_row()
         self._draw_guide_page()
@@ -13789,8 +13937,9 @@ class Game:
     def shop_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
+        does = "WEAR / BUY" if getattr(self, '_shop_place', 'shop') == 'locker' else "BUY"
         return [("LEFT / RIGHT", "TABS"), ("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
-                (pad.label('a', family) if on_pad else "ENTER", "BUY"),
+                (pad.label('a', family) if on_pad else "ENTER", does),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
     def _shop_page(self):
@@ -13814,7 +13963,11 @@ class Game:
         stack of filled boxes with big yellow prices and a boxed BACK over a flat grid -- and
         stepping into it from the menu was stepping into another game."""
         gfx.blit(screen, self._shop_page(), (0, 0))   # solid: nothing of the city behind the shop
-        self.menu.draw_heading(screen, "SHOP", self.shop_caption(), scrim=False)
+        if getattr(self, '_shop_place', 'shop') == 'locker':
+            self.menu.draw_heading(screen, "LOCKER", f"{len(self.characters())} OF {len(skins.SKINS)} CHARACTERS EARNED"
+                                   f"   {self.shop_caption()}", scrim=False)
+        else:
+            self.menu.draw_heading(screen, "SHOP", self.shop_caption(), scrim=False)
         self._draw_shop_tabs()
         avail = self.total_coins + (self.player.coins if self.player else 0)
         mono = self.menu._menu_cache()['mono']
@@ -13830,16 +13983,19 @@ class Game:
             state, price = row['state'], row['price']
             affordable = price is not None and avail >= price
             if state == 'equip':
-                status, status_col = "EQUIP", NEON_CYAN
+                status, status_col = ("WEAR" if row['category'] == 'character' else "EQUIP"), NEON_CYAN
+            elif state == 'locked':
+                status, status_col = "LOCKED", (140, 140, 165)
             elif state != 'buy':
                 status_col = NEON_GREEN
-                status = {'owned': "OWNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
+                status = {'owned': "OWNED", 'max': "MAX", 'equipped': "WORN" if row['category'] == 'character'
+                          else "EQUIPPED"}[state]
             elif affordable:
                 status, status_col = f"{price:,}", NEON_YELLOW
             else:
                 status, status_col = f"{price:,}", (220, 90, 100)
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
-                       'consumable': NEON_YELLOW}[row['category']]
+                       'consumable': NEON_YELLOW, 'character': NEON_PURPLE}[row['category']]
             gfx.rect(screen, CARD_EDGE, r, 1, border_radius=4)          # each row its own, quietly
             if focus:
                 gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)
@@ -14100,6 +14256,16 @@ class Game:
         mid = area.centerx
         frame = int(t * 12) % RUNNER_FRAMES
         gfx.set_clip(screen, area)
+        if row.get('category') == 'character':      # the LOCKER: the character itself, running
+            k = 1.7
+            self._draw_character_preview(area.x + 16, area.bottom - 14 - round(skins.SKIN_AY * k) - 6, k,
+                                         name=key, span=area.w - 32)
+            if row['state'] == 'locked':            # shown, but plainly not yours yet
+                gfx.blit(screen, alpha_rect(area.w, area.h, (10, 10, 24, 150)), area.topleft)
+                word = text_surface("LOCKED", 34, (190, 190, 210))
+                gfx.blit(screen, word, (area.centerx - word.get_width() // 2, area.y + 16))
+            gfx.set_clip(screen, None)
+            return
 
         def shadow(x, w=60):
             gfx.blit(screen, alpha_ellipse(w, 10, (0, 0, 0, 70)), (int(x) - w // 2, ground - 4))
@@ -14343,7 +14509,7 @@ class Game:
                      if self._shop_row_rect(i).collidepoint(pos)), None)
 
     def _handle_shop_click(self, pos):
-        for i, (tab, _) in enumerate(SHOP_TABS):
+        for i, (tab, _) in enumerate(self._shop_tabs()):
             if self._shop_tab_rect(i).collidepoint(pos):
                 self.sound.play('click'); self._open_shop_tab(tab); return
         i = self._shop_row_at(pos)
@@ -14361,8 +14527,8 @@ class Game:
         rows = self._shop_rows()
         selected = getattr(self, '_shop_selected', None)
         if key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
-            tabs = [t for t, _ in SHOP_TABS]
-            at = tabs.index(getattr(self, '_shop_tab', 'abilities'))
+            tabs = [t for t, _ in self._shop_tabs()]
+            at = tabs.index(getattr(self, '_shop_tab', tabs[0]))
             step = -1 if key in (pygame.K_LEFT, pygame.K_a) else 1
             if 0 <= at + step < len(tabs):
                 self._open_shop_tab(tabs[at + step])
@@ -14671,16 +14837,15 @@ class Game:
                 paragraph = i
             gfx.blit(screen, text_surface(line, 22, (200, 210, 235)), (x, y))
             y += 24
-        if key == 'character':
-            self._draw_character_preview(x, y + 24)
 
-    def _draw_character_preview(self, x, top, k=2.0):
-        """The chosen character running on a strip of road, at twice the size it runs at, the
-        street under it moving at the starting speed so its feet keep their grip."""
-        name = self.settings.get('character', 'droid')
+    def _draw_character_preview(self, x, top, k=2.0, name=None, span=None):
+        """A character (the one worn, unless *name*) running on a strip of road *span* wide, at *k*
+        times the size it runs at, the street under it moving at the starting speed so its feet keep
+        their grip."""
+        name = name or self.settings.get('character', 'droid')
         ground = pygame.time.get_ticks() / 1000 * BASE_SCROLL_SPEED * FPS
         road = top + round(skins.SKIN_AY * k) + 6
-        span = WIDTH - x - 48
+        span = WIDTH - x - 48 if span is None else span
         gfx.rect(screen, (24, 20, 44), (x, road, span, 10))
         gfx.line(screen, NEON_CYAN, (x, road), (x + span, road), 2)
         for i in range(-1, span // 40 + 1):                   # lane marks, sliding back with the street
@@ -14887,14 +15052,15 @@ class Game:
 
     def stats_caption(self):
         edited = "   SAVE EDITED" if self.save_modified else ""
-        return f"{self.stats['runs']:,} RUNS   RANK {self.missions['rank']}{edited}"
+        name = self.settings.get('player_name') or "NO NAME SET"
+        return f"{name}   {self.stats['runs']:,} RUNS   RANK {self.missions['rank']}{edited}"
 
     def _draw_stats(self):
         """The lifetime totals as tiles, and the run history as charts (phantom_chase/stats_view.py),
         on plates over the menu's city under the column's heading -- not a centred cyan title on
         a flat grid, as it was."""
         self.menu.draw_page(screen, chase=False)         # the totals reach down over the street
-        self.stats_menu.draw_heading(screen, "STATS", self.stats_caption())
+        self.stats_menu.draw_heading(screen, "PROFILE", self.stats_caption())
         on_pad = self.input.last_device == 'pad'
         self._draw_back_strip([(pad.label('b', self.input.pad_family()) if on_pad else "ESC", "BACK")])
         s, rows = self.stats, getattr(self, '_stats_rows', None)
@@ -15326,7 +15492,9 @@ class Game:
                 if self.state == STATE_PLAYING: self.state = STATE_PAUSED
                 elif self.state == STATE_PAUSED: self.resume_game()
                 elif event.key == pygame.K_ESCAPE:
-                    if self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS): self.to_menu()
+                    if self.state in (STATE_SHOP, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_CHALLENGES):
+                        self.to_menu()
+                    elif self.state == STATE_GUIDE: self.close_guide()
                     elif self.state == STATE_MOVES: self.close_moves()
                     elif self.state == STATE_CONTROLS: self.close_controls()
                     elif self.state == STATE_SETTINGS: self.close_settings()
@@ -15344,12 +15512,15 @@ class Game:
             elif self.state == STATE_CONTINUE:
                 if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()
-        if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_MOVES)
+        if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_MOVES,
+                           STATE_CHALLENGES)
                 and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1
                 and getattr(self, '_strip_back', None) is not None and self._strip_back.collidepoint(event.pos)):
             self.sound.play('click')
             if self.state == STATE_MOVES:
                 self.close_moves()
+            elif self.state == STATE_GUIDE:
+                self.close_guide()
             else:
                 self.to_menu()
             return keep_running

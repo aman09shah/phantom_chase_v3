@@ -71,16 +71,12 @@ def test_a_feat_done_in_a_run_is_new_once():
 
 # ---- in the game --------------------------------------------------------------------------
 
-def test_settings_offers_only_the_characters_earned(g):
-    g.cycle_setting('character', 1)
-    assert g.settings['character'] == 'droid'                    # nothing else to step to yet
+def test_the_locker_offers_only_the_characters_earned(g):
+    g.open_locker()
+    state = lambda: {r['key']: r['state'] for r in g._shop_rows()}
+    assert [k for k, s in state().items() if s != 'locked'] == ['droid']     # nothing else to wear yet
     g.stats['best_district'] = 3
-    g.cycle_setting('character', 1)
-    assert g.settings['character'] == 'courier'
-    g.cycle_setting('character', 1)
-    assert g.settings['character'] == 'pixel'                    # shade, glide and stomp are not earned
-    g.cycle_setting('character', 1)
-    assert g.settings['character'] == 'pixel'
+    assert [k for k, s in state().items() if s != 'locked'] == ['droid', 'courier', 'pixel']
 
 
 def test_a_character_not_earned_runs_as_the_droid(g):
@@ -89,10 +85,11 @@ def test_a_character_not_earned_runs_as_the_droid(g):
     assert g.settings['character'] == 'droid'
 
 
-def test_the_settings_help_counts_them_and_names_the_next(g):
+def test_the_locker_names_each_character_s_feat_and_how_far_it_is(g):
     g.stats['best_district'] = 2
-    text = " ".join(line for line, _ in g._setting_help_rows('character'))
-    assert "2 of 8" in text and "PIXEL" in text and "Reach THE FOUNDRY" in text
+    g.open_locker()
+    pixel = next(r for r in g._shop_rows() if r['key'] == 'pixel')
+    assert pixel['state'] == 'locked' and "Reach THE FOUNDRY" in pixel['desc'] and "past your best" in pixel['desc']
 
 
 def test_the_developer_panel_gives_the_whole_roster(g, tmp_path):

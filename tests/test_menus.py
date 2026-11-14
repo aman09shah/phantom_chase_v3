@@ -65,8 +65,8 @@ def _die(g):
 
 # ---- menus -------------------------------------------------------------------
 
-def test_main_menu_offers_stats_and_settings(g):
-    assert list(g.menu.buttons) == ["play", "friends", "daily", "shop", "stats", "guide", "settings", "exit"]
+def test_main_menu_offers_profile_and_settings(g):
+    assert list(g.menu.buttons) == ["play", "friends", "challenges", "locker", "shop", "profile", "settings", "exit"]
     bottom = max(b["rect"].bottom for b in g.menu.buttons.values())
     assert bottom < game.HEIGHT - 50, "buttons must clear the stats bar"
 
@@ -74,7 +74,8 @@ def test_main_menu_offers_stats_and_settings(g):
 def test_menus_work_from_the_keyboard(g):
     _key(g, g.menu, pg.K_DOWN)                     # play
     _key(g, g.menu, pg.K_DOWN)                     # friends
-    _key(g, g.menu, pg.K_DOWN)                     # daily run
+    _key(g, g.menu, pg.K_DOWN)                     # challenges
+    _key(g, g.menu, pg.K_DOWN)                     # locker
     _key(g, g.menu, pg.K_DOWN)                     # shop
     assert g.menu.selected == "shop" and g.menu.buttons["shop"]["hover"]
     _key(g, g.menu, pg.K_RETURN)
@@ -84,7 +85,7 @@ def test_menus_work_from_the_keyboard(g):
     # key carries on from there.  It used to be cleared, and UP wrapped to EXIT.
     assert g.menu.selected == "shop"
     _key(g, g.menu, pg.K_UP)
-    assert g.menu.selected == "daily"
+    assert g.menu.selected == "locker"
     g.menu.reset_hover()
     _key(g, g.menu, pg.K_UP)                       # with nothing chosen, still wraps
     assert g.menu.selected == "exit"
@@ -537,16 +538,16 @@ def test_the_menu_points_at_what_you_last_chose(g):
     Clearing it sent the next arrow key to the top of the list: choose SHOP, come
     back, press down, and you were on DAILY RUN rather than on STATS.
     """
-    g.menu.activate("stats")
+    g.menu.activate("profile")
     assert g.state == game.STATE_STATS
     g.to_menu()
     assert g.state == game.STATE_MENU
-    assert g.menu.selected == "stats"
-    assert g.menu.buttons["stats"]["hover"]
-    assert not any(b["hover"] for key, b in g.menu.buttons.items() if key != "stats")
+    assert g.menu.selected == "profile"
+    assert g.menu.buttons["profile"]["hover"]
+    assert not any(b["hover"] for key, b in g.menu.buttons.items() if key != "profile")
     # ...and the next keypress carries on from there rather than from the top
     _key(g, g.menu, pg.K_DOWN)
-    assert g.menu.selected == "guide"
+    assert g.menu.selected == "settings"
 
 
 def test_a_last_choice_that_is_no_longer_there_just_clears(g):

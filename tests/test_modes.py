@@ -172,24 +172,21 @@ def test_every_frame_of_the_drop_in_draws(g):
 
 # ---- the TUTORIAL card, under Rookie's ----------------------------------------------
 
-def test_the_tutorial_is_a_card_under_rookie_and_the_missions_take_the_rest_of_the_row(g):
-    tut, cards, block = g._tutorial_tile(), g._mode_cards(), g._missions_block()
-    assert tut.h == cards["rookie"].h and tut.x == cards["rookie"].x and tut.w < cards["rookie"].w
+def test_the_tutorial_is_a_card_under_rookie_and_the_daily_run_one_under_hunter(g):
+    tut, cards, daily = g._tutorial_tile(), g._mode_cards(), g._daily_tile()
+    assert tut.size == cards["rookie"].size and tut.x == cards["rookie"].x
     assert tut.top > cards["rookie"].bottom
-    assert block.left == tut.right + g.MODES_GAP and block.right == cards["hunter"].right
-    assert block.top == tut.top and block.bottom == tut.bottom
+    assert daily.size == cards["hunter"].size and daily.x == cards["hunter"].x and daily.top == tut.top
     assert tut.bottom <= game.HEIGHT - 56
 
 
 def test_down_reaches_the_tutorial_and_up_goes_back(g):
     g.open_modes()
-    g.handle_event(key(pg.K_RIGHT))
+    g._choose_mode("rookie")
     g.handle_event(key(pg.K_DOWN))
-    assert g._mode_choice == "tutorial"
-    g.handle_event(key(pg.K_LEFT))                          # sideways on the bar does nothing
-    assert g._mode_choice == "tutorial"
+    assert g._mode_choice == "tutorial"                     # the card under the one it came down from
     g.handle_event(key(pg.K_UP))
-    assert g._mode_choice == "hunter"                       # the card it came down from
+    assert g._mode_choice == "rookie"
 
 
 def test_enter_on_the_bar_starts_the_tutorial(g):

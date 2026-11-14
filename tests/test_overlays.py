@@ -87,7 +87,7 @@ def test_settings_from_a_pause_closes_up_where_reset_was(shell):
     shell.open_settings(game.STATE_PAUSED)
     rows = shell.settings_menu.buttons
     assert rows["reset"]["hidden"]
-    assert rows["back"]["rect"].top == rows["controls"]["rect"].bottom + MenuSystem.COL_TIGHT_GAP
+    assert rows["back"]["rect"].top == rows["guide"]["rect"].bottom + MenuSystem.COL_TIGHT_GAP
     shell.open_settings(game.STATE_MENU)
     assert rows["back"]["rect"].top == rows["reset"]["rect"].bottom + MenuSystem.COL_TIGHT_GAP
 

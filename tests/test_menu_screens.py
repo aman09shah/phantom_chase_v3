@@ -29,7 +29,7 @@ def key(k):
     return pg.event.Event(pg.KEYDOWN, key=k, mod=0, unicode="", scancode=0)
 
 
-SCREENS = {"guide": ("open_guide", "GAME GUIDE"), "stats": ("open_stats", "STATS"),
+SCREENS = {"guide": ("open_guide", "HOW TO PLAY"), "stats": ("open_stats", "PROFILE"),
            "modes": ("open_modes", "PLAY"), "shop": ("open_shop", "SHOP")}
 
 
@@ -118,7 +118,7 @@ def test_the_stats_sit_in_the_menus_margins_under_the_heading():
 
 def test_the_stats_caption_counts_runs_and_rank(g):
     g.stats["runs"] = 1234
-    assert g.stats_caption() == f"1,234 RUNS   RANK {g.missions['rank']}"
+    assert g.stats_caption() == f"NO NAME SET   1,234 RUNS   RANK {g.missions['rank']}"
 
 
 # ---- the mode choice ------------------------------------------------------------------
@@ -127,8 +127,8 @@ def test_the_mode_cards_fill_the_menus_margins_under_the_heading(g):
     cards = list(g._mode_cards().values())
     assert cards[0].left == MenuSystem.MENU_LEFT and cards[-1].right <= game.WIDTH - MenuSystem.MENU_LEFT
     assert all(c.top >= MenuSystem.COL_RULE_Y + 36 for c in cards)
-    assert g._missions_block().top > cards[-1].bottom
-    assert g._missions_block().bottom <= game.HEIGHT - 56
+    assert g._daily_tile().top > cards[-1].bottom
+    assert g._daily_tile().bottom <= game.HEIGHT - 56
     for mode, card in g._mode_cards().items():          # every line of a description inside its card
         for line in game.MODE_INFO[mode][3]:
             assert game.get_font(g.CARD_TEXT_PX).size(line)[0] <= card.w - 24, line
@@ -142,20 +142,20 @@ def test_the_two_mode_cards_take_the_width_the_three_did(g):
     assert game.WIDTH - MenuSystem.MENU_LEFT - 1 <= hunter.right <= game.WIDTH - MenuSystem.MENU_LEFT
 
 
-def test_every_mission_fits_the_missions_block_on_play(g):
-    """With two mode cards the block under Hunter alone was 500 px, and the longest goal with its
-    runs-left note and count needed 576, and the rank's line ran past the block's edge."""
+def test_every_mission_fits_the_missions_plate_on_challenges(g):
+    """(On PLAY, beside the tutorial, the longest goal with its runs-left note and count once ran past
+    its block's edge.  The missions are on CHALLENGES now.)"""
     from phantom_chase import missions
-    width = g._missions_block().w - 44                     # as _draw_modes hands it to the panel
+    width = g._challenge_plates()['missions'].w - 44       # as _draw_challenges hands it to the panel
     size = lambda text, px: game.text_surface(text, px, (255, 255, 255)).get_width()
     for rank in range(12):
         state = {"rank": rank, "set": []}
         for key in missions.POOL:
             n = missions.target(state, key, {})
-            row = (size(missions.text(state, key, {}), 26) + 14 + size("2 runs left", 20) + 14
-                   + size(f"{n:,} / {n:,}", 26))
+            row = (size(missions.text(state, key, {}), 24) + 14 + size("2 runs left", 20) + 14
+                   + size(f"{n:,} / {n:,}", 24))
             assert row <= width, (rank, key, row, width)
-    head = size("RANK 0", 30) + 16 + size("finish all three to rank up: every rank adds 10% to your score", 22)
+    head = size("RANK 0", 26) + 16 + size("finish all three to rank up: every rank adds 10% to your score", 22)
     assert head <= width - 90 - 8                            # clear of the three pips
 
 
@@ -265,9 +265,12 @@ def test_the_shops_page_is_a_lit_gradient_not_black():
                for colour in (game.SHOP_BG_TOP, game.SHOP_BG_BOTTOM))
 
 
-def test_the_daily_run_says_it_is_in_development(g):
-    assert g.menu.buttons["daily"]["note"] == "(in development)"
+def test_the_daily_run_says_it_is_in_development(g, monkeypatch):
+    seen, real = [], game.text_surface
+    monkeypatch.setattr(game, 'text_surface', lambda text, *a, **k: seen.append(str(text)) or real(text, *a, **k))
+    g.open_modes()
     g.draw()
+    assert "In development" in seen
 
 
 def test_every_shop_row_has_an_edge_of_its_own(g, monkeypatch):

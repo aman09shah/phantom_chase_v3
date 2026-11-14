@@ -46,20 +46,23 @@ def _row(g, key):
 
 def _each_row(g):
     """(index, row) for every row of every tab, with that tab open: what a player can reach."""
-    for tab, _ in game.SHOP_TABS:
+    for tab, _ in game.SHOP_TABS + game.LOCKER_TABS:          # the shop's tabs and the LOCKER's
         g._open_shop_tab(tab)
         yield from enumerate(g._shop_rows())
 
 
 # ---- the tabs ---------------------------------------------------------------------
 
-def test_the_shop_is_three_tabs_that_hold_everything_once(g):
+def test_the_shop_and_the_locker_hold_everything_once(g):
+    """The shop is ABILITIES and UPGRADES; skins went to the LOCKER, with the characters."""
     tabs = {}
-    for tab, _ in game.SHOP_TABS:
+    for tab, _ in game.SHOP_TABS + game.LOCKER_TABS:
         g._open_shop_tab(tab)
         tabs[tab] = [r["key"] for r in g._shop_rows()]
+    assert [t for t, _ in game.SHOP_TABS] == ["abilities", "upgrades"]
     assert tabs["abilities"] == ["shoot", "dash", "double_jump", "trap"]
     assert tabs["skins"] == [k for k, *_ in game.SKINS]
+    assert tabs["characters"] == list(game.skins.SKINS)
     assert set(tabs["upgrades"]) == ({"armor_level", "revival_potion", "magnet_upgrade", "score_mult"}
                                      | {c[0] for c in game.CONSUMABLES})
     everything = [k for keys in tabs.values() for k in keys]
@@ -70,17 +73,15 @@ def test_left_and_right_change_tabs_and_start_the_list_over(g):
     g._shop_selected, g._shop_scroll = 2, 0
     g._handle_shop_key(pg.K_RIGHT)
     assert g._shop_tab == "upgrades" and g._shop_selected is None
-    g._handle_shop_key(pg.K_RIGHT)
-    assert g._shop_tab == "skins"
     g._handle_shop_key(pg.K_RIGHT)                      # it stops at the end rather than wrapping
-    assert g._shop_tab == "skins"
-    g._handle_shop_key(pg.K_LEFT)
     assert g._shop_tab == "upgrades"
+    g._handle_shop_key(pg.K_LEFT)
+    assert g._shop_tab == "abilities"
 
 
 def test_clicking_a_tab_opens_it(g):
-    g._handle_shop_click(g._shop_tab_rect(2).center)
-    assert g._shop_tab == "skins"
+    g._handle_shop_click(g._shop_tab_rect(1).center)
+    assert g._shop_tab == "upgrades"
 
 
 def test_the_shop_opens_on_abilities(g):
@@ -148,14 +149,14 @@ def test_something_is_for_sale_within_a_few_first_runs():
 def test_the_shop_works_from_the_keyboard(g):
     g.total_coins = _price("shoot", 1) + 10
     g.owned_abilities["shoot"] = 1
-    g._open_shop_tab("skins")                          # the one tab long enough to scroll
+    g.open_locker()
+    g._open_shop_tab("skins")                          # the one tab long enough to scroll (the LOCKER's)
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == 0
     g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
     assert g._shop_selected == len(g._shop_rows()) - 1
     assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view
-    g._handle_shop_key(pg.K_LEFT)
-    g._handle_shop_key(pg.K_LEFT)
+    g.open_shop()
     blaster = next(i for i, r in enumerate(g._shop_rows()) if r["key"] == "shoot")
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == blaster
@@ -535,8 +536,8 @@ def test_a_pad_or_the_arrows_reach_the_tabs_through_the_game(g):
     g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT, mod=0, unicode="", scancode=0))
     assert g._shop_tab == "upgrades"
     g.input._last_move = None           # a moment later: a second press, not the first one twice (InputState.twin)
-    g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(1, 0), instance_id=0, joy=0, hat=0))
-    assert g._shop_tab == "skins"
+    g.handle_event(pg.event.Event(pg.JOYHATMOTION, value=(-1, 0), instance_id=0, joy=0, hat=0))
+    assert g._shop_tab == "abilities"
 
 
 

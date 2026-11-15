@@ -16,7 +16,7 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import (DASH_CHAIN_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
+from phantom_chase.tuning import (BLASTER_POINT_BLANK_PX, DASH_CHAIN_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
                                   VERSUS_EDGE_PX, VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
                                   VERSUS_EYE_MARGIN, VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
 from phantom_chase.screen import WIDTH
@@ -257,7 +257,12 @@ class RunnerBot:
         if getattr(sim, 'rules', None) is not None and (
                 (fresh and edge < self.EDGE_DANGER_PX) or (dash_ready and edge < self.EDGE_LAST_PX)):
             fingers.tap(DASH)
-        if 0 < gap < t['shoot_at'] and shot_ready and rng.random() < 0.04 + 0.12 * t['kit']:
+        # the blaster stuns point blank or on a wind-up: one who knows the kit holds the shot for
+        # that (and takes a counter at once), where a beginner fires whenever the Phantom is near
+        chaser = getattr(sim, 'enemy', None)
+        counter = getattr(chaser, 'winding_up', False)
+        placed = t['kit'] < 0.5 or counter or gap < BLASTER_POINT_BLANK_PX
+        if 0 < gap < t['shoot_at'] and shot_ready and placed                 and rng.random() < (0.5 * t['kit'] if counter and t['kit'] >= 0.5 else 0.04 + 0.12 * t['kit']):
             fingers.tap(SHOOT)
 
         # the Reversal: started with the Phantom close behind; then it is run down -- a dash to

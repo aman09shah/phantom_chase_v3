@@ -50,7 +50,7 @@ def test_the_guides_numbers_are_the_games(g):
     for said in (f"from {game.SPIKES_FROM_CHUNK * game.CHUNK_WIDTH // game.PX_PER_M} m",
                  "CYBER GUN  (from THE STACKS)", "HELI BOMBER  (from SKYWAY)", "From THE FOUNDRY it shoots too",
                  f"{game.RAGE_SPEED_MULT:g}x speed for {game.RAGE_FRAMES / 60:.0f} seconds",
-                 f"stun it for {game.FIREBALL_STUN / 60:g} seconds",
+                 f"stuns it for {game.FIREBALL_STUN / 60:g} seconds",
                  f"{game.SHIELD_FRAMES / 60:.0f} seconds", f"{game.SPEED_BOOST_FRAMES / 60:.0f} seconds",
                  f"{game.MAGNET_FRAMES / 60:.0f} seconds", f"{game.COYOTE_FRAMES} extra frames"):
         assert said in text, said

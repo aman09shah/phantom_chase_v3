@@ -401,8 +401,8 @@ def test_a_newcomers_first_run_lasts_longer_than_it_would_against_the_shipped_ph
     players, the same seeds, their first run with the ease and without it."""
     sc = _sim_careers()
     eased, plain = [], []
-    for family in ("hopper", "panicker"):
-        for index in range(2):
+    for family in ("cautious", "gunner"):       # sixteen players, 15 November: 1,357 s eased to 1,043 plain
+        for index in range(4):
             eased += sc.career(family, index, 1, 120 * 60)
             plain += sc.career(family, index, 1, 120 * 60, newcomer=False)
     assert sum(r["seconds"] for r in eased) > 1.2 * sum(r["seconds"] for r in plain)

@@ -1363,6 +1363,7 @@ class Fireball:
         self.radius = 8; self.is_player = is_player
         self.life = 90; self.active = True
         self.stun = FIREBALL_STUN   # how long a player's fireball stuns the Phantom
+        self.owner = None           # the runner who fired it: how near they are when it lands is what it does
         self.trail = deque(maxlen=8)
 
     def update(self):
@@ -2477,7 +2478,7 @@ class Player:
         # Fireball — at the Phantom: backward as it chases, forward when it ambushes from ahead
         if self.can_shoot and keys[pygame.K_f] and self.fireball_cooldown == 0:
             fireball = Fireball(self.world_x + 20 * self.aim, self.y - self.height//2, self.aim, True, speed_mult)
-            fireball.stun = self.fireball_stun
+            fireball.stun, fireball.owner = self.fireball_stun, self
             self.fireballs.append(fireball)
             self.fireball_cooldown = self.fireball_cooldown_max
             sound.play('shoot')
@@ -2932,6 +2933,7 @@ class ChaserEnemy:
         self._rift_runner = 0.0         # where the runner was then: their pace since sets the mark's lead
         self.phase_event = None         # 'mark', 'erupt', 'caught' or 'dodged', for the sim to pass on
         self.shield_blasted = False     # a catch just went off on the runner's shield, for the sim
+        self.blast_event = None         # what a runner's shot just did: 'counter', 'point_blank' or 'flinch'
         self.ability_announce = ""; self.announce_timer = 0
         # Cycle-based activation: fixed interval, cycles through abilities in order
         self.ability_cycle_index = 0  # Index into the cycle
@@ -4004,6 +4006,11 @@ class ChaserEnemy:
             return True
         return False
 
+    @property
+    def winding_up(self):
+        """Gathering itself for a trick, a shot or a pounce: the moment a blaster shot counters."""
+        return self.telegraph is not None or self.shot_charge > 0 or self.pounce_tell > 0
+
     def check_hit(self, player_fbs, particles, sound):
         if self.stunned > 0 or self.buried: return False
         for fb in player_fbs[:]:
@@ -4011,7 +4018,22 @@ class ChaserEnemy:
             dx = fb.x - self.world_x
             dy = fb.y - (self.y - self.height//2)
             if math.hypot(dx, dy) < 35:
+                fb.active = False
+                # It stuns when it is earned: on its wind-up (a counter), or with it right behind
+                # the runner.  From further off, only running, it flinches and runs on.
+                if self.winding_up:
+                    self.blast_event = 'counter'
+                elif fb.owner is None or abs(fb.owner.world_x - self.world_x) <= BLASTER_POINT_BLANK_PX:
+                    self.blast_event = 'point_blank' if fb.owner is not None else None
+                else:
+                    self.blast_event = 'flinch'
+                    self.stunned = BLASTER_FLINCH_FRAMES
+                    sound.play('enemy_hit')
+                    particles.emit(self.world_x, self.y - self.height//2, 5,
+                                  NEON_CYAN, speed=(2,5), life=(8,16), size=(2,4))
+                    return True
                 self.stunned = fb.stun  # 1.5 s; 2.5 s with Neural Blaster level 3
+                self.shot_charge = 0
                 self.telegraph = None       # read the tell, stop the ability
                 self.telegraph_timer = 0
                 self.speed = self.base_speed
@@ -7643,6 +7665,7 @@ class SimCore:
         self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
         self.spike_staggers = 0         # times a spike bed sprang on one
         self.slips = 0                  # Phase Shift eruptions got out of the way of
+        self.counters = 0               # blaster shots landed on the Phantom's wind-up
         self.shield_blasts = 0          # catches that went off on a shield
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.world_ready = False
@@ -8417,6 +8440,7 @@ class SimCore:
                 'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom
                 'phase': None,     # a Phase Shift's 'mark', 'erupt', and then 'caught' or 'dodged'
                 'shield': None,    # the shield took a hit: 'broke', or 'blast' on the Phantom's catch
+                'blaster': None,   # a runner's shot landed on the Phantom: 'counter', 'point_blank' or 'flinch'
                 'strike': None,    # which strike of the hunt just landed: 1, 2, ...
                 'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
@@ -8839,6 +8863,7 @@ class SimCore:
         for seat in runners:
             self.seat = seat
             e.check_hit(self.player.fireballs, self.particles, self.sound)
+            self._blaster_news(e, events[seat])
             health = self.player.health
             if e.check_contact(self.player, self.sound, self.particles, self.camera):
                 events[seat]['caught'] = self.player.health < health
@@ -8848,6 +8873,18 @@ class SimCore:
                     events[seat]['shield'] = 'blast'
                     self.shield_blasts += 1
             self._phase_news(e, events[seat])
+
+    def _blaster_news(self, e, events):
+        """What a runner's shot just did to it, passed on: a counter and a point-blank stun are style."""
+        what, e.blast_event = e.blast_event, None
+        if what is None:
+            return
+        events['blaster'] = what
+        if what == 'counter':
+            self.counters += 1
+            self._feed_combo(COMBO_STYLE_COUNTER, events)
+        elif what == 'point_blank':
+            self._feed_combo(COMBO_STYLE_POINT_BLANK, events)
 
     def _phase_news(self, e, events):
         """What a Phase Shift just did, heard and passed on: its mark, its eruption, and whether
@@ -9027,6 +9064,8 @@ class TutorialSim(SimCore):
     # Never further back than this, so it is always on the screen (the runner stands at
     # x=300 on it): a player who ran from it used to learn to shoot something 20 m away.
     PHANTOM_LEASH_PX = 220
+    # ...and in THE PHANTOM, where a shot is point blank: that is what its blaster lesson teaches
+    BLASTER_LESSON_LEASH_PX = BLASTER_POINT_BLANK_PX - 20
     # The gun and the bomber wait 10s and 6s at the least between shots in a run.
     # Here they come sooner, or a player running straight through would never see one;
     # the first of each sooner still, so the line naming it is not said over an empty sky.
@@ -9956,7 +9995,8 @@ class TutorialSim(SimCore):
     def _leash_phantom(self):
         p, e = self.player, self.enemy
         s = tut.COURSE[self.section]
-        leash = self.chase_leash if s.chase else self.PHANTOM_LEASH_PX
+        leash = (self.chase_leash if s.chase else
+                 self.BLASTER_LESSON_LEASH_PX if s.key == 'phantom' else self.PHANTOM_LEASH_PX)
         if e.active and e.world_x < p.world_x - leash:
             e.world_x = p.world_x - leash
 
@@ -10752,7 +10792,8 @@ class Game:
     def _crossfire_news(self, events):
         """A Cyber Gun shot or a bomb landed on the Phantom, a spike bed sprang on it, or its catch
         went off on a shield: said over it, with a hitstop."""
-        what = events['crossfire'] or ('shield' if events['shield'] == 'blast' else None)
+        what = (events['crossfire'] or ('shield' if events['shield'] == 'blast' else None)
+                or (events['blaster'] if events['blaster'] in ('counter', 'point_blank') else None))
         if what:
             self._crossfire_at = (what, self.game_time)
             self._hitstop = max(self._hitstop, HITSTOP_STUN)
@@ -10770,6 +10811,10 @@ class Game:
         alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
         if said[0] == 'shield':
             text = text_surface("SHIELD BLAST!", 40, WHITE, alpha)      # the shield's blue is lost on a day sky
+        elif said[0] == 'counter':
+            text = text_surface("COUNTER!", 40, NEON_CYAN, alpha)       # the blaster's own colour
+        elif said[0] == 'point_blank':
+            text = text_surface("POINT BLANK!", 40, NEON_CYAN, alpha)
         elif said[0] == 'spikes':
             text = text_surface("SPIKED!", 40, (255, 90, 120), alpha)  # the spikes' own current
         else:
@@ -11034,7 +11079,8 @@ class Game:
             return (p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
                     and (0 < behind < self.DASH_TIP_PX or self._hazard_ahead_px() < 260))
         if tip == 'shoot':
-            return p.can_shoot and p.fireball_cooldown == 0 and 0 < behind < 520
+            return (p.can_shoot and p.fireball_cooldown == 0
+                    and (0 < behind < BLASTER_POINT_BLANK_PX or (0 < behind < 520 and enemy.winding_up)))
         if tip == 'reversal':
             # full and unused, with a Phantom to turn on, until the first one
             sim = self.sim
@@ -14018,7 +14064,9 @@ class Game:
                 "                    Back on its feet it chases flat out, and the next dash into it staggers it.",
                 "",
                 f"From {districts.DISTRICTS[PHANTOM_SHOOTS_FROM_DISTRICT].name} it shoots too: a ball swells in front of it first, so you see it coming.",
-                f"Shoot it with fireballs (F key) to stun it for {FIREBALL_STUN / 60:g} seconds.",
+                f"Your blaster (F) stuns it for {FIREBALL_STUN / 60:g} seconds when the shot is earned: POINT BLANK, with it",
+                "right behind you, or a COUNTER, landed while it gathers itself for a trick or a shot, which",
+                f"stops that too. From further off it only flinches, {BLASTER_FLINCH_FRAMES / 60:.2g} s.",
                 "After using an ability it has to cool down before the next one.",
             ]),
             ("THREATS", NEON_ORANGE, [

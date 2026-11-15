@@ -117,6 +117,12 @@ FIREBALL_COOLDOWN_MAX = 150     # Neural Blaster level 2
 FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 3
 FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom, from level 2
 FIREBALL_STUN_LONG = 150        # Neural Blaster level 4
+# A shot stuns only when it is earned (tests/test_blaster.py): POINT BLANK, the Phantom this close
+# behind the runner as it lands, or a COUNTER, landed on its wind-up from any range.  Otherwise it
+# flinches.  Fired whenever it was back it landed nearly every time, and with the dash and the
+# trap had the Phantom down 30% of a bot's run (measured 15 November).
+BLASTER_POINT_BLANK_PX = 160
+BLASTER_FLINCH_FRAMES = 12
 FIREBALL_COOLDOWN_STARTER = 240     # Neural Blaster level 1: 4 s...
 FIREBALL_STUN_STARTER = 60          # ...and a 1 s stun
 ARMOR_PIPS_PER_LEVEL = 1
@@ -635,6 +641,8 @@ COMBO_STYLE_PERFECT = 5         # a perfect dash
 COMBO_STYLE_JAM = 5             # a trap that jams the Phantom or its echo
 COMBO_STYLE_GATE = 3            # a laser gate got through by holding back
 COMBO_STYLE_CROSSFIRE = 3       # a Cyber Gun shot or a bomb got out of the way of, that lands on the Phantom
+COMBO_STYLE_COUNTER = 5         # a blaster shot landed on the Phantom's wind-up: as a perfect dash
+COMBO_STYLE_POINT_BLANK = 3     # ...or with it right behind
 COMBO_STYLE_SLIP = 3            # a Phase Shift's eruption got out of the way of
 # Each new tier also refills the trap at once (SimCore._feed_combo); TRAP_COOLDOWN stays the floor.
 

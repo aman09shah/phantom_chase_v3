@@ -43,6 +43,7 @@ def test_a_new_players_first_run_teaches_the_moves_it_has(monkeypatch, tmp_path)
     shell.sim.player.dash_timer = game.DASH_DURATION
     _tick(shell, before=before)
     shell._tip_since -= 5
+    _phantom_behind(shell, game.BLASTER_POINT_BLANK_PX - 20)       # where a shot would stun it
     assert "dash" in shell.tips_done and _tick(shell) == "shoot"
 
 

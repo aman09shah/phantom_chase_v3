@@ -734,7 +734,7 @@ def test_yes_shatters_the_potion_first_and_the_run_resumes_after(g):
 def test_the_offer_does_not_run_out_while_the_potion_breaks(g):
     _continue_screen(g)
     g.continue_timer = 0.05
-    g.handle_event(_keydown(pg.K_RETURN))
+    g.handle_event(_keydown(pg.K_y))
     _settle(g, game.Game.REVIVE_SPEND_S + 0.05)
     assert g.state == game.STATE_COUNTDOWN
 

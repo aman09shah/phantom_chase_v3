@@ -22,7 +22,8 @@ def _hold_gap(g, px, frames):
     return g.sound.tension
 
 
-def test_it_rises_as_the_phantom_closes_and_ebbs_slower_after(g):
+def test_it_rises_as_the_phantom_closes_and_ebbs_slower_after(g, monkeypatch):
+    monkeypatch.setattr(game, 'PHANTOM_LEASH_PX', 10 ** 6)   # held 2000 px back, where its leash would not leave it
     assert _hold_gap(g, 2000, 30) == 0.0
     assert _hold_gap(g, 60, 60) == pytest.approx(1.0)
     after = _hold_gap(g, 2000, 20)

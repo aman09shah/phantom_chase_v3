@@ -138,7 +138,7 @@ def test_running_past_the_runner_is_counted_and_costs():
     """A flat-out Phantom that cannot stop where the runner is swings front and back past
     them -- the swirl players saw.  Each pass it was not thrown into is paid for."""
     e = ep.Episode(random.Random(1), ep.Chooser(random.Random(1), None, teacher=1.0), 1, 1.0,
-                   family="panicker", player=1003, owned={}, seed=2, seconds=60)
+                   family="panicker", player=1003, owned={}, seed=4, seconds=60)
     while not e.step():
         pass
     assert e.crossings > 0

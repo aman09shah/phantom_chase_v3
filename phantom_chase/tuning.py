@@ -273,6 +273,17 @@ PHANTOM_BRAKE = 0.8             # ...and shed: it digs in a little harder than i
 PHANTOM_PACE_NEAR = 20          # a sprint is no faster than a run this close...
 PHANTOM_PACE_RAMP = 200         # ...and full out this much further back: it settles ~120px behind
 HUNTER_PACE_NEAR, HUNTER_PACE_RAMP = 0, 60     # the Hunter's: it settles inside the 40px catch
+# Off the screen behind the runner its sprint is this many times as fast, easing in over the ramp
+# from the screen's edge (the runner is drawn SPAWN_X from it).  Measured 15 November against a
+# NORMAL bot: on screen 10-43% of a run, sprinting all the time it was off it but gaining only
+# ~4 px a frame on a runner doing 7, so each shot, trap or knock cost it five seconds of an empty
+# street (tests/test_catch_up.py).  Scaled by the difficulty's 'catchup'; none on a first run.
+PHANTOM_CATCHUP_MULT = 2.0
+PHANTOM_CATCHUP_RAMP = 300
+# ...and it is never further off the screen than this: stunned or thrown back out of sight it is
+# carried along the street behind the runner.  A stun buys its own length and the room it opened
+# on the screen; what it bought beyond that was only how long the street stayed empty.
+PHANTOM_LEASH_PX = 300
 PHANTOM_SPRINT_HYSTERESIS = 180 # the scripted chase sprints past its gap and keeps the pace until this inside it
 # With the player overhead it used to turn round every frame and shiver 1.4px each way.
 PHANTOM_DEADZONE = 6            # px either side of the player it treats as "there"
@@ -780,9 +791,9 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # Daily Run, challenges and the tutorial are NORMAL for everyone.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
-    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5},
-    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5},
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5},
+    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.5},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

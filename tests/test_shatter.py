@@ -49,7 +49,13 @@ def test_a_shattered_wall_leaves_its_shards_where_it_stood(sim):
     assert field.left <= left and field.right >= right
 
 
-def test_the_phantom_trips_on_the_shards_and_only_once(sim):
+@pytest.fixture
+def no_leash(monkeypatch):
+    """The runner is put well clear in these: the Phantom is not carried up behind them."""
+    monkeypatch.setattr(g, 'PHANTOM_LEASH_PX', 10 ** 6)
+
+
+def test_the_phantom_trips_on_the_shards_and_only_once(sim, no_leash):
     _wall_ahead(sim)
     _smash(sim)
     field, p, e = sim.rubble[0], sim.player, sim.enemy
@@ -65,7 +71,7 @@ def test_the_phantom_trips_on_the_shards_and_only_once(sim):
     assert not field.armed
 
 
-def test_the_trip_is_as_long_as_a_blaster_stun(sim):
+def test_the_trip_is_as_long_as_a_blaster_stun(sim, no_leash):
     _wall_ahead(sim)
     _smash(sim)
     field, e = sim.rubble[0], sim.enemy

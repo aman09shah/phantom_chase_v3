@@ -271,7 +271,8 @@ def _spring(sim):
     raise AssertionError("it never reached the trap")
 
 
-def test_sprung_it_blasts_the_phantom_back_and_stuns_it(sim):
+def test_sprung_it_blasts_the_phantom_back_and_stuns_it(sim, monkeypatch):
+    monkeypatch.setattr(game, 'PHANTOM_LEASH_PX', 10 ** 6)   # the blast alone: off the screen its leash holds it
     e = sim.enemy
     stuns = e.stun_count
     at, _ = _spring(sim)

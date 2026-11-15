@@ -2896,7 +2896,8 @@ class ChaserEnemy:
         self.newcomer = 0.0
         self.shot_share = 1.0
         # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
-        self.pace_scale = self.trick_scale = self.shot_scale = 1.0
+        self.pace_scale = self.trick_scale = self.shot_scale = self.catchup_scale = 1.0
+        self.leashed = 0                # frames it was carried along out of sight
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
         self.jammed = 0
@@ -3089,7 +3090,7 @@ class ChaserEnemy:
                           else (PHANTOM_PACE_NEAR, PHANTOM_PACE_RAMP))
             pace = (abs(self._last_dx) - near) / ramp
             boost = 1 + (self.sprint_mult - 1) * min(1.0, max(0.0, pace))
-            self.target_vx = self._arrive(toward * self.speed * boost)
+            self.target_vx = self._arrive(toward * self.speed * boost * self._catch_up())
         elif name == 'hold':
             self.target_vx = 0.0
         elif name == 'retreat':
@@ -3102,6 +3103,15 @@ class ChaserEnemy:
         elif name == 'ability':
             self.target_vx = toward * self.speed
             self.ability_requested = True
+
+    def _catch_up(self):
+        """How many times its sprint it makes off the screen behind the runner (1 on it): the
+        chase is what is seen, so ground lost out of sight is made up fast.  Not in a rage,
+        which is its own pace, and not on a newcomer."""
+        if self.rage_active:
+            return 1.0
+        off = min(1.0, max(0.0, (self._last_dx - SPAWN_X) / PHANTOM_CATCHUP_RAMP))
+        return 1.0 + (PHANTOM_CATCHUP_MULT - 1.0) * self.catchup_scale * (1.0 - self.newcomer) * off
 
     def pounce_ready(self):
         return self.pounce_cooldown <= 0 and not self.pounce_tell and not self.pouncing
@@ -3605,6 +3615,7 @@ class ChaserEnemy:
         """Play at the player's difficulty (tuning.DIFFICULTY): NORMAL is the game as it was."""
         d = DIFFICULTY[level]
         self.pace_scale, self.trick_scale, self.shot_scale = d['pace'], d['tricks'], d['shots']
+        self.catchup_scale = d['catchup']
 
     def ease_for_newcomer(self, ease):
         """Ease off by *ease* (newcomer_ease: 1 on a player's first run, 0 from their
@@ -3612,9 +3623,21 @@ class ChaserEnemy:
         self.newcomer = float(ease)
         self.shot_share = 1.0 - self.newcomer
 
+    def _leash(self, player, platforms, obstacles):
+        """Never further off the screen behind the runner than PHANTOM_LEASH_PX: carried along
+        the open street out of sight, whatever state it is in.  (A person's Phantom is theirs to
+        keep up with, and one under the street is where its rift is.)"""
+        back = player.world_x - SPAWN_X - PHANTOM_LEASH_PX
+        if self.pilot is not None or self.phase_shift_active or self.world_x >= back:
+            return
+        self.world_x, self.y = self._street_near(back, platforms, obstacles)
+        self.vy, self.knockback = 0.0, 0
+        self.leashed += 1
+
     def update(self, player, platforms, particles, difficulty, game_time=0, obstacles=None,
                pads=None, vents=None):
         self.difficulty = difficulty
+        self._leash(player, platforms, obstacles)
 
         # --- Grace period: less hostile for first 15 seconds (longer for a newcomer) ---
         grace_s = PHANTOM_GRACE_S * (1.0 + self.newcomer * (NEWCOMER_GRACE_MULT - 1.0))

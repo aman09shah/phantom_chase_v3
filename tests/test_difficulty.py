@@ -21,7 +21,7 @@ def _sim(level, seed=4):
 
 def test_the_three_levels_and_normal_is_the_game_as_it_was():
     assert DIFFICULTIES == ('easy', 'normal', 'hard')
-    assert DIFFICULTY['normal'] == {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0}
+    assert DIFFICULTY['normal'] == {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0}
 
 
 def test_the_level_sets_the_phantom_s_pace_tricks_and_shots():

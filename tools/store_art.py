@@ -39,11 +39,11 @@ LOADOUT = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 2, "trap": 2}
 RUNS_PLAYED = 40
 # (seconds into the run, file name, caption: 200 characters at most)
 SCREENSHOTS = [
-    (210.0, "1-foundry", "The Phantom fires as you clear its shot in the Foundry."),
+    (222.5, "1-foundry", "The Phantom fires as you clear its shot in the Foundry."),
     (20, "2-neon-row", "Neon Row: take the rooftops, or keep to the street."),
     (72, "3-the-stacks", "Climb the bulkhead for its coins, or smash straight through it."),
-    (224.0, "4-skyway", "Skyway: it fades out of sight. Watch and listen."),
-    (150.0, "5-blackout", "Blackout, with the Phantom right behind you."),
+    (129.5, "4-skyway", "Skyway: it fades out of sight. Watch and listen."),
+    (160.5, "5-blackout", "Blackout, with the Phantom right behind you."),
 ]
 SIZES = {"screenshot": (1920, 1080), "hero": (3840, 2160), "poster": (1440, 2160),
          "box": (2160, 2160), "tile": (300, 300)}

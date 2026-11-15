@@ -279,13 +279,14 @@ def _chase(seed, hold_back):
     return perfect, catches
 
 
-def test_holding_back_lets_the_rookie_close_for_a_perfect_dash():
-    """At full speed the Rookie settles behind you at your pace and seldom lunges; ease off
-    with a dash in hand and it closes, lunges, and the dash staggers it -- more perfect
-    dashes, and fewer catches.  (Against the Hunter, in whole runs, it cost more catches than
-    it saved: not claimed here.)"""
+def test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for():
+    """It used to take five seconds to come back from each stagger, and easing off with a dash
+    in hand brought it back sooner: half as many perfect dashes again (72 to 48 here), and fewer
+    catches.  Off the screen it now makes that ground up by itself (tests/test_catch_up.py), so
+    a runner at full speed is given as many (72 each, 15 November) and holding back for it only
+    lets it gain, as the guide says it does: twice the catches."""
     runs = {h: [_chase(seed, h) for seed in LUNGE_SEEDS] for h in (True, False)}
     perfect = {h: sum(pf for pf, _ in rs) for h, rs in runs.items()}
     catches = {h: sum(c for _, c in rs) for h, rs in runs.items()}
-    assert perfect[True] > 1.3 * perfect[False], perfect
-    assert catches[True] < catches[False], catches
+    assert perfect[False] >= perfect[True] > 0, perfect
+    assert catches[True] > catches[False], catches

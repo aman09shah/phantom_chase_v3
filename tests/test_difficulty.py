@@ -8,6 +8,7 @@ import pygame
 import pytest
 
 from phantom.headless import game
+from phantom.nulls import NO_KEYS
 from phantom.runner import make_sim
 from phantom_chase import bots
 from phantom_chase.tuning import DIFFICULTIES, DIFFICULTY, STARTER_LOADOUT
@@ -21,7 +22,7 @@ def _sim(level, seed=4):
 
 def test_the_three_levels_and_normal_is_the_game_as_it_was():
     assert DIFFICULTIES == ('easy', 'normal', 'hard')
-    assert DIFFICULTY['normal'] == {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0}
+    assert DIFFICULTY['normal'] == {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'score': 1.0}
 
 
 def test_the_level_sets_the_phantom_s_pace_tricks_and_shots():
@@ -109,3 +110,53 @@ def test_the_play_screen_says_what_each_level_does_from_the_numbers(g):
         line = g.difficulty_line()
         assert f"{round(DIFFICULTY[level]['pace'] * 100)}%" in line
     g.draw()
+
+
+# ---- scoring (Aman, 15 November: "different scoring for different difficulty levels") -------------
+
+def test_each_level_scores_its_own_share_and_normal_is_the_score_as_it_was():
+    s = {lv: DIFFICULTY[lv]['score'] for lv in DIFFICULTIES}
+    assert s['easy'] < s['normal'] == 1.0 < s['hard']
+
+
+def test_the_breakdown_counts_the_level():
+    p = game.Player()
+    p.distance, p.coin_points = 500 * game.PX_PER_M, 300
+    plain = game.score_breakdown(p, {})
+    for lv in DIFFICULTIES:
+        b = game.score_breakdown(p, {}, lv)
+        assert b['level'] == DIFFICULTY[lv]['score']
+        assert b['total'] == int(plain['total'] * DIFFICULTY[lv]['score'])
+
+
+def test_a_hard_run_scores_more_than_the_same_run_on_easy():
+    got = {}
+    for lv in ('easy', 'hard'):
+        sim = _sim(lv, 300)
+        for _ in range(600):
+            sim.player.health = sim.player.max_health
+            sim.step(1 / 60, NO_KEYS)
+        got[lv] = (sim.score, game.score_breakdown(sim.player, sim.owned_abilities)['total'])
+    assert got['easy'][0] == int(got['easy'][1] * DIFFICULTY['easy']['score'])
+    assert got['hard'][0] == int(got['hard'][1] * DIFFICULTY['hard']['score'])
+
+
+def test_the_daily_run_scores_as_normal_whatever_is_chosen(g):
+    g.settings['difficulty'] = 'hard'
+    g.start_game(ranked=True)
+    assert game.score_breakdown(g.player, g.owned_abilities, g.sim.play_level)['level'] == 1.0
+
+
+def test_the_card_names_the_level_s_share_and_the_play_screen_says_it(g, monkeypatch):
+    g.settings['difficulty'] = 'easy'
+    g.start_game(ranked=False)
+    g.sim.player.health = 0
+    g.update(1 / 60)
+    g._dying = 0
+    said = []
+    real = game.text_surface
+    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
+    g.draw()
+    assert any(t.startswith("Difficulty  (EASY)") for t in said)
+    assert f"x{DIFFICULTY['easy']['score']:g}" in said
+    assert f"score x{DIFFICULTY['easy']['score']:g}" in g.difficulty_line()

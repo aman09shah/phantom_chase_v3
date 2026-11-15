@@ -818,12 +818,13 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # ---- difficulty (single player) ------------------------------------------------------------------
 # Aman, 11 November.  The Phantom's: its pace, how long between its tricks, and how often it
 # fires, each a share of what NORMAL has, which is the game as it was.  Ordinary runs only: the
-# Daily Run, challenges and the tutorial are NORMAL for everyone.
+# Daily Run, challenges and the tutorial are NORMAL for everyone.  'score' (Aman, 15 November):
+# the share of a run's score it is worth, so a best on HARD is worth more than one on EASY.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
-    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5},
-    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.5},
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'score': 0.75},
+    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'score': 1.0},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.5, 'score': 1.5},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

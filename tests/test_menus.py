@@ -341,6 +341,44 @@ def test_the_jump_key_retries_and_escape_leaves(g):
     assert g.GAMEOVER_KEYS["again"] == "SPACE", "the card names the key that retries"
 
 
+# Aman, 15 November: the card's buttons could not be reached with LEFT / RIGHT or a pad's stick.
+
+def test_left_and_right_move_between_the_card_s_buttons_and_enter_takes_the_one_lit(g):
+    _play(g, 10)
+    _die(g)
+    assert g._gameover_focus == "again"
+    g.handle_event(_keydown(pg.K_RIGHT))
+    assert g._gameover_focus == "menu"
+    g.handle_event(_keydown(pg.K_LEFT))
+    assert g._gameover_focus == "again"
+    g.handle_event(_keydown(pg.K_d))
+    g.handle_event(_keydown(pg.K_RETURN))
+    assert g.state == game.STATE_MENU
+
+
+def test_a_pad_s_stick_moves_along_the_card_and_a_takes_it(g):
+    _play(g, 10)
+    _die(g)
+    g.handle_event(pg.event.Event(pg.JOYAXISMOTION, joy=0, instance_id=0, axis=0, value=1.0))
+    assert g._gameover_focus == "menu"
+    g.handle_event(pg.event.Event(pg.JOYAXISMOTION, joy=0, instance_id=0, axis=0, value=0.0))
+    g.handle_event(pg.event.Event(pg.JOYAXISMOTION, joy=0, instance_id=0, axis=0, value=-1.0))
+    assert g._gameover_focus == "again"
+    g.handle_event(pg.event.Event(pg.JOYBUTTONDOWN, joy=0, instance_id=0, button=0))
+    assert g.state == game.STATE_PLAYING and g.sim.game_time == 0
+
+
+def test_the_card_lights_the_button_in_focus(g, monkeypatch):
+    _play(g, 10)
+    _die(g)
+    g.handle_event(_keydown(pg.K_RIGHT))
+    lit = []
+    monkeypatch.setattr(g, "_draw_card_action", lambda r, text, key, accent, hot: lit.append((text, hot)))
+    monkeypatch.setattr(game, "mouse_pos", lambda: (-1, -1))
+    g.draw()
+    assert lit == [("PLAY AGAIN", False), ("MAIN MENU", True)]
+
+
 # ---- starting, pausing and continuing ---------------------------------------------
 
 def _keydown(key):

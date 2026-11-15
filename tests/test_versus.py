@@ -229,3 +229,20 @@ def test_runners_as_teammates_cannot_snare_each_other():
     a.player.dash_timer = 10
     sim.rules._runners_meet(sim, sim.runners)
     assert b.snared == 0
+
+
+def test_a_runner_who_is_out_is_left_where_they_went_out(monkeypatch):
+    """Aman, 15 November: "strange loud persistent noise in versus, not always".  A runner caught
+    over a pit fell for good, and each frame of the fall cost a pip and played the hit -- the
+    damage sound every frame for up to 13 s, health down to -1592.  Out is out: not moved again."""
+    sim = _round(Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM)
+    played = []
+    monkeypatch.setattr(sim.sound, "play", lambda name, *a, **k: played.append(name))
+    out = sim.seats[0]
+    out.out = 'caught'
+    p = out.player
+    p.y, p.vy = float(game.HEIGHT + game.PIT_FALL_PX + 50), 10.0
+    health, at = p.health, (p.world_x, p.y)
+    _steps(sim, 120)
+    assert p.health == health and (p.world_x, p.y) == at
+    assert 'damage' not in played

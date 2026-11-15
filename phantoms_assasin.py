@@ -574,8 +574,9 @@ def combo_progress(streak):
     return (streak - lo) / (COMBO_TIERS[tier] - lo)
 
 
-def score_breakdown(player, owned_abilities):
-    """How a run's score is made up: one formula for the HUD and the game-over sum.
+def score_breakdown(player, owned_abilities, level='normal'):
+    """How a run's score is made up: one formula for the HUD and the game-over sum, at the
+    difficulty *level* it was played on (its 'score' share: NORMAL is 1).
 
     Coins count when collected, never from the wallet, so spending coins on a
     continue or in the shop can never take points away.
@@ -585,8 +586,10 @@ def score_breakdown(player, owned_abilities):
     distance = int(player.distance / PX_PER_M) * POINTS_PER_M
     mult = 2 if owned_abilities.get('score_mult') else 1
     rank_bonus = getattr(player, 'rank_bonus', 0.0)     # missions: 10% a rank, never in a Daily Run
+    share = DIFFICULTY.get(level, DIFFICULTY['normal'])['score']
     return {'distance': distance, 'coins': player.coin_points, 'multiplier': mult, 'rank_bonus': rank_bonus,
-            'total': int((distance + player.coin_points) * mult * (1 + rank_bonus))}
+            'level': share, 'level_name': level if level in DIFFICULTY else 'normal',
+            'total': int(int((distance + player.coin_points) * mult * (1 + rank_bonus)) * share)}
 
 # ---- shop -------------------------------------------------------------------
 # (save key, name, category, levels).  Each level is (price, what it adds).  The
@@ -8566,6 +8569,8 @@ class SimCore:
         self._begin(dt, events)
         for seat, keys in zip(seats, keyset):
             if seat.role == Seat.RUNNER:
+                if seat.out:                    # out is out: one caught over a pit fell for good, a pip
+                    continue                    # and the hit's sound every frame of it
                 self.seat = seat
                 self._move(dt, keys, events[seat])
             else:
@@ -8886,7 +8891,7 @@ class SimCore:
 
     def _end(self, events, watch, body_before):
         """A runner's score, and whether this frame ended their run."""
-        self.score = score_breakdown(self.player, self.owned_abilities)['total']
+        self.score = score_breakdown(self.player, self.owned_abilities, self.play_level)['total']
         if watch and self.seat is self.seats[0]:
             watch(body_before, hunter_body_state(self.player))
 
@@ -12017,7 +12022,7 @@ class Game:
         d = DIFFICULTY[level]
         tricks = "more often" if d['tricks'] < 1 else "less often" if d['tricks'] > 1 else "as often as ever"
         return (f"{level.upper()}: the Phantom at {round(d['pace'] * 100)}% pace, its tricks {tricks}, "
-                f"{round(d['shots'] * 100)}% of its shots.")
+                f"{round(d['shots'] * 100)}% of its shots; score x{d['score']:g}.")
 
     def _difficulty_rects(self):
         """The level row, above the cards on the right: {level: its rect}."""
@@ -13026,7 +13031,8 @@ class Game:
     def _game_over(self):
         """End the run: keep the score breakdown, then high score, stats and save."""
         self.state = STATE_GAME_OVER
-        self._breakdown = score_breakdown(self.player, self.owned_abilities)
+        self._gameover_focus = 'again'          # the button LEFT / RIGHT (or a stick) is on; ENTER takes it
+        self._breakdown = score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
         # Compared *before* saving: _save() raises the high score to this score,
         # which is why "NEW HIGH SCORE" could never appear.
         self._new_high_score = self.score > self.high_score
@@ -15816,13 +15822,15 @@ class Game:
             banner = text_surface("NEW HIGH SCORE!", 36, NEON_YELLOW)
             gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
         dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
-        b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities)
+        b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
         # Show the sum, so the final score is never a number with no explanation.
         rows = [(f"Distance  ({dist_m:,} m x {POINTS_PER_M})", f"{b['distance']:,}"),
                 (f"Coins  ({self.player.coins_collected}, best combo {self.player.best_combo})",
                  f"+{b['coins']:,}")]
         if b['multiplier'] > 1:
             rows.append(("Score Multiplier", f"x{b['multiplier']}"))
+        if b.get('level', 1.0) != 1.0:
+            rows.append((f"Difficulty  ({b['level_name'].upper()})", f"x{b['level']:g}"))
         rows += [("Final score", f"{self.score:,}"),
                  ("Best", f"{self.high_score:,}   /   {self.stats['best_distance_m']:,} m")]
         y = 196
@@ -15854,7 +15862,8 @@ class Game:
         for i, (key, text) in enumerate(self._gameover_labels.items()):
             r = pygame.Rect(cx - 310 + i * 320, 490, 300, 56)
             hint = pad.label('a' if key == 'again' else 'b', family) if on_pad else self.GAMEOVER_KEYS[key]
-            self._draw_card_action(r, text, hint, NEON_CYAN, r.collidepoint(mx, my) or key == 'again')
+            self._draw_card_action(r, text, hint, NEON_CYAN,
+                                   r.collidepoint(mx, my) or key == getattr(self, '_gameover_focus', 'again'))
             self._gameover_buttons[key] = r
 
     GAMEOVER_KEYS: ClassVar[dict] = {'again': 'SPACE', 'menu': 'ESC'}
@@ -16047,7 +16056,22 @@ class Game:
             if self.state == STATE_GAME_OVER:
                 # The jump key retries, as in most runners: it went to the menu, so a player
                 # still mashing jump as the card came up lost the retry (ESC leaves, above)
-                if event.key in (pygame.K_SPACE, pygame.K_r, pygame.K_RETURN): self.start_game()
+                if event.key in (pygame.K_SPACE, pygame.K_r): self.start_game()
+                elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                    # Along the card's buttons, from the keys or a pad's stick: it was mouse-only
+                    keys = list(self.GAMEOVER_KEYS)
+                    at = keys.index(getattr(self, '_gameover_focus', 'again'))
+                    step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+                    if 0 <= at + step < len(keys):
+                        self._gameover_focus = keys[at + step]
+                        self.sound.play('click')
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self.sound.play('click')
+                    if getattr(self, '_gameover_focus', 'again') == 'again':
+                        self.start_game()
+                    else:
+                        self.to_menu()
+                    return keep_running         # taken: not passed on to the menu it opened
             elif self.state == STATE_CONTINUE:
                 if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()

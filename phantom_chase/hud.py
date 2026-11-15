@@ -8,8 +8,9 @@ are dark: the world behind them is never dimmed.
   seam past the pips, a slot for the trap once it is earned: its charge filling from the foot,
   and the key that throws it; and one for Jet Boots' fuel once they are bought, draining as it
   burns, amber when low and red when dry.  Under the pips, at the end of the rows, the blaster's
-  ammo: a cell for each charge with the bolt on it, lit when loaded, filling from the foot while
-  it comes back, flashing white as it loads and magenta as it is spent.  It takes room from the
+  ammo: a cell for each charge with the worn blaster skin's round on it (a fireball, a bullet), lit
+  in that skin's colours when loaded, filling from the foot while it comes back, flashing white as it
+  loads and bursting as it is spent.  It takes room from the
   gauges, not the plate: a plate any wider pushed the Phantom's banner off the middle.  A strip
   under the plate names the mode, the revives left and the Daily's gap to the best.
 * Centre: the distance, big, and the score under it (in the tutorial, its section).
@@ -62,8 +63,8 @@ FATIGUE = NEON_ORANGE
 TRAP_COLOUR = trap_colour      # the trap's lime
 # Jet Boots' fuel: the droid's own thrust pink, amber once it runs low, red when the tank is dry
 JET_COLOUR, JET_LOW_COLOUR, JET_EMPTY = (255, 90, 200), (255, 170, 40), (255, 70, 80)
-# The blaster's ammo: the bolt's magenta sheath and its cyan core (phantom_chase/blaster_art.py)
-AMMO_COLOUR, AMMO_CORE, AMMO_DIM = (255, 50, 215), (60, 240, 255), (170, 40, 150)
+# The blaster's ammo: each skin's colours and its round, drawn on its cells (AMMO_SKINS, below)
+AMMO_COLOUR, AMMO_CORE, AMMO_DIM = (255, 50, 215), (60, 240, 255), (170, 40, 150)     # the Neural Bolt's
 EFFECT_COLOUR = {'shield': (60, 150, 255), 'speed': NEON_YELLOW, 'magnet': NEON_PINK,
                  'bomb': NEON_ORANGE, 'gun': NEON_RED, 'jam': TRAP_COLOUR}
 
@@ -157,9 +158,11 @@ class Slot:
 
 @dataclass
 class Ammo:
-    """The blaster's charges: one cell each, 1.0 loaded, the one coming back part full."""
+    """The blaster's charges: one cell each, 1.0 loaded, the one coming back part full; *skin* the
+    blaster skin worn (tuning.BLASTER_SKINS), whose round and colours the cells carry."""
     cells: tuple
     loaded: int
+    skin: str = 'plasma'
 
 
 @dataclass
@@ -837,20 +840,77 @@ def _slot(surf, x, y, w, h, slot, box, out, i):
     out.texts.append((f'slot_{i}', words, r, rect))
 
 
+FIRE_INK, FIRE_OUTER, FIRE_MID, FIRE_CORE = (70, 14, 0), (255, 96, 16), (255, 205, 70), (255, 252, 228)
+
+
 @cached(32)
-def _cell_bolt(w, h):
-    """The bolt on a loaded cell: a cyan lens with a white core, pointing back the way it fires."""
-    surf = gfx.surface((w, h), pygame.SRCALPHA)
-    cx, cy = w / 2, h / 2
-    gfx.polygon(surf, AMMO_CORE, [(cx, cy - h * 0.36), (cx + w * 0.3, cy), (cx, cy + h * 0.36), (cx - w * 0.3, cy)])
-    gfx.line(surf, WHITE, (cx, cy - h * 0.22), (cx, cy + h * 0.22), 2)
-    return surf
+def _cell_fireball(w, h):
+    """The Plasma Fireball's round, standing in its cell: a round white-hot core at the top and three
+    flame tongues trailing down from it, the middle one longest, ringed in dark so it reads on the
+    cell's own orange."""
+    def paint(s, k):
+        cx, cy, r = w / 2 * k, h * 0.32 * k, min(w * 0.42, h * 0.2) * k
+
+        def tongue(dx, length, half):
+            tip = (cx + dx * k, cy + length * k)
+            return [(cx - half * k + dx * 0.3 * k, cy), (cx + half * k + dx * 0.3 * k, cy), tip]
+        tongues = [tongue(-w * 0.26, h * 0.46, w * 0.22), tongue(w * 0.26, h * 0.46, w * 0.22),
+                   tongue(0, h * 0.62, w * 0.3)]
+        for poly in tongues:                                    # the dark rim round all of it
+            pygame.draw.polygon(s, FIRE_INK, poly, round(3 * k))
+        pygame.draw.circle(s, FIRE_INK, (cx, cy), r + 1.5 * k)
+        for poly in tongues:
+            pygame.draw.polygon(s, FIRE_OUTER, poly)
+        inner = [(cx - w * 0.16 * k, cy), (cx + w * 0.16 * k, cy), (cx, cy + h * 0.42 * k)]
+        pygame.draw.polygon(s, FIRE_MID, inner)
+        pygame.draw.circle(s, FIRE_OUTER, (cx, cy), r)
+        pygame.draw.circle(s, FIRE_MID, (cx, cy), r * 0.78)
+        pygame.draw.circle(s, FIRE_CORE, (cx - r * 0.12, cy - r * 0.12), r * 0.5)
+    return _canvas(w, h, paint)
+
+
+@cached(32)
+def _cell_bullet(w, h):
+    """The Neural Bolt's round, standing in its cell: a cyan bullet -- a pointed ogive tip, a straight
+    body, a magenta band at its base -- with a white glint down it, ringed in dark."""
+    def paint(s, k):
+        cx, half = w / 2 * k, w * 0.25 * k
+        tip, shoulder, base = h * 0.08 * k, h * 0.4 * k, h * 0.9 * k
+        steps = [i * math.pi / 2 / 8 for i in range(1, 8)]
+        body = ([(cx - half, base), (cx - half, shoulder)]
+                + [(cx - half * math.cos(a), shoulder - (shoulder - tip) * math.sin(a)) for a in steps]
+                + [(cx, tip)]
+                + [(cx + half * math.cos(a), shoulder - (shoulder - tip) * math.sin(a)) for a in reversed(steps)]
+                + [(cx + half, shoulder), (cx + half, base)])
+        pygame.draw.polygon(s, (20, 6, 30), body, round(3 * k))
+        pygame.draw.polygon(s, AMMO_CORE, body)
+        pygame.draw.rect(s, (255, 120, 235), (cx - half, base - h * 0.14 * k, 2 * half, h * 0.14 * k))
+        pygame.draw.line(s, WHITE, (cx - half * 0.35, shoulder - h * 0.08 * k),
+                         (cx - half * 0.35, base - h * 0.2 * k), max(1, round(1.6 * k)))
+    return _canvas(w, h, paint)
+
+
+@dataclass(frozen=True)
+class AmmoSkin:
+    """How a blaster skin's charges look on the HUD: its cell lit, filling, empty, and its round."""
+    lit: tuple
+    dim: tuple
+    off: tuple          # an empty cell's rim
+    socket: tuple
+    icon: object        # (w, h) -> the round, cached
+
+
+AMMO_SKINS = {
+    'plasma': AmmoSkin((236, 112, 22), (150, 62, 14), (130, 70, 40), (44, 24, 16), _cell_fireball),
+    'neural': AmmoSkin(AMMO_COLOUR, AMMO_DIM, (110, 50, 110), (36, 20, 44), _cell_bullet),
+}
 
 
 def _ammo(surf, x, y, w, h, ammo, mo, out):
-    """The blaster's charges: a cell each.  Loaded, a lit magenta cell with the bolt on it; coming
-    back, filling from the foot with a white-hot edge; empty, a dark socket.  The cell that just
-    loaded goes white and glows; the one just fired bursts magenta and drains."""
+    """The blaster's charges: a cell each.  Loaded, a cell lit in the worn skin's colour with its round
+    on it; coming back, filling from the foot with a white-hot edge; empty, a dark socket.  The cell
+    that just loaded goes white and glows; the one just fired bursts and drains."""
+    look = AMMO_SKINS.get(ammo.skin, AMMO_SKINS['plasma'])
     gfx.rect(surf, (16, 16, 30), (x, y, w, h), border_radius=5)
     n = len(ammo.cells)
     ready_age, spent_age = mo.ammo_ready_age, mo.ammo_spent_age
@@ -861,22 +921,21 @@ def _ammo(surf, x, y, w, h, ammo, mo, out):
         fresh = ready_age is not None and ready_age < AMMO_LOAD_S and mo.ammo_ready_cell == i and loaded
         spent = spent_age is not None and spent_age < AMMO_SPENT_S and mo.ammo_spent_cell == i and not loaded
         if fresh:
-            glow(surf, r, WHITE if ready_age < 0.12 else AMMO_COLOUR, 230 * (1 - ready_age / AMMO_LOAD_S), 8, 4)
-        gfx.rect(surf, (36, 20, 44), r, border_radius=4)                     # the socket
+            glow(surf, r, WHITE if ready_age < 0.12 else look.lit, 230 * (1 - ready_age / AMMO_LOAD_S), 8, 4)
+        gfx.rect(surf, look.socket, r, border_radius=4)                     # the socket
         if loaded:
-            colour = WHITE if fresh and ready_age < 0.12 else AMMO_COLOUR
+            colour = WHITE if fresh and ready_age < 0.12 else look.lit
             gfx.rect(surf, colour, r, border_radius=4)
-            gfx.rect(surf, mix(colour, WHITE, 0.6), (r.x + 3, r.y + 3, 3, r.h - 6), border_radius=1)
-            blit_centred(surf, _cell_bolt(r.w - 4, min(r.h - 6, 26)), r.center)
+            blit_centred(surf, look.icon(r.w - 2, min(r.h - 6, 28)), r.center)
         elif frac > 0:
             fill = max(2, round(r.h * frac))
-            gfx.rect(surf, AMMO_DIM, (r.x, r.bottom - fill, r.w, fill), border_radius=3)
+            gfx.rect(surf, look.dim, (r.x, r.bottom - fill, r.w, fill), border_radius=3)
             gfx.rect(surf, WHITE, (r.x, r.bottom - fill, r.w, 2))           # the filling edge, white-hot
-        gfx.rect(surf, AMMO_COLOUR if loaded else (110, 50, 110), r, 2, border_radius=4)
+        gfx.rect(surf, look.lit if loaded else look.off, r, 2, border_radius=4)
         if spent:
             u = spent_age / AMMO_SPENT_S
             ring = r.inflate(round(10 * out_cubic(u)), round(10 * out_cubic(u)))
-            halo = rounded(ring.w, ring.h, (0, 0, 0, 0), 5, (*AMMO_COLOUR, 255), 2)
+            halo = rounded(ring.w, ring.h, (0, 0, 0, 0), 5, (*look.lit, 255), 2)
             halo.set_alpha(int(255 * (1 - u)))
             gfx.blit(surf, halo, ring.topleft)
             halo.set_alpha(None)

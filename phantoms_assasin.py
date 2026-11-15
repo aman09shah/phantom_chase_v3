@@ -13861,7 +13861,7 @@ class Game:
             back = 1 - p.fireball_cooldown / max(1, p.fireball_cooldown_max) if p.fireball_cooldown else 0.0
             cells = tuple(1.0 if i < p.charges else min(0.999, back) if i == p.charges else 0.0
                           for i in range(p.charges_max))
-            ammo = hud.Ammo(cells, p.charges)
+            ammo = hud.Ammo(cells, p.charges, self.sim.blaster_skin)
         return hud.State(
             pips=int(max(0, p.health)), max_pips=int(p.max_health), dash=dash, bt=bt,
             hold=hold, hold_rate=1 + (HOLDBACK_RECHARGE_MULT - 1) * hold, slots=slots,

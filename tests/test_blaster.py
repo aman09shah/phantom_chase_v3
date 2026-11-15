@@ -483,6 +483,50 @@ def test_a_hud_ammo_cell_flashes_when_it_loads():
     assert out.rects['ammo'].colliderect(out.rects['left']) and out.rects['ammo'].right <= out.rects['left'].right
 
 
+# Aman, 16 November: "a diamond does not quite say 'blaster'": each cell carries the worn skin's own
+# round -- a fireball for the Plasma Fireball, a bullet for the Neural Bolt -- in that skin's colours.
+
+def test_the_hud_ammo_is_the_worn_skin_s(g):
+    g.owned_abilities['shoot'] = TOP
+    g.start_game()
+    assert g._hud_state().ammo.skin == tuning.DEFAULT_BLASTER_SKIN
+    g.owned_abilities['owned_blaster_skins'] = ['neural']
+    g.owned_abilities['blaster_skin'] = 'neural'
+    g.start_game()
+    assert g._hud_state().ammo.skin == 'neural'
+
+
+def _cell_pixels(skin):
+    from phantom_chase import hud
+    st = hud.State(pips=3, max_pips=3, dash=None, bt=hud.Gauge("B", 1.0, 3, True, hud.BT_COLOUR, hud.BT_LIT),
+                   ammo=hud.Ammo((1.0, 1.0), 2, skin))
+    surf = pg.Surface((game.WIDTH, game.HEIGHT))
+    out = hud.draw(surf, st, hud.Watch().observe(object(), st, 1.0), 1.0)
+    r = out.rects['ammo_cell_0']
+    return [surf.get_at((game.gfx.px(x), game.gfx.px(y)))[:3]
+            for x in range(r.x + 3, r.right - 3) for y in range(r.y + 3, r.bottom - 3)]
+
+
+def test_every_blaster_skin_has_its_own_ammo_round():
+    from phantom_chase import hud
+    assert set(hud.AMMO_SKINS) == {key for key, *_ in tuning.BLASTER_SKINS}
+
+
+def test_a_plasma_cell_burns_orange_and_a_neural_cell_is_magenta_and_cyan():
+    plasma, neural = _cell_pixels('plasma'), _cell_pixels('neural')
+    orange = sum(1 for r, g, b in plasma if r > 200 and 60 < g < 210 and b < 90)
+    assert orange > len(plasma) * 0.3
+    assert not any(b > 200 and r < 120 for r, g, b in plasma)                   # no cyan on a fireball
+    assert sum(1 for r, g, b in neural if r > 200 and b > 150 and g < 120) > len(neural) * 0.08     # its magenta cell
+    assert any(b > 200 and g > 200 and r < 140 for r, g, b in neural)          # its cyan round
+
+
+def test_the_icons_differ_by_skin():
+    from phantom_chase import hud
+    assert _cell_pixels('plasma') != _cell_pixels('neural')
+    assert hud.AMMO_SKINS['plasma'].icon is not hud.AMMO_SKINS['neural'].icon
+
+
 def test_no_blaster_no_ammo_on_the_hud(g):
     g.player.can_shoot = False
     assert g._hud_state().ammo is None

@@ -866,11 +866,15 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # fires, each a share of what NORMAL has, which is the game as it was.  Ordinary runs only: the
 # Daily Run, challenges and the tutorial are NORMAL for everyone.  'score' (Aman, 15 November):
 # the share of a run's score it is worth, so a best on HARD is worth more than one on EASY.
+# Measured 16 November (28 runs a level, starter kit + the Reversal, 300 s cap, raw score): the
+# HARD bot's expected best of ten is 64.6k on NORMAL and 53.8k on HARD (x1.20 to even it), and
+# the NORMAL bot's is 27.3k on NORMAL and 33.2k on EASY (x0.82).  The x1.5 / x0.75 these replace
+# put a best on HARD 25-35% ahead for everyone.  Changing them means raising SCORE_VERSION.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
-    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'score': 0.75},
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'score': 0.8},
     'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'score': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.5, 'score': 1.5},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.5, 'score': 1.2},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

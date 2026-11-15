@@ -553,7 +553,9 @@ DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_
 # spent.  Saves scored that way have no score_version (see Game.__init__).
 # Version 3: the combo breaks on a hit and pays in COMBO_TIERS, up to x5, where it never broke
 # and paid x3 from 20 coins on -- so a version 2 high score is kept apart as well.
-SCORE_VERSION = 3
+# Version 4: each difficulty scores the share of a run measured to keep it fair (DIFFICULTY's
+# 'score', x0.8 / x1 / x1.2), where version 3 had x0.75 / x1 / x1.5 for a day and none before.
+SCORE_VERSION = 4
 # How a save numbers its levels.  Version 2: every move owned from the first run, with a weaker
 # level 1 for the dash, the blaster and the trap, so a version 1 save's levels of those move up
 # by one (Game._migrate_to_starter_levels).  A save with no version is version 1.
@@ -10664,6 +10666,7 @@ class Game:
         if self.challenge is not None:
             self.challenge.race(SimCore, Camera(), VERSION)     # its ghost, on a sim of its own
         self.player.rank_bonus = 0.0 if self._rules_run() else missions.score_bonus(self.missions['rank'])
+        self.player.rank_at_start = self.missions['rank']     # the card names it: a run can rank up
         for item in spent:
             self._mission_news.append((self.shelf_note(*item), NEON_GREEN, self.game_time))
         if getattr(self, 'ranked', False):
@@ -12232,6 +12235,11 @@ class Game:
         return (f"{level.upper()}: the Phantom at {round(d['pace'] * 100)}% pace, its tricks {tricks}, "
                 f"{round(d['shots'] * 100)}% of its shots; score x{d['score']:g}.")
 
+    @staticmethod
+    def difficulty_tag(level):
+        """A level and the share of its score: "HARD x1.2", from DIFFICULTY."""
+        return f"{level.upper()} x{DIFFICULTY[level]['score']:g}"
+
     def _difficulty_rects(self):
         """The level row, above the cards on the right: {level: its rect}."""
         right, y, w, h, gap = WIDTH - MenuSystem.MENU_LEFT, self.MODES_TOP - 50, 120, 36, 10
@@ -12468,7 +12476,7 @@ class Game:
             if on:
                 gfx.blit(screen, edge_glow(rect.w, rect.h, colour, 30 if focused else 14), rect.topleft)
             gfx.rect(screen, colour if on else CARD_EDGE, rect, 2 if on and focused else 1, border_radius=4)
-            tag = text_surface(level.upper(), 22, colour if on else (140, 140, 160))
+            tag = text_surface(self.difficulty_tag(level), 22, colour if on else (140, 140, 160))
             gfx.blit(screen, tag, tag.get_rect(center=rect.center))
         if focused:
             line = text_surface(self.difficulty_line(), 20, (205, 205, 222))
@@ -13233,6 +13241,7 @@ class Game:
             'new_high_score': bool(getattr(self, '_new_high_score', False)),
             'missions_done': len(getattr(self, '_run_completed', ())),
             'rank': self.missions['rank'],
+            'level': self.sim.play_level,         # the score is this level's share (DIFFICULTY)
         }
         history.append(record, RUNS_FILE)
 
@@ -13856,6 +13865,9 @@ class Game:
         hold = p.catching_breath if HOLDBACK_RECHARGE_MULT > 1 else 0.0
         name, colour = self._mode_tag()
         tags = [(name, colour)]
+        if not self.tutorial:                       # what this run's score is worth, where it is scored
+            level = self.sim.play_level
+            tags.append((self.difficulty_tag(level), self.DIFFICULTY_RGB.get(level, NEON_CYAN)))
         if self.revives > 0:
             tags.append((f"REVIVE x{self.revives}", NEON_GREEN))
         gap = self.ghost_gap_m() if getattr(self, 'ranked', False) else None
@@ -14505,6 +14517,9 @@ class Game:
                 f"  a Cyber Gun shot or a bomb that lands on the Phantom {COMBO_STYLE_CROSSFIRE}.",
                 "Spending coins in the shop never lowers your score.",
                 "Score Multiplier (shop) doubles the whole score.",
+                "DIFFICULTY (PLAY screen) — a run's score is its level's share: "
+                + ", ".join(self.difficulty_tag(lv) for lv in DIFFICULTIES)
+                + ". The Daily Run is always NORMAL.",
             ]),
             ("SHOP ITEMS", NEON_GREEN, [
                 # Prices come from SHOP_ITEMS, so the guide cannot drift from the shop.
@@ -16150,7 +16165,8 @@ class Game:
                                   + (f"   +{paid} coins" if paid else ""), 32, NEON_YELLOW)
             gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
         elif getattr(self, '_new_high_score', False):
-            banner = text_surface("NEW HIGH SCORE!", 36, NEON_YELLOW)
+            banner = text_surface(f"NEW HIGH SCORE ON {self.sim.play_level.upper()}!", 36,
+                                  self.DIFFICULTY_RGB.get(self.sim.play_level, NEON_YELLOW))
             gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
         dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
         b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
@@ -16160,28 +16176,36 @@ class Game:
                  f"+{b['coins']:,}")]
         if b['multiplier'] > 1:
             rows.append(("Score Multiplier", f"x{b['multiplier']}"))
+        if b['rank_bonus'] > 0:                 # every multiplier in the final score is on the card
+            rank = getattr(self.player, 'rank_at_start', self.missions['rank'])
+            rows.append((f"Mission rank ({rank})", f"x{1 + b['rank_bonus']:g}"))
         if b.get('level', 1.0) != 1.0:
             rows.append((f"Difficulty  ({b['level_name'].upper()})", f"x{b['level']:g}"))
         rows += [("Final score", f"{self.score:,}"),
                  ("Best", f"{self.high_score:,}   /   {self.stats['best_distance_m']:,} m")]
         y = 196
         col = cx - 290 if hunter_lines else cx      # the score moves left for the Hunter's card
+        # Three multipliers (the shop's, a rank's, a level's) make seven rows: closer set, so the
+        # lines under them stay clear of the buttons
+        tight = len(rows) >= 6
+        size, step = (30, 29) if tight else (36, 40)
         for label, value in rows:
             final = label == "Final score"
             if final:
-                gfx.line(screen, (90, 90, 120), (col - 260, y - 6), (col + 260, y - 6), 1)
+                gfx.line(screen, (90, 90, 120), (col - 260, y - 4 if tight else y - 6),
+                         (col + 260, y - 4 if tight else y - 6), 1)
             colour = NEON_YELLOW if final else WHITE
-            ls = text_surface(label, 36, colour if final else (170, 170, 190))
-            vs = text_surface(value, 36, colour)
+            ls = text_surface(label, size, colour if final else (170, 170, 190))
+            vs = text_surface(value, size, colour)
             gfx.blit(screen, ls, (col - 260, y))
             gfx.blit(screen, vs, (col + 260 - vs.get_width(), y))
-            y += 40
+            y += step
         if self._death_line:        # under the score, clear of the Hunter's card
             summary = text_surface(self._death_line, 26, (170, 170, 190))
-            gfx.blit(screen, summary, (col - summary.get_width() // 2, y + 6))
+            gfx.blit(screen, summary, (col - summary.get_width() // 2, y + (2 if tight else 6)))
         for i, (text, colour) in enumerate(self._goal_lines()):
             line = text_surface(text, 26, colour)
-            gfx.blit(screen, line, (col - line.get_width() // 2, y + 38 + 28 * i))
+            gfx.blit(screen, line, (col - line.get_width() // 2, y + (30 if tight else 38) + (26 if tight else 28) * i))
         if hunter_lines:
             self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
         self._draw_missions_panel(560, completed=self._run_completed)

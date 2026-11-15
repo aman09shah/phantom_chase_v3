@@ -160,3 +160,109 @@ def test_the_card_names_the_level_s_share_and_the_play_screen_says_it(g, monkeyp
     assert any(t.startswith("Difficulty  (EASY)") for t in said)
     assert f"x{DIFFICULTY['easy']['score']:g}" in said
     assert f"score x{DIFFICULTY['easy']['score']:g}" in g.difficulty_line()
+
+
+# ---- round 2 (critic, 16 November): shares from runs, a card that adds up, the share where it is played
+
+def test_the_shares_are_the_measured_ones_not_round_numbers():
+    """Measured 16 November, 28 runs a level (starter kit + the Reversal, 300 s cap): to keep the same
+    player's expected best of ten about even, HARD's raw score needs x1.20 (HARD bot) and EASY's
+    x0.82 (NORMAL bot).  x1.5 and x0.75 made HARD the only level worth a best."""
+    assert 0.78 <= DIFFICULTY['easy']['score'] <= 0.88
+    assert 1.12 <= DIFFICULTY['hard']['score'] <= 1.25
+
+
+def _card_rows(g, monkeypatch):
+    """The game-over card's sum, as drawn: [(label, value)] from its 36 px rows."""
+    said = []
+    real = game.text_surface
+    monkeypatch.setattr(game, "text_surface",
+                        lambda text, size=None, *a, **k: said.append((text, size)) or real(text, size, *a, **k))
+    g.draw()
+    big = [t for t, size in said if size in (30, 36) and not t.startswith("NEW HIGH")]
+    return list(zip(big[0::2], big[1::2]))
+
+
+def _die_on(g, level, rank=0, mult=False):
+    g.settings['difficulty'] = level
+    g.missions['rank'] = rank
+    if mult:
+        g.owned_abilities['score_mult'] = 1
+    g.start_game(ranked=False)
+    g.sim.player.distance = 1234 * game.PX_PER_M
+    g.sim.player.coin_points = 987
+    g.sim.player.health = 0
+    g.update(1 / 60)
+    g._dying = 0
+    for _ in range(400):
+        if g.state == game.STATE_CONTINUE:
+            g._continue_decline()
+        if g.state == game.STATE_GAME_OVER:
+            break
+        g.update(1 / 60)
+    assert g.state == game.STATE_GAME_OVER
+
+
+def _num(text):
+    return float(text.lstrip('+x').replace(',', ''))
+
+
+@pytest.mark.parametrize("level, rank, mult", [('hard', 3, True), ('easy', 2, False), ('normal', 0, False)])
+def test_the_card_s_rows_multiply_out_to_the_final_score(g, monkeypatch, level, rank, mult):
+    _die_on(g, level, rank, mult)
+    rows = _card_rows(g, monkeypatch)
+    labels = [label for label, _ in rows]
+    final = labels.index("Final score")
+    if rank:
+        assert f"Mission rank ({rank})" in labels
+    total = int(_num(rows[0][1]) + _num(rows[1][1]))
+    for label, value in rows[2:final]:
+        assert value.startswith('x'), label
+        total = int(total * _num(value))
+    assert total == _num(rows[final][1]) == g.score
+
+
+def test_the_level_buttons_show_their_share(g, monkeypatch):
+    g.open_modes()
+    said = []
+    real = game.text_surface
+    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
+    g.draw()
+    for level in DIFFICULTIES:
+        assert f"{level.upper()} x{DIFFICULTY[level]['score']:g}" in said
+
+
+def test_the_hud_names_the_level_and_its_share_beside_the_mode(g):
+    for level in DIFFICULTIES:
+        g.settings['difficulty'] = level
+        g.start_game(ranked=False)
+        g._draw_hud(0.0)
+        words = [w for name, w, _, _ in g._hud_layout.texts if name.startswith('tag_')]
+        assert words[:2] == [game.MODE_INFO[g.settings['mode']][0], f"{level.upper()} x{DIFFICULTY[level]['score']:g}"]
+
+
+def test_a_new_high_score_says_which_level_it_was_on(g, monkeypatch):
+    g.high_score = 0
+    _die_on(g, 'hard')
+    said = []
+    real = game.text_surface
+    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
+    g.draw()
+    assert "NEW HIGH SCORE ON HARD!" in said
+
+
+def test_scores_from_before_the_measured_shares_are_kept_apart(tmp_path, monkeypatch):
+    import json
+    assert game.SCORE_VERSION >= 4
+    save = tmp_path / "v3.json"
+    save.write_text(json.dumps({"score_version": 3, "high_score": 50_000, "total_coins": 10}))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    g = game.Game()
+    assert (g.high_score, g.legacy_high_score) == (0, 50_000)
+
+
+def test_how_to_play_says_what_each_level_s_score_is_worth(g):
+    scoring = next(lines for title, _, lines in g._get_guide_sections() if title == "SCORING")
+    line = next(t for t in scoring if "EASY" in t and "HARD" in t)
+    for level in DIFFICULTIES:
+        assert f"{level.upper()} x{DIFFICULTY[level]['score']:g}" in line

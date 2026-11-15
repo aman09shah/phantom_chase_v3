@@ -293,7 +293,7 @@ def test_the_style_set_is_small_and_in_tuning():
 # ---- the score's version --------------------------------------------------------------------
 
 def test_scores_from_the_never_breaking_combo_are_kept_apart(tmp_path, monkeypatch):
-    assert game.SCORE_VERSION == 3
+    assert game.SCORE_VERSION >= 3
     save = tmp_path / "v2.json"
     save.write_text(json.dumps({"score_version": 2, "high_score": 90_000, "legacy_high_score": 250_000,
                                 "total_coins": 10}))

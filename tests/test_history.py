@@ -118,6 +118,15 @@ def test_a_finished_run_is_written_with_the_fields_a_reader_needs(shell, tmp_pat
     assert r["hits_total"] == sum(r["hits"].values())
 
 
+def test_a_run_records_the_level_it_was_played_on(shell, tmp_path):
+    """Its score is that level's share of the run, so a past score is read with its level."""
+    shell.settings['difficulty'] = 'hard'
+    shell.start_game(ranked=False)
+    shell.state = game.STATE_PLAYING
+    _kill(shell)
+    assert history.read(str(tmp_path / history.FILE))[0]["level"] == "hard"
+
+
 def test_each_hit_is_attributed_to_what_caused_it(shell, tmp_path):
     p = shell.player
     for cause in ("spikes", "bomb", "spikes"):

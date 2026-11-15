@@ -25,6 +25,7 @@ datas = [
     (os.path.join(ROOT, 'assets', 'audio'), 'assets/audio'),
     (os.path.join(ROOT, 'assets', 'fonts'), 'assets/fonts'),
     (os.path.join(ROOT, 'assets', 'skins'), 'assets/skins'),
+    (os.path.join(ROOT, 'assets', 'icons'), 'assets/icons'),
     (os.path.join(ROOT, 'assets', 'icon.png'), 'assets'),
     (os.path.join(ROOT, 'assets', 'logo.png'), 'assets'),
     (os.path.join(ROOT, 'assets', 'icon.ico'), 'assets'),

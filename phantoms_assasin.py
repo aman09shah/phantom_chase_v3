@@ -636,9 +636,10 @@ PREVIEW_POSES = (('run', 1.7), ('jump', 0.65), ('dash', 0.65))
 SHOP_BLURBS = {
     ('shoot', 2): "A blaster that comes back sooner and holds the Phantom for longer: the stun "
                   "becomes a real gap, and a miss costs you less.",
-    ('shoot', 3): "The blaster recharges faster, so a missed shot costs you less and the next "
-                  "stun comes sooner.",
-    ('shoot', 4): "Every hit holds the Phantom still for longer: more ground from each shot that lands.",
+    ('shoot', 3): "A double blast: every press fires a second shot behind the first. Land the first "
+                  "point blank or as a counter and the next adds its stun on top.",
+    ('shoot', 4): "A triple blast: a third shot in every round, each one that lands stacking its "
+                  "stun on the last. The longest the blaster holds the Phantom.",
     ('dash', 2): "The dash comes back much sooner: one for the spikes and another for the "
                  "Phantom, where before you had to choose.",
     ('dash', 3): "Aero Dash: a dash in mid-air holds your height, so a pit too wide to jump "
@@ -685,7 +686,7 @@ SHOP_BLURBS = {
                    "nothing else.",
 }
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
-    'shoot': 'shoot at the Phantom, then a quicker, longer stun, then faster recharge, then a longer stun',
+    'shoot': 'shoot at the Phantom, then a quicker, longer stun, then a double blast, then a triple, their stuns stacked',
     'dash': 'invincible dash, then faster recharge, then Aero Dash over pits, then faster still',
     'double_jump': 'jump again in mid-air, then Jet Boots to hover, then more fuel',
     'trap': 'throw a trap that jams the Phantom, then faster recharge, then a longer jam',
@@ -1367,6 +1368,7 @@ class Fireball:
         self.life = 90; self.active = True
         self.stun = FIREBALL_STUN   # how long a player's fireball stuns the Phantom
         self.owner = None           # the runner who fired it: how near they are when it lands is what it does
+        self.round = None           # which of its runner's rounds it is a shot of: a round's stuns stack
         self.trail = deque(maxlen=8)
 
     def update(self):
@@ -2224,6 +2226,9 @@ class Player:
         self.aim = -1                   # which way the blaster fires: at the Phantom (SimCore sets it)
         # Shop levels (SimCore.init_world): recharge, stun and Aero Dash
         self.fireball_cooldown_max = FIREBALL_COOLDOWN_MAX; self.fireball_stun = FIREBALL_STUN
+        self.fireball_round = 1         # shots a press fires (BLASTER_ROUND_BY_LEVEL)...
+        self.rounds_fired = 0           # ...every shot of one carrying its number...
+        self._round_left = self._round_wait = 0     # ...and those still to leave, and how soon the next does
         self.dash_cooldown_max = DASH_COOLDOWN; self.aero_dash = False
         self.jumps_left = 1
         self.jump_count = 0             # every jump taken this run, for the player model
@@ -2509,11 +2514,24 @@ class Player:
             self.vy *= 0.7
 
         # Fireball — at the Phantom: backward as it chases, forward when it ambushes from ahead
+        # A press fires a round: its first shot now, the rest BLASTER_ROUND_GAP_FRAMES apart, each from
+        # where the runner then is, and the recharge runs from the press
+        fire = False
         if self.can_shoot and keys[pygame.K_f] and self.fireball_cooldown == 0:
-            fireball = Fireball(self.world_x + 20 * self.aim, self.y - self.height//2, self.aim, True, speed_mult)
-            fireball.stun, fireball.owner = self.fireball_stun, self
-            self.fireballs.append(fireball)
+            self.rounds_fired += 1
+            self._round_left, self._round_wait = self.fireball_round, 0
             self.fireball_cooldown = self.fireball_cooldown_max
+        if self._round_left > 0:
+            if self._round_wait > 0:
+                self._round_wait -= 1
+            else:
+                fire = True
+                self._round_left -= 1
+                self._round_wait = BLASTER_ROUND_GAP_FRAMES - 1
+        if fire:
+            fireball = Fireball(self.world_x + 20 * self.aim, self.y - self.height//2, self.aim, True, speed_mult)
+            fireball.stun, fireball.owner, fireball.round = self.fireball_stun, self, self.rounds_fired
+            self.fireballs.append(fireball)
             sound.play('shoot')
         if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
         for fb in self.fireballs[:]:
@@ -2967,6 +2985,9 @@ class ChaserEnemy:
         self.phase_event = None         # 'mark', 'erupt', 'caught' or 'dodged', for the sim to pass on
         self.shield_blasted = False     # a catch just went off on the runner's shield, for the sim
         self.blast_event = None         # what a runner's shot just did: 'counter', 'point_blank' or 'flinch'
+        self.blast_round = None         # (who fired, which of their rounds) the shot that last landed was of...
+        self.blast_kind = None          # ...what that round did, which its later shots do again...
+        self.blast_stack = 0            # ...and how many of its shots are in the stun it is in now
         self.ability_announce = ""; self.announce_timer = 0
         # Cycle-based activation: fixed interval, cycles through abilities in order
         self.ability_cycle_index = 0  # Index into the cycle
@@ -3763,6 +3784,8 @@ class ChaserEnemy:
             self._after_move(player)
             return
 
+        if self.stunned <= 0:
+            self.blast_stack = 0            # the stun a round stacked is over
         if self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
             self.pounce_tell = self.pouncing = 0    # a stun spoils a pounce
@@ -4044,28 +4067,61 @@ class ChaserEnemy:
         """Gathering itself for a trick, a shot or a pounce: the moment a blaster shot counters."""
         return self.telegraph is not None or self.shot_charge > 0 or self.pounce_tell > 0
 
+    STUN_STARS = 3                      # round its head while it is stunned...
+    STUN_STARS_A_STACK = 2              # ...and this many more for each further shot of a round stacked on it
+
+    @property
+    def stun_stars(self):
+        """How many stars circle its head: more when a blaster round's shots are stacked in the stun."""
+        return self.STUN_STARS + self.STUN_STARS_A_STACK * max(0, self.blast_stack - 1)
+
     def check_hit(self, player_fbs, particles, sound):
-        if self.stunned > 0 or self.buried: return False
+        if self.buried: return False
         for fb in player_fbs[:]:
             if not fb.active: continue
+            # The round whose shot last landed: its later shots are not stopped by the stun (or
+            # the flinch) it began.  Any other shot passes through a stunned Phantom, as it always did
+            # (the runner themself is kept, not a number for them: a snapshot's copy is still them)
+            round_of = None if fb.round is None else (fb.owner, fb.round)
+            same_round = (round_of is not None and self.blast_round is not None
+                          and round_of[0] is self.blast_round[0] and round_of[1] == self.blast_round[1])
+            if self.stunned > 0 and not same_round: continue
             dx = fb.x - self.world_x
             dy = fb.y - (self.y - self.height//2)
             if math.hypot(dx, dy) < 35:
                 fb.active = False
+                if same_round and self.blast_kind == 'flinch':
+                    # a round that only made it flinch: the rest of it is spent on it for nothing
+                    particles.emit(self.world_x, self.y - self.height//2, 3,
+                                  NEON_CYAN, speed=(2,5), life=(8,16), size=(2,4))
+                    return True
+                if same_round and self.stunned > 0:
+                    # an earned round's next shot: its stun is added to what is left, up to the cap
+                    self.stunned = min(BLASTER_STUN_CAP, self.stunned + fb.stun)
+                    self.blast_stack += 1
+                    self.blast_event = self.blast_kind
+                    self.vx = -8 if self.vx > 0 else 8
+                    sound.play('enemy_hit')
+                    particles.emit(self.world_x, self.y - self.height//2, 15,
+                                  NEON_CYAN, speed=(3,8), life=(15,35), size=(3,8))
+                    return True
                 # It stuns when it is earned: on its wind-up (a counter), or with it right behind
                 # the runner.  From further off, only running, it flinches and runs on.
+                self.blast_round = round_of
                 if self.winding_up:
                     self.blast_event = 'counter'
                 elif fb.owner is None or abs(fb.owner.world_x - self.world_x) <= BLASTER_POINT_BLANK_PX:
                     self.blast_event = 'point_blank' if fb.owner is not None else None
                 else:
-                    self.blast_event = 'flinch'
+                    self.blast_event = self.blast_kind = 'flinch'
+                    self.blast_stack = 0
                     self.stunned = BLASTER_FLINCH_FRAMES
                     sound.play('enemy_hit')
                     particles.emit(self.world_x, self.y - self.height//2, 5,
                                   NEON_CYAN, speed=(2,5), life=(8,16), size=(2,4))
                     return True
-                self.stunned = fb.stun  # 1.5 s; 2.5 s with Neural Blaster level 3
+                self.blast_kind, self.blast_stack = self.blast_event, 1
+                self.stunned = fb.stun  # the shot's own; a round's later shots add theirs
                 self.shot_charge = 0
                 self.telegraph = None       # read the tell, stop the ability
                 self.telegraph_timer = 0
@@ -4185,10 +4241,14 @@ class ChaserEnemy:
 
             # Stunned stars
             if self.stunned > 0:
-                for i in range(3):
-                    star_x = sx + math.sin(t * 8 + i * 2.1) * 20
-                    star_y = self.y - self.height - 15 + math.cos(t * 8 + i * 2.1) * 5
-                    gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 3)
+                # three for a stun; a double or triple blast stacked in it adds two a shot, on a
+                # wider ring, so how long it is held for can be read off its head
+                stars, stack = self.stun_stars, max(1, self.blast_stack)
+                for i in range(stars):
+                    at = t * 8 + i * (2.1 if stack == 1 else math.tau / stars)
+                    star_x = sx + math.sin(at) * (20 + 7 * (stack - 1))
+                    star_y = self.y - self.height - 15 + math.cos(at) * (5 + 2 * (stack - 1))
+                    gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 3 if stack == 1 else 4)
 
             # Ability indicator above head
             if self.current_ability and self.ability_timer > 0:
@@ -7811,6 +7871,7 @@ class SimCore:
         if blaster >= 1:
             self.player.fireball_cooldown_max = at_level(FIREBALL_COOLDOWN_BY_LEVEL, blaster)
             self.player.fireball_stun = at_level(FIREBALL_STUN_BY_LEVEL, blaster)
+            self.player.fireball_round = at_level(BLASTER_ROUND_BY_LEVEL, blaster)
         self.player.can_dash = dash >= 1
         self.player.aero_dash = dash >= DASH_AERO_LEVEL
         if dash >= 1:
@@ -8529,6 +8590,7 @@ class SimCore:
                 'phase': None,     # a Phase Shift's 'mark', 'erupt', and then 'caught' or 'dodged'
                 'shield': None,    # the shield took a hit: 'broke', or 'blast' on the Phantom's catch
                 'blaster': None,   # a runner's shot landed on the Phantom: 'counter', 'point_blank' or 'flinch'
+                'blaster_stack': 0,  # ...and, of an earned stun, how many of the round's shots are now in it
                 'strike': None,    # which strike of the hunt just landed: 1, 2, ...
                 'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
@@ -8972,6 +9034,9 @@ class SimCore:
         if what is None:
             return
         events['blaster'] = what
+        events['blaster_stack'] = e.blast_stack
+        if e.blast_stack > 1:
+            return                      # a round is style once, as its first shot lands
         if what == 'counter':
             self.counters += 1
             self._feed_combo(COMBO_STYLE_COUNTER, events)
@@ -10887,8 +10952,14 @@ class Game:
         what = (events['crossfire'] or ('shield' if events['shield'] == 'blast' else None)
                 or (events['blaster'] if events['blaster'] in ('counter', 'point_blank') else None))
         if what:
-            self._crossfire_at = (what, self.game_time)
+            stack = events['blaster_stack'] if what == events['blaster'] else 0
+            last = getattr(self, '_crossfire_at', None)
+            if not (stack > 1 and last is not None and last[0] == what):
+                self._crossfire_at = (what, self.game_time)     # a round's later shots count up in the word already up
+            self._crossfire_stack = stack
             self._hitstop = max(self._hitstop, HITSTOP_STUN)
+
+    BLASTER_WORDS: ClassVar[dict] = {'counter': "COUNTER!", 'point_blank': "POINT BLANK!"}
 
     def _draw_crossfire(self):
         """CROSSFIRE! over the Phantom one of the city's guns just hit; SHIELD BLAST! over one
@@ -10904,10 +10975,11 @@ class Game:
         alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
         if said[0] == 'shield':
             text = text_surface("SHIELD BLAST!", 40, WHITE, alpha)      # the shield's blue is lost on a day sky
-        elif said[0] == 'counter':
-            text = text_surface("COUNTER!", 40, NEON_CYAN, alpha)       # the blaster's own colour
-        elif said[0] == 'point_blank':
-            text = text_surface("POINT BLANK!", 40, NEON_CYAN, alpha)
+        elif said[0] in self.BLASTER_WORDS:
+            # a double or triple blast stacked in the stun is counted beside the word: x2, x3
+            stack = getattr(self, '_crossfire_stack', 0)
+            word = self.BLASTER_WORDS[said[0]] + (f"  x{stack}" if stack > 1 else "")
+            text = text_surface(word, 40, NEON_CYAN, alpha)             # the blaster's own colour
         elif said[0] == 'spikes':
             text = text_surface("SPIKED!", 40, (255, 90, 120), alpha)  # the spikes' own current
         elif said[0] == 'vent':
@@ -14167,6 +14239,8 @@ class Game:
                 f"Your blaster (F) stuns it for {FIREBALL_STUN / 60:g} seconds when the shot is earned: POINT BLANK, with it",
                 "right behind you, or a COUNTER, landed while it gathers itself for a trick or a shot, which",
                 f"stops that too. From further off it only flinches, {BLASTER_FLINCH_FRAMES / 60:.2g} s.",
+                f"A double or triple blast (Shop) fires {BLASTER_ROUND_BY_LEVEL[-2]} or {BLASTER_ROUND_BY_LEVEL[-1]} shots a press, and each that lands on a",
+                f"stun the round earned stacks its own on it: up to {blaster_round_stun(len(BLASTER_ROUND_BY_LEVEL)) / 60:g} s.",
                 "After using an ability it has to cool down before the next one.",
             ]),
             ("THREATS", NEON_ORANGE, [
@@ -14789,6 +14863,9 @@ class Game:
             colour = WHITE if lit else NEON_RED
             gfx.polygon(screen, colour, [(left, ground), (left + 10, ground - 28), (left + 20, ground)])
 
+    PREVIEW_SHOT_S = 1.2            # a shot's flight across the blaster's preview...
+    PREVIEW_ROUND_LEAD_S = 0.34     # ...and how long after one the next of its round leaves
+
     def _draw_preview_scene(self, area, row, colour, t):
         """The ability happening, rather than described: what the shop is selling, in motion.
 
@@ -14816,15 +14893,24 @@ class Game:
             gfx.blit(screen, alpha_ellipse(w, 10, (0, 0, 0, 70)), (int(x) - w // 2, ground - 4))
 
         if key == 'shoot':
-            # A fireball leaves backwards, which is the way the blaster fires.
+            # A fireball leaves backwards, which is the way the blaster fires: the round of the
+            # level on sale, one shot behind another for a double or a triple blast.
             shadow(mid + 70)
             self._preview_runner((mid + 70, ground), colour, 'run', frame, scale=2.0)
-            travel = (t % 1.2) / 1.2
-            bx, by = mid + 24 - travel * (area.w * 0.46), ground - 62
-            for i in range(6):
-                gfx.circle(screen, (255, max(60, 170 - i * 20), 40), (int(bx + i * 10), by), max(2, 8 - i))
-            gfx.circle(screen, NEON_YELLOW, (int(bx), by), 9)
-            gfx.circle(screen, WHITE, (int(bx), by), 4)
+            on_sale = min(self._owned_level('shoot') + 1, len(BLASTER_ROUND_BY_LEVEL))
+            shots = at_level(BLASTER_ROUND_BY_LEVEL, on_sale)
+            flight, lead = self.PREVIEW_SHOT_S, self.PREVIEW_ROUND_LEAD_S
+            since = t % (flight + lead * (shots - 1))
+            by = ground - 62
+            for shot in range(shots):
+                travel = (since - shot * lead) / flight
+                if not 0 <= travel <= 1:
+                    continue                            # not left yet, or gone
+                bx = mid + 24 - travel * (area.w * 0.46)
+                for i in range(6):
+                    gfx.circle(screen, (255, max(60, 170 - i * 20), 40), (int(bx + i * 10), by), max(2, 8 - i))
+                gfx.circle(screen, NEON_YELLOW, (int(bx), by), 9)
+                gfx.circle(screen, WHITE, (int(bx), by), 4)
         elif key == 'dash':
             # What the level on sale adds: through spikes, again sooner, or across a pit.
             on_sale = min(self._owned_level('dash') + 1, len(self._levels_of('dash')))

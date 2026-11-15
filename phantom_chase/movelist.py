@@ -55,7 +55,10 @@ def moves(game, pa, who):
     secs = pa.seconds_text
     if who == 'runner':
         dash_s = secs(pa.at_level(pa.DASH_COOLDOWN_BY_LEVEL, game._owned_level('dash')))
-        stun_s = secs(pa.at_level(pa.FIREBALL_STUN_BY_LEVEL, game._owned_level('shoot')))
+        shots = pa.at_level(pa.BLASTER_ROUND_BY_LEVEL, game._owned_level('shoot'))
+        stun_s = secs(pa.blaster_round_stun(game._owned_level('shoot')))
+        shot_words = (f"A fireball back at the Phantom. A hit stuns it for {stun_s}." if shots == 1 else
+                      f"A round of {shots} shots back at the Phantom. Their stuns stack: {stun_s} with all of them landed.")
         hover_s = secs(pa.jet_fuel_frames(max(pa.JET_BOOTS_LEVEL, game._owned_level('double_jump'))))
         return [
             Move('jump', "JUMP", [A('jump')],
@@ -81,7 +84,7 @@ def moves(game, pa, who):
                  "Hold back on the lit strip before a laser gate and it switches off until you are past. "
                  "Or let a bomb land ahead of you. The Phantom gains while you do."),
             Move('shoot', "SHOOT", [A('shoot')],
-                 f"A fireball back at the Phantom. A hit stuns it for {stun_s}.",
+                 shot_words,
                  "As it is about to catch you, or when it crouches with its eyes flaring: shot then, "
                  "its ability never comes out."),
             Move('trap', NAMES['trap'], ["HOLD", A('holdback'), "+", A('aim'), "THEN", A('shoot')],

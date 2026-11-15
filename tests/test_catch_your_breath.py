@@ -224,13 +224,13 @@ def test_retuning_the_dash_retunes_the_shop_s_words():
 
 
 def test_retuning_the_blaster_retunes_the_shop_s_words():
-    levels = next(lv for key, _, _, lv in _retuned_shop(FIREBALL_COOLDOWN_MAX=180, FIREBALL_COOLDOWN_FAST=120,
-                                                         FIREBALL_STUN=60, FIREBALL_STUN_LONG=180,
+    levels = next(lv for key, _, _, lv in _retuned_shop(FIREBALL_COOLDOWN_MAX=180, FIREBALL_STUN=60,
+                                                         FIREBALL_STUN_BURST=45, BLASTER_STUN_CAP=120,
                                                          FIREBALL_COOLDOWN_STARTER=300, FIREBALL_STUN_STARTER=30)
                   if key == "shoot")
     assert levels[1][1] == "Recharge 5 s -> 3 s, stun 0.5 s -> 1 s"
-    assert levels[2][1] == "Faster recharge: 3 s -> 2 s"
-    assert levels[3][1] == "Longer stun: 1 s -> 3 s"
+    assert levels[2][1] == "Double blast: 2 shots, stun 1 s -> 1.5 s"
+    assert levels[3][1] == "Triple blast: 3 shots, stun 1.5 s -> 2 s"      # three would be 2.2 s: the cap
 
 
 def test_retuning_the_trap_retunes_the_shop_s_words():

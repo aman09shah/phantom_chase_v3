@@ -39,7 +39,7 @@ LOADOUT = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 2, "trap": 2}
 RUNS_PLAYED = 40
 # (seconds into the run, file name, caption: 200 characters at most)
 SCREENSHOTS = [
-    (215.0, "1-foundry", "The Phantom fires as you clear its shot in the Foundry."),
+    (224.5, "1-foundry", "The Phantom fires as you clear its shot in the Foundry."),
     (20, "2-neon-row", "Neon Row: take the rooftops, or keep to the street."),
     (72, "3-the-stacks", "Climb the bulkhead for its coins, or smash straight through it."),
     (238.0, "4-skyway", "Skyway: it fades out of sight. Watch and listen."),

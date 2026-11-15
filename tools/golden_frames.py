@@ -226,8 +226,15 @@ def capture(out_dir):
         for ms in own_times.get(key, (0, 600, 1_200, 1_900)):
             shot(f"shop_{key}_{ms:05d}ms", ms)
     # ...the other levels of each move line: the dash's first faster recharge (selling level 2)
-    # and its last (4), Jet Boots' bigger tank, and the trap's longer jam
+    # and its last (4), Jet Boots' bigger tank, the trap's longer jam, and the blaster's double
+    # and triple blast, each round across its own period (a shot's flight and the leads between)
+    def round_times(shots):
+        period = g.Game.PREVIEW_SHOT_S + g.Game.PREVIEW_ROUND_LEAD_S * (shots - 1)
+        return tuple(int(period * 1000 * i / 5) for i in range(5))
+
     for key, owned, times in (("dash", 1, (0, 600, 1_200, 1_900)), ("dash", 3, (0, 600, 1_200, 1_900)),
+                              ("shoot", 2, round_times(g.at_level(g.BLASTER_ROUND_BY_LEVEL, 3))),
+                              ("shoot", 3, round_times(g.at_level(g.BLASTER_ROUND_BY_LEVEL, 4))),
                               ("double_jump", 2, jet_times), ("trap", 2, trap_times)):
         was = G.owned_abilities.get(key)
         G.owned_abilities[key] = owned

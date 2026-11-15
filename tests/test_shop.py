@@ -360,8 +360,8 @@ def test_each_level_reaches_the_player():
     base = _sim({"shoot": 2, "dash": 2}).player
     top = _sim({"shoot": 4, "dash": 4}).player
     assert base.fireball_cooldown_max == game.FIREBALL_COOLDOWN_MAX and not base.aero_dash
-    assert top.fireball_cooldown_max == game.FIREBALL_COOLDOWN_FAST
-    assert top.fireball_stun == game.FIREBALL_STUN_LONG
+    assert top.fireball_round == game.BLASTER_ROUND_BY_LEVEL[-1] > base.fireball_round
+    assert top.fireball_stun == game.FIREBALL_STUN_BURST
     assert top.aero_dash and top.dash_cooldown_max == game.DASH_COOLDOWN_FAST
 
 
@@ -389,12 +389,12 @@ def test_aero_dash_holds_height_and_a_plain_dash_does_not():
     assert _height_after_a_dash_in_the_air(aero=False) > game.GROUND_Y - 200 + 30
 
 
-def test_neural_blaster_level_three_stuns_longer():
+def test_a_shot_stuns_for_as_long_as_it_carries():
     enemy = game.ChaserEnemy(500, game.GROUND_Y)
     fireball = game.Fireball(enemy.world_x, enemy.y - enemy.height // 2, -1)
-    fireball.stun = game.FIREBALL_STUN_LONG
+    fireball.stun = game.FIREBALL_STUN_BURST
     assert enemy.check_hit([fireball], NullParticles(), NullSound())
-    assert enemy.stunned == game.FIREBALL_STUN_LONG
+    assert enemy.stunned == game.FIREBALL_STUN_BURST
 
 
 def test_no_distance_hands_over_a_move():

@@ -113,10 +113,8 @@ SETPIECE_WARN_FRAMES = 75       # warned this long before, like any tell
 AMBUSH_AHEAD_PX = 760           # the ambush: it reappears this far ahead, coming at you
 SPLIT_FRAMES = 480              # the split: a second Phantom chases for 8 s
 PERFECT_READY_FRAMES = 30       # only a dash held in reserve this long: firing it the moment it recharges is spam
-FIREBALL_COOLDOWN_MAX = 150     # Neural Blaster level 2
-FIREBALL_COOLDOWN_FAST = 100    # Neural Blaster level 3
-FIREBALL_STUN = 90              # frames a player's fireball stuns the Phantom, from level 2
-FIREBALL_STUN_LONG = 150        # Neural Blaster level 4
+FIREBALL_COOLDOWN_MAX = 150     # Neural Blaster from level 2: a round every 2.5 s
+FIREBALL_STUN = 90              # frames level 2's one shot stuns the Phantom
 # A shot stuns only when it is earned (tests/test_blaster.py): POINT BLANK, the Phantom this close
 # behind the runner as it lands, or a COUNTER, landed on its wind-up from any range.  Otherwise it
 # flinches.  Fired whenever it was back it landed nearly every time, and with the dash and the
@@ -125,6 +123,17 @@ BLASTER_POINT_BLANK_PX = 160
 BLASTER_FLINCH_FRAMES = 12
 FIREBALL_COOLDOWN_STARTER = 240     # Neural Blaster level 1: 4 s...
 FIREBALL_STUN_STARTER = 60          # ...and a 1 s stun
+# A press fires a ROUND (Aman, 15 November: "double blast, triple blast round on press. stun time
+# stacked"): one shot at levels 1 and 2, a double blast at 3, a triple at 4.  The round is judged
+# as its first shot lands -- POINT BLANK, a COUNTER, or a flinch -- and each later shot of it that
+# lands on an earned stun adds its own; a round that only made it flinch adds nothing, and a shot
+# of any other round still passes through a stunned Phantom, or stun-lock comes back.
+BLASTER_ROUND_GAP_FRAMES = 5        # between a round's shots: far enough apart to be counted, one burst to the ear
+FIREBALL_STUN_BURST = 60            # each shot of a double or triple blast: the starter's, so they stack to 2 s and 3 s
+# However a round is retuned it holds the Phantom no longer than this, the triple blast's 3 s:
+# shots, dash and trap had it down about 30% of a bot's run before rounds, and a longer hold on
+# the same 2.5 s recharge would be a Phantom that is hardly ever in the chase.
+BLASTER_STUN_CAP = 180
 ARMOR_PIPS_PER_LEVEL = 1
 
 # ---- Jet Boots: the Anti-Grav Boots' level 2 and 3 ------------------------------------------
@@ -197,8 +206,11 @@ TRAP_BLINK_HZ = 2               # armed, it blinks this often: under HUD_MAX_FLA
 STARTER_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1, 'trap': 1}
 DASH_COOLDOWN_BY_LEVEL = (DASH_COOLDOWN_STARTER, DASH_COOLDOWN, DASH_COOLDOWN, DASH_COOLDOWN_FAST)
 FIREBALL_COOLDOWN_BY_LEVEL = (FIREBALL_COOLDOWN_STARTER, FIREBALL_COOLDOWN_MAX,
-                              FIREBALL_COOLDOWN_FAST, FIREBALL_COOLDOWN_FAST)
-FIREBALL_STUN_BY_LEVEL = (FIREBALL_STUN_STARTER, FIREBALL_STUN, FIREBALL_STUN, FIREBALL_STUN_LONG)
+                              FIREBALL_COOLDOWN_MAX, FIREBALL_COOLDOWN_MAX)
+BLASTER_ROUND_BY_LEVEL = (1, 1, 2, 3)       # shots a press fires
+BLASTER_ROUND_NAMES = {2: "Double blast", 3: "Triple blast"}
+# What each shot of the round stuns for; a whole round's is blaster_round_stun(level)
+FIREBALL_STUN_BY_LEVEL = (FIREBALL_STUN_STARTER, FIREBALL_STUN, FIREBALL_STUN_BURST, FIREBALL_STUN_BURST)
 TRAP_COOLDOWN_BY_LEVEL = (TRAP_COOLDOWN_STARTER, TRAP_COOLDOWN, TRAP_COOLDOWN)
 TRAP_JAM_BY_LEVEL = (TRAP_JAM_FRAMES, TRAP_JAM_FRAMES, TRAP_JAM_LONG_FRAMES)
 
@@ -708,6 +720,18 @@ def seconds_text(frames):
     return f"{round(frames / 60, 1):g} s"
 
 
+def blaster_round_stun(level):
+    """How long a whole round of the blaster at *level* holds the Phantom, every shot landed."""
+    return min(BLASTER_STUN_CAP, at_level(BLASTER_ROUND_BY_LEVEL, level) * at_level(FIREBALL_STUN_BY_LEVEL, level))
+
+
+def _blast_level_text(level):
+    """The shop's line for a level that adds a shot to the round."""
+    shots = at_level(BLASTER_ROUND_BY_LEVEL, level)
+    return (f'{BLASTER_ROUND_NAMES[shots]}: {shots} shots, stun '
+            f'{seconds_text(blaster_round_stun(level - 1))} -> {seconds_text(blaster_round_stun(level))}')
+
+
 # The price list.  Half the shop went in two or three good runs: levels at 75-480 against a
 # median run of 667 coins, every upgrade 2,965 in all (docs/research/2026-10-22-rework-research.md).
 # The first paid level of each line costs about one run, each level after it twice the last.
@@ -745,10 +769,7 @@ SHOP_ITEMS = (
             f'Recharge {seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 1))} -> '
             f'{seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 2))}, stun '
             f'{seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 1))} -> {seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 2))}',
-            f'Faster recharge: {seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 2))} -> '
-            f'{seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 3))}',
-            f'Longer stun: {seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 3))} -> '
-            f'{seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 4))}')))),
+            _blast_level_text(3), _blast_level_text(4))))),
     ('dash', 'Phase Dash', 'ability', (
         (None, 'SHIFT: a burst of speed, invincible'),
         *zip(level_prices(3), (

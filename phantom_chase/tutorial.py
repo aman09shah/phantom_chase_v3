@@ -275,7 +275,7 @@ COURSE = (
             ((0, None, "THE PHANTOM HUNTS YOU"), (480, None, None),
              (600, 'holdback', "HOLD TO REFILL YOUR DASH", 'perfect', 'dash_recharging'),
              (600, 'dash', "WHEN IT WINDS UP, DASH", 'perfect', 'dash_ready'),
-             (600, 'shoot', "YOUR BLASTER IS BACK: SHOOT IT", 'stun', 'blaster_ready')),
+             (600, 'shoot', "A CHARGE IS BACK: SHOOT IT", 'stun', 'blaster_ready')),
             (('stun', 2), ('perfect', 2)),
             (('tell', 500, 'rage'), ('tell', 700, 'rage')),
             threats=frozenset({'phantom'}),

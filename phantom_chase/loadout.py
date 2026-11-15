@@ -13,12 +13,12 @@ loadout cannot use are left out: a player with no Phase Dash is not told its coo
 
 import collections
 
-from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BLASTER_ROUND_BY_LEVEL, COIN_PICKUP_RADIUS,
+from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BLASTER_CHARGES_BY_LEVEL, COIN_PICKUP_RADIUS,
                                   COIN_PICKUP_RADIUS_UPGRADED, DASH_AERO_LEVEL,
                                   DASH_COOLDOWN_BY_LEVEL, FIREBALL_COOLDOWN_BY_LEVEL,
                                   FIREBALL_STUN_BY_LEVEL, MAGNET_PULL_RADIUS,
                                   MAGNET_PULL_RADIUS_UPGRADED, PLAYER_PIPS, TRAP_COOLDOWN_BY_LEVEL,
-                                  TRAP_JAM_BY_LEVEL, at_level, blaster_round_stun, jet_fuel_frames)
+                                  TRAP_JAM_BY_LEVEL, at_level, blaster_stack_stun, jet_fuel_frames)
 
 FPS = 60
 
@@ -31,8 +31,8 @@ FULL = {
     'INTEGRITY PIPS': PLAYER_PIPS + 4 * ARMOR_PIPS_PER_LEVEL + 2,
     # A recharge's bar is full at the slowest it gets, the starter level's, and fills as it shortens
     'BLASTER RECHARGE': max(FIREBALL_COOLDOWN_BY_LEVEL),
-    'BLASTER ROUND': max(BLASTER_ROUND_BY_LEVEL),
-    'BLASTER STUN': max(blaster_round_stun(level) for level in range(1, len(FIREBALL_STUN_BY_LEVEL) + 1)),
+    'BLASTER CHARGES': max(BLASTER_CHARGES_BY_LEVEL),
+    'BLASTER STUN': max(blaster_stack_stun(level) for level in range(1, len(FIREBALL_STUN_BY_LEVEL) + 1)),
     'DASH RECHARGE': max(DASH_COOLDOWN_BY_LEVEL),
     'TRAP RECHARGE': max(TRAP_COOLDOWN_BY_LEVEL),
     'TRAP JAM': max(TRAP_JAM_BY_LEVEL),
@@ -77,10 +77,10 @@ def stats(abilities):
     out = [Stat('INTEGRITY PIPS', pips, str(pips), True)]
     if blaster >= 1:
         recharge = at_level(FIREBALL_COOLDOWN_BY_LEVEL, blaster)
-        shots = at_level(BLASTER_ROUND_BY_LEVEL, blaster)
-        stun = blaster_round_stun(blaster)          # the whole round's, its shots' stuns stacked
+        charges = at_level(BLASTER_CHARGES_BY_LEVEL, blaster)
+        stun = blaster_stack_stun(blaster)          # an earned stun with the rest of the magazine stacked on it
         out.append(Stat('BLASTER RECHARGE', recharge, _seconds(recharge), False))
-        out.append(Stat('BLASTER ROUND', shots, "1 shot" if shots == 1 else f"{shots} shots", True))
+        out.append(Stat('BLASTER CHARGES', charges, "1 charge" if charges == 1 else f"{charges} charges", True))
         out.append(Stat('BLASTER STUN', stun, _seconds(stun), True))
     if dash >= 1:
         dash_frames = at_level(DASH_COOLDOWN_BY_LEVEL, dash)

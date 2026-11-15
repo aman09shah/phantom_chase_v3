@@ -360,8 +360,8 @@ def test_each_level_reaches_the_player():
     base = _sim({"shoot": 2, "dash": 2}).player
     top = _sim({"shoot": 4, "dash": 4}).player
     assert base.fireball_cooldown_max == game.FIREBALL_COOLDOWN_MAX and not base.aero_dash
-    assert top.fireball_round == game.BLASTER_ROUND_BY_LEVEL[-1] > base.fireball_round
-    assert top.fireball_stun == game.FIREBALL_STUN_BURST
+    assert top.charges_max == game.BLASTER_CHARGES_BY_LEVEL[-1] > base.charges_max
+    assert top.fireball_stun == game.FIREBALL_STUN
     assert top.aero_dash and top.dash_cooldown_max == game.DASH_COOLDOWN_FAST
 
 

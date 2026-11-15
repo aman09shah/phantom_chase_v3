@@ -55,10 +55,14 @@ def moves(game, pa, who):
     secs = pa.seconds_text
     if who == 'runner':
         dash_s = secs(pa.at_level(pa.DASH_COOLDOWN_BY_LEVEL, game._owned_level('dash')))
-        shots = pa.at_level(pa.BLASTER_ROUND_BY_LEVEL, game._owned_level('shoot'))
-        stun_s = secs(pa.blaster_round_stun(game._owned_level('shoot')))
-        shot_words = (f"A fireball back at the Phantom. A hit stuns it for {stun_s}." if shots == 1 else
-                      f"A round of {shots} shots back at the Phantom. Their stuns stack: {stun_s} with all of them landed.")
+        blaster = game._owned_level('shoot')
+        charges = pa.at_level(pa.BLASTER_CHARGES_BY_LEVEL, blaster)
+        stun_s = secs(pa.at_level(pa.FIREBALL_STUN_BY_LEVEL, blaster))
+        stack_s = secs(pa.blaster_stack_stun(blaster))
+        shot_words = (f"A neural bolt back at the Phantom. Landed point blank or on its wind-up, it stuns it "
+                      f"for {stun_s}." if charges == 1 else
+                      f"{charges} charges of neural bolts, one a press, or hold for a burst. Each that lands on "
+                      f"a stunned Phantom stacks on the stun, up to {stack_s}, the third a full lock.")
         hover_s = secs(pa.jet_fuel_frames(max(pa.JET_BOOTS_LEVEL, game._owned_level('double_jump'))))
         return [
             Move('jump', "JUMP", [A('jump')],

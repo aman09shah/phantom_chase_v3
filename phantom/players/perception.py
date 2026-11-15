@@ -90,7 +90,7 @@ def perceive(sim):
         "dash_cooldown": float(p.dash_cooldown),
         "dash_ready": float(p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0),
         "shoot_cooldown": float(p.fireball_cooldown),
-        "shoot_ready": float(p.can_shoot and p.fireball_cooldown == 0),
+        "shoot_ready": float(p.shot_ready),
         # terrain ahead
         "gap_distance": gap_distance(p, platforms),
         "wall_distance": wall_distance(p, platforms, obstacles),

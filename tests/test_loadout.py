@@ -7,7 +7,7 @@ import pytest
 from phantom.headless import game
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
-from phantom_chase import loadout
+from phantom_chase import loadout, tuning
 
 
 def _stat(abilities, label):
@@ -45,8 +45,9 @@ def test_the_numbers_shown_are_the_numbers_played_with(abilities):
         assert shown["DASH RECHARGE"] == player.dash_cooldown_max
     if "BLASTER RECHARGE" in shown:
         assert shown["BLASTER RECHARGE"] == player.fireball_cooldown_max
-        assert shown["BLASTER ROUND"] == player.fireball_round
-        assert shown["BLASTER STUN"] == player.fireball_round * player.fireball_stun    # a round's stuns stack
+        assert shown["BLASTER CHARGES"] == player.charges_max
+        assert shown["BLASTER STUN"] == min(tuning.BLASTER_STUN_CAP, player.fireball_stun          # a full
+                                            + (player.charges_max - 1) * tuning.FIREBALL_STUN_BURST)  # magazine stacked
     if "AERO DASH" in shown:
         assert shown["AERO DASH"] == player.aero_dash
     assert ("TRAP RECHARGE" in shown) == player.can_trap
@@ -70,10 +71,11 @@ def test_buying_a_level_moves_exactly_what_it_says():
     assert (first["BLASTER RECHARGE"].was, first["BLASTER RECHARGE"].now) == ("4.0 s", "2.5 s")
     assert (first["BLASTER STUN"].was, first["BLASTER STUN"].now) == ("1.0 s", "1.5 s")
     double = _moved({"shoot": 2}, {"shoot": 3})
-    assert set(double) == {"BLASTER ROUND", "BLASTER STUN"}
-    assert (double["BLASTER ROUND"].was, double["BLASTER ROUND"].now, double["BLASTER ROUND"].direction) == ("1 shot", "2 shots", 1)
+    assert set(double) == {"BLASTER CHARGES", "BLASTER STUN"}
+    assert (double["BLASTER CHARGES"].was, double["BLASTER CHARGES"].now,
+            double["BLASTER CHARGES"].direction) == ("1 charge", "2 charges", 1)
     stun = _moved({"shoot": 3}, {"shoot": 4})["BLASTER STUN"]
-    assert (stun.was, stun.now, stun.direction) == ("2.0 s", "3.0 s", 1)
+    assert (stun.was, stun.now, stun.direction) == ("2.5 s", "3.0 s", 1)        # a full magazine stacked, to the cap
     dash = _moved({"dash": 1}, {"dash": 2})["DASH RECHARGE"]
     assert (dash.was, dash.now, dash.direction) == ("5.0 s", "3.0 s", 1)
     aero = _moved({"dash": 2}, {"dash": 3})
@@ -127,7 +129,7 @@ def test_the_shop_prose_agrees_with_the_constants():
         pairs = re.findall(r"([\d.]+ s) -> ([\d.]+ s)", desc)
         moved = loadout.compare({key: index}, {key: index + 1})
         counted = [change for change in moved if not change.now.endswith(" s")]
-        assert all(change.now in desc for change in counted), desc     # a round is said as it reads: "2 shots"
+        assert all(change.now in desc for change in counted), desc     # a count is said as it reads: "2 charges"
         moved = [change for change in moved if change not in counted]
         assert pairs and len(moved) == len(pairs), desc       # every figure a stat that moves, and no more
         for (was, now), change in zip(pairs, moved):

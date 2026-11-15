@@ -19,7 +19,7 @@ respond to things that do something:
   *between* frames, so the next frame starts from that value and sees gravity
   raise it: correctly not a jump.
 * **dash**  -- ``dash_timer`` goes from 0 to running.
-* **shoot** -- ``fireball_cooldown`` goes from 0 to running.
+* **shoot** -- ``shots_fired`` goes up (the blaster holds charges: its recharge may already be running).
 
 The ``shoot`` *sound* would be the obvious label, and it is wrong: the
 CyberGun and HeliBomber play it too.
@@ -61,7 +61,7 @@ def keys_vector(keys):
 
 
 def body_state(player):
-    return (float(player.vy), int(player.dash_timer), int(player.fireball_cooldown),
+    return (float(player.vy), int(player.dash_timer), int(player.shots_fired),
             int(player.jump_count))
 
 
@@ -73,10 +73,10 @@ def detect_events(before, after):
     under a ledge and hitting your head puts vy back to zero before anything looks
     -- and reads a launch pad as a jump, which it is not.
     """
-    _, dash0, cooldown0, jumps0 = before
-    _, dash1, cooldown1, jumps1 = after
+    _, dash0, shots0, jumps0 = before
+    _, dash1, shots1, jumps1 = after
     return (int(jumps1 > jumps0), int(dash0 == 0 and dash1 > 0),
-            int(cooldown0 == 0 and cooldown1 > 0))
+            int(shots1 > shots0))
 
 
 class Recorder:

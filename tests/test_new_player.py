@@ -87,16 +87,16 @@ def test_each_phase_dash_level_reaches_the_runner(level, recharge, aero):
     assert p.can_dash and p.dash_cooldown_max == recharge and p.aero_dash is aero
 
 
-@pytest.mark.parametrize("level, recharge, stun, shots", [
+@pytest.mark.parametrize("level, recharge, stun, charges", [
     (1, tuning.FIREBALL_COOLDOWN_STARTER, tuning.FIREBALL_STUN_STARTER, 1),
     (2, tuning.FIREBALL_COOLDOWN_MAX, tuning.FIREBALL_STUN, 1),
-    (3, tuning.FIREBALL_COOLDOWN_MAX, tuning.FIREBALL_STUN_BURST, 2),       # the double blast...
-    (4, tuning.FIREBALL_COOLDOWN_MAX, tuning.FIREBALL_STUN_BURST, 3),       # ...and the triple
+    (3, tuning.FIREBALL_COOLDOWN_MAX, tuning.FIREBALL_STUN, 2),        # a second charge...
+    (4, tuning.FIREBALL_COOLDOWN_MAX, tuning.FIREBALL_STUN, 3),        # ...and a third
 ])
-def test_each_neural_blaster_level_reaches_the_runner(level, recharge, stun, shots):
+def test_each_neural_blaster_level_reaches_the_runner(level, recharge, stun, charges):
     p = _sim({"shoot": level}).player
     assert p.can_shoot and p.fireball_cooldown_max == recharge and p.fireball_stun == stun
-    assert p.fireball_round == shots
+    assert p.charges_max == p.charges == charges
 
 
 @pytest.mark.parametrize("level, recharge, jam", [

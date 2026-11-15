@@ -87,12 +87,9 @@ class VersusRules:
                 for fb in p.fireballs:
                     if fb.active and body.collidepoint(fb.x, fb.y):
                         fb.active = False
-                        # a double or triple blast is one snare: the round's later shots are
-                        # spent on the runner it has already slowed, and do not begin it again
-                        shot_of = None if fb.round is None else (p, fb.round)
-                        last = getattr(other, 'snared_by', None)
-                        if shot_of is None or last is None or last[0] is not p or last[1] != fb.round:
-                            other.snared_by = shot_of
+                        # a bolt spent on a runner already snared does not begin it again: a
+                        # burst of the blaster's charges is one snare, as the dash's is
+                        if other.snared <= 0:
                             self._snare(sim, other, fb.x, fb.y)
                 if p.dash_timer > 0 and other.snared <= 0 and p.get_rect().colliderect(body):
                     self._snare(sim, other, q.world_x, q.y - q.height // 2)

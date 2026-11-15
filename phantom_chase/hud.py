@@ -7,8 +7,11 @@ are dark: the world behind them is never dimmed.
   naming the player's own binding and a gauge of blocks, one per stretch of the recharge.  In the
   seam past the pips, a slot for the trap once it is earned: its charge filling from the foot,
   and the key that throws it; and one for Jet Boots' fuel once they are bought, draining as it
-  burns, amber when low and red when dry.  A strip under the plate names the mode, the revives left and the
-  Daily's gap to the best.
+  burns, amber when low and red when dry.  Under the pips, at the end of the rows, the blaster's
+  ammo: a cell for each charge with the bolt on it, lit when loaded, filling from the foot while
+  it comes back, flashing white as it loads and magenta as it is spent.  It takes room from the
+  gauges, not the plate: a plate any wider pushed the Phantom's banner off the middle.  A strip
+  under the plate names the mode, the revives left and the Daily's gap to the best.
 * Centre: the distance, big, and the score under it (in the tutorial, its section).
 * Right, the run's loot: the coins, the combo as a multiplier in a ring that drains with its
   grace clock, and each power-up and threat as a chip.
@@ -59,6 +62,8 @@ FATIGUE = NEON_ORANGE
 TRAP_COLOUR = trap_colour      # the trap's lime
 # Jet Boots' fuel: the droid's own thrust pink, amber once it runs low, red when the tank is dry
 JET_COLOUR, JET_LOW_COLOUR, JET_EMPTY = (255, 90, 200), (255, 170, 40), (255, 70, 80)
+# The blaster's ammo: the bolt's magenta sheath and its cyan core (phantom_chase/blaster_art.py)
+AMMO_COLOUR, AMMO_CORE, AMMO_DIM = (255, 50, 215), (60, 240, 255), (170, 40, 150)
 EFFECT_COLOUR = {'shield': (60, 150, 255), 'speed': NEON_YELLOW, 'magnet': NEON_PINK,
                  'bomb': NEON_ORANGE, 'gun': NEON_RED, 'jam': TRAP_COLOUR}
 
@@ -78,6 +83,7 @@ ROW_Y0, ROW_STEP, KEY_H = 42, 30, 26    # the first row's top inside the plate, 
 KEY_MIN_W, KEY_MAX_W, KEY_SIZES = 76, 132, (15, 13, 12, 11)
 SLOT_W, SLOT_GAP = 44, 6
 SLOT_KEY_H, SLOT_KEY_SIZES = 18, (13, 12, 11, 10)
+AMMO_CELL_W, AMMO_CELL_GAP, AMMO_PAD = 16, 4, 4
 STRIP_GAP, STRIP_H, STRIP_SIZE = 4, 24, 18
 # The right side
 RIGHT = pygame.Rect(HELI_CLEAR_X, TOP, WIDTH - 12 - HELI_CLEAR_X, 66)
@@ -98,6 +104,7 @@ PIP_FLASH_S = 0.12              # a lost pip goes white once...
 PIP_BREAK_S = 0.45              # ...then breaks off
 HIT_S = 0.3                     # the plate answers a hit
 READY_LIT_S, READY_GLOW_S = 0.25, 0.45
+AMMO_LOAD_S, AMMO_SPENT_S = 0.5, 0.3    # a charge loading: white, then a glow; one spent: a magenta burst
 COMBO_UP_S = 0.4                # a new tier: the multiplier pops and a ring bursts from the badge
 COMBO_LOST_S = 0.9              # a lost combo: the badge's ring shatters and COMBO LOST fades under it
 LOST_RED = (255, 70, 80)
@@ -149,6 +156,13 @@ class Slot:
 
 
 @dataclass
+class Ammo:
+    """The blaster's charges: one cell each, 1.0 loaded, the one coming back part full."""
+    cells: tuple
+    loaded: int
+
+
+@dataclass
 class State:
     pips: int
     max_pips: int
@@ -169,6 +183,7 @@ class State:
     combo_next: float | None = None     # the way to the next multiplier, 0..1; None at the top
     effects: list = field(default_factory=list)
     show_combo: bool = True     # the tutorial leaves it out: it never teaches it
+    ammo: Ammo | None = None    # None without the blaster
 
 
 @dataclass
@@ -183,6 +198,10 @@ class Moments:
     combo_up_age: float | None = None
     combo_lost_age: float | None = None
     combo_lost: int = 0         # how long the combo that was lost was
+    ammo_ready_age: float | None = None     # a charge just loaded...
+    ammo_ready_cell: int = 0                # ...into this cell
+    ammo_spent_age: float | None = None     # a charge just fired...
+    ammo_spent_cell: int = 0                # ...out of this one
 
 
 class Watch:
@@ -202,13 +221,19 @@ class Watch:
         self.gain = 0
         self.lost = range(0)
         self.combo_lost = 0
+        self.cell = {}
 
     def observe(self, run, st, now):
         if run is not self.run or self.seen is None:
             self.run, self.at, self.gain, self.lost, self.combo_lost = run, {}, 0, range(0), 0
             self.seen = self._snapshot(st)
             return Moments()
-        coins, pips, dash, bt, mult, combo = self.seen
+        coins, pips, dash, bt, mult, combo, ammo = self.seen
+        if st.ammo is not None and ammo is not None:
+            if st.ammo.loaded > ammo:
+                self.at['ammo_ready'], self.cell['ready'] = now, st.ammo.loaded - 1
+            elif st.ammo.loaded < ammo:
+                self.at['ammo_spent'], self.cell['spent'] = now, st.ammo.loaded
         gap = 1 / HUD_MAX_FLASH_HZ
         if st.coins > coins:
             if now - self.at.get('coin', -self.LONG_AGO) >= gap:
@@ -236,11 +261,14 @@ class Watch:
             return None if when is None else max(0.0, now - when)
         return Moments(coin_age=age('coin'), coin_gain=self.gain, lost_age=age('lost'), lost=self.lost,
                        dash_ready_age=age('dash'), bt_ready_age=age('bt'), combo_up_age=age('combo'),
-                       combo_lost_age=age('combo_lost'), combo_lost=self.combo_lost)
+                       combo_lost_age=age('combo_lost'), combo_lost=self.combo_lost,
+                       ammo_ready_age=age('ammo_ready'), ammo_ready_cell=self.cell.get('ready', 0),
+                       ammo_spent_age=age('ammo_spent'), ammo_spent_cell=self.cell.get('spent', 0))
 
     @staticmethod
     def _snapshot(st):
-        return (st.coins, st.pips, st.dash is not None and st.dash.ready, st.bt.ready, st.mult, st.combo)
+        return (st.coins, st.pips, st.dash is not None and st.dash.ready, st.bt.ready, st.mult, st.combo,
+                None if st.ammo is None else st.ammo.loaded)
 
 
 @dataclass
@@ -616,6 +644,14 @@ def _socket(w, h):
     return surf
 
 
+def ammo_width(ammo):
+    """The ammo's cells, side by side: taken off the end of the gauges."""
+    if ammo is None:
+        return 0
+    n = len(ammo.cells)
+    return n * AMMO_CELL_W + (n - 1) * AMMO_CELL_GAP + 2 * AMMO_PAD
+
+
 def left_rect(st):
     rows = 1 + (st.dash is not None)
     w = PAD + PIPS_W + PAD + sum(slot_width(slot) + SLOT_GAP for slot in st.slots)
@@ -742,7 +778,8 @@ def _row(surf, st, g, y, kw, ready_age, box, out, name):
         glow(surf, (kx, y, kw, KEY_H), g.lit, 160, 6, 5)
     _keycap(surf, g.key, kx, y, kw, keycol, g.ready, box, out, f'{name}_key')
     gx = kx + kw + 8
-    rect = pygame.Rect(gx, y + 2, box.x + PAD + PIPS_W - gx, KEY_H - 4)
+    end = box.x + PAD + PIPS_W - (ammo_width(st.ammo) + 6 if st.ammo is not None else 0)
+    rect = pygame.Rect(gx, y + 2, end - gx, KEY_H - 4)
     out.blocks[name] = _gauge(surf, *rect, g, st.hold, st.hold_rate, out.t, ready_age)
     out.rects[f'{name}_gauge'] = rect
 
@@ -800,6 +837,52 @@ def _slot(surf, x, y, w, h, slot, box, out, i):
     out.texts.append((f'slot_{i}', words, r, rect))
 
 
+@cached(32)
+def _cell_bolt(w, h):
+    """The bolt on a loaded cell: a cyan lens with a white core, pointing back the way it fires."""
+    surf = gfx.surface((w, h), pygame.SRCALPHA)
+    cx, cy = w / 2, h / 2
+    gfx.polygon(surf, AMMO_CORE, [(cx, cy - h * 0.36), (cx + w * 0.3, cy), (cx, cy + h * 0.36), (cx - w * 0.3, cy)])
+    gfx.line(surf, WHITE, (cx, cy - h * 0.22), (cx, cy + h * 0.22), 2)
+    return surf
+
+
+def _ammo(surf, x, y, w, h, ammo, mo, out):
+    """The blaster's charges: a cell each.  Loaded, a lit magenta cell with the bolt on it; coming
+    back, filling from the foot with a white-hot edge; empty, a dark socket.  The cell that just
+    loaded goes white and glows; the one just fired bursts magenta and drains."""
+    gfx.rect(surf, (16, 16, 30), (x, y, w, h), border_radius=5)
+    n = len(ammo.cells)
+    ready_age, spent_age = mo.ammo_ready_age, mo.ammo_spent_age
+    for i, frac in enumerate(ammo.cells):
+        r = pygame.Rect(x + AMMO_PAD + i * (AMMO_CELL_W + AMMO_CELL_GAP), y + 3, AMMO_CELL_W, h - 6)
+        out.rects[f'ammo_cell_{i}'] = r
+        loaded = frac >= 1.0
+        fresh = ready_age is not None and ready_age < AMMO_LOAD_S and mo.ammo_ready_cell == i and loaded
+        spent = spent_age is not None and spent_age < AMMO_SPENT_S and mo.ammo_spent_cell == i and not loaded
+        if fresh:
+            glow(surf, r, WHITE if ready_age < 0.12 else AMMO_COLOUR, 230 * (1 - ready_age / AMMO_LOAD_S), 8, 4)
+        gfx.rect(surf, (36, 20, 44), r, border_radius=4)                     # the socket
+        if loaded:
+            colour = WHITE if fresh and ready_age < 0.12 else AMMO_COLOUR
+            gfx.rect(surf, colour, r, border_radius=4)
+            gfx.rect(surf, mix(colour, WHITE, 0.6), (r.x + 3, r.y + 3, 3, r.h - 6), border_radius=1)
+            blit_centred(surf, _cell_bolt(r.w - 4, min(r.h - 6, 26)), r.center)
+        elif frac > 0:
+            fill = max(2, round(r.h * frac))
+            gfx.rect(surf, AMMO_DIM, (r.x, r.bottom - fill, r.w, fill), border_radius=3)
+            gfx.rect(surf, WHITE, (r.x, r.bottom - fill, r.w, 2))           # the filling edge, white-hot
+        gfx.rect(surf, AMMO_COLOUR if loaded else (110, 50, 110), r, 2, border_radius=4)
+        if spent:
+            u = spent_age / AMMO_SPENT_S
+            ring = r.inflate(round(10 * out_cubic(u)), round(10 * out_cubic(u)))
+            halo = rounded(ring.w, ring.h, (0, 0, 0, 0), 5, (*AMMO_COLOUR, 255), 2)
+            halo.set_alpha(int(255 * (1 - u)))
+            gfx.blit(surf, halo, ring.topleft)
+            halo.set_alpha(None)
+    out.rects['ammo'] = pygame.Rect(x, y, w, h)
+
+
 def draw_left(surf, st, mo, t, out):
     box = left_rect(st)
     out.rects['left'] = box
@@ -815,6 +898,10 @@ def draw_left(surf, st, mo, t, out):
         _row(surf, st, st.dash, y, kw, mo.dash_ready_age, box, out, 'dash')
         y += ROW_STEP
     _row(surf, st, st.bt, y, kw, mo.bt_ready_age, box, out, 'bt')
+    if st.ammo is not None:                         # the blaster's ammo, at the end of the rows
+        w = ammo_width(st.ammo)
+        top = box.y + ROW_Y0
+        _ammo(surf, box.x + PAD + PIPS_W - w, top, w, y + KEY_H - top, st.ammo, mo, out)
     sx = box.x + PAD + PIPS_W + PAD
     for i, slot in enumerate(st.slots):             # the seam past the pips
         w = slot_width(slot)

@@ -68,17 +68,17 @@ WINDOW = 30                     # frames
 
 
 def body_state(player):
-    return (float(player.vy), int(player.dash_timer), int(player.fireball_cooldown),
+    return (float(player.vy), int(player.dash_timer), int(player.shots_fired),
             int(player.jump_count))
 
 
 def detect_events(before, after):
     """(jumped, dashed, shot) for one frame, from body state either side of it."""
-    _, dash0, cooldown0, jumps0 = before
-    _, dash1, cooldown1, jumps1 = after
+    _, dash0, shots0, jumps0 = before
+    _, dash1, shots1, jumps1 = after
     return (jumps1 > jumps0,
             dash0 == 0 and dash1 > 0,
-            cooldown0 == 0 and cooldown1 > 0)
+            shots1 > shots0)
 
 
 def encode(obs):

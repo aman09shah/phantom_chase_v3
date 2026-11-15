@@ -111,7 +111,7 @@ AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
              'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect', 'launch',
-             'phantom_charge', 'smash')
+             'phantom_charge', 'smash', 'stun_stack', 'stun_lock')
 # Variation.  Every effect was one sample, and the most repeated of them, the coin, was heard
 # seventy times a run at one pitch.  The coin has a scale: a step for each note, climbed along a
 # run of coins (SimCore plays the step).  What else is heard most has more than one take, a
@@ -126,7 +126,7 @@ SFX_VARIANT_NAMES = tuple(f'{name}_{i}' for name, n in SFX_VARIANTS.items() for 
 # anything: a hit, and the tells a player has to hear to answer, came through the track at its
 # full level.  Each of DUCKERS turns the music (the tension layer with it) down by DUCK_DB at
 # once, holds it there for the body of the sound, and lets it back up over DUCK_RELEASE_S.
-DUCKERS = ('damage', 'death', 'explosion', 'enemy_hit', 'perfect', 'phantom_tell', 'phantom_charge',
+DUCKERS = ('damage', 'death', 'explosion', 'enemy_hit', 'stun_stack', 'stun_lock', 'perfect', 'phantom_tell', 'phantom_charge',
            'smash')
 DUCK_DB = -6.0
 DUCK_GAIN = 10 ** (DUCK_DB / 20)
@@ -332,6 +332,23 @@ class SoundManager:
         crack = rng.uniform(-1, 1, n)*np.exp(-t*28)*0.8
         debris = np.diff(rng.uniform(-1, 1, n + 1))*(rng.uniform(0, 1, n) > 0.6)*np.exp(-t*7)*0.3
         self.sounds['smash'] = self._mk((thud*1.2 + crack + debris)*self._ev(n, a=0.002), 0.3)
+        # A blaster shot stacked on a stun: heavier than the hit it lands on.  The cage closing is a
+        # low thump under an electric buzz that crackles (square-ish 110 Hz with bursts of static);
+        # the lock is a deep boom with an overload whine climbing over it and a long crackle out.
+        # Each from a stream of its own, so no sound made after them is changed.
+        rng = np.random.RandomState(11)
+        n = int(sr*0.32); t = np.linspace(0, 0.32, n, False)
+        thump = np.sin(2*np.pi*np.cumsum(np.linspace(140, 60, n)/sr))*np.exp(-t*14)
+        buzz = np.tanh(4*np.sin(2*np.pi*110*t))*0.35*np.exp(-t*6)
+        crackle = rng.uniform(-1, 1, n)*(rng.uniform(0, 1, n) > 0.85)*np.exp(-t*9)*0.35
+        self.sounds['stun_stack'] = self._mk((thump*1.1 + buzz + crackle)*self._ev(n, a=0.002, r=0.08), 0.3)
+        rng = np.random.RandomState(12)
+        n = int(sr*0.7); t = np.linspace(0, 0.7, n, False)
+        boom = np.sin(2*np.pi*np.cumsum(np.linspace(90, 38, n)/sr))*np.exp(-t*5)
+        whine = np.sin(2*np.pi*np.cumsum(np.linspace(600, 2400, n)/sr))*np.minimum(1, t*6)*np.exp(-t*3.5)*0.3
+        buzz = np.tanh(5*np.sin(2*np.pi*82*t))*0.35*np.exp(-t*3)
+        crackle = rng.uniform(-1, 1, n)*(rng.uniform(0, 1, n) > 0.8)*np.exp(-t*4)*0.35
+        self.sounds['stun_lock'] = self._mk((boom*1.3 + whine + buzz + crackle)*self._ev(n, a=0.002, r=0.2), 0.32)
 
     def _generate_music(self):
         """Generate procedural music tracks for menu and gameplay."""

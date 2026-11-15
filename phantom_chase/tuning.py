@@ -113,8 +113,8 @@ SETPIECE_WARN_FRAMES = 75       # warned this long before, like any tell
 AMBUSH_AHEAD_PX = 760           # the ambush: it reappears this far ahead, coming at you
 SPLIT_FRAMES = 480              # the split: a second Phantom chases for 8 s
 PERFECT_READY_FRAMES = 30       # only a dash held in reserve this long: firing it the moment it recharges is spam
-FIREBALL_COOLDOWN_MAX = 150     # Neural Blaster from level 2: a round every 2.5 s
-FIREBALL_STUN = 90              # frames level 2's one shot stuns the Phantom
+FIREBALL_COOLDOWN_MAX = 150     # Neural Blaster from level 2: each charge comes back in 2.5 s
+FIREBALL_STUN = 90              # frames an earned shot stuns the Phantom, from level 2
 # A shot stuns only when it is earned (tests/test_blaster.py): POINT BLANK, the Phantom this close
 # behind the runner as it lands, or a COUNTER, landed on its wind-up from any range.  Otherwise it
 # flinches.  Fired whenever it was back it landed nearly every time, and with the dash and the
@@ -123,17 +123,18 @@ BLASTER_POINT_BLANK_PX = 160
 BLASTER_FLINCH_FRAMES = 12
 FIREBALL_COOLDOWN_STARTER = 240     # Neural Blaster level 1: 4 s...
 FIREBALL_STUN_STARTER = 60          # ...and a 1 s stun
-# A press fires a ROUND (Aman, 15 November: "double blast, triple blast round on press. stun time
-# stacked"): one shot at levels 1 and 2, a double blast at 3, a triple at 4.  The round is judged
-# as its first shot lands -- POINT BLANK, a COUNTER, or a flinch -- and each later shot of it that
-# lands on an earned stun adds its own; a round that only made it flinch adds nothing, and a shot
-# of any other round still passes through a stunned Phantom, or stun-lock comes back.
-BLASTER_ROUND_GAP_FRAMES = 5        # between a round's shots: far enough apart to be counted, one burst to the ear
-FIREBALL_STUN_BURST = 60            # each shot of a double or triple blast: the starter's, so they stack to 2 s and 3 s
-# However a round is retuned it holds the Phantom no longer than this, the triple blast's 3 s:
-# shots, dash and trap had it down about 30% of a bot's run before rounds, and a longer hold on
-# the same 2.5 s recharge would be a Phantom that is hardly ever in the chase.
-BLASTER_STUN_CAP = 180
+# AMMO (Aman, 15 November: "i wanted it like ammo, shown in hud and it would be users choice to
+# press x two/three times for two/three shots or make it a burst").  The blaster holds charges
+# (BLASTER_CHARGES_BY_LEVEL), each coming back on the level's recharge, one at a time.  A press
+# fires one shot; held past BLASTER_BURST_HOLD_FRAMES, the rest go as a burst, this far apart.
+BLASTER_ROUND_GAP_FRAMES = 5        # between a burst's shots: far enough apart to be counted, one burst to the ear
+BLASTER_BURST_HOLD_FRAMES = 12      # held this long, a press becomes a burst: a quick tap is held 4-8 frames
+# THE STACK.  A shot that lands on a Phantom the blaster already holds (an earned stun) adds this,
+# from any range, and each stack shows and sounds heavier: the stars, then a neural cage, then at
+# the third a full lock.  However it is stacked it holds the Phantom no longer than the cap.
+FIREBALL_STUN_BURST = 60            # each shot stacked on a blaster stun
+BLASTER_STUN_CAP = 180              # 3 s: a longer hold would be a Phantom hardly ever in the chase
+BLASTER_LOCK_STACK = 3              # the stack that locks it still
 ARMOR_PIPS_PER_LEVEL = 1
 
 # ---- Jet Boots: the Anti-Grav Boots' level 2 and 3 ------------------------------------------
@@ -207,10 +208,9 @@ STARTER_LOADOUT = {'double_jump': 1, 'dash': 1, 'shoot': 1, 'trap': 1}
 DASH_COOLDOWN_BY_LEVEL = (DASH_COOLDOWN_STARTER, DASH_COOLDOWN, DASH_COOLDOWN, DASH_COOLDOWN_FAST)
 FIREBALL_COOLDOWN_BY_LEVEL = (FIREBALL_COOLDOWN_STARTER, FIREBALL_COOLDOWN_MAX,
                               FIREBALL_COOLDOWN_MAX, FIREBALL_COOLDOWN_MAX)
-BLASTER_ROUND_BY_LEVEL = (1, 1, 2, 3)       # shots a press fires
-BLASTER_ROUND_NAMES = {2: "Double blast", 3: "Triple blast"}
-# What each shot of the round stuns for; a whole round's is blaster_round_stun(level)
-FIREBALL_STUN_BY_LEVEL = (FIREBALL_STUN_STARTER, FIREBALL_STUN, FIREBALL_STUN_BURST, FIREBALL_STUN_BURST)
+BLASTER_CHARGES_BY_LEVEL = (1, 1, 2, 3)     # the blaster's ammo: charges it holds
+# What an earned shot stuns for; a full magazine stacked on it holds it blaster_stack_stun(level)
+FIREBALL_STUN_BY_LEVEL = (FIREBALL_STUN_STARTER, FIREBALL_STUN, FIREBALL_STUN, FIREBALL_STUN)
 TRAP_COOLDOWN_BY_LEVEL = (TRAP_COOLDOWN_STARTER, TRAP_COOLDOWN, TRAP_COOLDOWN)
 TRAP_JAM_BY_LEVEL = (TRAP_JAM_FRAMES, TRAP_JAM_FRAMES, TRAP_JAM_LONG_FRAMES)
 
@@ -694,6 +694,7 @@ HITSTOP_HURT = 6                 # you are hit
 HITSTOP_STUN = 4                 # you stun the Phantom
 HITSTOP_PERFECT = 8              # a perfect dash
 HITSTOP_SMASH = 5                # you smash a bulkhead
+BLASTER_STACK_HITSTOP = (HITSTOP_STUN, 8, 13)   # a blaster stun, then each stack on it: the lock holds longest
 DEATH_MOMENT_FRAMES = 36         # the death moment, before the result card (0.6 s)
 GHOST_EVERY = 2                  # a ghost keeps the runner's position every this many frames
 GHOST_MAX_POINTS = 18_000        # ...for up to 10 minutes
@@ -720,16 +721,18 @@ def seconds_text(frames):
     return f"{round(frames / 60, 1):g} s"
 
 
-def blaster_round_stun(level):
-    """How long a whole round of the blaster at *level* holds the Phantom, every shot landed."""
-    return min(BLASTER_STUN_CAP, at_level(BLASTER_ROUND_BY_LEVEL, level) * at_level(FIREBALL_STUN_BY_LEVEL, level))
+def blaster_stack_stun(level):
+    """The longest the blaster at *level* holds the Phantom: an earned stun with every other
+    charge of a full magazine stacked on it."""
+    return min(BLASTER_STUN_CAP, at_level(FIREBALL_STUN_BY_LEVEL, level)
+               + (at_level(BLASTER_CHARGES_BY_LEVEL, level) - 1) * FIREBALL_STUN_BURST)
 
 
-def _blast_level_text(level):
-    """The shop's line for a level that adds a shot to the round."""
-    shots = at_level(BLASTER_ROUND_BY_LEVEL, level)
-    return (f'{BLASTER_ROUND_NAMES[shots]}: {shots} shots, stun '
-            f'{seconds_text(blaster_round_stun(level - 1))} -> {seconds_text(blaster_round_stun(level))}')
+def _charge_level_text(level):
+    """The shop's line for a level that adds a charge to the magazine."""
+    charges = at_level(BLASTER_CHARGES_BY_LEVEL, level)
+    return (f'Ammo: {charges} charges, stacked stun '
+            f'{seconds_text(blaster_stack_stun(level - 1))} -> {seconds_text(blaster_stack_stun(level))}')
 
 
 # The price list.  Half the shop went in two or three good runs: levels at 75-480 against a
@@ -769,7 +772,7 @@ SHOP_ITEMS = (
             f'Recharge {seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 1))} -> '
             f'{seconds_text(at_level(FIREBALL_COOLDOWN_BY_LEVEL, 2))}, stun '
             f'{seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 1))} -> {seconds_text(at_level(FIREBALL_STUN_BY_LEVEL, 2))}',
-            _blast_level_text(3), _blast_level_text(4))))),
+            _charge_level_text(3), _charge_level_text(4))))),
     ('dash', 'Phase Dash', 'ability', (
         (None, 'SHIFT: a burst of speed, invincible'),
         *zip(level_prices(3), (

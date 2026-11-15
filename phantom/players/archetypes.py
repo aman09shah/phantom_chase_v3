@@ -147,7 +147,7 @@ class ArchetypePlayer:
         dash_ready = player.can_dash and player.dash_cooldown <= 0 and player.dash_timer <= 0
         if action == "dash" and not dash_ready:
             return
-        if action == "shoot" and not (player.can_shoot and player.fireball_cooldown == 0):
+        if action == "shoot" and not (player.shot_ready):
             return
         self._hold[action] = int(self.traits["jump_hold"]) if action == "jump" else TAP_FRAMES
 

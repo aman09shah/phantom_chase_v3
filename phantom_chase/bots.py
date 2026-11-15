@@ -16,7 +16,7 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import (BLASTER_POINT_BLANK_PX, DASH_CHAIN_FRAMES, DOWNDRAFT_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
+from phantom_chase.tuning import (BLASTER_BURST_HOLD_FRAMES, BLASTER_POINT_BLANK_PX, BLASTER_ROUND_GAP_FRAMES, DASH_CHAIN_FRAMES, DOWNDRAFT_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
                                   VERSUS_EDGE_PX, VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
                                   VERSUS_EYE_MARGIN, VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
 from phantom_chase.screen import WIDTH
@@ -268,7 +268,7 @@ class RunnerBot:
 
         dash_ready = p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
         fresh = dash_ready and getattr(p, '_since_ready', DASH_CHAIN_FRAMES + 1) > DASH_CHAIN_FRAMES
-        shot_ready = p.can_shoot and p.fireball_cooldown == 0
+        shot_ready = p.shot_ready
         if 0 < gap < t['dash_at'] and (fresh or (dash_ready and gap < self.CAUGHT_PX)) \
                 and rng.random() < 0.1 + 0.3 * t['kit']:
             fingers.tap(DASH)
@@ -277,13 +277,19 @@ class RunnerBot:
         if getattr(sim, 'rules', None) is not None and (
                 (fresh and edge < self.EDGE_DANGER_PX) or (dash_ready and edge < self.EDGE_LAST_PX)):
             fingers.tap(DASH)
-        # the blaster stuns point blank or on a wind-up: one who knows the kit holds the shot for
-        # that (and takes a counter at once), where a beginner fires whenever the Phantom is near
+        # the blaster stuns point blank or on a wind-up: one who knows the kit holds its charges for
+        # that (and takes a counter at once), where a beginner fires whenever the Phantom is near.
+        # With charges to spare on an earned moment it holds the key down for a burst, and a stun
+        # the blaster already holds it stacks on with a charge, as far back as it fires
         chaser = getattr(sim, 'enemy', None)
         counter = getattr(chaser, 'winding_up', False)
-        placed = t['kit'] < 0.5 or counter or gap < BLASTER_POINT_BLANK_PX
-        if 0 < gap < t['shoot_at'] and shot_ready and placed                 and rng.random() < (0.5 * t['kit'] if counter and t['kit'] >= 0.5 else 0.04 + 0.12 * t['kit']):
-            fingers.tap(SHOOT)
+        stacking = getattr(chaser, 'blast_stack', 0) > 0 and getattr(chaser, 'stunned', 0) > 0
+        earned = counter or gap < BLASTER_POINT_BLANK_PX
+        placed = t['kit'] < 0.5 or earned or stacking
+        if 0 < gap < t['shoot_at'] and shot_ready and placed and rng.random() < (
+                0.5 * t['kit'] if (counter or stacking) and t['kit'] >= 0.5 else 0.04 + 0.12 * t['kit']):
+            burst = earned and t['kit'] >= 0.5 and p.charges > 1
+            fingers.tap(SHOOT, BLASTER_BURST_HOLD_FRAMES + BLASTER_ROUND_GAP_FRAMES * (p.charges - 1) if burst else TAP)
 
         # the Reversal: started with the Phantom close behind; then it is run down -- a dash to
         # catch it up, a jump when it floats out of a runner's reach

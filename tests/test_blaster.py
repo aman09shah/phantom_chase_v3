@@ -188,141 +188,184 @@ def test_the_guide_says_when_a_shot_stuns_from_the_constants(g):
     assert f"{tuning.BLASTER_FLINCH_FRAMES / 60:.2g} s" in text
 
 
-# ---- a press fires a round: one shot, then a double and a triple blast, their stuns stacked -------
-# (Aman, 15 November: "double blast, triple blast round on press. stun time stacked.")
+# ---- ammo: the blaster holds charges, one shot a press, a burst while held ---------------------
+# (Aman, 15 November: "i wanted it like ammo, shown in hud and it would be users choice to press x
+# two/three times for two/three shots or make it a burst.")
 
 GAP = tuning.BLASTER_ROUND_GAP_FRAMES
-TOP = len(tuning.BLASTER_ROUND_BY_LEVEL)
+HOLD = tuning.BLASTER_BURST_HOLD_FRAMES
+TOP = len(tuning.BLASTER_CHARGES_BY_LEVEL)
 
 
 def _kit(level):
     return dict(game.STARTER_LOADOUT, shoot=level)
 
 
-def _shots_of_a_press(level, frames=None):
-    """How many shots had left, frame by frame, after one press of F at blaster *level*."""
+def _alone_with(level):
+    """A runner at blaster *level* with the Phantom far off: nothing for a shot to land on."""
     set_seed(3)
     s = make_sim(_kit(level)).reset()
-    s.enemy.world_x = s.player.world_x - 5000           # nothing for them to land on
-    seen, left = set(), []
-    for frame in range(frames or GAP * 4):
-        s.step(1 / 60, FIRE if frame == 0 else NONE)
-        seen |= {id(fb) for fb in s.player.fireballs}
-        left.append(len(seen))
-    s.kept = list(s.player.fireballs)
-    return s, left
+    s.enemy.world_x = s.player.world_x - 5000
+    s.enemy.ability_timer = 10 ** 6
+    return s
 
 
-def test_the_ladder_is_a_single_shot_then_a_double_and_a_triple_blast():
-    rounds = tuning.BLASTER_ROUND_BY_LEVEL
-    assert rounds[0] == 1                                   # the starter is one shot
-    assert list(rounds) == sorted(rounds) and rounds[-2:] == (2, 3)
-    assert len(rounds) == len(tuning.FIREBALL_STUN_BY_LEVEL) == len(tuning.FIREBALL_COOLDOWN_BY_LEVEL)
-    stuns = [tuning.blaster_round_stun(level) for level in range(1, TOP + 1)]
-    assert stuns == sorted(set(stuns))                      # every level holds it longer than the last
-    assert stuns[-1] <= tuning.BLASTER_STUN_CAP
+def _play(s, pressed):
+    """Step *s* with F held on the frames *pressed* says; the frames a new shot left on."""
+    seen, left = {id(fb) for fb in s.player.fireballs}, []
+    for frame, down in enumerate(pressed):
+        s.enemy.world_x = s.player.world_x - 5000
+        s.step(1 / 60, FIRE if down else NONE)
+        new = {id(fb) for fb in s.player.fireballs} - seen
+        seen |= new
+        left += [frame] * len(new)
+    return left
 
 
-@pytest.mark.parametrize("level", range(1, TOP + 1))
-def test_a_press_fires_the_round_its_level_says(level):
-    s, left = _shots_of_a_press(level)
-    assert left[-1] == tuning.at_level(tuning.BLASTER_ROUND_BY_LEVEL, level) == s.player.fireball_round
+def test_the_magazine_holds_one_charge_then_one_two_and_three():
+    assert tuning.BLASTER_CHARGES_BY_LEVEL == (1, 1, 2, 3)
+    assert (len(tuning.BLASTER_CHARGES_BY_LEVEL) == len(tuning.FIREBALL_COOLDOWN_BY_LEVEL)
+            == len(tuning.FIREBALL_STUN_BY_LEVEL))
+    for level in range(1, TOP + 1):
+        p = _alone_with(level).player
+        assert p.charges_max == p.charges == tuning.at_level(tuning.BLASTER_CHARGES_BY_LEVEL, level)
+        assert p.shot_ready
 
 
-def test_the_shots_of_a_round_leave_a_few_frames_apart_on_one_recharge():
-    s, left = _shots_of_a_press(TOP)
-    assert [left[0], left[GAP - 1], left[GAP], left[2 * GAP - 1], left[2 * GAP]] == [1, 1, 2, 2, 3]
-    assert 2 <= GAP <= 8                                    # a burst, not one fat ball nor three presses
-    # the recharge runs from the press, and the whole round is one of them
-    assert s.player.fireball_cooldown == s.player.fireball_cooldown_max - len(left)
-    rounds = {fb.round for fb in s.kept}
-    assert len(rounds) == 1 and None not in rounds
-    assert {fb.stun for fb in s.kept} == {s.player.fireball_stun}
+def test_a_tap_fires_one_shot_and_spends_one_charge():
+    s = _alone_with(TOP)
+    assert _play(s, [True] * 2 + [False] * 20) == [0]
+    assert s.player.charges == s.player.charges_max - 1 and s.player.shots_fired == 1
 
 
-def test_the_next_press_is_another_round():
-    s, _ = _shots_of_a_press(TOP)
-    first = {fb.round for fb in s.kept}
-    s.player.fireball_cooldown = 0
-    s.step(1 / 60, FIRE)
-    assert {fb.round for fb in s.player.fireballs} - first
+def test_a_press_held_short_of_a_burst_is_still_one_shot():
+    s = _alone_with(TOP)
+    assert _play(s, [True] * (HOLD - 1) + [False] * 20) == [0]
 
 
-def _round_at(e, gap, shots, stun=tuning.FIREBALL_STUN_BURST):
-    """*shots* of one round arriving on *e*, the runner who fired them *gap* ahead of it."""
-    balls = [_shot_at(e, gap)[0] for _ in range(shots)]
-    for fb in balls:
-        fb.owner, fb.stun, fb.round = balls[0].owner, stun, 1
-    return balls
+def test_two_taps_are_two_shots_when_the_player_times_them():
+    s = _alone_with(TOP)
+    assert _play(s, [True] * 2 + [False] * 18 + [True] * 2 + [False] * 5) == [0, 20]
+    assert s.player.charges == s.player.charges_max - 2
 
 
-def _land(e, fb):
-    """One shot arriving; the Phantom a frame further into its stun before the next."""
-    hit = e.check_hit([fb], NullParticles(), CountingSound())
-    said, e.blast_event = e.blast_event, None
+def test_held_down_every_loaded_charge_goes_as_a_burst():
+    s = _alone_with(TOP)
+    assert _play(s, [True] * 40) == [0, HOLD - 1, HOLD - 1 + GAP]
+    assert s.player.charges == 0 and not s.player.shot_ready
+    assert 2 <= GAP < HOLD <= 20                     # a tap is not a burst, and a burst is one sound
+
+
+def test_with_no_charge_loaded_a_press_fires_nothing():
+    s = _alone_with(TOP)
+    _play(s, [True] * 40)
+    assert _play(s, [False, True, True, False]) == []
+
+
+def test_charges_come_back_one_at_a_time_each_on_the_level_s_recharge():
+    s = _alone_with(TOP)
+    p = s.player
+    pressed = [True] * (HOLD + GAP) + [False] * (3 * p.fireball_cooldown_max + 10)
+    loaded, back = p.charges, []
+    for frame, down in enumerate(pressed):
+        s.enemy.world_x = p.world_x - 5000
+        s.step(1 / 60, FIRE if down else NONE)
+        if p.charges > loaded:
+            back.append(frame)
+        loaded = p.charges
+    recharge = tuning.at_level(tuning.FIREBALL_COOLDOWN_BY_LEVEL, TOP)
+    assert back == [recharge - 1, 2 * recharge - 1, 3 * recharge - 1]       # from the first shot
+    assert p.charges == p.charges_max and p.fireball_cooldown == 0
+
+
+def test_a_shot_lights_the_muzzle():
+    s = _alone_with(1)
+    _play(s, [True])
+    assert s.player.muzzle > 0
+    _play(s, [False] * 20)
+    assert s.player.muzzle == 0
+
+
+# ---- the stack: a shot on a Phantom the blaster holds adds to it, and it escalates ---------------
+
+def _then(e, gap):
+    """Another runner's shot landing a frame later; what it was said to do."""
     e.stunned = max(0, e.stunned - 1)
+    hit = e.check_hit(_shot_at(e, gap), NullParticles(), CountingSound())
+    said, e.blast_event = e.blast_event, None
     return hit, said
 
 
-def test_each_shot_of_a_round_that_lands_adds_its_stun(e):
-    a, b, c = _round_at(e, NEAR, 3)
-    assert _land(e, a) == (True, 'point_blank') and e.blast_stack == 1
-    assert _land(e, b) == (True, 'point_blank') and e.blast_stack == 2
-    assert e.stunned == 2 * tuning.FIREBALL_STUN_BURST - 2
-    assert _land(e, c) == (True, 'point_blank') and e.blast_stack == 3
-    assert e.stunned == 3 * tuning.FIREBALL_STUN_BURST - 3
-    assert e.stun_count == 1                    # one stun, however many shots made it
-    assert not (a.active or b.active or c.active)
+def test_a_shot_on_a_phantom_the_blaster_holds_stacks_its_stun_from_any_range(e):
+    assert _then(e, NEAR) == (True, 'point_blank') and e.blast_stack == 1
+    held = e.stunned
+    assert _then(e, FAR) == (True, 'point_blank') and e.blast_stack == 2      # the stun it is in, again
+    assert e.stunned == held - 1 + tuning.FIREBALL_STUN_BURST
+    assert e.stun_count == 1                                                    # one stun, however stacked
 
 
-def test_a_counter_s_round_stacks_though_the_first_shot_ended_the_wind_up(e):
-    e.telegraph, e.telegraph_timer = 'rage', 20
-    a, b = _round_at(e, FAR, 2)
-    assert _land(e, a) == (True, 'counter')
-    assert not e.winding_up
-    assert _land(e, b) == (True, 'counter') and e.blast_stack == 2
-    assert e.stunned == 2 * tuning.FIREBALL_STUN_BURST - 2
+def test_the_third_is_a_full_lock_and_the_stack_stops_at_the_cap(e):
+    for gap in (NEAR, FAR, FAR):
+        _then(e, gap)
+    assert e.blast_stack == 3 and e.locked
+    assert e.stunned == tuning.BLASTER_STUN_CAP
+    _then(e, FAR)
+    assert e.blast_stack == 4 and e.stunned == tuning.BLASTER_STUN_CAP
 
 
-def test_a_stacked_stun_stops_at_the_cap(e):
-    for fb in _round_at(e, NEAR, 3, stun=tuning.BLASTER_STUN_CAP - 10):
-        _land(e, fb)
-    assert e.stunned == tuning.BLASTER_STUN_CAP - 1         # capped as the last landed, a frame ago
-    assert tuning.BLASTER_STUN_CAP >= tuning.blaster_round_stun(TOP)
+def test_locked_it_does_not_move():
+    set_seed(5)
+    s = _bare(make_sim(_kit(TOP)).reset())
+    for _ in range(30):
+        s.step(1 / 60, NONE)
+    e = s.enemy
+    for gap in (NEAR, FAR, FAR):
+        _then(e, gap)
+    at = e.world_x
+    for _ in range(10):
+        s.step(1 / 60, NONE)
+    assert e.locked and e.world_x == at
 
 
-def test_a_shot_of_another_round_passes_through_a_stunned_phantom_as_it_always_did(e):
-    a, = _round_at(e, NEAR, 1)
-    other, = _round_at(e, NEAR, 1)
-    other.round = 2
-    _land(e, a)
-    stunned = e.stunned
-    assert _land(e, other) == (False, None) and other.active    # or stun-lock comes back
-    assert e.stunned == stunned - 1 and e.blast_stack == 1
-    nobody = game.Fireball(e.world_x, e.y - e.height // 2, -1, True)
-    assert _land(e, nobody) == (False, None) and nobody.active
+def test_a_flinch_is_judged_again_by_the_next_shot(e):
+    assert _then(e, FAR) == (True, 'flinch') and e.blast_stack == 0
+    assert _then(e, FAR) == (True, 'flinch') and e.stunned == tuning.BLASTER_FLINCH_FRAMES
+    assert _then(e, NEAR) == (True, 'point_blank') and e.blast_stack == 1
 
 
-def test_a_round_that_only_made_it_flinch_adds_no_stun(e):
-    a, b, c = _round_at(e, FAR, 3)
-    assert _land(e, a) == (True, 'flinch')
-    for fb in (b, c):
-        assert _land(e, fb) == (True, None) and not fb.active       # spent on it, and nothing said
-    assert e.stunned == tuning.BLASTER_FLINCH_FRAMES - 3 and e.stun_count == 0 and e.blast_stack == 0
+def test_a_phantom_stunned_by_something_else_lets_a_shot_through(e):
+    e.stunned = tuning.PERFECT_DASH_STUN
+    shot = _shot_at(e, NEAR)
+    assert not e.check_hit(shot, NullParticles(), CountingSound()) and shot[0].active
+    assert e.blast_stack == 0
 
 
 def test_the_stack_is_forgotten_when_the_stun_ends(e):
-    for fb in _round_at(e, NEAR, 2):
-        _land(e, fb)
-    assert e.stun_stars > game.ChaserEnemy.STUN_STARS       # more stars round its head than a plain stun's
+    _then(e, NEAR)
+    _then(e, FAR)
     e.stunned = 1
     p = game.Player()
     p.world_x = e.world_x + 600
     for _ in range(3):
         e.update(p, [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)], NullParticles(), 0, 30.0, [])
-    assert e.stunned == 0 and e.blast_stack == 0
-    e.stunned = tuning.PERFECT_DASH_STUN                    # a stun that is not the blaster's
-    assert e.stun_stars == game.ChaserEnemy.STUN_STARS
+    assert e.stunned == 0 and e.blast_stack == 0 and not e.locked
+
+
+def test_each_stack_is_heard_heavier(e):
+    heard = CountingSound()
+    for gap in (NEAR, FAR, FAR):
+        e.stunned = max(0, e.stunned - 1)
+        e.check_hit(_shot_at(e, gap), NullParticles(), heard)
+    assert heard.counts == {'enemy_hit': 1, 'stun_stack': 1, 'stun_lock': 1}
+
+
+def test_each_hit_leaves_its_own_impact(e):
+    kinds = []
+    for gap in (FAR, NEAR, FAR, FAR):
+        _then(e, gap)
+        kinds.append(e.blast_fx[0])
+    assert kinds == ['flinch', 'stun', 'stack2', 'stack3']
+    assert e.blast_fx[1] > 0
 
 
 def _sim_with(level):
@@ -335,104 +378,204 @@ def _sim_with(level):
     return s
 
 
-def _fire_round(sim, gap, tell=None):
-    """Fire with the Phantom *gap* behind: everything the run said of the round's shots."""
+def _burst_at(sim, gap, frames=60):
+    """Hold F with the Phantom *gap* behind: everything the run said of the shots that landed."""
     p, e = sim.player, sim.enemy
     e.world_x, e.y, e.vx, e.stunned = p.world_x - gap, p.y, 0.0, 0
-    p.fireball_cooldown = 0
-    said, keys = [], FIRE
-    for _ in range(60):
-        if tell and not said:
-            e.telegraph, e.telegraph_timer = tell, 20
-        events = sim.step(1 / 60, keys)
-        keys = NONE
+    said = []
+    for _ in range(frames):
+        events = sim.step(1 / 60, FIRE)
         if events['blaster']:
             said.append((events['blaster'], events['blaster_stack']))
     return said
 
 
-@pytest.mark.parametrize("level", range(1, TOP + 1))
-def test_point_blank_a_whole_round_lands_and_is_style_once(level):
-    sim = _sim_with(level)
-    shots = tuning.at_level(tuning.BLASTER_ROUND_BY_LEVEL, level)
+def test_a_burst_point_blank_stacks_to_a_lock_and_is_style_once():
+    sim = _sim_with(TOP)
     combo, stuns = sim.player.combo, sim.enemy.stun_count
-    assert _fire_round(sim, 60) == [('point_blank', n) for n in range(1, shots + 1)]
-    assert sim.player.combo == combo + tuning.COMBO_STYLE_POINT_BLANK       # the round, not each shot
-    assert sim.enemy.stun_count == stuns + 1
+    assert _burst_at(sim, 60) == [('point_blank', 1), ('point_blank', 2), ('point_blank', 3)]
+    assert sim.player.combo == combo + tuning.COMBO_STYLE_POINT_BLANK
+    assert sim.enemy.stun_count == stuns + 1 and sim.enemy.locked
 
 
-def test_a_round_taken_back_and_played_again_stacks_the_same():
-    """Online play goes back to a snapshot and steps again (rollback): the round a stun belongs to
-    has to be the same round in the copy, or two machines disagree on how long it is held."""
+def test_a_burst_taken_back_and_played_again_stacks_the_same():
+    """Online play goes back to a snapshot and steps again (rollback)."""
     set_seed(5)
-    sim = make_sim(_kit(TOP)).reset()           # a street as it is built: all of it can be copied
+    sim = make_sim(_kit(TOP)).reset()
     for _ in range(30):
         sim.step(1 / 60, NONE)
     p, e = sim.player, sim.enemy
     e.world_x, e.y, e.vx, e.stunned = p.world_x - 60, p.y, 0.0, 0
     e.ability_timer = 10 ** 6
-    p.fireball_cooldown = 0
-    sim.step(1 / 60, FIRE)
-    while not sim.enemy.blast_stack:
-        sim.step(1 / 60, NONE)
-    held = sim.snapshot()                       # one shot landed, the rest of the round still to
+    while not e.blast_stack:
+        sim.step(1 / 60, FIRE)
+    held = sim.snapshot()
+
     def played_out():
-        for _ in range(3 * GAP):
-            sim.step(1 / 60, NONE)
-        return sim.enemy.stunned, sim.enemy.blast_stack
+        for _ in range(HOLD + 2 * GAP + 10):
+            sim.step(1 / 60, FIRE)
+        return sim.enemy.stunned, sim.enemy.blast_stack, sim.player.charges
     first = played_out()
     sim.restore(held)
-    assert played_out() == first and first[1] == tuning.BLASTER_ROUND_BY_LEVEL[-1]
+    assert played_out() == first and first[1] == tuning.BLASTER_CHARGES_BY_LEVEL[-1]
 
 
-def test_a_triple_blast_holds_it_as_long_as_the_shop_says():
-    sim = _sim_with(TOP)
-    e, held = sim.enemy, 0
-    e.world_x, e.y, e.vx, e.stunned = sim.player.world_x - 60, sim.player.y, 0.0, 0
-    sim.player.fireball_cooldown = 0
-    for frame in range(tuning.BLASTER_STUN_CAP + 120):
-        sim.step(1 / 60, FIRE if frame == 0 else NONE)
-        sim.player.fireball_cooldown = 10 ** 6              # this round only
-        held += e.stunned > 0
-    assert abs(held - tuning.blaster_round_stun(TOP)) <= 2, held
-
-
-def test_a_counter_s_round_is_counted_as_one_counter():
-    sim = _sim_with(TOP)
-    counters, combo = sim.counters, sim.player.combo
-    said = _fire_round(sim, 300, tell='rage')
-    assert said == [('counter', n) for n in range(1, tuning.BLASTER_ROUND_BY_LEVEL[-1] + 1)]
-    assert sim.counters == counters + 1 and sim.player.combo == combo + tuning.COMBO_STYLE_COUNTER
-
-
-def test_a_flinch_is_said_once_a_round():
-    assert _fire_round(_sim_with(TOP), 560) == [('flinch', 0)]
-
-
-@pytest.mark.parametrize("stack, word", [(1, "POINT BLANK!"), (2, "POINT BLANK!  x2"), (3, "POINT BLANK!  x3")])
-def test_the_word_over_the_phantom_counts_the_stack(g, monkeypatch, stack, word):
+@pytest.mark.parametrize("stack", [1, 2, 3, 4])
+def test_the_word_over_the_phantom_counts_the_stack_and_pops_again(g, monkeypatch, stack):
     for n in range(1, stack + 1):
+        g.game_time += 0.1
         events = g.sim._events()
         events['blaster'], events['blaster_stack'] = 'point_blank', n
         g._crossfire_news(events)
+    assert g._crossfire_at[1] == g.game_time                # each stack says it again, not counting up quietly
     said = []
-    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or pg.Surface((10, 10)))
+    monkeypatch.setattr(game, "text_surface",
+                        lambda text, size, *a, **k: said.append((text, size)) or pg.Surface((10, 10)))
     g._draw_crossfire()
-    assert said == [word]
+    (word, size), = said
+    assert (f"x{stack}" in word) == (stack > 1)
+    assert ("POINT BLANK" in word) == (stack == 1)
+    assert size == game.Game.STACK_WORD_PX[min(stack, 3) - 1]
 
 
-def test_a_stack_does_not_start_the_word_again(g):
-    events = g.sim._events()
-    events['blaster'], events['blaster_stack'] = 'counter', 1
-    g._crossfire_news(events)
-    first = g._crossfire_at
-    g.game_time += 0.1
-    events['blaster_stack'] = 2
-    g._crossfire_news(events)
-    assert g._crossfire_at == first                         # it rises and fades once, counting up
+def test_each_stack_holds_the_world_longer_and_the_lock_flashes(g):
+    stops = []
+    for n in (1, 2, 3):
+        g._hitstop = 0
+        events = g.sim._events()
+        events['blaster'], events['blaster_stack'] = 'counter', n
+        g._crossfire_news(events)
+        stops.append(g._hitstop)
+    assert stops == list(tuning.BLASTER_STACK_HITSTOP) and stops == sorted(set(stops))
+    assert g._lock_flash_at == g.game_time
 
 
-def test_a_round_snares_another_runner_once():
+# ---- what the HUD shows: the charges as ammo cells -----------------------------------------------
+
+def test_the_hud_shows_each_charge_as_a_cell_filling_as_it_comes_back(g):
+    g.owned_abilities['shoot'] = TOP
+    g.start_game()
+    g.state, g.world_ready = game.STATE_PLAYING, True
+    p = g.player
+    assert g._hud_state().ammo.cells == (1.0, 1.0, 1.0)
+    p.charges, p.fireball_cooldown = 1, p.fireball_cooldown_max // 4
+    ammo = g._hud_state().ammo
+    assert ammo.cells[0] == 1.0 and ammo.cells[2] == 0.0
+    assert ammo.cells[1] == pytest.approx(0.75, abs=0.01)
+    assert ammo.loaded == 1
+
+
+def test_a_hud_ammo_cell_flashes_when_it_loads():
+    from phantom_chase import hud
+
+    def st(cells):
+        return hud.State(pips=3, max_pips=3, dash=None,
+                         bt=hud.Gauge("B", 1.0, 3, True, hud.BT_COLOUR, hud.BT_LIT),
+                         ammo=hud.Ammo(cells, sum(c >= 1 for c in cells)))
+    w, run = hud.Watch(), object()
+    w.observe(run, st((1.0, 0.9, 0.0)), 1.0)
+    mo = w.observe(run, st((1.0, 1.0, 0.0)), 1.1)
+    assert mo.ammo_ready_age == 0 and mo.ammo_ready_cell == 1
+    surf = pg.Surface((game.WIDTH, game.HEIGHT))
+    out = hud.draw(surf, st((1.0, 1.0, 0.0)), mo, 1.1)
+    assert all(f'ammo_cell_{i}' in out.rects for i in range(3))
+    assert out.rects['ammo'].colliderect(out.rects['left']) and out.rects['ammo'].right <= out.rects['left'].right
+
+
+def test_no_blaster_no_ammo_on_the_hud(g):
+    g.player.can_shoot = False
+    assert g._hud_state().ammo is None
+
+
+# ---- what the shop, the loadout, the move list and the guide say ------------------------------
+
+def test_the_ladder_sells_the_second_and_third_charge_in_the_ladder_s_numbers():
+    levels = next(lv for key, _, _, lv in tuning.SHOP_ITEMS if key == 'shoot')
+    for level in (TOP - 1, TOP):
+        text = levels[level - 1][1]
+        charges = tuning.at_level(tuning.BLASTER_CHARGES_BY_LEVEL, level)
+        assert f"{charges} charges" in text
+        assert (f"{tuning.seconds_text(tuning.blaster_stack_stun(level - 1))} -> "
+                f"{tuning.seconds_text(tuning.blaster_stack_stun(level))}") in text
+    stuns = [tuning.blaster_stack_stun(level) for level in range(1, TOP + 1)]
+    assert stuns == sorted(set(stuns)) and stuns[-1] <= tuning.BLASTER_STUN_CAP
+
+
+def test_the_loadout_shows_the_charges_and_the_full_stack():
+    from phantom_chase import loadout
+    for level in range(1, TOP + 1):
+        shown = {s.label: s for s in loadout.stats({'shoot': level})}
+        p = make_sim({'shoot': level}).reset().player
+        assert shown["BLASTER CHARGES"].value == p.charges_max
+        assert shown["BLASTER STUN"].value == min(tuning.BLASTER_STUN_CAP,
+                                                   p.fireball_stun + (p.charges_max - 1) * tuning.FIREBALL_STUN_BURST)
+    moved = {c.label: c for c in loadout.compare({'shoot': TOP - 1}, {'shoot': TOP})}
+    assert moved["BLASTER CHARGES"].direction == moved["BLASTER STUN"].direction == 1
+
+
+def test_the_move_list_and_the_guide_say_the_charges_the_player_owns(g):
+    from phantom_chase import movelist
+    for level in range(1, TOP + 1):
+        g.owned_abilities['shoot'] = level
+        shoot = next(m for m in movelist.moves(g, game, 'runner') if m.key == 'shoot')
+        charges = tuning.at_level(tuning.BLASTER_CHARGES_BY_LEVEL, level)
+        assert (f"{charges} charges" in shoot.what) == (charges > 1)
+        if charges > 1:
+            assert "hold" in shoot.what.lower()
+            assert tuning.seconds_text(tuning.blaster_stack_stun(level)) in shoot.what
+    text = "\n".join(line for _, _, lines in g._get_guide_sections() for line in lines)
+    assert "charge" in text.lower() and "hold" in text.lower()
+    assert f"{tuning.blaster_stack_stun(TOP) / 60:g} s" in text
+
+
+def test_the_shop_preview_fires_one_bolt_for_each_charge_on_sale(g, monkeypatch):
+    drawn = []
+    real = game.blaster_art.bolt
+    monkeypatch.setattr(game.blaster_art, "bolt", lambda *a, **k: drawn.append(a) or real(*a, **k))
+
+    def bolts(level):
+        g.owned_abilities['shoot'] = level - 1
+        seen = 0
+        for ms in range(0, 3000, 40):
+            drawn.clear()
+            g._draw_preview_scene(pg.Rect(700, 150, 400, 220), {'key': 'shoot'}, game.NEON_CYAN, ms / 1000)
+            seen = max(seen, len(drawn))
+        return seen
+    assert [bolts(level) for level in range(2, TOP + 1)] == list(tuning.BLASTER_CHARGES_BY_LEVEL[1:])
+
+
+# ---- the bots: charges held for the moments, and spent to stack ---------------------------------
+
+def test_a_bot_that_knows_the_kit_spends_a_charge_to_stack_a_stun():
+    from phantom_chase import bots
+    sim = _sim_with(TOP)
+    p, e = sim.player, sim.enemy
+    bot = bots.RunnerBot('hard', 1)
+    fired = 0
+    for _ in range(200):
+        e.world_x, e.y = p.world_x - 300, p.y
+        e.stunned, e.blast_stack, e.blast_kind = 100, 1, 'point_blank'
+        p.charges = p.charges_max
+        before = p.shots_fired
+        sim.step(1 / 60, bot(sim, sim.seats[0]))
+        fired += p.shots_fired > before
+    assert fired > 0
+
+
+def test_a_bot_does_not_waste_charges_on_a_far_phantom_that_is_only_running():
+    from phantom_chase import bots
+    sim = _sim_with(TOP)
+    p, e = sim.player, sim.enemy
+    bot = bots.RunnerBot('hard', 1)
+    for _ in range(200):
+        e.world_x, e.y, e.stunned, e.telegraph, e.shot_charge = p.world_x - 400, p.y, 0, None, 0
+        sim.step(1 / 60, bot(sim, sim.seats[0]))
+    assert p.shots_fired == 0
+
+
+def test_a_burst_snares_another_runner_once():
+    """In versus a bolt slows a rival it hits; a burst's later bolts are spent on the runner it has
+    already slowed and do not begin the snare again."""
     from phantom_chase import versus
     Seat = game.Seat
     seats = [Seat(Seat.RUNNER, _kit(TOP)), Seat(Seat.RUNNER, _kit(1)), Seat(Seat.PHANTOM)]
@@ -443,64 +586,30 @@ def test_a_round_snares_another_runner_once():
     for _ in range(60):
         sim.step(1 / 60, idle)
     a, b = sim.runners
-    b.player.world_x, b.player.y = a.player.world_x - 120, a.player.y
-    sim.enemy.world_x = b.player.world_x - 300
-    snares = spent = 0
-    for frame in range(40):
-        before = [fb for fb in a.player.fireballs if fb.active]
-        sim.step(1 / 60, [FIRE if frame == 0 else NONE, NONE, NONE])
+    sim.enemy.world_x = a.player.world_x - 600
+    snares = 0
+    for frame in range(HOLD + 2 * GAP + 12):
+        b.player.world_x, b.player.y = a.player.world_x - 70, a.player.y      # kept in the burst's way
+        sim.step(1 / 60, [FIRE, NONE, NONE])
         snares += ('snare', 1) in sim.rules.events
-        spent += sum(not fb.active and fb.life > 1 for fb in before)
-        if frame < 12:
-            b.player.world_x, b.player.y = a.player.world_x - 120, a.player.y      # kept in the round's way
-    assert snares == 1 and spent == tuning.BLASTER_ROUND_BY_LEVEL[-1]
-    assert 0 < b.snared <= tuning.VERSUS_SNARE_FRAMES - 20          # from the first shot, not begun again by the last
+    assert a.player.shots_fired == tuning.BLASTER_CHARGES_BY_LEVEL[-1] and snares == 1
+    assert 0 < b.snared <= tuning.VERSUS_SNARE_FRAMES - (HOLD + 2 * GAP)      # from the first bolt
 
 
-# ---- what the shop, the loadout and the guide say of it --------------------------------------------
-
-def test_the_shop_sells_the_double_and_the_triple_blast_in_the_ladder_s_numbers():
-    levels = next(lv for key, _, _, lv in tuning.SHOP_ITEMS if key == 'shoot')
-    for level, word in ((TOP - 1, "Double blast"), (TOP, "Triple blast")):
-        text = levels[level - 1][1]
-        shots = tuning.at_level(tuning.BLASTER_ROUND_BY_LEVEL, level)
-        assert word in text and f"{shots} shots" in text
-        assert (f"{tuning.seconds_text(tuning.blaster_round_stun(level - 1))} -> "
-                f"{tuning.seconds_text(tuning.blaster_round_stun(level))}") in text
-
-
-def test_the_loadout_shows_the_round_and_its_stacked_stun():
-    from phantom_chase import loadout
-    for level in range(1, TOP + 1):
-        shown = {s.label: s for s in loadout.stats({'shoot': level})}
-        p = make_sim({'shoot': level}).reset().player
-        assert shown["BLASTER ROUND"].value == p.fireball_round
-        assert shown["BLASTER STUN"].value == min(tuning.BLASTER_STUN_CAP, p.fireball_round * p.fireball_stun)
-    moved = {c.label: c for c in loadout.compare({'shoot': TOP - 1}, {'shoot': TOP})}
-    assert moved["BLASTER ROUND"].direction == moved["BLASTER STUN"].direction == 1
+def test_a_bolt_in_flight_is_drawn_while_the_runner_blinks(monkeypatch):
+    """Hurt, the runner blinks out every other few frames; the bolts it fired did too."""
+    drawn = []
+    monkeypatch.setattr(game.blaster_art, "bolt", lambda *a, **k: drawn.append(a))
+    p = game.Player()
+    p.world_x = 400.0
+    fb = game.Fireball(300.0, p.y - 20, -1, True)
+    p.fireballs.append(fb)
+    p.invincible = 4                                    # the blink's hidden half
+    p.draw(pg.Surface((game.WIDTH, game.HEIGHT)), 0.0, 1.0)
+    assert drawn
 
 
-def test_the_guide_and_the_move_list_say_the_round_the_player_owns(g):
-    from phantom_chase import movelist
-    for level in range(1, TOP + 1):
-        g.owned_abilities['shoot'] = level
-        shoot = next(m for m in movelist.moves(g, game, 'runner') if m.key == 'shoot')
-        shots = tuning.at_level(tuning.BLASTER_ROUND_BY_LEVEL, level)
-        held = tuning.seconds_text(tuning.blaster_round_stun(level))
-        assert (f"stuns it for {held}." if shots == 1 else f"stack: {held} ") in shoot.what
-        assert (f"{shots} shots" in shoot.what) == (shots > 1)
-    text = "\n".join(line for _, _, lines in g._get_guide_sections() for line in lines)
-    assert f"{tuning.blaster_round_stun(TOP) / 60:g} s" in text and "stack" in text.lower()
-
-
-def test_the_shop_preview_shows_the_round_on_sale(g, monkeypatch):
-    """One comet for a single shot, two and three for the blasts: counted by their white cores."""
-    def cores(level):
-        g.owned_abilities['shoot'] = level - 1
-        drawn = []
-        real = game.gfx.circle
-        monkeypatch.setattr(game.gfx, "circle", lambda s, c, at, r, *a: drawn.append((c, r)) or real(s, c, at, r, *a))
-        g._draw_preview_scene(pg.Rect(700, 150, 400, 220), {'key': 'shoot'}, game.NEON_CYAN, 0.9)
-        monkeypatch.setattr(game.gfx, "circle", real)
-        return sum(1 for c, r in drawn if c == game.WHITE and r == 4)
-    assert [cores(level) for level in range(2, TOP + 1)] == list(tuning.BLASTER_ROUND_BY_LEVEL[1:])
+def test_the_tutorial_says_the_blaster_is_back_as_a_charge():
+    from phantom_chase import tutorial
+    prompts = [p for section in tutorial.COURSE for p in section.prompts if 'blaster_ready' in p]
+    assert prompts and all("CHARGE" in p[2] for p in prompts)

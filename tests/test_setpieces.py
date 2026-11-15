@@ -77,9 +77,9 @@ def test_a_shot_stops_an_ambush(sim):
     sim._ambush()
     _run(sim, 20)
     stuns = sim.enemy.stun_count
-    for _ in range(60):
-        sim.player.fireball_cooldown = 0
-        _run(sim, 1, pg.K_f)
+    for frame in range(60):
+        sim.player.charges = sim.player.charges_max         # a charge every press: one shot a press
+        _run(sim, 1, *((pg.K_f,) if frame % 2 == 0 else ()))
         if sim.enemy.stun_count > stuns:
             break
     assert sim.enemy.stun_count > stuns

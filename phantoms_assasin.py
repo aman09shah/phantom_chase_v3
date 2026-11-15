@@ -1608,6 +1608,13 @@ class Updraft:
         self.width = width          # set from the speed it will be crossed at
         self.chunk_id = chunk_id
         self.phase = (x * 0.013) % 6.283
+        # Ridden out, it turns: a downdraft for DOWNDRAFT_FRAMES behind its rider, once
+        # (SimCore._ride_vents and _downdrafts)
+        self.ridden = 0             # frames its rider has lifted in it
+        self.rider = None           # the seat riding it
+        self.downdraft = 0          # frames it has still to run the other way
+        self.spent = False          # it has turned, and will not again
+        self.slammed = set()        # the Phantoms (by eid) it has thrown down
 
     def get_rect(self):
         return pygame.Rect(int(self.x) - self.width // 2, int(self.top),
@@ -1619,9 +1626,9 @@ class Updraft:
         It thins towards the top rather than stopping dead, and what it scales is the
         climb *rate*, not the pull.  Thinning the pull alone did nothing: a climb at
         full rate still carried 11px a frame of momentum into the last of the column
-        and coasted 60px out of the top of it.
+        and coasted 60px out of the top of it.  Turned, it lifts nobody.
         """
-        if not body_rect.colliderect(self.get_rect()):
+        if self.downdraft or not body_rect.colliderect(self.get_rect()):
             return 0.0
         below = body_rect.bottom - self.top       # how far into the column, from its top
         return max(0.0, min(1.0, below / UPDRAFT_TAPER))
@@ -1631,6 +1638,9 @@ class Updraft:
         if not -self.width < sx < WIDTH + self.width:
             return
         height = int(GROUND_Y - self.top)
+        if self.downdraft:
+            self._draw_downdraft(surface, sx, height, t)
+            return
         pulse = 0.6 + 0.4 * abs(math.sin(t * 2 + self.phase))
         column = launch_beam(self.width, height, (0, 130, 235),
                              max(2, min(BEAM_STEPS, round(0.4 * pulse * BEAM_STEPS))))
@@ -1651,6 +1661,26 @@ class Updraft:
             gfx.line(surface, (0, int(90 * pulse), int(140 * pulse)),
                      (sx + side * self.width // 2, GROUND_Y),
                      (sx + side * self.width // 2, self.top), 1)
+
+    def _draw_downdraft(self, surface, sx, height, t):
+        """Turned: the column whitened and fading as the gust passes, chevrons pouring down it
+        where they climbed, and the gust spreading along the street at its foot."""
+        k = self.downdraft / DOWNDRAFT_FRAMES          # 1 as it turns, down to 0 as it passes
+        column = launch_beam(self.width, height, (150, 200, 255),
+                             max(2, min(BEAM_STEPS, round(k * BEAM_STEPS))))
+        gfx.blit(surface, column, (int(sx - self.width // 2), int(self.top)),
+                 None, pygame.BLEND_RGB_ADD)
+        wide = int(self.width * 0.3)
+        col = (int(55 + 200 * k), int(25 + 230 * k), 255)
+        for i in range(7):
+            cy = self.top + ((t * 420 + i * height / 7 + self.phase * 20) % height)
+            gfx.line(surface, col, (sx - wide, cy), (sx, cy + 20), 3)
+            gfx.line(surface, col, (sx + wide, cy), (sx, cy + 20), 3)
+        spread = int(self.width * (0.5 + 0.8 * (1.0 - k)))
+        gfx.line(surface, col, (sx - spread, GROUND_Y - 3), (sx + spread, GROUND_Y - 3), 3)
+        for side in (-1, 1):
+            gfx.line(surface, col, (sx + side * self.width // 2, GROUND_Y),
+                     (sx + side * self.width // 2, self.top), 2)
 
 
 # ============================================================================
@@ -7664,6 +7694,7 @@ class SimCore:
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
         self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
         self.spike_staggers = 0         # times a spike bed sprang on one
+        self.downdrafts = 0             # times a vent ridden out slammed one back down
         self.slips = 0                  # Phase Shift eruptions got out of the way of
         self.counters = 0               # blaster shots landed on the Phantom's wind-up
         self.shield_blasts = 0          # catches that went off on a shield
@@ -8369,6 +8400,60 @@ class SimCore:
                 self.particles.emit(bed.x, hurts.top, 18, (255, 90, 120),
                                     speed=(2, 7), life=(12, 26), size=(2, 5), angles=(-160, -20))
 
+    def _ride_vents(self):
+        """The stepped runner's rides: a vent lifted in for DOWNDRAFT_RIDE_FRAMES has been ridden,
+        and turns the moment its rider is out of it -- out of the top or off its side."""
+        p = self.player
+        body = p.get_rect()
+        for v in self.world.vents:
+            if v.spent or v.rider not in (None, self.seat):
+                continue
+            if body.colliderect(v.get_rect()):
+                if p.lifting:
+                    v.rider = self.seat
+                    v.ridden += 1
+            elif v.rider is self.seat and v.ridden >= DOWNDRAFT_RIDE_FRAMES:
+                v.downdraft, v.spent = DOWNDRAFT_FRAMES, True
+                self.sound.play('launch')
+                self.particles.emit(v.x, GROUND_Y - 6, 16, (150, 200, 255),
+                                    speed=(3, 8), life=(10, 22), size=(2, 5), angles=(150, 210))
+                self.particles.emit(v.x, GROUND_Y - 6, 16, (150, 200, 255),
+                                    speed=(3, 8), life=(10, 22), size=(2, 5), angles=(-30, 30))
+
+    def _downdrafts(self, events):
+        """A turned vent's downdraft, and what it does to the Phantom: one in the column -- following
+        its rider up it, as it does whenever the runner is overhead -- is slammed down to the street
+        and staggered (DOWNDRAFT_STAGGER), once a vent, and the rider has the style.  Only one on the
+        screen: the column is mostly behind the runner by then, and a slam in its part off the left
+        edge was a word at the edge with nothing seen.  One hunted in a Reversal is the runner's to
+        strike, as with the city's guns and the spike beds."""
+        quarry = self.seat
+        for v in self.world.vents:
+            if not v.downdraft:
+                continue
+            column = v.get_rect()
+            for e in self.phantoms():
+                if (not e.active or e.buried or e.fleeing > 0 or e.eid in v.slammed
+                        or e.world_x - e.width // 2 < self.camera.x
+                        or not column.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
+                                                              e.width, e.height))):
+                    continue
+                v.slammed.add(e.eid)
+                e.stunned += DOWNDRAFT_STAGGER
+                e.stun_count += 1
+                e.vy = max(e.vy, DOWNDRAFT_SLAM_VY)
+                e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+                self.downdrafts += 1
+                self.seat = v.rider if v.rider in events else quarry
+                ev = events[self.seat]
+                ev['crossfire'] = ev['crossfire'] or 'vent'
+                self._feed_combo(COMBO_STYLE_DOWNDRAFT, ev)
+                self.sound.play('enemy_hit')
+                self.particles.emit(e.world_x, e.y - e.height // 2, 18, (150, 200, 255),
+                                    speed=(3, 8), life=(12, 26), size=(2, 5), angles=(30, 150))
+                self.seat = quarry
+            v.downdraft -= 1
+
     def _trip_on_rubble(self, e):
         """A Phantom running through a field of shards trips and goes down: once per field."""
         if e is None or not e.active or e.stunned > 0 or e.buried or e.y < GROUND_Y - 6:
@@ -8437,7 +8522,7 @@ class SimCore:
         return {'died': False, 'district': None, 'district_reward': None, 'perfect': False, 'setpiece': None,
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
                 'super': None,     # 'reversal', 'banished' or 'escaped'
-                'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom
+                'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom ('spikes', 'vent')
                 'phase': None,     # a Phase Shift's 'mark', 'erupt', and then 'caught' or 'dodged'
                 'shield': None,    # the shield took a hit: 'broke', or 'blast' on the Phantom's catch
                 'blaster': None,   # a runner's shot landed on the Phantom: 'counter', 'point_blank' or 'flinch'
@@ -8498,6 +8583,7 @@ class SimCore:
         self._shots()
         self._crossfire(events[self.seat])
         self._spike_beds(events[self.seat])
+        self._downdrafts(events)
         for seat in runners:
             self.seat = seat
             self._pickups(events[seat])
@@ -8557,6 +8643,7 @@ class SimCore:
         keys = self._trap_input(keys, events)
         self._super_input(keys, events)
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
+        self._ride_vents()
         if self._exposed_perfect(events):
             events['perfect'] = True
         if self.player.dash_started and self._perfect_dash():
@@ -10800,7 +10887,8 @@ class Game:
 
     def _draw_crossfire(self):
         """CROSSFIRE! over the Phantom one of the city's guns just hit; SHIELD BLAST! over one
-        whose catch a shield took; SPIKED! over one a spike bed sprang on."""
+        whose catch a shield took; SPIKED! over one a spike bed sprang on; DOWNDRAFT! over one a
+        vent ridden out slammed down."""
         said = getattr(self, '_crossfire_at', None)
         e = self.enemy
         if said is None or e is None or not self.world_ready:
@@ -10817,6 +10905,8 @@ class Game:
             text = text_surface("POINT BLANK!", 40, NEON_CYAN, alpha)
         elif said[0] == 'spikes':
             text = text_surface("SPIKED!", 40, (255, 90, 120), alpha)  # the spikes' own current
+        elif said[0] == 'vent':
+            text = text_surface("DOWNDRAFT!", 40, (70, 140, 255), alpha)    # a vent's blue, deep enough to read on its white
         else:
             text = text_surface("CROSSFIRE!", 40, NEON_ORANGE, alpha)
         x = int(e.world_x - self.camera.get_x()) - text.get_width() // 2
@@ -14036,13 +14126,17 @@ class Game:
                 "  HOLD JUMP inside it to rise, let go to drop out. The height is yours to pick,",
                 "  and the draught thins near the top, so you arrive rather than overshoot.",
                 "  Fall off the rooftops into one and it catches you.",
+                f"  RIDE ONE OUT and it turns to a DOWNDRAFT behind you for {DOWNDRAFT_FRAMES / 60:g} s: a Phantom",
+                f"  following you up it is slammed to the street and staggered {DOWNDRAFT_STAGGER / 60:g} s.",
+                "  It pays only with the Phantom close behind; far back, it gets there after.",
                 "",
                 "UP THERE the coins come thicker and there are no walls. The risk is the gaps",
                 "  between the rooftops: miss one and you land back on the street, and the coin",
                 "  line you were running breaks your combo.",
                 "",
                 "THE PHANTOM COMES UP THE WAY YOU DO. It cannot fly: with you up out of its reach",
-                "  it takes a pad it runs over and climbs a vent, as you would, and otherwise jumps.",
+                "  it takes a pad it runs over and climbs a vent, as you would, and otherwise jumps",
+                "  -- up into the downdraft, if you rode that vent just ahead of it.",
                 "  Height buys you coins and a clear road -- never safety.",
             ]),
             ("ENEMY AI  (THE PHANTOM)", NEON_RED, [

@@ -604,6 +604,16 @@ UPDRAFT_DRAG = 0.55             # falling through one without holding is slowed 
 UPDRAFT_TAPER = 110             # it eases off over this much of the top of the column
 UPDRAFT_FROM_CHUNK = 6
 UPDRAFT_CHANCE = 0.3            # ...in a chunk that has no pad of its own
+# A vent ridden turns into a downdraft behind its rider (tests/test_vents.py).  Scored 5/10, "bots
+# spend 0.07 s a run in them": met about twice a run with the Phantom 130-600 px behind, it was
+# scenery.  Ridden out, it turns for a moment and slams the Phantom following you up it back down
+# to the street -- so it pays with the Phantom close enough to follow you in, and only then.
+DOWNDRAFT_RIDE_FRAMES = 20      # lifted in it this long is a ride; a street jump's hold (10) is not
+DOWNDRAFT_FRAMES = 24           # turned this long after its rider leaves it: a Phantom at the runner's
+                                # pace is in it then only if it was within the column's width and this
+                                # much running behind -- close, not anywhere on the screen
+DOWNDRAFT_STAGGER = 60          # a Phantom it catches is down this long: a crossfire's
+DOWNDRAFT_SLAM_VY = 14.0        # ...thrown down at this speed at least, so it is seen to fall
 
 POINTS_PER_M = 10
 # ---- where coins and power-ups go -------------------------------------------------------
@@ -644,6 +654,7 @@ COMBO_STYLE_CROSSFIRE = 3       # a Cyber Gun shot or a bomb got out of the way 
 COMBO_STYLE_COUNTER = 5         # a blaster shot landed on the Phantom's wind-up: as a perfect dash
 COMBO_STYLE_POINT_BLANK = 3     # ...or with it right behind
 COMBO_STYLE_SLIP = 3            # a Phase Shift's eruption got out of the way of
+COMBO_STYLE_DOWNDRAFT = 3       # a vent ridden out that slams the Phantom following you up it
 # Each new tier also refills the trap at once (SimCore._feed_combo); TRAP_COOLDOWN stays the floor.
 
 # ---- continues --------------------------------------------------------------------------

@@ -16,7 +16,7 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import (BLASTER_POINT_BLANK_PX, DASH_CHAIN_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
+from phantom_chase.tuning import (BLASTER_POINT_BLANK_PX, DASH_CHAIN_FRAMES, DOWNDRAFT_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
                                   VERSUS_EDGE_PX, VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
                                   VERSUS_EYE_MARGIN, VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
 from phantom_chase.screen import WIDTH
@@ -148,6 +148,7 @@ class RunnerBot:
     CAUGHT_PX = 90                  # the Phantom this close behind: the Reversal, if it is full
     SMASH_PX = 70                   # a bulkhead this near: Breakthrough
     DODGE_BASE, DODGE_KIT = 0.25, 0.6   # a cast it reads is dodged this often, and more with its kit
+    VENT_BASE = 0.3                     # a vent that would turn on the Phantom is ridden this often, all of them with all its kit
 
     def __init__(self, level='normal', seed=0):
         self.level = level
@@ -160,6 +161,7 @@ class RunnerBot:
         self._bomb_wait = 0
         self._trap_frames = 0
         self._reads = {}                    # a Phantom's cast seen: whether this bot dodges it
+        self._vents = {}                    # a vent come to (by its x): whether this bot rides it
         self._frame = None
 
     def _look(self, sim, seat):
@@ -246,6 +248,24 @@ class RunnerBot:
         # was ready, every time, and wore themselves out until a shared screen left them behind.
         # So they wait for it to be fresh, as a player who knows it does -- unless it is now or never.
         gap = seen['chaser']
+
+        # a vent: ridden out, it turns into a downdraft for DOWNDRAFT_FRAMES and slams the Phantom
+        # following the runner up it -- which pays only with the Phantom close enough to be in the
+        # column by then (at the runner's pace: within the column's width and that much running)
+        # and on the screen, which is all it catches.  So with it that near a vent is ridden, as
+        # much as the kit is used, and held until out of it.  Read once a vent, from a stream of
+        # its own, so a run without one plays as it did
+        body = p.get_rect()
+        vent = next((v for v in sim.world.vents if not v.spent and body.colliderect(v.get_rect())), None)
+        if vent is not None:
+            x = round(vent.x)
+            if x not in self._vents:
+                reach = min(vent.width + DOWNDRAFT_FRAMES * max(1.0, p.vx), p.world_x - sim.camera.x)
+                self._vents[x] = (0 < gap < reach and random.Random(f"vent:{self.level}:{self.seed}:{x}").random()
+                                  < self.VENT_BASE + (1 - self.VENT_BASE) * t['kit'])
+            if self._vents[x]:
+                held.add(JUMP)
+
         dash_ready = p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
         fresh = dash_ready and getattr(p, '_since_ready', DASH_CHAIN_FRAMES + 1) > DASH_CHAIN_FRAMES
         shot_ready = p.can_shoot and p.fireball_cooldown == 0

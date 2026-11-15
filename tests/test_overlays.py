@@ -154,7 +154,7 @@ def test_the_shop_is_laid_out_in_the_menus_column(shell):
 
 def test_the_shop_says_what_you_have_with_its_thousands_marked(shell):
     _shop(shell, 2400)
-    assert shell.shop_caption() == "2,400 COINS TO SPEND"
+    assert f"{shell.shop_coins_shown():,}" == "2,400" and "COINS" not in shell.shop_caption()
 
 
 def test_the_shop_has_its_keys_along_the_bottom_and_back_is_one_of_them(shell):

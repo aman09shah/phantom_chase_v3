@@ -46,7 +46,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
-from phantom_chase import blaster_art, coin_art, glyphs, movelist, powerup_art
+from phantom_chase import blaster_art, coin_art, glyphs, icons, movelist, powerup_art
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -14405,6 +14405,7 @@ class Game:
             self.sound.play('click')
         elif row['state'] == 'buy' and avail >= row['price']:
             self.total_coins -= row['price']
+            self._shop_spent = (avail, avail - row['price'], pygame.time.get_ticks() / 1000, row['key'])
             if row['category'] in ('skin', 'blaster'):
                 owned = 'owned_blaster_skins' if row['category'] == 'blaster' else 'owned_skins'
                 self.owned_abilities.setdefault(owned, []).append(row['key'])
@@ -14871,8 +14872,78 @@ class Game:
         self._guide_scroll = max(0, min(self._guide_max_scroll(), getattr(self, '_guide_scroll', 0) + delta))
 
     def shop_caption(self):
-        avail = self.total_coins + (self.player.coins if self.player else 0)
-        return f"{avail:,} COINS TO SPEND"
+        """The small print under the heading: the LOCKER's count of characters, and nothing in
+        the SHOP.  The coins are the coin and the number beside it (_draw_shop_coins): "180
+        COINS TO SPEND" was words where Aman and a friend who played it wanted a picture."""
+        if getattr(self, '_shop_place', 'shop') != 'locker':
+            return ""
+        return f"{len(self.characters())} OF {len(skins.SKINS)} CHARACTERS EARNED"
+
+    SHOP_COUNT_S = 0.4              # a purchase: the count runs down to what is left over this...
+    SHOP_FLY_S = 0.55               # ...and its coins fly from the count into the row, the last landing by this
+    SHOP_FLY_EACH_S, SHOP_FLY_N = 0.35, 5
+    SHOP_COIN_ICON = 26
+
+    def _shop_avail(self):
+        return self.total_coins + (self.player.coins if self.player else 0)
+
+    def _shop_spend_age(self, t):
+        spent = getattr(self, '_shop_spent', None)
+        return None if spent is None else t - spent[2]
+
+    def shop_coins_shown(self, t=None):
+        """The number beside the heading's coin: what you have, run down over SHOP_COUNT_S after a purchase."""
+        t = pygame.time.get_ticks() / 1000 if t is None else t
+        age, avail = self._shop_spend_age(t), self._shop_avail()
+        if age is None or not 0 <= age < self.SHOP_COUNT_S:
+            return avail
+        was, now = self._shop_spent[0], self._shop_spent[1]
+        k = out_cubic(max(0.0, age) / self.SHOP_COUNT_S)
+        return round(was + (now - was) * k)
+
+    def _shop_coins_at(self):
+        """The middle of the heading's coin."""
+        x = MenuSystem.MENU_LEFT + 3
+        caption = self.shop_caption()
+        if caption:
+            x += self.menu._menu_cache()['mono'].size(caption)[0] + 28
+        return x + self.SHOP_COIN_ICON // 2, MenuSystem.COL_RULE_Y + 22
+
+    def shop_flying_coins(self, t=None):
+        """[(x, y, alpha)]: the coins of a purchase on their way from the heading's count into its row."""
+        t = pygame.time.get_ticks() / 1000 if t is None else t
+        age = self._shop_spend_age(t)
+        if age is None or age >= self.SHOP_FLY_S:
+            return []
+        keys = [r['key'] for r in self._shop_rows()]
+        if self._shop_spent[3] not in keys:
+            return []
+        r = self._shop_row_rect(keys.index(self._shop_spent[3]))
+        (sx, sy), (ex, ey) = self._shop_coins_at(), (r.right - 40, r.centery)
+        stagger = (self.SHOP_FLY_S - self.SHOP_FLY_EACH_S) / max(1, self.SHOP_FLY_N - 1)
+        out = []
+        for i in range(self.SHOP_FLY_N):
+            u = (age - i * stagger) / self.SHOP_FLY_EACH_S
+            if not 0 <= u < 1:
+                continue
+            e = in_out_cubic(u)
+            x = sx + (ex - sx) * e + 18 * math.sin(math.pi * u) * (1 if i % 2 else -1)
+            y = sy + (ey - sy) * e - 40 * math.sin(math.pi * u)
+            out.append((x, y, int(255 * min(1.0, (1 - u) * 4))))
+        return out
+
+    def shop_price_share(self, price):
+        """How much of *price* you have, 0-1: the bar under a price in the preview panel."""
+        return max(0.0, min(1.0, self._shop_avail() / price)) if price else 1.0
+
+    def _draw_shop_coins(self):
+        """The coins you have, as the HUD's coin box shows them: the coin, and the number beside it."""
+        cx, cy = self._shop_coins_at()
+        icons.blit(screen, 'coin', (cx, cy), self.SHOP_COIN_ICON)
+        words = f"{self.shop_coins_shown():,}"
+        hud.text_ink(screen, words, 30, NEON_YELLOW, cx + self.SHOP_COIN_ICON // 2 + 8, cy)
+        for x, y, alpha in self.shop_flying_coins():
+            icons.blit(screen, 'coin', (x, y), 18, alpha)
 
     def shop_keys(self):
         on_pad = self.input.last_device == 'pad'
@@ -14903,11 +14974,8 @@ class Game:
         stack of filled boxes with big yellow prices and a boxed BACK over a flat grid -- and
         stepping into it from the menu was stepping into another game."""
         gfx.blit(screen, self._shop_page(), (0, 0))   # solid: nothing of the city behind the shop
-        if getattr(self, '_shop_place', 'shop') == 'locker':
-            self.menu.draw_heading(screen, "LOCKER", f"{len(self.characters())} OF {len(skins.SKINS)} CHARACTERS EARNED"
-                                   f"   {self.shop_caption()}", scrim=False)
-        else:
-            self.menu.draw_heading(screen, "SHOP", self.shop_caption(), scrim=False)
+        locker = getattr(self, '_shop_place', 'shop') == 'locker'
+        self.menu.draw_heading(screen, "LOCKER" if locker else "SHOP", self.shop_caption(), scrim=False)
         self._draw_shop_tabs()
         avail = self.total_coins + (self.player.coins if self.player else 0)
         mono = self.menu._menu_cache()['mono']
@@ -14970,6 +15038,7 @@ class Game:
             gfx.polygon(screen, NEON_CYAN, [
                 (arrow, SHOP_LIST_BOTTOM - 2), (arrow - 7, SHOP_LIST_BOTTOM - 12),
                 (arrow + 7, SHOP_LIST_BOTTOM - 12)])
+        self._draw_shop_coins()                     # last: its coins fly down over the rows
         self._draw_back_strip(self.shop_keys())
 
     @staticmethod
@@ -15507,11 +15576,17 @@ class Game:
             y += 42
 
         if view['price'] is not None:
-            short = view['left'] < 0
-            gfx.blit(screen, text_surface(f"{view['price']:,} coins", 26,
-                                          NEON_RED if short else NEON_YELLOW), (x + 20, panel.bottom - 42))
-            left = (f"{abs(view['left']):,} short" if short else f"{view['left']:,} left after")
-            gfx.blit(screen, text_surface(left, 21, (150, 150, 180)), (x + 210, panel.bottom - 39))
+            # The price as the coin and its number, and under it how much of it you have: the bar
+            # fills as you save up, and is full and green once you can buy it
+            share = self.shop_price_share(view['price'])
+            mid = panel.bottom - 34
+            icons.blit(screen, 'coin', (x + 32, mid), 24)
+            hud.text_ink(screen, f"{view['price']:,}", 28, NEON_YELLOW if share >= 1 else NEON_RED, x + 52, mid)
+            bar = pygame.Rect(x + 20, panel.bottom - 14, w - 40, 5)
+            gfx.rect(screen, (40, 44, 70), bar, border_radius=2)
+            if share > 0:
+                gfx.rect(screen, NEON_GREEN if share >= 1 else NEON_YELLOW,
+                         (bar.x, bar.y, max(4, int(bar.w * share)), bar.h), border_radius=2)
 
     def _shop_row_rect(self, i):
         return pygame.Rect(SHOP_LIST_X, SHOP_LIST_TOP + i * SHOP_ROW_H - self._shop_scroll,

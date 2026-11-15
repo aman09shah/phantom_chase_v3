@@ -181,6 +181,15 @@ def capture(out_dir):
     G.owned_abilities.clear()
     G.open_shop()
     shot("shop")
+    # A purchase: the heading's count running down and its coins flying into the row bought
+    G.total_coins, G._shop_selected = 1500, 0
+    clock["ticks"] = 20_000
+    G._buy(G._shop_rows()[0])
+    for ms in (0, 150, 300, 500):
+        shot(f"shop_buy_{ms:03d}ms", 20_000 + ms)
+    G.total_coins, G._shop_spent = 180, None
+    G.owned_abilities.clear()
+    G.open_shop()
     G.open_guide()
     shot("guide")
     G._guide_scroll = 400

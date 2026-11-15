@@ -13520,6 +13520,11 @@ class Game:
             # window is away: the offer waits for the player to see it.
             if self._window_away:
                 return
+            if getattr(self, '_revive_spend', None) is not None:     # a YES: the potion breaks, then the run goes on
+                self._revive_spend += dt
+                if self._revive_spend >= self.REVIVE_SPEND_S:
+                    self._continue_revive()
+                return
             self.continue_timer -= dt
             if self.continue_timer <= 0:
                 self._continue_decline()
@@ -13589,6 +13594,7 @@ class Game:
                 # Show continue prompt
                 self.state = STATE_CONTINUE
                 self.continue_timer = CONTINUE_TIMER_SECONDS
+                self._revive_spend = None           # no potion breaking yet
                 self._continue_focus = 'yes'    # the option LEFT / RIGHT (or a stick) is on; ENTER takes it
             else:
                 self._game_over()                   # no revive token left
@@ -15735,8 +15741,22 @@ class Game:
 
     # ---- Continue screen ----
 
+    REVIVE_SPEND_S = 0.6            # YES: the potion it spends glows, breaks, and then the run resumes
+    REVIVE_BREAK_AT = 0.3           # ...shattering this far in
+
+    def continue_potions(self):
+        """How many revive tokens the CONTINUE? screen draws: the ones you have, never fewer than none."""
+        return max(0, int(self.revives))
+
+    def _continue_yes(self):
+        """YES: break the potion it spends, and revive once it has (update)."""
+        if self.revives > 0 and getattr(self, '_revive_spend', None) is None:
+            self._revive_spend = 0.0
+            self.sound.play('smash')                      # the bulkhead's break, for glass
+
     def _continue_revive(self):
         """Spend a revive token and resume.  Coins are never touched."""
+        self._revive_spend = None
         if self.revives > 0:
             self.revives -= 1
             self.continues_used += 1
@@ -15755,7 +15775,9 @@ class Game:
             self._begin_countdown()
 
     def _continue_decline(self):
-        """Player declined or timer ran out — go to game over."""
+        """Player declined or timer ran out — go to game over.  Not once YES has broken a potion."""
+        if getattr(self, '_revive_spend', None) is not None:
+            return
         self._game_over()
 
     # The countdown's ring sits clear of the title above it and the bar below.  It was
@@ -15829,15 +15851,11 @@ class Game:
         gfx.rect(screen, timer_col, (bar_x, bar_y, int(bar_w * frac), bar_h), border_radius=5)
         gfx.rect(screen, WHITE, (bar_x, bar_y, bar_w, bar_h), 1, border_radius=5)
 
-        # === Cost info ===
-        cost_text = "Costs one revive token.  Your coins stay yours."
-        cost_surf = self.font.render(cost_text, True, NEON_GREEN)
-        gfx.blit(screen, cost_surf, (cx - cost_surf.get_width() // 2, bar_y + 25))
-
-        # === Continues remaining ===
-        rem_text = f"Revive tokens left after this: {self.revives - 1}"
-        rem_surf = self.font_sm.render(rem_text, True, (150, 150, 170))
-        gfx.blit(screen, rem_surf, (cx - rem_surf.get_width() // 2, bar_y + 58))
+        # === The revive tokens, as potions: the one YES spends glows, and breaks when it is pressed ===
+        focus = getattr(self, '_continue_focus', 'yes')
+        self._draw_continue_potions(cx, bar_y + 46, t, focus == 'yes')
+        keep = self.font_sm.render("Your coins stay yours.", True, (150, 150, 170))
+        gfx.blit(screen, keep, (cx - keep.get_width() // 2, bar_y + 76))
 
         # === YES / NO, as rows with their keys, like every other card ===
         btn_w, btn_h = 220, 56
@@ -15858,11 +15876,49 @@ class Game:
         self._continue_yes_rect = yes_rect
         self._continue_no_rect = no_rect
 
+    CONTINUE_POTION = 40
+
+    def _draw_continue_potions(self, cx, cy, t, offered):
+        """A potion for each revive token you have; the last is the one YES spends.  While it is
+        offered it glows, and once YES is pressed it swells, flashes and shatters into shards."""
+        n, size, gap = self.continue_potions(), self.CONTINUE_POTION, 12
+        spend = getattr(self, '_revive_spend', None)
+        left = cx - (n * size + (n - 1) * gap) / 2 + size / 2
+        pink = (255, 70, 150)
+        for i in range(n):
+            x = left + i * (size + gap)
+            if i < n - 1:
+                icons.blit(screen, 'potion', (x, cy), size, 150)          # kept: there for the next time
+                continue
+            if spend is None:
+                if offered:                                             # the one YES would spend
+                    pulse = 0.5 + 0.5 * math.sin(t * 6)
+                    hud.glow_disc(screen, (x, cy), int(size * 0.62), pink, 150 + 100 * pulse, spread=16)
+                icons.blit(screen, 'potion', (x, cy), size)
+                continue
+            if spend < self.REVIVE_BREAK_AT:                            # swelling, shaking, brightening
+                u = spend / self.REVIVE_BREAK_AT
+                hud.glow_disc(screen, (x, cy), int(size * (0.5 + 0.5 * u)), pink, 160 + 95 * u, spread=16)
+                shake = 3 * u * math.sin(spend * 90)
+                icons.blit(screen, 'potion', (x + shake, cy), int(size * (1 + 0.35 * u)))
+                continue
+            u = (spend - self.REVIVE_BREAK_AT) / (self.REVIVE_SPEND_S - self.REVIVE_BREAK_AT)
+            if u < 0.4:                                                 # the flash it breaks in
+                hud.glow_disc(screen, (x, cy), int(size * (1 + u)), WHITE, 255 * (1 - u / 0.4), spread=18)
+            for k in range(12):                                         # its glass and its pink, flung out
+                a = k * math.tau / 12 + 0.3
+                dist = size * (0.3 + 1.6 * out_cubic(u)) * (1 + 0.25 * (k % 3))
+                sx, sy = x + math.cos(a) * dist, cy + math.sin(a) * dist + 50 * u * u
+                r = 7 * (1 - u) + 1
+                spin = a + u * 8
+                pts = [(sx + math.cos(spin + j * 2.2) * r, sy + math.sin(spin + j * 2.2) * r) for j in range(3)]
+                gfx.polygon(screen, pink if k % 2 else WHITE, pts)
+
     def _handle_continue_click(self, pos):
         """Handle mouse clicks on the continue screen."""
         if hasattr(self, '_continue_yes_rect') and self._continue_yes_rect.collidepoint(pos):
             self.sound.play('click')
-            self._continue_revive()
+            self._continue_yes()
         elif hasattr(self, '_continue_no_rect') and self._continue_no_rect.collidepoint(pos):
             self.sound.play('click')
             self._continue_decline()
@@ -16713,7 +16769,7 @@ class Game:
                         self.to_menu()
                     return keep_running         # taken: not passed on to the menu it opened
             elif self.state == STATE_CONTINUE:
-                if event.key == pygame.K_y: self._continue_revive()
+                if event.key == pygame.K_y: self._continue_yes()
                 elif event.key == pygame.K_n: self._continue_decline()
                 elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
                     # YES / NO from the keys or a pad's stick, as on the game-over card: it was mouse-only
@@ -16723,7 +16779,7 @@ class Game:
                         self.sound.play('click')
                 elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     if getattr(self, '_continue_focus', 'yes') == 'yes':
-                        self._continue_revive()
+                        self._continue_yes()
                     else:
                         self._continue_decline()
                     return keep_running         # taken: not passed on to the card it opened

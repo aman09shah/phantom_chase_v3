@@ -167,6 +167,12 @@ def capture(out_dir):
     G.state = g.STATE_CONTINUE
     G.continue_timer = 6.4
     shot("continue")
+    # YES pressed: the potion it spends swelling, then shattering, before the run resumes
+    revives, G.revives = G.revives, 2
+    for ms in (150, 340, 480):
+        G._revive_spend = ms / 1000
+        shot(f"continue_yes_{ms:03d}ms")
+    G._revive_spend, G.revives = None, revives
     G._game_over()
     shot("game_over")
 

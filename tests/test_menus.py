@@ -698,6 +698,7 @@ def test_a_pad_s_stick_reaches_no_and_back_and_a_takes_yes(g):
     stick(-1.0)
     assert g._continue_focus == "yes"
     g.handle_event(pg.event.Event(pg.JOYBUTTONDOWN, joy=0, instance_id=0, button=0))
+    _settle(g, game.Game.REVIVE_SPEND_S + 0.05)          # the potion breaks, then the run goes on
     assert g.revives == 0 and g.state != game.STATE_GAME_OVER
 
 
@@ -709,3 +710,43 @@ def test_the_continue_screen_lights_the_option_in_focus(g, monkeypatch):
     monkeypatch.setattr(game, "mouse_pos", lambda: (-1, -1))
     g.draw()
     assert lit == [("YES", False), ("NO", True)]
+
+
+# The CONTINUE? screen shows the revive tokens as potions, and YES shatters the one it spends
+# before the run resumes (visuals group 1, item 22).
+
+def _settle(g, seconds):
+    for _ in range(int(round(seconds * 60))):
+        g.update(1 / 60)
+
+
+def test_yes_shatters_the_potion_first_and_the_run_resumes_after(g):
+    _continue_screen(g)
+    g.handle_event(_keydown(pg.K_y))
+    assert g.state == game.STATE_CONTINUE and g.revives == 1      # the potion is breaking
+    assert g.continue_potions() == 1
+    _settle(g, game.Game.REVIVE_SPEND_S / 2)
+    assert g.state == game.STATE_CONTINUE
+    _settle(g, game.Game.REVIVE_SPEND_S / 2 + 0.05)
+    assert g.state == game.STATE_COUNTDOWN and g.revives == 0
+
+
+def test_the_offer_does_not_run_out_while_the_potion_breaks(g):
+    _continue_screen(g)
+    g.continue_timer = 0.05
+    g.handle_event(_keydown(pg.K_RETURN))
+    _settle(g, game.Game.REVIVE_SPEND_S + 0.05)
+    assert g.state == game.STATE_COUNTDOWN
+
+
+def test_no_cannot_take_back_a_yes(g):
+    _continue_screen(g)
+    g.handle_event(_keydown(pg.K_y))
+    g.handle_event(_keydown(pg.K_n))
+    _settle(g, game.Game.REVIVE_SPEND_S + 0.05)
+    assert g.state == game.STATE_COUNTDOWN and g.revives == 0
+
+
+def test_the_potions_drawn_are_never_fewer_than_none(g):
+    g.revives = -1
+    assert g.continue_potions() == 0

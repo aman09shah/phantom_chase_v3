@@ -28,7 +28,7 @@ def g(shell, monkeypatch):
     shell.owned_abilities.clear()
     shell.reset_game()
     shell.open_shop()
-    shell._shop_spent = None
+    shell._shop_spent = shell._shop_stamp = None
     return shell
 
 
@@ -96,3 +96,45 @@ def test_the_price_bar_is_the_share_of_the_price_you_have(g):
     assert g.shop_price_share(600) == pytest.approx(0.7)
     g.total_coins = 9000
     assert g.shop_price_share(600) == 1.0
+
+
+# ---- 29: the rows: an icon, the level as pips, and a stamp on a purchase ------------------------
+
+def test_every_row_the_shop_sells_has_its_icon(g):
+    from phantom_chase import icons
+    for tab, _ in game.SHOP_TABS:
+        g._open_shop_tab(tab)
+        for row in g._shop_rows():
+            assert row.get("icon") in icons.NAMES, row["key"]
+
+
+def test_a_line_s_row_carries_its_level_and_its_name_alone_for_the_pips(g):
+    levels = next(lv for k, _n, _c, lv in game.SHOP_ITEMS if k == "dash")
+    row = _row(g, "dash")
+    assert row["name"] == "Phase Dash" and row["levels"] == len(levels)
+    assert row["level"] == g._owned_level("dash")
+    g.total_coins = 10_000
+    _buy(g, "dash")
+    assert _row(g, "dash")["level"] == row["level"] + 1
+
+
+def test_a_purchase_slams_its_stamp_onto_the_row_and_it_goes(g):
+    g.total_coins = 10_000
+    _buy(g, "shoot", at_ms=5_000)
+    key, word, age = g.shop_stamp(5.1)
+    assert key == "shoot" and word == "UPGRADED" and age == pytest.approx(0.1)
+    assert g.shop_stamp(5.0 + game.Game.SHOP_STAMP_S + 0.01) is None
+
+
+def test_a_one_run_item_is_stamped_bought_not_upgraded(g):
+    g.total_coins = 10_000
+    g._open_shop_tab("upgrades")
+    _buy(g, "spare_pip", at_ms=1_000)
+    assert g.shop_stamp(1.2)[1] == "BOUGHT"
+
+
+def test_nothing_is_stamped_when_nothing_is_bought(g):
+    g.total_coins = 0
+    g._shop_stamp = None
+    assert not g._buy(_row(g, "shoot"))
+    assert g.shop_stamp(0.1) is None

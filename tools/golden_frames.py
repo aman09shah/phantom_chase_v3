@@ -181,14 +181,18 @@ def capture(out_dir):
     G.owned_abilities.clear()
     G.open_shop()
     shot("shop")
-    # A purchase: the heading's count running down and its coins flying into the row bought
+    # A purchase: the heading's count running down, its coins flying into the row bought, and
+    # UPGRADED slammed onto the row, shards flying off it
     G.total_coins, G._shop_selected = 1500, 0
     clock["ticks"] = 20_000
     G._buy(G._shop_rows()[0])
     for ms in (0, 150, 300, 500):
         shot(f"shop_buy_{ms:03d}ms", 20_000 + ms)
-    G.total_coins, G._shop_spent = 180, None
+    G.total_coins, G._shop_spent, G._shop_stamp = 180, None, None
     G.owned_abilities.clear()
+    G.open_shop()
+    G._open_shop_tab("upgrades")
+    shot("shop_upgrades")
     G.open_shop()
     G.open_guide()
     shot("guide")

@@ -308,11 +308,39 @@ HUNTER_PACE_NEAR, HUNTER_PACE_RAMP = 0, 60     # the Hunter's: it settles inside
 # ~4 px a frame on a runner doing 7, so each shot, trap or knock cost it five seconds of an empty
 # street (tests/test_catch_up.py).  Scaled by the difficulty's 'catchup'; none on a first run.
 PHANTOM_CATCHUP_MULT = 2.0
-PHANTOM_CATCHUP_RAMP = 300
+PHANTOM_CATCHUP_RAMP = 450
 # ...and it is never further off the screen than this: stunned or thrown back out of sight it is
 # carried along the street behind the runner.  A stun buys its own length and the room it opened
 # on the screen; what it bought beyond that was only how long the street stayed empty.
 PHANTOM_LEASH_PX = 300
+# ...but not while a stun or a throw holds it, nor for this long after: the room a stun or a trap
+# earned is kept, where the leash used to carry a locked Phantom along and have it back on the
+# screen 0.8 s after a 3 s lock (Aman, 16 November, on HARD: "it still catches up in the very next
+# moment").
+PHANTOM_LEASH_GRACE = 30
+# ...within reason: stun after stun out of sight (a gate, the Cyber Gun, a bomb, the Reversal's
+# banish) left the street empty for 8-13 s, so even then it is never further off than this.
+PHANTOM_LEASH_FAR_PX = 700
+# Out of a stun of at least PHANTOM_GETUP_MIN frames it gets up: for PHANTOM_GETUP_FRAMES it runs at
+# PHANTOM_GETUP_SLOW of its pace, easing back to full, with no catch-up, drawn stumbling.  A 1 s
+# point-blank stun opens ~5.6 m, so without it the street was empty for 0.65 s after one.
+PHANTOM_GETUP_FRAMES = 90
+PHANTOM_GETUP_SLOW = 0.4
+PHANTOM_GETUP_MIN = 30
+# Its return from out of sight, after at least this long unseen, is told: the left edge flashes
+# red and the tell sounds; and while it sprints at more than this much of its catch-up it trails
+# speed streaks.
+PHANTOM_RETURN_UNSEEN_FRAMES = 30
+PHANTOM_RETURN_FLASH_FRAMES = 12
+PHANTOM_STREAK_SURGE = 1.1
+# A stun that starts within STUN_FATIGUE_WINDOW of the end of the last one (or while one holds it)
+# is RESISTED: STUN_FATIGUE_MULT as long.  With the catch-up keeping it near, a strong HARD player
+# had it stunned 37-40% of a run, stun after stun -- the stun-lock the chase rules out.  The Neural
+# Blaster's stack on a Phantom it holds is one stun and is never cut; the trap's blast and a perfect
+# dash, the stuns set up on purpose, are never weakened (but open the window); a catch's own stagger
+# does not count.
+STUN_FATIGUE_WINDOW = 180
+STUN_FATIGUE_MULT = 0.5
 PHANTOM_SPRINT_HYSTERESIS = 180 # the scripted chase sprints past its gap and keeps the pace until this inside it
 # With the player overhead it used to turn round every frame and shiver 1.4px each way.
 PHANTOM_DEADZONE = 6            # px either side of the player it treats as "there"
@@ -859,11 +887,13 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # HARD bot's expected best of ten is 64.6k on NORMAL and 53.8k on HARD (x1.20 to even it), and
 # the NORMAL bot's is 27.3k on NORMAL and 33.2k on EASY (x0.82).  The x1.5 / x0.75 these replace
 # put a best on HARD 25-35% ahead for everyone.  Changing them means raising SCORE_VERSION.
+# HARD's 'catchup' was 1.5: out of sight it ran at 2.5x its sprint, and Aman found it back "in the
+# very next moment almost immediately" (16 November); 1.2 left the maxed bot's stunned share as it was.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
     'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'score': 0.8},
     'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'score': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.5, 'score': 1.2},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.2, 'score': 1.2},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

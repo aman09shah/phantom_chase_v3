@@ -87,7 +87,8 @@ def test_sim_step_never_touches_game_state(shell):
     shell.player.health = 1
     events = shell.sim.step(1 / 60, game.pygame.key.get_pressed())
     assert set(events) == {"died", "district", "district_reward", "perfect", "setpiece", "adrenaline", "caught",
-                           "trap", "jammed", "trap_payout", "combo", "super", "strike", "crossfire", "phase", "shield", "blaster", "blaster_stack"}
+                           "trap", "jammed", "trap_payout", "combo", "super", "strike", "crossfire", "phase", "shield", "blaster", "blaster_stack",
+                           "resisted", "returning"}
     assert shell.state == game.STATE_PLAYING
 
 

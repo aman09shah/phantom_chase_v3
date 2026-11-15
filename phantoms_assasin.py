@@ -3055,6 +3055,15 @@ class ChaserEnemy:
         # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
         self.pace_scale = self.trick_scale = self.shot_scale = self.catchup_scale = 1.0
         self.leashed = 0                # frames it was carried along out of sight
+        self.leash_wait = 0             # frames the leash still waits after a stun or a throw
+        self.getup = 0                  # frames left getting up after a stun: slower, stumbling
+        self._held = 0                  # frames the stun that holds it has run
+        self._given = False             # ...and whether it was given it (stun()), not a catch's own stagger
+        self.fatigue = 0                # frames left in which a new stun is RESISTED
+        self.resisted = False           # a stun was resisted since the step last said so
+        self.resisted_count = 0
+        self.surge = 1.0                # times its own sprint it is going: streaks above PHANTOM_STREAK_SURGE
+        self.unseen = 0                 # frames it has been out of sight behind the screen (SimCore)
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
         self.jammed = 0
@@ -3227,6 +3236,11 @@ class ChaserEnemy:
         """
         name = self.ACTIONS[action_idx]
         self.current_action = name
+        self._apply(name)
+        if self.getup > 0:                  # getting up: slower, easing back to its pace
+            self.target_vx *= self._getup_pace()
+
+    def _apply(self, name):
         # How hard to go at the player: less the nearer it is to on top of them, down to
         # nothing.  Full speed one way or the other turned it round every frame and it
         # shivered.  On their level the easing is short enough to sit inside the catch
@@ -3265,7 +3279,7 @@ class ChaserEnemy:
         """How many times its sprint it makes off the screen behind the runner (1 on it): the
         chase is what is seen, so ground lost out of sight is made up fast.  Not in a rage,
         which is its own pace, and not on a newcomer."""
-        if self.rage_active:
+        if self.rage_active or self.getup > 0:
             return 1.0
         off = min(1.0, max(0.0, (self._last_dx - SPAWN_X) / PHANTOM_CATCHUP_RAMP))
         return 1.0 + (PHANTOM_CATCHUP_MULT - 1.0) * self.catchup_scale * (1.0 - self.newcomer) * off
@@ -3708,6 +3722,34 @@ class ChaserEnemy:
         ease = s * s * (3 - 2 * s)
         return self.world_x + dx * ease, self.y + dy * ease - arc * math.sin(math.pi * s)
 
+    def stun(self, frames, weaken=True):
+        """Stunned *frames* by something the runner did, or the city: RESISTED (STUN_FATIGUE_MULT as
+        long) if it starts within STUN_FATIGUE_WINDOW of the last such stun ending, or while one holds
+        it.  *weaken* False for the stuns set up on purpose -- the trap's blast, a perfect dash -- which
+        are never cut but open the window all the same.  Returns the frames it was given."""
+        if weaken and self.fatigue > 0:
+            frames = max(1, round(frames * STUN_FATIGUE_MULT))
+            self.resisted = True
+            self.resisted_count += 1
+        self.stunned = max(self.stunned, frames)
+        self.fatigue = max(self.fatigue, self.stunned + STUN_FATIGUE_WINDOW)
+        self.getup = 0
+        self._given = True
+        return frames
+
+    def _stun_tick(self):
+        """A frame of a stun served: one it was given (not a catch's own stagger) and long enough
+        to go down for ends in getting up."""
+        self._held += 1
+        if self.stunned <= 0:
+            if self._held >= PHANTOM_GETUP_MIN and self._given and self.pilot is None:
+                self.getup = PHANTOM_GETUP_FRAMES
+            self._held, self._given = 0, False
+
+    def _getup_pace(self):
+        """The share of its pace it has getting up: PHANTOM_GETUP_SLOW at first, easing to all of it."""
+        return PHANTOM_GETUP_SLOW + (1.0 - PHANTOM_GETUP_SLOW) * (1.0 - self.getup / PHANTOM_GETUP_FRAMES)
+
     def jam(self, frames):
         """A trap sprung: JAMMED for *frames*, and EXPOSED.  It keeps chasing at full pace, but
         every trick it has stops at once -- the ability running ends (its banner with it), a
@@ -3782,9 +3824,15 @@ class ChaserEnemy:
 
     def _leash(self, player, platforms, obstacles):
         """Never further off the screen behind the runner than PHANTOM_LEASH_PX: carried along
-        the open street out of sight, whatever state it is in.  (A person's Phantom is theirs to
+        the open street out of sight -- except while a stun or a throw holds it and for
+        PHANTOM_LEASH_GRACE after, so the room those earned is kept, up to PHANTOM_LEASH_FAR_PX.  (A person's Phantom is theirs to
         keep up with, and one under the street is where its rift is.)"""
-        back = player.world_x - SPAWN_X - PHANTOM_LEASH_PX
+        if self.stunned > 0 or self.knockback > 0:
+            self.leash_wait = PHANTOM_LEASH_GRACE   # the room a stun or a throw earns is kept...
+        elif self.leash_wait > 0:
+            self.leash_wait -= 1                # ...and a moment after it, to be seen running back
+        held = self.leash_wait > 0              # ...within PHANTOM_LEASH_FAR_PX
+        back = player.world_x - SPAWN_X - (PHANTOM_LEASH_FAR_PX if held else PHANTOM_LEASH_PX)
         if self.pilot is not None or self.phase_shift_active or self.world_x >= back:
             return
         self.world_x, self.y = self._street_near(back, platforms, obstacles)
@@ -3828,12 +3876,14 @@ class ChaserEnemy:
                 self.blast_kind = None
         if self.stunned > 0 and self.locked:
             self.stunned -= 1; self.vx = 0.0    # the lock: held still on its own...
+            self._stun_tick()
             self.pounce_tell = self.pouncing = 0
             self.shot_charge = 0
             if self.knockback > 0:              # ...but a trap's blast still throws it (Aman, 16 November)
                 self._knock()
         elif self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
+            self._stun_tick()
             self.pounce_tell = self.pouncing = 0    # a stun spoils a pounce
             self.shot_charge = 0            # a stun spoils a charging shot, as it does a tell
             if self.knockback > 0:
@@ -4058,6 +4108,12 @@ class ChaserEnemy:
                 fb.active = False
             if not fb.active: self.fireballs.remove(fb)
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
+        # how many times its own sprint it is going: above PHANTOM_STREAK_SURGE, as it comes back
+        # at its catch-up and is still carrying that speed onto the screen, it trails streaks
+        self.surge = 1.0 if self.stunned > 0 else abs(self.vx) / max(0.1, self.speed * self.sprint_mult)
+        if self.fatigue > 0: self.fatigue -= 1
+        if self.getup > 0 and self.stunned <= 0:
+            self.getup -= 1
         if self.jammed > 0:
             self.jammed -= 1
             if not self.jammed:
@@ -4095,7 +4151,7 @@ class ChaserEnemy:
                 self.shield_blasted = True
                 self.stun_count += 1
                 self.knockback = SHIELD_BLAST_PX
-                self.stunned = max(self.stunned, SHIELD_BLAST_STUN)
+                self.stun(SHIELD_BLAST_STUN)
                 self._knock()
                 return True
             # The catch sets off an Adrenaline Rush around the runner (SimCore.adrenaline),
@@ -4128,6 +4184,7 @@ class ChaserEnemy:
         and each stack hits heavier -- the cage at the second, the lock at the third."""
         self.stunned = min(BLASTER_STUN_CAP, self.stunned + FIREBALL_STUN_BURST)
         self.blast_hold = self.stunned
+        self.fatigue = max(self.fatigue, self.stunned + STUN_FATIGUE_WINDOW)    # one stun: never cut
         self.blast_stack += 1
         self.blast_event = self.blast_kind
         lock = self.blast_stack >= BLASTER_LOCK_STACK
@@ -4175,7 +4232,7 @@ class ChaserEnemy:
                     self.blast_kind, self.blast_stack = self.blast_event, 1
                 else:
                     self.blast_kind, self.blast_stack = None, 0
-                self.stunned = fb.stun
+                self.stun(fb.stun)
                 self.blast_hold = self.stunned
                 self.blast_fx = ('stun', blaster_art.IMPACT_FRAMES['stun'])
                 self.shot_charge = 0
@@ -4244,6 +4301,18 @@ class ChaserEnemy:
         frac = min(1.0, self.stunned / max(1, self.blast_hold))
         blaster_art.stun_ring(surface, sx, self.stun_ring_at()[0], frac, tier, self.blast_stack, tick)
 
+    def _draw_streaks(self, surface, feet, t, flip):
+        """Speed lines trailing it while it sprints at its catch-up, longer the harder it goes."""
+        reach = min(1.0, (self.surge - 1.0) / max(0.01, PHANTOM_CATCHUP_MULT - 1.0))
+        back = 1 if flip else -1                # behind it: the side it is running from
+        for i, up in enumerate((20, 35, 50)):
+            wob = (int(t * 60) + i * 5) % 10
+            length = int((50 + 40 * reach) * (0.75 + 0.05 * wob))
+            x0 = feet[0] + back * (self.width // 2 + 2 + (i % 2) * 6)
+            y = feet[1] - up
+            gfx.line(surface, (255, 70, 100), (x0, y), (x0 + back * length, y), 3)
+            gfx.line(surface, (255, 220, 225), (x0, y), (x0 + back * length // 2, y), 1)
+
     def _draw_body(self, surface, cam_x, t):
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
@@ -4301,10 +4370,17 @@ class ChaserEnemy:
                 return
 
             fill, edge_col = self._palette(t)
+            if self.surge > PHANTOM_STREAK_SURGE and self.stunned <= 0:
+                self._draw_streaks(surface, feet, t, flip)
 
             # Winding up: it crouches and its eyes flare, for as long as the tell lasts
             tell = 1 - self.telegraph_timer / PHANTOM_TELL_FRAMES if self.telegraph_timer > 0 else 0.0
             step = crouch_step(tell)
+            rising = self.getup / PHANTOM_GETUP_FRAMES if self.getup > 0 and self.stunned <= 0 else 0.0
+            if rising and not tell:             # getting up: hunched, straightening as it finds its feet
+                step = crouch_step(0.75 * rising)
+                if self.on_ground and int(t * 60) % 14 < 7 and rising > 0.25:
+                    feet = (feet[0] + (-2 if flip else 2), feet[1])     # a stumbling step forward
             if self.on_ground:
                 gfx.blit(surface, alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
                              (feet[0] - (self.width + 16) // 2, feet[1] - 2))
@@ -4326,6 +4402,13 @@ class ChaserEnemy:
                 eye_col = tuple(min(255, int(c + (255 - c) * tell)) for c in eye_col)
             self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * tell), int(60 + 60 * pulse), flip)
             self._draw_shot_charge(surface, feet)
+
+            # Getting up: the last of the stars, fewer and fading as it finds its feet
+            if rising > 0.4:
+                for i in range(2):
+                    star_x = sx + math.sin(t * 6 + i * 3.1) * 16
+                    star_y = self.y - self.height * crouch_scale(step)[1] - 12 + math.cos(t * 6 + i * 3.1) * 4
+                    gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 2)
 
             # Stunned stars: a stun's, the blaster's first among them (a stack is caged instead)
             if self.stunned > 0 and tier < 2:
@@ -8066,7 +8149,7 @@ class SimCore:
     def _stagger_perfect(self, e):
         """The perfect dash lands on *e*: it staggers, and the dash never tires."""
         p = self.player
-        e.stunned = PERFECT_DASH_STUN
+        e.stun(PERFECT_DASH_STUN, weaken=False)
         e.stun_count += 1                       # a stun like any other, to whoever counts them
         e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
         # Timing, not spamming: a perfect dash never tires
@@ -8382,7 +8465,7 @@ class SimCore:
         if e.is_echo:
             e.life = 0                              # it bursts: gone on its next turn
         elif e.pilot is None:
-            e.stunned = max(e.stunned, TRAP_BLAST_STUN)
+            e.stun(TRAP_BLAST_STUN, weaken=False)
             e.stun_count += 1
             e.knockback = max(e.knockback, TRAP_BLAST_PX)
         self.jams += 1
@@ -8481,7 +8564,7 @@ class SimCore:
                                                             e.width, e.height))):
                     continue
                 gate.zapped.add(e.eid)         # by its number: an id() is gone once a run is put back
-                e.stunned = LASER_GATE_STAGGER
+                e.stun(LASER_GATE_STAGGER)
                 e.stun_count += 1
                 e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
                 self.laser_zaps += 1
@@ -8509,7 +8592,7 @@ class SimCore:
                 what = 'bomb'
             if what is None:
                 continue
-            e.stunned = CROSSFIRE_STUN
+            e.stun(CROSSFIRE_STUN)
             e.stun_count += 1
             e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
             self.crossfires += 1
@@ -8611,7 +8694,7 @@ class SimCore:
         for field in self.rubble:
             if field.armed and field.covers(e.world_x):
                 field.armed = False
-                e.stunned = BULKHEAD_STAGGER
+                e.stun(BULKHEAD_STAGGER)
                 e.stun_count += 1
                 e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
                 self.sound.play('perfect')
@@ -8679,6 +8762,8 @@ class SimCore:
                 'blaster_stack': 0,  # ...and, of an earned stun, how many of the round's shots are now in it
                 'strike': None,    # which strike of the hunt just landed: 1, 2, ...
                 'caught': False,   # the Phantom caught them and it cost them (a shield takes it)
+                'resisted': False, # a stun landed on the Phantom soon after the last: RESISTED, cut short
+                'returning': False,  # it is back on the screen from out of sight (PHANTOM_RETURN_UNSEEN_FRAMES)
                 'combo': None}     # ('tier', multiplier) reached, or ('lost', 'hit' or 'clock', length)
 
     def step(self, dt, keys):
@@ -9042,6 +9127,9 @@ class SimCore:
         self.score = score_breakdown(self.player, self.owned_abilities, self.play_level)['total']
         if watch and self.seat is self.seats[0]:
             watch(body_before, hunter_body_state(self.player))
+        e = self.enemy
+        if e is not None and self.seat is self.seats[0]:
+            events['resisted'], e.resisted = e.resisted, False
 
         if self.player.shield_broke:            # it took a hit and broke: heard and seen
             p = self.player
@@ -9076,6 +9164,16 @@ class SimCore:
         self.seat = self._quarry(e)
         e.update(self.player, self.world.platforms, self.particles, int(self.difficulty),
                  self.game_time, self.world.obstacles, pads=self.world.pads, vents=self.world.vents)
+        if e.getup > PHANTOM_GETUP_FRAMES // 4 and e.getup % 14 == 0 and e.on_ground and e.stunned <= 0:
+            self.particles.emit(e.world_x, e.y - 4, 5, (150, 140, 160), speed=(1, 3), life=(10, 20),
+                                size=(2, 4), angles=(200, 340))     # the dust of its stumbling steps
+        if e is self.enemy and e.pilot is None:     # back on the screen from out of sight: told
+            if e.world_x + e.width / 2 >= self.camera.get_x():
+                if e.unseen >= PHANTOM_RETURN_UNSEEN_FRAMES and not e.buried and not e.phase_shift_active:
+                    events[self.seat]['returning'] = True
+                e.unseen = 0
+            else:
+                e.unseen += 1
         if e.pad_fired is not None:     # it took a pad: heard and seen as the runner's is
             pad = e.pad_fired
             self.sound.play('launch')
@@ -10522,6 +10620,8 @@ class Game:
         self._banner_held = {}          # name -> seconds it has been waiting for the slot
         self._mouse_aim = False         # the mouse has moved this run: it aims the trap
         self._jam_word = None           # ('phantom' or 'echo', game time) of the last trap sprung
+        self._return_at = None          # game time the Phantom came back on the screen from out of sight
+        self._resist_at = None          # game time a stun on it was last RESISTED
         self._payout = None             # (coins, game time) of the last exposed perfect dash
 
     def _init_world(self):
@@ -11002,6 +11102,55 @@ class Game:
         mx, my = mouse_pos()
         ox, oy = self.sim.trap_origin()
         return ('point', mx + self.camera.x - ox, my - oy)
+
+    RETURN_FLASH_W = 56             # px of the left edge that flashes red as the Phantom comes back
+    RESIST_WORD_S = 0.9
+
+    def _return_news(self, events):
+        """The Phantom back on the screen from out of sight: the left edge flashes red and the tell
+        sounds, so it reads as the hunter closing in and not a teleport.  A stun it RESISTED is said
+        over it."""
+        if events.get('returning'):
+            self._return_at = self.game_time
+            self.sound.play('phantom_tell')
+        if events.get('resisted'):
+            self._resist_at = self.game_time
+
+    def _draw_return_flash(self):
+        """A red flare up the screen's left edge, fading over PHANTOM_RETURN_FLASH_FRAMES.  Only the
+        edge: nothing else on the screen is touched, and the background is never dimmed."""
+        at = getattr(self, '_return_at', None)
+        if at is None or self.state != STATE_PLAYING:
+            return
+        age = self.game_time - at
+        life = PHANTOM_RETURN_FLASH_FRAMES / 60
+        if not 0 <= age < life:
+            return
+        fade = 1.0 - age / life
+        strips = 7
+        w = self.RETURN_FLASH_W // strips
+        for i in range(strips):
+            a = int(200 * fade * (1 - i / strips)) // 8 * 8
+            if a > 0:
+                gfx.blit(screen, alpha_rect(w, HEIGHT, (255, 40, 60, a)), (i * w, 0))
+        gfx.rect(screen, (255, 120, 130), (0, 0, 3, HEIGHT))
+
+    def _draw_resisted(self):
+        """RESISTED over the Phantom, rising and fading, when a stun on it was cut short."""
+        at = getattr(self, '_resist_at', None)
+        e = self.enemy
+        if at is None or e is None or not self.world_ready or self.state != STATE_PLAYING:
+            return
+        age = self.game_time - at
+        if not 0 <= age < self.RESIST_WORD_S:
+            return
+        x, top = int(e.world_x - self.camera.get_x()), int(e.y - e.height)
+        if not -40 <= x <= WIDTH + 40:
+            return
+        alpha = max(16, int(255 * min(1.0, (self.RESIST_WORD_S - age) / 0.3)) // 16 * 16)
+        text = text_surface("RESISTED", 30, (200, 220, 255), alpha)
+        y = top - 44 - int(age * 26)
+        gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x - text.get_width() // 2)), y))
 
     def _trap_news(self, events):
         """What the step said about the trap: thrown retires its tip, sprung puts JAMMED! over the
@@ -13397,6 +13546,7 @@ class Game:
         self._trap_news(events)
         self._super_news(events)
         self._crossfire_news(events)
+        self._return_news(events)
         self.reading.frame(self.game_time, hunter_events(body_before, hunter_body_state(self.player)),
                            self.player.world_x - self.enemy.world_x,
                            self.enemy.contact_count > catches_before, self.player.has_move('dash'))
@@ -13512,6 +13662,8 @@ class Game:
             if said is not None and self.world_ready:
                 self._draw_word_over_runner(said[0], self.SUPER_RGB, said[1])
             self._draw_jam_words()
+            self._draw_resisted()
+            self._draw_return_flash()
             self._draw_crossfire()
             self._draw_mission_news()
             self._draw_tip()
@@ -14404,6 +14556,10 @@ class Game:
                 "for one shot, or hold for a burst. A shot on a Phantom it holds stacks on the stun, up to",
                 f"{blaster_stack_stun(len(BLASTER_CHARGES_BY_LEVEL)) / 60:g} s: the second cages it, the third locks it still.",
                 "After using an ability it has to cool down before the next one.",
+                "",
+                f"Out of sight behind you it catches up fast, never more than {PHANTOM_LEASH_PX // PX_PER_M} m back ({PHANTOM_LEASH_FAR_PX // PX_PER_M} m",
+                f"  just after a stun or a throw), and the left edge flashes red as it returns. A stun within",
+                f"  {STUN_FATIGUE_WINDOW / 60:g} s of the last is RESISTED: {STUN_FATIGUE_MULT:.0%} as long (not the trap, a perfect dash or a stack).",
             ]),
             ("THREATS", NEON_ORANGE, [
                 f"CYBER GUN  (from {districts.DISTRICTS[CYBER_GUN_FROM_DISTRICT].name})",

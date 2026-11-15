@@ -116,13 +116,62 @@ def test_without_the_catch_up_the_same_ground_takes_longer(sim, monkeypatch):
     assert _frames_back(sim) > 60
 
 
-def test_it_is_never_further_off_the_screen_than_its_leash_even_stunned(sim):
+# ---- room earned stays earned (Aman, 16 November, HARD) -----------------------------------------
+# "It still catches up in the very next moment almost immediately": stunned or thrown, it was carried
+# along on the leash, so a 3 s lock left it back on the screen 0.8 s after the lock ended, wherever the
+# lock had left it.  The leash now waits out a stun, a throw, and PHANTOM_LEASH_GRACE after them.
+
+def test_stunned_it_keeps_the_room_the_stun_earned(sim):
     p, e = sim.player, sim.enemy
-    e.world_x, e.stunned = p.world_x - 1500, 120
+    e.world_x, e.vx, e.knockback, e.stunned = p.world_x - 100, 0.0, 0, 120
+    at = e.world_x
+    for _ in range(110):
+        sim.step(1 / 60, NONE)
+    assert e.world_x == pytest.approx(at, abs=2)                    # where it was hit, not carried along
+    assert p.world_x - e.world_x > game.SPAWN_X + tuning.PHANTOM_LEASH_PX
+
+
+def test_a_trap_s_blast_is_kept_in_full(sim):
+    p, e = sim.player, sim.enemy
+    e.world_x, e.vx, e.stunned = p.world_x - 300, 0.0, 0
+    at = e.world_x
+    sim._jam(e, sim._events())
+    for _ in range(30):
+        sim.step(1 / 60, NONE)
+    assert e.world_x <= at - tuning.TRAP_BLAST_PX + 2               # BLASTED BACK! +8 m, all 8 of it
+
+
+def test_the_leash_takes_it_again_once_the_grace_after_a_stun_is_over(sim):
+    p, e = sim.player, sim.enemy
+    e.world_x, e.vx, e.stunned = p.world_x - 800, 0.0, 30
+    for _ in range(30 + tuning.PHANTOM_LEASH_GRACE - 5):
+        sim.step(1 / 60, NONE)
+    assert e.leash_wait > 0                                         # still its own room
+    for _ in range(10):
+        sim.step(1 / 60, NONE)
+    assert e.leash_wait == 0
+    e.world_x = p.world_x - 3000
+    sim.step(1 / 60, NONE)
+    assert p.world_x - e.world_x <= game.SPAWN_X + tuning.PHANTOM_LEASH_PX + 20
+    assert e.leashed > 0
+
+
+def test_even_stunned_it_is_never_further_off_than_the_far_leash(sim):
+    """Stun after stun out of sight left the street empty for 8-13 s of a NORMAL bot's run."""
+    p, e = sim.player, sim.enemy
+    e.world_x, e.stunned = p.world_x - 5000, 120
+    for _ in range(100):
+        sim.step(1 / 60, NONE)
+        assert p.world_x - e.world_x <= game.SPAWN_X + tuning.PHANTOM_LEASH_FAR_PX + 1
+    assert e.stunned > 0 and e.leashed > 0              # the stun is still served
+
+
+def test_unstunned_it_is_never_further_off_the_screen_than_its_leash(sim):
+    p, e = sim.player, sim.enemy
+    e.world_x = p.world_x - 3000
     for _ in range(100):
         sim.step(1 / 60, NONE)
         assert p.world_x - e.world_x <= game.SPAWN_X + tuning.PHANTOM_LEASH_PX + 1
-    assert e.stunned > 0 and e.leashed > 0              # the stun is still served
 
 
 def test_the_leash_sets_it_down_on_open_street_not_in_a_pit_or_a_wall(sim):

@@ -1731,6 +1731,38 @@ class Obstacle:
         # smashes every piece sharing its group, and the Phantom passes through them.
         self.group = group
         self.breakable = group is not None
+        # A run's spike bed keeps a beat (spike_beat): where in it the bed is at frame 0.  None,
+        # as one built by hand is (the tutorial's), and it is always up.  *now* is the run's
+        # frame, kept by SimCore for drawing; *spiked*, the Phantoms (by eid) it has staggered.
+        self.beat = None
+        self.now = 0
+        self.spiked = set()
+
+    def extension(self, frame):
+        """How far out its spikes are on *frame*: 1 up, 0 sunk into the street."""
+        if self.beat is None:
+            return 1.0
+        k = (frame + self.beat) % SPIKE_CYCLE_FRAMES
+        if k < SPIKE_UP_FRAMES:
+            return 1.0
+        k -= SPIKE_UP_FRAMES
+        if k < SPIKE_MOVE_FRAMES:                       # sinking
+            return 1.0 - (k + 1) / SPIKE_MOVE_FRAMES
+        k -= SPIKE_MOVE_FRAMES
+        if k < SPIKE_DOWN_FRAMES:
+            return 0.0
+        return (k - SPIKE_DOWN_FRAMES + 1) / SPIKE_MOVE_FRAMES     # springing up
+
+    def live(self, frame):
+        """Do its spikes hurt on *frame*: out at least half way."""
+        return self.extension(frame) >= 0.5
+
+    def warning(self, frame):
+        """Is it about to spring: the last SPIKE_WARN_FRAMES of its time down."""
+        if self.beat is None:
+            return False
+        k = (frame + self.beat) % SPIKE_CYCLE_FRAMES - SPIKE_UP_FRAMES - SPIKE_MOVE_FRAMES
+        return SPIKE_DOWN_FRAMES - SPIKE_WARN_FRAMES <= k < SPIKE_DOWN_FRAMES
 
     def get_rect(self):
         return pygame.Rect(self.x - self.width // 2, self.y - self.height,
@@ -1763,6 +1795,8 @@ class Obstacle:
 
     SPIKES = 3
     SPIKE_BASE_H = 7
+    SPIKE_NUB = 0.15                # sunk, its tips still stand this far out: a bed, not bare street...
+    SPIKE_PEEK = 0.45               # ...and creep out to this, sparking, as it is about to spring
 
     def _draw_spikes(self, surface, r, t):
         """Spikes that are live: red, white-hot at the points, with current coursing up through
@@ -1770,9 +1804,24 @@ class Obstacle:
 
         The path of the current changes many times a second, from the clock and the spike's
         position, so it crackles rather than sits still -- and is the same in every replay.
+
+        A run's bed sinks and springs up on its beat (extension), and is drawn as far out as it
+        is.  Sunk, its tips are dark nubs with no current in them; as it is about to spring
+        (warning) they creep out, white-hot at the points and sparking, and its glow comes up.
+        Only out at least half way, which is when they hurt, does the current run through them.
         """
+        live = self.live(self.now)
+        out, tell = self.extension(self.now), 0.0
+        if not live:
+            out = max(out, self.SPIKE_NUB)
+            if self.warning(self.now):
+                k = (self.now + self.beat) % SPIKE_CYCLE_FRAMES - SPIKE_UP_FRAMES - SPIKE_MOVE_FRAMES
+                tell = (k - (SPIKE_DOWN_FRAMES - SPIKE_WARN_FRAMES) + 1) / SPIKE_WARN_FRAMES
+                out = self.SPIKE_NUB + (self.SPIKE_PEEK - self.SPIKE_NUB) * tell
         pulse = 0.6 + 0.4 * abs(math.sin(t * 5 + self.phase))
-        hl.add(surface, hl.fade_up(r.w + 20, r.h + 10, hl.mul(hl.DANGER, 0.35 * pulse), 1.6), (r.x - 10, r.y - 10))
+        glow = 0.35 * pulse * (1.0 if live else tell)
+        if glow > 0:
+            hl.add(surface, hl.fade_up(r.w + 20, r.h + 10, hl.mul(hl.DANGER, glow), 1.6), (r.x - 10, r.y - 10))
         base = r.bottom - self.SPIKE_BASE_H
         sw = r.w / self.SPIKES
         rng = random.Random(int(t * 45) * 7919 + int(self.x))
@@ -1780,8 +1829,17 @@ class Obstacle:
         for i in range(self.SPIKES):
             lx, rx = r.x + i * sw, r.x + (i + 1) * sw
             mx, tip = (lx + rx) / 2, r.y + (0 if i == self.SPIKES // 2 else 4)
+            tip = base - (base - tip) * out
             tips.append((mx, tip))
             gfx.polygon(surface, (70, 8, 18), [(lx, base), (mx, tip), (rx, base)])
+            if not live:
+                gfx.polygon(surface, hl.mul(hl.DANGER, 0.45 + 0.55 * tell), [(lx, base), (mx, tip), (rx, base)], 1)
+                if tell:
+                    gfx.line(surface, (255, 235, 235), (mx, tip), (mx, tip + 3), 2)    # white-hot already
+                    if rng.random() < 0.5:                                      # and sparking
+                        gfx.line(surface, (255, 200, 210), (mx, tip - 1),
+                                 (mx + rng.uniform(-5, 5), tip - rng.uniform(3, 8)), 1)
+                continue
             # The current, up the spike from its base: a red halo round a white core
             bolt = [(mx, base - 1)]
             for k in range(1, 5):
@@ -1792,7 +1850,7 @@ class Obstacle:
             gfx.lines(surface, WHITE, False, bolt, 1)
             gfx.polygon(surface, hl.DANGER, [(lx, base), (mx, tip), (rx, base)], 2)
             gfx.line(surface, (255, 235, 235), (mx, tip), (mx, tip + 7), 2)     # white-hot
-        for (ax, ay), (bx, by) in zip(tips, tips[1:]):                          # arcs between tips
+        for (ax, ay), (bx, by) in ([] if not live else zip(tips, tips[1:])):    # arcs between tips
             if rng.random() < 0.55:
                 arc = [(ax, ay + 3)] + [(ax + (bx - ax) * k / 3, ay + 3 + (by - ay) * k / 3 + rng.uniform(-5, 5))
                                         for k in (1, 2)] + [(bx, by + 3)]
@@ -1828,6 +1886,13 @@ class Obstacle:
         hl.add(surface, hl.fade_up(r.w, 12, hl.mul(shatter.BREAKS, 0.55)), (r.x, r.y - 12))
         gfx.rect(surface, shatter.BREAKS, (r.x, r.y, r.w, 4))
         gfx.line(surface, hl.mix(shatter.BREAKS, WHITE, 0.7), (r.x + 2, r.y + 1), (r.right - 3, r.y + 1), 1)
+
+
+def spike_beat(x):
+    """Where in its beat a run's spike bed at *x* starts: from a stream of its own, not the
+    world's, so giving beds a beat moved nothing in a level -- and the same bed keeps the same
+    beat in every replay."""
+    return random.Random(f"spike:{x}").randrange(SPIKE_CYCLE_FRAMES)
 
 
 def bulkhead(x0, chunk_id, group, rng=random):
@@ -5602,6 +5667,8 @@ class InfiniteWorldGenerator:
             if not self._clear_of_gaps(ox, otype):
                 continue
             obs = Obstacle(ox, GROUND_Y, otype, chunk_id, rng=self.rng)
+            if otype == 'hazard':
+                obs.beat = spike_beat(ox)
             self.obstacles.append(obs)
             placed += 1
 
@@ -7574,6 +7641,7 @@ class SimCore:
         self.setpieces_done = set()     # districts whose set piece has been played
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
         self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
+        self.spike_staggers = 0         # times a spike bed sprang on one
         self.slips = 0                  # Phase Shift eruptions got out of the way of
         self.shield_blasts = 0          # catches that went off on a shield
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
@@ -8249,6 +8317,35 @@ class SimCore:
         for b in blasts:
             b.crossed = True
 
+    def _spike_beds(self, events):
+        """The spike beds' beat, and what it does to the Phantom.  It runs over a bed as it always
+        did; but one that springs up under it, or that it is thrown down onto while it is up,
+        staggers it (SPIKE_STAGGER) -- once a bed.  A bed with no beat is left to the runner, and
+        one hunted in a Reversal is the runner's to strike, as with the city's guns."""
+        frame = self.frame
+        for bed in self.world.obstacles:
+            if bed.otype != 'hazard' or bed.beat is None or not bed.active:
+                continue
+            bed.now = frame
+            if not bed.live(frame):
+                continue
+            sprang = not bed.live(frame - 1)
+            hurts = bed.get_rect().inflate(-10, -8)
+            for e in self.phantoms():
+                if (not e.active or e.buried or e.fleeing > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
+                        or not hurts.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
+                                                             e.width, e.height))):
+                    continue
+                bed.spiked.add(e.eid)
+                e.stunned += SPIKE_STAGGER
+                e.stun_count += 1
+                e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+                self.spike_staggers += 1
+                events['crossfire'] = events['crossfire'] or 'spikes'
+                self.sound.play('enemy_hit')
+                self.particles.emit(bed.x, hurts.top, 18, (255, 90, 120),
+                                    speed=(2, 7), life=(12, 26), size=(2, 5), angles=(-160, -20))
+
     def _trip_on_rubble(self, e):
         """A Phantom running through a field of shards trips and goes down: once per field."""
         if e is None or not e.active or e.stunned > 0 or e.buried or e.y < GROUND_Y - 6:
@@ -8376,6 +8473,7 @@ class SimCore:
         self.seat = self._quarry()
         self._shots()
         self._crossfire(events[self.seat])
+        self._spike_beds(events[self.seat])
         for seat in runners:
             self.seat = seat
             self._pickups(events[seat])
@@ -8614,8 +8712,10 @@ class SimCore:
                 continue
             obs_r = obs.get_rect()
             if obs.otype == 'hazard':
-                # Spikes hurt and bounce the player off; they block nothing
-                if pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0:
+                # Spikes hurt and bounce the player off; they block nothing, and sunk into the
+                # street on their beat they are run over
+                if (pr.colliderect(obs_r.inflate(-10, -8)) and self.player.invincible == 0
+                        and obs.live(self.frame)):
                     if not self.player.absorb():
                         self.player.take_hit(obs.info['damage'], 'spikes')
                         self.sound.play('damage')
@@ -10650,8 +10750,8 @@ class Game:
             self._super_word = (said, self.game_time)
 
     def _crossfire_news(self, events):
-        """A Cyber Gun shot or a bomb landed on the Phantom, or its catch went off on a shield:
-        said over it, with a hitstop."""
+        """A Cyber Gun shot or a bomb landed on the Phantom, a spike bed sprang on it, or its catch
+        went off on a shield: said over it, with a hitstop."""
         what = events['crossfire'] or ('shield' if events['shield'] == 'blast' else None)
         if what:
             self._crossfire_at = (what, self.game_time)
@@ -10659,7 +10759,7 @@ class Game:
 
     def _draw_crossfire(self):
         """CROSSFIRE! over the Phantom one of the city's guns just hit; SHIELD BLAST! over one
-        whose catch a shield took."""
+        whose catch a shield took; SPIKED! over one a spike bed sprang on."""
         said = getattr(self, '_crossfire_at', None)
         e = self.enemy
         if said is None or e is None or not self.world_ready:
@@ -10670,6 +10770,8 @@ class Game:
         alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
         if said[0] == 'shield':
             text = text_surface("SHIELD BLAST!", 40, WHITE, alpha)      # the shield's blue is lost on a day sky
+        elif said[0] == 'spikes':
+            text = text_surface("SPIKED!", 40, (255, 90, 120), alpha)  # the spikes' own current
         else:
             text = text_surface("CROSSFIRE!", 40, NEON_ORANGE, alpha)
         x = int(e.world_x - self.camera.get_x()) - text.get_width() // 2
@@ -13976,8 +14078,11 @@ class Game:
                 "WALL  (a solid cyan block in white corner brackets) — Blocks your path.",
                 "  Jump over it or land on top. The enemy also gets blocked!",
                 "  Walls never spawn directly below elevated platforms.",
-                f"SPIKES  (red and live, from {SPIKES_FROM_CHUNK * CHUNK_WIDTH // PX_PER_M} m) — A pip and a bounce. Jump them, or dash through.",
-                "  They block nothing, and the Phantom ignores them.",
+                f"SPIKES  (red and live, from {SPIKES_FROM_CHUNK * CHUNK_WIDTH // PX_PER_M} m) — A pip and a bounce. They block nothing.",
+                f"  Each bed keeps a beat: up {SPIKE_UP_FRAMES / 60:g} s, down {SPIKE_DOWN_FRAMES / 60:g} s, its tips creeping up just",
+                "  before it springs. Jump it, dash through, or run over it while it is down -- hold",
+                "  back if it would be up when you got there. The Phantom runs over them, but one that",
+                f"  springs up under it, or that it is knocked down onto, has it staggered {SPIKE_STAGGER / 60:g} s.",
                 (f"LASER GATE  (from {districts.DISTRICTS[LASER_GATE_FROM_DISTRICT].name}) — A beam too tall to jump,"
                  " armed as it comes on screen."),
                 "  Hold back on the strip lit before it and it powers down until you are past. Reach",

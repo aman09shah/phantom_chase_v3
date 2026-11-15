@@ -234,6 +234,17 @@ def newcomer_ease(runs_played):
 PHANTOM_CONTACT_DAMAGE = 1      # every hit costs one pip
 SPIKE_DAMAGE = 1
 SPIKE_BOUNCE_MULT = 0.55        # spikes throw the player up at this share of a jump
+# A run's spike beds sink into the street and spring up again on a beat of their own, so a bed
+# is something to read, not only to jump (scored 5/10: "nothing to learn but 'jump'"): down, it
+# can be run over -- held back for, if it would be up when you got there -- and one that springs
+# up under the Phantom staggers it.  Up for most of the beat, so they kill about as often as
+# they did; the gap long enough to cross at the top pace with room to spare.
+SPIKE_UP_FRAMES = 96            # 1.6 s up...
+SPIKE_MOVE_FRAMES = 6           # ...sinking over this long (and springing back up as long)...
+SPIKE_DOWN_FRAMES = 42          # ...0.7 s down...
+SPIKE_WARN_FRAMES = 24          # ...the last 0.4 s of it with the tips creeping up: the tell
+SPIKE_CYCLE_FRAMES = SPIKE_UP_FRAMES + SPIKE_DOWN_FRAMES + 2 * SPIKE_MOVE_FRAMES
+SPIKE_STAGGER = 60              # a Phantom a bed springs up under is down this long: a crossfire's
 PHANTOM_FIREBALL_DAMAGE = 1
 CYBER_GUN_DAMAGE = 1
 BOMB_DAMAGE = 1

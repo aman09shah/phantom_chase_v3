@@ -669,3 +669,43 @@ def test_the_continue_prompt_waits_while_the_window_is_away(g):
     g.handle_event(pg.event.Event(pg.WINDOWFOCUSGAINED))
     g.update(1 / 60)
     assert g.continue_timer < 5.0
+
+
+# Aman, 15 November: the CONTINUE? screen's YES / NO could not be reached with LEFT / RIGHT either.
+
+def _continue_screen(g):
+    _play(g, 10)
+    g.revives = 1
+    _die(g)
+    assert g.state == game.STATE_CONTINUE
+
+
+def test_left_and_right_move_between_yes_and_no_and_enter_takes_the_one_lit(g):
+    _continue_screen(g)
+    assert g._continue_focus == "yes"
+    g.handle_event(_keydown(pg.K_RIGHT))
+    assert g._continue_focus == "no"
+    g.handle_event(_keydown(pg.K_RETURN))
+    assert g.state == game.STATE_GAME_OVER and g.revives == 1
+
+
+def test_a_pad_s_stick_reaches_no_and_back_and_a_takes_yes(g):
+    _continue_screen(g)
+    stick = lambda v: g.handle_event(pg.event.Event(pg.JOYAXISMOTION, joy=0, instance_id=0, axis=0, value=v))
+    stick(1.0)
+    assert g._continue_focus == "no"
+    stick(0.0)
+    stick(-1.0)
+    assert g._continue_focus == "yes"
+    g.handle_event(pg.event.Event(pg.JOYBUTTONDOWN, joy=0, instance_id=0, button=0))
+    assert g.revives == 0 and g.state != game.STATE_GAME_OVER
+
+
+def test_the_continue_screen_lights_the_option_in_focus(g, monkeypatch):
+    _continue_screen(g)
+    g.handle_event(_keydown(pg.K_d))
+    lit = []
+    monkeypatch.setattr(g, "_draw_card_action", lambda r, text, key, accent, hot: lit.append((text, hot)))
+    monkeypatch.setattr(game, "mouse_pos", lambda: (-1, -1))
+    g.draw()
+    assert lit == [("YES", False), ("NO", True)]

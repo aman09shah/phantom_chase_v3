@@ -13322,6 +13322,7 @@ class Game:
                 # Show continue prompt
                 self.state = STATE_CONTINUE
                 self.continue_timer = CONTINUE_TIMER_SECONDS
+                self._continue_focus = 'yes'    # the option LEFT / RIGHT (or a stick) is on; ENTER takes it
             else:
                 self._game_over()                   # no revive token left
 
@@ -15304,10 +15305,11 @@ class Game:
         family = self.input.pad_family()
         yes_rect = pygame.Rect(cx - btn_w - gap // 2, btn_y, btn_w, btn_h)
         no_rect = pygame.Rect(cx + gap // 2, btn_y, btn_w, btn_h)
+        focus = getattr(self, '_continue_focus', 'yes')
         self._draw_card_action(yes_rect, "YES", pad.label('a', family) if on_pad else "Y",
-                               NEON_GREEN, True)
+                               NEON_GREEN, focus == 'yes' or yes_rect.collidepoint(mx, my))
         self._draw_card_action(no_rect, "NO", pad.label('b', family) if on_pad else "N",
-                               NEON_RED, no_rect.collidepoint(mx, my))
+                               NEON_RED, focus == 'no' or no_rect.collidepoint(mx, my))
 
         # Store rects for click handling
         self._continue_yes_rect = yes_rect
@@ -16159,8 +16161,20 @@ class Game:
                         self.to_menu()
                     return keep_running         # taken: not passed on to the menu it opened
             elif self.state == STATE_CONTINUE:
-                if event.key in (pygame.K_y, pygame.K_RETURN): self._continue_revive()
+                if event.key == pygame.K_y: self._continue_revive()
                 elif event.key == pygame.K_n: self._continue_decline()
+                elif event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                    # YES / NO from the keys or a pad's stick, as on the game-over card: it was mouse-only
+                    want = 'yes' if event.key in (pygame.K_LEFT, pygame.K_a) else 'no'
+                    if want != getattr(self, '_continue_focus', 'yes'):
+                        self._continue_focus = want
+                        self.sound.play('click')
+                elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    if getattr(self, '_continue_focus', 'yes') == 'yes':
+                        self._continue_revive()
+                    else:
+                        self._continue_decline()
+                    return keep_running         # taken: not passed on to the card it opened
         if (self.state in (STATE_SHOP, STATE_GUIDE, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_MOVES,
                            STATE_CHALLENGES)
                 and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1

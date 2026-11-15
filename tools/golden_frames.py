@@ -200,6 +200,13 @@ def capture(out_dir):
     G._open_shop_tab("upgrades")
     shot("shop_upgrades")
     G.open_shop()
+    # The key strip on a pad: its own buttons in place of the keyboard's keys, Xbox and PlayStation
+    pads, last = G.input.pads, G.input.last_device
+    for family in ("xbox", "playstation"):
+        fake = type("Pad", (), {"family": family, "name": family})()
+        G.input.pads, G.input.last_device = (lambda fake=fake: iter([fake])), "pad"
+        shot(f"shop_pad_{family}")
+    G.input.pads, G.input.last_device = pads, last
     G.open_guide()
     shot("guide")
     G._guide_scroll = 400

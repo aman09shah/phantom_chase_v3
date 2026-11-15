@@ -6326,8 +6326,33 @@ class MenuSystem:
                 mx = r.x + 14
                 gfx.polygon(surface, NEON_CYAN, ((mx, my - 6), (mx + 10, my), (mx, my + 6)))
 
+    # The pad family whose buttons the key strips show, or None for the keyboard's keys: set by
+    # the game each frame from the device last used (Game.draw), so every strip follows it.
+    strip_pad = None
+    STRIP_GLYPH_H = 24
+    _STRIP_ARROWS = {'LEFT': 'left', 'RIGHT': 'right', 'UP': 'up', 'DOWN': 'down'}
+
+    @classmethod
+    def strip_tokens(cls, key, family):
+        """A strip's key label ("LEFT / RIGHT", "ENTER", or a pad's "A") as the glyphs to draw:
+        key caps on a keyboard, the pad's own buttons when *family* names one."""
+        out = []
+        for part in key.split(' / '):
+            part = part.strip()
+            if family is None:
+                out.append(('key', part))
+            elif part == 'D-PAD':
+                out.append(('pad', 'dpad', family))
+            elif part in cls._STRIP_ARROWS:
+                out.append(('pad', 'dpad_' + cls._STRIP_ARROWS[part], family))
+            else:
+                names = {pad.label(c, family): c for c in ('a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'start')}
+                out.append(('pad', names[part], family) if part in names else ('key', part))
+        return out
+
     def draw_key_strip(self, surface, keys, hover=None):
-        """The strip along the bottom, as the main menu's: what to press, and what it does.
+        """The strip along the bottom, as the main menu's: what to press, drawn as the key or the
+        pad's button it is (glyphs.py, as the move list draws them), and what it does.
 
         Returns where each pair went, so a screen can let one of them be clicked; *hover*
         lights the pair under the mouse.
@@ -6337,14 +6362,16 @@ class MenuSystem:
             return spans
         mono, y = self._menu_cache()['mono'], HEIGHT - 34
         gfx.line(surface, (26, 32, 50), (self.MENU_LEFT, y - 14), (WIDTH - self.MENU_LEFT, y - 14), 1)
-        x = self.MENU_LEFT
+        x, h = self.MENU_LEFT, self.STRIP_GLYPH_H
+        pa = sys.modules[__name__]
         for key, what in keys:
-            width = mono.size(key)[0] + 10 + mono.size(what)[0]
+            tokens = self.strip_tokens(key, self.strip_pad)
+            key_w = glyphs.row_width(pa, tokens, h)
+            width = key_w + 10 + mono.size(what)[0]
             span = pygame.Rect(x - 6, y - 8, width + 12, 34)
             lit = hover is not None and what == "BACK" and span.collidepoint(hover)
-            tag = mono.render(key, True, NEON_CYAN if lit else self.STRIP_KEY)
-            gfx.blit(surface, tag, (x, y))
-            x += tag.get_width() + 10
+            glyphs.draw_row(pa, surface, tokens, x, y + mono.get_height() // 2 - h // 2, h)
+            x += key_w + 10
             does = mono.render(what, True, WHITE if lit else self.STRIP_WHAT)
             gfx.blit(surface, does, (x, y))
             x += does.get_width() + 30
@@ -13604,6 +13631,8 @@ class Game:
 
     def draw(self):
         frame_surface()                 # the frame the drawing below goes on, matched to the scale
+        on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+        MenuSystem.strip_pad = self.input.pad_family() if on_pad else None     # the key strips' glyphs
         # Safety: always clear clip rect before drawing
         gfx.set_clip(screen, None)
         if self.state == STATE_BOOT_SCREEN:

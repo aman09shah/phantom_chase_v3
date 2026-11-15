@@ -1,6 +1,6 @@
 """The Neural Blaster, drawn: its shot in each blaster skin (the shot, its trail, the muzzle flash
 on the droid and what a hit does), and what every skin shares -- the stack climbing on a stunned
-Phantom, its skid along the screen's edge and its daze after.
+Phantom, and the cage or the lock it is held in.
 
 SKINS.  A skin is a row of tuning.BLASTER_SKINS and one art function here, registered in ART under
 the same key by @skin: art(surface, part, x, y, d, u, tick, trail, scale), *part* one of 'bolt'
@@ -448,85 +448,3 @@ def cage(surface, cx, cy, w, h, tier, tick):
 def lock_flash(u):
     """The screen's flash as the lock lands: (colour, alpha) for *u* 0..1 through it."""
     return (CORE if u < 0.35 else CYAN), int(70 * (1 - u) ** 2)
-
-
-SPARK_HOT, SPARK_WARM, SPARK_COOL = (255, 250, 220), (255, 200, 80), (255, 110, 30)
-SKID_SPARKS = 14
-SKID_SPARK_LIFE = 14            # frames a spark flies before the next takes its place
-
-
-def skid(surface, x, feet, w, tier, tick):
-    """Dragged along the street at the screen's edge: a glowing scrape behind its heels, a fan of
-    sparks thrown back off them, and dust.  *feet* is the street's y under it."""
-    heel = x - w * 0.3
-    # the scrape: white-hot at its heels, cooling to a dull red down the street behind
-    _glow(surface, (heel, feet - 2), 14, SPARK_WARM, 150)
-    for i in range(10):
-        f = i / 10
-        x0, x1 = heel - 90 * f, heel - 90 * (f + 0.1)
-        colour = tuple(int(a + (b - a) * f) for a, b in zip(SPARK_HOT, (130, 30, 20)))
-        gfx.line(surface, colour, (x0, feet - 1), (x1, feet - 1), max(1, round(4 * (1 - f))))
-    # dust kicked up, drifting back
-    for k in range(3):
-        age = ((tick + k * 7) % 21) / 21
-        r = 6 + 10 * age
-        gfx.blit(surface, _puff(int(r)), (int(heel - 22 - 46 * age - r), int(feet - 5 - 12 * age - r)))
-    # the sparks: each thrown back and up off its heels, streaking, falling as it cools
-    for i in range(SKID_SPARKS):
-        age = (tick + i * 3) % SKID_SPARK_LIFE
-        gen = (tick + i * 3) // SKID_SPARK_LIFE
-        vx = -(5 + 6 * abs(noise(gen, i * 2)))
-        vy = -(2.5 + 5 * abs(noise(gen, i * 2 + 1)))
-        x0 = heel + 6 * noise(gen, i + 30)
-        at = lambda a: (x0 + vx * a, feet - 2 + vy * a + 0.5 * a * a)
-        u = age / SKID_SPARK_LIFE
-        colour = SPARK_HOT if u < 0.3 else SPARK_WARM if u < 0.65 else SPARK_COOL
-        if i % 5 == 4:                                  # now and then one carries the cage's charge
-            colour = TIER_COLOUR.get(tier, CYAN)
-        head, tail = at(age), at(max(0.0, age - 2.5))
-        if u < 0.5:
-            gfx.line(surface, P_RIM, tail, head, 4)
-        gfx.line(surface, colour, tail, head, 2 if u < 0.6 else 1)
-
-
-@functools.lru_cache(maxsize=32)
-def _puff(r):
-    surf = pygame.Surface(gfx.sized((2 * r, 2 * r)), pygame.SRCALPHA)
-    pygame.draw.circle(surf, (190, 180, 200, 70), (gfx.px(r), gfx.px(r)), gfx.px(r))
-    return gfx.wrap(surf)
-
-
-gfx.on_scale_change(_puff.cache_clear)
-
-
-def daze(surface, cx, cy, w, h, frac, tick):
-    """Let go after a cage or a lock and still dazed: the cage's last ring hangs on it, broken and
-    wobbling, fading as the daze does (*frac* 1 as it starts, 0 as it ends) and flickering out
-    more often the nearer it is done, and sparks circle its head like stars."""
-    if frac <= 0:
-        return
-    t = tick / 60
-    beat = tick // 3
-    ring_on = abs(noise(beat, 7)) < 0.45 + 0.55 * frac  # flickering out, more often as it ends
-    box = int(w * 2 + 40), int(h * 2 + 40)
-    layer = gfx.surface(box, pygame.SRCALPHA)
-    ox, oy = box[0] / 2, box[1] / 2
-    if ring_on:
-        wob = math.sin(t * 9) * 0.35
-        pts = _ring_points(ox, oy + h * 0.1, w * 0.8, h * 0.2, wob, t * 4)
-        for i in range(len(pts)):                     # broken: every third arc of it gone
-            if i % 3 == 2:
-                continue
-            seg = [pts[i], pts[(i + 1) % len(pts)]]
-            gfx.lines(layer, INK, False, seg, 6)
-            gfx.lines(layer, CYAN if i % 6 < 3 else MAGENTA, False, seg, 3)
-    for k in range(3):                                # stars circling its head
-        a = t * 7 + k * math.tau / 3
-        sx, sy = ox + math.cos(a) * w * 0.6, oy - h * 0.62 + math.sin(a) * 7
-        r = 5 if math.sin(a) > 0 else 4               # the near side of the circle a little bigger
-        star = [(sx, sy - r - 1), (sx + r * 0.35, sy - r * 0.35), (sx + r + 1, sy), (sx + r * 0.35, sy + r * 0.35),
-                (sx, sy + r + 1), (sx - r * 0.35, sy + r * 0.35), (sx - r - 1, sy), (sx - r * 0.35, sy - r * 0.35)]
-        gfx.polygon(layer, INK, star, 3)
-        gfx.polygon(layer, (CORE, CYAN, MAGENTA)[k], star)
-    layer.set_alpha(int(110 + 145 * frac))
-    gfx.blit(surface, layer, (int(cx - ox), int(cy - oy)))

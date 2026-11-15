@@ -616,9 +616,11 @@ def test_the_tutorial_says_the_blaster_is_back_as_a_charge():
     assert prompts and all("CHARGE" in p[2] for p in prompts)
 
 
-# ---- held where it can be seen: a caged or locked Phantom skids along the screen's left edge -----
-# Left where it was hit, a stack-2 or stack-3 Phantom was off the screen in ~0.7 s and the cage and
-# the lock were spent where nobody saw them (Aman, round 3).
+# ---- held, it stays where it was hit (Aman, 16 November) -------------------------------------------
+# d64e74d dragged a caged or locked Phantom along the screen's left edge, skidding: a trap sprung on it
+# showed its blast and did nothing, it slid on through a live laser gate, and the slide looked wrong.
+# Stunned, it stops where it was hit and leaves the frame as the runner runs on; the off-screen arrow
+# carries the cage or the lock from there (Game._draw_phantom_pressure).
 
 STREET = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
 
@@ -635,119 +637,60 @@ def _stacked(stack):
 
 
 @pytest.mark.parametrize('stack', [2, 3])
-def test_a_caged_or_locked_phantom_skids_along_the_screen_s_left_edge_the_whole_stun(stack):
+def test_a_caged_or_locked_phantom_never_moves_forward_while_it_is_held(stack):
     sim = _stacked(stack)
     e, frames = sim.enemy, 0
+    last = e.world_x
     while e.stunned > 0:
         assert e.stack_tier == stack
-        assert e.world_x - sim.camera.get_x() >= tuning.BLASTER_SKID_EDGE_PX - 1    # all of the cage on it
-        assert e.y == game.GROUND_Y                                                 # on the street
         sim.step(1 / 60, NONE)
-        frames += 1
-    assert frames > 90 and e.skidded > 0
+        # only ever the leash's carry, out of sight (PHANTOM_LEASH_PX past the screen's edge)
+        leash = sim.player.world_x - game.SPAWN_X - tuning.PHANTOM_LEASH_PX
+        assert e.world_x <= last or e.world_x <= leash + 1
+        last, frames = e.world_x, frames + 1
+    assert frames > 90
+    assert e.world_x - sim.camera.get_x() < 0                  # the runner ran on: it left the frame
 
 
-def test_stunned_once_it_is_still_left_where_it_was_hit():
-    sim = _stacked(1)
-    while sim.enemy.stunned > 1:
+@pytest.mark.parametrize('stack', [1, 2, 3])
+def test_a_trap_blasts_a_held_phantom_back_like_any_stunned_one(stack):
+    sim = _stacked(stack)
+    e = sim.enemy
+    before = e.world_x
+    sim._jam(e, sim._events())
+    for _ in range(8):
         sim.step(1 / 60, NONE)
-    assert sim.enemy.world_x - sim.camera.get_x() < 0 and sim.enemy.skidded == 0
-
-
-def _held_behind(e, stack, behind):
-    """*e* held at *stack*, the runner far enough on that the screen's edge is *behind* px ahead of it."""
-    for gap in (NEAR,) + (FAR,) * (stack - 1):
-        _then(e, gap)
-    p = game.Player()
-    p.world_x = e.world_x + game.SPAWN_X - tuning.BLASTER_SKID_EDGE_PX + behind
-    return p
-
-
-def test_dragged_over_a_pit_it_is_set_down_on_the_open_street(e):
-    p = _held_behind(e, 2, 200)
-    edge = p.world_x - game.SPAWN_X + tuning.BLASTER_SKID_EDGE_PX
-    street = [game.Platform(-10_000, game.GROUND_Y, 10_000 + edge - 60, 100),
-              game.Platform(edge + 140, game.GROUND_Y, 10_000_000, 100)]
-    e.update(p, street, NullParticles(), 0, 30.0, [])
-    assert e.world_x >= edge and e.y == game.GROUND_Y
-    assert any(r.left < e.world_x < r.right for r in (s.get_rect() for s in street))
-
-
-def test_a_person_s_phantom_is_theirs_to_keep_up_with_and_is_not_dragged(e):
-    e.pilot = game.PhantomPad()
-    p = _held_behind(e, 3, 200)
-    at = e.world_x
-    e.update(p, STREET, NullParticles(), 0, 30.0, [])
-    assert e.world_x == at and e.skidded == 0
-
-
-def test_skidding_it_throws_sparks_from_its_feet(monkeypatch, e):
-    skids = []
-    monkeypatch.setattr(game.blaster_art, "skid", lambda *a, **k: skids.append(a))
-    p = _held_behind(e, 2, 200)
-    e.update(p, STREET, NullParticles(), 0, 30.0, [])
-    e.draw(pg.Surface((game.WIDTH, game.HEIGHT)), p.world_x - game.SPAWN_X, 1.0)
-    assert skids
-
-
-# ---- dazed: a short slow after a cage or a lock gives the room back -------------------------------
-
-def _released(e, stack, frames=3):
-    """*e* held at *stack*, then let go and run *frames* with the runner well ahead."""
-    for gap in (NEAR,) + (FAR,) * (stack - 1):
-        _then(e, gap)
-    e.stunned = 1
-    p = game.Player()
-    p.world_x = e.world_x + 200
-    for _ in range(frames):
-        e.update(p, STREET, NullParticles(), 0, 30.0, [])
-    return p
+    assert e.world_x <= before - 0.9 * tuning.TRAP_BLAST_PX
 
 
 @pytest.mark.parametrize('stack', [2, 3])
-def test_after_a_cage_or_a_lock_it_is_dazed_and_runs_slower(e, stack):
-    _released(e, stack, frames=2)
-    assert e.dazed == tuning.BLASTER_DAZE_FRAMES[stack] - 1
-    assert e.speed == pytest.approx(e.base_speed * tuning.BLASTER_DAZE_SPEED_MULT)
+def test_a_held_phantom_is_not_carried_past_a_wall_by_the_runner_s_lead(e, stack):
+    for gap in (NEAR,) + (FAR,) * (stack - 1):
+        _then(e, gap)
+    p = game.Player()
+    p.world_x = e.world_x + game.SPAWN_X + 200             # the screen's edge 200 px past it
+    wall = game.Obstacle(e.world_x + 100, game.GROUND_Y - 50, 'barrier')
+    at = e.world_x
+    for _ in range(30):
+        e.update(p, STREET, NullParticles(), 0, 30.0, [wall])
+    assert e.world_x <= at < wall.x
 
 
-def test_the_lock_dazes_it_longer_than_the_cage():
-    assert tuning.BLASTER_DAZE_FRAMES[3] > tuning.BLASTER_DAZE_FRAMES[2] > 0 == tuning.BLASTER_DAZE_FRAMES[1]
-
-
-def test_after_a_plain_stun_it_is_not_dazed(e):
-    _released(e, 1)
-    assert e.dazed == 0 and e.speed == e.base_speed
-
-
-def test_the_daze_wears_off(e):
-    _released(e, 2, frames=tuning.BLASTER_DAZE_FRAMES[2] + 2)
-    assert e.dazed == 0 and e.speed == e.base_speed
-
-
-def test_off_the_screen_its_catch_up_does_not_undo_the_daze():
-    """Fallen back out of sight, a dazed Phantom's catch-up sprint is the daze's share of a fresh one's."""
-    wants = []
-    for dazed in (0, 60):
-        e = game.ChaserEnemy(1000.0, float(game.GROUND_Y))
-        e.dazed = dazed
-        p = game.Player()
-        p.world_x = e.world_x + game.SPAWN_X + 250        # off the screen, inside the leash
-        for _ in range(2):
-            e.update(p, STREET, NullParticles(), 0, 30.0, [])
-        wants.append(e.target_vx)
-    assert wants[0] > 0 and wants[1] == pytest.approx(wants[0] * tuning.BLASTER_DAZE_SPEED_MULT)
-
-
-def test_a_person_s_phantom_is_not_dazed(e):
-    e.pilot = game.PhantomPad()
-    _released(e, 3)
-    assert e.dazed == 0
-
-
-def test_dazed_it_shows_it(monkeypatch, e):
-    tells = []
-    monkeypatch.setattr(game.blaster_art, "daze", lambda *a, **k: tells.append(a))
-    p = _released(e, 2)
-    e.draw(pg.Surface((game.WIDTH, game.HEIGHT)), p.world_x - game.SPAWN_X, 1.0)
-    assert tells
+@pytest.mark.parametrize('stack', [2, 3])
+def test_off_the_screen_the_arrow_carries_the_cage_or_the_lock_and_its_countdown(monkeypatch, tmp_path, stack):
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = game.Game()
+    g.boot_screen.enabled = False
+    g._finish_intro()
+    g.start_game()
+    g.state = game.STATE_PLAYING
+    e = g.sim.enemy
+    for gap in (NEAR,) + (FAR,) * (stack - 1):
+        _then(e, gap)
+    e.world_x = g.camera.get_x() - 300
+    rings = []
+    monkeypatch.setattr(game.blaster_art, "stun_ring",
+                        lambda surf, x, y, frac, tier, n, tick: rings.append((x, frac, tier)))
+    g.draw()
+    at_edge = [r for r in rings if 0 <= r[0] < 140]
+    assert at_edge and at_edge[0][2] == stack and 0 < at_edge[0][1] <= 1

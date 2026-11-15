@@ -3055,12 +3055,6 @@ class ChaserEnemy:
         # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
         self.pace_scale = self.trick_scale = self.shot_scale = self.catchup_scale = 1.0
         self.leashed = 0                # frames it was carried along out of sight
-        # Caged or locked by the blaster, it skids along the screen's left edge (_skid): frames it
-        # was dragged, and whether it is this frame; let go, it is dazed for a while, slower
-        self.skidded = 0
-        self.skidding = False
-        self.dazed = 0
-        self.daze_total = 1
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
         self.jammed = 0
@@ -3587,25 +3581,18 @@ class ChaserEnemy:
                            PHASE_ERUPT_WIDTH, PHASE_ERUPT_HEIGHT)
 
     @staticmethod
-    def _street_near(x, platforms, obstacles=(), ahead=False):
+    def _street_near(x, platforms, obstacles=()):
         """(x, top) of the open street nearest *x* with room for an eruption -- not over a pit,
-        and not inside a wall, a bulkhead or spikes: *x* itself if it can be.  *ahead*: the
-        nearest at or past *x*, if there is one in reach."""
+        and not inside a wall, a bulkhead or spikes: *x* itself if it can be."""
         half = PHASE_ERUPT_WIDTH // 2
         street = [p.get_rect() for p in platforms if p.height >= 100]
         blocked = [o.get_rect() for o in obstacles or () if o.active]
-
-        def top(at):
-            under = next((r for r in street if r.left + half <= at <= r.right - half), None)
-            if under is not None and not any(r.left - half - 8 < at < r.right + half + 8
-                                             and r.bottom > under.top - PHASE_ERUPT_HEIGHT for r in blocked):
-                return float(under.top)
-            return None
-        reach = range(0, PHASE_STREET_SEARCH_PX + 1, 20)
-        for at in ([x + d for d in reach] if ahead else []) + [a for d in reach for a in (x + d, x - d)]:
-            found = top(at)
-            if found is not None:
-                return at, found
+        for d in range(0, PHASE_STREET_SEARCH_PX + 1, 20):
+            for at in (x + d, x - d):
+                under = next((r for r in street if r.left + half <= at <= r.right - half), None)
+                if under is not None and not any(r.left - half - 8 < at < r.right + half + 8
+                                                 and r.bottom > under.top - PHASE_ERUPT_HEIGHT for r in blocked):
+                    return at, float(under.top)
         return x, float(GROUND_Y)
 
     def _ride_rift(self, player, platforms, particles, obstacles=()):
@@ -3804,26 +3791,10 @@ class ChaserEnemy:
         self.vy, self.knockback = 0.0, 0
         self.leashed += 1
 
-    def _skid(self, player, platforms, obstacles):
-        """Caged or locked (stack_tier 2 or 3), never further back than BLASTER_SKID_EDGE_PX inside
-        the screen's left edge: dragged along the open street there, skidding, still held.  (A
-        person's Phantom is theirs to keep up with, as it is for the leash.)"""
-        self.skidding = False
-        if self.pilot is not None or self.stack_tier < 2:
-            return
-        edge = player.world_x - SPAWN_X + BLASTER_SKID_EDGE_PX
-        if self.world_x >= edge:
-            return
-        self.world_x, self.y = self._street_near(edge, platforms, obstacles, ahead=True)
-        self.vy, self.knockback, self.on_ground = 0.0, 0, True
-        self.skidding = True
-        self.skidded += 1
-
     def update(self, player, platforms, particles, difficulty, game_time=0, obstacles=None,
                pads=None, vents=None):
         self.difficulty = difficulty
         self._leash(player, platforms, obstacles)
-        self._skid(player, platforms, obstacles)
 
         # --- Grace period: less hostile for first 15 seconds (longer for a newcomer) ---
         grace_s = PHANTOM_GRACE_S * (1.0 + self.newcomer * (NEWCOMER_GRACE_MULT - 1.0))
@@ -3849,22 +3820,18 @@ class ChaserEnemy:
             self._after_move(player)
             return
 
-        if self.dazed > 0 and self.stunned <= 0:
-            self.dazed -= 1
-            self.speed *= BLASTER_DAZE_SPEED_MULT   # its pace however it is set, the catch-up's too
         if self.blast_fx[1] > 0:
             self.blast_fx = (self.blast_fx[0], self.blast_fx[1] - 1)
         if self.stunned <= 0:
             self.blast_stack = 0            # the stun the blaster stacked is over
             if self.blast_kind == 'flinch':
                 self.blast_kind = None
-        if self.stunned == 1 and self.pilot is None and BLASTER_DAZE_FRAMES[self.stack_tier]:
-            # a cage or a lock ending this frame leaves it dazed: the room the skid held it in, given back
-            self.dazed = self.daze_total = max(self.dazed, BLASTER_DAZE_FRAMES[self.stack_tier])
         if self.stunned > 0 and self.locked:
-            self.stunned -= 1; self.vx = 0.0    # the lock: held still, knockback and all
+            self.stunned -= 1; self.vx = 0.0    # the lock: held still on its own...
             self.pounce_tell = self.pouncing = 0
             self.shot_charge = 0
+            if self.knockback > 0:              # ...but a trap's blast still throws it (Aman, 16 November)
+                self._knock()
         elif self.stunned > 0:
             self.stunned -= 1; self.vx *= 0.3
             self.pounce_tell = self.pouncing = 0    # a stun spoils a pounce
@@ -4156,7 +4123,7 @@ class ChaserEnemy:
         """How the stun the blaster holds it in is drawn: 1 the stars, 2 the cage, 3 the lock; 0 none."""
         return min(BLASTER_LOCK_STACK, self.blast_stack) if self.stunned > 0 else 0
 
-    def _stack_hit(self, particles, sound):
+    def _stack_hit(self, particles, sound, push=-8.0):
         """A shot landing on a Phantom the blaster already holds: its stun is added, up to the cap,
         and each stack hits heavier -- the cage at the second, the lock at the third."""
         self.stunned = min(BLASTER_STUN_CAP, self.stunned + FIREBALL_STUN_BURST)
@@ -4166,7 +4133,7 @@ class ChaserEnemy:
         lock = self.blast_stack >= BLASTER_LOCK_STACK
         kind = 'stack3' if lock else 'stack2'
         self.blast_fx = (kind, blaster_art.IMPACT_FRAMES[kind])
-        self.vx = 0.0 if lock else (-8 if self.vx > 0 else 8)
+        self.vx = 0.0 if lock else push        # rocked the way the shot flew, never on toward the runner
         sound.play('stun_lock' if lock else 'stun_stack')
         particles.emit(self.world_x, self.y - self.height//2, 28 if lock else 20,
                        blaster_art.MAGENTA if lock else blaster_art.spark_colour(self.blast_skin),
@@ -4185,8 +4152,9 @@ class ChaserEnemy:
             if math.hypot(dx, dy) < 35:
                 fb.active = False
                 self.blast_skin = getattr(fb.owner, 'blaster_skin', None)
+                push = math.copysign(8.0, fb.vx) if fb.vx else -8.0     # the way the shot flew
                 if stacking:
-                    self._stack_hit(particles, sound)
+                    self._stack_hit(particles, sound, push)
                     return True
                 # It stuns when it is earned: on its wind-up (a counter), or with it right behind
                 # the runner.  From further off, only running, it flinches and runs on.
@@ -4216,8 +4184,9 @@ class ChaserEnemy:
                 self.speed = self.base_speed
                 self.stun_count += 1   # reward signal (env diffs this)
                 fb.active = False
-                # Moderate knockback (stays on-screen)
-                self.vx = -8 if self.vx > 0 else 8
+                # Moderate knockback (stays on-screen), the way the shot flew: it was pushed on toward
+                # the runner whenever it stood still or backed off
+                self.vx = push
                 sound.play('enemy_hit')
                 particles.emit(self.world_x, self.y - self.height//2, 15, blaster_art.spark_colour(self.blast_skin),
                                speed=(3, 8), life=(15, 35), size=(3, 8))
@@ -4266,14 +4235,9 @@ class ChaserEnemy:
 
     def _draw_blaster_hold(self, surface, sx, t):
         """What the blaster is doing to it: the cage or the lock round it, and the ring over its
-        head counting down the stun; dragged along the screen's edge, the skid; let go, the daze."""
+        head counting down the stun."""
         tick = int(t * 60)
         tier = self.stack_tier
-        if self.skidding:
-            blaster_art.skid(surface, sx, self.y, self.width, tier, tick)
-        if self.dazed > 0 and self.stunned <= 0:
-            blaster_art.daze(surface, sx, self.y - self.height / 2, self.width, self.height,
-                             self.dazed / max(1, self.daze_total), tick)
         if not tier:
             return
         blaster_art.cage(surface, sx, self.y - self.height / 2, self.width, self.height, tier, tick)
@@ -11242,6 +11206,14 @@ class Game:
             gfx.polygon(screen, NEON_RED, ((12, at_y), (40, at_y - 15), (40, at_y + 15)))
             label = text_surface(f"{max(0, int(gap / PX_PER_M))} m", 26, NEON_RED)
             gfx.blit(screen, label, (48, at_y - label.get_height() // 2))
+            e = self.enemy
+            if e.stack_tier >= 2:
+                # Caged or locked where it was hit, and the runner ran on: the hold goes with the
+                # arrow, its ring counting the stun down, so the payoff is not spent unseen
+                r = blaster_art.ring_radius(e.stack_tier)
+                blaster_art.stun_ring(screen, 48 + label.get_width() + 10 + r, at_y,
+                                      min(1.0, e.stunned / max(1, e.blast_hold)), e.stack_tier,
+                                      e.blast_stack, int(self.game_time * 60))
 
     def _heartbeat(self):
         """A beat that quickens as the Phantom closes, and stops when it falls back."""

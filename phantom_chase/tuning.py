@@ -135,6 +135,17 @@ BLASTER_BURST_HOLD_FRAMES = 12      # held this long, a press becomes a burst: a
 FIREBALL_STUN_BURST = 60            # each shot stacked on a blaster stun
 BLASTER_STUN_CAP = 180              # 3 s: a longer hold would be a Phantom hardly ever in the chase
 BLASTER_LOCK_STACK = 3              # the stack that locks it still
+# Caged or locked, it is dragged along so it is never further back than the screen's left edge, this
+# far inside it, skidding on the street: left where it was hit it was off the screen in ~0.7 s and
+# the cage and the lock were spent unseen (Aman, round 3 of the blaster).
+BLASTER_SKID_EDGE_PX = 48           # its middle from the edge: the whole cage and its sparks show
+# ...and the room that cost is given back after it: let go, it is dazed, running at a share of its
+# speed for a while, the longer for the lock.  Measured (round 3, a bare street, the runner at full
+# speed, 4 seeds): the gap 2 s / 4 s after a stack-2 stun ends was 201 / 109 px when it was left
+# behind and the leash reeled it in, and is 202 / 107 with the skid and this daze (stack 3: 197 / 110
+# then, 210 / 108 now).  With no daze at all it was 186 / 107 and 144 / 105.
+BLASTER_DAZE_SPEED_MULT = 0.8
+BLASTER_DAZE_FRAMES = (0, 0, 60, 90)       # by the stack it was held at: none for a plain stun
 ARMOR_PIPS_PER_LEVEL = 1
 
 # ---- Jet Boots: the Anti-Grav Boots' level 2 and 3 ------------------------------------------
@@ -821,6 +832,17 @@ SKINS = (  # (skin, name, description, price)
     ('cobalt', 'Cobalt Surge', 'Deep electric blue', 5500),
     ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 7000),
 )
+
+# Blaster skins: how the Neural Blaster's shot looks -- the shot, its trail, the flash as it leaves
+# and what it does where it lands -- and nothing else (the cage, the lock and the words over a held
+# Phantom are every skin's).  The first is every player's from the start.  Another skin is a row
+# here and its art function in phantom_chase/blaster_art.py (ART), under the same key.  Priced in
+# the colours' range for now; a full price review comes later.
+BLASTER_SKINS = (  # (skin, name, description, price, colour: its sparks, and its mark in the LOCKER)
+    ('plasma', 'Plasma Fireball', 'A ball of orange plasma with a comet tail', 0, (255, 150, 40)),
+    ('neural', 'Neural Bolt', 'A crackling lens of cyan in a magenta sheath', 3000, (40, 235, 255)),
+)
+DEFAULT_BLASTER_SKIN = BLASTER_SKINS[0][0]
 
 # ---- the shelf that never empties ---------------------------------------------------------
 # Everything above is bought once and owned for good, so the shop closes behind a player who

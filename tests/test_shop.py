@@ -171,6 +171,7 @@ def test_every_shop_text_fits_its_row(g):
         texts.append(f"{name}   Lv {len(levels)}/{len(levels)}")
         texts += [f"Lv {i + 1}: {desc}" for i, (_, desc) in enumerate(levels)] + [levels[0][1]]
     texts += [desc for _, _, desc, _ in game.SKINS]
+    texts += [text for _, name, desc, *_ in game.BLASTER_SKINS for text in (name, desc)]
     for _, name, desc, _, _ in game.CONSUMABLES:
         texts += [desc, f"{name}   x{game.CONSUMABLE_MAX_STOCK} ready"]
     for text in texts:

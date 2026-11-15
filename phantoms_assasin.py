@@ -601,7 +601,8 @@ def score_breakdown(player, owned_abilities, level='normal'):
 SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending above the menu's street
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
 SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'))
-LOCKER_TABS = (('characters', 'CHARACTERS'), ('skins', 'SKINS'))     # the LOCKER: the shop's list, for looks
+# The LOCKER: the shop's list, for looks -- who you are, your colour, and how your blaster's shots look
+LOCKER_TABS = (('characters', 'CHARACTERS'), ('skins', 'SKINS'), ('blasters', 'BLASTERS'))
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
 SHOP_MOVES = ('shoot', 'dash', 'double_jump', 'trap')  # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
 # The list sits to the left so the preview can have the other half: the row text is written
@@ -1405,7 +1406,8 @@ class Fireball:
         if self.is_player and -80 < sx < WIDTH + 80:
             d = 1 if self.vx >= 0 else -1
             trail = [(x - cam_x, y) for x, y in self.trail]
-            blaster_art.bolt(surface, sx, self.y, d, trail, 90 - self.life)
+            blaster_art.bolt(surface, sx, self.y, d, trail, 90 - self.life,
+                             skin=getattr(self.owner, 'blaster_skin', None))
             return
         if -50 < sx < WIDTH + 50:
             self._draw_tail(surface, cam_x)
@@ -2269,6 +2271,7 @@ class Player:
         self.distance = 0.0
         self.skin_color = 'cyan'  # Default skin
         self.character = 'droid'  # ...on the droid, or one of skins.SKINS
+        self.blaster_skin = DEFAULT_BLASTER_SKIN    # how its shots look (tuning.BLASTER_SKINS)
 
     def get_rect(self):
         return pygame.Rect(int(self.world_x) - self.width//2,
@@ -2815,7 +2818,8 @@ class Player:
             fb.draw(surface, cam_x)
         if self.muzzle > 0 and -100 < sx < WIDTH + 100:
             u = 1 - self.muzzle / blaster_art.MUZZLE_FRAMES
-            blaster_art.muzzle(surface, sx + 20 * self.aim, self.y - self.height // 2, self.aim, u)
+            blaster_art.muzzle(surface, sx + 20 * self.aim, self.y - self.height // 2, self.aim, u,
+                               skin=self.blaster_skin)
 
 
 # ============================================================================
@@ -3017,6 +3021,7 @@ class ChaserEnemy:
         self.blast_stack = 0            # ...and how many shots are stacked in the stun it is in now
         self.blast_hold = 0             # the stun as the last of them left it, for the ring that counts it down
         self.blast_fx = (None, 0)       # the impact the last shot left: (kind, frames to go)
+        self.blast_skin = None          # ...drawn in the blaster skin of the runner who fired it
         self.ability_announce = ""; self.announce_timer = 0
         # Cycle-based activation: fixed interval, cycles through abilities in order
         self.ability_cycle_index = 0  # Index into the cycle
@@ -3048,6 +3053,12 @@ class ChaserEnemy:
         # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
         self.pace_scale = self.trick_scale = self.shot_scale = self.catchup_scale = 1.0
         self.leashed = 0                # frames it was carried along out of sight
+        # Caged or locked by the blaster, it skids along the screen's left edge (_skid): frames it
+        # was dragged, and whether it is this frame; let go, it is dazed for a while, slower
+        self.skidded = 0
+        self.skidding = False
+        self.dazed = 0
+        self.daze_total = 1
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
         self.jammed = 0
@@ -3574,18 +3585,25 @@ class ChaserEnemy:
                            PHASE_ERUPT_WIDTH, PHASE_ERUPT_HEIGHT)
 
     @staticmethod
-    def _street_near(x, platforms, obstacles=()):
+    def _street_near(x, platforms, obstacles=(), ahead=False):
         """(x, top) of the open street nearest *x* with room for an eruption -- not over a pit,
-        and not inside a wall, a bulkhead or spikes: *x* itself if it can be."""
+        and not inside a wall, a bulkhead or spikes: *x* itself if it can be.  *ahead*: the
+        nearest at or past *x*, if there is one in reach."""
         half = PHASE_ERUPT_WIDTH // 2
         street = [p.get_rect() for p in platforms if p.height >= 100]
         blocked = [o.get_rect() for o in obstacles or () if o.active]
-        for d in range(0, PHASE_STREET_SEARCH_PX + 1, 20):
-            for at in (x + d, x - d):
-                under = next((r for r in street if r.left + half <= at <= r.right - half), None)
-                if under is not None and not any(r.left - half - 8 < at < r.right + half + 8
-                                                 and r.bottom > under.top - PHASE_ERUPT_HEIGHT for r in blocked):
-                    return at, float(under.top)
+
+        def top(at):
+            under = next((r for r in street if r.left + half <= at <= r.right - half), None)
+            if under is not None and not any(r.left - half - 8 < at < r.right + half + 8
+                                             and r.bottom > under.top - PHASE_ERUPT_HEIGHT for r in blocked):
+                return float(under.top)
+            return None
+        reach = range(0, PHASE_STREET_SEARCH_PX + 1, 20)
+        for at in ([x + d for d in reach] if ahead else []) + [a for d in reach for a in (x + d, x - d)]:
+            found = top(at)
+            if found is not None:
+                return at, found
         return x, float(GROUND_Y)
 
     def _ride_rift(self, player, platforms, particles, obstacles=()):
@@ -3784,10 +3802,26 @@ class ChaserEnemy:
         self.vy, self.knockback = 0.0, 0
         self.leashed += 1
 
+    def _skid(self, player, platforms, obstacles):
+        """Caged or locked (stack_tier 2 or 3), never further back than BLASTER_SKID_EDGE_PX inside
+        the screen's left edge: dragged along the open street there, skidding, still held.  (A
+        person's Phantom is theirs to keep up with, as it is for the leash.)"""
+        self.skidding = False
+        if self.pilot is not None or self.stack_tier < 2:
+            return
+        edge = player.world_x - SPAWN_X + BLASTER_SKID_EDGE_PX
+        if self.world_x >= edge:
+            return
+        self.world_x, self.y = self._street_near(edge, platforms, obstacles, ahead=True)
+        self.vy, self.knockback, self.on_ground = 0.0, 0, True
+        self.skidding = True
+        self.skidded += 1
+
     def update(self, player, platforms, particles, difficulty, game_time=0, obstacles=None,
                pads=None, vents=None):
         self.difficulty = difficulty
         self._leash(player, platforms, obstacles)
+        self._skid(player, platforms, obstacles)
 
         # --- Grace period: less hostile for first 15 seconds (longer for a newcomer) ---
         grace_s = PHANTOM_GRACE_S * (1.0 + self.newcomer * (NEWCOMER_GRACE_MULT - 1.0))
@@ -3813,12 +3847,18 @@ class ChaserEnemy:
             self._after_move(player)
             return
 
+        if self.dazed > 0 and self.stunned <= 0:
+            self.dazed -= 1
+            self.speed *= BLASTER_DAZE_SPEED_MULT   # its pace however it is set, the catch-up's too
         if self.blast_fx[1] > 0:
             self.blast_fx = (self.blast_fx[0], self.blast_fx[1] - 1)
         if self.stunned <= 0:
             self.blast_stack = 0            # the stun the blaster stacked is over
             if self.blast_kind == 'flinch':
                 self.blast_kind = None
+        if self.stunned == 1 and self.pilot is None and BLASTER_DAZE_FRAMES[self.stack_tier]:
+            # a cage or a lock ending this frame leaves it dazed: the room the skid held it in, given back
+            self.dazed = self.daze_total = max(self.dazed, BLASTER_DAZE_FRAMES[self.stack_tier])
         if self.stunned > 0 and self.locked:
             self.stunned -= 1; self.vx = 0.0    # the lock: held still, knockback and all
             self.pounce_tell = self.pouncing = 0
@@ -4127,7 +4167,8 @@ class ChaserEnemy:
         self.vx = 0.0 if lock else (-8 if self.vx > 0 else 8)
         sound.play('stun_lock' if lock else 'stun_stack')
         particles.emit(self.world_x, self.y - self.height//2, 28 if lock else 20,
-                       blaster_art.MAGENTA if lock else NEON_CYAN, speed=(3, 9), life=(15, 35), size=(3, 8))
+                       blaster_art.MAGENTA if lock else blaster_art.spark_colour(self.blast_skin),
+                       speed=(3, 9), life=(15, 35), size=(3, 8))
 
     def check_hit(self, player_fbs, particles, sound):
         if self.buried: return False
@@ -4141,6 +4182,7 @@ class ChaserEnemy:
             dy = fb.y - (self.y - self.height//2)
             if math.hypot(dx, dy) < 35:
                 fb.active = False
+                self.blast_skin = getattr(fb.owner, 'blaster_skin', None)
                 if stacking:
                     self._stack_hit(particles, sound)
                     return True
@@ -4156,8 +4198,8 @@ class ChaserEnemy:
                     self.stunned = BLASTER_FLINCH_FRAMES
                     self.blast_fx = ('flinch', blaster_art.IMPACT_FRAMES['flinch'])
                     sound.play('enemy_hit')
-                    particles.emit(self.world_x, self.y - self.height//2, 5,
-                                  NEON_CYAN, speed=(2,5), life=(8,16), size=(2,4))
+                    particles.emit(self.world_x, self.y - self.height//2, 5, blaster_art.spark_colour(self.blast_skin),
+                                   speed=(2, 5), life=(8, 16), size=(2, 4))
                     return True
                 if fb.owner is not None:            # a runner's earned stun: the stack can begin on it
                     self.blast_kind, self.blast_stack = self.blast_event, 1
@@ -4175,8 +4217,8 @@ class ChaserEnemy:
                 # Moderate knockback (stays on-screen)
                 self.vx = -8 if self.vx > 0 else 8
                 sound.play('enemy_hit')
-                particles.emit(self.world_x, self.y - self.height//2, 15,
-                              NEON_CYAN, speed=(3,8), life=(15,35), size=(3,8))
+                particles.emit(self.world_x, self.y - self.height//2, 15, blaster_art.spark_colour(self.blast_skin),
+                               speed=(3, 8), life=(15, 35), size=(3, 8))
                 # Cancel any active ability on hit
                 self.current_ability = None
                 self.stealth_alpha = 255
@@ -4207,7 +4249,7 @@ class ChaserEnemy:
         sx = self.world_x - cam_x
         kind, left = self.blast_fx
         if kind and left > 0 and -120 < sx < WIDTH + 120:  # the impact behind it: its body stays readable
-            blaster_art.impact(surface, sx, self.y - self.height / 2, kind, left)
+            blaster_art.impact(surface, sx, self.y - self.height / 2, kind, left, skin=self.blast_skin)
         self._draw_body(surface, cam_x, t)
         if self.jammed > 0 and -100 < sx < WIDTH + 100:     # a trap sprung on it: torn by static
             traps.draw_static(surface, int(sx), int(self.y), self.width, self.height, int(t * 60))
@@ -4222,11 +4264,16 @@ class ChaserEnemy:
 
     def _draw_blaster_hold(self, surface, sx, t):
         """What the blaster is doing to it: the cage or the lock round it, and the ring over its
-        head counting down the stun."""
+        head counting down the stun; dragged along the screen's edge, the skid; let go, the daze."""
+        tick = int(t * 60)
         tier = self.stack_tier
+        if self.skidding:
+            blaster_art.skid(surface, sx, self.y, self.width, tier, tick)
+        if self.dazed > 0 and self.stunned <= 0:
+            blaster_art.daze(surface, sx, self.y - self.height / 2, self.width, self.height,
+                             self.dazed / max(1, self.daze_total), tick)
         if not tier:
             return
-        tick = int(t * 60)
         blaster_art.cage(surface, sx, self.y - self.height / 2, self.width, self.height, tier, tick)
         frac = min(1.0, self.stunned / max(1, self.blast_hold))
         blaster_art.stun_ring(surface, sx, self.stun_ring_at()[0], frac, tier, self.blast_stack, tick)
@@ -7785,6 +7832,7 @@ class SimCore:
     fx_mode = senses.LIVE
     rules = None                    # a room's rules (phantom_chase/versus.py); None on your own
     play_level = 'normal'           # the player's difficulty (tuning.DIFFICULTY): the shell sets it
+    blaster_skin = None             # the runner's blaster skin (tuning.BLASTER_SKINS), looks only: the shell sets it
 
     def __init__(self, particles, sound, camera, owned_abilities=None,
                  controller_factory=None, runs_played=None):
@@ -7957,6 +8005,7 @@ class SimCore:
         self.player.health = self.player.max_health
         # Apply skin color
         self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
+        self.player.blaster_skin = self.blaster_skin or DEFAULT_BLASTER_SKIN     # looks only, in every mode
 
     def _build_phantom(self):
         """The Phantom, right behind the runners (immediately visible): a person's to steer when
@@ -10610,6 +10659,7 @@ class Game:
             level = self.settings.get('difficulty', 'normal')
             self.sim.play_level = level if level in DIFFICULTIES else 'normal'
             self._apply_settings()
+        self.sim.blaster_skin = self.blaster_skin()     # looks only: in every mode
         self.reset_game(); self._init_world()
         if self.challenge is not None:
             self.challenge.race(SimCore, Camera(), VERSION)     # its ghost, on a sim of its own
@@ -10637,6 +10687,7 @@ class Game:
         if not self.tutorial:
             self._run_sim = self.sim
         self.sim = TutorialSim(self.particles, self.sound, self.camera, skin=self.owned_abilities.get('skin'))
+        self.sim.blaster_skin = self.blaster_skin()
         self.tutorial = True
         self.ranked = False             # a Daily Run before it left its ghost and "vs best" on
         self.loadout = dict(tut.LOADOUT)
@@ -11973,6 +12024,7 @@ class Game:
         for key, _name, _category, levels in SHOP_ITEMS:
             self.owned_abilities[key] = len(levels)
         self.owned_abilities['owned_skins'] = [skin for skin, *_rest in SKINS]
+        self.owned_abilities['owned_blaster_skins'] = [skin for skin, *_rest in BLASTER_SKINS]
         self.characters_all = True
         self._dev_done()
 
@@ -11983,6 +12035,8 @@ class Game:
         self.owned_abilities.update(STARTER_LOADOUT)
         self.owned_abilities['owned_skins'] = []
         self.owned_abilities['skin'] = 'cyan'
+        self.owned_abilities['owned_blaster_skins'] = []
+        self.owned_abilities['blaster_skin'] = DEFAULT_BLASTER_SKIN
         self.characters_all = False
         self._apply_settings()                      # a character no longer earned goes back to the droid
         self._dev_done()
@@ -14039,6 +14093,8 @@ class Game:
             return 'skins'
         if row['category'] == 'character':
             return 'characters'
+        if row['category'] == 'blaster':
+            return 'blasters'
         return 'abilities' if row['key'] in SHOP_MOVES else 'upgrades'
 
     def _open_shop_tab(self, tab):
@@ -14110,7 +14166,22 @@ class Game:
             state = 'equipped' if worn == skin else 'equip' if skin in owned_skins else 'buy'
             rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'skin',
                          'price': price, 'state': state})
+        worn, owned = self.blaster_skin(), self.blaster_skins_owned()
+        for skin, name, desc, price, _colour in BLASTER_SKINS:     # the blaster skins: bought, worn for nothing
+            state = 'equipped' if worn == skin else 'equip' if skin in owned else 'buy'
+            rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'blaster',
+                         'price': price, 'state': state})
         return rows
+
+    def blaster_skin(self):
+        """The blaster skin worn: the default for a save from before there were any, or one it does not know."""
+        worn = self.owned_abilities.get('blaster_skin')
+        return worn if worn in self.blaster_skins_owned() else DEFAULT_BLASTER_SKIN
+
+    def blaster_skins_owned(self):
+        """The blaster skins this save has: the ones bought, and the default, which everyone has."""
+        bought = self.owned_abilities.get('owned_blaster_skins') or []
+        return [k for k, *_ in BLASTER_SKINS if k == DEFAULT_BLASTER_SKIN or k in bought]
 
     def _owned_level(self, key):
         """The level of *key* the shop counts from: what the save holds, and never below the
@@ -14136,6 +14207,8 @@ class Game:
             return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
         if category == 'skin':
             return None if owned.get('skin') == key else {**owned, 'skin': key}
+        if category == 'blaster':
+            return None                         # looks only: nothing it plays with changes
         if row['state'] != 'buy':
             return None
         return {**owned, key: self._owned_level(key) + 1}
@@ -14156,6 +14229,15 @@ class Game:
                      "Not earned yet: do the feat on its row and it is yours to wear. Looks only.")
             return {'title': row['label'], 'against': "WORN" if row['state'] == 'equipped' else "",
                     'blurb': blurb, 'skin': worn, 'changes': [], 'price': None, 'left': None}
+        if row['category'] == 'blaster':
+            price = row['price'] if row['state'] == 'buy' else None
+            wearing = next(n for k, n, *_ in BLASTER_SKINS if k == self.blaster_skin())
+            return {'title': row['label'].upper(),
+                    'against': "WORN" if row['state'] == 'equipped' else f"vs {wearing} (worn)",
+                    'blurb': "Looks only: how your blaster's shots look, the flash as they leave and what "
+                             "they do where they land. Every number stays the same.",
+                    'skin': worn, 'changes': [], 'price': price,
+                    'left': None if price is None else self.total_coins - price}
         against = ""
         if row['category'] == 'skin' and after:
             against = next((f"vs {n} (worn)" for k, n, _, _ in SKINS if k == worn), "")
@@ -14181,14 +14263,16 @@ class Game:
             self._save(bank_coins=False)
             return True
         avail = self.total_coins + (self.player.coins if self.player else 0)
+        worn = 'blaster_skin' if row['category'] == 'blaster' else 'skin'
         if row['state'] == 'equip':
-            self.owned_abilities['skin'] = row['key']
+            self.owned_abilities[worn] = row['key']
             self.sound.play('click')
         elif row['state'] == 'buy' and avail >= row['price']:
             self.total_coins -= row['price']
-            if row['category'] == 'skin':
-                self.owned_abilities.setdefault('owned_skins', []).append(row['key'])
-                self.owned_abilities['skin'] = row['key']
+            if row['category'] in ('skin', 'blaster'):
+                owned = 'owned_blaster_skins' if row['category'] == 'blaster' else 'owned_skins'
+                self.owned_abilities.setdefault(owned, []).append(row['key'])
+                self.owned_abilities[worn] = row['key']
             elif row['category'] == 'consumable':
                 held = dict(self.owned_abilities.get('consumables') or {})
                 held[row['key']] = held.get(row['key'], 0) + 1
@@ -14708,7 +14792,8 @@ class Game:
             else:
                 status, status_col = f"{price:,}", (220, 90, 100)
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
-                       'consumable': NEON_YELLOW, 'character': NEON_PURPLE}[row['category']]
+                       'consumable': NEON_YELLOW, 'character': NEON_PURPLE,
+                       'blaster': NEON_ORANGE}[row['category']]
             gfx.rect(screen, CARD_EDGE, r, 1, border_radius=4)          # each row its own, quietly
             if focus:
                 gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)
@@ -14957,6 +15042,58 @@ class Game:
             colour = WHITE if lit else NEON_RED
             gfx.polygon(screen, colour, [(left, ground), (left + 10, ground - 28), (left + 20, ground)])
 
+    # A blaster skin's preview (the LOCKER): the droid fires back at a Phantom, twice a loop -- the
+    # first glances off it (a flinch), the second lands (a stun) -- so every part of the skin is seen
+    SKIN_PREVIEW_S = 2.4
+    SKIN_SHOTS = ((0.15, 'flinch'), (1.15, 'stun'))     # (leaves at, s into the loop; what it does)
+    SKIN_FLIGHT_S = 0.42
+    SKIN_SCALE = 1.6
+
+    def _draw_blaster_skin_preview(self, area, skin, colour, t, shadow):
+        ground, k = area.bottom - 10, self.SKIN_SCALE
+        since = t % self.SKIN_PREVIEW_S
+        tick = int(t * 60)
+        me, foe = area.right - 110, area.x + 110
+        gun, by = me - 29, ground - 50                  # the blaster, at the droid's hip
+        hit_x = foe + 14
+        gfx.rect(screen, (70, 70, 100), (area.x, ground, area.w, 3))
+        # the Phantom: knocked back a little by each hit, and seeing stars after the stun
+        knock = 0.0
+        for leaves, kind in self.SKIN_SHOTS:
+            since_hit = since - leaves - self.SKIN_FLIGHT_S
+            if 0 <= since_hit < 0.3:
+                knock = max(knock, (10 if kind == 'stun' else 4) * (1 - since_hit / 0.3))
+        stunned = since >= self.SKIN_SHOTS[1][0] + self.SKIN_FLIGHT_S
+        frame = 0 if stunned else int(t * PHANTOM_FPS) % PHANTOM_FRAMES
+        fx = foe - knock * 2
+        shadow(fx, 56)
+        self.menu._blit_menu_sprite(screen, phantom_frame((150, 30, 45), NEON_RED, frame, 0), (fx, ground),
+                                    ANCHOR_X, ANCHOR_Y, scale=k)
+        for ex, ey in eye_positions(0):
+            gfx.circle(screen, (255, 190, 60), (int(fx + ex * k), int(ground + ey * k)), 3)
+        if stunned:
+            top = ground - 45 * k - 12
+            for i in range(3):
+                a = t * 5 + i * math.tau / 3
+                gfx.circle(screen, (34, 0, 70), (int(fx + math.cos(a) * 22), int(top + math.sin(a) * 5)), 5)
+                gfx.circle(screen, NEON_YELLOW, (int(fx + math.cos(a) * 22), int(top + math.sin(a) * 5)), 3)
+        # the droid, running on, firing back over its shoulder
+        shadow(me)
+        self._preview_runner((me, ground), colour, 'run', int(t * 12) % RUNNER_FRAMES, scale=k)
+        for leaves, kind in self.SKIN_SHOTS:
+            gone = since - leaves
+            if 0 <= gone < blaster_art.MUZZLE_FRAMES / 60:
+                blaster_art.muzzle(screen, gun, by, -1, gone * 60 / blaster_art.MUZZLE_FRAMES, skin=skin)
+            travel = gone / self.SKIN_FLIGHT_S
+            if 0 <= travel < 1:
+                bx = gun - 10 - travel * (gun - 10 - hit_x)
+                flown = int(gone * 60)
+                trail = [(bx + 14 * j, by) for j in range(min(7, flown), 0, -1)]
+                blaster_art.bolt(screen, bx, by, -1, trail, flown, skin=skin)
+            left = blaster_art.IMPACT_FRAMES[kind] - int((gone - self.SKIN_FLIGHT_S) * 60)
+            if 0 < left <= blaster_art.IMPACT_FRAMES[kind]:
+                blaster_art.impact(screen, hit_x - knock * 2, by, kind, left, skin=skin)
+
     PREVIEW_SHOT_S = 1.2            # a shot's flight across the blaster's preview...
     PREVIEW_ROUND_LEAD_S = 0.34     # ...and how long after one the next of its round leaves
 
@@ -14986,8 +15123,12 @@ class Game:
         def shadow(x, w=60):
             gfx.blit(screen, alpha_ellipse(w, 10, (0, 0, 0, 70)), (int(x) - w // 2, ground - 4))
 
+        if row.get('category') == 'blaster':
+            self._draw_blaster_skin_preview(area, key, colour, t, shadow)
+            gfx.set_clip(screen, None)
+            return
         if key == 'shoot':
-            # Neural bolts leave backwards, which is the way the blaster fires: every charge of the
+            # Shots leave backwards (in the blaster skin worn), which is the way the blaster fires: every charge of the
             # level on sale, held down as a burst, the cells over the droid emptying as they go.
             shadow(mid + 70)
             self._preview_runner((mid + 70, ground), colour, 'run', frame, scale=2.0)
@@ -15000,13 +15141,14 @@ class Game:
                 gone = since - shot * lead
                 travel = gone / flight
                 if 0 <= gone < blaster_art.MUZZLE_FRAMES / 60:
-                    blaster_art.muzzle(screen, gun, by, -1, gone * 60 / blaster_art.MUZZLE_FRAMES)
+                    blaster_art.muzzle(screen, gun, by, -1, gone * 60 / blaster_art.MUZZLE_FRAMES,
+                                       skin=self.blaster_skin())
                 if not 0 <= travel <= 1:
                     continue                            # not left yet, or gone
                 bx = gun - 10 - travel * (area.w * 0.46)
                 tick = int(gone * 60)
                 trail = [(bx + 14 * k, by) for k in range(min(7, tick), 0, -1)]
-                blaster_art.bolt(screen, bx, by, -1, trail, tick)
+                blaster_art.bolt(screen, bx, by, -1, trail, tick, skin=self.blaster_skin())
             fired = min(shots, int(since / lead) + 1) if since < flight else shots
             for cell in range(shots):                   # the ammo, emptying as the burst goes
                 loaded = cell < shots - fired or since > flight + lead * (shots - 1) - 0.25

@@ -147,7 +147,7 @@ def test_challenges_fits_the_page(g):
 
 def test_the_locker_has_characters_and_skins_and_the_shop_does_not(g):
     g.open_locker()
-    assert [t for t, _ in g._shop_tabs()] == ['characters', 'skins']
+    assert [t for t, _ in g._shop_tabs()] == ['characters', 'skins', 'blasters']
     g.draw()
     g.open_shop()
     assert [t for t, _ in g._shop_tabs()] == ['abilities', 'upgrades']

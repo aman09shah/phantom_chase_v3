@@ -225,6 +225,15 @@ def capture(out_dir):
         G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)
         for ms in own_times.get(key, (0, 600, 1_200, 1_900)):
             shot(f"shop_{key}_{ms:05d}ms", ms)
+    # The LOCKER's blaster skins: each fired at a Phantom across its own loop (Game.SKIN_PREVIEW_S),
+    # the glance and the stun, so the shot, its muzzle flash and both impacts are each in a frame
+    skin_times = tuple(int(g.Game.SKIN_PREVIEW_S * 1000 * i / 8) for i in range(8))
+    G.open_locker()
+    G._open_shop_tab("blasters")
+    for i, (skin, *_rest) in enumerate(g.BLASTER_SKINS):
+        G._shop_selected = i
+        for ms in skin_times:
+            shot(f"locker_blaster_{skin}_{ms:05d}ms", ms)
     # ...the other levels of each move line: the dash's first faster recharge (selling level 2)
     # and its last (4), Jet Boots' bigger tank, the trap's longer jam, and the blaster's second
     # and third charge, each burst across its own period (a shot's flight and the leads between)

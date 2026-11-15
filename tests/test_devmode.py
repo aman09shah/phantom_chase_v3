@@ -70,8 +70,9 @@ def test_every_upgrade_maxes_each_line_and_owns_every_colour(g):
     g.dev_menu.buttons['everything']['callback']()
     for key, _name, _cat, levels in game.SHOP_ITEMS:
         assert g._owned_level(key) == len(levels), key
-    assert {row['state'] for row in g._all_shop_rows() if row['category'] not in ('skin', 'consumable', 'character')} <= {'max', 'owned'}
+    assert {row['state'] for row in g._all_shop_rows() if row['category'] not in ('skin', 'consumable', 'character', 'blaster')} <= {'max', 'owned'}
     assert set(g.owned_abilities['owned_skins']) == {s[0] for s in game.SKINS}
+    assert set(g.owned_abilities['owned_blaster_skins']) == {s[0] for s in game.BLASTER_SKINS}
 
 
 def test_new_player_puts_back_the_starter_loadout(g):
@@ -80,6 +81,7 @@ def test_new_player_puts_back_the_starter_loadout(g):
     for key, _name, _cat, _levels in game.SHOP_ITEMS:
         assert g._owned_level(key) == game.STARTER_LOADOUT.get(key, 0), key
     assert not g.owned_abilities.get('owned_skins')
+    assert not g.owned_abilities.get('owned_blaster_skins')
 
 
 def test_runs_played_steps_through_the_newcomer_marks(g):

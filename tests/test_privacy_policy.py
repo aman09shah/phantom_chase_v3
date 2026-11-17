@@ -74,6 +74,7 @@ def test_online_versus_goes_to_no_server_of_ours():
             assert not re.search(r"\b[a-z0-9-]+\.(com|net|org|io|gg)\b", words), (path.name, literal)
 
 
+@pytest.mark.release
 def test_the_policy_says_what_online_play_sends_and_to_whom():
     text = _text().lower()
     for fact in ("online versus", "friend challenge", "(ip) address", "no server of ours", "buttons you press",
@@ -81,12 +82,14 @@ def test_the_policy_says_what_online_play_sends_and_to_whom():
         assert fact in text, fact
 
 
+@pytest.mark.release
 def test_the_policy_names_who_is_responsible_and_how_to_reach_them():
     text = _text()
     assert "Alku Studios" in text and SUPPORT_EMAIL in text
     assert f"mailto:{SUPPORT_EMAIL}" in POLICY.read_text(encoding="utf-8")
 
 
+@pytest.mark.release
 def test_the_policy_says_what_the_game_keeps_and_what_it_sends():
     text = _text().lower()
     for fact in ("does not collect", "save", "crash report", "clipboard", "your own email", "no network",
@@ -94,6 +97,7 @@ def test_the_policy_says_what_the_game_keeps_and_what_it_sends():
         assert fact in text, fact
 
 
+@pytest.mark.release
 def test_the_policy_is_dated_and_stands_alone():
     html = POLICY.read_text(encoding="utf-8")
     assert re.search(r"Last updated:?\s*(<[^>]+>)?\s*\d{1,2} \w+ 20\d\d", html)
@@ -101,6 +105,7 @@ def test_the_policy_is_dated_and_stands_alone():
     assert not re.search(r'(src|href)="(?!mailto:|#|https://)', html)     # nothing it needs is a separate file
 
 
+@pytest.mark.release
 @pytest.mark.parametrize("claim", ["accounts", "advertising", "analytics"])
 def test_the_policy_rules_out_what_the_game_does_not_have(claim):
     assert claim in _text().lower()

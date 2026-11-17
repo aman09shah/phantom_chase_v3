@@ -397,6 +397,7 @@ def test_a_scripted_career_starts_with_the_starter_loadout_and_the_newcomer_ease
     assert [r["ease"] for r in off] == [0.0, 0.0]
 
 
+@pytest.mark.slow
 def test_a_newcomers_first_run_lasts_longer_than_it_would_against_the_shipped_phantom():
     """The measurement in small (tools/sim_careers.py has the full one): the same scripted
     players, the same seeds, their first run with the ease and without it."""

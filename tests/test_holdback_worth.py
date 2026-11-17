@@ -18,6 +18,9 @@ from phantom.players.perception import gap_distance, wall_distance
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
 
+# Measurements over whole scripted runs: run before reporting a batch (docs/workflow.md).
+pytestmark = pytest.mark.slow
+
 pg = game.pygame
 HOLD_FROM_PX = 160          # a player who holds back for something starts this far before it
 

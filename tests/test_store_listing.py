@@ -5,12 +5,16 @@ is refused on upload, and a caption that drifts from its screenshot describes so
 The tool is read, not imported: importing it moves the data folder to a throwaway one.
 """
 
+import pytest
 import ast
 import json
 import re
 from pathlib import Path
 
 from phantom_chase import SUPPORT_EMAIL
+
+# The Store listing and its screenshots only matter before a Store update: `pytest -m release`.
+pytestmark = pytest.mark.release
 
 ROOT = Path(__file__).resolve().parents[1]
 LISTING = (ROOT / "packaging" / "store_listing.md").read_text(encoding="utf-8")

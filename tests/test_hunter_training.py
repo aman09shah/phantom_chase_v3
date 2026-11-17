@@ -111,6 +111,7 @@ def _survival(weights):
     return statistics.fmean(secs), sum(g[1] for g in games) / (sum(secs) / 60)
 
 
+@pytest.mark.slow
 def test_the_hunter_is_harder_than_the_rookie():
     rookie_s, rookie_rate = _survival(None)
     hunter_s, hunter_rate = _survival(dqn.read_policy(hunter.POLICY_FILE))

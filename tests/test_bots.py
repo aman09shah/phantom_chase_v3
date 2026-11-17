@@ -19,6 +19,7 @@ def _alone(level, seed, kit=None, limit=120 * 60):
     return sim
 
 
+@pytest.mark.slow
 def test_a_harder_runner_bot_lasts_longer():
     """Over four minutes: with no pip back for a district, a normal and a hard bot both outlast
     two minutes, and a two-minute window could not tell them apart."""

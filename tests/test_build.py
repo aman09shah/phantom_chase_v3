@@ -32,16 +32,19 @@ def embedded():
     return ET.fromstring(winmanifest.create_application_manifest(rules.MANIFEST.read_bytes()))
 
 
+@pytest.mark.release
 def test_the_spec_embeds_our_manifest():
     text = (PACKAGING / "PhantomChase.spec").read_text(encoding="utf-8")
     assert "manifest=str(MANIFEST)" in text and "from build_rules import" in text
 
 
+@pytest.mark.release
 def test_the_exe_is_per_monitor_dpi_aware_from_launch(embedded):
     assert embedded.find(f".//{SETTINGS_2016}dpiAwareness").text == "PerMonitorV2, PerMonitor"
     assert embedded.find(f".//{SETTINGS_2005}dpiAware").text == "true/pm"     # before Windows 10 1607
 
 
+@pytest.mark.release
 def test_the_manifest_keeps_everything_pyinstallers_own_had(embedded):
     winmanifest = pytest.importorskip("PyInstaller.utils.win32.winmanifest")
     default = ET.fromstring(winmanifest.create_application_manifest())
@@ -86,6 +89,7 @@ def test_scikit_learn_never_ships():
         assert "sklearn" not in ast.unparse(node.value)
 
 
+@pytest.mark.release
 def test_the_build_carries_no_results_data():
     """results/phase05 held Adaptive's flow band and skill model, and has been deleted; a build
     that still asked for it would stop at PyInstaller's first look for the folder."""
@@ -102,6 +106,7 @@ def test_nothing_asks_for_scikit_learn():
     assert "--no-adaptive" not in build_app and "PHANTOM_BUILD_ADAPTIVE" not in build_app
 
 
+@pytest.mark.release
 def test_the_readme_names_the_version_being_shipped():
     """1.9.0 changed how the game plays, and the README still called 1.8.3 the next update: the
     build reads VERSION (the version resource and the package are written from it), the README

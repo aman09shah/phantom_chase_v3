@@ -31,6 +31,8 @@ KEY_ARROWS = {'LEFT': 'left', 'RIGHT': 'right', 'UP': 'up', 'DOWN': 'down'}
 KEY_SHORT = {'LEFT SHIFT': 'SHIFT', 'RIGHT SHIFT': 'R SHIFT', 'LEFT CTRL': 'CTRL', 'RIGHT CTRL': 'R CTRL',
              'LEFT ALT': 'ALT', 'RIGHT ALT': 'R ALT', 'RETURN': 'ENTER'}
 GAP = 8                             # between one glyph and the next
+KEY_TEXT = 0.78                     # a key cap's label, as a share of its height: ENTER and ESC as
+                                    # readable as the words beside them, not small print on a cap
 
 
 def kind_of(token):
@@ -91,7 +93,8 @@ def width_of(pa, token, h):
         return int(h * 0.72)
     if kind == 'pill':
         return _text(pa, pa.pad.label(token[1], token[2]), int(h * 0.5), INK).get_width() + int(h * 0.7)
-    return max(h, _text(pa, KEY_SHORT.get(token[1], token[1]), int(h * 0.62), PAPER).get_width() + int(h * 0.6))
+    label = _text(pa, KEY_SHORT.get(token[1], token[1]), int(h * KEY_TEXT), PAPER)
+    return max(h, label.get_bounding_rect().w + int(h * 0.6))
 
 
 def draw(pa, surface, token, x, y, h):
@@ -183,7 +186,9 @@ def draw(pa, surface, token, x, y, h):
         if kind == 'arrow_key':
             _triangle(pa, surface, PAPER, cx, cy - 1, KEY_ARROWS[token[1]], h * 0.2)
         else:
-            _centre(pa, surface, _text(pa, KEY_SHORT.get(token[1], token[1]), int(h * 0.62), PAPER), cx, cy - 2)
+            label = _text(pa, KEY_SHORT.get(token[1], token[1]), int(h * KEY_TEXT), PAPER)
+            ink = label.get_bounding_rect()             # centred by its letters, not its line's descender room
+            pa.gfx.blit(surface, label, (int(cx - ink.centerx), int(cy - 2.5 - ink.centery)))
     return w
 
 

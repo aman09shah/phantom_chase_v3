@@ -323,8 +323,15 @@ def capture(out_dir):
     # card and first prompt up, and the end card.
     from phantom.nulls import Keys
     G.open_modes()
+    # PLAY's cards, each scene on its own clock: the Rookie on its route, the Hunter's gaze locked
+    # on the droid, and the Daily's calendar dropping yesterday's page (on a fixed date)
+    real_date, g.daily_date = g.daily_date, lambda: "2026-11-17"
+    for choice, ms in (("rookie", 2_900), ("hunter", 2_600), ("daily", 500)):
+        G._mode_choice = choice
+        shot(f"modes_{choice}_{ms:04d}ms", 30_000 + ms)
     G._mode_choice = "tutorial"
     shot("modes_tutorial")
+    g.daily_date = real_date
     set_seed(1234)
     G.start_tutorial()
     G._runin = 0

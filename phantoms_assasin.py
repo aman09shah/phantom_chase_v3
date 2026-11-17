@@ -47,7 +47,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
-from phantom_chase import screen_break
+from phantom_chase import play_cards, screen_break
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -500,13 +500,10 @@ def clean_name(text):
 MODES = ('rookie', 'hunter')
 # Name, colour, what it is in a few words, and what that means for the player.
 MODE_INFO = {
-    'rookie': ('ROOKIE', (0, 255, 255), "Scripted rules",
-               ["The Phantom you can learn: it follows",
-                "a fixed set of rules. Start here."]),
-    'hunter': ('HUNTER', (255, 50, 80), "The learned chaser",
-               ["A network trained to catch players,",
-                "reading when you jump, dash and shoot.",
-                "After each run it shows what it read."]),
+    'rookie': ('ROOKIE', (0, 255, 255), "Fixed rules",
+               ["The same chase every run:", "learn it. Start here."]),
+    'hunter': ('HUNTER', (255, 50, 80), "It learns",
+               ["Reads your jumps, dashes", "and shots, then says so."]),
 }
 # Modes that have left the game, and the colour the runs played in them keep on the Stats
 # chart: Adaptive went in 1.9.0, and its runs are still in the player's history.
@@ -12379,7 +12376,9 @@ class Game:
         self.start_game(ranked=False, intro=True)
 
     # A card's text, from its top: the description's first line, and the footer's room at the bottom
-    CARD_LINES_TOP, CARD_FOOT_UP = 108, 40
+    CARD_LINES_TOP, CARD_FOOT_UP = 118, 40
+    CARD_BODY_TOP = 78                 # the scene and the words beside it, under the title
+    CARD_SCENE_W = 240                 # the scene's width, at the card's left
     CARD_TEXT_PX = 24                  # the description, inside its card
     MODES_TOP = 172                    # the cards, under the heading's small print
     MODES_ROW_GAP = 14                 # between the cards and the row under them
@@ -12509,6 +12508,38 @@ class Game:
                 (pad.label('a', family) if on_pad else "ENTER", "RUN"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
+    def card_scene_rect(self, card):
+        """Where a PLAY card's live scene goes: its left, under the title."""
+        return pygame.Rect(card.x + 14, card.y + self.CARD_BODY_TOP, self.CARD_SCENE_W,
+                           card.h - self.CARD_BODY_TOP - 12)
+
+    def card_words_rect(self, card):
+        """Where a PLAY card's words go: beside its scene."""
+        scene = self.card_scene_rect(card)
+        return pygame.Rect(scene.right + 14, scene.y, card.right - 14 - (scene.right + 14), scene.h)
+
+    def _draw_card_body(self, which, card, colour, chosen, tagline, lines, foot):
+        """A PLAY card under its title: the live scene on the left (dimmed while another card is
+        chosen), and beside it the tagline, a line or two, and the footer."""
+        scene = self.card_scene_rect(card)
+        gfx.rect(screen, (14, 14, 28), scene, border_radius=4)
+        play_cards.draw(self, sys.modules[__name__], which, scene, pygame.time.get_ticks() / 1000, colour,
+                        datetime.date.fromisoformat(daily_date()))
+        if not chosen:
+            gfx.blit(screen, alpha_rect(scene.w, scene.h, (8, 8, 18, 120), 4), scene.topleft)
+        gfx.rect(screen, colour if chosen else CARD_EDGE, scene, 1, border_radius=4)
+        words = self.card_words_rect(card)
+        sub = text_surface(tagline, 30, (225, 225, 238))
+        gfx.blit(screen, sub, (words.centerx - sub.get_width() // 2, words.y + 2))
+        y = card.y + self.CARD_LINES_TOP
+        for line in lines:
+            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
+            gfx.blit(screen, surf, (words.centerx - surf.get_width() // 2, y))
+            y += 28
+        if foot is not None:
+            gfx.blit(screen, foot, (words.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
+        return words
+
     def _draw_modes(self):
         """PLAY: the modes as cards, the tutorial under them and the missions under that --
         on plates, over the menu's city, under the column's heading.  The cards were boxes with
@@ -12526,21 +12557,13 @@ class Game:
                 gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
             bar = colour if chosen else tuple(c // 2 for c in colour)
             gfx.rect(screen, bar, (card.x, card.y + 8, 3, card.h - 16))
-            ink = (205, 205, 222)
             title = self.card_title(name, colour, card)
             gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-            sub = text_surface(tagline, 28, (215, 215, 230))
-            gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
-            y = card.y + self.CARD_LINES_TOP
-            for line in lines:
-                surf = text_surface(line, self.CARD_TEXT_PX, ink)
-                gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
-                y += 28
             if mode in best:
                 foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
             else:
                 foot = text_surface("Not run yet", 28, (150, 150, 165))
-            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
+            self._draw_card_body(mode, card, colour, chosen, tagline, lines, foot)
         self._draw_tutorial_tile()
         self._draw_daily_tile()
         self._draw_difficulty_row()
@@ -12558,19 +12581,11 @@ class Game:
         gfx.rect(screen, colour if chosen else tuple(c // 2 for c in colour), (card.x, card.y + 8, 3, card.h - 16))
         title = MenuSystem.row_text("DAILY RUN", 52, colour)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-        sub = text_surface("One level a day, the same for all", 28, (215, 215, 230))
-        gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
         d = self.daily_today()
-        lines = ([f"Today's best: {d['best_m']:,} m in {d['attempts']} tries"] if d['attempts']
-                 else ["Not run today yet."])
-        lines.append(f"Streak: {self.streak_days()} days.  More on CHALLENGES.")
-        y = card.y + self.CARD_LINES_TOP
-        for line in lines:
-            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
-            gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
-            y += 28
+        lines = [f"Today's best: {d['best_m']:,} m" if d['attempts'] else "Not run today yet.",
+                 f"Streak: {self.streak_days()} days"]
         foot = text_surface("In development", 26, (150, 150, 165))
-        gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - self.CARD_FOOT_UP))
+        self._draw_card_body('daily', card, colour, chosen, "One level a day", lines, foot)
 
     # ---- CHALLENGES: the missions, the daily streak and the feats, each with its reward ------------
 
@@ -12682,24 +12697,19 @@ class Game:
         gfx.rect(screen, NEON_GREEN if chosen else (40, 130, 70), (card.x, card.y + 8, 3, card.h - 16))
         title = MenuSystem.row_text("TUTORIAL", 52, NEON_GREEN)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-        sub = text_surface("Every move, safely", 28, (215, 215, 230))
-        gfx.blit(screen, sub, (card.centerx - sub.get_width() // 2, card.y + 70))
-        y = card.y + 108
-        for line in ("Each move, one at a time, on a", "course where nothing ends the run."):
-            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
-            gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
-            y += 26
+        words = self._draw_card_body('tutorial', card, NEON_GREEN, chosen, "Every move, safely",
+                                     ["One move at a time;", "nothing ends the run."], None)
         if self.tutorial_done:
             # A tick drawn, not typed: the font has no check mark
             done = text_surface("DONE", 26, NEON_GREEN)
-            x = card.centerx - done.get_width() // 2 + 16
+            x = words.centerx - done.get_width() // 2 + 16
             fy = card.bottom - 40
             gfx.blit(screen, done, (x, fy))
             cy = fy + done.get_height() // 2
             gfx.lines(screen, NEON_GREEN, False, [(x - 30, cy), (x - 23, cy + 7), (x - 10, cy - 8)], 3)
         else:
             foot = text_surface("Start here", 26, NEON_YELLOW)
-            gfx.blit(screen, foot, (card.centerx - foot.get_width() // 2, card.bottom - 40))
+            gfx.blit(screen, foot, (words.centerx - foot.get_width() // 2, card.bottom - 40))
 
     def _quality_help_lines(self):
         """Each quality as the resolution it draws on this screen, which says more than a name."""

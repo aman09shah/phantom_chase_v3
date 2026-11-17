@@ -129,9 +129,11 @@ def test_the_mode_cards_fill_the_menus_margins_under_the_heading(g):
     assert all(c.top >= MenuSystem.COL_RULE_Y + 36 for c in cards)
     assert g._daily_tile().top > cards[-1].bottom
     assert g._daily_tile().bottom <= game.HEIGHT - 56
-    for mode, card in g._mode_cards().items():          # every line of a description inside its card
+    for mode, card in g._mode_cards().items():          # every line of a description beside its scene
+        words = g.card_words_rect(card)
+        assert words.left >= g.card_scene_rect(card).right and words.right <= card.right
         for line in game.MODE_INFO[mode][3]:
-            assert game.get_font(g.CARD_TEXT_PX).size(line)[0] <= card.w - 24, line
+            assert game.get_font(g.CARD_TEXT_PX).size(line)[0] <= words.w, line
 
 
 def test_the_two_mode_cards_take_the_width_the_three_did(g):

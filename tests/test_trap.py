@@ -712,12 +712,13 @@ def test_the_hint_bar_shows_the_trap_while_aiming(g):
     g.stats["runs"] = 40                                     # AUTO would hide it by now
     p = g.sim.player
     p.can_trap = True
-    assert "Trap" in g._controls_hint_text()
+    assert "TRAP" in [group[-1] for group in g._controls_hint_groups()]
     assert g._hint_bar_alpha() == 0
     g.sim.trap_aiming = True
     assert g._hint_bar_alpha() == 1.0
-    text = g._controls_hint_text()
-    assert "Throw" in text and g.action_label("shoot") in text and "Cancel" in text
+    groups = g._controls_hint_groups()
+    assert [group[-1] for group in groups] == ["AIM", "THROW", "TO CANCEL"]
+    assert ("key", g.action_label("shoot")) in groups[1]
     g.settings["controls_hint"] = "off"
     assert g._hint_bar_alpha() == 0
 

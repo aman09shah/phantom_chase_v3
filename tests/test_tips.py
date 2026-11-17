@@ -441,9 +441,10 @@ def test_a_save_from_before_tips_skips_what_its_player_knows(tmp_path, monkeypat
 
 
 def test_the_key_hint_lists_only_moves_the_player_has(g):
-    assert "Dash" not in g._controls_hint_text() and "Shoot" not in g._controls_hint_text()
+    words = lambda: [group[-1] for group in g._controls_hint_groups()]
+    assert "DASH" not in words() and "SHOOT" not in words()
     g.sim.player.can_dash = True
-    assert "Dash" in g._controls_hint_text()
+    assert "DASH" in words()
 
 
 def test_a_vent_asks_you_to_hold_the_key(g):
@@ -483,7 +484,7 @@ def test_a_settled_tip_is_not_replaced_by_a_less_urgent_one(g, monkeypatch):
 # it while a player is new and again for a while after a move is earned, then lets it go.
 
 def test_the_key_hint_names_breakthrough(g):
-    assert "B:Breakthrough" in g._controls_hint_text()
+    assert [("key", "B"), "BREAKTHROUGH"] in g._controls_hint_groups()
 
 
 def test_the_key_hint_is_auto_by_default():

@@ -51,3 +51,39 @@ def test_the_words_after_the_keys_stay_and_back_can_still_be_clicked(g):
     g.open_shop()
     g.draw()
     assert g._strip_back is not None and g._strip_back.bottom <= game.HEIGHT
+
+
+# ---- the run's own key hint along the bottom, and the trap-aim hint (item 11) -----------------
+
+def _hint_glyphs(g):
+    return [t for group in g._controls_hint_groups() for t in group if not isinstance(t, str)]
+
+
+@pytest.mark.parametrize("aiming", [False, True])
+def test_the_run_s_key_hint_follows_the_device_last_used(g, monkeypatch, aiming):
+    """Key caps (and the mouse) on a keyboard; the pad's own buttons once a pad was the last thing
+    used; the keyboard's again if that pad is unplugged.  The same for the trap-aim hint."""
+    g.start_game()
+    g.sim.player.can_trap = g.sim.player.can_shoot = g.sim.player.can_dash = True
+    g.sim.trap_aiming = aiming
+    g.input.last_device = "keyboard"
+    assert {t[0] for t in _hint_glyphs(g)} <= {"key", "mouse"}
+    assert (("mouse",) in _hint_glyphs(g)) == aiming
+    for family in ("xbox", "playstation"):
+        fake = type("Pad", (), {"family": family, "name": family})()
+        monkeypatch.setattr(g.input, "pads", lambda fake=fake: iter([fake]))
+        g.input.last_device = "pad"
+        assert {(t[0], t[2]) for t in _hint_glyphs(g)} == {("pad", family)}
+    monkeypatch.setattr(g.input, "pads", lambda: iter([]))
+    assert {t[0] for t in _hint_glyphs(g)} <= {"key", "mouse"}
+    g.sim.trap_aiming = False
+
+
+def test_every_group_of_the_run_s_hint_is_glyphs_then_a_word_and_it_fits_the_screen(g):
+    g.start_game()
+    g.sim.player.can_trap = g.sim.player.can_shoot = g.sim.player.can_dash = g.sim.player.can_super = True
+    g.input.last_device = "keyboard"
+    for group in g._controls_hint_groups():
+        assert not isinstance(group[0], str) or group[0] == "LET GO OF", group
+        assert isinstance(group[-1], str) and group[-1].isupper(), group
+    assert g._controls_hint_layer().get_width() <= game.WIDTH - 40

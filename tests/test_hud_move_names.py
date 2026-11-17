@@ -37,6 +37,7 @@ def g(monkeypatch, tmp_path):
 
 def _drawn(g, monkeypatch):
     seen, real = [], game.text_surface
+    g.settings['controls_hint'] = 'off'         # the key hint along the bottom is there to show keys
     monkeypatch.setattr(game, 'text_surface', lambda text, *a, **k: seen.append(str(text)) or real(text, *a, **k))
     game.screen.fill((0, 0, 0))
     g._draw_hud(0.0)

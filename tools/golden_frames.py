@@ -80,6 +80,19 @@ def capture(out_dir):
             frame += 1
         shot(f"play_{mark:03d}s")
 
+    # The key hint along the bottom, as key caps and as an Xbox pad's buttons, and while a trap
+    # is aimed; then put back as it was
+    hint_was, pads, last = G.settings.get("controls_hint"), G.input.pads, G.input.last_device
+    G.settings["controls_hint"] = "on"
+    shot("play_hint_keyboard")
+    G.sim.trap_aiming = True
+    shot("play_hint_aiming")
+    G.sim.trap_aiming = False
+    fake = type("Pad", (), {"family": "xbox", "name": "xbox"})()
+    G.input.pads, G.input.last_device = (lambda: iter([fake])), "pad"
+    shot("play_hint_xbox")
+    G.settings["controls_hint"], G.input.pads, G.input.last_device = hint_was, pads, last
+
     # Effects a short run may not show, forced on at the end of the run.
     e, p = G.sim.enemy, G.sim.player
     e.announce_timer, e.ability_announce = 60, "STEALTH MODE!"

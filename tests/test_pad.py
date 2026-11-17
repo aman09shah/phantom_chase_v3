@@ -307,7 +307,7 @@ def test_a_pad_that_drove_the_menus_has_the_tutorial_name_its_buttons(g):
     g.start_tutorial()
     assert g.input.last_device == 'pad'
     assert g.action_label('jump') == g.input.pad_label('jump') == 'A'
-    assert "SPACE" not in g._controls_hint_text()
+    assert ("key", "SPACE") not in sum(g._controls_hint_groups(), [])
 
 
 def test_a_key_brings_the_keyboard_names_back(g):
@@ -333,10 +333,12 @@ def test_breakthrough_is_named_for_the_pad_in_hand(g, name, label):
     g.input.joysticks[1] = FakePad(name)
     g.input.last_device = 'pad'
     assert g.action_label('breakthrough') == label
-    assert f"{label}:Breakthrough" in g._controls_hint_text()
-    hold, throw = g._trap_keys()                        # the trap is hold-and-press, and says so...
-    assert f"{hold}+{throw}:Trap" in g._controls_hint_text()
-    assert "+" not in g._controls_hint_text().replace(f"{hold}+{throw}:Trap", "")   # ...and nothing else is a chord
+    groups = g._controls_hint_groups()
+    family = g.input.pad_family()
+    assert [("pad", game.pad.BREAKTHROUGH, family), "BREAKTHROUGH"] in groups
+    assert game.pad.label(game.pad.BREAKTHROUGH, family) == label
+    chords = [group for group in groups if "+" in group]   # the trap is hold-and-press, and says so...
+    assert [group[-1] for group in chords] == ["TRAP"]          # ...and nothing else is a chord
 
 
 def test_the_guide_names_b_for_breakthrough_on_a_pad(g):

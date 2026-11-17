@@ -12031,34 +12031,65 @@ class Game:
         line = text_surface(f"{medal + '  ' if medal else ''}{self._seconds(t)}", 44, self.MEDAL_RGB.get(medal, WHITE))
         gfx.blit(screen, line, (WIDTH // 2 - line.get_width() // 2, int(HEIGHT * 0.26) + 100))
 
-    def _controls_hint_text(self):
-        """The key hint along the bottom: only the moves this player has -- and, while a trap is
-        being aimed, how to aim, throw and put it away."""
-        p, name = self.player, self.action_label
-        on_pad = self.input.last_device == 'pad' and any(True for _ in self.input.pads())
+    def _controls_hint_groups(self):
+        """The key hint along the bottom, as glyphs.py tokens: one group for each thing it says,
+        the keys (or, when a pad was the last thing used, the pad's own buttons) then a short
+        word.  Only the moves this player has -- and, while a trap is being aimed, how to aim,
+        throw and put it away."""
+        p, pa = self.player, sys.modules[__name__]
+        on_pad = movelist.on_pad(self)
+        family = self.input.pad_family() if on_pad else None
+        act = lambda action: movelist.resolve(self, pa, ('act', action))
+        if on_pad:                      # LB holds back for the trap while it is Holdback's
+            lb = 'lb' in pad.controls_for(self.input.pad_bindings, 'holdback')
+            hold = [('pad', 'lb', family)] if lb else act('holdback')
+            throw = act('dash')
+        else:
+            hold, throw = act('holdback'), act('shoot')
         if self.sim.trap_aiming:
-            hold, throw = self._trap_keys()
-            aim = "R-STICK" if on_pad else "MOUSE"
-            throws = throw if on_pad else f"{name('shoot')}/{name('dash')}"
-            return f"{aim}:Aim  {throws}:Throw  Let go of {hold}:Cancel"
-        parts = [f"{name('holdback')}:Holdback", f"{name('jump')}:Jump"]
+            throws = throw if on_pad else act('shoot') + ["/"] + act('dash')
+            return [act('aim') + ["AIM"], throws + ["THROW"], ["LET GO OF"] + hold + ["TO CANCEL"]]
+        groups = [act('holdback') + ["HOLD BACK"], act('jump') + ["JUMP"]]
         if p.can_shoot:
-            parts.append(f"{name('shoot')}:Shoot")
+            groups.append(act('shoot') + ["SHOOT"])
         if p.can_dash:
-            parts.append(f"{name('dash')}:Dash")
+            groups.append(act('dash') + ["DASH"])
         if p.can_trap:
-            hold, throw = self._trap_keys()
-            parts.append(f"{hold}+{throw}:Trap")
+            groups.append(hold + ["+"] + throw + ["TRAP"])
+        groups.append(act('breakthrough') + ["BREAKTHROUGH"])
+        if p.can_super and (not on_pad or self.input.super_on_pad()):
+            groups.append(act('super') + ["REVERSAL"])
         if on_pad:
-            family = self.input.pad_family()
-            parts.append(f"{name('breakthrough')}:Breakthrough")
-            if p.can_super and self.input.super_on_pad():
-                parts.append(f"{self.super_label()}:Reversal")
-            return "  ".join(parts + [f"{pad.label('start', family)}:Pause"])
-        parts.append(f"{name('breakthrough')}:Breakthrough")
-        if p.can_super:
-            parts.append(f"{self.super_label()}:Reversal")
-        return "  ".join(parts + ["ESC/P:Pause", "M:Sound"])
+            return groups + [[('pad', 'start', family), "PAUSE"]]
+        return groups + [[('key', 'ESC'), "/", ('key', 'P'), "PAUSE"], [('key', 'M'), "SOUND"]]
+
+    HINT_GLYPH_H = MenuSystem.STRIP_GLYPH_H     # the key strips' height, so a key is one size everywhere
+    HINT_GROUP_GAP = 22             # between one key and its word and the next
+
+    def _controls_hint_layer(self):
+        """The key hint drawn once onto its own layer (it changes only with the moves owned, the
+        device and the trap being aimed), at a height that fits the screen's width."""
+        groups = self._controls_hint_groups()
+        key = repr(groups)
+        cached = self.__dict__.get('_hint_layer')
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        pa = sys.modules[__name__]
+        h = self.HINT_GLYPH_H
+        while True:
+            widths = [glyphs.row_width(pa, group, h) for group in groups]
+            w = sum(widths) + self.HINT_GROUP_GAP * (len(groups) - 1)
+            if w <= WIDTH - 40 or h <= 14:
+                break
+            h -= 1
+        layer = gfx.surface((w, h), pygame.SRCALPHA)
+        layer.fill((0, 0, 0, 0))
+        x = 0
+        for group, gw in zip(groups, widths):
+            glyphs.draw_row(pa, layer, group, x, 0, h)
+            x += gw + self.HINT_GROUP_GAP
+        self._hint_layer = (key, layer)
+        return layer
 
     def _begin_countdown(self):
         """3, 2, 1 over the frozen world, so a player coming back from a pause or a
@@ -14228,11 +14259,9 @@ class Game:
         alpha = self._hint_bar_alpha()
         if not alpha:
             return
-        hint = text_surface(self._controls_hint_text(), 22, (110, 110, 140))
-        if alpha < 1:
-            hint = hint.copy()
-            hint.set_alpha(int(255 * alpha))
-        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 24))
+        hint = self._controls_hint_layer()
+        hint.set_alpha(int(255 * alpha))
+        gfx.blit(screen, hint, (WIDTH // 2 - hint.get_width() // 2, HEIGHT - 6 - hint.get_height()))
 
     def _hint_bar_alpha(self):
         """How strongly the key hint shows, 0 to 1.  ON and OFF say; AUTO decides.

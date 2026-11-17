@@ -198,6 +198,11 @@ def capture(out_dir):
     G._revive_spend, G.revives = None, revives
     G._game_over()
     shot("game_over")
+    # The run's coins pouring into the bank in the card's corner: as the card opens, and mid-pour
+    G._pour, G._pour_settled = [G.total_coins, G.total_coins + 40, None], False
+    shot("game_over_pour_000ms", 20_000)
+    shot("game_over_pour_900ms", 20_900)
+    G._pour = None
 
     G.restart_game()
     G.resume_game()                    # the countdown now follows a pause or a continue

@@ -13437,6 +13437,7 @@ class Game:
         """End the run: keep the score breakdown, then high score, stats and save."""
         self.state = STATE_GAME_OVER
         self._gameover_focus = 'again'          # the button LEFT / RIGHT (or a stick) is on; ENTER takes it
+        bank_was = self.total_coins             # the card pours what this run brings into the bank
         self._breakdown = score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
         # Compared *before* saving: _save() raises the high score to this score,
         # which is why "NEW HIGH SCORE" could never appear.
@@ -13449,6 +13450,75 @@ class Game:
         self._pay_missions()
         missions.bank(self.missions, self.run_stats, self._moves_owned())
         self._save()
+        self._pour = [bank_was, self.total_coins, None]     # from, to (as saved), and when the card opened
+
+    # ---- the game-over card's coin pour --------------------------------------------------------
+    COIN_POUR_DELAY_S = 0.35        # the card up a moment before the coins start to fly...
+    COIN_POUR_S = 1.2               # ...the last of them leaving this long after the first...
+    COIN_FLIGHT_S = 0.4             # ...each in the air this long, and the bank ticks as it lands
+    COIN_POUR_MAX = 14              # coins drawn flying: one for each coin, up to this many
+
+    def coin_pour(self, t=None):
+        """Where the card's pour is: {'bank': the total shown, 'flying': [(share of flight 0-1)],
+        'landed': coins landed of 'coins', 'done'}.  It ends on the bank as saved."""
+        t = pygame.time.get_ticks() / 1000 if t is None else t
+        pour = getattr(self, '_pour', None)
+        if pour is None:
+            return {'bank': self.total_coins, 'flying': [], 'landed': 0, 'coins': 0, 'done': True}
+        before, after, start = pour
+        gained = after - before
+        n = max(0, min(self.COIN_POUR_MAX, gained))
+        if start is None or n == 0 or getattr(self, '_pour_settled', False):
+            done = start is not None or n == 0 or getattr(self, '_pour_settled', False)
+            return {'bank': after if done else before, 'flying': [], 'landed': n if done else 0,
+                    'coins': n, 'done': done}
+        age = t - start - self.COIN_POUR_DELAY_S
+        gap = self.COIN_POUR_S / max(1, n - 1)
+        flying, landed = [], 0
+        for i in range(n):
+            u = (age - i * gap) / self.COIN_FLIGHT_S
+            if u >= 1:
+                landed += 1
+            elif u >= 0:
+                flying.append(u)
+        bank = after if landed == n else before + gained * landed // n
+        return {'bank': bank, 'flying': flying, 'landed': landed, 'coins': n, 'done': landed == n}
+
+    def _settle_pour(self):
+        """A press while the coins pour: they are in the bank at once."""
+        if getattr(self, '_pour', None) is not None and not self.coin_pour()['done']:
+            self._pour_settled = True
+
+    def _draw_coin_pour(self, source):
+        """The bank in the card's corner, and the run's coins flying into it from *source* (the
+        run's coin figure), the total ticking up as each lands and the plate pulsing with it."""
+        pour = getattr(self, '_pour', None)
+        if pour is not None and pour[2] is None:            # the card is up: the pour starts now
+            pour[2] = pygame.time.get_ticks() / 1000
+            self._pour_settled = False
+        state = self.coin_pour()
+        plate = pygame.Rect(WIDTH - 270, 28, 240, 58)
+        pulse = 0.0
+        if state['flying'] or (state['landed'] and not state['done']):
+            pulse = 1.0
+        gfx.blit(screen, alpha_rect(plate.w, plate.h, (8, 10, 22, 220), 10), plate.topleft)
+        gfx.rect(screen, NEON_YELLOW if pulse else (120, 110, 60), plate, 2, border_radius=10)
+        coin_at = (plate.x + 34, plate.centery)
+        icons.blit(screen, 'coin', coin_at, int(34 + 4 * pulse))
+        total = text_surface(f"{state['bank']:,}", 40, NEON_YELLOW)
+        gfx.blit(screen, total, (plate.right - 16 - total.get_width(), plate.centery - total.get_height() // 2))
+        if pour is None or source is None:
+            return
+        gained = pour[1] - pour[0]
+        if gained > 0 and not state['done']:                # what is still to come, on its way
+            tag = text_surface(f"+{gained - (state['bank'] - pour[0]):,}", 26, NEON_YELLOW)
+            gfx.blit(screen, tag, (plate.right - tag.get_width() - 16, plate.bottom + 6))
+        sx, sy = source
+        for u in state['flying']:                           # each coin: up off the row, over into the bank
+            k = out_cubic(u) if u < 1 else 1.0
+            x = sx + (coin_at[0] - sx) * k
+            y = sy + (coin_at[1] - sy) * in_quad(u) - 90 * math.sin(math.pi * u)
+            icons.blit(screen, 'coin', (x, y), int(22 + 6 * math.sin(math.pi * u)))
 
     def restart_game(self):
         self.start_game()
@@ -16640,6 +16710,8 @@ class Game:
         # lines under them stay clear of the buttons
         tight = len(rows) >= 6
         size, step = (30, 29) if tight else (36, 40)
+        coin_row = rows[1][0]
+        source = None
         for label, value in rows:
             final = label == "Final score"
             if final:
@@ -16650,6 +16722,8 @@ class Game:
             vs = text_surface(value, size, colour)
             gfx.blit(screen, ls, (col - 260, y))
             gfx.blit(screen, vs, (col + 260 - vs.get_width(), y))
+            if label == coin_row:                   # the coins pour into the bank from this row
+                source = (col - 260 + ls.get_width() // 2, y + ls.get_height() // 2)
             y += step
         if self._death_line:        # under the score, clear of the Hunter's card
             summary = text_surface(self._death_line, 26, (170, 170, 190))
@@ -16671,6 +16745,7 @@ class Game:
             self._draw_card_action(r, text, hint, NEON_CYAN,
                                    r.collidepoint(mx, my) or key == getattr(self, '_gameover_focus', 'again'))
             self._gameover_buttons[key] = r
+        self._draw_coin_pour(source)
 
     GAMEOVER_KEYS: ClassVar[dict] = {'again': 'SPACE', 'menu': 'ESC'}
 
@@ -16841,6 +16916,8 @@ class Game:
                          or (pad_key == pygame.K_ESCAPE))):
                 self._finish_intro()
             return keep_running
+        if self.state == STATE_GAME_OVER and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+            self._settle_pour()                 # the coins are in the bank at once; the press goes on
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_p):
                 if self.state == STATE_PLAYING: self.state = STATE_PAUSED

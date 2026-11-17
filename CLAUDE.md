@@ -28,6 +28,9 @@ Three tiers, run through one tool. `docs/workflow.md` has the reasons and the pr
   art, animation) gets frames, not a test. Words get a test that their figures come from
   the constants, not a test of the sentence. Extend an existing test before adding a
   near-copy; delete a removed feature's tests in the same commit.
+- **A wording test that breaks because a sentence changed is not retyped.** Replace it with
+  what a player would lose (the figure comes from the constants, the cue names the key for the
+  device in hand, the line fits its plate) or delete it. Do it as you meet them, not as a pass.
 - **Never edit a source file while tests are running.** `tests/test_draw_sections.py`
   reads `phantoms_assasin.py` from disk mid-run (a spurious `NameError: name 'self' is not
   defined`), and the selector compares the files on disk with the last commit.

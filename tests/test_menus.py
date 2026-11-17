@@ -38,6 +38,11 @@ def g(shell):
     shell._apply_settings()
     shell.state = game.STATE_MENU
     shell._menu_enter_time -= 99
+    # What an earlier test left on the shared Game must not decide this one: a window left
+    # "away" stops the CONTINUE? screen's clock, and a key pressed a moment ago by another
+    # way is taken for the same press.  Both failed tests here, depending on which ran first.
+    shell._window_away = False
+    shell.input._last_move = None
     for menu in (shell.menu, shell.pause_menu, shell.settings_menu, shell.stats_menu):
         menu.reset_hover()
     return shell

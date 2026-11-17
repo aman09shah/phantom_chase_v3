@@ -138,3 +138,25 @@ def test_nothing_is_stamped_when_nothing_is_bought(g):
     g._shop_stamp = None
     assert not g._buy(_row(g, "shoot"))
     assert g.shop_stamp(0.1) is None
+
+
+def test_the_stamp_never_leaves_its_own_row_while_it_slams_in(g):
+    """It used to drop in at 2.2x and cover the rows above and below for its first 0.12 s.  Drawn
+    with and without the stamp, nothing outside the row bought may differ before its splinters fly."""
+    g.total_coins = 10_000
+    for key in ("shoot", "dash"):
+        index = [row["key"] for row in g._shop_rows()].index(key)
+        _buy(g, key, at_ms=5_000)
+        g._shop_spent, g._shop_selected = None, index
+        stamp, r = g._shop_stamp, g._shop_row_rect(index)
+        for ms in range(0, int(game.Game.SHOP_STAMP_SLAM_S * 1000), 15):
+            g.clock[0] = 5_000 + ms
+            frames = []
+            for with_stamp in (True, False):
+                g._shop_stamp = stamp if with_stamp else None
+                g.draw()
+                frame = game.screen.copy()
+                frame.fill((0, 0, 0), r)
+                frames.append(pg.image.tobytes(frame, "RGB"))
+            g._shop_stamp = stamp
+            assert frames[0] == frames[1], (key, ms)

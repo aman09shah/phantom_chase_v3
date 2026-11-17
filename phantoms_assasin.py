@@ -14993,19 +14993,10 @@ class Game:
             else:
                 gfx.rect(screen, (60, 66, 100), pip, 1, border_radius=2)
 
-    def _draw_shop_stamp(self, r, word, age, colour):
-        """UPGRADED slammed onto the row: the row flashes, the word drops in big and lands with a
-        pop, and splinters fly off it the moment it lands -- the bulkhead's shatter, small."""
-        if age < 0.3:                                       # the flash, gone in under a third of a second
-            flash = gfx.surface((r.w, r.h), pygame.SRCALPHA)
-            flash.fill((*colour, int(150 * (1 - age / 0.3))))
-            gfx.blit(screen, flash, r.topleft)
-        slam = self.SHOP_STAMP_SLAM_S
-        if age < slam:
-            k = 2.2 - 1.2 * in_quad(age / slam)             # dropping in, big
-        else:
-            k = 1.0 + 0.18 * math.exp(-(age - slam) * 18) * math.cos((age - slam) * 40)   # the jolt as it lands
-        fade = 1.0 if age < self.SHOP_STAMP_S - 0.25 else max(0.0, (self.SHOP_STAMP_S - age) / 0.25)
+    SHOP_STAMP_TILT = 7             # degrees
+
+    def _shop_stamp_tag(self, word, colour):
+        """The stamp at rest: the word on a dark plate edged in the row's colour."""
         text = text_surface(word, 30, colour)
         edge = text_surface(word, 30, (10, 10, 24))
         w, h = text.get_width() + 22, text.get_height() + 6
@@ -15016,12 +15007,39 @@ class Game:
         for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             gfx.blit(tag, edge, (15 + dx, 7 + dy))
         gfx.blit(tag, text, (15, 7))
-        tw, th = pygame.Surface.get_size(tag)
-        img = pygame.transform.rotozoom(tag, 7, k)
-        img = gfx.wrap(img)
+        return tag
+
+    def shop_stamp_image(self, r, word, age, colour):
+        """(image, rect) of the stamp on row *r* at *age*: dropping in big and jolting as it lands.
+        It is drawn clipped to its own row, so while it is big it presses into the row like a
+        stamp in a frame rather than covering the rows above and below."""
+        tag = self._shop_stamp_tag(word, colour)
+        slam = self.SHOP_STAMP_SLAM_S
+        if age < slam:
+            k = 1.7 - 0.7 * in_quad(age / slam)             # dropping in, big
+        else:
+            k = 1.0 + 0.18 * math.exp(-(age - slam) * 18) * math.cos((age - slam) * 40)   # the jolt as it lands
+        fade = 1.0 if age < self.SHOP_STAMP_S - 0.25 else max(0.0, (self.SHOP_STAMP_S - age) / 0.25)
+        img = gfx.wrap(pygame.transform.rotozoom(tag, self.SHOP_STAMP_TILT, k))
         img.set_alpha(int(255 * fade))
-        cx, cy = r.right - 150, r.centery
-        gfx.blit(screen, img, (cx - img.get_width() / 2, cy - img.get_height() / 2))
+        box = pygame.Rect(0, 0, img.get_width(), img.get_height())
+        box.center = (r.right - 150, r.centery)
+        return img, box
+
+    def _draw_shop_stamp(self, r, word, age, colour):
+        """UPGRADED slammed onto the row: the row flashes, the word drops in big and lands with a
+        pop, and splinters fly off it the moment it lands -- the bulkhead's shatter, small."""
+        if age < 0.3:                                       # the flash, gone in under a third of a second
+            flash = gfx.surface((r.w, r.h), pygame.SRCALPHA)
+            flash.fill((*colour, int(150 * (1 - age / 0.3))))
+            gfx.blit(screen, flash, r.topleft)
+        img, box = self.shop_stamp_image(r, word, age, colour)
+        gfx.set_clip(screen, r)                             # inside its own row, however big
+        gfx.blit(screen, img, box.topleft)
+        gfx.set_clip(screen, None)
+        slam = self.SHOP_STAMP_SLAM_S
+        cx, cy = box.center
+        w, h = self._shop_stamp_tag(word, colour).get_size()
         if age >= slam:                                     # the splinters, thrown off as it lands
             u = (age - slam) / (self.SHOP_STAMP_S - slam)
             for i in range(10):

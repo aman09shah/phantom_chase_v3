@@ -47,6 +47,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
+from phantom_chase import screen_break
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -13451,6 +13452,60 @@ class Game:
         missions.bank(self.missions, self.run_stats, self._moves_owned())
         self._save()
         self._pour = [bank_was, self.total_coins, None]     # from, to (as saved), and when the card opened
+        self._go_at, self._go_break, self._go_settled = None, None, False   # the screen breaks when it is drawn
+
+    # ---- GAME OVER: the screen breaks (screen_break.py), then the card builds itself -----------
+    GAMEOVER_ROWS_AT_S = 0.3        # the title slams in this long after the screen cracks...
+    GAMEOVER_ROW_GAP_S = 0.035      # ...each thing on the card after the one before (14 at most)...
+    GAMEOVER_ROW_IN_S = 0.16        # ...each taking this long to arrive
+    GAMEOVER_BUILT_S = 0.95         # the card whole and readable by here; the coin pour starts from it
+
+    def gameover_age(self, t=None):
+        """Seconds since the screen broke for the game-over card, or None once it is settled
+        (a press skips straight there) or before the card is first drawn."""
+        if getattr(self, '_go_settled', False) or getattr(self, '_go_at', None) is None:
+            return None
+        t = pygame.time.get_ticks() / 1000 if t is None else t
+        return t - self._go_at
+
+    def _settle_gameover(self):
+        """A press while the screen breaks or the card builds (or before it is first drawn): the
+        card is up, settled, at once."""
+        if self.state == STATE_GAME_OVER:
+            self._go_settled, self._go_break = True, None
+
+    def _card_in(self, k):
+        """How far the card's *k*-th thing has arrived, 0-1: they come in turn while the card builds."""
+        age = self.gameover_age()
+        if age is None:
+            return 1.0
+        return max(0.0, min(1.0, (age - self.GAMEOVER_ROWS_AT_S - k * self.GAMEOVER_ROW_GAP_S)
+                            / self.GAMEOVER_ROW_IN_S))
+
+    @staticmethod
+    def _faded(img, u):
+        img = img.copy()
+        img.set_alpha(int(255 * u))
+        return img
+
+    def _card_blit(self, img, pos, u):
+        """Draw a piece of the card *u* of the way in: sliding in from the left as it fades up."""
+        if u <= 0:
+            return
+        if u < 1:
+            img = self._faded(img, u)
+            pos = (pos[0] - 28 * (1 - out_cubic(u)), pos[1])
+        gfx.blit(screen, img, pos)
+
+    def _start_gameover_break(self):
+        """The card's first frame: the screen as it was left (the death moment, or CONTINUE?
+        declined) is what cracks, from where the runner fell."""
+        self._go_at = pygame.time.get_ticks() / 1000
+        frame = screen.copy()
+        at = getattr(self, '_death_at', None)
+        cx, cy = (WIDTH // 2, HEIGHT // 2) if at is None else (at[0] - self.camera.get_x(), at[1])
+        cx, cy = max(80, min(WIDTH - 80, cx)), max(80, min(HEIGHT - 80, cy))
+        self._go_break = screen_break.Break(frame, cx, cy, seed=int(self.score) % 997)
 
     # ---- the game-over card's coin pour --------------------------------------------------------
     COIN_POUR_DELAY_S = 0.35        # the card up a moment before the coins start to fly...
@@ -13493,8 +13548,9 @@ class Game:
         """The bank in the card's corner, and the run's coins flying into it from *source* (the
         run's coin figure), the total ticking up as each lands and the plate pulsing with it."""
         pour = getattr(self, '_pour', None)
-        if pour is not None and pour[2] is None:            # the card is up: the pour starts now
-            pour[2] = pygame.time.get_ticks() / 1000
+        if pour is not None and pour[2] is None:            # the card is up: the pour starts once it is built
+            age = self.gameover_age()
+            pour[2] = pygame.time.get_ticks() / 1000 + (0.0 if age is None else self.GAMEOVER_BUILT_S - age)
             self._pour_settled = False
         state = self.coin_pour()
         plate = pygame.Rect(WIDTH - 270, 28, 240, 58)
@@ -16656,19 +16712,39 @@ class Game:
         gfx.blit(screen, note, (left + 22, top + height - 32))
 
     def _draw_game_over(self):
+        if getattr(self, '_go_at', None) is None and not getattr(self, '_go_settled', False):
+            self._start_gameover_break()
         self._draw_game(live=False)
         gfx.blit(screen, dim_overlay(200), (0, 0))
+        self._draw_gameover_card()
+        age = self.gameover_age()
+        if getattr(self, '_go_break', None) is not None and age is not None:
+            if self._go_break.done(age):
+                self._go_break = None
+            else:
+                self._go_break.draw(screen, age)
+
+    def _draw_gameover_card(self):
+        """The card itself: the title, the score's sum, what ended the run, the goals, the missions
+        and the buttons, each arriving in turn after the screen breaks (_card_in)."""
         cx = WIDTH // 2
+        turn = iter(range(100))
         hunter_lines = self._hunter_lines()
         if self.challenge is not None:          # a challenge's card says who won, and where the code is
             words, colour, line = self._challenge_card()
         else:
             words, colour, line = "GAME OVER", NEON_RED, None
         title = MenuSystem.row_text(words, 74, colour)
-        gfx.blit(screen, title, (cx - title.get_width() // 2, 100))
+        u = self._card_in(next(turn))
+        if u >= 1:
+            gfx.blit(screen, title, (cx - title.get_width() // 2, 100))
+        elif u > 0:                                 # the title slams in, the rest slide in after it
+            hud.blit_centred(screen, self._faded(title, u), (cx, 100 + title.get_height() // 2),
+                             1.0 + 0.6 * (1 - out_cubic(u)))
+        u = self._card_in(next(turn))
         if line is not None:
             banner = text_surface(line, 28, NEON_YELLOW)
-            gfx.blit(screen, banner, (cx - banner.get_width() // 2, 164))
+            self._card_blit(banner, (cx - banner.get_width() // 2, 164), u)
         elif getattr(self, 'ranked', False):
             d = self.daily_today()
             best = "NEW BEST TODAY!  " if getattr(self, '_daily_new_best', False) else ""
@@ -16677,11 +16753,11 @@ class Game:
                                   f"attempt {d['attempts']}   streak {d['streak']} day"
                                   + ("s" if d['streak'] != 1 else "")
                                   + (f"   +{paid} coins" if paid else ""), 32, NEON_YELLOW)
-            gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
+            self._card_blit(banner, (cx - banner.get_width() // 2, 162), u)
         elif getattr(self, '_new_high_score', False):
             banner = text_surface(f"NEW HIGH SCORE ON {self.sim.play_level.upper()}!", 36,
                                   self.DIFFICULTY_RGB.get(self.sim.play_level, NEON_YELLOW))
-            gfx.blit(screen, banner, (cx - banner.get_width() // 2, 162))
+            self._card_blit(banner, (cx - banner.get_width() // 2, 162), u)
         dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
         b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
         # Show the sum, so the final score is never a number with no explanation.
@@ -16707,26 +16783,32 @@ class Game:
         source = None
         for label, value in rows:
             final = label == "Final score"
-            if final:
+            u = self._card_in(next(turn))
+            if final and u > 0:
                 gfx.line(screen, (90, 90, 120), (col - 260, y - 4 if tight else y - 6),
-                         (col + 260, y - 4 if tight else y - 6), 1)
+                         (col - 260 + 520 * out_cubic(u), y - 4 if tight else y - 6), 1)
             colour = NEON_YELLOW if final else WHITE
             ls = text_surface(label, size, colour if final else (170, 170, 190))
             vs = text_surface(value, size, colour)
-            gfx.blit(screen, ls, (col - 260, y))
-            gfx.blit(screen, vs, (col + 260 - vs.get_width(), y))
+            self._card_blit(ls, (col - 260, y), u)
+            self._card_blit(vs, (col + 260 - vs.get_width(), y), u)
             if label == coin_row:                   # the coins pour into the bank from this row
                 source = (col - 260 + ls.get_width() // 2, y + ls.get_height() // 2)
             y += step
+        u = self._card_in(next(turn))
         if self._death_line:        # under the score, clear of the Hunter's card
             summary = text_surface(self._death_line, 26, (170, 170, 190))
-            gfx.blit(screen, summary, (col - summary.get_width() // 2, y + (2 if tight else 6)))
+            self._card_blit(summary, (col - summary.get_width() // 2, y + (2 if tight else 6)), u)
+        u = self._card_in(next(turn))
         for i, (text, colour) in enumerate(self._goal_lines()):
             line = text_surface(text, 26, colour)
-            gfx.blit(screen, line, (col - line.get_width() // 2, y + (30 if tight else 38) + (26 if tight else 28) * i))
-        if hunter_lines:
+            self._card_blit(line, (col - line.get_width() // 2,
+                                   y + (30 if tight else 38) + (26 if tight else 28) * i), u)
+        if hunter_lines and self._card_in(next(turn)) > 0:
             self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
-        self._draw_missions_panel(560, completed=self._run_completed)
+        if self._card_in(next(turn)) > 0:
+            self._draw_missions_panel(560, completed=self._run_completed)
+        shown = self._card_in(next(turn)) > 0
         mx, my = mouse_pos()
         self._gameover_buttons = {}
         self._gameover_labels = {'again': 'PLAY AGAIN', 'menu': 'MAIN MENU'}
@@ -16735,10 +16817,12 @@ class Game:
         for i, (key, text) in enumerate(self._gameover_labels.items()):
             r = pygame.Rect(cx - 310 + i * 320, 490, 300, 56)
             hint = pad.label('a' if key == 'again' else 'b', family) if on_pad else self.GAMEOVER_KEYS[key]
-            self._draw_card_action(r, text, hint, NEON_CYAN,
-                                   r.collidepoint(mx, my) or key == getattr(self, '_gameover_focus', 'again'))
+            if shown:
+                self._draw_card_action(r, text, hint, NEON_CYAN,
+                                       r.collidepoint(mx, my) or key == getattr(self, '_gameover_focus', 'again'))
             self._gameover_buttons[key] = r
-        self._draw_coin_pour(source)
+        if shown:                                   # the bank comes up with the buttons; its pour once built
+            self._draw_coin_pour(source)
 
     GAMEOVER_KEYS: ClassVar[dict] = {'again': 'SPACE', 'menu': 'ESC'}
 
@@ -16910,7 +16994,8 @@ class Game:
                 self._finish_intro()
             return keep_running
         if self.state == STATE_GAME_OVER and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
-            self._settle_pour()                 # the coins are in the bank at once; the press goes on
+            self._settle_gameover()             # the card is up at once, settled...
+            self._settle_pour()                 # ...the coins in the bank; the press goes on
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_p):
                 if self.state == STATE_PLAYING: self.state = STATE_PAUSED

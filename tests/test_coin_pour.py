@@ -49,7 +49,7 @@ def test_the_bank_settles_on_the_saved_total(g):
 
 def test_a_key_press_settles_the_pour_at_once(g):
     _shown_at(g, 1_000)
-    mid = _shown_at(g, 1_000 + int(1000 * (g.COIN_POUR_DELAY_S + g.COIN_POUR_S / 2)))
+    mid = _shown_at(g, 1_000 + int(1000 * (g.GAMEOVER_BUILT_S + g.COIN_POUR_DELAY_S + g.COIN_POUR_S / 2)))
     assert g._pour[0] < mid["bank"] < g._pour[1] and not mid["done"]
     g.handle_event(pg.event.Event(pg.KEYDOWN, key=pg.K_RIGHT, mod=0, unicode="", scancode=0))
     now = g.coin_pour()

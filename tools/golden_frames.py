@@ -203,6 +203,11 @@ def capture(out_dir):
         shot(f"continue_yes_{ms:03d}ms")
     G._revive_spend, G.revives = None, revives
     G._game_over()
+    # GAME OVER: the screen cracking from where the runner fell, breaking, its pieces falling off
+    # the card as it builds, and the card whole; then settled, as a press leaves it
+    for ms in (0, 120, 380, 600, 950):
+        shot(f"game_over_break_{ms:03d}ms", 20_000 + ms)
+    G._settle_gameover()
     shot("game_over")
     # The run's coins pouring into the bank in the card's corner: as the card opens, and mid-pour
     G._pour, G._pour_settled = [G.total_coins, G.total_coins + 40, None], False

@@ -6,14 +6,35 @@ modules (`tuning.py`, `sprites.py`, `loadout.py`, `missions.py`, `draw.py`, ...)
 
 ## Tests
 
-- `python -m pytest -q` runs the suite. It is expected to be green, always.
-- **Every change ships with a regression test in the same commit.** A test that has never
-  been seen to fail proves nothing — break the fix on purpose, watch the test go red,
-  restore it, watch it go green.
-- When the test count changes, update the number in the second line of `README.md`.
-- **Never edit a source file while the suite is running.** `tests/test_draw_sections.py`
-  reads `phantoms_assasin.py` from disk with `inspect.getsource()` mid-run, and an edit
-  under it fails with a spurious `NameError: name 'self' is not defined`.
+Three tiers, run through one tool. `docs/workflow.md` has the reasons and the proof.
+
+| When | Command | What runs |
+|---|---|---|
+| Before every commit | `python tools/select_tests.py` | Only the everyday tests the change can reach (seconds to about a minute and a half). `--list` shows which and why. |
+| Once, before reporting a batch of work | `python tools/select_tests.py --batch` | Every everyday and slow test (about 1 min 45 s on 8 workers). |
+| Only before a Store update or a build | `python tools/select_tests.py --release` | Everything. |
+
+- Everyday tests are green at every commit. Plain `python -m pytest` runs only these, on
+  one core; a slow or release file needs `-m slow` / `-m release`.
+- **Slow tests** (`@pytest.mark.slow`) are measurements over whole bot runs. A retune moves
+  them. If one is red at the batch run, report its numbers; do not change its seeds or
+  threshold to make it pass.
+- **Release tests** (`@pytest.mark.release`) are not run, fixed or re-timed during
+  development. **Never re-time `tools/store_art.py`'s screenshot moments for a gameplay
+  change**; that happens once, before a Store update.
+- **Which changes need a test:** a bug fix or a rule of play ships with a regression test
+  seen failing (break the fix, watch it go red, restore it). A number shown to the player
+  gets an exact shown-equals-played test from the constants. A pure look (colour, layout,
+  art, animation) gets frames, not a test. Words get a test that their figures come from
+  the constants, not a test of the sentence. Extend an existing test before adding a
+  near-copy; delete a removed feature's tests in the same commit.
+- **Never edit a source file while tests are running.** `tests/test_draw_sections.py`
+  reads `phantoms_assasin.py` from disk mid-run (a spurious `NameError: name 'self' is not
+  defined`), and the selector compares the files on disk with the last commit.
+- At most 8 workers, and never two heavy jobs (a test run, a bot batch) at once.
+- The README carries no test count. Do not add one.
+- If tests are taking more than about a third of a task, or one test has resisted for ten
+  minutes, stop and say so in the report.
 
 ## Anything a player sees
 

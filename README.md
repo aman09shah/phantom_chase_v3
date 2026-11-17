@@ -1,7 +1,7 @@
 # Phantom Chase: Neural Hunter — Infinite Runner Edition
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
-> October 2026; 1.9.0 is the next update, with 2876 tests passing. It also builds as a Windows
+> October 2026; 1.9.0 is the next update. It also builds as a Windows
 > installer (see *Building the application*).
 
 Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python with Pygame. You are a droid on a hover rig, tearing through an infinite cyberpunk city while a Phantom hunts you down. The level, the skyline, every sound effect and every note of the soundtrack come out of code: the repository holds no recorded audio, and its only images, the logo and the window icon, are drawn by scripts in `tools/` from the game's own sprite. The sound is synthesised with NumPy and baked to Ogg so a run starts instantly, with the synthesis kept in the game as the fallback. The Phantom can be driven by scripted rules or by a network trained to catch players.
@@ -140,7 +140,9 @@ copied across on first launch. See `phantom_chase/paths.py`.
 ## Development
 
 ```bash
-python -m pytest -q                      # the test suite
+python tools/select_tests.py             # the tests your change can affect (docs/workflow.md)
+python tools/select_tests.py --batch     # every everyday and slow test, before reporting work
+python tools/select_tests.py --release   # every test, before a Store update
 python tools/sim_careers.py              # scripted players play whole careers, to check balance
 python tools/bench_draw.py               # how long each screen takes to draw
 python tools/golden_frames.py capture DIR   # frames for before/after visual checks

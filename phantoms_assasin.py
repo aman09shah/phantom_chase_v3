@@ -15950,16 +15950,42 @@ class Game:
                 icons.blit(screen, 'potion', (x + shake, cy), int(size * (1 + 0.35 * u)))
                 continue
             u = (spend - self.REVIVE_BREAK_AT) / (self.REVIVE_SPEND_S - self.REVIVE_BREAK_AT)
-            if u < 0.4:                                                 # the flash it breaks in
-                hud.glow_disc(screen, (x, cy), int(size * (1 + u)), WHITE, 255 * (1 - u / 0.4), spread=18)
-            for k in range(12):                                         # its glass and its pink, flung out
-                a = k * math.tau / 12 + 0.3
-                dist = size * (0.3 + 1.6 * out_cubic(u)) * (1 + 0.25 * (k % 3))
-                sx, sy = x + math.cos(a) * dist, cy + math.sin(a) * dist + 50 * u * u
-                r = 7 * (1 - u) + 1
-                spin = a + u * 8
-                pts = [(sx + math.cos(spin + j * 2.2) * r, sy + math.sin(spin + j * 2.2) * r) for j in range(3)]
-                gfx.polygon(screen, pink if k % 2 else WHITE, pts)
+            self._draw_potion_break(x, cy, size, u, pink)
+
+    def _draw_potion_break(self, x, cy, size, u, pink):
+        """The potion breaking, *u* 0-1: a pink burst added onto the dark (it brightens, never greys),
+        a ring, its glass flung out as pale slivers with a bright edge, and its pink splashed out
+        in drops.  Pieces shrink away rather than fade, so nothing turns to a grey smear."""
+        if u < 0.35:                                                    # the burst, added to what is behind
+            k = 1 - u / 0.35
+            burst = hud._glow_disc(int(size * (0.55 + 0.6 * u)), pink, 14).copy()
+            burst.fill((int(255 * k),) * 3 + (255,), special_flags=pygame.BLEND_RGBA_MULT)
+            w, h = burst.get_size()
+            gfx.blit(screen, burst, (round(x - w / 2), round(cy - h / 2)), special_flags=pygame.BLEND_RGB_ADD)
+        if u < 0.6:                                                     # the ring it breaks with
+            ring = int(size * (0.5 + 1.3 * out_cubic(u / 0.6)))
+            hot = 1 - u / 0.6
+            gfx.circle(screen, tuple(int(c * hot) for c in (255, 150, 200)), (x, cy), ring, max(1, int(3 * hot)))
+        fall = 70 * u * u
+        for k in range(9):                                              # its pink, splashed out in drops
+            a = k * math.tau / 9 + 0.9
+            dist = size * (0.2 + 1.1 * out_cubic(u)) * (1 + 0.3 * (k % 2))
+            r = (5 - 1.5 * (k % 3)) * (1 - u) + 0.5
+            gfx.circle(screen, pink if k % 3 else (255, 140, 190),
+                       (x + math.cos(a) * dist, cy + math.sin(a) * dist * 0.8 + fall * 1.3), r)
+        glass, shine = (170, 225, 255), (245, 252, 255)
+        for k in range(10):                                             # its glass: long pale slivers, spinning
+            a = k * math.tau / 10 + 0.3
+            dist = size * (0.25 + 1.5 * out_cubic(u)) * (1 + 0.22 * (k % 3))
+            sx, sy = x + math.cos(a) * dist, cy + math.sin(a) * dist + fall
+            length = (9 + 3 * (k % 3)) * (1 - 0.75 * u)
+            width = 3.2 * (1 - 0.6 * u)
+            spin = a + u * (6 + k % 4)
+            dx, dy = math.cos(spin), math.sin(spin)
+            tip, tail = (sx + dx * length, sy + dy * length), (sx - dx * length * 0.6, sy - dy * length * 0.6)
+            side = (sx - dy * width, sy + dx * width)
+            gfx.polygon(screen, glass, [tip, side, tail])
+            gfx.line(screen, shine, tip, tail, 1)                       # the bright edge glass catches
 
     def _handle_continue_click(self, pos):
         """Handle mouse clicks on the continue screen."""

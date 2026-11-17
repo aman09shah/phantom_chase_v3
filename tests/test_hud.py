@@ -60,13 +60,6 @@ def texts(layout):
 # ---- the moves it names ---------------------------------------------------------------------
 # By name, not by key (tests/test_hud_move_names.py): a rebinding changes nothing on the HUD.
 
-def test_the_gauges_name_their_moves_whatever_the_binding(g):
-    words = texts(draw(g))
-    assert (words['dash_key'], words['bt_key']) == ("DASH", "BREAKTHROUGH")
-    g.input.bindings['dash'] = pg.K_RSHIFT
-    assert texts(draw(g))['dash_key'] == "DASH"
-
-
 @pytest.mark.parametrize("key, cap", [(pg.K_LSHIFT, "SHIFT"), (pg.K_RSHIFT, "R SHIFT"), (pg.K_LCTRL, "CTRL"),
                                       (pg.K_RALT, "R ALT"), (pg.K_RETURN, "ENTER"), (pg.K_b, "B"),
                                       (pg.K_LEFT, "LEFT"), (pg.K_SPACE, "SPACE")])
@@ -74,13 +67,6 @@ def test_short_key_names_are_the_ones_printed_on_the_keys(key, cap):
     """LEFT SHIFT where a keyboard says SHIFT: Aman asked for the short names (the trap's hint
     uses them).  Only the left/right twins and RETURN shorten; an arrow keeps its name."""
     assert game.short_key_label(key) == cap
-
-
-def test_on_a_pad_the_gauges_still_name_their_moves(g):
-    g.input.joysticks[1] = FakePad("PS5 Controller")
-    g.input.last_device = 'pad'
-    words = texts(draw(g))
-    assert (words['dash_key'], words['bt_key']) == ("DASH", "BREAKTHROUGH")
 
 
 def test_without_the_dash_there_is_no_dash_row(g):

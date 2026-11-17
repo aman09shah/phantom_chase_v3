@@ -2,7 +2,7 @@
 
 They used to rise as flat text.  Aman's visuals list (item 12) asked for impact lettering instead:
 each word slams in with a scale-pop, shards burst off it as it lands -- the same family as the
-shop's UPGRADED stamp and the bulkhead's shatter -- and each has its own colour and a small icon
+bulkhead's shatter -- and each has its own colour and a small icon
 beside it (a spike, a vent's arrows, a crosshair...).
 
 A word stays readable at speed (thick dark edge round every letter, and the pop is over in a

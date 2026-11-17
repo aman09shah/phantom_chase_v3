@@ -14551,8 +14551,8 @@ class Game:
             self.total_coins -= row['price']
             now = pygame.time.get_ticks() / 1000
             self._shop_spent = (avail, avail - row['price'], now, row['key'])
-            levelled = row['category'] in ('ability', 'upgrade') and row.get('levels', 1) > 1
-            self._shop_stamp = (row['key'], "UPGRADED" if levelled else "BOUGHT", now)
+            # the pip the purchase fills pops, or the row's icon when the row has no pips
+            self._shop_pop = (row['key'], row['level'] if row.get('levels', 1) > 1 else None, now)
             if row['category'] in ('skin', 'blaster'):
                 owned = 'owned_blaster_skins' if row['category'] == 'blaster' else 'owned_skins'
                 self.owned_abilities.setdefault(owned, []).append(row['key'])
@@ -15079,20 +15079,39 @@ class Game:
             out.append((x, y, int(255 * min(1.0, (1 - u) * 4))))
         return out
 
-    SHOP_STAMP_S = 0.8              # a purchase's stamp on its row, slammed on and gone by this
-    SHOP_STAMP_SLAM_S = 0.12        # ...landing at full size this far in, where its shards fly off
+    SHOP_POP_S = 0.3                # a purchase's pop on the pip it filled (or its row's icon), gone by this
     SHOP_ROW_ICON = 30
 
-    def shop_stamp(self, t=None):
-        """(row key, word, age) while a purchase's stamp is on its row, else None."""
+    def shop_pop(self, t=None):
+        """(row key, pip, age) while a purchase's pop is on its row, else None.  *pip* is the index
+        of the level pip the purchase filled, or None for a row without pips, whose icon pops."""
         t = pygame.time.get_ticks() / 1000 if t is None else t
-        stamp = getattr(self, '_shop_stamp', None)
-        if stamp is None or not 0 <= t - stamp[2] < self.SHOP_STAMP_S:
+        pop = getattr(self, '_shop_pop', None)
+        if pop is None or not 0 <= t - pop[2] < self.SHOP_POP_S:
             return None
-        return stamp[0], stamp[1], t - stamp[2]
+        return pop[0], pop[1], t - pop[2]
 
-    def _draw_level_pips(self, x, mid, level, levels, colour):
-        """A line's level as pips after its name: one lit for each level owned."""
+    def shop_pop_scale(self, age):
+        """How big the popping pip or icon is *age* seconds in: up fast, settling back by the end."""
+        u = age / self.SHOP_POP_S
+        if u < 0.3:
+            return 1.0 + 0.7 * out_cubic(u / 0.3)
+        return 1.0 + 0.7 * (1 - in_out_cubic((u - 0.3) / 0.7))
+
+    @staticmethod
+    def _pop_glow(colour):
+        """The pop's glow: the row's colour, lifted toward white so it still shows over the row's flash."""
+        return tuple(round(c + (255 - c) * 0.55) for c in colour)
+
+    def _draw_shop_pop_flash(self, r, age, colour):
+        """The row bought flashes in its colour, gone in the pop's time."""
+        flash = gfx.surface((r.w, r.h), pygame.SRCALPHA)
+        flash.fill((*colour, int(150 * (1 - age / self.SHOP_POP_S))))
+        gfx.blit(screen, flash, r.topleft)
+
+    def _draw_level_pips(self, x, mid, level, levels, colour, pop=None):
+        """A line's level as pips after its name: one lit for each level owned.  *pop* is
+        (pip, age) while a purchase's pip pops: bigger for a moment, in a glow of the row's colour."""
         for i in range(levels):
             pip = pygame.Rect(x + i * 15, mid - 5, 11, 10)
             if i < level:
@@ -15100,66 +15119,15 @@ class Game:
                 gfx.rect(screen, WHITE, pip, 1, border_radius=2)
             else:
                 gfx.rect(screen, (60, 66, 100), pip, 1, border_radius=2)
-
-    SHOP_STAMP_TILT = 7             # degrees
-
-    def _shop_stamp_tag(self, word, colour):
-        """The stamp at rest: the word on a dark plate edged in the row's colour."""
-        text = text_surface(word, 30, colour)
-        edge = text_surface(word, 30, (10, 10, 24))
-        w, h = text.get_width() + 22, text.get_height() + 6
-        tag = gfx.surface((w + 8, h + 8), pygame.SRCALPHA)
-        tag.fill((0, 0, 0, 0))
-        gfx.rect(tag, (10, 10, 24), (4, 4, w, h), border_radius=6)
-        gfx.rect(tag, colour, (4, 4, w, h), 3, border_radius=6)
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            gfx.blit(tag, edge, (15 + dx, 7 + dy))
-        gfx.blit(tag, text, (15, 7))
-        return tag
-
-    def shop_stamp_image(self, r, word, age, colour):
-        """(image, rect) of the stamp on row *r* at *age*: dropping in big and jolting as it lands.
-        It is drawn clipped to its own row, so while it is big it presses into the row like a
-        stamp in a frame rather than covering the rows above and below."""
-        tag = self._shop_stamp_tag(word, colour)
-        slam = self.SHOP_STAMP_SLAM_S
-        if age < slam:
-            k = 1.7 - 0.7 * in_quad(age / slam)             # dropping in, big
-        else:
-            k = 1.0 + 0.18 * math.exp(-(age - slam) * 18) * math.cos((age - slam) * 40)   # the jolt as it lands
-        fade = 1.0 if age < self.SHOP_STAMP_S - 0.25 else max(0.0, (self.SHOP_STAMP_S - age) / 0.25)
-        img = gfx.wrap(pygame.transform.rotozoom(tag, self.SHOP_STAMP_TILT, k))
-        img.set_alpha(int(255 * fade))
-        box = pygame.Rect(0, 0, img.get_width(), img.get_height())
-        box.center = (r.right - 150, r.centery)
-        return img, box
-
-    def _draw_shop_stamp(self, r, word, age, colour):
-        """UPGRADED slammed onto the row: the row flashes, the word drops in big and lands with a
-        pop, and splinters fly off it the moment it lands -- the bulkhead's shatter, small."""
-        if age < 0.3:                                       # the flash, gone in under a third of a second
-            flash = gfx.surface((r.w, r.h), pygame.SRCALPHA)
-            flash.fill((*colour, int(150 * (1 - age / 0.3))))
-            gfx.blit(screen, flash, r.topleft)
-        img, box = self.shop_stamp_image(r, word, age, colour)
-        gfx.set_clip(screen, r)                             # inside its own row, however big
-        gfx.blit(screen, img, box.topleft)
-        gfx.set_clip(screen, None)
-        slam = self.SHOP_STAMP_SLAM_S
-        cx, cy = box.center
-        w, h = self._shop_stamp_tag(word, colour).get_size()
-        if age >= slam:                                     # the splinters, thrown off as it lands
-            u = (age - slam) / (self.SHOP_STAMP_S - slam)
-            for i in range(10):
-                a = i * math.tau / 10 + 0.4
-                speed = 120 + 40 * (i % 3)
-                sx = cx + math.cos(a) * (w / 2 + speed * u)
-                sy = cy + math.sin(a) * (h / 2 + speed * 0.5 * u) + 160 * u * u
-                size = 8 - 5 * u
-                spin = a + u * 9
-                pts = [(sx + math.cos(spin + j * 2.1) * size, sy + math.sin(spin + j * 2.1) * size) for j in range(3)]
-                shard = colour if i % 2 else WHITE
-                gfx.polygon(screen, shard if u < 0.7 else tuple(int(c * (1 - u) / 0.3) for c in shard), pts)
+        if pop is not None and 0 <= pop[0] < levels:     # over its neighbours, in its glow
+            pip, age = pygame.Rect(x + pop[0] * 15, mid - 5, 11, 10), pop[1]
+            hud.glow_disc(screen, pip.center, 13, self._pop_glow(colour), 255 * (1 - age / self.SHOP_POP_S),
+                          spread=14)
+            k = self.shop_pop_scale(age)
+            big = pygame.Rect(0, 0, round(11 * k), round(10 * k))
+            big.center = pip.center
+            gfx.rect(screen, colour, big, border_radius=3)
+            gfx.rect(screen, WHITE, big, 2 if k > 1.2 else 1, border_radius=3)
 
     def shop_price_share(self, price):
         """How much of *price* you have, 0-1: the bar under a price in the preview panel."""
@@ -15211,7 +15179,6 @@ class Game:
 
         # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
         selected = getattr(self, '_shop_selected', None)
-        stamped = None
         gfx.set_clip(screen, pygame.Rect(0, SHOP_LIST_TOP, WIDTH, SHOP_LIST_BOTTOM - SHOP_LIST_TOP))
         for i, row in enumerate(self._shop_rows()):
             r = self._shop_row_rect(i)
@@ -15243,16 +15210,26 @@ class Game:
                 gfx.polygon(screen, NEON_CYAN, ((r.x + 14, my - 6), (r.x + 24, my), (r.x + 14, my + 6)))
             else:
                 gfx.rect(screen, cat_col, (r.x, r.y + 6, 2, r.height - 12))   # what kind of thing, quietly
+            pop = self.shop_pop()
+            pop = pop if pop is not None and pop[0] == row['key'] else None
+            if pop is not None:                       # a purchase: the row flashes in its colour
+                self._draw_shop_pop_flash(r, pop[2], cat_col)
             name_col = WHITE if focus else MenuSystem.ROW_IDLE
             tx = r.x + 34
             if row.get('icon'):                       # what it is, as a picture, ahead of its name
-                icons.blit(screen, row['icon'], (r.x + 48, r.centery), self.SHOP_ROW_ICON)
+                size = self.SHOP_ROW_ICON
+                if pop is not None and pop[1] is None:    # no pips: the icon pops in their place
+                    hud.glow_disc(screen, (r.x + 48, r.centery), 16, self._pop_glow(cat_col),
+                                  230 * (1 - pop[2] / self.SHOP_POP_S), spread=12)
+                    size = round(size * self.shop_pop_scale(pop[2]))
+                icons.blit(screen, row['icon'], (r.x + 48, r.centery), size)
                 tx = r.x + 72
             name = self.font_sm.render(row.get('name', row['label']), True, name_col)
             gfx.blit(screen, name, (tx, r.y + 5))
             if row.get('levels', 1) > 1:              # its level as pips, where "Lv 1/4" was
                 self._draw_level_pips(tx + name.get_width() + 12, r.y + 5 + name.get_height() // 2,
-                                      row['level'], row['levels'], cat_col)
+                                      row['level'], row['levels'], cat_col,
+                                      None if pop is None or pop[1] is None else (pop[1], pop[2]))
             gfx.blit(screen, self.font_sm.render(row['desc'], True, (125, 135, 165)), (tx, r.y + 29))
             tag = mono.render(status, True, status_col)
             right = r.right - 12
@@ -15260,12 +15237,7 @@ class Game:
                 self._draw_coin_icon(right - 6, r.centery, 6)
                 right -= 20
             gfx.blit(screen, tag, (right - tag.get_width(), r.centery - tag.get_height() // 2))
-            stamp = self.shop_stamp()
-            if stamp is not None and stamp[0] == row['key']:
-                stamped = (r, stamp[1], stamp[2], cat_col)
         gfx.set_clip(screen, None)
-        if stamped is not None:                     # over the list, so its splinters can leave the row
-            self._draw_shop_stamp(*stamped)
 
         rows = self._shop_rows()
         if rows:

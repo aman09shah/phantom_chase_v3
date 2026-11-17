@@ -28,7 +28,7 @@ def g(shell, monkeypatch):
     shell.owned_abilities.clear()
     shell.reset_game()
     shell.open_shop()
-    shell._shop_spent = shell._shop_stamp = None
+    shell._shop_spent = shell._shop_pop = None
     return shell
 
 
@@ -98,7 +98,7 @@ def test_the_price_bar_is_the_share_of_the_price_you_have(g):
     assert g.shop_price_share(600) == 1.0
 
 
-# ---- 29: the rows: an icon, the level as pips, and a stamp on a purchase ------------------------
+# ---- 29: the rows: an icon, the level as pips, and a pop on a purchase ---------------------------
 
 def test_every_row_the_shop_sells_has_its_icon(g):
     from phantom_chase import icons
@@ -118,45 +118,25 @@ def test_a_line_s_row_carries_its_level_and_its_name_alone_for_the_pips(g):
     assert _row(g, "dash")["level"] == row["level"] + 1
 
 
-def test_a_purchase_slams_its_stamp_onto_the_row_and_it_goes(g):
+def test_a_purchase_pops_the_pip_it_filled_and_the_pop_goes(g):
     g.total_coins = 10_000
-    _buy(g, "shoot", at_ms=5_000)
-    key, word, age = g.shop_stamp(5.1)
-    assert key == "shoot" and word == "UPGRADED" and age == pytest.approx(0.1)
-    assert g.shop_stamp(5.0 + game.Game.SHOP_STAMP_S + 0.01) is None
+    before = _row(g, "dash")["level"]
+    _buy(g, "dash", at_ms=5_000)
+    key, pip, age = g.shop_pop(5.1)
+    assert key == "dash" and age == pytest.approx(0.1)
+    assert pip == before and _row(g, "dash")["level"] == pip + 1      # the pip just lit, not the one before
+    assert g.shop_pop(5.0 + game.Game.SHOP_POP_S + 0.01) is None
 
 
-def test_a_one_run_item_is_stamped_bought_not_upgraded(g):
+def test_a_row_without_pips_pops_its_icon(g):
     g.total_coins = 10_000
     g._open_shop_tab("upgrades")
     _buy(g, "spare_pip", at_ms=1_000)
-    assert g.shop_stamp(1.2)[1] == "BOUGHT"
+    assert g.shop_pop(1.2)[:2] == ("spare_pip", None)
 
 
-def test_nothing_is_stamped_when_nothing_is_bought(g):
+def test_nothing_pops_when_nothing_is_bought(g):
     g.total_coins = 0
-    g._shop_stamp = None
+    g._shop_pop = None
     assert not g._buy(_row(g, "shoot"))
-    assert g.shop_stamp(0.1) is None
-
-
-def test_the_stamp_never_leaves_its_own_row_while_it_slams_in(g):
-    """It used to drop in at 2.2x and cover the rows above and below for its first 0.12 s.  Drawn
-    with and without the stamp, nothing outside the row bought may differ before its splinters fly."""
-    g.total_coins = 10_000
-    for key in ("shoot", "dash"):
-        index = [row["key"] for row in g._shop_rows()].index(key)
-        _buy(g, key, at_ms=5_000)
-        g._shop_spent, g._shop_selected = None, index
-        stamp, r = g._shop_stamp, g._shop_row_rect(index)
-        for ms in range(0, int(game.Game.SHOP_STAMP_SLAM_S * 1000), 15):
-            g.clock[0] = 5_000 + ms
-            frames = []
-            for with_stamp in (True, False):
-                g._shop_stamp = stamp if with_stamp else None
-                g.draw()
-                frame = game.screen.copy()
-                frame.fill((0, 0, 0), r)
-                frames.append(pg.image.tobytes(frame, "RGB"))
-            g._shop_stamp = stamp
-            assert frames[0] == frames[1], (key, ms)
+    assert g.shop_pop(0.1) is None

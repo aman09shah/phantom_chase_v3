@@ -83,10 +83,13 @@ def test_saving_and_putting_back_fit_in_a_frame_many_times_over():
     sim = _room()
     for frame in range(1200):
         sim.step(1 / 60, _keys(frame))
-    t = time.perf_counter()
-    for _ in range(50):
-        sim.restore(sim.snapshot())
-    each = (time.perf_counter() - t) / 50
+    timings = []                    # the best of several: a laptop on battery, or seven other
+    for _ in range(5):              # workers, slows a batch without the code being any slower
+        t = time.perf_counter()
+        for _ in range(10):
+            sim.restore(sim.snapshot())
+        timings.append((time.perf_counter() - t) / 10)
+    each = min(timings)
     assert each < 0.002, f'{each * 1000:.2f} ms a save and restore'
 
 

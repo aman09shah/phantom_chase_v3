@@ -145,6 +145,112 @@ def spare_revive(s, S):
     _badge(s, S)
 
 
+# ---- the districts' emblems, in each district's own colours (phantom_chase/districts.py) ------------
+
+def _district(key):
+    from phantom_chase import districts
+    return next(d for d in districts.DISTRICTS if d.key == key)
+
+
+def _inked_lines(s, colour, closed, pts, width, ink):
+    pygame.draw.lines(s, INK, closed, pts, width + 2 * ink)
+    for p in pts:
+        pygame.draw.circle(s, INK, p, (width + 2 * ink) / 2)
+    pygame.draw.lines(s, colour, closed, pts, width)
+    for p in pts:
+        pygame.draw.circle(s, colour, p, width / 2)
+
+
+def neon_row(s, S):
+    """Neon Row: a sign hung on two wires, a four-point spark lit on it."""
+    d = _district('neon_row')
+    w, ink = _w(S, 0.07), _w(S, 0.035)
+    for x in (0.3, 0.7):
+        _inked_lines(s, WHITE, False, [(S * 0.5, S * 0.04), (S * x, S * 0.26)], _w(S, 0.03), ink)
+    box = pygame.Rect(S * 0.08, S * 0.26, S * 0.84, S * 0.62)
+    pygame.draw.rect(s, INK, box.inflate(2 * ink, 2 * ink), border_radius=_w(S, 0.12))
+    pygame.draw.rect(s, d.accent, box, w, border_radius=_w(S, 0.1))
+    cx, cy, r, t = S * 0.5, S * 0.57, S * 0.25, S * 0.06
+    star = []
+    for i in range(8):
+        a = -math.pi / 2 + i * math.pi / 4
+        k = r if i % 2 == 0 else t
+        star.append((cx + k * math.cos(a), cy + k * math.sin(a)))
+    pygame.draw.polygon(s, d.edge, star)
+    pygame.draw.circle(s, WHITE, (cx, cy), S * 0.045)
+
+
+def stacks(s, S):
+    """The Stacks: rooftops stacked up in steps, lit windows in them."""
+    d = _district('stacks')
+    ink = _w(S, 0.035)
+    for x, y, w, h in ((0.06, 0.5, 0.36, 0.44), (0.34, 0.28, 0.32, 0.66), (0.6, 0.08, 0.34, 0.86)):
+        r = pygame.Rect(S * x, S * y, S * w, S * h)
+        pygame.draw.rect(s, INK, r.inflate(2 * ink, 2 * ink))
+        pygame.draw.rect(s, d.edge, r, _w(S, 0.06))
+        for wy in range(int((h - 0.12) / 0.14)):
+            for wx in (0.3, 0.62):
+                pygame.draw.rect(s, d.accent, (r.x + r.w * wx - S * 0.03, r.y + S * (0.1 + wy * 0.14),
+                                               S * 0.06, S * 0.06))
+
+
+def foundry(s, S):
+    """The Foundry: a cog with a flame burning in its middle."""
+    d = _district('foundry')
+    cx, cy = S * 0.5, S * 0.5
+    teeth, step = [], math.tau / 8
+    for i in range(8):                                   # eight square teeth round a ring
+        a = i * step
+        for da, r in ((-0.5, 0.34), (-0.24, 0.34), (-0.18, 0.48), (0.18, 0.48), (0.24, 0.34), (0.5, 0.34)):
+            teeth.append((cx + S * r * math.cos(a + da * step), cy + S * r * math.sin(a + da * step)))
+    pygame.draw.polygon(s, INK, teeth)
+    pygame.draw.polygon(s, d.edge, teeth, _w(S, 0.06))
+    pygame.draw.circle(s, d.edge, (cx, cy), S * 0.25 + _w(S, 0.03))
+    pygame.draw.circle(s, INK, (cx, cy), S * 0.25)
+    flame = [(0.5, 0.3), (0.62, 0.5), (0.6, 0.62), (0.5, 0.68), (0.4, 0.62), (0.38, 0.5), (0.46, 0.42)]
+    pygame.draw.polygon(s, d.accent, [(x * S, y * S) for x, y in flame])
+    core = [(0.5, 0.46), (0.56, 0.58), (0.5, 0.64), (0.44, 0.58)]
+    pygame.draw.polygon(s, YELLOW, [(x * S, y * S) for x, y in core])
+
+
+def skyway(s, S):
+    """Skyway: a bridge on two towers, cables swung between them, a gap in its road."""
+    d = _district('skyway')
+    w, ink = _w(S, 0.06), _w(S, 0.03)
+    for x in (0.26, 0.74):
+        _inked_lines(s, d.accent, False, [(S * x, S * 0.12), (S * x, S * 0.88)], _w(S, 0.08), ink)
+    cable = []
+    for i in range(21):
+        u = i / 20
+        x = 0.02 + 0.96 * u
+        if x < 0.26:
+            y = 0.62 - (x - 0.02) / 0.24 * 0.48
+        elif x > 0.74:
+            y = 0.14 + (x - 0.74) / 0.24 * 0.48
+        else:
+            v = (x - 0.5) / 0.24
+            y = 0.14 + 0.32 * (1 - v * v)
+        cable.append((S * x, S * y))
+    _inked_lines(s, d.edge, False, cable, w, ink)
+    for x0, x1 in ((0.02, 0.44), (0.56, 0.98)):           # the road, broken in the middle
+        _inked_lines(s, WHITE, False, [(S * x0, S * 0.64), (S * x1, S * 0.64)], _w(S, 0.07), ink)
+
+
+def blackout(s, S):
+    """Blackout: a bulb gone out, struck through."""
+    d = _district('blackout')
+    w, ink = _w(S, 0.06), _w(S, 0.035)
+    bulb = (S * 0.5, S * 0.4)
+    pygame.draw.circle(s, INK, bulb, S * 0.3 + ink)
+    pygame.draw.circle(s, d.edge, bulb, S * 0.3, w)
+    base = pygame.Rect(S * 0.36, S * 0.68, S * 0.28, S * 0.22)
+    pygame.draw.rect(s, INK, base.inflate(2 * ink, 2 * ink), border_radius=_w(S, 0.04))
+    for y in (0.7, 0.78, 0.86):
+        pygame.draw.line(s, d.edge, (S * 0.38, S * y), (S * 0.62, S * y), _w(S, 0.045))
+    _inked_lines(s, d.edge, False, [(S * 0.42, S * 0.46), (S * 0.5, S * 0.32), (S * 0.58, S * 0.46)], _w(S, 0.035), 0)
+    _inked_lines(s, WHITE, False, [(S * 0.12, S * 0.12), (S * 0.88, S * 0.86)], _w(S, 0.07), ink)
+
+
 def _hud(kind):
     colour = hud.ICON_COLOUR.get(kind, WHITE)
     return lambda s, S: hud.ICONS[kind](colour, s, S)
@@ -152,7 +258,8 @@ def _hud(kind):
 
 PAINTERS = {'coin': _hud('coin'), 'blaster': blaster, 'dash': dash, 'jet': _hud('jet'), 'trap': _hud('trap'),
             'armor': armor, 'potion': potion, 'magnet': _hud('magnet'), 'mult': mult, 'spare_pip': spare_pip,
-            'spare_revive': spare_revive}
+            'spare_revive': spare_revive, 'district_neon_row': neon_row, 'district_stacks': stacks,
+            'district_foundry': foundry, 'district_skyway': skyway, 'district_blackout': blackout}
 
 
 def paint(name, size=MASTER):

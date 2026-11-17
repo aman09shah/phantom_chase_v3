@@ -18,6 +18,14 @@ def test_everything_the_shop_sells_has_an_icon():
     assert not missing, missing
 
 
+def test_every_district_has_its_own_emblem():
+    from phantom_chase import districts
+    emblems = [f"district_{d.key}" for d in districts.DISTRICTS]
+    assert all(e in icons.NAMES for e in emblems), emblems
+    pictures = {(ROOT / "assets" / "icons" / f"{e}.png").read_bytes() for e in emblems}
+    assert len(pictures) == len(emblems)
+
+
 @pytest.mark.parametrize("name", icons.NAMES)
 def test_each_icon_is_a_square_png_with_something_on_it(name):
     path = ROOT / "assets" / "icons" / f"{name}.png"

@@ -134,3 +134,24 @@ def test_every_district_still_gets_one_of_the_two_tricks():
     kinds = {D.setpiece_at(n * C) for n in range(13)}
     assert kinds == {"ambush", "split"}
 
+
+
+def test_the_district_sign_never_hides_the_runner(monkeypatch, tmp_path):
+    """The card is a neon sign high over the street; on a ledge the runner can be up there with it,
+    and then the sign shows only faintly, so the runner is never hidden behind it."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g = game.Game()
+    g.start_game()
+    g._enter_district(1)
+    g._banner_now = 'district'
+    g.game_time = g._district_card[2] + 1.0                # lit and steady
+    drawn = []
+    monkeypatch.setattr(game.neon_sign, "draw", lambda surface, name, px, colour, emblem, age, alpha, *a:
+                        drawn.append((emblem, alpha)) or game.neon_sign.rect(name, px, colour, emblem, *a))
+    g._draw_district_card()
+    assert drawn[-1] == ("district_stacks", 255)            # the street below it: the sign in full
+    sign = game.neon_sign.rect("THE STACKS", 84, D.DISTRICTS[1].accent, "district_stacks", game.WIDTH // 2, 0)
+    g.player.y = int(game.HEIGHT * 0.22) + 30 + sign.h      # the runner's feet at the sign's foot
+    g.player.world_x = g.camera.get_x() + game.WIDTH // 2
+    g._draw_district_card()
+    assert drawn[-1][1] <= 255 * g.DISTRICT_CARD_GHOST

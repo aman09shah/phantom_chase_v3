@@ -129,6 +129,12 @@ def capture(out_dir):
     G._perfect_at = G.game_time - 0.05
     shot("word_perfect_050ms")
     G._perfect_at = -99
+    # The Foundry's neon sign: dark in its stutter, lit with its emblem, and steady with its lines
+    foundry = 2 * g.districts.DISTRICT_CHUNKS
+    for ms in (80, 140, 1500):
+        G._district_card = (2, g.districts.of_chunk(foundry), G.game_time - ms / 1000)
+        shot(f"district_sign_{ms:04d}ms")
+    G._district_card = None
     # A laser gate ahead, the runner on its trigger strip: armed on a lit and a dark beat of
     # its flicker, the strip lit, powering down a third and two thirds in, off, and re-armed in
     # its surge; then gone, so every frame after this one is as it was.

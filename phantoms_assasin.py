@@ -46,7 +46,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
-from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, powerup_art
+from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -16576,18 +16576,24 @@ class Game:
             lines.append((f"+{reward} COINS", 30, NEON_GREEN, y))
         return lines
 
+    DISTRICT_CARD_GHOST = 0.3       # how much of the card shows while the runner or a Phantom is under it
+
+    def district_card_veil(self, card):
+        """1 for the card in full; DISTRICT_CARD_GHOST while a figure is under *card*, so the card
+        never hides the runner or the Phantom (a ledge in The Stacks puts the runner up there)."""
+        hit = any(card.colliderect(f.inflate(12, 12)) for f in self._stamp_clear())
+        return self.DISTRICT_CARD_GHOST if hit else 1.0
+
     def _draw_district_card(self):
-        """The new district's name as you enter it: in, hold, out, over three seconds."""
+        """The new district's name as you enter it: a neon sign with the district's emblem that
+        stutters on, holds, and fades, over three seconds, its other lines fading in under it."""
         if self._banner_now != 'district':
             return
         n, d, since = self._district_card
         age = self.game_time - since
         if not 0 <= age < self.DISTRICT_CARD_S:
             return
-        fade = min(1.0, age / 0.4, (self.DISTRICT_CARD_S - age) / 0.6)
-        alpha = int(255 * fade) // 16 * 16
-        if alpha <= 0:
-            return
+        out = min(1.0, (self.DISTRICT_CARD_S - age) / 0.6)
         y = int(HEIGHT * 0.22)
         if n == 'daily':
             best = self.daily_today()['best_m']
@@ -16595,11 +16601,26 @@ class Game:
                      ("DAILY RUN", 84, NEON_YELLOW, 30),
                      ("Same level all day. Same moves for everyone. One life."
                       + (f"  Today's best: {best:,} m" if best else ""), 30, WHITE, 100))
+            emblem = None
         else:
             lines = self._district_lines()
-        for text, size, colour, dy in lines:
-            surf = text_surface(text, size, colour, alpha)
-            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, y + dy))
+            emblem = f"district_{d.key}"
+        (head, head_px, head_col, _), (name, name_px, name_col, name_dy) = lines[0], lines[1]
+        sign = neon_sign.rect(name, name_px, name_col, emblem, WIDTH // 2, y + name_dy + 4)
+        below = sign.bottom + 10 - 100                 # the lines under the name, set from its foot
+        placed = [(head, head_px, head_col, y)] + [(t, px, c, below + dy) for t, px, c, dy in lines[2:]]
+        card = sign.copy()
+        for text, px, colour, top in placed:
+            w, h = text_surface(text, px, colour).get_size()
+            card.union_ip(pygame.Rect(WIDTH // 2 - w // 2, top, w, h))
+        veil = self.district_card_veil(card)
+        neon_sign.draw(screen, name, name_px, name_col, emblem, age, 255 * out * veil, WIDTH // 2, sign.y)
+        alpha = int(255 * out * veil * max(0.0, min(1.0, (age - neon_sign.LIT_BY_S + 0.1) / 0.3))) // 16 * 16
+        if alpha <= 0:
+            return
+        for text, px, colour, top in placed:
+            surf = text_surface(text, px, colour, alpha)
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, top))
 
     def _hunter_lines(self):
         """The result card's lines after a Hunter run; empty after any other."""

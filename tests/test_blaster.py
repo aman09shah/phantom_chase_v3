@@ -156,7 +156,7 @@ def test_an_earned_stun_is_said_over_the_phantom(g, monkeypatch, what, word):
     events['blaster'] = what
     g._crossfire_news(events)
     said = []
-    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or pg.Surface((10, 10)))
+    monkeypatch.setattr(game.impact, "draw", lambda surface, text, *a, **k: said.append(text))   # stamped in (impact.py)
     g._draw_crossfire()
     assert said == [word]
 
@@ -166,7 +166,7 @@ def test_a_flinch_is_not_said(g, monkeypatch):
     events['blaster'] = 'flinch'
     g._crossfire_news(events)
     said = []
-    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or pg.Surface((10, 10)))
+    monkeypatch.setattr(game.impact, "draw", lambda surface, text, *a, **k: said.append(text))   # stamped in (impact.py)
     g._draw_crossfire()
     assert said == []
 
@@ -430,8 +430,7 @@ def test_the_word_over_the_phantom_counts_the_stack_and_pops_again(g, monkeypatc
         g._crossfire_news(events)
     assert g._crossfire_at[1] == g.game_time                # each stack says it again, not counting up quietly
     said = []
-    monkeypatch.setattr(game, "text_surface",
-                        lambda text, size, *a, **k: said.append((text, size)) or pg.Surface((10, 10)))
+    monkeypatch.setattr(game.impact, "draw", lambda surface, text, size, *a, **k: said.append((text, size)))
     g._draw_crossfire()
     (word, size), = said
     assert (f"x{stack}" in word) == (stack > 1)

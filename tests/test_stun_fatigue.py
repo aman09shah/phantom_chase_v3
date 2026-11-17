@@ -267,10 +267,12 @@ def g(monkeypatch, tmp_path):
 
 def _said(g, monkeypatch):
     said = []
-    real = game.text_surface
+    real, stamp = game.text_surface, game.impact.draw
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
+    monkeypatch.setattr(game.impact, "draw", lambda surface, text, *a, **k: said.append(text) or stamp(surface, text, *a, **k))
     g.draw()
     monkeypatch.setattr(game, "text_surface", real)
+    monkeypatch.setattr(game.impact, "draw", stamp)
     return said
 
 

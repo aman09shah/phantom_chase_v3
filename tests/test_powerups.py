@@ -136,7 +136,7 @@ def test_a_shield_blast_is_said_over_the_phantom(monkeypatch):
     events['shield'] = 'blast'
     g._crossfire_news(events)
     said = []
-    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or game.pygame.Surface((10, 10)))
+    monkeypatch.setattr(game.impact, "draw", lambda surface, text, *a, **k: said.append(text))   # stamped in (impact.py)
     g.world_ready = True
     g._draw_crossfire()
     assert said == ["SHIELD BLAST!"]

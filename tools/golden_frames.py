@@ -119,6 +119,16 @@ def capture(out_dir):
         blast.age = age
         shot(f"effects_adrenaline_{age:02d}")
     G.sim.blasts.clear()
+    G._adrenaline_at = -99
+    # Event words stamped in (impact.py): SPIKED! over the Phantom slamming in, landing in its
+    # shards, and settled; PERFECT DASH! over the runner mid-pop; then gone again
+    for ms in (40, 140, 400):
+        G._crossfire_at = ("spikes", G.game_time - ms / 1000)
+        shot(f"word_spiked_{ms:03d}ms")
+    G._crossfire_at = None
+    G._perfect_at = G.game_time - 0.05
+    shot("word_perfect_050ms")
+    G._perfect_at = -99
     # A laser gate ahead, the runner on its trigger strip: armed on a lit and a dark beat of
     # its flicker, the strip lit, powering down a third and two thirds in, off, and re-armed in
     # its surge; then gone, so every frame after this one is as it was.

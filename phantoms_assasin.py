@@ -46,7 +46,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, skins, stats_view, unlocks
-from phantom_chase import blaster_art, coin_art, glyphs, icons, movelist, powerup_art
+from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, powerup_art
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -11175,9 +11175,7 @@ class Game:
         if not -40 <= x <= WIDTH + 40:
             return
         alpha = max(16, int(255 * min(1.0, (self.RESIST_WORD_S - age) / 0.3)) // 16 * 16)
-        text = text_surface("RESISTED", 30, (200, 220, 255), alpha)
-        y = top - 44 - int(age * 26)
-        gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x - text.get_width() // 2)), y))
+        self._stamp('resisted', "RESISTED", 30, age, alpha, x, top - 14 - int(age * 26))
 
     def _trap_news(self, events):
         """What the step said about the trap: thrown retires its tip, sprung puts JAMMED! over the
@@ -11227,6 +11225,22 @@ class Game:
                 self._lock_flash_at = self.game_time
 
     BLASTER_WORDS: ClassVar[dict] = {'counter': "COUNTER!", 'point_blank': "POINT BLANK!"}
+    EVENT_WORDS: ClassVar[dict] = {'crossfire': "CROSSFIRE!", 'shield': "SHIELD BLAST!", 'spikes': "SPIKED!",
+                                   'vent': "DOWNDRAFT!"}
+
+    def _stamp_clear(self):
+        """The runner and the Phantoms on the screen, as screen rects: what a stamped word keeps off."""
+        cam_x, out = self.camera.get_x(), []
+        figures = [self.player] + [e for e in (self.enemy, self.sim.echo) if e is not None and e.active]
+        for f in figures:
+            out.append(pygame.Rect(int(f.world_x - cam_x) - f.width // 2, int(f.y) - f.height, f.width, f.height))
+        return out
+
+    def _stamp(self, kind, word, px, age, alpha, centre_x, bottom, colour=None):
+        """An event word stamped in (impact.py): its colour and icon by *kind*, its foot at *bottom*."""
+        style, icon = impact.STYLES[kind]
+        return impact.draw(screen, word, px, colour or style, icon, age, alpha, centre_x, bottom,
+                           self._stamp_clear(), WIDTH)
     STACK_WORDS: ClassVar[tuple] = ("", "CAGED x{n}!", "OVERLOAD x{n}!")    # a stack's word, by its tier
     STACK_WORD_PX: ClassVar[tuple] = (40, 48, 56)
     STACK_WORD_RGB: ClassVar[tuple] = (NEON_CYAN, (120, 250, 255), (255, 90, 225))
@@ -11243,27 +11257,23 @@ class Game:
         age = self.game_time - said[1]
         if not 0 <= age < self.JAM_WORD_S:
             return
-        alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
-        if said[0] == 'shield':
-            text = text_surface("SHIELD BLAST!", 40, WHITE, alpha)      # the shield's blue is lost on a day sky
-        elif said[0] in self.BLASTER_WORDS:
+        alpha = int(255 * min(1.0, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
+        px, colour = 40, None
+        if said[0] in self.BLASTER_WORDS:
             # a shot stacked on the stun says so, counted and bigger: CAGED x2!, OVERLOAD x3!
             stack = getattr(self, '_crossfire_stack', 0)
             tier = min(max(stack, 1), len(self.STACK_WORDS))
             word = self.BLASTER_WORDS[said[0]] if tier == 1 else self.STACK_WORDS[tier - 1].format(n=stack)
-            text = text_surface(word, self.STACK_WORD_PX[tier - 1], self.STACK_WORD_RGB[tier - 1], alpha)
-        elif said[0] == 'spikes':
-            text = text_surface("SPIKED!", 40, (255, 90, 120), alpha)  # the spikes' own current
-        elif said[0] == 'vent':
-            text = text_surface("DOWNDRAFT!", 40, (70, 140, 255), alpha)    # a vent's blue, deep enough to read on its white
+            kind = said[0] if tier == 1 else ('caged', 'overload')[tier - 2]
+            px, colour = self.STACK_WORD_PX[tier - 1], self.STACK_WORD_RGB[tier - 1]
         else:
-            text = text_surface("CROSSFIRE!", 40, NEON_ORANGE, alpha)
-        x = int(e.world_x - self.camera.get_x()) - text.get_width() // 2
-        y = int(e.y - e.height) - 52 - int(age * 30)
+            kind = said[0] if said[0] in self.EVENT_WORDS else 'crossfire'
+            word = self.EVENT_WORDS[kind]
+        bottom = int(e.y - e.height) - 12 - int(age * 30)
         if said[0] in self.BLASTER_WORDS and e.stack_tier:      # over the ring that counts the stun down
             ring_y, r = e.stun_ring_at()
-            y = int(ring_y - r) - 8 - text.get_height() - int(age * 30)
-        gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x)), y))
+            bottom = int(ring_y - r) - 8 - int(age * 30)
+        self._stamp(kind, word, px, age, alpha, int(e.world_x - self.camera.get_x()), bottom, colour)
 
     def _super_said(self):
         """(the Reversal's word over the runner, its age), or None once it has had its time."""
@@ -11300,11 +11310,10 @@ class Game:
             kind = 'echo' if e.is_echo else 'phantom'
             age = None if word is None or word[0] != kind else self.game_time - word[1]
             if age is not None and 0 <= age < self.JAM_WORD_S:
-                alpha = int(255 * min(1.0, age / 0.08, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
-                text = text_surface("ECHO BURST!" if e.is_echo else f"BLASTED BACK!  +{TRAP_BLAST_PX // PX_PER_M} m",
-                                    40, traps.COLOUR, alpha)
-                y = top - 52 - int(age * 30)
-                gfx.blit(screen, text, (max(10, min(WIDTH - text.get_width() - 10, x - text.get_width() // 2)), y))
+                alpha = int(255 * min(1.0, (self.JAM_WORD_S - age) / 0.35)) // 16 * 16
+                word = "ECHO BURST!" if e.is_echo else f"BLASTED BACK!  +{TRAP_BLAST_PX // PX_PER_M} m"
+                self._stamp('echo' if e.is_echo else 'blasted', word, 40, age, alpha, x, top - 12 - int(age * 30),
+                            traps.COLOUR)
             elif e.exposed and 0 <= x <= WIDTH and not self.tutorial:
                 words = f"EXPOSED  {self.action_label('dash', short=True)}: PERFECT DASH"
                 text = text_surface(words, 20, WHITE)
@@ -13726,7 +13735,7 @@ class Game:
             self._draw_adrenaline()
             said = self._super_said()
             if said is not None and self.world_ready:
-                self._draw_word_over_runner(said[0], self.SUPER_RGB, said[1])
+                self._draw_word_over_runner(said[0], 'reversal', said[1], self.SUPER_RGB)
             self._draw_jam_words()
             self._draw_resisted()
             self._draw_return_flash()
@@ -16473,7 +16482,7 @@ class Game:
         if not self._perfect_showing():
             return
         age = self.game_time - self._perfect_at
-        self._draw_word_over_runner("PERFECT DASH!", NEON_CYAN, age)
+        self._draw_word_over_runner("PERFECT DASH!", 'perfect', age)
         paid = getattr(self, '_payout', None)
         if paid is not None and abs(paid[1] - self._perfect_at) < 1e-9:
             # the exposed one pays: said under the word, in the coins' yellow
@@ -16488,16 +16497,15 @@ class Game:
         age = self.game_time - self._adrenaline_at
         bomb = self._super_said() is not None           # the Reversal's word has the place
         if 0 <= age < self.PERFECT_S and self.world_ready and not self._perfect_showing() and not bomb:
-            self._draw_word_over_runner("ADRENALINE!", (255, 70, 200), age)
+            self._draw_word_over_runner("ADRENALINE!", 'adrenaline', age)
 
-    def _draw_word_over_runner(self, text, colour, age):
+    def _draw_word_over_runner(self, text, kind, age, colour=None):
+        """An event word stamped over the runner (impact.py), its colour and icon by *kind*."""
         alpha = int(255 * min(1.0, (self.PERFECT_S - age) / 0.4)) // 16 * 16
         if alpha <= 0:
             return
-        word = text_surface(text, 44, colour, alpha)
-        x = int(self.player.world_x - self.camera.get_x()) - word.get_width() // 2
-        y = int(self.player.y - self.player.height - 70 - age * 40)
-        gfx.blit(screen, word, (max(10, min(WIDTH - word.get_width() - 10, x)), y))
+        self._stamp(kind, text, 44, age, alpha, int(self.player.world_x - self.camera.get_x()),
+                    int(self.player.y - self.player.height - 26 - age * 40), colour)
 
     # What the calendar brings with a district, the first time through the city (tuning)
     DISTRICT_NEW: ClassVar[tuple] = ((LASER_GATE_FROM_DISTRICT, "LASER GATES"), (CYBER_GUN_FROM_DISTRICT, "THE CYBER GUN"),

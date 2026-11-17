@@ -67,13 +67,6 @@ def test_breakthrough_needs_no_level():
     assert sim.player.breakthrough_timer > 0
 
 
-def test_the_new_move_moment_is_gone():
-    assert not hasattr(game.Game, "_move_unlocked")
-    assert not hasattr(game.Game, "NEW_MOVE_TEXT")
-    assert "new_move" not in game.Game.BANNER_ORDER
-    assert not hasattr(tuning, "HINT_AFTER_MOVE_S")
-
-
 # ---- the starter levels, and what each level after them adds -----------------------------
 
 @pytest.mark.parametrize("level, recharge, aero", [

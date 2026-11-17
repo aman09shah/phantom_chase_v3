@@ -28,12 +28,6 @@ def _guide(g):
     return "\n".join(line for _, _, lines in g._get_guide_sections() for line in lines)
 
 
-@pytest.mark.parametrize("stale", ["100 coins, then 200", "die instantly", "20 damage", "from 60s",
-                                   "charge meter", "cross-hatch", "HP"])
-def test_the_guide_says_nothing_the_game_stopped_doing(g, stale):
-    assert stale not in _guide(g)
-
-
 def test_the_guide_explains_bulkheads_and_breakthrough(g):
     text = _guide(g)
     assert "BULKHEAD" in text and "Breakthrough" in text

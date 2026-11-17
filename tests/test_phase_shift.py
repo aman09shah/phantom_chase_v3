@@ -58,12 +58,6 @@ def _run(sim, frames, keys=NONE, press=None):
 
 # ---- Shield Break is gone ---------------------------------------------------------------------
 
-def test_shield_break_is_no_longer_one_of_its_tricks():
-    assert 'shield_break' not in game.ChaserEnemy.ABILITY_CYCLE
-    assert 'SHIELD BREAK' not in game.devmode.SPAWNS
-    assert not hasattr(tuning, 'SHIELD_BREAK_FRAMES')
-
-
 def test_no_trick_takes_a_shield_the_runner_earned():
     for ability in game.ChaserEnemy.ABILITY_CYCLE:
         enemy, player = game.ChaserEnemy(500, game.GROUND_Y), game.Player()

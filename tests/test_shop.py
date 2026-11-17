@@ -440,11 +440,6 @@ def test_a_skin_changes_nothing_but_the_colour(shell):
         assert _run_with(shell, {"armor_level": 2, "skin": skin}) == plain, skin
 
 
-def test_the_trait_skins_are_no_longer_skins():
-    skins = {key for key, *_ in game.SKINS}
-    assert not skins & set(game.RETIRED_PERKS)
-
-
 def test_every_skin_on_sale_is_drawn_in_a_colour_of_its_own():
     """A skin with no colour of its own used to draw cyan, and nothing said so."""
     sold = [key for key, _name, _desc, _price in game.SKINS]

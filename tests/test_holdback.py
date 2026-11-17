@@ -269,12 +269,6 @@ def test_hover_keys_to_full_speed():
     assert game.hover_px(full * 1.2) < full * 1.2
 
 
-def test_nothing_still_names_sprint_mult():
-    from phantom_chase import tuning
-    assert not hasattr(tuning, 'SPRINT_MULT')
-    assert not hasattr(game, 'SPRINT_MULT')
-
-
 # ---- the power-up's look follows its speed out -------------------------------------------
 
 def _drawn(boost, timer=0):

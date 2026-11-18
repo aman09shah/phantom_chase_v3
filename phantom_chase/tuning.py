@@ -904,6 +904,10 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # HARD bot's expected best of ten is 64.6k on NORMAL and 53.8k on HARD (x1.20 to even it), and
 # the NORMAL bot's is 27.3k on NORMAL and 33.2k on EASY (x0.82).  The x1.5 / x0.75 these replace
 # put a best on HARD 25-35% ahead for everyone.  Changing them means raising SCORE_VERSION.
+# Re-measured 18 November for HARD's smarter Phantom (200 runs a level, seeds 1000-1199, the same
+# method): HARD's share came out 1.03 before it and 1.15 after, within 5% of the x1.2 kept here; EASY's
+# came out 1.03 before and 0.99 after, so this change did not move it, but the NORMAL bot no longer
+# scores more on EASY than on NORMAL as it did on the 16th.  Left at x0.8 for Aman to decide on.
 # 'tell' is the share of PHANTOM_TELL_FRAMES its tricks wind up for (never under PHANTOM_TELL_MIN_FRAMES):
 # HARD's Phantom gives less warning, still a tell you can see and hear.
 # 'chain' is the chance a trick that runs its course is followed by the next (PHANTOM_CHAIN_GAP_FRAMES):

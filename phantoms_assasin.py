@@ -3059,6 +3059,7 @@ class ChaserEnemy:
         self._chaining = False          # the wind-up running is a chained trick's
         self.chained = False            # the trick running is the second of a chain: none follows it
         self.chains = 0
+        self.stun_scale = 1.0           # ...and the share of a stun it serves
         self.leashed = 0                # frames it was carried along out of sight
         self.getup = 0                  # frames left getting up after a stun: slower, stumbling
         self._held = 0                  # frames the stun that holds it has run
@@ -3756,7 +3757,9 @@ class ChaserEnemy:
         """Stunned *frames* by something the runner did, or the city: RESISTED (STUN_FATIGUE_MULT as
         long) if it starts within STUN_FATIGUE_WINDOW of the last such stun ending, or while one holds
         it.  *weaken* False for the stuns set up on purpose -- the trap's blast, a perfect dash -- which
-        are never cut but open the window all the same.  Returns the frames it was given."""
+        are never cut but open the window all the same.  Its difficulty's 'stun' share of it, first.
+        Returns the frames it was given."""
+        frames = max(1, round(frames * self.stun_scale))
         if weaken and self.fatigue > 0:
             frames = max(1, round(frames * STUN_FATIGUE_MULT))
             self.resisted = True
@@ -3849,6 +3852,7 @@ class ChaserEnemy:
         self.catchup_scale = d['catchup']
         self.tell_frames = max(PHANTOM_TELL_MIN_FRAMES, round(PHANTOM_TELL_FRAMES * d['tell']))
         self.chain_chance = d['chain']
+        self.stun_scale = d['stun']
 
     def ease_for_newcomer(self, ease):
         """Ease off by *ease* (newcomer_ease: 1 on a player's first run, 0 from their
@@ -4211,7 +4215,8 @@ class ChaserEnemy:
     def _stack_hit(self, particles, sound, push=-8.0):
         """A shot landing on a Phantom the blaster already holds: its stun is added, up to the cap,
         and each stack hits heavier -- the cage at the second, the lock at the third."""
-        self.stunned = min(BLASTER_STUN_CAP, self.stunned + FIREBALL_STUN_BURST)
+        self.stunned = min(round(BLASTER_STUN_CAP * self.stun_scale),
+                           self.stunned + round(FIREBALL_STUN_BURST * self.stun_scale))
         self.blast_hold = self.stunned
         self.fatigue = max(self.fatigue, self.stunned + STUN_FATIGUE_WINDOW)    # one stun: never cut
         self.blast_stack += 1

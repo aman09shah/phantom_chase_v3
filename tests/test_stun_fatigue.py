@@ -244,8 +244,10 @@ def test_a_one_second_stun_leaves_the_street_empty_for_a_moment_not_a_blink():
     assert 1.4 <= _empty_after(60) <= 2.2
 
 
-def test_on_hard_too():
-    assert 1.4 <= _empty_after(60, 'hard') <= 2.2
+def test_on_hard_it_shakes_the_stun_off_sooner_but_is_still_gone_a_moment_not_a_blink():
+    """HARD's Phantom serves DIFFICULTY['hard']['stun'] of a stun (Aman, 18 November): the street it
+    leaves is emptier for less long than NORMAL's, and still longer than the 0.65 s blink it was."""
+    assert 1.0 <= _empty_after(60, 'hard') < _empty_after(60)
 
 
 # ---- RESISTED, said over it --------------------------------------------------------------------------

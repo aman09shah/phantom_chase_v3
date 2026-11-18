@@ -108,3 +108,57 @@ def test_a_trick_cut_short_is_not_chained():
     s._jam(e, s._events())                                       # the trap ends it at once
     _step(s, tuning.PHANTOM_CHAIN_GAP_FRAMES + 5)
     assert e.chain_wait == 0 and e.chains == 0
+
+
+# ---- a quicker recovery --------------------------------------------------------------------------------
+
+def _shot(s, e):
+    """A runner's blaster bolt landing on *e* from point blank."""
+    p = s.player
+    fb = game.Fireball(e.world_x + 10, e.y - e.height // 2, -1, True)
+    fb.stun, fb.owner = tuning.FIREBALL_STUN, p
+    return e.check_hit([fb], s.particles, s.sound)
+
+
+def _held_by(level, shots):
+    s = _sim(level)
+    e = s.enemy
+    e.world_x = s.player.world_x - 100
+    e.telegraph = None
+    for _ in range(shots):
+        assert _shot(s, e)
+    return e.stunned
+
+
+@pytest.mark.parametrize('shots, normal', [(1, tuning.FIREBALL_STUN),
+                                           (2, tuning.FIREBALL_STUN + tuning.FIREBALL_STUN_BURST),
+                                           (3, tuning.BLASTER_STUN_CAP)])
+def test_on_hard_each_blaster_tier_holds_it_its_share_as_long(shots, normal):
+    share = tuning.DIFFICULTY['hard']['stun']
+    assert _held_by('normal', shots) == normal
+    assert _held_by('hard', shots) == pytest.approx(normal * share, abs=1)
+    assert _held_by('hard', shots) < normal
+
+
+def test_on_hard_the_tiers_still_climb_and_the_lock_still_locks():
+    held = [_held_by('hard', n) for n in (1, 2, 3)]
+    assert held[0] < held[1] < held[2]
+    s = _sim('hard')
+    e = s.enemy
+    e.world_x = s.player.world_x - 100
+    for _ in range(3):
+        _shot(s, e)
+    assert e.locked
+
+
+def test_on_hard_the_trap_throws_it_as_far_and_jams_it_as_long_but_it_is_down_less():
+    got = {}
+    for level in ('normal', 'hard'):
+        s = _sim(level)
+        e = s.enemy
+        s._jam(e, s._events())
+        got[level] = (e.stunned, e.knockback, e.jammed)
+    share = tuning.DIFFICULTY['hard']['stun']
+    assert got['hard'][0] == pytest.approx(got['normal'][0] * share, abs=1)
+    assert got['hard'][0] < got['normal'][0]
+    assert got['hard'][1:] == got['normal'][1:]

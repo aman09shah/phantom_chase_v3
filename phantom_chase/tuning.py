@@ -898,14 +898,18 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # HARD's Phantom gives less warning, still a tell you can see and hear.
 # 'chain' is the chance a trick that runs its course is followed by the next (PHANTOM_CHAIN_GAP_FRAMES):
 # HARD's chains one in two.
+# 'stun' is the share of every stun it is given that it serves -- the blaster's, its stack and its cap,
+# the trap's, a perfect dash's, the street's: HARD's shakes them off sooner.  The trap's throw and its
+# jam are whole, so the trap is still the trap, and getting up takes as long.  Not much less: at 0.75 a
+# 1 s point-blank stun left the street empty for 0.75 s against NORMAL's 1.85, back as Aman found it.
 # 'catchup' is the share of PHANTOM_CATCHUP_MULT's extra it makes out of sight.  HARD's was 1.5 and
 # then 1.2 (Aman: "it shouldnt be just the very unrealistic catchup speed to make the hard mode
 # hard"): it is NORMAL's now, and only EASY's is less.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
-    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'chain': 0.0, 'score': 0.8},
-    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'chain': 0.0, 'score': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'chain': 0.5, 'score': 1.2},
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'score': 0.8},
+    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'score': 1.0},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'chain': 0.5, 'stun': 0.85, 'score': 1.2},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

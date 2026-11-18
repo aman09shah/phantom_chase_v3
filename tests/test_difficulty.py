@@ -45,12 +45,11 @@ def test_the_level_sets_the_phantom_s_pace_tricks_and_shots():
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(strict=False, reason="""Measured 14 November: the level cannot be told apart in a bot's runs.
-Over 12 seeds a NORMAL bot lasted 74,346 frames on EASY and 74,070 on HARD, and the three seeds here
-flip with any change to the game.  The cause is the chase, not the level: the Phantom is on screen
-10-43% of a NORMAL bot's run and mostly too far behind to catch up, so its pace, tricks and shots
-seldom reach the runner.  To be made true by closing that gap, not by choosing seeds.""")
 def test_a_runner_lasts_longer_on_easy_than_on_hard():
+    """It could not be told apart in a bot's runs on 14 November (a NORMAL bot lasted 74,346 frames on
+    EASY and 74,070 on HARD over 12 seeds): HARD was only its pace.  Since 18 November HARD's Phantom
+    winds up quicker, chains its tricks, shakes off stuns and dodges shots, and over 200 runs a NORMAL
+    bot's median is 126 s on EASY and 108 s on HARD."""
     lasted = {}
     for level in ('easy', 'hard'):
         frames = []

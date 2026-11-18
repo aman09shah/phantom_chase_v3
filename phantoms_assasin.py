@@ -3053,6 +3053,12 @@ class ChaserEnemy:
         # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
         self.pace_scale = self.trick_scale = self.shot_scale = self.catchup_scale = 1.0
         self.tell_frames = PHANTOM_TELL_FRAMES      # ...how long its tricks wind up for
+        self.chain_chance = 0.0         # ...and the chance a trick that runs its course is followed by the next
+        self.chain_wait = 0             # frames until a chained trick begins its wind-up...
+        self.chain_next = None          # ...and which trick it is
+        self._chaining = False          # the wind-up running is a chained trick's
+        self.chained = False            # the trick running is the second of a chain: none follows it
+        self.chains = 0
         self.leashed = 0                # frames it was carried along out of sight
         self.getup = 0                  # frames left getting up after a stun: slower, stumbling
         self._held = 0                  # frames the stun that holds it has run
@@ -3434,6 +3440,9 @@ class ChaserEnemy:
             self.ability_cycle_timer = 0
             return
         self.ability_cycle_timer += 1
+        if self.chain_wait > 0:
+            self._chain_tick()
+            return
 
         # Can't fire during grace period, and an echo never does
         if not allow_activation or self.is_echo:
@@ -3448,25 +3457,7 @@ class ChaserEnemy:
 
         # --- the policy asked and the cooldown allows it ----------------------
         self.ability_cycle_timer = 0
-
-        # Build the set of abilities available at the current difficulty.  Rage waits for the
-        # dash, which is its answer: at 2.5x it outruns a runner at full speed, and before the
-        # dash a first run's opening was rage after rage, every hit in it the Phantom's.
-        available = {'stealth'}
-        if player is None or player.can_dash:
-            available.add('rage')
-        if difficulty > PHASE_SHIFT_FROM_LEVEL: available.add('phase_shift')
-
-        # Walk the master cycle to find the next available ability
-        chosen = None
-        for _ in range(len(self.ABILITY_CYCLE)):
-            idx = self.ability_cycle_index % len(self.ABILITY_CYCLE)
-            self.ability_cycle_index += 1
-            candidate = self.ABILITY_CYCLE[idx]
-            if candidate in available:
-                chosen = candidate
-                break
-
+        chosen = self._next_trick(difficulty, player)
         if chosen is None:
             return  # No unlocked ability found (should not happen)
 
@@ -3475,6 +3466,40 @@ class ChaserEnemy:
         self.telegraph = chosen
         self.telegraph_timer = self.tell_frames
         self.tell_started = chosen
+
+    def _next_trick(self, difficulty, player):
+        """The next trick in ABILITY_CYCLE it has at *difficulty*.  Rage waits for the dash, which
+        is its answer: at 2.5x it outruns a runner at full speed, and before the dash a first run's
+        opening was rage after rage, every hit in it the Phantom's."""
+        available = {'stealth'}
+        if player is None or player.can_dash:
+            available.add('rage')
+        if difficulty > PHASE_SHIFT_FROM_LEVEL:
+            available.add('phase_shift')
+        for _ in range(len(self.ABILITY_CYCLE)):
+            candidate = self.ABILITY_CYCLE[self.ability_cycle_index % len(self.ABILITY_CYCLE)]
+            self.ability_cycle_index += 1
+            if candidate in available:
+                return candidate
+        return None
+
+    def _chain_tick(self):
+        """A frame of the gap before a chained trick: its wind-up begins as the gap ends, the shorter
+        tell its difficulty gives and all.  A stun spoils it."""
+        if self.stunned > 0 or self.current_ability is not None or self.telegraph is not None:
+            self.chain_wait, self.chain_next = 0, None
+            return
+        self.chain_wait -= 1
+        if self.chain_wait:
+            return
+        self.telegraph, self.telegraph_timer = self.chain_next, self.tell_frames
+        self.tell_started, self.chain_next = self.chain_next, None
+        self._chaining = True
+        self.ability_cycle_timer = 0
+        self.chains += 1
+
+    def _spoil_chain(self):
+        self.chain_wait, self.chain_next, self._chaining = 0, None, False
 
     def _cool_pilot(self):
         """A person's Phantom's cooldowns, a frame each."""
@@ -3493,6 +3518,7 @@ class ChaserEnemy:
         """The ability itself, once the wind-up has run its course."""
         self.current_ability = chosen
         self.ability_started = chosen
+        self.chained, self._chaining = self._chaining, False
         if chosen == 'stealth':
             self.ability_timer = STEALTH_FRAMES
             self.ability_announce = "STEALTH MODE!"
@@ -3541,6 +3567,11 @@ class ChaserEnemy:
                     self.stunned = max(self.stunned, PHASE_SPENT_FRAMES)
                     self.stun_count += 1
                     self.phase_event = 'dodged'
+                elif (self.chain_chance > 0 and not self.chained and self.pilot is None and not self.is_echo
+                        and self.rng.random() < self.chain_chance * (1.0 - self.newcomer)):
+                    # run its course: on HARD, now and then the next one follows hard on its heels
+                    self.chain_next = self._next_trick(self.difficulty, player)
+                    self.chain_wait = PHANTOM_CHAIN_GAP_FRAMES if self.chain_next else 0
                 self._end_ability()
         if self.ability_cooldown > 0: self.ability_cooldown -= 1
         if self.announce_timer > 0: self.announce_timer -= 1
@@ -3562,6 +3593,7 @@ class ChaserEnemy:
         self.rage_active = self.phase_shift_active = False
         self.speed = self.base_speed
         self.announce_timer = 0                         # ...and so is the banner that named it
+        self._spoil_chain()
         self.pounce_tell = self.pouncing = 0
         self.haunts = []
 
@@ -3731,6 +3763,7 @@ class ChaserEnemy:
             self.resisted_count += 1
         self.stunned = max(self.stunned, frames)
         self.fatigue = max(self.fatigue, self.stunned + STUN_FATIGUE_WINDOW)
+        self._spoil_chain()
         self.getup = 0
         self._given = True
         return frames
@@ -3760,6 +3793,7 @@ class ChaserEnemy:
             self.dread = max(0.0, self.dread - VERSUS_JAM_DREAD)
         self.jammed = max(self.jammed, frames)
         self.exposed = True
+        self._spoil_chain()
         self.telegraph, self.telegraph_timer, self.tell_started = None, 0, None
         self.shot_charge, self.shot_charge_started = 0, False
         self.ability_cycle_timer, self.ability_requested = 0, False
@@ -3814,6 +3848,7 @@ class ChaserEnemy:
         self.pace_scale, self.trick_scale, self.shot_scale = d['pace'], d['tricks'], d['shots']
         self.catchup_scale = d['catchup']
         self.tell_frames = max(PHANTOM_TELL_MIN_FRAMES, round(PHANTOM_TELL_FRAMES * d['tell']))
+        self.chain_chance = d['chain']
 
     def ease_for_newcomer(self, ease):
         """Ease off by *ease* (newcomer_ease: 1 on a player's first run, 0 from their

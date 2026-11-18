@@ -356,6 +356,10 @@ PHANTOM_TELL_FRAMES = 30        # it gathers itself this long first: the tell yo
 # ...for the share of it the difficulty's 'tell' gives (HARD's is shorter: less warning), never less
 # than this: about a reaction time, and the crouch and the flare still drawn over several frames
 PHANTOM_TELL_MIN_FRAMES = 15
+# A trick that runs its course is followed, the difficulty's 'chain' share of the time, by the next one
+# in the cycle: its wind-up begins this long after, cooldown or none.  Never a third, never after a
+# trick cut short, and a stun or a trap in the gap spoils it.
+PHANTOM_CHAIN_GAP_FRAMES = 30
 PHANTOM_TELL_SLOWDOWN = 0.55    # ...moving at this share of its speed while it does
 PHASE_SHIFT_FROM_LEVEL = 5      # available above this level
 STEALTH_FRAMES = 300
@@ -892,14 +896,16 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # put a best on HARD 25-35% ahead for everyone.  Changing them means raising SCORE_VERSION.
 # 'tell' is the share of PHANTOM_TELL_FRAMES its tricks wind up for (never under PHANTOM_TELL_MIN_FRAMES):
 # HARD's Phantom gives less warning, still a tell you can see and hear.
+# 'chain' is the chance a trick that runs its course is followed by the next (PHANTOM_CHAIN_GAP_FRAMES):
+# HARD's chains one in two.
 # 'catchup' is the share of PHANTOM_CATCHUP_MULT's extra it makes out of sight.  HARD's was 1.5 and
 # then 1.2 (Aman: "it shouldnt be just the very unrealistic catchup speed to make the hard mode
 # hard"): it is NORMAL's now, and only EASY's is less.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
-    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'score': 0.8},
-    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'score': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'score': 1.2},
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'chain': 0.0, 'score': 0.8},
+    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'chain': 0.0, 'score': 1.0},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'chain': 0.5, 'score': 1.2},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

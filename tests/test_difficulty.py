@@ -14,7 +14,7 @@ from phantom_chase import bots
 from phantom_chase.tuning import DIFFICULTIES, DIFFICULTY, STARTER_LOADOUT
 
 
-NEUTRAL = {}                # a share that is a chance, not a scale, is none of it on NORMAL
+NEUTRAL = {'chain': 0.0, 'dodge': 0.0}              # a share that is a chance, not a scale, is none of it on NORMAL
 
 
 def _sim(level, seed=4):

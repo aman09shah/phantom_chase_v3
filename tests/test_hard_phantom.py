@@ -100,6 +100,17 @@ def test_a_stun_in_the_gap_spoils_the_chain():
     assert e.chains == 0 and e.current_ability is None
 
 
+def test_a_chain_is_dropped_if_its_wind_up_would_be_out_of_sight():
+    """A chained rage begun off the screen came back at 2.5x: the catch-up's cheat, its tell unseen."""
+    s = _sim('hard')
+    e = _run_out_stealth(s)
+    assert e.chain_wait > 0
+    for _ in range(tuning.PHANTOM_CHAIN_GAP_FRAMES + e.tell_frames + 5):
+        e.world_x = s.player.world_x - game.SPAWN_X - 200
+        _step(s)
+    assert e.chains == 0 and e.telegraph is None and e.current_ability is None
+
+
 def test_a_trick_cut_short_is_not_chained():
     s = _sim('hard')
     e = s.enemy

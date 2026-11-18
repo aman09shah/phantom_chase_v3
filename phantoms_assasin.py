@@ -3501,6 +3501,9 @@ class ChaserEnemy:
         self.chain_wait -= 1
         if self.chain_wait:
             return
+        if self._last_dx > SPAWN_X:             # out of sight behind the runner: a rage from there was
+            self.chain_next = None              # the catch-up's cheat again, and its tell unseen
+            return
         self.telegraph, self.telegraph_timer = self.chain_next, self.tell_frames
         self.tell_started, self.chain_next = self.chain_next, None
         self._chaining = True

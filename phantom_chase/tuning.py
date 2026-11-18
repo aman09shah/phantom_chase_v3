@@ -358,7 +358,7 @@ PHANTOM_TELL_FRAMES = 30        # it gathers itself this long first: the tell yo
 PHANTOM_TELL_MIN_FRAMES = 15
 # A trick that runs its course is followed, the difficulty's 'chain' share of the time, by the next one
 # in the cycle: its wind-up begins this long after, cooldown or none.  Never a third, never after a
-# trick cut short, and a stun or a trap in the gap spoils it.
+# trick cut short, and a stun or a trap in the gap spoils it; nor out of sight, where its tell is unseen.
 PHANTOM_CHAIN_GAP_FRAMES = 30
 # Its dodge: the difficulty's 'dodge' share of the blaster bolts it sees fired at it, it hops, and the
 # bolt passes under.  Judged once a bolt, as it is fired, and only on its feet and not winding up (a

@@ -1368,6 +1368,8 @@ class Fireball:
         self.radius = 8; self.is_player = is_player
         self.life = 90; self.active = True
         self.stun = FIREBALL_STUN   # how long a player's fireball stuns the Phantom
+        self.read = False           # a Phantom has seen it coming (ChaserEnemy._read_shots)...
+        self.dodged = False         # ...and hopped it: it passes under
         self.owner = None           # the runner who fired it: how near they are when it lands is what it does
         self.trail = deque(maxlen=8)
 
@@ -3060,6 +3062,12 @@ class ChaserEnemy:
         self.chained = False            # the trick running is the second of a chain: none follows it
         self.chains = 0
         self.stun_scale = 1.0           # ...and the share of a stun it serves
+        self.dodge_chance = 0.0         # ...and the chance it hops a bolt fired at it
+        self.dodge_bolt = None          # the bolt it means to hop
+        self.dodge_cooldown = 0         # frames until it can dodge again
+        self.dodging = 0                # frames left drawn dodging...
+        self.dodge_from = None          # ...with an afterimage where it left the ground
+        self.dodges = self.dodge_reads = 0
         self.leashed = 0                # frames it was carried along out of sight
         self.getup = 0                  # frames left getting up after a stun: slower, stumbling
         self._held = 0                  # frames the stun that holds it has run
@@ -3767,6 +3775,7 @@ class ChaserEnemy:
         self.stunned = max(self.stunned, frames)
         self.fatigue = max(self.fatigue, self.stunned + STUN_FATIGUE_WINDOW)
         self._spoil_chain()
+        self.dodge_bolt = None
         self.getup = 0
         self._given = True
         return frames
@@ -3853,6 +3862,7 @@ class ChaserEnemy:
         self.tell_frames = max(PHANTOM_TELL_MIN_FRAMES, round(PHANTOM_TELL_FRAMES * d['tell']))
         self.chain_chance = d['chain']
         self.stun_scale = d['stun']
+        self.dodge_chance = d['dodge']
 
     def ease_for_newcomer(self, ease):
         """Ease off by *ease* (newcomer_ease: 1 on a player's first run, 0 from their
@@ -3932,6 +3942,7 @@ class ChaserEnemy:
             if self._runner_x is not None:
                 self._runner_vx = player.world_x - self._runner_x
             self._runner_x = player.world_x
+            self._read_shots(player)
             # It turns to face the player only once they are clearly on the other side.
             if abs(dx) > PHANTOM_DEADZONE:
                 self.facing = 1 if dx > 0 else -1
@@ -4152,6 +4163,44 @@ class ChaserEnemy:
             if not self.jammed:
                 self.exposed = False        # the jam is over, and its perfect dash with it
 
+    def _read_shots(self, player):
+        """HARD: a blaster bolt fired at it is seen as it leaves, and the difficulty's 'dodge' share of
+        them it hops, PHANTOM_DODGE_LEAD_FRAMES before it would land: the bolt passes under it.  Not in
+        its wind-up (a counter always lands), not off its feet, not from too near, not twice running."""
+        if self.dodge_cooldown > 0:
+            self.dodge_cooldown -= 1
+        if self.dodging > 0:
+            self.dodging -= 1
+        if self.dodge_chance <= 0 or self.pilot is not None or self.is_echo:
+            return
+        mid = self.y - self.height / 2
+        for fb in player.fireballs:
+            ahead = (self.world_x - fb.x) * math.copysign(1.0, fb.vx)     # how far it has to fly to it
+            if fb.read or not fb.active or not fb.vx or ahead <= 0 or abs(fb.y - mid) > 35:
+                continue
+            fb.read = True
+            self.dodge_reads += 1
+            if (self.on_ground and not self.winding_up and self.dodge_cooldown <= 0 and self.dodge_bolt is None
+                    and ahead >= PHANTOM_DODGE_MIN_PX
+                    and self.rng.random() < self.dodge_chance * (1.0 - self.newcomer)):
+                self.dodge_bolt = fb
+                self.dodge_cooldown = PHANTOM_DODGE_COOLDOWN
+        fb = self.dodge_bolt
+        if fb is None:
+            return
+        ahead = (self.world_x - fb.x) * math.copysign(1.0, fb.vx)
+        if not fb.active or ahead <= 0 or self.winding_up:
+            self.dodge_bolt = None              # gone, past, or it is gathering itself: the counter lands
+            return
+        closing = abs(fb.vx) - self.vx * math.copysign(1.0, fb.vx)
+        if self.on_ground and ahead <= max(1.0, closing) * PHANTOM_DODGE_LEAD_FRAMES:
+            self.vy, self.on_ground = self.jump_power, False
+            fb.dodged = True
+            self.dodge_bolt = None
+            self.dodging = PHANTOM_DODGE_FRAMES
+            self.dodge_from = (self.world_x, self.y)
+            self.dodges += 1
+
     def _knock(self):
         """One frame of being thrown back: most of it at once, easing to a stop."""
         move = min(self.knockback, max(1.0, self.knockback * KNOCKBACK_SHARE))
@@ -4233,7 +4282,7 @@ class ChaserEnemy:
     def check_hit(self, player_fbs, particles, sound):
         if self.buried: return False
         for fb in player_fbs[:]:
-            if not fb.active: continue
+            if not fb.active or fb.dodged: continue
             # Stunned by the blaster, a shot stacks; in a blaster flinch, it is judged afresh.  Any
             # other stun (a perfect dash, a spike bed, ...) lets it pass through, as it always did
             stacking = self.stunned > 0 and self.blast_stack > 0
@@ -4406,6 +4455,11 @@ class ChaserEnemy:
             fill, edge_col = self._palette(t)
             if self.surge > PHANTOM_STREAK_SURGE and self.stunned <= 0:
                 self._draw_streaks(surface, feet, t, flip)
+            dodge = self.dodging / PHANTOM_DODGE_FRAMES if self.dodging > 0 and self.dodge_from else 0.0
+            if dodge:                           # a dodge: an afterimage left where it stood, fading
+                ghost = 40 + 30 * round(3 * dodge)
+                at = (int(self.dodge_from[0] - cam_x), int(self.dodge_from[1]))
+                self._blit_sprite(surface, at, phantom_frame((255, 235, 245), (255, 120, 170), 0, 0, ghost, flip), flip)
 
             # Winding up: it crouches and its eyes flare, for as long as the tell lasts
             tell = 1 - self.telegraph_timer / self.tell_frames if self.telegraph_timer > 0 else 0.0
@@ -4434,7 +4488,10 @@ class ChaserEnemy:
                 eye_col = NEON_PINK
             if tell:
                 eye_col = tuple(min(255, int(c + (255 - c) * tell)) for c in eye_col)
-            self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * tell), int(60 + 60 * pulse), flip)
+            if dodge:                           # ...and its eyes flare white
+                eye_col = tuple(min(255, int(c + (255 - c) * dodge)) for c in eye_col)
+            self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * max(tell, dodge)),
+                            int(60 + 60 * pulse), flip)
             self._draw_shot_charge(surface, feet)
 
             # Getting up: the last of the stars, fewer and fading as it finds its feet
@@ -12459,6 +12516,22 @@ class Game:
         return (f"{level.upper()}: the Phantom at {round(d['pace'] * 100)}% pace, its tricks {tricks}, "
                 f"{round(d['shots'] * 100)}% of its shots; score x{d['score']:g}.")
 
+    def difficulty_more(self):
+        """What the chosen difficulty's Phantom does that NORMAL's does not, from its numbers ('' if nothing)."""
+        level = self.settings.get('difficulty', 'normal')
+        d = DIFFICULTY[level]
+        said = []
+        if d['tell'] < 1:
+            tell = max(PHANTOM_TELL_MIN_FRAMES, round(PHANTOM_TELL_FRAMES * d['tell']))
+            said.append(f"a {tell / 60:.2g} s wind-up (not {PHANTOM_TELL_FRAMES / 60:.2g})")
+        if d['chain'] > 0:
+            said.append(f"{round(d['chain'] * 100)}% of its tricks chained")
+        if d['dodge'] > 0:
+            said.append(f"{round(d['dodge'] * 100)}% of your shots dodged")
+        if d['stun'] < 1:
+            said.append(f"{round(d['stun'] * 100)}% of every stun")
+        return f"{level.upper()} too: " + ", ".join(said) + "." if said else ""
+
     @staticmethod
     def difficulty_tag(level):
         """A level and the share of its score: "HARD x1.2", from DIFFICULTY."""
@@ -12719,9 +12792,10 @@ class Game:
             tag = text_surface(self.difficulty_tag(level), 22, colour if on else (140, 140, 160))
             gfx.blit(screen, tag, tag.get_rect(center=rect.center))
         if focused:
-            line = text_surface(self.difficulty_line(), 20, (205, 205, 222))
-            right = rects[DIFFICULTIES[-1]].right
-            gfx.blit(screen, line, (right - line.get_width(), first.y - 28))
+            right, more = rects[DIFFICULTIES[-1]].right, self.difficulty_more()
+            for i, said in enumerate(reversed([self.difficulty_line()] + ([more] if more else []))):
+                line = text_surface(said, 20, (205, 205, 222))
+                gfx.blit(screen, line, (right - line.get_width(), first.y - 28 - 24 * i))
 
     def _draw_tutorial_tile(self):
         card, chosen = self._tutorial_tile(), getattr(self, '_mode_choice', None) == 'tutorial'

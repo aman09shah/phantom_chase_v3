@@ -115,7 +115,16 @@ def test_the_play_screen_says_what_each_level_does_from_the_numbers(g):
         g.settings['difficulty'] = level
         line = g.difficulty_line()
         assert f"{round(DIFFICULTY[level]['pace'] * 100)}%" in line
-    g.draw()
+        g.draw()
+    g.settings['difficulty'] = 'hard'
+    more, hard = g.difficulty_more(), DIFFICULTY['hard']
+    tell = max(game.PHANTOM_TELL_MIN_FRAMES, round(game.PHANTOM_TELL_FRAMES * hard['tell']))
+    for figure in (f"{tell / 60:.2g} s", f"{round(hard['chain'] * 100)}%", f"{round(hard['dodge'] * 100)}%",
+                   f"{round(hard['stun'] * 100)}%"):
+        assert figure in more
+    assert game.text_surface(more, 20, (255, 255, 255)).get_width() <= game.WIDTH - 2 * game.MenuSystem.MENU_LEFT  # it fits
+    g.settings['difficulty'] = 'normal'
+    assert g.difficulty_more() == ''                    # NORMAL's Phantom is the one the rest is told of
 
 
 # ---- scoring (Aman, 15 November: "different scoring for different difficulty levels") -------------

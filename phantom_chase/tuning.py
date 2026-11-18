@@ -360,6 +360,16 @@ PHANTOM_TELL_MIN_FRAMES = 15
 # in the cycle: its wind-up begins this long after, cooldown or none.  Never a third, never after a
 # trick cut short, and a stun or a trap in the gap spoils it.
 PHANTOM_CHAIN_GAP_FRAMES = 30
+# Its dodge: the difficulty's 'dodge' share of the blaster bolts it sees fired at it, it hops, and the
+# bolt passes under.  Judged once a bolt, as it is fired, and only on its feet and not winding up (a
+# counter always lands); from nearer than PHANTOM_DODGE_MIN_PX it has no time to.  It leaves the ground
+# PHANTOM_DODGE_LEAD_FRAMES before the bolt would reach it, and cannot dodge again for
+# PHANTOM_DODGE_COOLDOWN: a burst, or a second shot as it lands, gets it.  Drawn for
+# PHANTOM_DODGE_FRAMES: an afterimage where it stood and its eyes flaring white.
+PHANTOM_DODGE_MIN_PX = 40
+PHANTOM_DODGE_LEAD_FRAMES = 4
+PHANTOM_DODGE_COOLDOWN = 60
+PHANTOM_DODGE_FRAMES = 20
 PHANTOM_TELL_SLOWDOWN = 0.55    # ...moving at this share of its speed while it does
 PHASE_SHIFT_FROM_LEVEL = 5      # available above this level
 STEALTH_FRAMES = 300
@@ -902,14 +912,16 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # the trap's, a perfect dash's, the street's: HARD's shakes them off sooner.  The trap's throw and its
 # jam are whole, so the trap is still the trap, and getting up takes as long.  Not much less: at 0.75 a
 # 1 s point-blank stun left the street empty for 0.75 s against NORMAL's 1.85, back as Aman found it.
+# 'dodge' is the chance it hops a blaster bolt fired at it (PHANTOM_DODGE_*): HARD's slips about one in
+# three, never a counter on its wind-up and never two in a row.
 # 'catchup' is the share of PHANTOM_CATCHUP_MULT's extra it makes out of sight.  HARD's was 1.5 and
 # then 1.2 (Aman: "it shouldnt be just the very unrealistic catchup speed to make the hard mode
 # hard"): it is NORMAL's now, and only EASY's is less.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
-    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'score': 0.8},
-    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'score': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'chain': 0.5, 'stun': 0.85, 'score': 1.2},
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'dodge': 0.0, 'score': 0.8},
+    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'dodge': 0.0, 'score': 1.0},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'chain': 0.5, 'stun': 0.85, 'dodge': 0.35, 'score': 1.2},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

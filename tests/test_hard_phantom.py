@@ -162,3 +162,106 @@ def test_on_hard_the_trap_throws_it_as_far_and_jams_it_as_long_but_it_is_down_le
     assert got['hard'][0] == pytest.approx(got['normal'][0] * share, abs=1)
     assert got['hard'][0] < got['normal'][0]
     assert got['hard'][1:] == got['normal'][1:]
+
+
+# ---- a dodge ---------------------------------------------------------------------------------------------
+
+FIRE = Keys({game.pygame.K_f})
+
+
+def _bare(s):
+    w = s.world
+    w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
+    for name in ('gaps', 'obstacles', 'pads', 'vents', 'coins', 'powerups', 'lasers'):
+        getattr(w, name)[:] = []
+    s.calendar = False
+    return s
+
+
+def _facing(level, roll, gap=120, seed=3):
+    """The runner with a charge in hand and the Phantom *gap* behind on the street, its rolls fixed
+    (*roll* None: the run's own)."""
+    set_seed(seed)
+    s = make_sim(dict(tuning.STARTER_LOADOUT))
+    s.play_level = level
+    s = _bare(s.reset())
+    s.game_time = 60.0
+    _step(s, 20)
+    p, e = s.player, s.enemy
+    e.world_x, e.vx, e.vy, e.y = p.world_x - gap, 0.0, 0.0, float(game.GROUND_Y)
+    e.ability_cycle_timer, e.telegraph, e.telegraph_timer = -10_000, None, 0
+    if roll is not None:
+        e.rng = _Roll(roll)
+    p.charges = p.charges_max
+    _step(s)
+    return s
+
+
+def _fire(s, frames=20):
+    """Fire, and watch the bolt out: whether it stunned the Phantom."""
+    s.player.health = s.player.max_health
+    s.step(1 / 60, FIRE)
+    stunned = False
+    for _ in range(frames):
+        _step(s)
+        stunned = stunned or s.enemy.stunned > 0
+    return stunned
+
+
+def test_on_hard_it_can_hop_a_shot_fired_at_it_and_the_shot_passes_under():
+    s = _facing('hard', 0.0)
+    e = s.enemy
+    ground = e.y
+    s.step(1 / 60, FIRE)
+    hopped = False
+    for _ in range(20):
+        _step(s)
+        hopped = hopped or e.y < ground - 20
+        assert e.stunned <= 0
+    assert hopped and e.dodges == 1 and e.dodge_reads == 1
+
+
+@pytest.mark.parametrize('level', ['easy', 'normal'])
+def test_only_hard_dodges(level):
+    s = _facing(level, 0.0)
+    assert _fire(s) and s.enemy.dodges == 0
+
+
+def test_hard_does_not_dodge_every_shot():
+    s = _facing('hard', tuning.DIFFICULTY['hard']['dodge'])       # the roll that just misses
+    assert _fire(s) and s.enemy.dodges == 0
+
+
+def test_a_counter_on_its_wind_up_always_lands_even_on_hard():
+    s = _facing('hard', 0.0)
+    e = s.enemy
+    e.telegraph, e.telegraph_timer = 'rage', 60
+    assert _fire(s) and e.dodges == 0
+
+
+def test_a_shot_from_too_near_cannot_be_dodged():
+    s = _facing('hard', 0.0, gap=tuning.PHANTOM_DODGE_MIN_PX)
+    assert _fire(s) and s.enemy.dodges == 0
+
+
+def test_a_second_shot_as_it_lands_from_a_dodge_gets_it():
+    s = _facing('hard', 0.0)
+    e = s.enemy
+    assert not _fire(s, 5)
+    assert e.dodges == 1
+    while not e.on_ground:
+        _step(s)
+    e.world_x = s.player.world_x - 120
+    s.player.charges = s.player.charges_max
+    s.player.fireball_cooldown = 0
+    _step(s)
+    assert _fire(s) and e.dodges == 1
+
+
+def test_with_the_run_s_own_rolls_it_dodges_some_point_blank_shots_and_not_all():
+    dodged = []
+    for seed in range(24):
+        s = _facing('hard', None, seed=seed)
+        _fire(s)
+        dodged.append(s.enemy.dodges)
+    assert 0 < sum(dodged) < len(dodged)

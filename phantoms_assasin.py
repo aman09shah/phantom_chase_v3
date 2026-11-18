@@ -12511,29 +12511,27 @@ class Game:
             self._save(bank_coins=False)
             self.sound.play('click')
 
-    def difficulty_line(self):
-        """What the chosen difficulty does, from its numbers."""
-        level = self.settings.get('difficulty', 'normal')
-        d = DIFFICULTY[level]
-        tricks = "more often" if d['tricks'] < 1 else "less often" if d['tricks'] > 1 else "as often as ever"
-        return (f"{level.upper()}: the Phantom at {round(d['pace'] * 100)}% pace, its tricks {tricks}, "
-                f"{round(d['shots'] * 100)}% of its shots; score x{d['score']:g}.")
-
-    def difficulty_more(self):
-        """What the chosen difficulty's Phantom does that NORMAL's does not, from its numbers ('' if nothing)."""
-        level = self.settings.get('difficulty', 'normal')
-        d = DIFFICULTY[level]
-        said = []
-        if d['tell'] < 1:
-            tell = max(PHANTOM_TELL_MIN_FRAMES, round(PHANTOM_TELL_FRAMES * d['tell']))
-            said.append(f"a {tell / 60:.2g} s wind-up (not {PHANTOM_TELL_FRAMES / 60:.2g})")
-        if d['chain'] > 0:
-            said.append(f"{round(d['chain'] * 100)}% of its tricks chained")
-        if d['dodge'] > 0:
-            said.append(f"{round(d['dodge'] * 100)}% of your shots dodged")
-        if d['stun'] < 1:
-            said.append(f"{round(d['stun'] * 100)}% of every stun")
-        return f"{level.upper()} too: " + ", ".join(said) + "." if said else ""
+    def difficulty_line(self, level=None):
+        """What the chosen difficulty's Phantom is like, in a few plain words chosen from how its row
+        of DIFFICULTY differs from NORMAL's, so a retune never leaves the words promising what the
+        Phantom no longer does.  No figures: the score share is on the level's own button."""
+        level = level or self.settings.get('difficulty', 'normal')
+        d, n = DIFFICULTY[level], DIFFICULTY['normal']
+        kind = [w for w, on in (("faster", d['pace'] > n['pace']), ("slower", d['pace'] < n['pace']),
+                                ("smarter", d['tell'] < n['tell'] or d['chain'] > n['chain']
+                                 or d['dodge'] > n['dodge'] or d['stun'] < n['stun'])) if on]
+        quick, chained = d['tell'] < n['tell'], d['chain'] > n['chain']
+        said = [w for w, on in (
+            ("chains quick tricks" if quick else "chains its tricks", chained),
+            ("quicker tricks", quick and not chained),
+            ("more tricks", d['tricks'] < n['tricks'] and not (quick or chained)),
+            ("fewer tricks", d['tricks'] > n['tricks']),
+            ("shoots more", d['shots'] > n['shots']), ("fewer shots", d['shots'] < n['shots']),
+            ("dodges your shots", d['dodge'] > n['dodge']), ("shakes off stuns", d['stun'] < n['stun']),
+            ("slow to catch back up", d['catchup'] < n['catchup'])) if on]
+        if not kind and not said:
+            return "The Phantom as it was built: the standard chase."
+        return f"A {', '.join(kind)} Phantom: " + ", ".join(said) + "." if kind else ", ".join(said).capitalize() + "."
 
     @staticmethod
     def difficulty_tag(level):
@@ -12795,10 +12793,8 @@ class Game:
             tag = text_surface(self.difficulty_tag(level), 22, colour if on else (140, 140, 160))
             gfx.blit(screen, tag, tag.get_rect(center=rect.center))
         if focused:
-            right, more = rects[DIFFICULTIES[-1]].right, self.difficulty_more()
-            for i, said in enumerate(reversed([self.difficulty_line()] + ([more] if more else []))):
-                line = text_surface(said, 20, (205, 205, 222))
-                gfx.blit(screen, line, (right - line.get_width(), first.y - 28 - 24 * i))
+            line = text_surface(self.difficulty_line(), 22, self.DIFFICULTY_RGB[chosen])
+            gfx.blit(screen, line, (rects[DIFFICULTIES[-1]].right - line.get_width(), first.y - 30))
 
     def _draw_tutorial_tile(self):
         card, chosen = self._tutorial_tile(), getattr(self, '_mode_choice', None) == 'tutorial'

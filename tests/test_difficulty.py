@@ -107,23 +107,24 @@ def test_on_the_play_screen_up_reaches_the_level_and_left_right_change_it(g):
     g.draw()
 
 
-def test_the_play_screen_says_what_each_level_does_from_the_numbers(g):
+def test_the_play_screen_says_each_level_in_one_line_that_fits_and_keeps_its_word(g, monkeypatch):
+    """One plain line per level, no stat dump (Aman: no footnote strips), that fits beside the row;
+    its words come from how the level's DIFFICULTY row differs from NORMAL's, so a retune that takes
+    a trick away takes its words away too."""
     g.open_modes()
     _key(g, pygame.K_UP)
+    room = game.WIDTH - 2 * game.MenuSystem.MENU_LEFT
+    lines = {}
     for level in DIFFICULTIES:
         g.settings['difficulty'] = level
-        line = g.difficulty_line()
-        assert f"{round(DIFFICULTY[level]['pace'] * 100)}%" in line
+        lines[level] = g.difficulty_line()
+        assert not any(ch.isdigit() for ch in lines[level])          # words, not figures
+        assert game.text_surface(lines[level], 22, (255, 255, 255)).get_width() <= room
         g.draw()
-    g.settings['difficulty'] = 'hard'
-    more, hard = g.difficulty_more(), DIFFICULTY['hard']
-    tell = max(game.PHANTOM_TELL_MIN_FRAMES, round(game.PHANTOM_TELL_FRAMES * hard['tell']))
-    for figure in (f"{tell / 60:.2g} s", f"{round(hard['chain'] * 100)}%", f"{round(hard['dodge'] * 100)}%",
-                   f"{round(hard['stun'] * 100)}%"):
-        assert figure in more
-    assert game.text_surface(more, 20, (255, 255, 255)).get_width() <= game.WIDTH - 2 * game.MenuSystem.MENU_LEFT  # it fits
-    g.settings['difficulty'] = 'normal'
-    assert g.difficulty_more() == ''                    # NORMAL's Phantom is the one the rest is told of
+    assert len(set(lines.values())) == len(DIFFICULTIES)              # each level says something its own
+    assert "dodges" in lines['hard'] and "stuns" in lines['hard']
+    monkeypatch.setitem(DIFFICULTY, 'hard', {**DIFFICULTY['hard'], 'dodge': 0.0, 'stun': 1.0})
+    assert "dodges" not in g.difficulty_line('hard') and "stuns" not in g.difficulty_line('hard')
 
 
 # ---- scoring (Aman, 15 November: "different scoring for different difficulty levels") -------------
@@ -173,7 +174,7 @@ def test_the_card_names_the_level_s_share_and_the_play_screen_says_it(g, monkeyp
     g.draw()
     assert any(t.startswith("Difficulty  (EASY)") for t in said)
     assert f"x{DIFFICULTY['easy']['score']:g}" in said
-    assert f"score x{DIFFICULTY['easy']['score']:g}" in g.difficulty_line()
+    assert f"x{DIFFICULTY['easy']['score']:g}" in g.difficulty_tag('easy')         # on the PLAY row's button
 
 
 # ---- round 2 (critic, 16 November): shares from runs, a card that adds up, the share where it is played

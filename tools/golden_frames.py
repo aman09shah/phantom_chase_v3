@@ -129,9 +129,10 @@ def capture(out_dir):
     G._perfect_at = G.game_time - 0.05
     shot("word_perfect_050ms")
     G._perfect_at = -99
-    # The Foundry's neon sign: dark in its stutter, lit with its emblem, and steady with its lines
+    # The Foundry's neon sign: hung up unlit, its tubes buzzing on one by one, steady with its
+    # lines on the plate under it, and cut out as it powers down
     foundry = 2 * g.districts.DISTRICT_CHUNKS
-    for ms in (80, 140, 1500):
+    for ms in (30, 140, 1500, 2600):
         G._district_card = (2, g.districts.of_chunk(foundry), G.game_time - ms / 1000)
         shot(f"district_sign_{ms:04d}ms")
     G._district_card = None

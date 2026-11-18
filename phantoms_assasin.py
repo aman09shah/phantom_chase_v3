@@ -16757,10 +16757,11 @@ class Game:
 
     DISTRICT_CARD_GHOST = 0.3       # how much of the card shows while the runner or a Phantom is under it
 
-    def district_card_veil(self, card):
-        """1 for the card in full; DISTRICT_CARD_GHOST while a figure is under *card*, so the card
-        never hides the runner or the Phantom (a ledge in The Stacks puts the runner up there)."""
-        hit = any(card.colliderect(f.inflate(12, 12)) for f in self._stamp_clear())
+    def district_card_veil(self, *cards):
+        """1 for the card in full; DISTRICT_CARD_GHOST while a figure is under any of *cards* (its
+        rects), so the card never hides the runner or the Phantom (a ledge in The Stacks puts the
+        runner up there)."""
+        hit = any(card.colliderect(f.inflate(12, 12)) for card in cards for f in self._stamp_clear())
         return self.DISTRICT_CARD_GHOST if hit else 1.0
 
     def _draw_district_card(self):
@@ -16784,22 +16785,26 @@ class Game:
         else:
             lines = self._district_lines()
             emblem = f"district_{d.key}"
-        (head, head_px, head_col, _), (name, name_px, name_col, name_dy) = lines[0], lines[1]
-        sign = neon_sign.rect(name, name_px, name_col, emblem, WIDTH // 2, y + name_dy + 4)
-        below = sign.bottom + 10 - 100                 # the lines under the name, set from its foot
-        placed = [(head, head_px, head_col, y)] + [(t, px, c, below + dy) for t, px, c, dy in lines[2:]]
-        card = sign.copy()
-        for text, px, colour, top in placed:
-            w, h = text_surface(text, px, colour).get_size()
-            card.union_ip(pygame.Rect(WIDTH // 2 - w // 2, top, w, h))
-        veil = self.district_card_veil(card)
-        neon_sign.draw(screen, name, name_px, name_col, emblem, age, 255 * out * veil, WIDTH // 2, sign.y)
+        (head, _, _, _), (name, name_px, name_col, _) = lines[0], lines[1]
+        # the sign's box hangs high over the street with its painted head line on it; the
+        # other lines go on a smaller plate hung under it, dark behind them on any sky
+        sign = neon_sign.rect(name, name_px, name_col, emblem, WIDTH // 2, y - 4, head)
+        rows = [(t, px, c, dy - 100) for t, px, c, dy in lines[2:]]
+        plate = pygame.Rect(0, sign.bottom + 14, 0, 0)
+        if rows:
+            plate.w = max(text_surface(t, px, c).get_width() for t, px, c, _ in rows) + 48
+            plate.h = rows[-1][3] + text_surface(*rows[-1][:3]).get_height() + 22
+            plate.x = WIDTH // 2 - plate.w // 2
+        veil = self.district_card_veil(sign, plate) if rows else self.district_card_veil(sign)
+        neon_sign.draw(screen, name, name_px, name_col, emblem, age, 255 * veil, WIDTH // 2, sign.y,
+                       head, self.DISTRICT_CARD_S)
         alpha = int(255 * out * veil * max(0.0, min(1.0, (age - neon_sign.LIT_BY_S + 0.1) / 0.3))) // 16 * 16
-        if alpha <= 0:
+        if alpha <= 0 or not rows:
             return
-        for text, px, colour, top in placed:
+        neon_sign.plate(screen, plate, sign, alpha)
+        for text, px, colour, dy in rows:
             surf = text_surface(text, px, colour, alpha)
-            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, top))
+            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, plate.y + 11 + dy))
 
     def _hunter_lines(self):
         """The result card's lines after a Hunter run; empty after any other."""

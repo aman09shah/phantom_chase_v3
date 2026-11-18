@@ -301,7 +301,7 @@ def test_the_guide_says_it_catches_up_fast_out_of_sight(g):
     text = "\n".join(enemy_ai)
     assert "out of sight" in text.lower()
     assert f"{tuning.PHANTOM_LEASH_PX // tuning.PX_PER_M} m" in text
-    assert f"{tuning.PHANTOM_LEASH_FAR_PX // tuning.PX_PER_M} m" in text
+    assert f"x{tuning.PHANTOM_CATCHUP_MULT:g}" in text
     assert "RESISTED" in text and f"{tuning.STUN_FATIGUE_WINDOW / 60:g} s" in text
 
 
@@ -373,7 +373,7 @@ def test_streaks_trail_a_phantom_sprinting_at_its_catch_up(g):
         x0 = int(e.world_x - g.camera.get_x())
         return [game.screen.get_at((game.gfx.px(x), game.gfx.px(int(e.y) - y)))[:3]
                 for x in range(x0 - 90, x0 - 30, 6) for y in (20, 35, 50)]
-    e.surge = 1.0
+    e.surge = 0.5                                   # running, not sprinting
     calm = behind()
     e.surge = tuning.PHANTOM_CATCHUP_MULT
     fast = behind()

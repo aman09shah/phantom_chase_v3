@@ -3053,14 +3053,13 @@ class ChaserEnemy:
         # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
         self.pace_scale = self.trick_scale = self.shot_scale = self.catchup_scale = 1.0
         self.leashed = 0                # frames it was carried along out of sight
-        self.leash_wait = 0             # frames the leash still waits after a stun or a throw
         self.getup = 0                  # frames left getting up after a stun: slower, stumbling
         self._held = 0                  # frames the stun that holds it has run
         self._given = False             # ...and whether it was given it (stun()), not a catch's own stagger
         self.fatigue = 0                # frames left in which a new stun is RESISTED
         self.resisted = False           # a stun was resisted since the step last said so
         self.resisted_count = 0
-        self.surge = 1.0                # times its own sprint it is going: streaks above PHANTOM_STREAK_SURGE
+        self.surge = 0.0                # times its own sprint it is going: streaks above PHANTOM_STREAK_SURGE
         self.unseen = 0                 # frames it has been out of sight behind the screen (SimCore)
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
@@ -3821,16 +3820,11 @@ class ChaserEnemy:
         self.shot_share = 1.0 - self.newcomer
 
     def _leash(self, player, platforms, obstacles):
-        """Never further off the screen behind the runner than PHANTOM_LEASH_PX: carried along
-        the open street out of sight -- except while a stun or a throw holds it and for
-        PHANTOM_LEASH_GRACE after, so the room those earned is kept, up to PHANTOM_LEASH_FAR_PX.  (A person's Phantom is theirs to
-        keep up with, and one under the street is where its rift is.)"""
-        if self.stunned > 0 or self.knockback > 0:
-            self.leash_wait = PHANTOM_LEASH_GRACE   # the room a stun or a throw earns is kept...
-        elif self.leash_wait > 0:
-            self.leash_wait -= 1                # ...and a moment after it, to be seen running back
-        held = self.leash_wait > 0              # ...within PHANTOM_LEASH_FAR_PX
-        back = player.world_x - SPAWN_X - (PHANTOM_LEASH_FAR_PX if held else PHANTOM_LEASH_PX)
+        """Never further off the screen behind the runner than PHANTOM_LEASH_PX: carried along the open
+        street out of sight only past that, where stun on stun or a long lock would leave the street
+        empty for good.  (A person's Phantom is theirs to keep up with, and one under the street is
+        where its rift is.)"""
+        back = player.world_x - SPAWN_X - PHANTOM_LEASH_PX
         if self.pilot is not None or self.phase_shift_active or self.world_x >= back:
             return
         self.world_x, self.y = self._street_near(back, platforms, obstacles)
@@ -4106,9 +4100,9 @@ class ChaserEnemy:
                 fb.active = False
             if not fb.active: self.fireballs.remove(fb)
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
-        # how many times its own sprint it is going: above PHANTOM_STREAK_SURGE, as it comes back
-        # at its catch-up and is still carrying that speed onto the screen, it trails streaks
-        self.surge = 1.0 if self.stunned > 0 else abs(self.vx) / max(0.1, self.speed * self.sprint_mult)
+        # how many times its own sprint it is going: above PHANTOM_STREAK_SURGE, flat out, as it comes
+        # back from out of sight, it trails streaks
+        self.surge = 0.0 if self.stunned > 0 else abs(self.vx) / max(0.1, self.speed * self.sprint_mult)
         if self.fatigue > 0: self.fatigue -= 1
         if self.getup > 0 and self.stunned <= 0:
             self.getup -= 1
@@ -4300,8 +4294,8 @@ class ChaserEnemy:
         blaster_art.stun_ring(surface, sx, self.stun_ring_at()[0], frac, tier, self.blast_stack, tick)
 
     def _draw_streaks(self, surface, feet, t, flip):
-        """Speed lines trailing it while it sprints at its catch-up, longer the harder it goes."""
-        reach = min(1.0, (self.surge - 1.0) / max(0.01, PHANTOM_CATCHUP_MULT - 1.0))
+        """Speed lines trailing it while it sprints flat out, longer up to its catch-up."""
+        reach = min(1.0, max(0.0, (self.surge - PHANTOM_STREAK_SURGE) / max(0.01, PHANTOM_CATCHUP_MULT - PHANTOM_STREAK_SURGE)))
         back = 1 if flip else -1                # behind it: the side it is running from
         for i, up in enumerate((20, 35, 50)):
             wob = (int(t * 60) + i * 5) % 10
@@ -14771,8 +14765,8 @@ class Game:
                 f"{blaster_stack_stun(len(BLASTER_CHARGES_BY_LEVEL)) / 60:g} s: the second cages it, the third locks it still.",
                 "After using an ability it has to cool down before the next one.",
                 "",
-                f"Out of sight behind you it catches up fast, never more than {PHANTOM_LEASH_PX // PX_PER_M} m back ({PHANTOM_LEASH_FAR_PX // PX_PER_M} m",
-                f"  just after a stun or a throw), and the left edge flashes red as it returns. A stun within",
+                f"Out of sight behind you it runs at most x{PHANTOM_CATCHUP_MULT:g} its pace in view, never more than {PHANTOM_LEASH_PX // PX_PER_M} m",
+                f"  back, and the left edge flashes red as it returns. A stun within",
                 f"  {STUN_FATIGUE_WINDOW / 60:g} s of the last is RESISTED: {STUN_FATIGUE_MULT:.0%} as long (not the trap, a perfect dash or a stack).",
             ]),
             ("THREATS", NEON_ORANGE, [

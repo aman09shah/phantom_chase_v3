@@ -3,9 +3,10 @@
 Measured 15 November: against a NORMAL bot it was on screen 10-43% of a run.  It sprinted the whole
 time it was off it, but closed at only about 4 px a frame on a runner doing 7, and every blaster
 shot, trap and knock cost it 400-900 px it then took five seconds to get back.  A chase nobody can
-see is not one.  So past the screen's edge its sprint is PHANTOM_CATCHUP_MULT as fast (scaled by
-the difficulty), easing in over PHANTOM_CATCHUP_RAMP: a stun still buys the stun and the room it
-opened, and no longer five seconds of an empty street after it."""
+see is not one.  So past the screen's edge its sprint is up to PHANTOM_CATCHUP_MULT as fast, easing
+in over PHANTOM_CATCHUP_RAMP.  It was 2x (2.4x on HARD), which Aman found unbelievable (18 November):
+now about a third faster at most, the same on NORMAL and HARD, so a stun buys the stun, the room it
+opened, and a while of an empty street that grows with it."""
 
 import pytest
 
@@ -49,10 +50,35 @@ def test_it_eases_in_from_the_screen_s_edge():
     assert half == pytest.approx((plain + full) / 2)
 
 
-def test_harder_it_makes_up_ground_faster_and_easier_slower():
+def test_off_the_screen_it_is_no_faster_on_hard_than_on_normal_and_easy_is_gentler():
+    """Aman, 18 November, on HARD: "it shouldnt be just the very unrealistic catchup speed to make
+    the hard mode hard".  Out of sight HARD's Phantom runs as NORMAL's does."""
     got = {lv: _sprint(_chaser(FAR, lv)) / 3.0 for lv in tuning.DIFFICULTIES}
-    assert got['easy'] < got['normal'] < got['hard']
+    assert got['easy'] < got['normal'] == got['hard']
     assert got['easy'] > game.ChaserEnemy.SPRINT_MULT           # easy still makes up ground
+
+
+@pytest.mark.parametrize('level', tuning.DIFFICULTIES)
+def test_out_of_sight_it_is_never_more_than_a_believable_share_faster_than_its_sprint(level):
+    """At 2x (2.4x on HARD) it was back "in the very next moment".  Over a NORMAL bot's run, on every
+    level, its speed out of sight is never above PHANTOM_CATCHUP_MULT its own sprint, which is about
+    a third more at the most."""
+    from phantom_chase import bots
+    assert tuning.PHANTOM_CATCHUP_MULT <= 1.3
+    sim = make_sim(dict(game.STARTER_LOADOUT))
+    sim.play_level = level
+    sim.reset(seed=11)
+    bot = bots.RunnerBot('normal', 3)
+    top, unseen = 0.0, 0
+    for _ in range(90 * 60):
+        if sim.step(1 / 60, bot(sim, sim.seats[0]))['died']:
+            break
+        e = sim.enemy
+        if e.world_x + e.width / 2 < sim.camera.get_x() and e.stunned <= 0 and e.fleeing <= 0:
+            unseen += 1
+            top = max(top, abs(e.vx) / (e.speed * e.sprint_mult))
+    assert unseen > 120                                         # it was out of sight, and ran
+    assert top <= tuning.PHANTOM_CATCHUP_MULT + 1e-6
 
 
 def test_a_first_run_s_phantom_does_not():
@@ -105,21 +131,24 @@ def _frames_back(s):
     return 1200
 
 
-def test_thrown_far_behind_it_is_back_on_the_screen_within_a_second(sim, monkeypatch):
+def test_thrown_far_behind_it_is_seen_making_the_ground_up_not_back_at_once(sim, monkeypatch):
+    """From its leash it is back in a few seconds: never in the second it took at 2x."""
     sim.enemy.world_x = sim.player.world_x - 1500
-    assert _frames_back(sim) < 60
+    assert 90 < _frames_back(sim) < 5 * 60
 
 
 def test_without_the_catch_up_the_same_ground_takes_longer(sim, monkeypatch):
-    monkeypatch.setattr(game, 'PHANTOM_CATCHUP_MULT', 1.0)
     sim.enemy.world_x = sim.player.world_x - 1500
-    assert _frames_back(sim) > 60
+    caught_up = _frames_back(sim)
+    sim.enemy.world_x = sim.player.world_x - 1500
+    monkeypatch.setattr(game, 'PHANTOM_CATCHUP_MULT', 1.0)
+    assert _frames_back(sim) > caught_up + 20
 
 
-# ---- room earned stays earned (Aman, 16 November, HARD) -----------------------------------------
+# ---- room earned stays earned (Aman, 16 and 18 November, HARD) ----------------------------------------
 # "It still catches up in the very next moment almost immediately": stunned or thrown, it was carried
-# along on the leash, so a 3 s lock left it back on the screen 0.8 s after the lock ended, wherever the
-# lock had left it.  The leash now waits out a stun, a throw, and PHANTOM_LEASH_GRACE after them.
+# along on the leash.  The leash now holds only past PHANTOM_LEASH_PX, further than a trap or a 1 s
+# stun ever opens.
 
 def test_stunned_it_keeps_the_room_the_stun_earned(sim):
     p, e = sim.player, sim.enemy
@@ -128,7 +157,34 @@ def test_stunned_it_keeps_the_room_the_stun_earned(sim):
     for _ in range(110):
         sim.step(1 / 60, NONE)
     assert e.world_x == pytest.approx(at, abs=2)                    # where it was hit, not carried along
-    assert p.world_x - e.world_x > game.SPAWN_X + tuning.PHANTOM_LEASH_PX
+    assert p.world_x - e.world_x > game.SPAWN_X                     # out of sight, where it fell
+
+
+@pytest.mark.parametrize('level', tuning.DIFFICULTIES)
+@pytest.mark.parametrize('what', ['stun', 'trap'])
+def test_a_point_blank_stun_or_a_trap_is_never_cut_short_by_the_leash(level, what):
+    """From point blank to back on the screen, the leash never carries it: all the room is kept."""
+    set_seed(5)
+    s = make_sim(dict(game.STARTER_LOADOUT))
+    s.play_level = level
+    s = _bare(s.reset())
+    s.game_time = 30.0
+    for _ in range(30):
+        s.step(1 / 60, NONE)
+    p, e = s.player, s.enemy
+    e.world_x, e.vx, e.ability_cycle_timer = p.world_x - tuning.BLASTER_POINT_BLANK_PX, 0.0, -10_000
+    if what == 'stun':
+        e.stun(tuning.FIREBALL_STUN)
+    else:
+        s._jam(e, s._events())
+    gone = False
+    for _ in range(20 * 60):
+        s.step(1 / 60, NONE)
+        seen = e.world_x + e.width / 2 >= s.camera.get_x()
+        gone = gone or not seen
+        if gone and seen:
+            break
+    assert gone and seen and e.leashed == 0
 
 
 def test_a_trap_s_blast_is_kept_in_full(sim):
@@ -141,28 +197,13 @@ def test_a_trap_s_blast_is_kept_in_full(sim):
     assert e.world_x <= at - tuning.TRAP_BLAST_PX + 2               # BLASTED BACK! +8 m, all 8 of it
 
 
-def test_the_leash_takes_it_again_once_the_grace_after_a_stun_is_over(sim):
-    p, e = sim.player, sim.enemy
-    e.world_x, e.vx, e.stunned = p.world_x - 800, 0.0, 30
-    for _ in range(30 + tuning.PHANTOM_LEASH_GRACE - 5):
-        sim.step(1 / 60, NONE)
-    assert e.leash_wait > 0                                         # still its own room
-    for _ in range(10):
-        sim.step(1 / 60, NONE)
-    assert e.leash_wait == 0
-    e.world_x = p.world_x - 3000
-    sim.step(1 / 60, NONE)
-    assert p.world_x - e.world_x <= game.SPAWN_X + tuning.PHANTOM_LEASH_PX + 20
-    assert e.leashed > 0
-
-
-def test_even_stunned_it_is_never_further_off_than_the_far_leash(sim):
+def test_even_stunned_it_is_never_further_off_than_its_leash(sim):
     """Stun after stun out of sight left the street empty for 8-13 s of a NORMAL bot's run."""
     p, e = sim.player, sim.enemy
     e.world_x, e.stunned = p.world_x - 5000, 120
     for _ in range(100):
         sim.step(1 / 60, NONE)
-        assert p.world_x - e.world_x <= game.SPAWN_X + tuning.PHANTOM_LEASH_FAR_PX + 1
+        assert p.world_x - e.world_x <= game.SPAWN_X + tuning.PHANTOM_LEASH_PX + 1
     assert e.stunned > 0 and e.leashed > 0              # the stun is still served
 
 

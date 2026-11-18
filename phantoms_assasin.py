@@ -3052,6 +3052,7 @@ class ChaserEnemy:
         self.shot_share = 1.0
         # the player's difficulty (DIFFICULTY): shares of its pace, its time between tricks, its shots
         self.pace_scale = self.trick_scale = self.shot_scale = self.catchup_scale = 1.0
+        self.tell_frames = PHANTOM_TELL_FRAMES      # ...how long its tricks wind up for
         self.leashed = 0                # frames it was carried along out of sight
         self.getup = 0                  # frames left getting up after a stun: slower, stumbling
         self._held = 0                  # frames the stun that holds it has run
@@ -3472,7 +3473,7 @@ class ChaserEnemy:
         # It gathers itself first.  The wind-up is the tell: stun it here and the
         # ability never comes out.
         self.telegraph = chosen
-        self.telegraph_timer = PHANTOM_TELL_FRAMES
+        self.telegraph_timer = self.tell_frames
         self.tell_started = chosen
 
     def _cool_pilot(self):
@@ -3812,6 +3813,7 @@ class ChaserEnemy:
         d = DIFFICULTY[level]
         self.pace_scale, self.trick_scale, self.shot_scale = d['pace'], d['tricks'], d['shots']
         self.catchup_scale = d['catchup']
+        self.tell_frames = max(PHANTOM_TELL_MIN_FRAMES, round(PHANTOM_TELL_FRAMES * d['tell']))
 
     def ease_for_newcomer(self, ease):
         """Ease off by *ease* (newcomer_ease: 1 on a player's first run, 0 from their
@@ -4366,7 +4368,7 @@ class ChaserEnemy:
                 self._draw_streaks(surface, feet, t, flip)
 
             # Winding up: it crouches and its eyes flare, for as long as the tell lasts
-            tell = 1 - self.telegraph_timer / PHANTOM_TELL_FRAMES if self.telegraph_timer > 0 else 0.0
+            tell = 1 - self.telegraph_timer / self.tell_frames if self.telegraph_timer > 0 else 0.0
             step = crouch_step(tell)
             rising = self.getup / PHANTOM_GETUP_FRAMES if self.getup > 0 and self.stunned <= 0 else 0.0
             if rising and not tell:             # getting up: hunched, straightening as it finds its feet
@@ -10221,7 +10223,7 @@ class TutorialSim(SimCore):
             self.first_tell_at = self.frame
         # close enough that a dash on it is a perfect one: that is what it is for
         e.world_x = max(e.world_x, p.world_x - self.TELL_AT_PX)
-        e.telegraph, e.telegraph_timer, e.tell_started = trigger[2], PHANTOM_TELL_FRAMES, trigger[2]
+        e.telegraph, e.telegraph_timer, e.tell_started = trigger[2], e.tell_frames, trigger[2]
 
     def _street_clear(self, x):
         """Nothing to jump, dash or hold back for within TELL_CLEAR_PX of *x*.  A wind-up beside

@@ -71,3 +71,33 @@ def test_the_crouch_and_the_flare_draw(sim):
         enemy.draw(surface, sim.camera.x, 1.0)
         sim.step(1 / 60, Keys())
     assert enemy.current_ability == "rage"
+
+
+# ---- HARD gives less warning (Aman, 18 November: hard by what it does, not by its speed) -----------
+
+def _wind_up_on(level):
+    set_seed(0)
+    s = make_sim({'dash': 2}, sound=CountingSound())
+    s.play_level = level
+    s.reset()
+    s.game_time = 20.0
+    enemy = _ask_for(s, "rage")
+    assert enemy.telegraph == "rage"
+    steps = 1
+    while enemy.current_ability is None and steps < game.PHANTOM_TELL_FRAMES + 5:
+        s.step(1 / 60, Keys())
+        steps += 1
+    assert enemy.current_ability == "rage"
+    return steps
+
+
+def test_on_hard_the_wind_up_is_shorter_but_never_under_its_floor():
+    got = {level: _wind_up_on(level) for level in game.DIFFICULTIES}
+    assert got['easy'] == got['normal'] == pytest.approx(game.PHANTOM_TELL_FRAMES, abs=1)
+    assert game.PHANTOM_TELL_MIN_FRAMES - 1 <= got['hard'] < got['normal']
+    want = max(game.PHANTOM_TELL_MIN_FRAMES, round(game.PHANTOM_TELL_FRAMES * game.DIFFICULTY['hard']['tell']))
+    assert got['hard'] == pytest.approx(want, abs=1)
+
+
+def test_the_floor_is_a_tell_you_can_still_see_and_hear():
+    assert game.PHANTOM_TELL_MIN_FRAMES / 60 >= 0.25

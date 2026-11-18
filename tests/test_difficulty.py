@@ -14,6 +14,9 @@ from phantom_chase import bots
 from phantom_chase.tuning import DIFFICULTIES, DIFFICULTY, STARTER_LOADOUT
 
 
+NEUTRAL = {}                # a share that is a chance, not a scale, is none of it on NORMAL
+
+
 def _sim(level, seed=4):
     sim = make_sim(dict(STARTER_LOADOUT))
     sim.play_level = level
@@ -21,8 +24,10 @@ def _sim(level, seed=4):
 
 
 def test_the_three_levels_and_normal_is_the_game_as_it_was():
+    """Every share NORMAL has is the whole of it (and what HARD alone does, none of it): the game as it was."""
     assert DIFFICULTIES == ('easy', 'normal', 'hard')
-    assert DIFFICULTY['normal'] == {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'score': 1.0}
+    assert all(set(DIFFICULTY[lv]) == set(DIFFICULTY['normal']) for lv in DIFFICULTIES)
+    assert all(v == NEUTRAL.get(k, 1.0) for k, v in DIFFICULTY['normal'].items())
 
 
 def test_the_level_sets_the_phantom_s_pace_tricks_and_shots():

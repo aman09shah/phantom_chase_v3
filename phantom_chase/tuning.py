@@ -382,19 +382,22 @@ RAGE_SPEED_MULT = 2.5
 # for 3 s, which changed nothing a player could see.
 PHASE_DIVE_FRAMES = 54          # the rift runs from where it was to its mark...
 # The mark is a third of its lead further off for a runner holding back (1 - 1 / FULL_SPEED_MULT),
-# and that has to be more than the column's reach and what they walk in the eruption: at the
-# slowest street that is 45 frames (measured: 70 px short, 61 needed).  The pillar is taller than
+# and that has to be more than the column's reach on the street as it comes up (it catches only what
+# is over its mark then): at the slowest street that is 45 frames (measured: 63 px short, 50 needed).  The pillar is taller than
 # a jump (PLAYER_JUMP_POWER**2 / 2g = 140): a runner here is in the air half the time, and at
 # waist height (45) it came up under ten of a NORMAL bot's jumps in real runs and caught none.
 PHASE_MARK_FRAMES = 45          # ...which flares this long, this many frames of full speed ahead of the runner...
 PHASE_ERUPT_FRAMES = 6          # ...and it comes up through it for this long
 PHASE_ERUPT_WIDTH = 50          # what it catches coming up: this wide...
+PHASE_ERUPT_STREET_WIDTH = 70   # ...this wide round a runner on the street, the one it is aimed at...
 PHASE_ERUPT_HEIGHT = 150        # ...and this far off the street: it is thrown to the top of it
 PHASE_SPENT_FRAMES = 60         # missed, it is down this long: a perfect dash's worth
-# Its lead is the runner's own pace over the dive, not full speed: walls and jumps hold a runner
-# up, and a full-speed lead came up far ahead of all ten a NORMAL bot met in real runs.  A runner
-# holding back is the exception: that is the answer, and they are short of a full-speed mark.
-PHASE_PACE_FRAMES = 12          # the pace is measured once the dive has run this long (full speed until then)
+# Its lead is the runner's own pace as the dive ends, not full speed: walls and jumps hold a runner
+# up, and a full-speed lead came up far ahead of all ten a NORMAL bot met in real runs.  It was the
+# pace over the whole dive, which put a runner held up early short of the mark, and two in three who
+# ignored it ran past it without trying.  A runner holding back is the exception: that is the
+# answer, and they are short of a full-speed mark.
+PHASE_PACE_FRAMES = 12          # the pace is the runner's over the last this many frames (full speed until the dive has run this long)
 PHASE_PACE_FLOOR = 0.5          # ...and is never taken for less than this share of full speed, nor for more than it
 PHASE_STREET_SEARCH_PX = 600    # a mark over a pit moves to the nearest street within this
 # The scripted players and the bots hold back short of a mark ahead of them, and not every time

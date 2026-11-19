@@ -3015,7 +3015,7 @@ class ChaserEnemy:
         self.erupt_y = float(GROUND_Y)  # ...and the street's top there
         self._rift_from = None          # how far the rift had to run when it went under, and in how long
         self._rift_frames = 1
-        self._rift_runner = 0.0         # where the runner was then: their pace since sets the mark's lead
+        self._rift_trail = deque()      # where the runner has been, its last frames: their pace sets the mark's lead
         self.phase_event = None         # 'mark', 'erupt', 'caught' or 'dodged', for the sim to pass on
         self.shield_blasted = False     # a catch just went off on the runner's shield, for the sim
         self.blast_event = None         # what a runner's shot just did: 'counter', 'point_blank' or 'flinch'
@@ -3631,16 +3631,20 @@ class ChaserEnemy:
         """Frames until it comes up through its mark, while the mark is showing; else None."""
         return self.ability_timer - PHASE_ERUPT_FRAMES if self.marking is not None else None
 
-    def erupt_rect(self):
-        """What the eruption catches: a column over its mark."""
-        return pygame.Rect(int(self.erupt_x) - PHASE_ERUPT_WIDTH // 2, int(self.erupt_y) - PHASE_ERUPT_HEIGHT,
-                           PHASE_ERUPT_WIDTH, PHASE_ERUPT_HEIGHT)
+    def erupt_rect(self, player=None):
+        """What the eruption catches: a column over its mark, wider round *player* if they are on
+        the street it comes up through."""
+        w = PHASE_ERUPT_STREET_WIDTH if self._on_its_street(player) else PHASE_ERUPT_WIDTH
+        return pygame.Rect(int(self.erupt_x) - w // 2, int(self.erupt_y) - PHASE_ERUPT_HEIGHT, w, PHASE_ERUPT_HEIGHT)
+
+    def _on_its_street(self, player):
+        return player is not None and player.on_ground and abs(player.y - self.erupt_y) <= 4
 
     @staticmethod
     def _street_near(x, platforms, obstacles=()):
         """(x, top) of the open street nearest *x* with room for an eruption -- not over a pit,
         and not inside a wall, a bulkhead or spikes: *x* itself if it can be."""
-        half = PHASE_ERUPT_WIDTH // 2
+        half = PHASE_ERUPT_STREET_WIDTH // 2
         street = [p.get_rect() for p in platforms if p.height >= 100]
         blocked = [o.get_rect() for o in obstacles or () if o.active]
         for d in range(0, PHASE_STREET_SEARCH_PX + 1, 20):
@@ -3661,13 +3665,14 @@ class ChaserEnemy:
         if left >= 0:
             full = player.scroll_speed * FULL_SPEED_MULT
             if self._rift_from is None:
-                self._rift_runner = player.world_x
-            dived = self._rift_frames - left - 1 if self._rift_from is not None else 0
+                self._rift_trail = deque(maxlen=PHASE_PACE_FRAMES + 1)
+            self._rift_trail.append(player.world_x)
             pace = full
-            # As they have been going, a dash's burst not counted -- unless they are holding back,
+            # As they are going now, a dash's burst not counted -- unless they are holding back,
             # which is an answer whenever it is begun: held back, they are short of a full-speed mark
-            if dived >= PHASE_PACE_FRAMES and player.holdback <= 0:
-                pace = max(PHASE_PACE_FLOOR * full, min(full, (player.world_x - self._rift_runner) / dived))
+            if len(self._rift_trail) > PHASE_PACE_FRAMES and player.holdback <= 0:
+                ran = (self._rift_trail[-1] - self._rift_trail[0]) / PHASE_PACE_FRAMES
+                pace = max(PHASE_PACE_FLOOR * full, min(full, ran))
             mark = player.world_x + PHASE_MARK_FRAMES * pace
             if self._rift_from is None:
                 self._rift_from, self._rift_frames = mark - self.world_x, left + 1
@@ -4213,8 +4218,9 @@ class ChaserEnemy:
     def check_contact(self, player, sound, particles, camera):
         """Catch the player if close enough.  True if it did."""
         if self.stunned > 0 or self.attack_cooldown > 0 or self.buried: return False
-        if self.erupting:
-            reached = self.erupt_rect().colliderect(player.get_rect())
+        if self.erupting:       # what is over its mark as it comes up: it is past them after that
+            reached = (self.ability_timer == PHASE_ERUPT_FRAMES
+                       and self.erupt_rect(player).colliderect(player.get_rect()))
         else:
             reached = self.get_dist(player)[0] < 40
         if reached and player.invincible == 0:

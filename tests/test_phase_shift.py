@@ -111,6 +111,45 @@ def test_the_mark_is_where_a_runner_held_up_will_be_not_where_full_speed_would_p
     assert dragged(MARK + ERUPT + 2)[-1] == 'caught' and p.health < health   # going on as they were, it has them
 
 
+def test_the_mark_is_set_by_how_they_are_running_as_the_dive_ends_not_by_its_whole_length(sim):
+    """Held up early in the dive and then running free, a runner is marked at full speed: the mark
+    used to be set by the pace over the whole dive, short of them, and two in three who ignored it
+    ran past it without trying."""
+    e, p = _phase(sim), sim.player
+    full = p.scroll_speed * game.FULL_SPEED_MULT
+    for f in range(DIVE):
+        sim.step(1 / 60, NONE)
+        if f < DIVE - tuning.PHASE_PACE_FRAMES - 4:
+            p.world_x -= full / 2                       # held to half pace by the street, then free
+    assert e.world_x - p.world_x == pytest.approx(MARK * full, abs=full + 1)
+    health = p.health
+    assert _run(sim, MARK + ERUPT + 2)[-1] == 'caught' and p.health < health
+
+
+def test_its_eruption_is_wider_round_a_runner_on_the_street_than_one_in_the_air(sim):
+    """On the street it takes PHASE_ERUPT_STREET_WIDTH; over it, in a jump, its pillar is
+    PHASE_ERUPT_WIDTH across: a runner who leaves the street is the one it can miss."""
+    e, p = _phase(sim), sim.player
+    assert tuning.PHASE_ERUPT_STREET_WIDTH > tuning.PHASE_ERUPT_WIDTH
+    e.erupt_x, e.erupt_y = p.world_x + (tuning.PHASE_ERUPT_STREET_WIDTH + p.width) // 2 - 3, float(game.GROUND_Y)
+    e.world_x = e.erupt_x
+    p.y, p.on_ground, p.vy = game.GROUND_Y - 30.0, False, -4.0      # just off the street, rising
+    assert not _erupts_on(sim, e, p)
+    p.y, p.on_ground, p.vy = float(game.GROUND_Y), True, 0.0        # on it
+    assert _erupts_on(sim, e, p)
+
+
+def _erupts_on(sim, e, p):
+    """Whether its eruption, played through over a runner held where they are, catches them."""
+    e.phase_shift_active, e.current_ability = True, 'phase_shift'
+    for left in range(ERUPT, 0, -1):
+        e.ability_timer = left
+        assert e.erupting
+        if e.check_contact(p, sim.sound, NullParticles(), sim.camera):
+            return True
+    return False
+
+
 def test_holding_back_from_the_moment_it_dives_is_short_of_it_too(sim):
     """Holding back is the answer whenever it is begun: a runner already held back when the mark is
     set is not taken to be a slow one.  (Filmed: one who held back as soon as the rift ran was caught.)"""

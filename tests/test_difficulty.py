@@ -198,11 +198,9 @@ def _card_rows(g, monkeypatch):
     return list(zip(big[0::2], big[1::2]))
 
 
-def _die_on(g, level, rank=0, mult=False):
+def _die_on(g, level, rank=0):
     g.settings['difficulty'] = level
     g.missions['rank'] = rank
-    if mult:
-        g.owned_abilities['score_mult'] = 1
     g.start_game(ranked=False)
     g.sim.player.distance = 1234 * game.PX_PER_M
     g.sim.player.coin_points = 987
@@ -222,9 +220,9 @@ def _num(text):
     return float(text.lstrip('+x').replace(',', ''))
 
 
-@pytest.mark.parametrize("level, rank, mult", [('hard', 3, True), ('easy', 2, False), ('normal', 0, False)])
-def test_the_card_s_rows_multiply_out_to_the_final_score(g, monkeypatch, level, rank, mult):
-    _die_on(g, level, rank, mult)
+@pytest.mark.parametrize("level, rank", [('hard', 3), ('easy', 2), ('normal', 0)])
+def test_the_card_s_rows_multiply_out_to_the_final_score(g, monkeypatch, level, rank):
+    _die_on(g, level, rank)
     rows = _card_rows(g, monkeypatch)
     labels = [label for label, _ in rows]
     final = labels.index("Final score")

@@ -26,7 +26,7 @@ LOADOUTS = [
     {"shoot": 1, "dash": 1, "double_jump": 1, "trap": 1},                    # a new player's: STARTER_LOADOUT
     {"shoot": 2, "dash": 2},
     {"shoot": 4, "dash": 4, "double_jump": 1, "trap": 3, "armor_level": 4, "revival_potion": 3,
-     "magnet_upgrade": 1, "score_mult": 1},
+     "magnet_upgrade": 1},
     {"armor_level": 2, "dash": 4, "double_jump": 1, "perk": "ironclad"},     # a save from when perks were sold
     {"double_jump": 2}, {"double_jump": 3}, {"double_jump": True},          # Jet Boots, and a save from before levels
     {"shoot": 3, "dash": 3, "trap": 2},

@@ -118,22 +118,6 @@ def potion(s, S, liquid=POTION):
     pygame.draw.circle(s, WHITE, (S * 0.38, S * 0.5), S * 0.04)
 
 
-def mult(s, S):
-    """Score Multiplier: a star with x2 on it."""
-    pts = []
-    for i in range(10):
-        a = -math.pi / 2 + i * math.pi / 5
-        r = S * (0.46 if i % 2 == 0 else 0.22)
-        pts.append((S / 2 + r * math.cos(a), S * 0.52 + r * math.sin(a)))
-    pygame.draw.polygon(s, YELLOW, pts)
-    pygame.draw.polygon(s, WHITE, pts, _w(S, 0.04))
-    w = _w(S, 0.07)
-    c = (S * 0.5, S * 0.55)
-    d = S * 0.09
-    pygame.draw.line(s, INK, (c[0] - d, c[1] - d), (c[0] + d, c[1] + d), w)
-    pygame.draw.line(s, INK, (c[0] - d, c[1] + d), (c[0] + d, c[1] - d), w)
-
-
 def spare_pip(s, S):
     """Spare Pip: one pip, for one run (the badge)."""
     _pip(s, S, (0.14, 0.42, 0.58, 0.32))
@@ -257,7 +241,7 @@ def _hud(kind):
 
 
 PAINTERS = {'coin': _hud('coin'), 'blaster': blaster, 'dash': dash, 'jet': _hud('jet'), 'trap': _hud('trap'),
-            'armor': armor, 'potion': potion, 'magnet': _hud('magnet'), 'mult': mult, 'spare_pip': spare_pip,
+            'armor': armor, 'potion': potion, 'magnet': _hud('magnet'), 'spare_pip': spare_pip,
             'spare_revive': spare_revive, 'district_neon_row': neon_row, 'district_stacks': stacks,
             'district_foundry': foundry, 'district_skyway': skyway, 'district_blackout': blackout}
 

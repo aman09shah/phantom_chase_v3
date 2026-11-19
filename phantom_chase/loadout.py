@@ -41,7 +41,6 @@ FULL = {
     'REVIVE TOKENS': 4,
     'COIN PICKUP': COIN_PICKUP_RADIUS_UPGRADED,
     'COIN MAGNET': MAGNET_PULL_RADIUS_UPGRADED,
-    'SCORE': 2,
 }
 
 
@@ -100,8 +99,6 @@ def stats(abilities):
                     f"{COIN_PICKUP_RADIUS_UPGRADED if magnet else COIN_PICKUP_RADIUS} px", True))
     out.append(Stat('COIN MAGNET', MAGNET_PULL_RADIUS_UPGRADED if magnet else MAGNET_PULL_RADIUS,
                     f"{MAGNET_PULL_RADIUS_UPGRADED if magnet else MAGNET_PULL_RADIUS} px", True))
-    score = 2 if abilities.get('score_mult') else 1
-    out.append(Stat('SCORE', score, f"x{score}", True))
     return out
 
 

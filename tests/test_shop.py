@@ -63,7 +63,7 @@ def test_the_shop_and_the_locker_hold_everything_once(g):
     assert tabs["abilities"] == ["shoot", "dash", "double_jump", "trap"]
     assert tabs["skins"] == [k for k, *_ in game.SKINS]
     assert tabs["characters"] == list(game.skins.SKINS)
-    assert set(tabs["upgrades"]) == ({"armor_level", "revival_potion", "magnet_upgrade", "score_mult"}
+    assert set(tabs["upgrades"]) == ({"armor_level", "revival_potion", "magnet_upgrade"}
                                      | {c[0] for c in game.CONSUMABLES})
     everything = [k for keys in tabs.values() for k in keys]
     assert sorted(everything) == sorted(r["key"] for r in g._all_shop_rows())
@@ -93,10 +93,10 @@ def test_the_shop_opens_on_abilities(g):
 # ---- buying ------------------------------------------------------------------------
 
 def test_a_save_from_before_levels_reads_as_level_one(g):
-    g.owned_abilities.update({"shoot": True, "dash": True, "score_mult": True})
+    g.owned_abilities.update({"shoot": True, "dash": True, "magnet_upgrade": True})
     blaster = _row(g, "shoot")
     assert blaster["label"].endswith("Lv 1/4") and blaster["price"] == _price("shoot", 1)
-    assert _row(g, "score_mult")["state"] == "owned"
+    assert _row(g, "magnet_upgrade")["state"] == "owned"
 
 
 def test_levels_cost_more_each_time_and_stop_at_the_top(g):
@@ -248,8 +248,8 @@ def test_the_preview_measures_a_move_from_its_starter_level(g):
 
 
 def test_a_maxed_row_promises_nothing(g):
-    g.owned_abilities["score_mult"] = 1
-    view = g._shop_preview(_row(g, "score_mult"))
+    g.owned_abilities["magnet_upgrade"] = 1
+    view = g._shop_preview(_row(g, "magnet_upgrade"))
     assert view["changes"] == [] and view["price"] is None
 
 

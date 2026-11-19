@@ -54,7 +54,7 @@ def test_each_day_has_its_own_level():
 def g(monkeypatch, tmp_path):
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     shell = game.Game()
-    shell.owned_abilities.update({"armor_level": 3, "score_mult": 1, "revival_potion": 2, "dash": 4})
+    shell.owned_abilities.update({"armor_level": 3, "revival_potion": 2, "dash": 4})
     shell.set_mode("hunter")
     return shell
 
@@ -65,7 +65,6 @@ def test_ranked_rules_same_moves_for_everyone_and_no_upgrades(g):
     assert p.max_health == game.PLAYER_PIPS                     # no armor
     assert p.can_dash and p.can_shoot and p.can_double_jump and not p.aero_dash
     assert isinstance(g.enemy.controller, game.ScriptedChaser)  # not the Hunter
-    assert game.score_breakdown(p, g.sim.owned_abilities)["multiplier"] == 1
     assert g.revives == 0                                       # one life
 
 

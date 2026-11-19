@@ -285,7 +285,7 @@ def capture(out_dir):
     trap_times = tuple(int(g.Game.TRAP_SCENE_S * 1000 * i / 6) for i in range(6))
     own_times = {"double_jump": jet_times, "trap": trap_times}
     for key in ("shoot", "dash", "double_jump", "trap", "magnet_upgrade", "armor_level",
-                "revival_potion", "score_mult", "spare_pip", "acid"):
+                "revival_potion", "spare_pip", "acid"):
         row = next(r for r in G._all_shop_rows() if r["key"] == key)
         G._open_shop_tab(G._shop_tab_of(row))
         G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)

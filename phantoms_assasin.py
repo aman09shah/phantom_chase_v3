@@ -584,12 +584,11 @@ def score_breakdown(player, owned_abilities, level='normal'):
     # Whole metres, as the HUD and the result card show them: from fractional metres the
     # card read "502 m x 10" beside 5,024.
     distance = int(player.distance / PX_PER_M) * POINTS_PER_M
-    mult = 2 if owned_abilities.get('score_mult') else 1
     rank_bonus = getattr(player, 'rank_bonus', 0.0)     # missions: 10% a rank, never in a Daily Run
     share = DIFFICULTY.get(level, DIFFICULTY['normal'])['score']
-    return {'distance': distance, 'coins': player.coin_points, 'multiplier': mult, 'rank_bonus': rank_bonus,
+    return {'distance': distance, 'coins': player.coin_points, 'rank_bonus': rank_bonus,
             'level': share, 'level_name': level if level in DIFFICULTY else 'normal',
-            'total': int(int((distance + player.coin_points) * mult * (1 + rank_bonus)) * share)}
+            'total': int(int((distance + player.coin_points) * (1 + rank_bonus)) * share)}
 
 # ---- shop -------------------------------------------------------------------
 # (save key, name, category, levels).  Each level is (price, what it adds).  The
@@ -661,8 +660,6 @@ SHOP_BLURBS = {
                            "to carry on from where you fell. Your coins are never touched.",
     ('magnet_upgrade', 1): "Coins come to you from further off, and the magnet power-up pulls "
                            "them in from wider still.",
-    ('score_mult', 1): "Doubles the score of every run, except the Daily Run, which stays the "
-                       "same for everyone.",
     ('spare_pip', 1): "One more pip, for the next run only. It waits on the shelf until a run "
                       "uses it, and can be bought again.",
     ('spare_revive', 1): "One more revive token, for the next run only. It waits on the shelf "
@@ -694,7 +691,6 @@ SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added fro
     'armor_level': f'+{ARMOR_PIPS_PER_LEVEL} integrity pip per level',
     'revival_potion': '+1 revive token each run per level',
     'magnet_upgrade': 'wider coin collection range',
-    'score_mult': 'doubles your whole score',
 }
 
 # ---- speed ------------------------------------------------------------------
@@ -10579,6 +10575,7 @@ class Game:
         known_moves = [m for m in Player.MOVE_FLAGS if self.owned_abilities.get(m)]
         # Every move from the first run: written back once the rest of the save is read (below)
         moved_up = self._migrate_to_starter_levels()
+        moved_up = self._retire_score_mult() or moved_up
         # What this run plays with: what you own, plus any consumable it spent.  A
         # consumable must never reach owned_abilities, or one run's pip would be kept.
         self.loadout = self.owned_abilities
@@ -11284,6 +11281,43 @@ class Game:
                 owned[move] = level
                 changed = True
         return bool(data) and (changed or old)
+
+    def _retire_score_mult(self):
+        """Refund a save the Score Multiplier it bought, and halve the bests it doubled.  True if
+        the save owned it.
+
+        It pays what was paid: SCORE_MULT_OLD_PRICE if a run in the history had it before
+        SCORE_MULT_REPRICED_AT, otherwise SCORE_MULT_REFUND.  The key goes from the abilities as the
+        coins arrive, and the two are written together (Game.__init__), so it pays once.
+
+        A best on a level is halved, to within a point of what its run scored without the
+        doubling, unless the history shows it set by a run without the multiplier; the best as it
+        stood is kept as the OLD SCORING best on PROFILE.  SCORE_VERSION is not raised: that would
+        wipe every player's bests, and a run without the multiplier scores as it always did.
+        """
+        if 'score_mult' not in self.owned_abilities:
+            return False
+        if not self.owned_abilities.pop('score_mult'):
+            return True                         # a False left by an old save: nothing was paid
+        runs = history.read(RUNS_FILE)
+        repriced = datetime.datetime.fromisoformat(SCORE_MULT_REPRICED_AT)
+        early = False
+        for r in runs:
+            try:
+                if (r.get('abilities') or {}).get('score_mult') and datetime.datetime.fromisoformat(r['at']) < repriced:
+                    early = True
+                    break
+            except (AttributeError, KeyError, TypeError, ValueError):
+                continue                        # an unreadable time says nothing: the dearer price
+        self.total_coins += SCORE_MULT_OLD_PRICE if early else SCORE_MULT_REFUND
+        for level, best in self.high_scores.items():
+            setter = next((r for r in reversed(runs) if r.get('score') == best
+                           and r.get('level', 'normal') == level), None)
+            if best and (setter is None or (setter.get('abilities') or {}).get('score_mult')):
+                self.legacy_high_score = max(self.legacy_high_score, best)
+                self.high_scores[level] = best // 2
+        self.high_score = max(self.high_scores.values())
+        return True
 
     # ---- the trap: what the shell reads for it and says about it ---------------------------
 
@@ -15012,7 +15046,7 @@ class Game:
             ]),
             ("DAILY RUN, MISSIONS AND REVIVES", NEON_YELLOW, [
                 "DAILY RUN (main menu): one level a day, the same on every attempt.",
-                "  Everyone runs with the same moves: no armor, no upgrades, no Score Multiplier, one life.",
+                "  Everyone runs with the same moves: no armor, no upgrades, one life.",
                 "  Your best attempt today runs beside you as a ghost marked BEST.",
                 "  Play on consecutive days to build a streak: the first run of each day pays",
                 f"  {DAILY_STREAK_COINS} coins per day kept, up to {DAILY_STREAK_COINS * DAILY_STREAK_CAP_DAYS}"
@@ -15080,7 +15114,6 @@ class Game:
                 f"  a Cyber Gun shot or a bomb that lands on the Phantom {COMBO_STYLE_CROSSFIRE}, a Phase Shift"
                 f" you slip {COMBO_STYLE_SLIP}.",
                 "Spending coins in the shop never lowers your score.",
-                "Score Multiplier (shop) doubles the whole score.",
                 "DIFFICULTY (PLAY screen) — a run's score is its level's share: "
                 + ", ".join(self.difficulty_tag(lv) for lv in DIFFICULTIES)
                 + ". The Daily Run is always NORMAL.",
@@ -15992,13 +16025,6 @@ class Game:
                 gfx.circle(screen, NEON_YELLOW, (x, row_y - int(4 * pulse)), 17, 3)
                 gfx.circle(screen, (int(40 + 90 * pulse), int(110 + 130 * pulse), 70),
                            (x, row_y - int(4 * pulse)), 12)
-        elif key == 'score_mult':
-            shadow(mid - 70)
-            self._preview_runner((mid - 70, ground), colour, 'run', frame, scale=2.0)
-            rise = (t % 1.2) / 1.2
-            tag = text_surface("x2", 46, NEON_YELLOW)
-            tag.set_alpha(int(255 * (1 - rise)))
-            gfx.blit(screen, tag, (mid + 40, ground - 70 - rise * 46))
         else:
             pose, phase = self._preview_pose(t)
             lift = 34 * math.sin(math.pi * phase) if pose == 'jump' else 0
@@ -17005,8 +17031,6 @@ class Game:
         rows = [(f"Distance  ({dist_m:,} m x {POINTS_PER_M})", f"{b['distance']:,}"),
                 (f"Coins  ({self.player.coins_collected}, best combo {self.player.best_combo})",
                  f"+{b['coins']:,}")]
-        if b['multiplier'] > 1:
-            rows.append(("Score Multiplier", f"x{b['multiplier']}"))
         if b['rank_bonus'] > 0:                 # every multiplier in the final score is on the card
             rank = getattr(self.player, 'rank_at_start', self.missions['rank'])
             rows.append((f"Mission rank ({rank})", f"x{1 + b['rank_bonus']:g}"))

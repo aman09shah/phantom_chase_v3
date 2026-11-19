@@ -13,12 +13,12 @@ from phantom_chase import draw as gfx
 from phantom_chase.paths import resource
 
 MASTER = 64                     # the PNGs' size, px: smoothed down to wherever an icon is shown
-NAMES = ('coin', 'blaster', 'dash', 'jet', 'trap', 'armor', 'potion', 'magnet', 'mult', 'spare_pip',
+NAMES = ('coin', 'blaster', 'dash', 'jet', 'trap', 'armor', 'potion', 'magnet', 'spare_pip',
          'spare_revive', 'district_neon_row', 'district_stacks', 'district_foundry', 'district_skyway',
          'district_blackout')
 # The shop's rows, by their save keys
 SHOP = {'shoot': 'blaster', 'dash': 'dash', 'double_jump': 'jet', 'trap': 'trap', 'armor_level': 'armor',
-        'revival_potion': 'potion', 'magnet_upgrade': 'magnet', 'score_mult': 'mult', 'spare_pip': 'spare_pip',
+        'revival_potion': 'potion', 'magnet_upgrade': 'magnet', 'spare_pip': 'spare_pip',
         'spare_revive': 'spare_revive'}
 
 

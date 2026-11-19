@@ -255,7 +255,7 @@ def test_game_over_score_is_the_sum_it_shows_and_held_coins_add_nothing(g):
     before = g.sim.score
     _die(g)
     b = g._breakdown
-    assert g.score == (b["distance"] + b["coins"]) * b["multiplier"]
+    assert g.score == b["distance"] + b["coins"]
     assert g.score - before < 50, "coins held at death used to add 500 each"
     g.draw()
 

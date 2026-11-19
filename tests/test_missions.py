@@ -136,7 +136,7 @@ def test_rank_raises_the_score_of_an_ordinary_run_and_not_a_daily_run(g):
     g.start_game()
     g.player.distance = 100 * game.PX_PER_M
     b = game.score_breakdown(g.player, g.sim.owned_abilities)
-    assert b["total"] == int((b["distance"] + b["coins"]) * b["multiplier"] * (1 + M.score_bonus(4)))
+    assert b["total"] == int((b["distance"] + b["coins"]) * (1 + M.score_bonus(4)))
     g.start_daily()
     g.player.distance = 100 * game.PX_PER_M
     b = game.score_breakdown(g.player, g.sim.owned_abilities)

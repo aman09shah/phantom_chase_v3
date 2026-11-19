@@ -813,7 +813,13 @@ def level_prices(n):
     return tuple(SHOP_FIRST_PRICE * SHOP_PRICE_GROWTH ** i for i in range(n))
 
 
-SCORE_MULT_PRICE = 10_000       # it doubles the score and nothing else: a long goal, not a necessity
+# The Score Multiplier is out of the shop (Aman, 19 November).  It doubled the score and did
+# nothing else, so it was a must-buy for anyone chasing a best, and every best set before it was
+# bought counted half.  A save that owns it is refunded what it paid, once (Game._retire_score_mult):
+# 200 if the run history shows it owned before the price went up (571739d), otherwise 10,000.
+SCORE_MULT_REFUND = 10_000                          # its price from 23 October
+SCORE_MULT_OLD_PRICE = 200                          # ...and before then
+SCORE_MULT_REPRICED_AT = '2026-10-23T12:17:09+05:30'
 
 
 SHOP_ITEMS = (
@@ -852,8 +858,6 @@ SHOP_ITEMS = (
      tuple((price, '+1 revive token at the start of every run') for price in level_prices(3))),
     ('magnet_upgrade', 'Coin Magnet+', 'upgrade', (
         (level_prices(1)[0], 'Wider coin collection range'),)),
-    ('score_mult', 'Score Multiplier', 'upgrade', (
-        (SCORE_MULT_PRICE, 'Doubles your score (not in the Daily Run)'),)),
 )
 # Perks -- Overclock, Featherweight and Ironclad, each a trade of one thing for another --
 # are out of the game for now, and may come back with the economy rework (their tables and

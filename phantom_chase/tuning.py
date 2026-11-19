@@ -900,9 +900,12 @@ DEFAULT_BLASTER_SKIN = BLASTER_SKINS[0][0]
 # Run, which swaps the whole loadout for DAILY_LOADOUT.
 CONSUMABLE_MAX_STOCK = 3   # hoarding 65 runs' worth of pips is not spending, it is shopping once
 CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it adds))
-    # Half a run for a pip, three quarters for a revive: worth it on a run that matters, not on every one
-    ('spare_pip', 'Spare Pip', 'One more integrity pip, for one run', 350, ('armor_level', 1)),
-    ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 500, ('revival_potion', 1)),
+    # Each is on sale only once the line it adds to is at its top level (Aman, 19 November): before
+    # then, that line's next level was the better buy -- a revive for one run cost 83% of a revive
+    # every run for good (the price review).  Priced x2 with the shop: worth it on a run that
+    # matters, not on every one.
+    ('spare_pip', 'Spare Pip', 'One more integrity pip, for one run', 700, ('armor_level', 1)),
+    ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 1000, ('revival_potion', 1)),
 )
 
 # ---- difficulty (single player) ------------------------------------------------------------------

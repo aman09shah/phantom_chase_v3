@@ -14729,8 +14729,12 @@ class Game:
         """
         rows = []
         # The shelf goes first: for a player who has bought everything else, it is
-        # the only part of this screen with anything left to do.
-        for key, name, desc, price, _ in CONSUMABLES:
+        # the only part of this screen with anything left to do.  A consumable is only on it
+        # once the line it adds to is at its top level (CONSUMABLES): until then, no row at all.
+        tops = {key: len(levels) for key, _n, _c, levels in SHOP_ITEMS}
+        for key, name, desc, price, (slot, _amount) in CONSUMABLES:
+            if self._owned_level(slot) < tops[slot]:
+                continue
             held = self.stock(key)
             full = held >= CONSUMABLE_MAX_STOCK
             rows.append({'key': key, 'category': 'consumable', 'state': 'max' if full else 'buy',
@@ -15125,8 +15129,9 @@ class Game:
             ] + [
                 f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  how you look, and nothing else.",
             ] + [
-                f"{name}  ({price})  —  {desc.lower()}; buy it again for the next one"
-                for _, name, desc, price, _ in CONSUMABLES
+                f"{name}  ({price})  —  {desc.lower()}; buy it again for the next one."
+                f"  On sale once {next(n for k, n, _c, _l in SHOP_ITEMS if k == slot)} is at its top level."
+                for _, name, desc, price, (slot, _) in CONSUMABLES
             ] + [
                 f"  Consumables are spent by the run that follows, up to {CONSUMABLE_MAX_STOCK} of each"
                 " on the shelf, and none of them reach the Daily Run.",

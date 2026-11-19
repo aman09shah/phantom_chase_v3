@@ -130,6 +130,7 @@ def test_a_purchase_pops_the_pip_it_filled_and_the_pop_goes(g):
 
 def test_a_row_without_pips_pops_its_icon(g):
     g.total_coins = 10_000
+    g.owned_abilities["armor_level"] = len(next(lv for k, *_, lv in game.SHOP_ITEMS if k == "armor_level"))
     g._open_shop_tab("upgrades")
     _buy(g, "spare_pip", at_ms=1_000)
     assert g.shop_pop(1.2)[:2] == ("spare_pip", None)

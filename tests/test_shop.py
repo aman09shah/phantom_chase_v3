@@ -44,6 +44,15 @@ def _row(g, key):
     return next(r for r in g._all_shop_rows() if r["key"] == key)
 
 
+def _top(key):
+    return len(next(levels for k, _n, _c, levels in game.SHOP_ITEMS if k == key))
+
+
+def _max_shelf_lines(g):
+    """Every line a consumable adds to, at its top level: what puts the shelf on sale."""
+    g.owned_abilities.update({slot: _top(slot) for *_, (slot, _amount) in game.CONSUMABLES})
+
+
 def _each_row(g):
     """(index, row) for every row of every tab, with that tab open: what a player can reach."""
     for tab, _ in game.SHOP_TABS + game.LOCKER_TABS:          # the shop's tabs and the LOCKER's
@@ -55,6 +64,7 @@ def _each_row(g):
 
 def test_the_shop_and_the_locker_hold_everything_once(g):
     """The shop is ABILITIES and UPGRADES; skins went to the LOCKER, with the characters."""
+    _max_shelf_lines(g)
     tabs = {}
     for tab, _ in game.SHOP_TABS + game.LOCKER_TABS:
         g._open_shop_tab(tab)
@@ -141,8 +151,8 @@ def test_skins_buy_then_equip(g):
 def test_something_is_for_sale_within_a_few_first_runs():
     # The moves themselves are earned by distance, so the shop has to offer something within
     # a few runs of a new player's (a first level costs about one of Aman's runs: test_economy).
+    # (The shelf is not counted: it is on sale only once its lines are maxed.)
     cheapest = min(price for _, _, _, levels in game.SHOP_ITEMS for price, _ in levels if price)
-    cheapest = min(cheapest, *(c[3] for c in game.CONSUMABLES))
     assert cheapest <= 3 * game.NEW_PLAYER_RUN_COINS
 
 
@@ -262,6 +272,7 @@ def test_a_consumable_says_it_is_for_one_run(g):
 
 
 def test_the_preview_counts_what_is_left_and_what_is_short(g):
+    _max_shelf_lines(g)
     price = _row(g, "spare_pip")["price"]
     g.total_coins = 1_000 + price
     assert g._shop_preview(_row(g, "spare_pip"))["left"] == 1_000
@@ -289,6 +300,7 @@ def test_the_pose_phase_runs_from_the_start_of_each_pose_to_its_end(g):
 
 def test_a_consumable_can_be_bought_again_and_again(g):
     """The shelf is the only spend that cannot run out, so buying is never the end of it."""
+    _max_shelf_lines(g)
     g.total_coins = 10_000
     row = _row(g, "spare_pip")
     price, spent = row["price"], 0
@@ -299,6 +311,24 @@ def test_a_consumable_can_be_bought_again_and_again(g):
     assert g.total_coins == 10_000 - spent
     assert _row(g, "spare_pip")["state"] == "max"       # ...up to what the shelf holds
     assert not g._buy(_row(g, "spare_pip"))
+
+
+def test_a_spare_is_on_sale_only_once_its_line_is_maxed(g):
+    """A revive for one run cost most of a revive every run for good, so until the line is full
+    there is no row for it at all; at the top level it is shown, and it can be bought."""
+    for key, _name, _desc, price, (slot, _amount) in game.CONSUMABLES:
+        g.owned_abilities.clear()
+        g.owned_abilities[slot] = _top(slot) - 1
+        g.total_coins = price
+        for tab, _ in game.SHOP_TABS:
+            g._open_shop_tab(tab)
+            assert key not in [r["key"] for r in g._shop_rows()], (key, tab)
+        assert key not in [r["key"] for r in g._all_shop_rows()]
+        g.owned_abilities[slot] = _top(slot)
+        g._open_shop_tab("upgrades")
+        row = next(r for r in g._shop_rows() if r["key"] == key)
+        assert (row["state"], row["price"]) == ("buy", price)
+        assert g._buy(row) and g.stock(key) == 1 and g.total_coins == 0
 
 
 def test_a_run_spends_one_of_each_and_gives_the_pip_back_after(g):

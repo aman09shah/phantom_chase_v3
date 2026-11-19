@@ -286,6 +286,8 @@ def capture(out_dir):
     own_times = {"double_jump": jet_times, "trap": trap_times}
     for key in ("shoot", "dash", "double_jump", "trap", "magnet_upgrade", "armor_level",
                 "revival_potion", "spare_pip", "acid"):
+        if key == "spare_pip":
+            G.owned_abilities["armor_level"] = 4        # the Spare Pip is on sale once the armour is maxed
         row = next(r for r in G._all_shop_rows() if r["key"] == key)
         G._open_shop_tab(G._shop_tab_of(row))
         G._shop_selected = [r["key"] for r in G._shop_rows()].index(key)

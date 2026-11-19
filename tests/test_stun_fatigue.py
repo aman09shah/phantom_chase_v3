@@ -162,14 +162,6 @@ def test_a_blaster_stun_soon_after_another_is_resisted_and_its_stack_adds_in_ful
 
 # ---- getting up -------------------------------------------------------------------------------------
 
-def test_after_a_stun_it_takes_a_moment_to_get_up():
-    sim = _sim()
-    e = sim.enemy
-    e.stun(tuning.CROSSFIRE_STUN)
-    _free(sim)
-    assert e.getup > 0
-
-
 def test_a_blaster_flinch_is_too_short_to_need_getting_up_from():
     sim = _sim()
     e = sim.enemy
@@ -211,8 +203,10 @@ def _bare(s):
     return s
 
 
-def _empty_after(stun, level='normal'):
-    """Seconds the street is empty after a point-blank stun, the runner at full speed on a bare street."""
+def _back_after(what, level='normal'):
+    """Seconds from a point-blank hit until the Phantom is back on the screen, the runner at full speed
+    on a bare street: the room the hit earned.  *what* is a 1 s blaster stun, the trap, or a 3 s lock
+    (a stun and two stacks on it)."""
     set_seed(5)
     s = _bare(make_sim(dict(maxed_loadout())))
     s.play_level = level
@@ -226,28 +220,89 @@ def _empty_after(stun, level='normal'):
         s.step(1 / 60, NONE)
     p, e = s.player, s.enemy
     e.world_x, e.y, e.vx, e.knockback = p.world_x - 80, float(game.GROUND_Y), 0.0, 0
-    e.stun(stun)
-    off = 0
-    for _ in range(60 * 20):
+    if what == 'trap':
+        s._jam(e, s._events())
+    else:
+        e.stun(tuning.FIREBALL_STUN_STARTER if what == 'stun' else tuning.FIREBALL_STUN)
+        if what == 'lock':
+            e.blast_stack = 1
+            e._stack_hit(s.particles, s.sound)
+            e._stack_hit(s.particles, s.sound)
+    gone = False
+    for f in range(1, 60 * 20):
         s.player.health = s.player.max_health
         e.ability_timer = 10 ** 6
         s.step(1 / 60, NONE)
-        if e.world_x + e.width / 2 < s.camera.get_x():
-            off += 1
-        elif off:
-            return off / 60
-    return off / 60
+        seen = e.world_x + e.width / 2 >= s.camera.get_x()
+        gone = gone or not seen
+        if gone and seen:
+            return f / 60
+    return f / 60
 
 
-def test_a_one_second_stun_leaves_the_street_empty_for_a_moment_not_a_blink():
-    """It was 0.65 s: back on the screen before the runner had seen it go."""
-    assert 1.4 <= _empty_after(60) <= 2.2
+def _stunned_on_bare_street(behind, stun):
+    set_seed(5)
+    s = _bare(make_sim(dict(STARTER_LOADOUT)).reset(seed=5))
+    s.game_time = 60.0
+    for _ in range(60):
+        s.enemy.ability_timer = 10 ** 6
+        s.step(1 / 60, NONE)
+    p, e = s.player, s.enemy
+    e.world_x, e.y, e.vx, e.knockback = p.world_x - behind, float(game.GROUND_Y), 0.0, 0
+    e.can_shoot = False
+    e.stun(stun)
+    for _ in range(stun):
+        e.ability_timer = 10 ** 6
+        s.step(1 / 60, NONE)
+    return s
+
+
+def _in_sight(s):
+    return s.enemy.world_x + s.enemy.width / 2 >= s.camera.get_x()
+
+
+def test_after_a_stun_on_the_screen_it_is_seen_taking_a_moment_to_get_up():
+    """The stumble is drawn to explain a slow Phantom: where the runner can see it, it plays."""
+    s = _stunned_on_bare_street(20, tuning.PHANTOM_GETUP_MIN)
+    _step(s, 2)
+    assert _in_sight(s) and s.enemy.getup > 0
+
+
+def test_out_of_sight_it_does_not_get_up_but_chases_at_its_capped_catch_up():
+    """Critic, round 2: on NORMAL the Phantom spent 22% of a run getting up out of sight, at 40% of its
+    pace, where nobody saw the stumble that cost it the ground: the street was empty for nothing.  Out
+    of sight it now chases at its catch-up, never above PHANTOM_CATCHUP_MULT its sprint."""
+    s = _stunned_on_bare_street(game.SPAWN_X + 300, tuning.CROSSFIRE_STUN)
+    e = s.enemy
+    assert not _in_sight(s)
+    top = 0.0
+    for _ in range(40):
+        _step(s)
+        if _in_sight(s):
+            break
+        assert e.getup == 0 or e.getup >= tuning.PHANTOM_GETUP_FRAMES - 1     # a frame at most
+        top = max(top, abs(e.vx) / (e.speed * e.sprint_mult))
+    assert 1.0 < top <= tuning.PHANTOM_CATCHUP_MULT + 1e-6
+
+
+def test_a_one_second_stun_earns_a_moment_of_street_not_a_blink():
+    """It was back 0.65 s after a 1 s stun ended, before the runner had seen it go (Aman, 16 November:
+    "it still catches up in the very next moment").  Out of sight it no longer stumbles where nobody
+    sees it (critic, round 2), so the room is what the stun and its capped catch-up leave: from the
+    hit, at least 1.5 s before it is back."""
+    assert tuning.FIREBALL_STUN_STARTER == 60
+    assert 1.5 <= _back_after('stun') <= 2.5
+
+
+def test_a_trap_or_a_long_lock_earns_more_room_than_a_one_second_stun():
+    stun = _back_after('stun')
+    assert _back_after('trap') > stun and _back_after('lock') > stun
 
 
 def test_on_hard_it_shakes_the_stun_off_sooner_but_is_still_gone_a_moment_not_a_blink():
-    """HARD's Phantom serves DIFFICULTY['hard']['stun'] of a stun (Aman, 18 November): the street it
-    leaves is emptier for less long than NORMAL's, and still longer than the 0.65 s blink it was."""
-    assert 1.0 <= _empty_after(60, 'hard') < _empty_after(60)
+    """HARD's Phantom serves DIFFICULTY['hard']['stun'] of a stun (Aman, 18 November): it is back
+    sooner than NORMAL's, and still not in the very next moment."""
+    assert 1.0 <= _back_after('stun', 'hard') < _back_after('stun')
 
 
 # ---- RESISTED, said over it --------------------------------------------------------------------------

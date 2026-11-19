@@ -69,12 +69,14 @@ def test_out_of_sight_it_is_never_more_than_a_believable_share_faster_than_its_s
     sim.play_level = level
     sim.reset(seed=11)
     bot = bots.RunnerBot('normal', 3)
-    top, unseen = 0.0, 0
+    top, unseen, since_rage = 0.0, 0, 999
     for _ in range(90 * 60):
         if sim.step(1 / 60, bot(sim, sim.seats[0]))['died']:
             break
         e = sim.enemy
-        if e.world_x + e.width / 2 < sim.camera.get_x() and e.stunned <= 0 and e.fleeing <= 0:
+        since_rage = 0 if e.rage_active else since_rage + 1     # a rage is its own pace, and its speed is shed after
+        if (e.world_x + e.width / 2 < sim.camera.get_x() and e.stunned <= 0 and e.fleeing <= 0
+                and since_rage > 30):
             unseen += 1
             top = max(top, abs(e.vx) / (e.speed * e.sprint_mult))
     assert unseen > 120                                         # it was out of sight, and ran

@@ -320,8 +320,10 @@ PHANTOM_CATCHUP_RAMP = 450
 # a catch-up too fast to believe, out of sight.
 PHANTOM_LEASH_PX = 800
 # Out of a stun of at least PHANTOM_GETUP_MIN frames it gets up: for PHANTOM_GETUP_FRAMES it runs at
-# PHANTOM_GETUP_SLOW of its pace, easing back to full, with no catch-up, drawn stumbling.  A 1 s
-# point-blank stun opens ~5.6 m, so without it the street was empty for 0.65 s after one.
+# PHANTOM_GETUP_SLOW of its pace, easing back to full, with no catch-up, drawn stumbling -- only while
+# it is on the screen.  Out of sight it chases at its catch-up instead: played there (critic, 19
+# November) it was 22% of a NORMAL run, a stumble nobody saw, and the Phantom was on screen 33% of a
+# run.  Without it there a 1 s point-blank stun still keeps it off the street ~1.6 s from the hit.
 PHANTOM_GETUP_FRAMES = 90
 PHANTOM_GETUP_SLOW = 0.4
 PHANTOM_GETUP_MIN = 30
@@ -920,8 +922,11 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # the trap's, a perfect dash's, the street's: HARD's shakes them off sooner.  The trap's throw and its
 # jam are whole, so the trap is still the trap, and getting up takes as long.  Not much less: at 0.75 a
 # 1 s point-blank stun left the street empty for 0.75 s against NORMAL's 1.85, back as Aman found it.
-# 'dodge' is the chance it hops a blaster bolt fired at it (PHANTOM_DODGE_*): HARD's slips about one in
-# three, never a counter on its wind-up and never two in a row.
+# 'dodge' is the chance it hops a blaster bolt fired at it (PHANTOM_DODGE_*), and only one it can: on its
+# feet, not winding up (a counter always lands), not from too near, never two in a row.  HARD's is about
+# one in three of those, which over a run is about one bolt in twelve of all fired at it (8.6% against
+# the NORMAL bot over 200 runs, 19 November): the rest reach it off its feet, winding up, too near, or
+# just after a dodge.
 # 'catchup' is the share of PHANTOM_CATCHUP_MULT's extra it makes out of sight.  HARD's was 1.5 and
 # then 1.2 (Aman: "it shouldnt be just the very unrealistic catchup speed to make the hard mode
 # hard"): it is NORMAL's now, and only EASY's is less.

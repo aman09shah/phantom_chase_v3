@@ -9368,6 +9368,7 @@ class SimCore:
                 e.unseen = 0
             else:
                 e.unseen += 1
+                e.getup = 0         # its stumble is for the runner to see: out of sight it chases (capped)
         if e.pad_fired is not None:     # it took a pad: heard and seen as the runner's is
             pad = e.pad_fired
             self.sound.play('launch')

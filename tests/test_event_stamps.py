@@ -27,7 +27,7 @@ def _words(g, e, now):
         return lambda a: (setattr(g, '_crossfire_at', (kind, now - a)), setattr(g, '_crossfire_stack', stack))
     return [
         ("crossfire", crossfire('gun')), ("shield", crossfire('shield')), ("spikes", crossfire('spikes')),
-        ("vent", crossfire('vent')), ("point_blank", crossfire('point_blank')), ("counter", crossfire('counter')),
+        ("vent", crossfire('vent')), ("slip", crossfire('slip')), ("point_blank", crossfire('point_blank')), ("counter", crossfire('counter')),
         ("overload", crossfire('counter', 3)),
         ("blasted", lambda a: (setattr(g, '_jam_word', ('phantom', now - a)), setattr(e, 'jammed', 50))),
         ("resisted", lambda a: setattr(g, '_resist_at', now - a)),

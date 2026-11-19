@@ -3015,6 +3015,7 @@ class ChaserEnemy:
         self.erupt_y = float(GROUND_Y)  # ...and the street's top there
         self._rift_from = None          # how far the rift had to run when it went under, and in how long
         self._rift_frames = 1
+        self.seized = False             # caught as its eruption came up: the hit lands as it tops out
         self._rift_trail = deque()      # where the runner has been, its last frames: their pace sets the mark's lead
         self.phase_event = None         # 'mark', 'erupt', 'caught' or 'dodged', for the sim to pass on
         self.shield_blasted = False     # a catch just went off on the runner's shield, for the sim
@@ -3541,7 +3542,7 @@ class ChaserEnemy:
         elif chosen == 'phase_shift':
             self.ability_timer = PHASE_DIVE_FRAMES + PHASE_MARK_FRAMES + PHASE_ERUPT_FRAMES
             self.phase_shift_active = True
-            self._rift_from, self.erupt_y = None, float(GROUND_Y)
+            self._rift_from, self.erupt_y, self.seized = None, float(GROUND_Y), False
             self.ability_announce = "PHASE SHIFT!"
         self.ability_cooldown = PHANTOM_ABILITY_COOLDOWN  # after each ability ends
         self.announce_timer = 90
@@ -4219,13 +4220,19 @@ class ChaserEnemy:
         """Catch the player if close enough.  True if it did."""
         if self.stunned > 0 or self.attack_cooldown > 0 or self.buried: return False
         if self.erupting:       # what is over its mark as it comes up: it is past them after that
-            reached = (self.ability_timer == PHASE_ERUPT_FRAMES
-                       and self.erupt_rect(player).colliderect(player.get_rect()))
+            if (self.ability_timer == PHASE_ERUPT_FRAMES and player.invincible == 0
+                    and self.erupt_rect(player).colliderect(player.get_rect())):
+                self.seized = True      # thrown up with the pillar: the hit lands as it tops out
+                player.vy, player.on_ground = min(player.vy, PHASE_THROW_VY), False
+            if not self.seized or self.ability_timer > 1:
+                return False
+            reached, player.invincible = True, 0
         else:
             reached = self.get_dist(player)[0] < 40
         if reached and player.invincible == 0:
             self.contact_count += 1   # reward signal (env diffs this)
             if self.erupting:           # it came up into them: the Phase Shift is over, and no miss
+                self.seized = False
                 self._end_ability()
                 self.phase_event = 'caught'
             shielded = player.absorb()
@@ -11313,8 +11320,12 @@ class Game:
         """A Cyber Gun shot or a bomb landed on the Phantom, a spike bed sprang on it, or its catch
         went off on a shield: said over it, with a hitstop."""
         what = (events['crossfire'] or ('shield' if events['shield'] == 'blast' else None)
-                or (events['blaster'] if events['blaster'] in ('counter', 'point_blank') else None))
-        if what:
+                or (events['blaster'] if events['blaster'] in ('counter', 'point_blank') else None)
+                or ('slip' if events['phase'] == 'dodged' else None))
+        if what == 'slip':              # its eruption got out of the way of: held as a perfect dash is
+            self._crossfire_at, self._crossfire_stack = (what, self.game_time), 0
+            self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
+        elif what:
             stack = events['blaster_stack'] if what == events['blaster'] else 0
             # each stack says it again, bigger, and holds the world longer: the lock longest, with a flash
             self._crossfire_at = (what, self.game_time)
@@ -11326,7 +11337,7 @@ class Game:
 
     BLASTER_WORDS: ClassVar[dict] = {'counter': "COUNTER!", 'point_blank': "POINT BLANK!"}
     EVENT_WORDS: ClassVar[dict] = {'crossfire': "CROSSFIRE!", 'shield': "SHIELD BLAST!", 'spikes': "SPIKED!",
-                                   'vent': "DOWNDRAFT!"}
+                                   'vent': "DOWNDRAFT!", 'slip': "SLIPPED!"}
 
     def _stamp_clear(self):
         """The runner and the Phantoms on the screen, as screen rects: what a stamped word keeps off."""

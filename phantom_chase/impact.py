@@ -44,6 +44,7 @@ STYLES = {
     'adrenaline': ((255, 70, 200), 'bolt'),
     'resisted': ((200, 220, 255), 'shield_cracked'),
     'reversal': (None, 'chevrons'),               # the Reversal's yellow, given by the game
+    'slip': ((230, 120, 255), 'slip'),            # a Phase Shift's violet: its pillar got out of the way of
 }
 
 
@@ -114,7 +115,19 @@ def _chevrons(surf, c, x, y, s, colour):
         gfx.lines(surf, colour, False, pts, max(3, int(s * 0.18)))
 
 
-PAINTERS = {'spike': _spike, 'vent': _vent, 'crosshair': _crosshair, 'bullseye': _bullseye,
+def _slip(surf, c, x, y, s, colour):
+    pillar = (x - s * 0.02, y - s * 0.58, s * 0.26, s * 0.92)   # its pillar, come up empty...
+    gfx.rect(surf, colour, pillar)
+    gfx.rect(surf, SHINE, (pillar[0] + s * 0.08, pillar[1], s * 0.08, pillar[3]))
+    w = max(3, int(s * 0.16))                     # ...and the runner gone past it
+    path = [(x - s * 0.62, y + s * 0.42), (x - s * 0.1, y + s * 0.5), (x + s * 0.42, y + s * 0.4)]
+    gfx.lines(surf, EDGE, False, path, w + 2)
+    gfx.lines(surf, SHINE, False, path, w)
+    tip = (x + s * 0.62, y + s * 0.3)
+    gfx.polygon(surf, SHINE, [tip, (x + s * 0.3, y + s * 0.2), (x + s * 0.4, y + s * 0.6)])
+
+
+PAINTERS = {'slip': _slip, 'spike': _spike, 'vent': _vent, 'crosshair': _crosshair, 'bullseye': _bullseye,
             'counter': _counter, 'bolt': _bolt, 'shield': _shield, 'shield_cracked': _shield_cracked,
             'chevrons': _chevrons}
 

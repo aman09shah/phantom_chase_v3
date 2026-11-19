@@ -392,6 +392,7 @@ PHASE_ERUPT_WIDTH = 50          # what it catches coming up: this wide...
 PHASE_ERUPT_STREET_WIDTH = 70   # ...this wide round a runner on the street, the one it is aimed at...
 PHASE_ERUPT_HEIGHT = 150        # ...and this far off the street: it is thrown to the top of it
 PHASE_SPENT_FRAMES = 60         # missed, it is down this long: a perfect dash's worth
+PHASE_THROW_VY = -12.0          # caught, the runner is thrown up with the pillar, and the hit lands as it tops out
 # Its lead is the runner's own pace as the dive ends, not full speed: walls and jumps hold a runner
 # up, and a full-speed lead came up far ahead of all ten a NORMAL bot met in real runs.  It was the
 # pace over the whole dive, which put a runner held up early short of the mark, and two in three who

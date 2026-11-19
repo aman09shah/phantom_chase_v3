@@ -197,6 +197,21 @@ def test_a_runner_who_just_runs_on_is_caught_as_it_erupts(sim):
     assert not e.phase_shift_active and not e.buried
 
 
+def test_caught_the_runner_is_thrown_up_with_its_pillar_before_the_hit_lands(sim):
+    """The eruption was cut on its first frame by the catch, so the pillar the mark warned of was
+    never seen to come up: the hit lands as it tops out, the runner carried up off the street."""
+    e, p = _phase(sim), sim.player
+    health, at = p.health, {}
+    for f in range(DIVE + MARK + ERUPT + 2):
+        what = sim.step(1 / 60, NONE)['phase']
+        if what:
+            at[what] = (f, p.y)
+        if p.health < health:
+            break
+    assert at['caught'][0] - at['erupt'][0] == ERUPT - 1           # the whole eruption plays first
+    assert at['caught'][1] < game.GROUND_Y - 20                     # ...with them up in it
+
+
 def test_its_pillar_is_taller_than_a_jump(sim):
     """A runner here is in the air half the time: waist high (45 px), it came up under ten of a
     NORMAL bot's jumps in real runs and caught none of them."""
@@ -245,9 +260,9 @@ def test_a_runner_up_on_a_ledge_is_out_of_its_reach(sim):
     e.world_x = e.erupt_x = p.world_x
     assert e.erupting
     p.y = game.GROUND_Y - tuning.PHASE_ERUPT_HEIGHT - 4
-    assert not e.check_contact(p, sim.sound, NullParticles(), sim.camera)
+    assert not _erupts_on(sim, e, p)
     p.y = float(game.GROUND_Y)
-    assert e.check_contact(p, sim.sound, NullParticles(), sim.camera)
+    assert _erupts_on(sim, e, p)
 
 
 def test_a_shield_takes_the_eruption(sim):
@@ -339,3 +354,23 @@ def test_the_banner_says_where_it_is_and_what_to_do():
     colour, words = game.ChaserEnemy.ability_text('PHASE SHIFT!')
     assert 'UNDER THE STREET' in words and 'OFF ITS MARK' in words and 'WALLS' not in words
     assert game.ChaserEnemy.ability_text('SHIELD BREAK!')[1] == ''
+
+
+# ---- a dodge, said ---------------------------------------------------------------------------
+
+def test_a_dodge_is_stamped_slipped_over_it_and_held_as_a_perfect_dash(tmp_path, monkeypatch):
+    """COUNTER!, SPIKED! and CROSSFIRE! were each said; a dodged Phase Shift paid style and said
+    nothing."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "slip_save.json"))
+    g = game.Game()
+    g.start_game()
+    g.state = game.STATE_PLAYING
+    g._hitstop = 0
+    events = g.sim._events()
+    events['phase'] = 'dodged'
+    g._crossfire_news(events)
+    assert g._hitstop == game.HITSTOP_PERFECT
+    said = []
+    monkeypatch.setattr(game.impact, "draw", lambda surface, text, size, colour, icon, *a, **k: said.append((text, icon)))
+    g._draw_crossfire()
+    assert said == [("SLIPPED!", game.impact.STYLES['slip'][1])]

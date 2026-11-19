@@ -102,8 +102,23 @@ def test_the_guide_gives_the_combos_tiers_and_style_from_the_constants(g, monkey
     assert "A hit that costs a pip ends it" in text
     monkeypatch.setattr(game, "COMBO_TIERS", (11, 22, 33, 44))
     monkeypatch.setattr(game, "COMBO_STYLE_PERFECT", 9)
+    monkeypatch.setattr(game, "COMBO_STYLE_SLIP", 7)
     text = _guide(g)
-    assert "x5 from 44" in text and "a perfect dash adds 9" in text
+    assert "x5 from 44" in text and "a perfect dash adds 9" in text and "a Phase Shift you slip 7" in text
+
+
+def test_the_guide_says_from_how_far_in_the_phantom_has_phase_shift(g, monkeypatch):
+    """It gave the trick's timings but not when it starts: the metres are where the Phantom is
+    first given it, from the constants."""
+    for level in (game.PHASE_SHIFT_FROM_LEVEL, 2):
+        monkeypatch.setattr(game, "PHASE_SHIFT_FROM_LEVEL", level)
+        metres = g.phase_shift_from_m()
+        e = game.ChaserEnemy(0, game.GROUND_Y)
+        given = lambda m: 'phase_shift' in {e._next_trick(int(m * game.PX_PER_M / game.DIFFICULTY_STEP_PX), None)
+                                            for _ in range(len(e.ABILITY_CYCLE))}
+        assert given(metres) and not given(metres - 1)
+        text = " ".join(_guide(g).split())
+        assert f"From {metres} m: Phantom drops under the street" in text
 
 
 def test_the_guide_teaches_holdback_with_the_games_full_speed(g, monkeypatch):

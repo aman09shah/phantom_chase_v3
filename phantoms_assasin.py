@@ -11395,6 +11395,12 @@ class Game:
             if stack >= BLASTER_LOCK_STACK:
                 self._lock_flash_at = self.game_time
 
+    @staticmethod
+    def phase_shift_from_m():
+        """The metres a run is at when the Phantom first has Phase Shift: past PHASE_SHIFT_FROM_LEVEL,
+        a level every DIFFICULTY_STEP_PX."""
+        return round((PHASE_SHIFT_FROM_LEVEL + 1) * DIFFICULTY_STEP_PX / PX_PER_M)
+
     BLASTER_WORDS: ClassVar[dict] = {'counter': "COUNTER!", 'point_blank': "POINT BLANK!"}
     EVENT_WORDS: ClassVar[dict] = {'crossfire': "CROSSFIRE!", 'shield': "SHIELD BLAST!", 'spikes': "SPIKED!",
                                    'vent': "DOWNDRAFT!", 'slip': "SLIPPED!"}
@@ -14940,9 +14946,10 @@ class Game:
                 "STEALTH MODE   — Phantom fades to a faint outline; listen for it",
                 f"RAGE BURST     — Phantom gets {RAGE_SPEED_MULT:g}x speed for {RAGE_FRAMES / 60:.0f} seconds",
                 "                    (only once you have the dash to answer it with)",
-                "PHASE SHIFT    — Phantom drops under the street and runs ahead as a rift, then",
-                f"                    erupts through its mark {PHASE_MARK_FRAMES / 60:g} s later, higher than a jump: hold back",
-                f"                    short of it, dash past it or be up above it, and it is down {PHASE_SPENT_FRAMES / 60:g} s.",
+                f"PHASE SHIFT    — From {self.phase_shift_from_m()} m: Phantom drops under the street and runs ahead",
+                "                    as a rift to a mark where you will be at full speed, and erupts through it",
+                f"                    {PHASE_MARK_FRAMES / 60:g} s later, higher than a jump: hold back short of it, dash past it",
+                f"                    or be up above it, and it is down {PHASE_SPENT_FRAMES / 60:g} s.",
                 "",
                 f"JAMMED         — A trap you throw blasts it back and stops all of it for {TRAP_JAM_S:g} s: no stealth,",
                 "                    rage, phase or shots, and the one it is using ends at once.",
@@ -15042,7 +15049,8 @@ class Game:
                 f"  STYLE: a coin over a gap or off a launch pad counts {COMBO_STYLE_AIR}; a perfect dash adds"
                 f" {COMBO_STYLE_PERFECT},",
                 f"  a trap that jams the Phantom {COMBO_STYLE_JAM}, a laser gate you hold back through {COMBO_STYLE_GATE},",
-                f"  a Cyber Gun shot or a bomb that lands on the Phantom {COMBO_STYLE_CROSSFIRE}.",
+                f"  a Cyber Gun shot or a bomb that lands on the Phantom {COMBO_STYLE_CROSSFIRE}, a Phase Shift"
+                f" you slip {COMBO_STYLE_SLIP}.",
                 "Spending coins in the shop never lowers your score.",
                 "Score Multiplier (shop) doubles the whole score.",
                 "DIFFICULTY (PLAY screen) — a run's score is its level's share: "

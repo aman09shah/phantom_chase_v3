@@ -32,6 +32,7 @@ def g(shell):
     """The shared Game, returned to a clean main menu for each test."""
     shell.total_coins = 0
     shell.high_score = 0
+    shell.high_scores = dict.fromkeys(game.DIFFICULTIES, 0)
     shell.owned_abilities.clear()
     shell.settings = dict(game.DEFAULT_SETTINGS)
     shell.stats = dict(game.DEFAULT_STATS)

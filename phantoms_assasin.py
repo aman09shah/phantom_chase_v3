@@ -10569,6 +10569,7 @@ class Game:
             self.high_score = 0
         else:
             self.legacy_high_score = self.save_data.get('legacy_high_score', 0)
+        self.high_scores = self._load_bests()
         self.total_coins = self.save_data.get('total_coins', 0)
         self.characters_all = bool(self.save_data.get(unlocks.ALL, False))   # the developer panel's: the whole roster
         self.owned_abilities = self.save_data.get('abilities', {})
@@ -12948,6 +12949,21 @@ class Game:
             self._reset_armed = True
             self.settings_menu.buttons['reset']['text'] = "CONFIRM: ERASE ALL?"
 
+    def _load_bests(self):
+        """Each difficulty's own best.  A save from before they were kept apart gives its best to the
+        level the run history says it was set on, else NORMAL's: a best is never lost.  (Under old
+        scoring, high_score is 0 here and every level starts afresh.)"""
+        bests = dict.fromkeys(DIFFICULTIES, 0)
+        saved = self.save_data.get('high_score_by_level')
+        if self.high_score and isinstance(saved, dict):
+            bests.update({lv: int(saved[lv]) for lv in DIFFICULTIES if isinstance(saved.get(lv), (int, float))})
+        elif self.high_score:
+            level = next((r['level'] for r in reversed(history.read(RUNS_FILE))
+                          if r.get('score') == self.high_score and r.get('level') in bests), 'normal')
+            bests[level] = self.high_score
+        self.high_score = max(self.high_score, *bests.values())
+        return bests
+
     def _disarm_reset(self):
         self._reset_armed = False
         self.settings_menu.buttons['reset']['text'] = "RESET PROGRESS"
@@ -12956,6 +12972,7 @@ class Game:
         """Erase coins, purchases, high scores and stats.  Settings and bindings stay."""
         self.total_coins = 0
         self.high_score = self.legacy_high_score = 0
+        self.high_scores = dict.fromkeys(DIFFICULTIES, 0)
         self.owned_abilities.clear()          # the sim holds this same dict
         self.owned_abilities.update(STARTER_LOADOUT)   # a new player's start: every move, as a new save has
         self.stats = dict(DEFAULT_STATS)
@@ -13649,8 +13666,8 @@ class Game:
         bank_was = self.total_coins             # the card pours what this run brings into the bank
         self._breakdown = score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
         # Compared *before* saving: _save() raises the high score to this score,
-        # which is why "NEW HIGH SCORE" could never appear.
-        self._new_high_score = self.score > self.high_score
+        # which is why "NEW HIGH SCORE" could never appear.  Against this level's own best.
+        self._new_high_score = self.score > self.high_scores.get(self.sim.play_level, 0)
         self._record_run()
         if getattr(self, 'ranked', False):
             self._record_daily()
@@ -13843,12 +13860,16 @@ class Game:
             # used to bank them like a run's.
             if bank_coins and not getattr(self, 'tutorial', False):
                 self.high_score = max(self.score, self.high_score)
+                level = getattr(getattr(self, 'sim', None), 'play_level', None)
+                if level in self.high_scores:
+                    self.high_scores[level] = max(self.score, self.high_scores[level])
                 if self.player:
                     self.total_coins += self.player.coins
                     self.player.coins = 0  # Avoid double-counting
             data = {
                 'score_version': SCORE_VERSION,
                 'high_score': self.high_score,
+                'high_score_by_level': dict(getattr(self, 'high_scores', {})),
                 'legacy_high_score': getattr(self, 'legacy_high_score', 0),
                 'total_coins': self.total_coins,
                 'abilities': self.owned_abilities,
@@ -16722,10 +16743,14 @@ class Game:
         seconds = 99.0 if opened is None else (pygame.time.get_ticks() - opened) / 1000
         runs = stats_view.recent_runs(rows)
         average = (s['total_distance_m'] // s['runs']) if s['runs'] else 0
-        tiles = [
-            stats_view.Tile("HIGH SCORE", self.high_score, lambda v: f"{v:,}",
-                            f"OLD SCORING {self.legacy_high_score:,}" if self.legacy_high_score else "",
-                            NEON_YELLOW),
+        level = self.settings.get('difficulty', 'normal')
+        best = self.high_scores.get(level, 0)
+        top = max(DIFFICULTIES, key=lambda lv: self.high_scores.get(lv, 0))
+        under = (f"{top.upper()} {self.high_scores[top]:,}" if self.high_scores.get(top, 0) > best
+                 else f"OLD SCORING {self.legacy_high_score:,}" if self.legacy_high_score else "")
+        tiles = [   # the best on the level you play; the tile's line, your best on another if higher
+            stats_view.Tile(f"BEST ON {level.upper()}", best, lambda v: f"{v:,}", under,
+                            self.DIFFICULTY_RGB.get(level, NEON_YELLOW)),
             stats_view.Tile("BEST DISTANCE", s['best_distance_m'], lambda v: f"{v:,} m",
                             f"AVG {average:,} m" if s['runs'] else "", NEON_CYAN),
             stats_view.Tile("RUNS", s['runs'], lambda v: f"{v:,}",
@@ -16988,7 +17013,7 @@ class Game:
         if b.get('level', 1.0) != 1.0:
             rows.append((f"Difficulty  ({b['level_name'].upper()})", f"x{b['level']:g}"))
         rows += [("Final score", f"{self.score:,}"),
-                 ("Best", f"{self.high_score:,}   /   {self.stats['best_distance_m']:,} m")]
+                 (f"Best on {self.sim.play_level.upper()}", f"{self.high_scores.get(self.sim.play_level, 0):,}")]
         y = 196
         col = cx - 290 if hunter_lines else cx      # the score moves left for the Hunter's card
         # Three multipliers (the shop's, a rank's, a level's) make seven rows: closer set, so the

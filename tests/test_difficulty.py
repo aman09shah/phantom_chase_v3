@@ -266,6 +266,53 @@ def test_a_new_high_score_says_which_level_it_was_on(g, monkeypatch):
     assert "NEW HIGH SCORE ON HARD!" in said
 
 
+def _banner(g, monkeypatch):
+    said = []
+    real = game.text_surface
+    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
+    g.draw()
+    monkeypatch.setattr(game, "text_surface", real)
+    return [t for t in said if t.startswith("NEW HIGH SCORE")]
+
+
+def test_each_level_keeps_its_own_best_and_the_card_shows_the_level_s(g, monkeypatch):
+    """Critic, round 2: one best for all three levels, so a HARD player whose best was set on NORMAL
+    could play a great HARD run and see no banner.  Each level keeps its own; the overall best is
+    the highest of them, and the card's Best row is the level's."""
+    import json
+    _die_on(g, 'hard')
+    hard = g.score
+    assert g.high_scores == {'easy': 0, 'normal': 0, 'hard': hard} and g.high_score == hard
+    assert _banner(g, monkeypatch) == ["NEW HIGH SCORE ON HARD!"]
+    assert ("Best on HARD", f"{hard:,}") in _card_rows(g, monkeypatch)
+    _die_on(g, 'normal')                                # the same run, worth less on NORMAL...
+    assert g.score < hard
+    assert _banner(g, monkeypatch) == ["NEW HIGH SCORE ON NORMAL!"]     # ...but NORMAL's best
+    assert ("Best on NORMAL", f"{g.score:,}") in _card_rows(g, monkeypatch)
+    assert g.high_scores['normal'] == g.score and g.high_scores['hard'] == hard == g.high_score
+    _die_on(g, 'hard')                                  # no better on HARD: no banner
+    assert _banner(g, monkeypatch) == []
+    saved = json.loads(open(game.SAVE_FILE, encoding='utf-8').read())
+    assert saved['high_score_by_level'] == g.high_scores and saved['high_score'] == hard
+
+
+@pytest.mark.parametrize("history_says, gets_it", [('hard', 'hard'), (None, 'normal')])
+def test_a_save_from_before_bests_by_level_keeps_its_best_on_the_level_it_was_set_on(
+        tmp_path, monkeypatch, history_says, gets_it):
+    """Never lose a player's best: an old save's goes to the level its run was played on, as the
+    run history recorded it, and to NORMAL when nothing says."""
+    import json
+    save, runs = tmp_path / "v4.json", tmp_path / "runs.jsonl"
+    save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "high_score": 50_000, "total_coins": 10}))
+    lines = [{"score": 12_000, "level": "easy"}, {"score": 50_000, "level": history_says}]
+    runs.write_text("".join(json.dumps(r) + "\n" for r in lines if r["level"]))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    monkeypatch.setattr(game, "RUNS_FILE", str(runs))
+    g = game.Game()
+    assert g.high_score == 50_000
+    assert g.high_scores == {lv: 50_000 if lv == gets_it else 0 for lv in DIFFICULTIES}
+
+
 def test_scores_from_before_the_measured_shares_are_kept_apart(tmp_path, monkeypatch):
     import json
     assert game.SCORE_VERSION >= 4

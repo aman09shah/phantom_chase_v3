@@ -3015,6 +3015,7 @@ class ChaserEnemy:
         self.erupt_y = float(GROUND_Y)  # ...and the street's top there
         self._rift_from = None          # how far the rift had to run when it went under, and in how long
         self._rift_frames = 1
+        self.rift_path = []             # where the rift has run, a point a frame: drawn as its trail
         self.seized = False             # caught as its eruption came up: the hit lands as it tops out
         self._rift_trail = deque()      # where the runner has been, its last frames: their pace sets the mark's lead
         self.phase_event = None         # 'mark', 'erupt', 'caught' or 'dodged', for the sim to pass on
@@ -3667,6 +3668,7 @@ class ChaserEnemy:
             full = player.scroll_speed * FULL_SPEED_MULT
             if self._rift_from is None:
                 self._rift_trail = deque(maxlen=PHASE_PACE_FRAMES + 1)
+                self.rift_path = []
             self._rift_trail.append(player.world_x)
             pace = full
             # As they are going now, a dash's burst not counted -- unless they are holding back,
@@ -3679,6 +3681,7 @@ class ChaserEnemy:
                 self._rift_from, self._rift_frames = mark - self.world_x, left + 1
             self.world_x = mark - self._rift_from * left / self._rift_frames
             self.y = self._street_near(self.world_x, platforms)[1]
+            self.rift_path.append((self.world_x, self.y))
             if left == 0:
                 self.world_x, self.y = self._street_near(self.world_x, platforms, obstacles)
                 self.erupt_x, self.erupt_y = self.world_x, self.y
@@ -4539,15 +4542,67 @@ class ChaserEnemy:
     RIFT_GLOW = (150, 215, 255)
     RIFT_DARK = (6, 8, 30)
     RIFT_EYES = (230, 120, 255)
-    RIFT_TAIL = 96                  # how far the crack trails behind it as it runs
     RIFT_ZIGZAG = (0, 5, -4, 6, -5, 3, -6, 4, -3, 5, -4, 2, 0)
 
     def _draw_crack(self, surface, x, y, left, right):
         """A jagged crack along the street from *left* to *right* of *x*: dark, with a lit core."""
         n = len(self.RIFT_ZIGZAG) - 1
         points = [(x + left + (right - left) * i / n, y + 5 + dy) for i, dy in enumerate(self.RIFT_ZIGZAG)]
-        gfx.lines(surface, self.RIFT_DARK, False, points, 7)
-        gfx.lines(surface, self.RIFT_GLOW, False, points, 2)
+        gfx.lines(surface, self.RIFT_DARK, False, points, 9)
+        gfx.lines(surface, self.RIFT_GLOW, False, points, 5)
+        gfx.lines(surface, WHITE, False, points, 2)
+
+    RIFT_DUST = (235, 228, 214)
+    RIFT_DUST_EVERY = 6             # a spray of grit thrown up every this many frames of the dive...
+    RIFT_DUST_LIFE = 14             # ...settling in this many
+
+    def _draw_rift_trail(self, surface, off, fade=1.0):
+        """The rift from where it went under to where it is: a bright line along the street with a
+        white core, edged dark so it holds on a bright street, newest brightest."""
+        path = self.rift_path
+        if len(path) < 2:
+            return
+        pts = [(wx + off, wy + 3) for wx, wy in path[::2]] + [(path[-1][0] + off, path[-1][1] + 3)]
+        n = len(pts) - 1
+        for i in range(n):
+            a, b = pts[i], pts[i + 1]
+            if abs(a[1] - b[1]) > 20:                   # over a pit, or up a step: no line through the air
+                continue
+            k = fade * (0.45 + 0.55 * (i + 1) / n)      # the old end dimmer
+            if k < 0.25:
+                continue
+            core = 2 if k > 0.5 else 1
+            gfx.line(surface, self.RIFT_DARK, a, b, 8)
+            gfx.line(surface, tuple(int(c * k) for c in self.RIFT_GLOW), a, b, 5)
+            gfx.line(surface, WHITE, a, b, core)
+
+    def _draw_rift_dust(self, surface, off):
+        """Grit thrown up out of the street behind it as it runs."""
+        path = self.rift_path
+        now = len(path) - 1
+        for born in range(0, len(path), self.RIFT_DUST_EVERY):
+            age = now - born
+            if not 0 <= age < self.RIFT_DUST_LIFE:
+                continue
+            wx, wy = path[born]
+            u = age / self.RIFT_DUST_LIFE
+            for i in range(5):
+                ang = math.radians(-160 + 28 * i + 7 * (born % 3))
+                dist = 6 + 30 * u * (0.7 + 0.15 * i)
+                px = wx + off + math.cos(ang) * dist
+                py = wy + math.sin(ang) * dist * 0.9 + 40 * u * u
+                size = max(1, round(4 * (1 - u)))
+                gfx.rect(surface, self.RIFT_DARK, (px - size - 1, py - size - 1, 2 * size + 2, 2 * size + 2))
+                gfx.rect(surface, self.RIFT_DUST if i % 2 else self.RIFT_GLOW, (px - size, py - size, 2 * size, 2 * size))
+
+    def _draw_rift_bulge(self, surface, x, y, frame):
+        """The street lifting over its head: a hump of broken road, lit from under."""
+        lift = 4 + (frame % 2)
+        hump = [(x - 26, y)] + [(x + dx, y - lift * math.cos(dx / 26 * math.pi / 2) ** 2)
+                                for dx in range(-24, 25, 4)] + [(x + 26, y)]
+        gfx.polygon(surface, self.RIFT_DARK, hump + [(x + 26, y + 6), (x - 26, y + 6)])
+        gfx.lines(surface, self.RIFT_GLOW, False, hump, 3)
+        gfx.lines(surface, WHITE, False, hump[3:-3], 1)
 
     def _draw_rift_eyes(self, surface, x, y):
         for ex in (x - 7, x + 7):
@@ -4562,12 +4617,17 @@ class ChaserEnemy:
         x, y = feet
         w, h = PHASE_ERUPT_WIDTH, PHASE_ERUPT_HEIGHT
         mark = self.marking
+        off = x - self.world_x
         if self.buried and mark is None:
-            gfx.blit(surface, alpha_ellipse(64, 16, (*self.RIFT_GLOW, 90)), (x - 32, y - 4))
-            self._draw_crack(surface, x, y, -self.RIFT_TAIL, 16)
+            gfx.blit(surface, alpha_ellipse(96, 22, (*self.RIFT_GLOW, 110)), (x - 48, y - 8))
+            self._draw_rift_trail(surface, off)
+            self._draw_rift_dust(surface, off)
+            self._draw_rift_bulge(surface, x, y, frame)
             self._draw_rift_eyes(surface, x, y)
             return
         if self.buried:
+            if mark < 0.4:                              # the line it ran by, fading as the mark fills
+                self._draw_rift_trail(surface, off, 1.0 - mark / 0.4)
             # The mark: where it will come up, how wide and how high, filling as the time runs out
             spread = w // 2 + int(26 * mark)
             self._draw_crack(surface, x, y, -spread, spread)

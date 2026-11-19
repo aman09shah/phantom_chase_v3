@@ -2,9 +2,12 @@
 
 Half the shop was bought after two or three good runs: the levels cost 75-480 against Aman's
 median run of 667 coins, and every upgrade came to 2,965 (docs/research/2026-10-22-rework-research.md,
-sections 1 and 4).  Now the first paid level of each line costs about one run, each level after it
-twice the last, and the whole set takes some 40-60 runs.  Every move is owned from the first run at
-a starter level, and the shop sells the levels after it.
+sections 1 and 4).  From 23 October the first paid level of each line cost about one run and each
+level after it twice the last.  District rewards and bigger mission sets then took a run to 1,744
+(the price review of 19 November), and the review proposed x2.5.  Aman chose the gentler x2, so
+that a new player can still afford a first level in about three runs: the first level is about two
+thirds of one of Aman's runs and every upgrade some 25-35 of them.  Every move is owned from the
+first run at a starter level, and the shop sells the levels after it.
 """
 
 import json
@@ -28,12 +31,14 @@ def test_every_move_starts_at_a_level_no_one_pays_for():
     assert free == {'shoot', 'dash', 'double_jump', 'trap'} == set(tuning.STARTER_LOADOUT)
 
 
-def test_the_first_paid_level_of_every_line_costs_about_one_run():
+def test_the_first_paid_level_of_every_line_costs_about_two_thirds_of_a_run():
+    """Not a whole run: Aman chose x2 over the review's x2.5 (19 November) so a new player's
+    first level stays about three runs away (the test after next)."""
     for key, prices in _lines().items():
         if not prices:
             continue
         assert prices[0] == tuning.SHOP_FIRST_PRICE, key
-    assert 0.8 * RUN <= tuning.SHOP_FIRST_PRICE <= 1.25 * RUN
+    assert 0.6 * RUN <= tuning.SHOP_FIRST_PRICE <= 0.8 * RUN
 
 
 def test_each_further_level_costs_about_twice_the_last():
@@ -43,9 +48,11 @@ def test_each_further_level_costs_about_twice_the_last():
     assert 1.8 <= tuning.SHOP_PRICE_GROWTH <= 2.2
 
 
-def test_the_whole_upgrade_set_takes_forty_to_sixty_runs():
+def test_the_whole_upgrade_set_takes_twenty_five_to_thirty_five_runs():
+    """The gentler price Aman chose for a new player's sake: some 30 of Aman's runs, where the
+    review's x2.5 would have made it about 37 and the shop of 23 October aimed at 40-60."""
     total = sum(sum(prices) for prices in _lines().values())
-    assert 40 <= total / RUN <= 60
+    assert 25 <= total / RUN <= 35
 
 
 def test_a_new_player_can_still_buy_a_first_level_within_a_few_runs():

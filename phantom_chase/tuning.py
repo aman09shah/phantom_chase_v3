@@ -789,23 +789,20 @@ def _charge_level_text(level):
 
 
 # The price list.  Half the shop went in two or three good runs: levels at 75-480 against a
-# median run of 667 coins, every upgrade 2,965 in all (docs/research/2026-10-22-rework-research.md).
-# The first paid level of each line costs about one run, each level after it twice the last.
-# Every move is owned from the start at a starter level, so the dash and blaster lines gained a
-# level and the trap a line of its own (2026-10-24): at 700 a first level, that took every upgrade
-# to 60.1 runs (40,100), past the 40-60 the shop is built for, so the first price came down to 600
-# and every upgrade comes to ~54 runs (35,800).  Measured (tools/sim_careers.py, 2026-10-23), a run banks:
-#   Aman's own runs (5 min)                          667, plus ~160 from missions (24% of income)
-#   the scripted players, 5-min runs                 ~520, plus ~150 from missions
-#   the scripted players, as they play (~1 min)      ~95, plus ~50 from missions (~70 a run over 40 runs)
-# Per minute they are close (134 against 93): a shorter run is a cheaper one, not a poorer player.
-# Coins are not worth more deeper in a run: a long run already earns in proportion, and a bonus a
-# district would make it grow with the square of the run's length, so no one price list could
-# suit a one-minute player and a five-minute one.
-SHOP_REFERENCE_RUN_COINS = 667  # Aman's median run: what "a run" means here
-NEW_PLAYER_RUN_COINS = 250      # a scripted player's first five runs, missions included
-SHOP_FIRST_PRICE = 600          # the first paid level of every line: about a run (was 700)
-SHOP_PRICE_GROWTH = 2           # and each level after it, twice the one before
+# median run of 667 coins (docs/research/2026-10-22-rework-research.md), so on 23 October the first
+# paid level of each line was set at about one run and each level after it at twice the last.
+# Then district rewards (now half of all coins banked) and bigger mission sets took a run to some
+# 2.6 times that, and the whole kit went in about 16 of Aman's runs.  The price review of 19
+# November (phantom_chase_iterations/11-shop-prices/proposal.md) measured a run under today's rules:
+#   Aman's median run, 10-17 November, maxed kit            1,744 (3.5 min, ~610 a minute)
+#   the NORMAL bot, starter kit, its first five runs (mean)    460, missions included
+# It proposed x2.5 (a first level of 1,500); Aman chose x2 (1,200), so that a new player can still
+# afford a first level in about three runs.  That is two thirds of one of Aman's runs, and every
+# upgrade comes to about 30 of them.
+SHOP_REFERENCE_RUN_COINS = 1744  # Aman's median run: what "a run" means here
+NEW_PLAYER_RUN_COINS = 460       # the NORMAL bot's first five runs, missions included
+SHOP_FIRST_PRICE = 1200          # the first paid level of every line (600 until 19 November)
+SHOP_PRICE_GROWTH = 2            # and each level after it, twice the one before
 
 
 def level_prices(n):
@@ -866,33 +863,34 @@ SHOP_ITEMS = (
 # kept only so a save from when they were skins can still be sorted (Game._migrate_trait_skins).
 RETIRED_PERKS = ('overclock', 'featherweight', 'ironclad')
 
-# Skins are long goals (real characters will take their place): ~2-10 runs each, ~46 for all.
+# Skins are long goals (real characters will take their place): x2.5 in the review of 19 November, the
+# factor a run's earnings rose by, so each is some 2-10 of Aman's runs and all of them about 44.
 SKINS = (  # (skin, name, description, price)
-    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 1500),
-    ('green', 'Toxic Green', 'Radioactive green glow', 1500),
-    ('gold', 'Golden Elite', 'Prestigious golden finish', 4000),
-    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 2000),
-    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 2000),
-    ('shadow', 'Shadow Purple', 'Dark void energy', 2500),
-    ('acid', 'Acid Lime', 'Corrosive lime burn', 4500),
-    ('cobalt', 'Cobalt Surge', 'Deep electric blue', 5500),
-    ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 7000),
+    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 3750),
+    ('green', 'Toxic Green', 'Radioactive green glow', 3750),
+    ('gold', 'Golden Elite', 'Prestigious golden finish', 10000),
+    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 5000),
+    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 5000),
+    ('shadow', 'Shadow Purple', 'Dark void energy', 6250),
+    ('acid', 'Acid Lime', 'Corrosive lime burn', 11250),
+    ('cobalt', 'Cobalt Surge', 'Deep electric blue', 13750),
+    ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 17500),
 )
 
 # Blaster skins: how the Neural Blaster's shot looks -- the shot, its trail, the flash as it leaves
 # and what it does where it lands -- and nothing else (the cage, the lock and the words over a held
 # Phantom are every skin's).  The first is every player's from the start.  Another skin is a row
 # here and its art function in phantom_chase/blaster_art.py (ART), under the same key.  Priced in
-# the colours' range for now; a full price review comes later.
+# the colours' range: x2.5 with them in the review of 19 November.
 BLASTER_SKINS = (  # (skin, name, description, price, colour: its sparks, and its mark in the LOCKER)
     ('plasma', 'Plasma Fireball', 'A ball of orange plasma with a comet tail', 0, (255, 150, 40)),
-    ('neural', 'Neural Bolt', 'A crackling lens of cyan in a magenta sheath', 3000, (40, 235, 255)),
+    ('neural', 'Neural Bolt', 'A crackling lens of cyan in a magenta sheath', 7500, (40, 235, 255)),
 )
 DEFAULT_BLASTER_SKIN = BLASTER_SKINS[0][0]
 
 # ---- the shelf that never empties ---------------------------------------------------------
 # Everything above is bought once and owned for good, so the shop closes behind a player who
-# keeps at it: all of it comes to some 66,300 coins, ~99 runs, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
+# keeps at it: all of it comes to some 135,000 coins, ~78 of Aman's runs (19 November), but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
 # left with nowhere to spend.  A consumable is bought again for every run, which is the only
 # shape of spend that cannot run out.
 #

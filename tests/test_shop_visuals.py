@@ -55,12 +55,12 @@ def test_the_heading_has_the_coin_and_the_number_and_no_words_about_coins(g, mon
 
 
 def test_the_count_runs_down_over_the_purchase_and_stops_at_what_is_left(g):
-    g.total_coins = 1000
     price = _row(g, "shoot")["price"]
+    have = g.total_coins = price + 400          # enough, from the price the shop asks, with some left
     _buy(g, "shoot")
     shown = [g.shop_coins_shown(t) for t in (0.0, 0.1, 0.2, 0.3, game.Game.SHOP_COUNT_S, 1.0)]
-    assert shown[0] == 1000 and shown[-2] == shown[-1] == 1000 - price
-    assert 1000 - price < shown[2] < 1000
+    assert shown[0] == have and shown[-2] == shown[-1] == have - price
+    assert have - price < shown[2] < have
     assert shown == sorted(shown, reverse=True)
 
 
@@ -70,7 +70,7 @@ def test_with_nothing_bought_the_count_is_what_you_have(g):
 
 
 def test_coins_fly_from_the_count_into_the_row_bought_and_are_gone_after(g):
-    g.total_coins = 1000
+    g.total_coins = _row(g, "dash")["price"] + 400
     _buy(g, "dash")
     row = g._shop_row_rect(g._shop_selected)
     early = g.shop_flying_coins(0.05)

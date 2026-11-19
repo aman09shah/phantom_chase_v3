@@ -4222,8 +4222,8 @@ class ChaserEnemy:
     def check_contact(self, player, sound, particles, camera):
         """Catch the player if close enough.  True if it did."""
         if self.stunned > 0 or self.attack_cooldown > 0 or self.buried: return False
-        if self.erupting:       # what is over its mark as it comes up: it is past them after that
-            if (self.ability_timer == PHASE_ERUPT_FRAMES and player.invincible == 0
+        if self.erupting:       # what is in its column on any frame it rises: it is past them after that
+            if (not self.seized and player.invincible == 0
                     and self.erupt_rect(player).colliderect(player.get_rect())):
                 self.seized = True      # thrown up with the pillar: the hit lands as it tops out
                 player.vy, player.on_ground = min(player.vy, PHASE_THROW_VY), False
@@ -4553,16 +4553,21 @@ class ChaserEnemy:
         gfx.lines(surface, WHITE, False, points, 2)
 
     RIFT_DUST = (235, 228, 214)
+    RIFT_DEPTH = 13                 # the rift's crack runs this far under the street's edge...
+    RIFT_JAG = 3                    # ...zigzagging this far either side, a tear and not a neon line
     RIFT_DUST_EVERY = 6             # a spray of grit thrown up every this many frames of the dive...
     RIFT_DUST_LIFE = 14             # ...settling in this many
 
     def _draw_rift_trail(self, surface, off, fade=1.0):
-        """The rift from where it went under to where it is: a bright line along the street with a
-        white core, edged dark so it holds on a bright street, newest brightest."""
+        """The rift from where it went under to where it is: a jagged bright crack with a white core
+        down in the street, under its edge, edged dark so it holds on a bright street, newest
+        brightest.  (Along the edge itself it was lost in SKYWAY's and NEON ROW's cyan edge line.)"""
         path = self.rift_path
         if len(path) < 2:
             return
-        pts = [(wx + off, wy + 3) for wx, wy in path[::2]] + [(path[-1][0] + off, path[-1][1] + 3)]
+        d, j = self.RIFT_DEPTH, self.RIFT_JAG
+        pts = ([(wx + off, wy + d + (j if i % 2 else -j)) for i, (wx, wy) in enumerate(path[::2])]
+               + [(path[-1][0] + off, path[-1][1] + d)])
         n = len(pts) - 1
         for i in range(n):
             a, b = pts[i], pts[i + 1]
@@ -14948,8 +14953,9 @@ class Game:
                 f"RAGE BURST     — Phantom gets {RAGE_SPEED_MULT:g}x speed for {RAGE_FRAMES / 60:.0f} seconds",
                 "                    (only once you have the dash to answer it with)",
                 f"PHASE SHIFT    — From {self.phase_shift_from_m()} m: Phantom drops under the street and runs ahead",
-                "                    as a rift to a mark where you will be at full speed, and erupts through it",
-                f"                    {PHASE_MARK_FRAMES / 60:g} s later, higher than a jump: hold back short of it, dash past it",
+                f"                    as a rift to where the pace you kept its last {PHASE_PACE_FRAMES / 60:g} s will have you (never",
+                f"                    under {PHASE_PACE_FLOOR:.0%} of full speed), and erupts through that mark {PHASE_MARK_FRAMES / 60:g} s later,",
+                "                    higher than a jump: hold back short of it, dash past it",
                 f"                    or be up above it, and it is down {PHASE_SPENT_FRAMES / 60:g} s.",
                 "",
                 f"JAMMED         — A trap you throw blasts it back and stops all of it for {TRAP_JAM_S:g} s: no stealth,",

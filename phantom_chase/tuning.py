@@ -384,11 +384,13 @@ RAGE_SPEED_MULT = 2.5
 # for 3 s, which changed nothing a player could see.
 PHASE_DIVE_FRAMES = 54          # the rift runs from where it was to its mark...
 # The mark is a third of its lead further off for a runner holding back (1 - 1 / FULL_SPEED_MULT),
-# and that has to be more than the column's reach on the street as it comes up (it catches only what
-# is over its mark then): at the slowest street that is 45 frames (measured: 63 px short, 50 needed).  The pillar is taller than
+# and that has to be more than the column's reach on the street over all PHASE_ERUPT_FRAMES it rises
+# (it catches on every one: at 45, catching on its first only, a runner was drawn inside a pillar that
+# spared them).  On the slowest street a hold begun as the mark shows clears it from 46 frames, and each
+# frame more is a frame later a hold can begin: 54 leaves 8 (catching on the first frame, 45 left 9).  The pillar is taller than
 # a jump (PLAYER_JUMP_POWER**2 / 2g = 140): a runner here is in the air half the time, and at
 # waist height (45) it came up under ten of a NORMAL bot's jumps in real runs and caught none.
-PHASE_MARK_FRAMES = 45          # ...which flares this long, this many frames of full speed ahead of the runner...
+PHASE_MARK_FRAMES = 54          # ...which flares this long, this many frames of full speed ahead of the runner...
 PHASE_ERUPT_FRAMES = 6          # ...and it comes up through it for this long
 PHASE_ERUPT_WIDTH = 50          # what it catches coming up: this wide...
 PHASE_ERUPT_STREET_WIDTH = 70   # ...this wide round a runner on the street, the one it is aimed at...

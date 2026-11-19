@@ -46,7 +46,10 @@ def test_the_guides_numbers_are_the_games(g):
                  f"{game.RAGE_SPEED_MULT:g}x speed for {game.RAGE_FRAMES / 60:.0f} seconds",
                  f"stuns it for {game.FIREBALL_STUN / 60:g} seconds",
                  f"{game.SHIELD_FRAMES / 60:.0f} seconds", f"{game.SPEED_BOOST_FRAMES / 60:.0f} seconds",
-                 f"{game.MAGNET_FRAMES / 60:.0f} seconds", f"{game.COYOTE_FRAMES} extra frames"):
+                 f"{game.MAGNET_FRAMES / 60:.0f} seconds", f"{game.COYOTE_FRAMES} extra frames",
+                 # the Phase Shift's mark: set from the runner's recent pace, not full speed
+                 f"its last {game.PHASE_PACE_FRAMES / 60:g} s", f"{game.PHASE_PACE_FLOOR:.0%} of full speed",
+                 f"{game.PHASE_MARK_FRAMES / 60:g} s later"):
         assert said in text, said
 
 

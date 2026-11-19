@@ -254,6 +254,23 @@ def test_it_is_thrown_up_its_pillar_and_comes_down_on_the_street(sim):
     assert e.y == pytest.approx(game.GROUND_Y, abs=2) and e.on_ground
 
 
+def test_a_runner_who_runs_into_the_column_as_it_rises_is_caught(sim):
+    """Critic, round 2: it caught only what was over the mark on its first frame, so a runner who
+    reached the column a frame later stood in the drawn pillar unhurt.  It catches on every frame it
+    rises, at the street's width round a runner on the street."""
+    e, p = _phase(sim), sim.player
+    p.y, p.on_ground, p.vy = float(game.GROUND_Y), True, 0.0
+    e.erupt_y = float(game.GROUND_Y)
+    e.world_x = e.erupt_x = p.world_x + (tuning.PHASE_ERUPT_STREET_WIDTH + p.width) // 2 + 4   # just short
+    e.phase_shift_active, e.current_ability = True, 'phase_shift'
+    caught = False
+    for left in range(ERUPT, 0, -1):
+        e.ability_timer = left
+        caught = e.check_contact(p, sim.sound, NullParticles(), sim.camera) or caught
+        p.world_x += 3.0                                # running on into it
+    assert caught
+
+
 def test_a_runner_up_on_a_ledge_is_out_of_its_reach(sim):
     e, p = _phase(sim), sim.player
     e.ability_timer = ERUPT                             # erupting, right under them

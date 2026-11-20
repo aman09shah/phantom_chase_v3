@@ -644,8 +644,9 @@ SHOP_BLURBS = {
                  "Phantom, where before you had to choose.",
     ('dash', 3): "Aero Dash: a dash in mid-air holds your height, so a pit too wide to jump "
                  "can still be crossed.",
-    ('dash', 4): "Phase Dash recharges faster: more dashes in every run, and less time "
-                 "spent without one.",
+    ('dash', 4): "Wall Breaker: a dash that meets a wall in the street smashes straight "
+                 "through it and runs on. And the dash recharges faster. A bulkhead still "
+                 "takes Breakthrough.",
     ('double_jump', 2): "Jet Boots: with both jumps spent, hold jump as you fall and the boots hold "
                         "you up on a small tank of fuel. Let go and you drop. It refuels on landing.",
     ('double_jump', 3): "A bigger tank for the Jet Boots: a longer hover, to carry a jump over a "
@@ -685,7 +686,7 @@ SHOP_BLURBS = {
 }
 SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added from SHOP_ITEMS
     'shoot': 'shoot at the Phantom, then a quicker, longer stun, then a second and a third charge to burst and stack',
-    'dash': 'invincible dash, then faster recharge, then Aero Dash over pits, then faster still',
+    'dash': 'invincible dash, then faster recharge, then Aero Dash over pits, then Wall Breaker and faster still',
     'double_jump': 'jump again in mid-air, then Jet Boots to hover, then more fuel',
     'trap': 'throw a trap that jams the Phantom, then faster recharge, then a longer jam',
     'armor_level': f'+{ARMOR_PIPS_PER_LEVEL} integrity pip per level',
@@ -2238,6 +2239,7 @@ class Player:
         self.shots_fired = 0            # every bolt this run: a shot, as the player model reads it
         self.muzzle = 0                 # frames of the muzzle flash left
         self.dash_cooldown_max = DASH_COOLDOWN; self.aero_dash = False
+        self.wall_breaker = False       # Phase Dash's top level: a dash smashes a street wall
         self.jumps_left = 1
         self.jump_count = 0             # every jump taken this run, for the player model
         self.launch_lock = 0            # frames a launch is protected from the jump-key cut
@@ -8036,7 +8038,7 @@ class Seat:
              '_trap_swallowed', 'traps_thrown', 'jams',
              'super_charge', 'hunt', 'strikes', '_super_held', 'reversals', 'banishes',
              '_coin_step', '_coin_frame', 'pads_taken', 'powerups_taken', 'vent_frames',
-             'bulkheads_broken')
+             'bulkheads_broken', 'walls_smashed')
 
     def __init__(self, role=RUNNER, owned_abilities=None):
         self.role = role
@@ -8139,6 +8141,7 @@ class SimCore:
         self.player = None
         self.blasts = []                # Adrenaline Rush: the blasts of catches lived through
         self.bulkheads_broken = 0
+        self.walls_smashed = 0          # street walls a Wall Breaker dash went through
         self._coin_step, self._coin_frame = 0, -10_000      # the coin's sound: where a run of coins is on its scale
         self.pads_taken = 0             # launch pads fired, power-ups picked up, frames riding a vent:
         self.powerups_taken = 0         # for the missions
@@ -8237,6 +8240,7 @@ class SimCore:
             self.player.charges_max = self.player.charges = at_level(BLASTER_CHARGES_BY_LEVEL, blaster)
         self.player.can_dash = dash >= 1
         self.player.aero_dash = dash >= DASH_AERO_LEVEL
+        self.player.wall_breaker = dash >= DASH_WALL_BREAK_LEVEL
         if dash >= 1:
             self.player.dash_cooldown_max = at_level(DASH_COOLDOWN_BY_LEVEL, dash)
         self.player.fit_boots(self.owned_abilities.get('double_jump', 0))   # the double jump, and Jet Boots
@@ -8717,6 +8721,19 @@ class SimCore:
             self.particles.emit((left + right) / 2, GROUND_Y - 120, 24, (255, 190, 90),
                                 speed=(4, 11), life=(10, 22), size=(1, 3), angles=(-80, 20), gravity=0.25)
         self.bulkheads_broken += 1
+        self.sound.play('smash')
+
+    def _smash_wall(self, wall):
+        """A Wall Breaker dash goes through a street wall: it bursts into shards in its own cyan,
+        thrown on the way the runner went.  They trip nothing: the dash is a way through, not
+        one more stun to chain on the Phantom (a bulkhead's rubble is the one that trips it)."""
+        wall.active = False
+        r = wall.get_rect()
+        if r.bottom >= GROUND_Y - 1:                # the shards lie in the street: up on a roof, only the burst
+            self.rubble.append(shatter.Rubble.from_block(r.left, r.right, r.height, seed=self.walls_smashed))
+        self.particles.emit(r.centerx, r.centery, 16 if r.bottom >= GROUND_Y - 1 else 30, NEON_CYAN, speed=(3, 9), life=(12, 26), size=(2, 6),
+                            angles=(-70, 40))
+        self.walls_smashed += 1
         self.sound.play('smash')
 
     def _update_lasers(self, events):
@@ -9271,6 +9288,11 @@ class SimCore:
                 continue
             if obs.breakable and self.player.breakthrough_timer > 0 and pr.colliderect(obs_r.inflate(8, 0)):
                 self._shatter_bulkhead(obs.group)
+                continue
+            if (self.player.wall_breaker and self.player.dash_timer > 0 and not obs.breakable
+                    and not getattr(obs, 'raised', False) and obs.otype == 'barrier'
+                    and pr.colliderect(obs_r.inflate(8, 0)) and pr.bottom > obs_r.top + 4):
+                self._smash_wall(obs)
                 continue
             if obs.otype == 'barrier':
                 # Barrier: solid like a platform — stand on top, block from sides
@@ -13994,7 +14016,7 @@ class Game:
         keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
         health_before = self.player.health
         stuns_before = self.enemy.stun_count
-        smashes_before = self.sim.bulkheads_broken
+        smashes_before = self.sim.bulkheads_broken + self.sim.walls_smashed
         tips_before = self._tip_snapshot()
         body_before = hunter_body_state(self.player)
         catches_before = self.enemy.contact_count
@@ -14033,7 +14055,7 @@ class Game:
             self._hitstop = max(self._hitstop, HITSTOP_HURT)
         if self.enemy.stun_count > stuns_before:
             self._hitstop = max(self._hitstop, HITSTOP_STUN)
-        if self.sim.bulkheads_broken > smashes_before:
+        if self.sim.bulkheads_broken + self.sim.walls_smashed > smashes_before:
             self._hitstop = max(self._hitstop, HITSTOP_SMASH)
         if events['perfect']:
             self._hitstop = max(self._hitstop, HITSTOP_PERFECT)
@@ -15646,6 +15668,56 @@ class Game:
         up = math.sqrt(2 * grav * (cls.PREVIEW_HOP2 - at_kick))
         return x, max(0.0, at_kick + up * s - 0.5 * grav * s * s)
 
+    PREVIEW_SMASH_S = 2.0               # Wall Breaker's scene: run in, dash, through the wall, on
+    PREVIEW_SMASH_DASH_AT = 0.9
+    PREVIEW_SMASH_WALL = (10, 50, 56)   # its left from the middle, width, height
+
+    @classmethod
+    def _wall_smash_path(cls, t):
+        """Wall Breaker's scene at *t*: (runner x from the middle, dashing, frames since the wall
+        went or None).  It runs on as the other dash scenes do, at 150 px/s and 520 more dashing."""
+        p = t % cls.PREVIEW_SMASH_S
+        start = cls.PREVIEW_SMASH_DASH_AT
+        x = -230 + 150 * p + 520 * min(max(p - start, 0.0), 0.18)
+        x0 = -230 + 150 * start
+        hit = start + (cls.PREVIEW_SMASH_WALL[0] - 22 - x0) / 670     # its front reaches the wall
+        return x, 0 < p - start < 0.18, ((p - hit) * 60 if p >= hit else None)
+
+    def _draw_wall_smash_scene(self, mid, ground, colour, t, frame, shadow):
+        """A dash into a street wall: the wall bursts into its own navy-and-cyan pieces, thrown on
+        the way the runner went, and the runner runs on through where it stood."""
+        x, dashing, since = self._wall_smash_path(t)
+        wl, ww, wh = self.PREVIEW_SMASH_WALL
+        r = pygame.Rect(int(mid + wl), ground - wh, ww, wh)
+        if since is None:
+            gfx.blit(screen, hl.scan_block(r.w, r.h, hl.WALL), r.topleft)
+            gfx.rect(screen, hl.mul(hl.WALL, 0.8), r, 2)
+            gfx.line(screen, hl.mix(hl.WALL, WHITE, 0.6), (r.x, r.y), (r.right, r.y), 2)
+        else:
+            if since < 8:                               # the hit: a flash and a ring off the wall's face
+                k = since / 8
+                gfx.circle(screen, (200, 250, 255), r.center, int(10 + 40 * k), max(1, int(4 * (1 - k))))
+            rng = random.Random(7)
+            for i in range(9):
+                px = r.x + (i % 3 + 0.5) * r.w / 3
+                py = r.y + (i // 3 + 0.5) * r.h / 3
+                vx, vy = rng.uniform(2.5, 6.5), -rng.uniform(2.0, 6.0)
+                spin, size = rng.uniform(-0.3, 0.3), rng.uniform(7, 11)
+                land = (-vy + math.sqrt(vy * vy + 2 * 0.8 * (ground - 4 - py))) / 0.8
+                age = min(since, land)
+                cx, cy = px + vx * age, py + vy * age + 0.4 * age * age
+                angle = spin * age
+                pts = [(cx + size * math.cos(angle + a), cy + size * 0.8 * math.sin(angle + a))
+                       for a in (0.3, 2.0, 3.6, 5.0)]
+                gfx.polygon(screen, (22, 30, 56), pts)
+                gfx.polygon(screen, (200, 250, 255) if since < 4 else (0, 150, 185), pts, 1)
+        if dashing:
+            for i, alpha in enumerate((60, 120)):
+                self._preview_runner((mid + x - (2 - i) * 50, ground), colour, 'dash', frame, alpha, 1.6)
+            gfx.blit(screen, alpha_ellipse(100, 40, (*NEON_CYAN, 60)), (int(mid + x) - 50, ground - 70))
+        shadow(mid + x)
+        self._preview_runner((mid + x, ground), colour, 'dash' if dashing else 'run', frame, scale=1.6)
+
     @classmethod
     def _aero_dash_path(cls, t):
         """(x, lift) of a runner who jumps at the pit's edge and dashes across it at that height."""
@@ -15911,7 +15983,8 @@ class Game:
         elif key == 'dash':
             # What the level on sale adds: through spikes, again sooner, or across a pit.
             on_sale = min(self._owned_level('dash') + 1, len(self._levels_of('dash')))
-            scene = 'aero' if on_sale == DASH_AERO_LEVEL else 'spikes' if on_sale <= 1 else 'recharge'
+            scene = ('aero' if on_sale == DASH_AERO_LEVEL else 'smash' if on_sale == DASH_WALL_BREAK_LEVEL
+                     else 'spikes' if on_sale <= 1 else 'recharge')
             floor = (area.x, ground, area.w, 3)
             if scene == 'aero':
                 left, right = self.PREVIEW_PIT
@@ -15933,6 +16006,9 @@ class Game:
                 shadow(mid + x, 46)
                 self._preview_runner((mid + x, ground - lift), colour, 'dash' if dashing else ('jump' if lift else 'run'),
                                      frame, scale=1.4)
+            elif scene == 'smash':
+                gfx.rect(screen, (70, 70, 100), floor)
+                self._draw_wall_smash_scene(mid, ground, colour, t, frame, shadow)
             else:
                 gfx.rect(screen, (70, 70, 100), floor)
                 cycle = 1.6 if scene == 'recharge' else 2.2

@@ -128,6 +128,7 @@ def test_the_shop_prose_agrees_with_the_constants():
         desc = dict((k, levels) for k, _n, _c, levels in game.SHOP_ITEMS)[key][index][1]
         pairs = re.findall(r"([\d.]+ s) -> ([\d.]+ s)", desc)
         moved = loadout.compare({key: index}, {key: index + 1})
+        moved = [change for change in moved if change.now not in ("yes", "no")]   # a new move is the blurb's to say
         counted = [change for change in moved if not change.now.endswith(" s")]
         assert all(change.now in desc for change in counted), desc     # a count is said as it reads: "2 charges"
         moved = [change for change in moved if change not in counted]

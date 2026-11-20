@@ -1,4 +1,5 @@
-"""A bulkhead smashed by Breakthrough: its shards in the air, then lying in the street.
+"""A bulkhead smashed by Breakthrough, or a street wall by a Wall Breaker dash: its shards in
+the air, then lying in the street.
 
 The wall breaks into pieces the size of its plates.  Each flies on its own arc --
 thrown forward, the way the runner was going -- spins, lands, and stays where it
@@ -25,6 +26,7 @@ GRAVITY = 0.8                   # px per frame per frame: heavy plate, down in h
 FORWARD = 150                   # how far past the wall the shards are thrown
 BEHIND = 12                     # ...and how far back of it a few land
 PLATE = 38                      # the size of a piece, before it is cut in two
+WALL_PLATE = 16                 # ...a street wall's: a 50 px wall in 38 px plates broke into one or two
 SHRINK = 0.72                   # a piece is smaller than its plate: the rest went to dust
 FLAT = 0.42                     # a piece lying in the street, seen side on: this much of its height
 SETTLE = 8                      # frames it takes to fall flat once down
@@ -35,20 +37,33 @@ PLATING = (46, 30, 18)          # ...the panel set in it, and so every shard of 
 SEAM = (150, 94, 24)            # a shard's edge, cooled
 HOT = (255, 190, 90)
 GAP = (10, 5, 3)                # down a crack
+# What each kind of wall breaks into: (face, seam, hot edge, lit top edge, ember, dust).  A
+# street wall keeps its own navy face and cyan light, so what went is plainly the wall.
+LOOKS = {
+    'bulkhead': (PLATING, SEAM, HOT, (255, 175, 80), (255, 140, 40), (150, 110, 80)),
+    'wall': ((22, 30, 56), (0, 150, 185), (200, 250, 255), (120, 240, 255), (0, 200, 255), (120, 150, 175)),
+}
+WALL_FORWARD = 110              # a dash throws a small wall's pieces on not quite so far
 
 
 class Rubble:
     """A field of shards from *left* to *right* along the street."""
 
-    def __init__(self, left, right, seed=0, wall=None):
+    def __init__(self, left, right, seed=0, wall=None, kind='bulkhead', height=0):
         self.left, self.right, self.seed = left, right, seed
         self.wall = wall if wall is not None else (left + BEHIND, right - FORWARD)
+        self.kind, self.height = kind, height       # height: a street wall's (a bulkhead's are its steps)
         self.age = 0                    # frames since the wall went
-        self.armed = True               # until the Phantom has run through it
+        self.armed = kind == 'bulkhead'     # until the Phantom has run through it; a wall's never trips it
 
     @classmethod
     def from_wall(cls, x0, x1, seed=0):
         return cls(x0 - BEHIND, x1 + FORWARD, seed, wall=(x0, x1))
+
+    @classmethod
+    def from_block(cls, x0, x1, height, seed=0):
+        """A street wall from *x0* to *x1*, *height* tall, gone under a dash."""
+        return cls(x0 - BEHIND, x1 + WALL_FORWARD, seed, wall=(x0, x1), kind='wall', height=height)
 
     def covers(self, x):
         return self.left <= x <= self.right
@@ -140,20 +155,22 @@ Shard = __import__('collections').namedtuple(
     'Shard', 'points x0 y0 vx vy spin landed_at rest_x rest_angle lift hot')
 
 
-def _pieces(wall, rng):
-    """The wall's plates, each cut corner to corner: (centre x, centre y, local points)."""
+def _pieces(wall, rng, height=0):
+    """The wall's plates, each cut corner to corner: (centre x, centre y, local points).  A
+    bulkhead's are its four steps; with *height*, it is one street wall that tall."""
     x0, x1 = wall
-    step_w = (x1 - x0) / BULKHEAD_STEPS
+    columns = ((x0, height),) if height else tuple(
+        (x0 + i * (x1 - x0) / BULKHEAD_STEPS, (i + 1) * BULKHEAD_STEP_RISE) for i in range(BULKHEAD_STEPS))
+    step_w = (x1 - x0) / len(columns)
+    plate = WALL_PLATE if height else PLATE
     out = []
-    for i in range(BULKHEAD_STEPS):
-        height = (i + 1) * BULKHEAD_STEP_RISE
-        left = x0 + i * step_w
-        for row in range(int(height // PLATE)):
-            for col in range(max(1, int(step_w // PLATE))):
-                cx = left + (col + 0.5) * step_w / max(1, int(step_w // PLATE))
-                cy = GROUND_Y - (row + 0.5) * PLATE
-                h = PLATE / 2 * SHRINK
-                jitter = lambda: rng.uniform(-5, 5)               # noqa: E731
+    for left, height in columns:
+        for row in range(max(1, int(height // plate))):
+            for col in range(max(1, int(step_w // plate))):
+                cx = left + (col + 0.5) * step_w / max(1, int(step_w // plate))
+                cy = GROUND_Y - (row + 0.5) * plate
+                h = plate / 2 * SHRINK
+                jitter = lambda: rng.uniform(-5, 5) * plate / PLATE     # noqa: E731
                 corners = [(-h + jitter(), -h + jitter()), (h + jitter(), -h + jitter()),
                            (h + jitter(), h + jitter()), (-h + jitter(), h + jitter())]
                 if rng.random() < 0.45:
@@ -174,10 +191,10 @@ def _pieces(wall, rng):
 
 
 @functools.lru_cache(maxsize=32)
-def _shards(left, right, wall, seed):
+def _shards(left, right, wall, seed, height=0):
     rng = random.Random(seed * 7919 + int(left))
     shards = []
-    for x, y, pts in _pieces(wall, rng):
+    for x, y, pts in _pieces(wall, rng, height):
         lift = 2 + rng.random() * 2
         # Where it will lie: mostly thrown on, the way the runner went
         rest_x = left + (right - left) * min(1.0, max(0.0, rng.betavariate(2.2, 1.6)))
@@ -194,7 +211,8 @@ def _shards(left, right, wall, seed):
 
 
 def shards_of(field):
-    return _shards(field.left, field.right, tuple(field.wall), field.seed)
+    return _shards(field.left, field.right, tuple(field.wall), field.seed,
+                   field.height if field.kind == 'wall' else 0)
 
 
 def shard_poses(field, age):
@@ -230,16 +248,17 @@ def _draw_shard(surface, points, colour, edge, edge_w=1):
 
 
 @functools.lru_cache(maxsize=16)
-def _resting(left, right, wall, seed, scale):
+def _resting(left, right, wall, seed, kind, height, scale):
     """Every shard lying still, drawn once onto a strip of street: (surface, its left, top)."""
-    field = Rubble(left, right, seed, wall)
+    field = Rubble(left, right, seed, wall, kind, height)
+    face, seam, _, lit, _, _ = LOOKS[kind]
     top = GROUND_Y - 30
     strip = gfx.surface((right - left + 60, 36), pygame.SRCALPHA)
     for s in shards_of(field):
         pts = [(px - left + 30, py - top) for px, py in _lying(s.points, s.rest_x, s.rest_angle, FLAT)]
-        _draw_shard(strip, pts, PLATING, SEAM)
+        _draw_shard(strip, pts, face, seam)
         hi = sorted(pts, key=lambda p: p[1])[:2]          # the top edge catches the neon
-        gfx.line(strip, (255, 175, 80), hi[0], hi[1], 2)
+        gfx.line(strip, lit, hi[0], hi[1], 2)
     return strip, left - 30, top
 
 
@@ -247,8 +266,10 @@ def draw_rubble(surface, cam_x, field):
     """The wall coming apart, and then what is left of it in the street."""
     age = field.age
     shards = shards_of(field)
+    face, seam, hot, _, ember, dust_rgb = LOOKS[field.kind]
     if age >= max(s.landed_at for s in shards) + SETTLE:
-        strip, x, top = _resting(field.left, field.right, tuple(field.wall), field.seed, gfx.scale)
+        strip, x, top = _resting(field.left, field.right, tuple(field.wall), field.seed, field.kind,
+                                 field.height, gfx.scale)
         gfx.blit(surface, strip, (x - cam_x, top))
     else:
         # A cloud of dust where it stood, rolling out along the street
@@ -257,7 +278,7 @@ def draw_rubble(surface, cam_x, field):
             x0, x1 = field.wall
             w, h = (x1 - x0) * (0.8 + 1.2 * k), 24 + 30 * k
             dust = gfx.surface((w, h), pygame.SRCALPHA)
-            gfx.ellipse(dust, (150, 110, 80, int(80 * (1 - k) ** 1.5)), (0, 0, w, h))
+            gfx.ellipse(dust, (*dust_rgb, int(80 * (1 - k) ** 1.5)), (0, 0, w, h))
             gfx.blit(surface, dust, ((x0 + x1) / 2 - w / 2 - cam_x + 50 * k, GROUND_Y - h * 0.75))
         for s, (x, y, angle) in zip(shards, shard_poses(field, age)):
             down = age - s.landed_at
@@ -265,11 +286,11 @@ def draw_rubble(surface, cam_x, field):
                 pts = _turned(s.points, x - cam_x, y, angle)
                 # White-hot along its broken edges as it goes, cooling to the wall's own seams
                 heat = max(0.0, 1 - age / 24)
-                edge = (255, 255, 230) if age < 3 else tuple(int(c + (h - c) * heat) for c, h in zip(SEAM, HOT))
-                _draw_shard(surface, pts, PLATING, edge, 2 if age < 3 else 1)
+                edge = (255, 255, 230) if age < 3 else tuple(int(c + (h - c) * heat) for c, h in zip(seam, hot))
+                _draw_shard(surface, pts, face, edge, 2 if age < 3 else 1)
             else:
                 squash = 1 - (1 - FLAT) * min(1.0, down / SETTLE)
-                _draw_shard(surface, _lying(s.points, x - cam_x, angle, squash), PLATING, SEAM)
+                _draw_shard(surface, _lying(s.points, x - cam_x, angle, squash), face, seam)
     # Embers: the hottest pieces glow a while on the ground
     t = age / 60
     if t < EMBER_S:
@@ -279,4 +300,4 @@ def draw_rubble(surface, cam_x, field):
                 flicker = 0.6 + 0.4 * math.sin(age * 0.4 + s.rest_x)
                 a = int(130 * fade * flicker)
                 if a > 8:
-                    gfx.blit(surface, glow_circle(14, 5, (255, 140, 40, a)), (s.rest_x - cam_x - 7, GROUND_Y - 9))
+                    gfx.blit(surface, glow_circle(14, 5, (*ember, a)), (s.rest_x - cam_x - 7, GROUND_Y - 9))

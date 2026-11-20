@@ -687,10 +687,20 @@ def _red_in_stage(g, key, ms_list=(0, 400, 800, 1200, 1600, 2000)):
     return best
 
 
-@pytest.mark.parametrize("owned", [1, 3])           # selling its first faster recharge, and its second
-def test_the_dash_scene_goes_through_spikes(g, owned):
-    g.owned_abilities.update({"dash": owned})
+def test_the_dash_scene_goes_through_spikes(g):
+    g.owned_abilities.update({"dash": 1})               # selling its first faster recharge
     assert _red_in_stage(g, "dash") > 20
+
+
+def test_wall_breaker_s_scene_smashes_the_wall_and_runs_on():
+    """Selling Wall Breaker, the scene shows a wall standing, then gone with the runner past it."""
+    path = game.Game._wall_smash_path
+    wall_left, wall_w, _ = game.Game.PREVIEW_SMASH_WALL
+    before = [t / 60 for t in range(0, 120) if path(t / 60)[2] is None]
+    after = [t / 60 for t in range(0, 120) if path(t / 60)[2] is not None]
+    assert before and after and max(before) < min(after)        # standing, then smashed, each cycle
+    assert path(min(after))[1]                                  # ...by a dash
+    assert path(max(after))[0] > wall_left + wall_w             # and the runner runs on past it
 
 
 def test_a_decimal_in_the_preview_reads_as_a_decimal():

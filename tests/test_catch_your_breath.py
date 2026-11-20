@@ -193,16 +193,16 @@ def _secs(frames):
 
 
 def _dash_level_text(items, level=4):
-    """The words for the dash's *level* (4: the fast recharge, after Aero Dash at 3)."""
+    """The words for the dash's *level* (4: Wall Breaker and the fast recharge, after Aero Dash at 3)."""
     levels = next(levels for key, _, _, levels in items if key == "dash")
     return levels[level - 1][1]
 
 
 def test_the_shop_s_faster_recharge_names_the_recharges_a_run_plays_with():
     starter, slow, fast = (_sim({"dash": level}).player.dash_cooldown_max for level in (1, 3, 4))
-    assert _dash_level_text(game.SHOP_ITEMS) == f"Faster recharge: {_secs(slow)} -> {_secs(fast)}"
+    assert _dash_level_text(game.SHOP_ITEMS).endswith(f"recharge {_secs(slow)} -> {_secs(fast)}")
     plain = _sim({"dash": 2}).player.dash_cooldown_max
-    assert _dash_level_text(game.SHOP_ITEMS, 2) == f"Faster recharge: {_secs(starter)} -> {_secs(plain)}"
+    assert _dash_level_text(game.SHOP_ITEMS, 2).endswith(f"recharge: {_secs(starter)} -> {_secs(plain)}")
 
 
 def _retuned_shop(**values):
@@ -218,8 +218,8 @@ def _retuned_shop(**values):
 
 def test_retuning_the_dash_retunes_the_shop_s_words():
     items = _retuned_shop(DASH_COOLDOWN=240, DASH_COOLDOWN_FAST=90, DASH_COOLDOWN_STARTER=420)
-    assert _dash_level_text(items) == "Faster recharge: 4 s -> 1.5 s"
-    assert _dash_level_text(items, 2) == "Faster recharge: 7 s -> 4 s"
+    assert _dash_level_text(items).endswith("4 s -> 1.5 s")
+    assert _dash_level_text(items, 2).endswith("7 s -> 4 s")
     assert _dash_level_text(_retuned_shop()) == _dash_level_text(tuning.SHOP_ITEMS)
 
 

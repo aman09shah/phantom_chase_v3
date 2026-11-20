@@ -14,7 +14,7 @@ loadout cannot use are left out: a player with no Phase Dash is not told its coo
 import collections
 
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BLASTER_CHARGES_BY_LEVEL, COIN_PICKUP_RADIUS,
-                                  COIN_PICKUP_RADIUS_UPGRADED, DASH_AERO_LEVEL,
+                                  COIN_PICKUP_RADIUS_UPGRADED, DASH_AERO_LEVEL, DASH_WALL_BREAK_LEVEL,
                                   DASH_COOLDOWN_BY_LEVEL, FIREBALL_COOLDOWN_BY_LEVEL,
                                   FIREBALL_STUN_BY_LEVEL, MAGNET_PULL_RADIUS,
                                   MAGNET_PULL_RADIUS_UPGRADED, PLAYER_PIPS, TRAP_COOLDOWN_BY_LEVEL,
@@ -36,7 +36,7 @@ FULL = {
     'DASH RECHARGE': max(DASH_COOLDOWN_BY_LEVEL),
     'TRAP RECHARGE': max(TRAP_COOLDOWN_BY_LEVEL),
     'TRAP JAM': max(TRAP_JAM_BY_LEVEL),
-    'AERO DASH': 1, 'DOUBLE JUMP': 1,
+    'AERO DASH': 1, 'WALL BREAKER': 1, 'DOUBLE JUMP': 1,
     'JET FUEL': jet_fuel_frames(99),
     'REVIVE TOKENS': 4,
     'COIN PICKUP': COIN_PICKUP_RADIUS_UPGRADED,
@@ -85,6 +85,7 @@ def stats(abilities):
         dash_frames = at_level(DASH_COOLDOWN_BY_LEVEL, dash)
         out.append(Stat('DASH RECHARGE', dash_frames, _seconds(dash_frames), False))
         out.append(Stat('AERO DASH', dash >= DASH_AERO_LEVEL, _yes_no(dash >= DASH_AERO_LEVEL), True))
+        out.append(Stat('WALL BREAKER', dash >= DASH_WALL_BREAK_LEVEL, _yes_no(dash >= DASH_WALL_BREAK_LEVEL), True))
     out.append(Stat('DOUBLE JUMP', double_jump, _yes_no(double_jump), True))
     if double_jump:                                 # Jet Boots' tank: none until level 2
         fuel = jet_fuel_frames(boots)

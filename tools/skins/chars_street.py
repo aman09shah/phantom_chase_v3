@@ -666,4 +666,5 @@ def main():
     print('DONE', CHAR)
 
 
-main()
+if CHAR in CHARS:          # chars_rigged.py is put after this file and builds its own
+    main()

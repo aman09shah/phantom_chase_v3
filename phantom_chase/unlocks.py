@@ -3,7 +3,8 @@
 They were all free in SETTINGS from the first launch, so they were a setting and nothing more,
 and the game had no goal that outlasted a run.  Now the droid is where everyone starts and each
 of the others stands for a feat -- four for how deep into the city a run has got, three for a
-way of playing -- which is what a run is for when it cannot beat the last one's distance.
+way of playing, two for the miles and the nights put in -- which is what a run is for when it
+cannot beat the last one's distance.
 Looks only, as they always were: nothing here changes how anyone plays.
 
 Everything is read from the lifetime stats in the save, so a feat already done before this
@@ -17,6 +18,9 @@ from phantom_chase.skins import SKINS
 from phantom_chase.tuning import CHUNK_WIDTH, COMBO_TIERS
 
 PX_PER_M = 50
+
+MARATHON_M = 42_195             # Stride's: a marathon, over every run
+STREET_RUNS = 50                # Spray's: the runs a regular puts in
 
 # character, what to do, the lifetime stat it reads, how much of it
 Feat = namedtuple('Feat', 'character words stat need')
@@ -34,6 +38,8 @@ FEATS = (
     Feat('pulse', f"Build a x3 combo ({COMBO_TIERS[1]} in a row)", 'best_combo', COMBO_TIERS[1]),
     Feat('stomp', "Smash 10 bulkheads with Breakthrough", 'smashes', 10),
     Feat('wisp', "Land 15 perfect dashes", 'perfect_dashes', 15),
+    Feat('stride', f"Run a marathon: {MARATHON_M:,} m in all", 'total_distance_m', MARATHON_M),
+    Feat('spray', f"Play {STREET_RUNS} runs", 'runs', STREET_RUNS),
 )
 assert {f.character for f in FEATS} == set(SKINS[1:]), "every character but the droid is earned by one feat"
 ALL = 'characters_all'          # a save's flag for the whole roster (the developer panel sets it)
@@ -57,7 +63,7 @@ def how_far(stats, feat):
     if feat.stat == 'best_district':
         starts = (feat.need - 1) * districts.DISTRICT_CHUNKS * CHUNK_WIDTH // PX_PER_M
         return f"{max(1, starts - int(stats.get('best_distance_m', 0) or 0))} m past your best"
-    return f"{min(have(stats, feat), feat.need)} of {feat.need}"
+    return f"{min(have(stats, feat), feat.need):,} of {feat.need:,}"
 
 
 def unlocked(stats, everything=False):

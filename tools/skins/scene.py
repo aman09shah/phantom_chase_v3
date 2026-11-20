@@ -25,7 +25,11 @@ ACTIONS = {'run': (1, 32), 'jump': (101, 32), 'dash': (201, 24)}
 # ---- scene ----------------------------------------------------------------------------------
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
+    return dress(bpy.context.scene)
+
+
+def dress(sc):
+    """The camera, light, film and engine on scene *sc* (a fresh file's, or one made in an open Blender)."""
     for eng in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE'):
         try:
             sc.render.engine = eng

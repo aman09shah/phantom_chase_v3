@@ -48,6 +48,17 @@ def test_four_are_for_how_deep_a_run_has_got_and_name_the_district():
     assert unlocks.unlocked(stats) == ('droid', 'courier', 'pixel')
 
 
+def test_a_counted_feat_names_the_figure_it_reads_and_counts_it_as_the_stat_runs():
+    """The words are what a player runs towards: the number in them is the one the feat needs,
+    and the stat that grows in a run (the distance, the runs) is the one it reads."""
+    for f in unlocks.FEATS:
+        if f.stat != 'best_district':
+            assert f"{f.need:,}" in f.words, f
+            assert unlocks.how_far({**game.DEFAULT_STATS, f.stat: f.need - 1}, f) == f"{f.need - 1:,} of {f.need:,}"
+            assert f.character not in unlocks.unlocked({**game.DEFAULT_STATS, f.stat: f.need - 1})
+            assert f.character in unlocks.unlocked({**game.DEFAULT_STATS, f.stat: f.need})
+
+
 def test_a_save_from_before_this_is_read_by_its_best_distance():
     far = (districts.DISTRICT_CHUNKS * game.CHUNK_WIDTH) // game.PX_PER_M + 5          # just into The Stacks
     assert unlocks.unlocked({**game.DEFAULT_STATS, 'best_distance_m': far - 10}) == ('droid',)

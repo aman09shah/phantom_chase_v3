@@ -2,6 +2,7 @@
 
     python tools/filmstrip.py OUT.png                    # 16 frames from 12s in
     python tools/filmstrip.py OUT.png --start 20 --every 3 --zoom 6
+    python tools/filmstrip.py OUT.png --character courier --press jump@2:14,dash@40 --frames 64
 
 golden_frames renders unrelated stills with the clock frozen, which is the right tool
 for "did this change what the game looks like".  It is the wrong tool for "does the
@@ -30,7 +31,21 @@ LOADOUT = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 2}
 CROP_W, CROP_H = 76, 80
 
 
-def strip(out, start, frames, every, zoom, style, seed):
+def presses(script):
+    """'jump@2:14,dash@40' -> {tick: keys held}: the jump key held for 14 ticks from the strip's
+    2nd, the dash key tapped at its 40th.  Ticks count from the strip's first frame."""
+    from phantom.players.archetypes import K_DASH, K_JUMP, K_SHOOT
+    keys = {'jump': K_JUMP, 'dash': K_DASH, 'shoot': K_SHOOT}
+    held = {}
+    for item in filter(None, script.split(',')):
+        move, at = item.split('@')
+        start, _, hold = at.partition(':')
+        for t in range(int(start), int(start) + int(hold or 1)):
+            held.setdefault(t, set()).add(keys[move])
+    return held
+
+
+def strip(out, start, frames, every, zoom, style, seed, character=None, press=""):
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     out = Path(out).resolve()
     from phantom_chase import paths
@@ -52,7 +67,11 @@ def strip(out, start, frames, every, zoom, style, seed):
     set_seed(seed)
     game.start_game()
     game.state = g.STATE_PLAYING
+    if character:
+        game.sim.player.character = character
     policy = make_player(style, 3)
+    script = presses(press) if press else None
+    from phantom.nulls import Keys
 
     frame = 0
     while frame < int(start * 60):
@@ -62,7 +81,8 @@ def strip(out, start, frames, every, zoom, style, seed):
 
     shots = []
     for i in range(frames * every):
-        if game.sim.step(1 / 60, policy(game.sim, frame))["died"]:
+        keys = Keys(script.get(i, ())) if script is not None else policy(game.sim, frame)
+        if game.sim.step(1 / 60, keys)["died"]:
             break
         frame += 1
         if i % every:
@@ -101,8 +121,11 @@ def _main(argv=None):
     ap.add_argument("--zoom", type=int, default=4)
     ap.add_argument("--style", default="cautious", help="which scripted player drives")
     ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--character", help="who runs (skins.SKINS); the droid by default")
+    ap.add_argument("--press", default="", help="moves pressed instead of the bot's in the strip, "
+                    "as move@tick[:ticks held], e.g. jump@2:14,dash@40")
     args = ap.parse_args(argv)
-    strip(args.out, args.start, args.frames, args.every, args.zoom, args.style, args.seed)
+    strip(args.out, args.start, args.frames, args.every, args.zoom, args.style, args.seed, args.character, args.press)
 
 
 if __name__ == "__main__":

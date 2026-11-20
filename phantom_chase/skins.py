@@ -22,7 +22,8 @@ from phantom_chase import draw as d
 from phantom_chase.paths import resource
 from phantom_chase.tuning import DASH_DURATION, DASH_EASE_FRAMES, PLAYER_JUMP_POWER
 
-SKINS = ('droid', 'courier', 'shade', 'glide', 'stomp', 'pulse', 'pixel', 'wisp')    # Volt, the robo-fox, cut after play
+SKINS = ('droid', 'courier', 'shade', 'glide', 'stomp', 'pulse', 'pixel', 'wisp',    # Volt, the robo-fox, cut after play
+         'stride', 'spray')                     # one modelled, rigged body each (tools/skins/chars_rigged.py)
 ROWS = (('run', 32), ('jump', 32), ('dash', 24))           # the sheet's rows, top down
 SKIN_RUN, SKIN_JUMP, SKIN_DASH = (n for _, n in ROWS)
 SKIN_W, SKIN_H = 92, 90                         # a frame, in game coordinates

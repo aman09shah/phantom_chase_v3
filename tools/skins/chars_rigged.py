@@ -104,8 +104,8 @@ class Blob:
         if self.half is not None:
             R = np.array(self.rot.to_matrix())
             loc = (P - np.array(self.a)) @ R
-            k = np.linalg.norm(loc / np.array(self.half), axis=1)
-            return (k - 1) * min(self.half)
+            k = np.maximum(np.linalg.norm(loc / np.array(self.half), axis=1), 1e-9)
+            return np.linalg.norm(loc, axis=1) * (1 - 1 / k)        # to the surface along the radius
         a = np.array(self.a)
         if self.b is None:
             return np.linalg.norm(P - a, axis=1) - self.r
@@ -229,6 +229,14 @@ def weigh(ob, blobs, soft=0.016, passes=4):
     for j, bl in enumerate(blobs):
         for bone, share in bl.bones.items():
             W[:, names.index(bone)] += near[:, j] * share
+    # a limb moves only its own side of the body: the far boot's inside took a fifth of the near
+    # foot and stretched into a web between the skates when the legs parted
+    LIMB = ('thigh', 'shin', 'foot', 'arm', 'fore', 'hand')
+    other = np.zeros_like(W, dtype=bool)
+    for j, name in enumerate(names):
+        if name.replace('f_', '', 1) in LIMB:
+            other[:, j] = P[:, 1] * (1 if name.startswith('f_') else -1) < -0.012
+    W[other] = 0
     E = np.empty(len(me.edges) * 2, dtype=np.int64)
     me.edges.foreach_get('vertices', E)
     E = E.reshape(-1, 2)
@@ -239,6 +247,7 @@ def weigh(ob, blobs, soft=0.016, passes=4):
         np.add.at(acc, E[:, 0], W[E[:, 1]])
         np.add.at(acc, E[:, 1], W[E[:, 0]])
         W = 0.5 * W + 0.5 * acc / np.maximum(deg, 1)
+        W[other] = 0
     top = np.argsort(-W, axis=1)[:, :3]                     # at most three bones a point
     keep = np.zeros_like(W)
     rows = np.arange(n)[:, None]
@@ -348,6 +357,11 @@ def body(blobs, colour, rim, line=0.032, shapes=None):
     me = skin_mesh(blobs, 'body_' + CHAR)
     for args in SCULPT.get(CHAR, ()):
         sculpt(me, *args)
+    # the two legs must be two below the hips: joined, the skin between them webs when they part
+    hip = BONES['hips'][0][2]
+    web = sum(1 for v in me.vertices if abs(v.co.y) < 0.012 and v.co.z < hip - 0.16)
+    if web:
+        raise SystemExit(f'{CHAR}: {web} points join the legs below the hips')
     ob = link(bpy.data.objects.new('body_' + CHAR, me))
     ob.parent = ROOT
     owner, P = weigh(ob, blobs)
@@ -399,7 +413,8 @@ def squash_keys(hip, top, back):
 
     def smear(P):
         q = P.copy()
-        b = np.clip(-(P[:, 0] - 0.02) / back, 0, 1)                # what is behind the front edge
+        b = np.clip(-(P[:, 0] - 0.02) / back, 0, 1)                # what is behind the front edge...
+        b *= np.clip((P[:, 2] - (hip - 0.12)) / 0.12, 0, 1)        # ...of the body: the legs are posed, not smeared
         q[:, 0] = P[:, 0] - 0.22 * b ** 1.4
         q[:, 2] = P[:, 2] - 0.03 * b * np.clip((P[:, 2] - hip) / (top - hip), 0, 1)
         return q
@@ -455,7 +470,7 @@ def blen(name):
     return (Vector(t) - Vector(h)).length
 
 
-def legs(x, run_foot, air, dash, stand=0.1, h=None, hips=(0.0, 0.0)):
+def legs(x, run_foot, air, dash, stand=0.1, h=None, hips=(0.0, 0.0), dash_world=None):
     """Thigh and shin angles (absolute, in the root's space) and the foot's world pitch for each
     leg.  run_foot(pre, hip_world_x) -> world (x, z, toe pitch) on the run; on the jump and the
     dash a foot on the street is planted in the world and eased into the air pose *air* (rise,
@@ -481,8 +496,14 @@ def legs(x, run_foot, air, dash, stand=0.1, h=None, hips=(0.0, 0.0)):
                 toe = air3((25, 35, 10), x['vy']) * w
             else:
                 w = min(1.0, x['dash'] / 0.7)
-                off = dash[pre]
                 toe = 20 * w
+                if dash_world:                 # (ahead of the hip, height above the street), in the world
+                    hw = M @ Vector((hip[0], 0, hip[1]))
+                    dx, dz = dash_world[pre]
+                    v = Mi @ Vector((hw.x + dx, 0, dz))
+                    off = (v.x - hip[0], v.z - hip[1])
+                else:
+                    off = dash[pre]
             tgt = lerp2(ground, (hip[0] + off[0], hip[1] + off[1]), w)
         t, s = leg_angles(hip, tgt, l1, l2)
         out[pre] = (t - rest_phi(pre + 'thigh'), s - rest_phi(pre + 'shin'), toe)
@@ -558,7 +579,7 @@ STRIDE_BONES = {
     'neck': ((0.02, 0, 0.98), (0.04, 0, 1.05), 'chest'),
     'head': ((0.04, 0, 1.05), (0.04, 0, 1.24), 'neck'),
 }
-for _pre, _y in (('', -0.075), ('f_', 0.075)):
+for _pre, _y in (('', -0.085), ('f_', 0.085)):
     STRIDE_BONES.update({
         _pre + 'thigh': ((0, _y, 0.62), (0, _y, 0.41), 'hips'),
         _pre + 'shin': ((0, _y, 0.41), (0.075, _y, 0.17), _pre + 'thigh'),
@@ -589,13 +610,13 @@ def stride_blobs():
         ell('h', 'head', 'face', (0.1, 0, 1.1), (0.06, 0.08, 0.065)),
         cap('b', {'neck': 0.6, 'head': 0.4}, 'skin', (0.03, 0, 1.03), (0.06, 0, 1.08), 0.045),
     ]
-    for pre, y, far_ in (('', -0.075, False), ('f_', 0.075, True)):
+    for pre, y, far_ in (('', -0.085, False), ('f_', 0.085, True)):
         fam = 'leg' + pre
         B += [
-            ell(fam, pre + 'thigh', 'shorts', (0.0, y, 0.57), (0.085, 0.075, 0.075), far=far_),
-            ell(fam, pre + 'thigh', 'skin', (0.01, y, 0.5), (0.11, 0.066, 0.07), axis=(0.05, 0, -1), far=far_),
-            ball(fam, {pre + 'thigh': 0.5, pre + 'shin': 0.5}, 'skin', (0.0, y, 0.41), 0.055, far=far_),
-            ell(fam, pre + 'shin', 'socket', (0.012, y, 0.375), (0.055, 0.06, 0.052), axis=(0.25, 0, -1), far=far_),
+            ell(fam, pre + 'thigh', 'shorts', (0.0, y, 0.57), (0.085, 0.07, 0.075), far=far_),
+            ell(fam, pre + 'thigh', 'skin', (0.01, y, 0.5), (0.11, 0.056, 0.07), axis=(0.05, 0, -1), far=far_),
+            ball(fam, {pre + 'thigh': 0.5, pre + 'shin': 0.5}, 'skin', (0.0, y, 0.41), 0.05, far=far_),
+            ell(fam, pre + 'shin', 'socket', (0.012, y, 0.375), (0.055, 0.05, 0.052), axis=(0.25, 0, -1), far=far_),
         ]
         # the blade: a long "C" under the knee, bulging forward, its toe sweeping back onto the street
         B += spline(fam, lambda i, pre=pre: {pre + 'shin': 1.0} if i < 2 else ({pre + 'shin': 0.4, pre + 'foot': 0.6} if i == 2 else {pre + 'foot': 1.0}),
@@ -797,8 +818,8 @@ def spray_blobs():
             ell(fam, pre + 'thigh', 'jeans', (0.0, y, 0.45), (0.13, 0.06, 0.062), axis=(0, 0, -1), far=far_),
             ell(fam, pre + 'shin', 'jeans', (0.0, y, 0.24), (0.12, 0.05, 0.052), axis=(0, 0, -1), far=far_),
             # the skate: a high boot, a frame, four wheels in a row
-            ell(fam, {pre + 'shin': 0.3, pre + 'foot': 0.7}, 'boot', (0.02, y, 0.14), (0.075, 0.062, 0.07), axis=(0.3, 0, 1), far=far_),
-            ell(fam, pre + 'foot', 'boot', (0.075, y, 0.1), (0.12, 0.06, 0.045), far=far_),
+            ell(fam, {pre + 'shin': 0.3, pre + 'foot': 0.7}, 'boot', (0.02, y, 0.14), (0.075, 0.048, 0.07), axis=(0.3, 0, 1), far=far_),
+            ell(fam, pre + 'foot', 'boot', (0.075, y, 0.1), (0.12, 0.046, 0.045), far=far_),
             cap(fam, pre + 'foot', 'frame', (-0.07, y, 0.062), (0.225, y, 0.062), 0.022, far=far_),
         ]
         for k in range(4):                    # the wheel row: the long, straight base line a skater stands on
@@ -896,7 +917,7 @@ def spray_anim(x, ob):
         return hx + fx, 0.12 + fz, toe
 
     L = legs(x, foot, air=SPRAY_AIR_LEGS,
-             dash={'': (0.3, -0.33), 'f_': (-0.42, -0.26)}, stand=0.1, h=0.12)
+             dash=None, dash_world={'': (0.3, 0.12), 'f_': (-0.4, 0.2)}, stand=0.1, h=0.12)
     rel = {}
     step = (2 * p / TAU) % 1.0
     jw = jump_weight(x) if a == 'jump' else 0.0
@@ -909,7 +930,7 @@ def spray_anim(x, ob):
         t, s, toe = L[pre]
         rel[pre + 'thigh'] = ('abs', t)
         rel[pre + 'shin'] = ('abs', s)
-        rel[pre + 'foot'] = ('abs', toe - lean)
+        rel[pre + 'foot'] = ('abs', (0.0 if a == 'dash' else toe) - lean)     # wheels flat on the street in the tuck
     if a == 'run':
         # the arms: wide, long swings against the pushes, the near one reaching forward as the
         # far skate pushes

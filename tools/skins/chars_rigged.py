@@ -772,7 +772,7 @@ def spray_blobs():
         ell('b', {'spine': 0.7, 'hips': 0.3}, 'hoodie', (0.0, 0, 0.72), (0.15, 0.165, 0.11)),
         ell('b', {'chest': 0.8, 'spine': 0.2}, 'hoodie', (0.01, 0, 0.84), (0.155, 0.19, 0.12)),
         ell('b', 'chest', 'hoodie', (0.0, 0, 0.9), (0.1, 0.21, 0.07)),
-        ell('b', 'hood', 'hood', (-0.12, 0, 0.95), (0.08, 0.13, 0.085), axis=(1, 0, 0.6)),
+        ell('b', 'hood', 'hood', (-0.13, 0, 0.96), (0.1, 0.14, 0.095), axis=(1, 0, 0.6)),
         cap('b', 'neck', 'skin', (0.02, 0, 0.93), (0.03, 0, 1.0), 0.045),
         ell('hd', 'head', 'skin', (0.035, 0, 1.1), (0.105, 0.095, 0.105)),
         ell('hd', 'head', 'hair', (0.01, 0, 1.15), (0.1, 0.097, 0.08), axis=(1, 0, -0.3)),
@@ -794,11 +794,11 @@ def spray_blobs():
             ell(fam, pre + 'shin', 'jeans', (0.0, y, 0.24), (0.12, 0.05, 0.052), axis=(0, 0, -1), far=far_),
             # the skate: a high boot, a frame, four wheels in a row
             ell(fam, {pre + 'shin': 0.3, pre + 'foot': 0.7}, 'boot', (0.02, y, 0.14), (0.075, 0.062, 0.07), axis=(0.3, 0, 1), far=far_),
-            ell(fam, pre + 'foot', 'boot', (0.07, y, 0.095), (0.1, 0.06, 0.04), far=far_),
-            cap(fam, pre + 'foot', 'frame', (-0.035, y, 0.06), (0.175, y, 0.06), 0.022, far=far_),
+            ell(fam, pre + 'foot', 'boot', (0.075, y, 0.1), (0.12, 0.06, 0.045), far=far_),
+            cap(fam, pre + 'foot', 'frame', (-0.07, y, 0.062), (0.225, y, 0.062), 0.022, far=far_),
         ]
-        for k in range(4):
-            B.append(ball(fam, pre + 'foot', 'wheel', (-0.03 + 0.065 * k, y, 0.034), 0.033, far=far_))
+        for k in range(4):                    # the wheel row: the long, straight base line a skater stands on
+            B.append(ball(fam, pre + 'foot', 'wheel', (-0.055 + 0.088 * k, y, 0.036), 0.036, far=far_))
     for pre, y, far_ in (('', -0.19, False), ('f_', 0.19, True)):
         fam = 'arm' + pre
         B += [

@@ -12863,6 +12863,18 @@ class Game:
                 'streak': pygame.Rect(split, top, right - split, 250),
                 'feats': pygame.Rect(left, top + 268, right - left, HEIGHT - 56 - (top + 268))}
 
+    FEAT_ROW_H = 44
+
+    def _feat_cells(self, plate):
+        """Where each feat goes on the FEATS plate, in the roster's order down each column: as few
+        columns as hold them all inside it (two for the first seven, three once there are more)."""
+        n, top = len(unlocks.FEATS), plate.y + 46
+        cols = next(c for c in range(2, n + 1) if top + -(-n // c) * self.FEAT_ROW_H <= plate.bottom - 4)
+        rows = -(-n // cols)
+        col_w = (plate.w - 44) // cols
+        return [pygame.Rect(plate.x + 22 + (i // rows) * col_w, top + (i % rows) * self.FEAT_ROW_H, col_w, self.FEAT_ROW_H)
+                for i in range(n)]
+
     def _challenge_plate(self, rect, title, colour):
         gfx.rect(screen, CARD_EDGE, rect, 1, border_radius=4)
         gfx.rect(screen, colour, (rect.x, rect.y + 8, 3, rect.h - 16))
@@ -12898,11 +12910,11 @@ class Game:
         self._challenge_plate(f, "FEATS", NEON_PURPLE)
         reward = text_surface("Each one earns a character for the LOCKER", 20, (150, 150, 180))
         gfx.blit(screen, reward, (f.right - reward.get_width() - 22, f.y + 14))
-        cols, row_h = 2, 44
-        col_w = (f.w - 44) // cols
-        for i, feat in enumerate(unlocks.FEATS):
-            col, row = divmod(i, (len(unlocks.FEATS) + 1) // cols)
-            x, y = f.x + 22 + col * col_w, f.y + 46 + row * row_h
+        cells = self._feat_cells(f)
+        col_w = cells[0].w
+        words_size = 19 if len(set(c.x for c in cells)) < 3 else 17
+        for feat, cell in zip(unlocks.FEATS, cells):
+            x, y = cell.topleft
             earned = unlocks.have(self.stats, feat) >= feat.need
             icon = (round(skins.SKIN_W * 0.52), round(skins.SKIN_H * 0.52))
             body = skins.skin_frame(feat.character, 'run', 0, out=icon)
@@ -12912,7 +12924,7 @@ class Game:
             gfx.blit(screen, body, (x - 6, y - 6))
             name = text_surface(feat.character.upper(), 22, NEON_PURPLE if earned else (160, 150, 190))
             gfx.blit(screen, name, (x + icon[0] + 8, y))
-            words = text_surface(feat.words, 19, (205, 205, 222) if not earned else (150, 150, 170))
+            words = text_surface(feat.words, words_size, (205, 205, 222) if not earned else (150, 150, 170))
             gfx.blit(screen, words, (x + icon[0] + 8, y + 22))
             state = text_surface("EARNED" if earned else unlocks.how_far(self.stats, feat), 19,
                                  NEON_GREEN if earned else NEON_YELLOW)

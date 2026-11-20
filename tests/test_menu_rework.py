@@ -137,10 +137,17 @@ def test_the_streak_says_how_many_days_and_what_it_pays(g, monkeypatch):
 
 
 def test_challenges_fits_the_page(g):
+    """...and every feat fits its plate: a ninth feat put PULSE over the back strip."""
     g.open_challenges()
     g.draw()
-    for rect in g._challenge_plates().values():
+    plates = g._challenge_plates()
+    for rect in plates.values():
         assert rect.right <= game.WIDTH - 40 and rect.bottom <= game.HEIGHT - 56, rect
+    cells = g._feat_cells(plates['feats'])
+    assert len(cells) == len(unlocks.FEATS)
+    for i, cell in enumerate(cells):
+        assert plates['feats'].contains(cell), cell
+        assert not any(cell.colliderect(other) for other in cells[i + 1:]), cell
 
 
 # ---- LOCKER -----------------------------------------------------------------------------------

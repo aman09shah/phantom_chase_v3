@@ -353,7 +353,9 @@ def body(blobs, colour, rim, line=0.032, shapes=None):
     owner, P = weigh(ob, blobs)
     tags = np.array([blobs[i].tag for i in owner])
     far = np.array([blobs[i].far for i in owner])
-    base, glw = colour(tags, P)
+    Nrm = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get('normal', Nrm)
+    base, glw = colour(tags, P, Nrm.reshape(-1, 3))
     base = np.where(far[:, None], base * np.array((0.66, 0.66, 0.74)), base)
     glw = np.where(far[:, None], glw * 0.7, glw)
     paint(me, base, glw)
@@ -613,7 +615,7 @@ STRIDE_C = {'skin': (206, 146, 108), 'jacket': (255, 74, 54), 'shorts': (58, 62,
             'face': (40, 34, 66), 'socket': (60, 58, 92), 'blade': (112, 118, 160), 'glove': (40, 36, 70)}
 
 
-def stride_colour(tags, P):
+def stride_colour(tags, P, Nrm):
     n = len(tags)
     base = np.array([np.array(STRIDE_C[t]) / 255 for t in tags])
     glw = np.zeros((n, 3))
@@ -626,19 +628,15 @@ def stride_colour(tags, P):
     glw[visor] = np.array((90, 240, 255)) / 255
     base[visor] = np.array((150, 250, 255)) / 255
     # the jacket's stripe: a white band down its side and the sleeves' caps
-    stripe = (tags == 'jacket') & (np.abs(x - 0.0 + 0.25 * (z - 0.9)) < 0.022)
+    stripe = (tags == 'jacket') & (np.abs(x + 0.25 * (z - 0.9)) < 0.03) & (Nrm[:, 1] < -0.5)
     base[stripe] = np.array((255, 244, 236)) / 255
     # the blade's edge: hot on its front
     bl = tags == 'blade'
-    pts = np.array(BLADE)
-    # its outside edge: the side of the blade away from the middle of its C
-    out_ = np.zeros(n)
-    for i in np.nonzero(bl)[0]:
-        q = np.array((x[i], z[i]))
-        j = np.argmin(np.linalg.norm(pts - q, axis=1))
-        c = pts[j] - np.array(BLADE_C)
-        out_[i] = (q - pts[j]) @ (c / np.linalg.norm(c))
-    edge = bl & (out_ > 0.012)
+    # its outside edge: where the blade's surface faces away from the middle of its C
+    radial = np.stack([x - BLADE_C[0], z - BLADE_C[1]], axis=1)
+    radial /= np.maximum(np.linalg.norm(radial, axis=1, keepdims=True), 1e-6)
+    facing = Nrm[:, 0] * radial[:, 0] + Nrm[:, 2] * radial[:, 1]
+    edge = bl & (facing > 0.3) & (z > 0.045)
     glw[edge] = hot * 0.9
     base[edge] = hot
     # the jacket cropped above the waist; the shorts' band
@@ -668,8 +666,14 @@ def stride_anim(x, ob):
     ROOT.rotation_euler.y += math.radians(6)              # the run's lean, kept through the landing and the dash
     stride = stride_for(STRIDE_DUTY) / ART_SCALE
 
+    def load(pre):
+        """How much of the body a planted blade is carrying: 0 off the street, 1 at mid-stance."""
+        v = ((p - (NEAR if pre == '' else FAR_)) / TAU + STRIDE_DUTY / 2) % 1.0
+        return math.sin(math.pi * v / STRIDE_DUTY) if v < STRIDE_DUTY and a == 'run' else 0.0
+
     def foot(pre, hx):
-        return gait(p - (NEAR if pre == '' else FAR_), stride, 0.34, STRIDE_DUTY, hx, 0.115, 0.04, heel=0.08)
+        fx, fz, toe = gait(p - (NEAR if pre == '' else FAR_), stride, 0.34, STRIDE_DUTY, hx, 0.115, 0.04, heel=0.08)
+        return fx, fz - 0.035 * load(pre), toe          # the blade gives under the body: the C closes
 
     L = legs(x, foot, air=STRIDE_AIR_LEGS, dash={'': (0.24, -0.3), 'f_': (-0.4, -0.32)}, stand=0.1, h=0.115)
     lean = math.degrees(ROOT.rotation_euler.y)
@@ -688,7 +692,7 @@ def stride_anim(x, ob):
         rel[pre + 'thigh'] = ('abs', t)
         rel[pre + 'shin'] = ('abs', s)
         # the blade rolls under the planted foot; on the push it flings back, in the air it trails
-        rel[pre + 'foot'] = ('abs', -0.75 * toe - lean + 8)
+        rel[pre + 'foot'] = ('abs', -0.75 * toe - lean + 8 + 13 * load(pre))     # ...its toe kept on the street
         blade_flex[pre] = toe
     arms = biped(x, amp=78, elbow=-95, dash=(80, -20), wind=50)
     if a == 'jump' and jw > 0:
@@ -816,7 +820,7 @@ SPRAY_C = {'hoodie': (255, 214, 40), 'sleeve': (255, 158, 30), 'hood': (240, 190
            'wheel': (40, 36, 66), 'glove': (40, 36, 66), 'cuff': (40, 36, 66)}
 
 
-def spray_colour(tags, P):
+def spray_colour(tags, P, Nrm):
     n = len(tags)
     base = np.array([np.array(SPRAY_C[t]) / 255 for t in tags])
     glw = np.zeros((n, 3))

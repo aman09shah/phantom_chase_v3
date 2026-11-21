@@ -1,7 +1,8 @@
-"""Characters are earned by feats, and the result card says what to go for next.
+"""Feats: long goals on CHALLENGES, and the result card says what to go for next.
 
-They were all free in SETTINGS from the first launch, and a finished run's card showed a score
-and two buttons: nothing in the game outlasted a run.  See phantom_chase/unlocks.py.
+A finished run's card showed a score and two buttons: nothing in the game outlasted a run.  The
+feats each earned a character once; the characters are out (Aman, 21 November) and the feats
+stay as goals.  See phantom_chase/unlocks.py.
 """
 
 import json
@@ -10,7 +11,7 @@ import pytest
 
 from phantom.headless import game
 from phantom.seeding import set_seed
-from phantom_chase import districts, skins, unlocks
+from phantom_chase import districts, unlocks
 
 pg = game.pygame
 
@@ -34,9 +35,8 @@ def _said(g, draw):
 
 # ---- the feats ----------------------------------------------------------------------------
 
-def test_a_new_save_runs_the_droid_and_every_other_character_has_one_feat():
-    assert unlocks.unlocked(dict(game.DEFAULT_STATS)) == ('droid',)
-    assert sorted(f.character for f in unlocks.FEATS) == sorted(skins.SKINS[1:])
+def test_a_new_save_has_done_no_feat_and_every_feat_reads_a_kept_stat():
+    assert not any(unlocks.done(dict(game.DEFAULT_STATS), f) for f in unlocks.FEATS)
     assert all(f.stat in game.DEFAULT_STATS for f in unlocks.FEATS)
 
 
@@ -45,7 +45,8 @@ def test_four_are_for_how_deep_a_run_has_got_and_name_the_district():
     assert [f.need for f in reach] == [2, 3, 4, 5]
     assert [f.words for f in reach] == [f"Reach {d.name}" for d in districts.DISTRICTS[1:]]
     stats = {**game.DEFAULT_STATS, 'best_district': 3}
-    assert unlocks.unlocked(stats) == ('droid', 'courier', 'pixel')
+    assert [unlocks.done(stats, f) for f in reach] == [True, True, False, False]
+    assert [f.title for f in reach] == [d.name for d in districts.DISTRICTS[1:]]
 
 
 def test_a_counted_feat_names_the_figure_it_reads_and_counts_it_as_the_stat_runs():
@@ -55,20 +56,21 @@ def test_a_counted_feat_names_the_figure_it_reads_and_counts_it_as_the_stat_runs
         if f.stat != 'best_district':
             assert f"{f.need:,}" in f.words, f
             assert unlocks.how_far({**game.DEFAULT_STATS, f.stat: f.need - 1}, f) == f"{f.need - 1:,} of {f.need:,}"
-            assert f.character not in unlocks.unlocked({**game.DEFAULT_STATS, f.stat: f.need - 1})
-            assert f.character in unlocks.unlocked({**game.DEFAULT_STATS, f.stat: f.need})
+            assert not unlocks.done({**game.DEFAULT_STATS, f.stat: f.need - 1}, f)
+            assert unlocks.done({**game.DEFAULT_STATS, f.stat: f.need}, f)
 
 
 def test_a_save_from_before_this_is_read_by_its_best_distance():
     far = (districts.DISTRICT_CHUNKS * game.CHUNK_WIDTH) // game.PX_PER_M + 5          # just into The Stacks
-    assert unlocks.unlocked({**game.DEFAULT_STATS, 'best_distance_m': far - 10}) == ('droid',)
-    assert 'courier' in unlocks.unlocked({**game.DEFAULT_STATS, 'best_distance_m': far})
+    stacks = unlocks.FEATS[0]
+    assert not unlocks.done({**game.DEFAULT_STATS, 'best_distance_m': far - 10}, stacks)
+    assert unlocks.done({**game.DEFAULT_STATS, 'best_distance_m': far}, stacks)
 
 
 def test_the_next_feat_is_the_one_nearest_done():
     stats = {**game.DEFAULT_STATS, 'best_district': 1, 'smashes': 9}
     feat, got, need = unlocks.next_feat(stats)
-    assert (feat.character, got, need) == ('stomp', 9, 10)
+    assert (feat.stat, got, need) == ('smashes', 9, 10)
     done = {f.stat: f.need for f in unlocks.FEATS}
     assert unlocks.next_feat({**game.DEFAULT_STATS, **done, 'best_district': 5}) is None
 
@@ -76,41 +78,11 @@ def test_the_next_feat_is_the_one_nearest_done():
 def test_a_feat_done_in_a_run_is_new_once():
     before = dict(game.DEFAULT_STATS)
     after = {**before, 'best_district': 2, 'best_combo': 10}
-    assert [f.character for f in unlocks.newly(before, after)] == ['courier']
+    assert unlocks.newly(before, after) == [unlocks.FEATS[0]]
     assert unlocks.newly(after, after) == []
 
 
 # ---- in the game --------------------------------------------------------------------------
-
-def test_the_locker_offers_only_the_characters_earned(g):
-    g.open_locker()
-    state = lambda: {r['key']: r['state'] for r in g._shop_rows()}
-    assert [k for k, s in state().items() if s != 'locked'] == ['droid']     # nothing else to wear yet
-    g.stats['best_district'] = 3
-    assert [k for k, s in state().items() if s != 'locked'] == ['droid', 'courier', 'pixel']
-
-
-def test_a_character_not_earned_runs_as_the_droid(g):
-    g.settings['character'] = 'shade'
-    g._apply_settings()
-    assert g.settings['character'] == 'droid'
-
-
-def test_the_locker_names_each_character_s_feat_and_how_far_it_is(g):
-    g.stats['best_district'] = 2
-    g.open_locker()
-    pixel = next(r for r in g._shop_rows() if r['key'] == 'pixel')
-    assert pixel['state'] == 'locked' and "Reach THE FOUNDRY" in pixel['desc'] and "past your best" in pixel['desc']
-
-
-def test_the_developer_panel_gives_the_whole_roster(g, tmp_path):
-    g._dev_everything()
-    assert g.characters() == skins.SKINS
-    g._save(bank_coins=False)
-    assert game.Game().characters() == skins.SKINS
-    g._dev_starter()
-    assert g.characters() == ('droid',)
-
 
 def _end_a_run(g, metres=0, **run):
     g.start_game()
@@ -125,13 +97,14 @@ def _end_a_run(g, metres=0, **run):
     g._game_over()
 
 
-def test_a_run_into_the_stacks_earns_the_courier_and_the_card_says_so(g):
+def test_a_run_into_the_stacks_does_a_feat_and_the_card_says_so(g):
     _end_a_run(g, metres=320)
-    assert g.stats['best_district'] == 2 and [f.character for f in g._new_characters] == ['courier']
+    stacks = unlocks.FEATS[0]
+    assert g.stats['best_district'] == 2 and g._new_feats == [stacks]
     said = _said(g, g._draw_game_over)
-    assert "NEW CHARACTER: COURIER" in said and "SETTINGS" in said
+    assert f"FEAT DONE: {stacks.title}" in said and "CHALLENGES" in said
     _end_a_run(g, metres=330)
-    assert g._new_characters == []                               # earned once
+    assert g._new_feats == []                                    # done once
 
 
 def test_smashes_are_kept_for_life(g):
@@ -140,10 +113,10 @@ def test_smashes_are_kept_for_life(g):
     assert g.stats['smashes'] == 3
 
 
-def test_the_card_names_the_next_character_and_how_far_along_it_is(g):
+def test_the_card_names_the_next_feat_and_how_far_along_it_is(g):
     _end_a_run(g, metres=100)
     said = _said(g, g._draw_game_over)
-    assert "NEXT CHARACTER" in said and "COURIER" in said and "Reach THE STACKS" in said
+    assert "NEXT FEAT" in said and "Reach THE STACKS" in said and "past your best" in said
 
 
 def test_the_card_says_what_the_coins_are_for(g):

@@ -214,9 +214,9 @@ def test_an_old_save_without_a_move_gets_its_starter_level(tmp_path, monkeypatch
 
 
 def test_an_old_save_with_nothing_owned_gets_every_starter_level(tmp_path, monkeypatch):
-    g, _ = _load(tmp_path, monkeypatch, abilities={"dash": 0, "skin": "pink"}, stats={"runs": 1})
+    g, _ = _load(tmp_path, monkeypatch, abilities={"dash": 0, "magnet_upgrade": 1}, stats={"runs": 1})
     assert {m: g.owned_abilities[m] for m in MOVES} == {m: 1 for m in MOVES}
-    assert g.owned_abilities["skin"] == "pink"
+    assert g.owned_abilities["magnet_upgrade"] == 1
 
 
 def test_a_save_from_before_levels_reads_true_as_level_one_before_moving_it(tmp_path, monkeypatch):

@@ -3,7 +3,7 @@
     PLAY             Rookie / Hunter, the Tutorial and the Daily Run
     PLAY WITH FRIENDS
     CHALLENGES       missions, the daily streak and the feats, each with its reward
-    LOCKER           characters and skins
+    LOCKER           the blaster skins (the characters and colour skins went, 21 November)
     SHOP             abilities and upgrades
     PROFILE          name, rank, bests and lifetime totals (what STATS was)
     SETTINGS         with HOW TO PLAY (what GAME GUIDE was)
@@ -15,7 +15,7 @@ import json
 import pytest
 
 from phantom.headless import game
-from phantom_chase import skins, unlocks
+from phantom_chase import unlocks
 
 pg = game.pygame
 
@@ -114,7 +114,7 @@ def test_challenges_shows_the_missions_the_streak_and_every_feat_with_its_reward
     said = " | ".join(seen)
     assert "MISSIONS" in seen and "DAILY STREAK" in seen and "FEATS" in seen
     for feat in unlocks.FEATS:
-        assert feat.words in said and feat.character.upper() in said
+        assert feat.words in said and feat.title in said
 
 
 def test_a_feat_done_says_so_and_one_not_done_says_how_far(g, monkeypatch):
@@ -152,58 +152,15 @@ def test_challenges_fits_the_page(g):
 
 # ---- LOCKER -----------------------------------------------------------------------------------
 
-def test_the_locker_has_characters_and_skins_and_the_shop_does_not(g):
+def test_the_locker_has_the_blaster_skins_and_the_shop_does_not(g):
     g.open_locker()
-    assert [t for t, _ in g._shop_tabs()] == ['characters', 'skins', 'blasters']
+    assert [t for t, _ in g._shop_tabs()] == ['blasters']
+    assert {r['category'] for r in g._shop_rows()} == {'blaster'}
     g.draw()
     g.open_shop()
     assert [t for t, _ in g._shop_tabs()] == ['abilities', 'upgrades']
-    assert all(r['category'] not in ('skin', 'character') for tab, _ in g._shop_tabs()
+    assert all(r['category'] != 'blaster' for tab, _ in g._shop_tabs()
                for r in [r for r in g._all_shop_rows() if g._shop_tab_of(r) == tab])
-
-
-def test_every_character_is_listed_earned_or_locked_with_its_feat(g):
-    g.open_locker()
-    rows = g._shop_rows()
-    assert [r['key'] for r in rows] == list(skins.SKINS)
-    assert rows[0]['state'] == 'equipped'                               # the droid, worn
-    for r in rows[1:]:
-        feat = next(f for f in unlocks.FEATS if f.character == r['key'])
-        assert r['state'] == 'locked' and feat.words in r['desc']
-
-
-def test_an_earned_character_is_worn_from_the_locker_and_saved(g):
-    g.stats['smashes'] = 10                                             # STOMP's feat
-    g.open_locker()
-    row = next(r for r in g._shop_rows() if r['key'] == 'stomp')
-    assert row['state'] == 'equip'
-    g._buy(row)
-    assert g.settings['character'] == 'stomp'
-    assert json.loads(open(game.SAVE_FILE).read())['settings']['character'] == 'stomp'
-    assert next(r for r in g._shop_rows() if r['key'] == 'stomp')['state'] == 'equipped'
-
-
-def test_a_locked_character_cannot_be_worn(g):
-    g.open_locker()
-    row = next(r for r in g._shop_rows() if r['key'] == 'wisp')
-    assert not g._buy(row) and g.settings['character'] == 'droid'
-
-
-def test_the_locker_previews_the_character_running(g, monkeypatch):
-    drawn = []
-    monkeypatch.setattr(game.skins, 'skin_frame', lambda name, *a, **k: drawn.append(name) or pg.Surface((4, 4)))
-    g.open_locker()
-    g._shop_selected = 2
-    g.draw()
-    assert skins.SKINS[2] in drawn
-
-
-def test_the_locker_s_heading_counts_the_roster(g, monkeypatch):
-    headings = []
-    monkeypatch.setattr(game.MenuSystem, "draw_heading", lambda self, s, t, c="", scrim=True: headings.append((t, c)))
-    g.open_locker()
-    g.draw()
-    assert headings[0][0] == "LOCKER" and f"1 OF {len(skins.SKINS)} CHARACTERS EARNED" in headings[0][1]
 
 
 # ---- SETTINGS and PROFILE ---------------------------------------------------------------------
@@ -233,16 +190,8 @@ def test_profile_is_headed_profile_with_the_player_s_name(g, monkeypatch):
     assert headings[0][0] == 'PROFILE' and 'AMAN' in headings[0][1]
 
 
-def test_a_locked_character_s_preview_says_locked(g, monkeypatch):
-    seen = _drawn(monkeypatch)
+def test_the_locker_s_keys_say_equip_and_no_tabs_with_one_tab(g):
     g.open_locker()
-    g._shop_selected = 2                                                # SHADE, not earned
-    g.draw()
-    assert "LOCKED" in seen
-
-
-def test_the_locker_s_keys_say_wear(g):
-    g.open_locker()
-    assert ("ENTER", "WEAR / BUY") in g.shop_keys()
+    assert ("ENTER", "EQUIP / BUY") in g.shop_keys() and ("LEFT / RIGHT", "TABS") not in g.shop_keys()
     g.open_shop()
     assert ("ENTER", "BUY") in g.shop_keys()

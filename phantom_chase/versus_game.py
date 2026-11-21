@@ -819,13 +819,23 @@ def build(pa):
                 out.append((tag, rect))
             return out
 
-        CARD_H = 80
+        CARD_H = 106
         CARD_TEXT_PX = 16                           # its small print: 14 px read as noise at speed
         SHOW_CLOCK = True                           # the round's clock and number (not in LEARN THE PHANTOM)
+        SHOW_POINTS = True                          # ...and the points (none in a lesson)
         BOMB_RGB = (255, 220, 60)
-
-        MOVE_WORDS = (('wall', "WALL"), ('strike', "STRIKE"), ('blink', "BLINK"))
         DREAD_RGB = (190, 90, 255)
+        SPRINT_RGB = (255, 80, 120)
+        DIM_RGB = (120, 118, 145)
+        CHIP_H = 22
+        POINTS_POP_S = 1.6                          # "+1" over the points as a round is scored
+
+        # A person's Phantom's casts, each what it costs in Dread
+        MOVE_WORDS = (('wall', "WALL"), ('strike', "STRIKE"), ('blink', "BLINK"))
+
+        @staticmethod
+        def move_costs():
+            return {'wall': pa.VERSUS_WALL_COST, 'strike': pa.VERSUS_STRIKE_COST, 'blink': pa.VERSUS_BLINK_COST}
 
         @staticmethod
         def phantom_moves(e):
@@ -835,78 +845,198 @@ def build(pa):
                     'strike': e.dread >= pa.VERSUS_STRIKE_COST,
                     'blink': e.dread >= pa.VERSUS_BLINK_COST and e.blink_ready()}
 
-        def _draw_card_moves(self, screen, e, x, y):
-            """Under the Phantom's sprint: its Dread, and each cast lit while there is Dread for it."""
-            ready = self.phantom_moves(e)
-            bw = 46
-            pa.gfx.rect(screen, (40, 30, 60), (x, y, bw, 10), border_radius=3)
-            pa.gfx.rect(screen, self.DREAD_RGB, (x, y, max(2, int(bw * e.dread / pa.VERSUS_DREAD_MAX)), 10),
-                        border_radius=3)
-            x += bw + 8
+        @staticmethod
+        def phantom_charges(e):
+            """How far each of a person's Phantom's moves is from ready, 0-1 (1: ready)."""
+            pounce = 1 - e.pounce_cooldown / (pa.VERSUS_POUNCE_COOLDOWN_S * pa.FPS)
+            blink = 1 - e.blink_cooldown / (pa.VERSUS_BLINK_COOLDOWN_S * pa.FPS)
+            costs = {'wall': pa.VERSUS_WALL_COST, 'strike': pa.VERSUS_STRIKE_COST, 'blink': pa.VERSUS_BLINK_COST}
+            return {'pounce': max(0.0, min(1.0, pounce)),
+                    'wall': min(1.0, e.dread / costs['wall']),
+                    'strike': min(1.0, e.dread / costs['strike']),
+                    'blink': max(0.0, min(1.0, e.dread / costs['blink'], blink))}
+
+        @staticmethod
+        def runner_charges(seat):
+            """A runner's moves as their card shows them: {move: (ready, how far, 0-1)}."""
+            p = seat.player
+            dash_left = p.dash_cooldown / max(1, p.dash_cooldown_max)
+            shot = 1 - p.fireball_cooldown / max(1, p.fireball_cooldown_max) if p.charges < p.charges_max else 1.0
+            trap = seat.trap_charge
+            return {'dash': (p.can_dash and p.dash_cooldown <= 0, 1 - dash_left),
+                    'blast': (p.can_shoot and p.charges > 0, 1.0 if p.charges > 0 else shot),
+                    'trap': (bool(trap is not None and trap.ready and p.can_trap), trap.frac if trap is not None else 0.0)}
+
+        def _card_word(self, screen, words, x, y, colour, px=None, mid=None):
+            """Words at (x, y), or centred on the line *mid* (a bar's middle) when it is given."""
+            surf = text_surface(words, px or self.CARD_TEXT_PX, colour)
+            pa.gfx.blit(screen, surf, (x, y if mid is None else mid - surf.get_height() // 2))
+            return surf.get_width()
+
+        def _card_bar(self, screen, x, y, w, share, colour, ticks=()):
+            """A labelled bar's bar: its groove, how full, and a tick at each of *ticks* (0-1)."""
+            pa.gfx.rect(screen, (34, 30, 54), (x, y, w, 10), border_radius=4)
+            if share > 0:
+                pa.gfx.rect(screen, colour, (x, y, max(3, int(w * min(1.0, share))), 10), border_radius=4)
+            for k in ticks:
+                tx = x + int(w * k)
+                pa.gfx.rect(screen, (235, 235, 250) if share >= k else (95, 90, 120), (tx - 1, y - 3, 2, 16))
+            return pygame.Rect(x, y, w, 10)
+
+        def _chip(self, screen, x, y, word, share, colour, ready, px, dots=None):
+            """A move: its word on a chip that fills from the left as it comes back, solid once it
+            is ready.  *dots*: (have, most) charges, drawn after the word."""
+            surf = text_surface(word, px, (12, 10, 22) if ready else (215, 215, 232))
+            w = self.chip_width(word, px, dots[1] if dots is not None else 0)
+            rect = pygame.Rect(x, y, w, self.CHIP_H)
+            pa.gfx.rect(screen, (16, 14, 30), rect, border_radius=5)
+            if ready:
+                pa.gfx.rect(screen, colour, rect, border_radius=5)
+            elif share > 0:
+                dark = tuple(int(c * 0.45) for c in colour)
+                pa.gfx.rect(screen, dark, (x, y, max(4, int(w * share)), self.CHIP_H), border_radius=5)
+            pa.gfx.rect(screen, colour if ready else tuple(int(c * 0.7) for c in colour), rect, 1, border_radius=5)
+            spots = getattr(self, '_spots', None)
+            if spots is not None:
+                spots[(getattr(self, '_card_of', None), 'chip ' + word)] = rect
+            pa.gfx.blit(screen, surf, (x + self.CHIP_PAD, y + (self.CHIP_H - surf.get_height()) // 2))
+            if dots is not None:
+                have, most = dots
+                ink = (12, 10, 22) if ready else colour
+                for k in range(most):           # a charge in hand solid, a spent one a ring
+                    cx = x + self.CHIP_PAD + surf.get_width() + 6 + k * self.DOT_STEP
+                    pa.gfx.circle(screen, ink, (cx, y + self.CHIP_H // 2), 3, 0 if k < have else 1)
+            return rect
+
+        CHIP_PAD, CHIP_GAP, DOT_STEP = 5, 6, 6
+
+        def chip_width(self, word, px=None, dots=0):
+            """A chip's width: its word, measured rather than drawn, and its charges' dots."""
+            w = pa.get_font(px or self.CARD_TEXT_PX).size(word)[0] + 2 * self.CHIP_PAD
+            return w + (dots * self.DOT_STEP + 4 if dots else 0)
+
+        def _draw_card_moves(self, screen, i, e, x, y, room):
+            """Under the Phantom's sprint: its Dread, ticked at what each cast costs, then each cast."""
+            costs = self.move_costs()
+            w = self._card_word(screen, "DREAD", x, 0, self.DREAD_RGB, mid=y + 11)
+            chips = sum(self.chip_width(word) + self.CHIP_GAP for _, word in self.MOVE_WORDS)
+            bar_w = max(30, min(64, room - w - 16 - chips))
+            bar = self._card_bar(screen, x + w + 6, y + 6, bar_w, e.dread / pa.VERSUS_DREAD_MAX, self.DREAD_RGB,
+                                 ticks=[c / pa.VERSUS_DREAD_MAX for c in costs.values()])
+            self._spots[(i, 'dread')] = pygame.Rect(x - 4, y - 2, w + bar_w + 14, 22)
+            cx = bar.right + 10
+            ready, share = self.phantom_moves(e), self.phantom_charges(e)
             for move, word in self.MOVE_WORDS:
                 lit = ready[move] and not e.jammed and not e.stunned
-                surf = text_surface(word, self.CARD_TEXT_PX, self.DREAD_RGB if lit else (110, 100, 125))
-                pa.gfx.blit(screen, surf, (x, y - 1))
-                x += surf.get_width() + 8
+                cx = self._chip(screen, cx, y, word, share[move], self.DREAD_RGB, lit,
+                                self.CARD_TEXT_PX).right + self.CHIP_GAP
 
-        def _draw_card_kit(self, screen, seat, x, y, t):
-            """Under a runner's pips: their Reversal's meter and whether their trap is ready."""
+        def _draw_card_kit(self, screen, i, seat, x, y, t, room):
+            """Under a runner's pips: each of their moves, filling as it comes back."""
+            charges = self.runner_charges(seat)
+            p = seat.player
             state, full = self.card_super(seat)
+            rev = "HUNT" if state == 'hunting' else "REVERSAL"
+            px, gap = self.CARD_TEXT_PX, self.CHIP_GAP
+            cx = x
+            ready, share = charges['dash']
+            cx = self._chip(screen, cx, y, "DASH", share, (0, 230, 255), ready, px).right + gap
+            ready, share = charges['blast']
+            cx = self._chip(screen, cx, y, "BLAST", share, (255, 150, 40), ready, px,
+                            dots=(p.charges, p.charges_max)).right + gap
+            ready, share = charges['trap']
+            cx = self._chip(screen, cx, y, "TRAP", share, pa.traps.COLOUR, ready, px).right + gap
             pulse = 0.5 + 0.5 * math.sin(t * 6)
-            colour = {'hunting': (255, 255, 255),
-                      'ready': pa.hl.mix(self.BOMB_RGB, (255, 255, 255), pulse * 0.6)}.get(state, self.BOMB_RGB)
-            word = text_surface("HUNT" if state == 'hunting' else "REVERSAL", self.CARD_TEXT_PX,
-                                colour if state != 'charging' else (200, 190, 120))
-            pa.gfx.blit(screen, word, (x, y - 1))
-            bx, bw = x + word.get_width() + 6, 60
-            pa.gfx.rect(screen, (40, 44, 70), (bx, y, bw, 10), border_radius=3)
-            if full > 0:
-                pa.gfx.rect(screen, colour, (bx, y, max(2, int(bw * full)), 10), border_radius=3)
-            ready = seat.trap_charge is not None and seat.trap_charge.ready and seat.player.can_trap
-            trap = text_surface("TRAP", self.CARD_TEXT_PX, pa.traps.COLOUR if ready else (110, 110, 130))
-            pa.gfx.blit(screen, trap, (bx + bw + 12, y - 1))
+            colour = (255, 255, 255) if state == 'hunting' else pa.hl.mix(self.BOMB_RGB, (255, 255, 255),
+                                                                          pulse * 0.5 if state == 'ready' else 0)
+            self._chip(screen, cx, y, rev, full, colour, state != 'charging', px)
 
         def card_width(self):
-            return min(250, (WIDTH - 200) // len(self.sim.seats) - 12)
+            n = len(self.sim.seats)
+            return min(300 if n <= 3 else 250, (WIDTH - 200) // n - 12)
 
         def card_origin(self, i):
             """The top left of player *i*'s card along the top."""
             return 16 + i * (self.card_width() + 12), 12
+
+        def card_spot(self, i, name):
+            """Where on player *i*'s card a part was last drawn ('tank', 'pounce', 'dread', 'pips')."""
+            return self._spots.get((i, name))
+
+        def points_words(self, i):
+            """How player *i* scores this round, said on their card."""
+            seat = self.sim.seats[i]
+            if seat.role == pa.Seat.PHANTOM:
+                return "+1 PT FOR EVERY RUNNER CAUGHT"
+            if seat.out:
+                return "CAUGHT: NO POINT THIS ROUND"
+            return "+1 PT IF YOU HOLD OUT"
 
         def _draw_hud(self, screen):
             """Each player's card along the top, and the round's clock in the middle."""
             sim, rules, match = self.sim, self.sim.rules, self.match
             t = pygame.time.get_ticks() / 1000
             w, h = self.card_width(), self.CARD_H
+            self._spots = {}
+            seen = getattr(self, '_points_seen', None)
+            if seen is None or len(seen) != len(match.points) or any(a < b for a, b in zip(match.points, seen)):
+                seen = self._points_seen = list(match.points)          # a new match: nothing to pop
+                self._points_at = [None] * len(seen)
             for i, seat in enumerate(sim.seats):
                 x, y = self.card_origin(i)
+                self._card_of = i
+                mine = self.colour(i)
                 pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 190), 8), (x, y))
-                pa.gfx.rect(screen, self.colour(i), (x, y, w, h), 2, border_radius=8)
+                pa.gfx.rect(screen, mine, (x, y, w, h), 2, border_radius=8)
                 if seat.role == pa.Seat.PHANTOM:
-                    role, colour = "PHANTOM", (255, 80, 120)
+                    role, badge = "PHANTOM", self.SPRINT_RGB
                 elif seat.out:
-                    role, colour = "OUT", (140, 140, 160)
+                    role, badge = "OUT", (140, 140, 160)
                 else:
-                    role, colour = "RUNNING", self.colour(i)
-                pa.gfx.blit(screen, text_surface(f"{self.player_name(i)[:11]}  {role}", 20, colour), (x + 10, y + 7))
-                pa.gfx.blit(screen, text_surface(f"{match.points[i]} PTS", 20, (230, 230, 240)), (x + w - 76, y + 8))
+                    role, badge = "RUNNING", mine
+                name_w = self._card_word(screen, self.player_name(i)[:11], x + 10, y + 7, mine, 20)
+                tag = text_surface(role, 16, (12, 10, 22))
+                pa.gfx.rect(screen, badge, (x + 18 + name_w, y + 9, tag.get_width() + 10, 18), border_radius=4)
+                pa.gfx.blit(screen, tag, (x + 23 + name_w, y + 9 + (18 - tag.get_height()) // 2))
+                if self.SHOW_POINTS:
+                    if match.points[i] > seen[i]:
+                        self._points_at[i], seen[i] = t, match.points[i]
+                    pts = text_surface(f"{match.points[i]} PTS", 20, (230, 230, 240))
+                    pa.gfx.blit(screen, pts, (x + w - pts.get_width() - 10, y + 8))
+                    at = self._points_at[i]
+                    if at is not None and t - at < self.POINTS_POP_S:
+                        k = (t - at) / self.POINTS_POP_S
+                        plus = text_surface("+1", 26, mine)
+                        plus.set_alpha(int(255 * (1 - k)))
+                        pa.gfx.blit(screen, plus, (x + w - plus.get_width() - 12, y + 30 - int(16 * k)))
+                    hint = text_surface(self.points_words(i), 16, (170, 170, 195))
+                    pa.gfx.blit(screen, hint, (x + 10, y + h - hint.get_height() - 7))
+                    self._spots[(i, 'points')] = pygame.Rect(x + 10, y + h - hint.get_height() - 7, *hint.get_size())
+                room = w - 20
                 if seat.role == pa.Seat.PHANTOM:
                     e = self.body_of(i)
-                    full = VERSUS_SPRINT_S * 60
-                    share = max(0.0, min(1.0, e.sprint_fuel / full))
-                    pa.gfx.rect(screen, (60, 30, 50), (x + 10, y + 36, 120, 10), border_radius=4)
-                    pa.gfx.rect(screen, (255, 80, 120), (x + 10, y + 36, int(120 * share), 10), border_radius=4)
+                    lw = self._card_word(screen, "SPRINT", x + 10, 0, self.SPRINT_RGB, mid=y + 45)
+                    share = max(0.0, min(1.0, e.sprint_fuel / (VERSUS_SPRINT_S * 60)))
+                    bar = self._card_bar(screen, x + 16 + lw, y + 40, 90, share, self.SPRINT_RGB)
+                    self._spots[(i, 'tank')] = pygame.Rect(x + 5, y + 32, bar.right - x, 22)
                     ready = e.pounce_ready() and not e.jammed
-                    pa.gfx.blit(screen, text_surface("POUNCE", self.CARD_TEXT_PX, (255, 110, 150) if ready else (110, 100, 125)),
-                                (x + 138, y + 34))
-                    self._draw_card_moves(screen, e, x + 10, y + 56)
+                    chip = self._chip(screen, bar.right + 10, y + 34, "POUNCE", self.phantom_charges(e)['pounce'],
+                                      self.SPRINT_RGB, ready, self.CARD_TEXT_PX)
+                    self._spots[(i, 'pounce')] = chip.inflate(8, 6)
+                    self._draw_card_moves(screen, i, e, x + 10, y + 62, room)
                 elif not seat.out:
                     p = seat.player
+                    lw = self._card_word(screen, "PIPS", x + 10, 0, mine, mid=y + 44)
+                    size = max(7, min(12, (room - lw - 60) // max(1, p.max_health) - 3))
+                    px0 = x + 16 + lw
                     for k in range(p.max_health):
                         lit = k < p.health
-                        pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (x + 10 + k * 16, y + 34, 12, 12),
+                        pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (px0 + k * (size + 3), y + 38, size, size),
                                     border_radius=3)
-                    self._draw_card_kit(screen, seat, x + 10, y + 56, t)
+                    end = px0 + p.max_health * (size + 3)
+                    self._card_word(screen, f"{p.health}/{p.max_health}", end + 6, 0, (220, 220, 235), mid=y + 44)
+                    self._spots[(i, 'pips')] = pygame.Rect(px0 - 5, y + 32, end - px0 + 8, 22)
+                    self._draw_card_kit(screen, i, seat, x + 10, y + 62, t, room)
             if not self.SHOW_CLOCK:
                 return
             left = max(0, rules.round_frames - rules.frames) / 60
@@ -1776,6 +1906,8 @@ def build_practice(pa):
 
     class PhantomPractice(VersusGame):
         SHOW_CLOCK = False                          # the hunt draws its own: there are no rounds
+        SHOW_POINTS = False
+        CARD_H = 86                                 # no points line to make room for
         PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "LEAVE THE LESSON"))
         RESULT_ITEMS = (('versus', "PLAY VERSUS"), ('again', "HUNT AGAIN"), ('menu', "MENU"))
         STEPS = ('goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'combo', 'blink', 'turn', 'meet', 'trap',
@@ -2470,8 +2602,8 @@ def build_practice(pa):
                 self._draw_pause(screen)
             pa.present()
 
-        def _draw_card_kit(self, screen, seat, x, y, t):
-            """The bot's Reversal and trap: not shown, it is not using them in a lesson."""
+        def _draw_card_kit(self, screen, i, seat, x, y, t, room):
+            """The bot's moves: not shown, it is not using them in a lesson."""
 
         def _draw_goal(self, screen):
             self._panel(screen, self._goal_lines(), top=self.GOAL_TOP)
@@ -2563,13 +2695,11 @@ def build_practice(pa):
             t = pygame.time.get_ticks() / 1000
             colour = tuple(int(c) for c in pa.hl.mix((255, 220, 80), (255, 255, 255), 0.5 + 0.5 * math.sin(t * 6)))
             x, y = self.card_origin(0)
-            pounce_w = text_surface("POUNCE", self.CARD_TEXT_PX, colour).get_width()
             bx, by = self.card_origin(1)
-            pips = self.sim.seats[1].player.max_health
-            spots = (('tank', pygame.Rect(x + 5, y + 31, 130, 20), "SPRINT TANK"),
-                     ('pounce', pygame.Rect(x + 133, y + 29, pounce_w + 10, 24), "POUNCE: LIT WHEN READY"),
-                     ('dread', pygame.Rect(x + 5, y + 51, 56, 20), "DREAD: TRICKS SPEND IT, IT REFILLS"),
-                     ('pips', pygame.Rect(bx + 5, by + 29, 16 * pips + 2, 22), "THEIR PIPS: A HIT TAKES ONE"))
+            spots = [(name, self.card_spot(k, name), words) for name, k, words in (
+                ('tank', 0, "SPRINT TANK"), ('pounce', 0, "POUNCE: LIT WHEN READY"),
+                ('dread', 0, "DREAD: TRICKS SPEND IT, IT REFILLS"), ('pips', 1, "THEIR PIPS: A HIT TAKES ONE"))]
+            spots = [spot for spot in spots if spot[1] is not None]
             self._placed, self._avoid = [], self._tag_rects()
             for k in range(len(self.sim.seats)):        # the cards themselves
                 cx, cy = self.card_origin(k)

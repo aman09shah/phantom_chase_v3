@@ -1099,3 +1099,25 @@ def test_the_phantom_is_drawn_over_the_round_s_end_not_left_mid_blink(g, monkeyp
     monkeypatch.setattr(e, '_blit_sprite', lambda *a, **k: blits.append(a))
     g.draw()
     assert blits
+
+
+@pytest.mark.parametrize("players", [2, 3, 4])
+def test_every_part_of_every_card_fits_inside_it(g, players):
+    """Each card names its bars, shows each move's charge and says how it scores: with four
+    players the cards are narrowest, and nothing on one may spill past its edge."""
+    devices = [KEYBOARD, 7, 8, 9][:players]
+    g.input.joysticks[9] = FakePad()
+    _join(g, *devices)
+    g.start_match()
+    for _ in range(int(versus_game.INTRO_S * 60) + 5):
+        g.update(STEP)
+    for i, seat in enumerate(g.sim.seats):
+        if seat.role == game.Seat.RUNNER:
+            seat.super_charge = game.SUPER_CHARGE // 2          # the Reversal's chip part-filled
+    g.draw()
+    names = {name for (_, name) in g._spots}
+    assert {'tank', 'pounce', 'dread', 'pips', 'points', 'chip REVERSAL', 'chip BLINK'} <= names
+    for (i, name), rect in g._spots.items():
+        x, y = g.card_origin(i)
+        card = pg.Rect(x, y, g.card_width(), g.CARD_H)
+        assert card.contains(rect), (players, i, name, rect, card)

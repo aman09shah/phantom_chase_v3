@@ -144,9 +144,9 @@ def _do(p, step):
         _hold(p, (), game.VERSUS_STRIKE_TELL_FRAMES + 4)
     elif step == 'combo':
         for _ in range(4):
-            for _ in range(240):                    # them running on the street
+            for _ in range(600):                    # them running on the street, an OVERDRIVE worn off
                 r = _runner(p)
-                if r.invincible == 0 and r.y == game.GROUND_Y and not p.sim.enemy.stunned:
+                if r.invincible == 0 and r.y == game.GROUND_Y and not p.sim.enemy.stunned and r.boost == 0:
                     break
                 p.update(STEP)
             _eye_to_lead(p)

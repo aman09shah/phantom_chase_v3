@@ -165,3 +165,33 @@ def _charge_ground(charge):
 def test_a_breakthrough_charge_carries_you_further_too():
     """It added ~49px over running; raised by the dash's ~40%."""
     assert _charge_ground(True) - _charge_ground(False) >= 68
+
+
+def _ink(sim):
+    """How much of the droid a frame draws: pixels lit on a black surface."""
+    surf = pg.Surface((game.WIDTH, game.HEIGHT))
+    surf.fill((0, 0, 0))
+    sim.player.draw(surf, sim.camera.x, sim.game_time)
+    return sum(1 for x in range(0, game.WIDTH, 3) for y in range(0, game.HEIGHT, 3) if surf.get_at((x, y))[:3] != (0, 0, 0))
+
+
+def test_a_dash_is_seen_on_every_frame_of_it(sim):
+    """A dash's own invincibility set off the hit-blink, so the droid vanished on half the frames
+    of every dash: the blink says you were hit, and a dash is not a hit."""
+    frames(sim, 60)
+    sim.step(1 / 60, Keys({pg.K_LSHIFT}))
+    seen = []
+    while sim.player.dash_timer > 0:
+        seen.append(_ink(sim))
+        sim.step(1 / 60, Keys(()))
+    assert len(seen) >= game.DASH_DURATION - 1 and min(seen) > 50, seen
+
+
+def test_a_hit_still_blinks(sim):
+    frames(sim, 60)
+    sim.player.invincible = game.HIT_INVINCIBLE_FRAMES
+    drawn = []
+    for _ in range(8):
+        drawn.append(_ink(sim))
+        sim.player.invincible -= 1
+    assert min(drawn) < 5 < max(drawn), drawn

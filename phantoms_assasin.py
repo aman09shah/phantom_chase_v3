@@ -2652,7 +2652,9 @@ class Player:
         hidden half, a revived runner was missing for the whole 3-2-1."""
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
-            if blink and self.invincible > 0 and not self.hunting and self.invincible % 4 < 2:
+            # The blink says you were hit; a dash's own invincibility is not a hit, and blinking
+            # through it took the droid off the screen for half of every dash
+            if blink and self.invincible > 0 and self.dash_timer <= 0 and not self.hunting and self.invincible % 4 < 2:
                 self._draw_shots(surface, cam_x, sx)    # the body blinks; its bolts in flight do not
                 return
             dw, dh = self.width, self.height

@@ -194,6 +194,7 @@ class MenuCity:
         self.day = 0.0                  # what ParallaxBackground answers; the menu is always at night
         self.boards_alpha = 1.0         # the intro hides the billboards while its title is centred
         self.poked = -9.0               # when the menu's choice last moved: the eyes twitch at it
+        self.quiet = False              # behind a page: no cars in front of the towers, no flares
 
     # ---- the art, at the scale it is drawn at -------------------------------------------------
     def _art(self):
@@ -248,7 +249,8 @@ class MenuCity:
                 self._draw_boards(surface, band['signs'], spec, cam_x, t)
                 self._draw_train(surface, t)
                 self._tiled(surface, art['mist'], (t * 18 + cam_x * 0.36) * s + 700 * s, round(MIST_BAND[1] * s))
-                self._draw_traffic(surface, t, self.FRONT_LANES)
+                if not self.quiet:
+                    self._draw_traffic(surface, t, self.FRONT_LANES)
 
     # ---- the spire, and its searchlight ---------------------------------------------------------
     def _draw_lens(self, surface, t):
@@ -352,7 +354,7 @@ class MenuCity:
         They fade out into the shade over the list, as the cars do, so nothing lit sits behind
         a label; and the intro holds them back while its title is in the middle of the screen.
         """
-        heat = max(flare(t), 0.6 * max(0.0, 1 - (t - self.poked) / 0.35) if t >= self.poked else 0.0)
+        heat = 0.0 if self.quiet else max(flare(t), 0.6 * max(0.0, 1 - (t - self.poked) / 0.35) if t >= self.poked else 0.0)
         level = round(heat * 4)
         for i, b in enumerate(boards):
             for sx in self._band_x(b['x'], spec, cam_x):
@@ -425,8 +427,9 @@ class MenuCity:
         if head - length > 1280 + 100:
             return
         mid = head - length / 2
-        gfx.blit(surface, soft_glow(int(length + 220), 120, (70, 60, 44)), (mid - length / 2 - 110, RAIL_Y - 70),
-                 special_flags=pygame.BLEND_RGB_ADD)
+        if not self.quiet:
+            gfx.blit(surface, soft_glow(int(length + 220), 120, (70, 60, 44)), (mid - length / 2 - 110, RAIL_Y - 70),
+                     special_flags=pygame.BLEND_RGB_ADD)
         gfx.blit(surface, train_art(self.TRAIN_CARS), (head - length, RAIL_Y - 17))
         gfx.blit(surface, headlight(), (head - 4, RAIL_Y - 25), special_flags=pygame.BLEND_RGB_ADD)
 

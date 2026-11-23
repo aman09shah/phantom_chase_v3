@@ -618,7 +618,8 @@ SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
 # The shop alone is opaque: its lists and preview on a page of its own, shading from the
 # night sky's indigo down to the plum of the street's glow, as the menu's city does.
 SHOP_BG_TOP, SHOP_BG_BOTTOM = (18, 24, 50), (34, 20, 52)
-MENU_DIM = 185          # of 255: at 120 the city still overpowered the lists over it
+MENU_DIM = 195          # of 255: at 120 the city still overpowered the lists over it; 185 let the
+                        # menu city's pale far towers show through behind the cards' edges
 CARD_EDGE = (58, 66, 104)            # a card or panel on the dimmed page: its outline, not a fill
 # The guide: its sections listed down the column, the page on a plate beside them
 GUIDE_PLATE = pygame.Rect(440, 170, 1280 - 84 - 440, 720 - 62 - 170)
@@ -6519,8 +6520,14 @@ class MenuSystem:
         return spans
 
     def draw_page(self, surface, chase=True):
-        """The city, darkened evenly all over: what every screen opened from the menu sits on."""
+        """The city, darkened evenly all over: what every screen opened from the menu sits on.
+
+        Held calm behind a page: the cars in front of the towers, the train's light and the
+        billboards' flare would cross the edges of its plates and its lines of type."""
+        city = self._menu_scene()
+        city.quiet = True
         self.draw_city(surface, chase=chase)
+        city.quiet = False
         gfx.blit(surface, dim_overlay(MENU_DIM), (0, 0))
 
     def draw_city(self, surface, t=None, chase=True):

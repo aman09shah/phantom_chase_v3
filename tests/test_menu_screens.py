@@ -299,5 +299,8 @@ def test_a_cards_edge_stands_clear_of_the_page(g):
     g.draw()
     card = g._mode_cards()["hunter"]                        # not the one chosen
     edge = game.screen.get_at((card.centerx, card.bottom - 1))
-    page = game.screen.get_at((card.centerx, card.bottom + 6))
+    # The page as the eye reads it there: a strip along under the edge, not the one pixel under
+    # it, which on some frames is a single lit window in the city behind
+    below = [game.screen.get_at((x, card.bottom + 6)) for x in range(card.centerx - 80, card.centerx + 81, 4)]
+    page = [sorted(c[i] for c in below)[len(below) // 2] for i in range(3)]
     assert max(abs(edge[i] - page[i]) for i in range(3)) >= 70, (edge, page)

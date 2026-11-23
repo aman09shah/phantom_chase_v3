@@ -4,6 +4,16 @@ A pygame-ce infinite runner. `phantoms_assasin.py` is the game shell and all dra
 `phantom/` is the headless simulation the tests drive; `phantom_chase/` holds the shared
 modules (`tuning.py`, `sprites.py`, `loadout.py`, `missions.py`, `draw.py`, ...).
 
+## Aman's checklist: CHECKLIST.md
+
+Every change, improvement or note Aman gives goes into `CHECKLIST.md` the moment it is given,
+before any work on it, under the next unused number. Each item says what was asked, what was
+done (with commits), and what Aman needs to check.
+- Move an item to its new section whenever its status changes.
+- Tick a box only when Aman confirms it, or when the item needs nothing from Aman.
+- Commit the checklist with the work it records.
+- At the end of a batch of work, report from it: what needs Aman, and what is still queued.
+
 ## Tests
 
 Three tiers, run through one tool. `docs/workflow.md` has the reasons and the proof.

@@ -1,0 +1,173 @@
+# Checklist
+
+Every change, improvement or note Aman gives goes in here the moment it is given, before any
+work starts. Each item says what was asked, what was done, and what Aman needs to check.
+
+- Each item has a number. Numbers are never reused, so "#7" always means the same thing.
+- The box is ticked only when Aman confirms the item, or when it needed nothing from Aman.
+- When the status changes, the item moves to its new section.
+- Statuses:
+  - **NEEDS YOU**: built, or a decision is waiting.
+  - **IN PROGRESS**
+  - **QUEUED**
+  - **PARKED**: waiting on Aman's word.
+  - **DONE**
+- Commits are on `v3` / main.
+
+---
+
+## Needs you: check or decide
+
+- [ ] **#1 Label font**: NEEDS YOU (pick one), asked 23 Nov
+  - **Asked:** the small labels (PROFILE's "BEST ON HARD", the chart's axes, the bottom strip) are "vibe coded slop"; you want a legible font for labels, which aren't titles or body text.
+  - **Done:** your PROFILE screen is rendered with seven open-licence faces in place of Share Tech Mono. They're in `phantom_chase_iterations/18-label-font`: `1-cards.png`, `2-chart.png`, `3-bottom-strip.png`, `full_0..7.png`.
+  - **Check:** pick A to G. I recommend **D**, Saira Semi Condensed SemiBold, as the most legible; C, Rajdhani SemiBold, has the most character. The choice changes every label in the game that uses that face.
+
+- [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
+  - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.
+  - **Done:** `99ce915`. It's a till: a lever clack with coins rattling, then a small bell struck twice. It replaced the power-up chirp. I only checked its waveform; I can't hear it.
+  - **Check:** buy something in the shop. Is it the right sound and the right volume?
+
+- [ ] **#3 Health power-up too rare**: NEEDS YOU (play), asked 23 Nov
+  - **Asked:** you never saw a health power-up in a run, not even after a revive.
+  - **Done:** `5005ef0`.
+    - **Before:** it only came when you were under half health, and then 1 time in 25.
+    - **Now:** once you're down a pip, one comes every 14 stretches of street, about every 25 s at the start of a run.
+    - **Bots:** 9 heals in 15 runs became 28, and every run got one.
+  - **Check:** play a few runs. Is it now too often, too rare, or right?
+
+- [ ] **#4 Game-over card, too much text**: NEEDS YOU (look), asked 23 Nov
+  - **Asked:** too much text; it makes the end of a run less interesting. Reduce it and organise it.
+  - **Done:** `ae26193`. The card now has:
+    - the score, large, with your best (or NEW BEST);
+    - the sum as one row of figures;
+    - what ended the run;
+    - one news line: a rank, a feat or a mission done, else what your coins are for;
+    - the buttons.
+
+    The missions panel is gone from the card (it's on CHALLENGES), and the Hunter's panel is now a single line. Frames: `phantom_chase_iterations/16-game-over-card/round-1`.
+  - **Check:** die a few times. Is anything missing, or still too much?
+
+- [ ] **#5 Online lag**: NEEDS YOU (test online), asked 16 Nov, answered 23 Nov
+  - **Asked:** heavy lag at times. You played once, probably on the same internet, with two players.
+  - **Done:** `8d1b6fe`. The two machines never re-synced: once one dropped frames, the other ran at the rollback limit for the rest of the match, so the other player jumped about and the game froze. Now the machine that's ahead waits a frame now and then until they're level. On a simulated connection with one machine hitching, freezes went from 40 to 0 and frames re-run from 476 to 22.
+  - **Check:** play online with a friend. Does it still stutter?
+
+- [ ] **#6 HUNT mode (play as the Phantom)**: NEEDS YOU (play when you can), asked 15 Nov
+  - **Done:** `30e2416`. PLAY has a RUN / HUNT switch. In HUNT you're the Phantom against 1 to 3 bot runners for 75 s, a caught runner comes back a second later, and each catch scores 100 plus up to 100 for a quick one.
+  - **Check:** play it. Three questions:
+    - Should a runner who falls off the edge, or runs out of pips, count as a catch?
+    - Should the hunt pay coins?
+    - Is the scoring right?
+
+- [ ] **#7 Daily Run: keep or remove?**: NEEDS YOU (decide), asked 16 Nov
+  - **Done:** a review.
+    - **Use:** you played it 6 times in about 150 runs, and the streak never passed 1.
+    - **The problem:** with no server, "the same level for everyone" can't be compared, and friend challenges already do the same.
+  - **Decide:** I recommend keeping it, adding "SEND TODAY'S RUN" as a challenge code and dropping "In development" (about half a day). The alternative is removing it (about an hour).
+
+- [ ] **#8 PvP: missing threats and blaster skins**: NEEDS YOU (decide), found 23 Nov
+  - **Found:** while checking PvP against the current mechanics (the set-piece bug is fixed: #20).
+  - **Decide:**
+    - The Cyber Gun and Heli Bomber never appear in versus. Add them?
+    - Versus ignores your blaster skin, so everyone fires plasma. Show each player's own skin?
+
+- [ ] **#9 dist/ and build/ folders**: NEEDS YOU (later, on your word), asked 23 Nov
+  - **What they are:** building the game for the Store writes temporary files into `build/` (25 MB) and puts the finished game in `dist/` (192 MB, which may hold the Store package). Both are remade by the next build, and neither is in git.
+  - **Decide:** whether to delete them. I won't touch them until you say so.
+
+- [ ] **#10 PvP HUD readability**: NEEDS YOU (look), asked 15 Nov
+  - **Done:** `94c43ac`.
+    - Each bar is labelled.
+    - Moves are shown as chips that fill as they recharge.
+    - Each card shows how its player scores, with a +1 pop.
+    - Each player's colour is on a badge.
+
+    Frames: `phantom_chase_iterations/15-pvp-hud/round-1`.
+  - **Check:** play a local versus round.
+
+- [ ] **#11 Wall Breaker (dash level 4)**: NEEDS YOU (play), asked 15 Nov
+  - **Done:** `60885e4`. A level-4 dash smashes plain street walls, but not bulkheads.
+  - **Check:** buy it (F10, EVERY UPGRADE) and dash into walls.
+
+- [ ] **#12 Speed power-up ease and dash blink**: NEEDS YOU (play), asked 21 Nov
+  - **Done:**
+    - `1990ab9`: the speed boost now eases in over 1 s; it was "abruptly fast".
+    - `e3b3062`: a dash no longer makes the droid blink off the screen.
+  - **Check:** whether both feel right.
+
+- [ ] **#13 Hunter on HARD**: NEEDS YOU (keep playing), 23 Nov
+  - **Your note:** "feels difficult, like it should". You'll keep playing and tell me if it needs anything. Nothing changed.
+
+## In progress
+
+- [ ] **#14 Menu background redesign**: IN PROGRESS, asked 23 Nov
+  - **Asked:** the chase-into-run transition didn't work because the mode screen sits between them. Improve the menu background instead.
+    - Judge it with a critic on relevance, quality and animation; accept at 8/10 or more.
+    - Blender or any tool is allowed.
+  - **Doing:**
+    - An Opus builder works on branch `menu-bg`, in the folder `phantom_chase_menu_bg`.
+    - A fresh critic scores each round on five axes: relevance to the game, visual quality and composition, animation (must reach 8), menu readability and technical polish. The average must be 8 or more, with nothing under 6.
+    - Only a passing round is merged to main.
+    - Every round's frames go to `phantom_chase_iterations/19-menu-background/round-N`.
+  - **Check:** when it passes, you'll get the frames and the scorecard.
+
+## Queued
+
+- [ ] **#15 Visuals group 2**: QUEUED, asked 16 Nov ("group-wise as before, then decide what to keep or remove")
+  - One commit per item, like group 1; then you keep or drop each one:
+    - coins fly into the counter;
+    - icons on the DASH, BREAKTHROUGH and REVERSAL plates;
+    - threat warnings as filling rings;
+    - a mission-complete badge that flies to the corner;
+    - an icon for what ended the run on the result card;
+    - the next shop item's icon with a coin bar;
+    - Phantom heads on the difficulty buttons;
+    - a rank badge in place of PROFILE's header line;
+    - toggle switches and volume sliders in SETTINGS.
+  - Main menu row icons wait for #14.
+
+- [ ] **#16 Shop prices**: QUEUED, LAST, approved 19 Nov
+  - **Approved:**
+    - the first upgrade costs 1,200;
+    - skins cost 2.5 times as much;
+    - Score Multiplier is removed and refunded once;
+    - Spare Pip and Spare Revive appear only once Armour or Revival Potion is maxed.
+  - **Plan:** `phantom_chase_iterations/11-shop-prices/proposal.md`. Built after every other change.
+
+- [ ] **#17 Store screenshots**: QUEUED, before the next Store update
+  - Regenerate them with `tools/store_art.py`; the moments they capture have moved. This is release work, not development.
+
+## Parked (on your word)
+
+- [ ] **#18 Voice chat with a mic on/off button**: PARKED, asked 16 Nov, you said "later" on 23 Nov
+  - **Found:** no voice code exists, so this means building voice chat first, about half a day to a day.
+  - The Store package would need the microphone capability, and the privacy policy would need a line about voice.
+
+- [ ] **#19 Characters**: PARKED, on hold since 21 Nov, until you ask.
+- [ ] **#36 IPR copyright filing**: PARKED, sent to the professor 23 Nov. Waiting for her changes; rebuild with `python ipr/phantom_chase_filing/build_filing.py`.
+
+## Older open items (from before this list): keep or drop?
+
+These were raised before 23 Nov and never closed. Tell me which to keep, and they move up into
+the right section.
+
+- [ ] **#21** Newcomer ease on hazards: a first run lasts about 78 s, and the target was 2 minutes.
+- [ ] **#22** The Rookie and the Hunter react to traps; then retrain the Hunter with traps in the world.
+- [ ] **#23** Tutorial: you said a change made it "worse" (29 Oct), and the cause was never pinned down. My read is that the slow-motion pace teaches the wrong timings.
+- [ ] **#24** Catch-up: a 1 s stun brings the Phantom back 0.68 s after the stun ends. Is that OK?
+- [ ] **#25** The holdback slow test: the Rookie comes for a perfect dash without being waited for. It has been red since 18 Nov.
+- [ ] **#26** Phase Shift while the runner is on rooftops: a design call, for example no Phase Shift then.
+- [ ] **#27** Menu colour options: you wanted to change them, and I asked what bothered you.
+- [ ] **#28** The laser gate's power-down flash looks "on".
+- [ ] **#29** Revival Potion: should it be used up, instead of giving N tokens every run?
+- [ ] **#30** A diminishing-stun rule, so the Phantom can't be stun-locked from every source.
+- [ ] **#31** Catch-up music: a build-up as a stunned Phantom closes in from off screen. This is for a sound rework.
+- [ ] **#32** PvP: the bot Phantom's levels play too alike.
+- [ ] **#33** The game's hook: you were thinking about it.
+
+## Done
+
+- [x] **#20 PvP brought up to date with the current mechanics**: 23 Nov, `9463f25`. Scripted set pieces no longer hit a Phantom a person controls; the ambush had been throwing it about 1,500 px. Nothing to check. The findings are in #8.
+- [x] **#34 Dead code and outdated files cleared**: 23 Nov, `f1aa61d` and `389ce53`. The golden frames are identical before and after. Nothing to check.
+- [x] **#35 Menu chase flowing into the run**: built in `5cf4104`, then taken out in `630923c` at your word; it became #14.

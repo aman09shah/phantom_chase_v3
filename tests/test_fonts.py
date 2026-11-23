@@ -1,5 +1,5 @@
-"""The game's type: Chakra Petch for titles and text, Share Tech Mono for the small print, and
-Audiowide for the menus' rows and headings (tests/test_menu_font.py).
+"""The game's type: Chakra Petch for titles and text, Saira Semi Condensed for the labels and
+small print, and Audiowide for the menus' rows and headings (tests/test_menu_font.py).
 
 Every layout in the game was drawn against pygame's default face, so the bundled faces are
 sized to stand their capitals as tall as that face's did at the same size; a size asked for
@@ -36,8 +36,10 @@ def test_titles_are_set_in_the_bold_weight():
     assert render.real_font(render.DISPLAY_FROM_PX - 1).style_name == "SemiBold"
 
 
-def test_small_print_is_set_in_share_tech_mono():
-    assert render.MonoFont(17).font.name == "Share Tech Mono"
+def test_labels_are_set_in_saira_semibold():
+    """Share Tech Mono was thin and spindly at label sizes: Aman called it slop and chose Saira."""
+    font = render.LabelFont(17).font
+    assert (font.name, font.style_name) == ("Saira SemiCondensed", "SemiBold")
 
 
 @pytest.mark.parametrize("px", [15, 24, 40, 72])
@@ -46,8 +48,11 @@ def test_capitals_stand_as_tall_as_the_face_the_layouts_were_drawn_for(px):
     assert abs(_cap(render.real_font(px)) - drawn_for) <= 1
 
 
-def test_mono_capitals_follow_the_same_rule():
-    assert abs(_cap(render.MonoFont(40).font) - _cap(pygame.font.Font(None, 40))) <= 1
+def test_label_capitals_stand_a_step_taller_than_the_layouts_were_drawn_for():
+    """Aman asked for the labels larger: every label is set LABEL_SCALE up from its size."""
+    assert render.LABEL_SCALE > 1
+    want = _cap(pygame.font.Font(None, round(40 * render.LABEL_SCALE)))
+    assert abs(_cap(render.LabelFont(40).font) - want) <= 1
 
 
 def test_the_faces_and_their_licences_ship_with_the_game():

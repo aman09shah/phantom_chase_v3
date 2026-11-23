@@ -527,7 +527,7 @@ def test_every_menu_label_fits_its_button(g):
 
     Measured at the size the row is lettered at (MenuSystem.label_px) and with the
     value beside it, where a setting has one: the two must not meet."""
-    mono = g.menu._menu_cache()['mono']
+    mono = g.menu._menu_cache()['label']
     for name, menu in _menus(g).items():
         for key, btn in menu.buttons.items():
             rect = btn["rect"]

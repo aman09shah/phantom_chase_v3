@@ -180,10 +180,10 @@ def test_bindings_survive_a_restart(g):
 
 def test_every_new_label_fits_its_button(g):
     """Measured as the column draws a row: the name on the left at the row's size, the value
-    in mono on the right (it measured the whole text in a 48 px font no row is drawn in)."""
+    in the label face on the right (it measured the whole text in a 48 px font no row is drawn in)."""
     menu = g.settings_menu
     rect = menu.buttons["back"]["rect"]
-    px, mono = menu.label_px(rect), menu._menu_cache()["mono"]
+    px, mono = menu.label_px(rect), menu._menu_cache()["label"]
     whole = ["CONFIRM: ERASE ALL?", "PROGRESS ERASED", "RESET TO DEFAULTS"]      # drawn as one label
     split = ["MUSIC: 100%", "EFFECTS: 100%"]
     for label in game.ACTION_LABELS.values():

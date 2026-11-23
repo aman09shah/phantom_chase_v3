@@ -41,7 +41,7 @@ from phantom_chase.tuning import *  # noqa: E402,F403
 from phantom_chase.screen import FPS, HEIGHT, WIDTH  # noqa: E402
 from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
-from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellipse, alpha_rect,  # noqa: E402
+from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
@@ -779,11 +779,31 @@ _SHOP_VALUE_FONT = []
 
 
 def shop_value_surface(text, colour):
-    """A figure in the shop's preview (2.5 s, 1.7 s), in the monospaced face: at 20 px the UI
-    font tucks a full stop under the next digit, so 1.7 read as 17."""
+    """A figure in the shop's preview (2.5 s, 1.7 s), in the labels' face: at 20 px the UI
+    font tucks a full stop under the next digit, so 1.7 read as 17.  The labels' point is narrow
+    too, so a decimal point is set with SHOP_POINT_GAP either side of it."""
     if not _SHOP_VALUE_FONT:
-        _SHOP_VALUE_FONT.append(MonoFont(20))
-    return _SHOP_VALUE_FONT[0].render(text, True, colour)
+        _SHOP_VALUE_FONT.append(LabelFont(20))
+    font = _SHOP_VALUE_FONT[0]
+    if '.' not in text:
+        return font.render(text, True, colour)
+    pieces = []                                     # (surface, is the point)
+    for i, part in enumerate(text.split('.')):
+        if i:
+            pieces.append((font.render('.', True, colour), True))
+        if part:
+            pieces.append((font.render(part, True, colour), False))
+    width = sum(p.get_width() + (2 * SHOP_POINT_GAP if point else 0) for p, point in pieces)
+    out = gfx.surface((width, max(p.get_height() for p, _ in pieces)), pygame.SRCALPHA)
+    x = 0
+    for piece, point in pieces:
+        x += SHOP_POINT_GAP if point else 0
+        gfx.blit(out, piece, (x, 0))
+        x += piece.get_width() + (SHOP_POINT_GAP if point else 0)
+    return out
+
+
+SHOP_POINT_GAP = 2          # px either side of a decimal point in the shop's figures
 
 
 def short_key_label(key):
@@ -6433,7 +6453,7 @@ class MenuSystem:
         gfx.blit(surface, head, (x, self.COL_HEAD_Y))
         gfx.line(surface, (0, 70, 95), (x, self.COL_RULE_Y), (x + self.MENU_COL_W, self.COL_RULE_Y), 2)
         if caption:
-            gfx.blit(surface, cache['mono'].render(caption, True, (120, 132, 170)), (x + 3, self.COL_RULE_Y + 12))
+            gfx.blit(surface, cache['label'].render(caption, True, (120, 132, 170)), (x + 3, self.COL_RULE_Y + 12))
 
     def _draw_column_rows(self, surface, t, cache):
         sel_y = self._ease_selector(t)
@@ -6457,7 +6477,7 @@ class MenuSystem:
             words = self.row_text(label, self.label_px(r), colour)
             gfx.blit(surface, words, (r.x + 34, r.y + (r.height - words.get_height()) // 2))
             if value is not None:
-                vs = cache['mono'].render(value, True, NEON_CYAN if hot else (110, 150, 185))
+                vs = cache['label'].render(value, True, NEON_CYAN if hot else (110, 150, 185))
                 vx = r.right - 14 - vs.get_width() - (18 if btn['adjust'] else 0)
                 vy = r.y + (r.height - vs.get_height()) // 2
                 gfx.blit(surface, vs, (vx, vy))
@@ -6504,7 +6524,7 @@ class MenuSystem:
         spans = []
         if not keys:
             return spans
-        mono, y = self._menu_cache()['mono'], HEIGHT - 34
+        mono, y = self._menu_cache()['label'], HEIGHT - 34
         gfx.line(surface, (26, 32, 50), (self.MENU_LEFT, y - 14), (WIDTH - self.MENU_LEFT, y - 14), 1)
         x, h = self.MENU_LEFT, self.STRIP_GLYPH_H
         pa = sys.modules[__name__]
@@ -6628,9 +6648,10 @@ class MenuSystem:
 
         cache = self._menu_cache_data = {
             'scrim': scrim, 'scanlines': scanlines, 'vignette': vignette,
-            # The boot screen's face, for the small print: the terminal voice the
-            # game already speaks in, against the display face of the title.
-            'mono': MonoFont(22),
+            # The labels' face, for the small print: the key strips, captions and setting
+            # values.  20 sets it as 24 (LABEL_SCALE): larger than the 22 it was, and the
+            # longest setting value still fits beside its row.
+            'label': LabelFont(20),
             'title': {},
         }
         return cache
@@ -6941,7 +6962,7 @@ class MenuSystem:
         rule_y = self.logo_rect()[1] + self.logo_rect()[3] + 8
         k = max(0.0, min(1.0, alpha))
         gfx.line(surface, (0, int(70 * k), int(95 * k)), (x, rule_y), (x + self.MENU_COL_W, rule_y), 2)
-        gfx.blit(surface, cache['mono'].render("OUTRUN THE PHANTOM", True,
+        gfx.blit(surface, cache['label'].render("OUTRUN THE PHANTOM", True,
                                                (int(120 * k), int(132 * k), int(170 * k))), (x + 3, rule_y + 12))
 
     def _draw_title_torn(self, surface, cache, art, at, glitch):
@@ -7267,9 +7288,9 @@ class IntroScreen:
         self._fired = set()
         self._channels = []
         self._music_due = False
-        self.mono = MonoFont(19)
-        self.mono_lg = MonoFont(30)
-        self.tag_font = MonoFont(24)
+        self.mono = LabelFont(19)
+        self.mono_lg = LabelFont(30)
+        self.tag_font = LabelFont(24)
         self._scene = gfx.surface((WIDTH, HEIGHT))
         # Two frames drawn into rather than made: a zoom or a grade of the whole screen
         # allocated a frame each time, and at 1080p that was a third of the chase's budget
@@ -7443,7 +7464,7 @@ class IntroScreen:
         cache = self.__dict__.setdefault('_hint_cache', {})
         art = cache.get(keys)
         if art is None:
-            font = MonoFont(20)
+            font = LabelFont(20)
             parts = []
             for i, key in enumerate(keys):
                 if i:
@@ -15583,7 +15604,7 @@ class Game:
         x = MenuSystem.MENU_LEFT + 3
         caption = self.shop_caption()
         if caption:
-            x += self.menu._menu_cache()['mono'].size(caption)[0] + 28
+            x += self.menu._menu_cache()['label'].size(caption)[0] + 28
         return x + self.SHOP_COIN_ICON // 2, MenuSystem.COL_RULE_Y + 22
 
     def shop_flying_coins(self, t=None):
@@ -15706,7 +15727,7 @@ class Game:
         self.menu.draw_heading(screen, "LOCKER" if locker else "SHOP", self.shop_caption(), scrim=False)
         self._draw_shop_tabs()
         avail = self.total_coins + (self.player.coins if self.player else 0)
-        mono = self.menu._menu_cache()['mono']
+        mono = self.menu._menu_cache()['label']
 
         # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
         selected = getattr(self, '_shop_selected', None)

@@ -25,7 +25,7 @@ _FONTS_MAX = 96          # sizes that animate frame by frame would otherwise pil
 # pygame's default face, which is what every quickly made pygame game looks like.
 FACES = {'display': 'ChakraPetch-Bold.ttf',       # titles, banners, the big numbers
          'text': 'ChakraPetch-SemiBold.ttf',      # everything else
-         'mono': 'ShareTechMono-Regular.ttf',     # the terminal voice: the Phantom's HUD, small print
+         'label': 'SairaSemiCondensed-SemiBold.ttf',   # labels and small print (Aman chose it, 24 Nov)
          'menu': 'Audiowide-Regular.ttf'}         # menu rows and screen headings: the title's own face
 DISPLAY_FROM_PX = 40     # a size this large or larger is a title, and set in the display weight
 _FACE_SCALE = {}
@@ -141,17 +141,21 @@ class CachedFont:
         return round((real_font(self.px, self.face).get_height() - top_trim(self.px, self.face)) / d.scale)
 
 
-class MonoFont:
-    """The monospaced face, rendering and measuring in the game's coordinates.
+# Labels are set this much larger than the size asked for: Share Tech Mono at the sizes the
+# layouts asked for was thin and hard to read, and Aman asked for the new face larger as well.
+LABEL_SCALE = 1.2
 
-    The intro's HUD and the menu's small print speak in a terminal's voice rather
-    than the game's own.  This was Consolas, which only Windows has; like
-    CachedFont it is built at the screen's scale and measures back down, so the
-    code above it goes on working in 1280x720.
+
+class LabelFont:
+    """The labels' face (Saira Semi Condensed), rendering and measuring in the game's coordinates.
+
+    The cards' captions, the key strips, the chart's axes and the intro's HUD.  This was Share Tech
+    Mono, a terminal's voice that Aman found thin and illegible; like CachedFont it is built at the
+    screen's scale and measures back down, so the code above it goes on working in 1280x720.
     """
 
     def __init__(self, px):
-        self.px, self.font = px, _face_font('mono', d.font_size(px))
+        self.px, self.font = px, _face_font('label', d.font_size(px * LABEL_SCALE))
 
     def render(self, text, antialias=True, color=(255, 255, 255), background=None):
         args = (text, antialias, color) if background is None else (text, antialias, color, background)

@@ -18,10 +18,22 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
 
 ## Needs you: check or decide
 
-- [ ] **#1 Label font**: NEEDS YOU (pick one), asked 23 Nov
+- [ ] **#1 Label font**: NEEDS YOU (look), asked 23 Nov; you picked D and asked for it bigger on 24 Nov
   - **Asked:** the small labels (PROFILE's "BEST ON HARD", the chart's axes, the bottom strip) are "vibe coded slop"; you want a legible font for labels, which aren't titles or body text.
-  - **Done:** your PROFILE screen is rendered with seven open-licence faces in place of Share Tech Mono. They're in `phantom_chase_iterations/18-label-font`: `1-cards.png`, `2-chart.png`, `3-bottom-strip.png`, `full_0..7.png`.
-  - **Check:** pick A to G. I recommend **D**, Saira Semi Condensed SemiBold, as the most legible; C, Rajdhani SemiBold, has the most character. The choice changes every label in the game that uses that face.
+  - **Done:** Saira Semi Condensed SemiBold replaced Share Tech Mono everywhere that face was used:
+    - PROFILE;
+    - every screen's key strip and captions;
+    - SETTINGS values;
+    - the shop preview's figures;
+    - the intro's HUD text.
+
+    Labels are set 20% larger (`LABEL_SCALE` in `phantom_chase/render.py`). The menus' shared label font is 24 instead of 22, which is as large as it can go while the longest setting value still fits its row. A decimal point in the shop's figures gets a small gap on each side, so "1.7 s" can't read as "17 s". Frames: `phantom_chase_iterations/18-label-font/after_*.png`.
+  - **Check:** look around the menus. Is the size right everywhere?
+
+- [ ] **#37 ROADMAP.md still there**: NEEDS YOU (OK a deletion), asked 24 Nov
+  - **Asked:** why is ROADMAP.md still kept?
+  - **Found:** it isn't in the project; it was deleted on 10 Sep. The copy you saw is inside `.claude/worktrees/agent-a6e33423628baf5c0`, a leftover from my failed attempt on 23 Nov to give the menu builder its own worktree. The tool checked out an old September commit, which still had the file. Nothing in it has changed.
+  - **Check:** OK me deleting that leftover worktree and its branch? Deleting needs your permission.
 
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.

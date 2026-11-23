@@ -85,8 +85,8 @@ def test_adaptive_runs_in_history_still_list(shell, monkeypatch):
     for d, mode in ((400, "rookie"), (650, "adaptive"), (700, "adaptive")):
         history.append(_run(d, mode), game.RUNS_FILE)
     said = []
-    real = stats_view._mono
-    monkeypatch.setattr(stats_view, "_mono", lambda px: _Said(real(px), said))
+    real = stats_view._label
+    monkeypatch.setattr(stats_view, "_label", lambda px: _Said(real(px), said))
     shell.open_stats()
     shell._stats_opened_ms -= 10_000                 # past the intro
     shell.draw()

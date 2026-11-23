@@ -14,7 +14,7 @@ from collections import namedtuple
 import pygame
 
 from phantom_chase import draw as gfx
-from phantom_chase.render import MonoFont, alpha_rect, text_surface
+from phantom_chase.render import LabelFont, alpha_rect, text_surface
 
 INTRO_S = 0.9                   # the charts grow in over this long when the screen opens
 RECENT = 30                     # runs on the bar chart
@@ -93,14 +93,14 @@ def intro(seconds):
 # ---- drawing ---------------------------------------------------------------------
 
 @functools.lru_cache(maxsize=8)
-def _mono(px):
-    return MonoFont(px)
+def _label(px):
+    return LabelFont(px)
 
 
 def _panel(surface, rect, title=None):
     gfx.rect(surface, EDGE, rect, 1, border_radius=4)
     if title:
-        gfx.blit(surface, _mono(19).render(title, True, DIM), (rect.x + 18, rect.y + 14))
+        gfx.blit(surface, _label(19).render(title, True, DIM), (rect.x + 18, rect.y + 14))
 
 
 def draw(surface, seconds, tiles, runs, endings, strip, mode_colours):
@@ -120,11 +120,11 @@ def draw_tiles(surface, rect, tiles, grow):
         r = pygame.Rect(rect.x + i * (w + gap), rect.y, w, rect.h)
         _panel(surface, r)
         gfx.rect(surface, tile.colour, (r.x, r.y + 14, 4, r.h - 28), border_radius=2)
-        gfx.blit(surface, _mono(17).render(tile.label, True, DIM), (r.x + 20, r.y + 12))
+        gfx.blit(surface, _label(17).render(tile.label, True, DIM), (r.x + 20, r.y + 12))
         value = text_surface(tile.fmt(round(tile.value * grow)), 40, tile.colour)
         gfx.blit(surface, value, (r.x + 20, r.bottom - value.get_height() - 8))
         if tile.sub:
-            sub = _mono(16).render(tile.sub, True, DIM)
+            sub = _label(16).render(tile.sub, True, DIM)
             gfx.blit(surface, sub, (r.right - sub.get_width() - 16, r.y + 13))
 
 
@@ -140,7 +140,7 @@ def draw_distance_chart(surface, rect, runs, seconds, mode_colours):
     # The modes that are on the chart, as a key along the top
     x = rect.right - 18
     for mode in reversed([m for m in mode_colours if any(r.mode == m for r in runs)]):
-        name = _mono(16).render(mode.upper(), True, SOFT)
+        name = _label(16).render(mode.upper(), True, SOFT)
         x -= name.get_width()
         gfx.blit(surface, name, (x, rect.y + 16))
         x -= 16
@@ -152,10 +152,10 @@ def draw_distance_chart(surface, rect, runs, seconds, mode_colours):
         y = plot.bottom - plot.h * i // 4
         gfx.line(surface, GRID, (plot.x, y), (plot.right, y), 1)
         if runs:                            # an empty chart has no scale to read
-            label = _mono(15).render(_axis_label(top * i // 4), True, DIM)
+            label = _label(15).render(_axis_label(top * i // 4), True, DIM)
             gfx.blit(surface, label, (plot.x - label.get_width() - 10, y - label.get_height() // 2))
     for text, right in (("OLDER", False), ("LATEST", True)):
-        label = _mono(15).render(text, True, DIM)
+        label = _label(15).render(text, True, DIM)
         gfx.blit(surface, label, (plot.right - label.get_width() if right else plot.x, plot.bottom + 10))
 
     if not runs:
@@ -188,7 +188,7 @@ def draw_distance_chart(surface, rect, runs, seconds, mode_colours):
         y = int(plot.bottom - plot.h * average / top * grow)
         for dx in range(plot.x, plot.right, 14):
             gfx.line(surface, (210, 214, 240), (dx, y), (min(dx + 7, plot.right), y), 1)
-        tag = _mono(15).render(f"AVG {round(average):,} m", True, (210, 214, 240))
+        tag = _label(15).render(f"AVG {round(average):,} m", True, (210, 214, 240))
         pill = pygame.Rect(0, 0, tag.get_width() + 14, tag.get_height() + 4)
         pill.midright = (plot.right, y)
         layer = gfx.surface(pill.size, pygame.SRCALPHA)
@@ -266,7 +266,7 @@ def draw_endings(surface, rect, endings, grow):
     total = sum(e.count for e in endings)
     count = text_surface(f"{round(total * grow)}", 40, WHITE)
     gfx.blit(surface, count, (cx - count.get_width() // 2, cy - count.get_height() // 2 - 8))
-    word = _mono(15).render("RUNS", True, DIM)
+    word = _label(15).render("RUNS", True, DIM)
     gfx.blit(surface, word, (cx - word.get_width() // 2, cy + 16))
 
     if not endings:
@@ -292,7 +292,7 @@ def draw_strip(surface, rect, fields):
         x = int(rect.x + i * w)
         if i:
             gfx.line(surface, GRID, (x, rect.y + 9), (x, rect.bottom - 9), 1)
-        tag = _mono(14).render(label, True, DIM)
+        tag = _label(14).render(label, True, DIM)
         val = text_surface(value, 22, SOFT)
         gfx.blit(surface, tag, (x + 16, rect.y + 5))
         gfx.blit(surface, val, (x + 16, rect.bottom - val.get_height() - 3))

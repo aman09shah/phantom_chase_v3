@@ -131,8 +131,8 @@ def test_the_main_menu_has_no_footnote_of_rank_best_and_coins(monkeypatch, tmp_p
     """Aman: the RANK / BEST / COINS strip along the foot "gives it the feel of vibecoded".  The
     coins are on SHOP and LOCKER, the best and the rank on PROFILE."""
     from phantom_chase import render
-    said, real = [], render.MonoFont.render
-    monkeypatch.setattr(render.MonoFont, 'render', lambda self, text, *a, **k: said.append(text) or real(self, text, *a, **k))
+    said, real = [], render.LabelFont.render
+    monkeypatch.setattr(render.LabelFont, 'render', lambda self, text, *a, **k: said.append(text) or real(self, text, *a, **k))
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     shell = game.Game()
     shell.state = game.STATE_MENU

@@ -8165,7 +8165,7 @@ class SimCore:
     def _bring_threats(self):
         """The calendar's arrivals: each comes once the runner is past the clear street that
         opens its district, and stays for the rest of the run."""
-        if not self.calendar or self.rules is not None:     # in a room, the Phantom calls them in
+        if not self.calendar or self.rules is not None:     # in a room, none: the Phantom's own casts are the threats
             return
         chunk = districts.chunk_at(self.player.world_x)
         for threat, district in ((self.cyber_gun, CYBER_GUN_FROM_DISTRICT), (self.heli_bomber, HELI_FROM_DISTRICT)):
@@ -8252,8 +8252,11 @@ class SimCore:
         self.enemy.set_difficulty(self.play_level)
 
     def _update_setpiece(self, events):
-        """Once per district, well into it: warned like a tell, then an ambush or a split."""
+        """Once per district, well into it: warned like a tell, then an ambush or a split.  The
+        scripted Phantom's alone: one a person steers (versus, the HUNT) is never thrown ahead or split."""
         e = self.enemy
+        if e is not None and e.pilot is not None:
+            return
         if self.setpiece is not None:
             self.setpiece[1] -= 1
             if self.setpiece[1] <= 0:

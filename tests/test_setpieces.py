@@ -127,3 +127,29 @@ def test_the_shell_announces_and_draws_them(monkeypatch, tmp_path):
     g.sim._ambush()
     g.update(1 / 60)
     g.draw()
+
+
+@pytest.mark.parametrize("district", [0, 1])           # Neon Row's ambush, the Stacks' split
+def test_a_phantom_a_person_steers_never_plays_a_set_piece(district):
+    """The set pieces are the scripted Phantom's: in versus (and the HUNT) a person steers it, and the
+    ambush used to throw their Phantom from behind the runners to in front of them, the split to set a
+    scripted echo running beside it."""
+    from phantom_chase import versus
+    sim = make_sim()
+    sim.rules = versus.VersusRules()
+    Seat = game.Seat
+    sim.reset(seed=4, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, {"dash": 2}), Seat(Seat.RUNNER, {"dash": 2})])
+    at = district * C + (game.SETPIECE_FIRST_CHUNK if district == 0 else game.SETPIECE_AT_CHUNK)
+    for k, seat in enumerate(sim.runners):
+        seat.player.world_x = at * game.CHUNK_WIDTH + 10 + 60 * k
+    sim.camera.x = sim.runners[-1].player.world_x - game.VERSUS_LEAD_AT
+    sim.enemy.world_x = sim.camera.x + 200
+    seen = []
+    for _ in range(game.SETPIECE_WARN_FRAMES + 30):
+        for seat in sim.runners:
+            seat.player.invincible, seat.player.health = 2, seat.player.max_health
+        before = sim.enemy.world_x
+        events = sim.step(1 / 60, [Keys(())] * 3)
+        seen += [ev["setpiece"] for ev in events if ev["setpiece"]]
+        assert abs(sim.enemy.world_x - before) < 60, "the Phantom was thrown"
+    assert seen == [] and sim.echo is None

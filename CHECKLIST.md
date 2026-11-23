@@ -30,10 +30,30 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     Labels are set 20% larger (`LABEL_SCALE` in `phantom_chase/render.py`). The menus' shared label font is 24 instead of 22, which is as large as it can go while the longest setting value still fits its row. A decimal point in the shop's figures gets a small gap on each side, so "1.7 s" can't read as "17 s". Frames: `phantom_chase_iterations/18-label-font/after_*.png`.
   - **Check:** look around the menus. Is the size right everywhere?
 
-- [ ] **#37 ROADMAP.md still there**: NEEDS YOU (OK a deletion), asked 24 Nov
+- [x] **#37 ROADMAP.md still there**: DONE 24 Nov
   - **Asked:** why is ROADMAP.md still kept?
-  - **Found:** it isn't in the project; it was deleted on 10 Sep. The copy you saw is inside `.claude/worktrees/agent-a6e33423628baf5c0`, a leftover from my failed attempt on 23 Nov to give the menu builder its own worktree. The tool checked out an old September commit, which still had the file. Nothing in it has changed.
-  - **Check:** OK me deleting that leftover worktree and its branch? Deleting needs your permission.
+  - **Found:** it came from `.claude/worktrees/agent-a6e33423628baf5c0`, a leftover copy of the repo from my failed worktree attempt on 23 Nov. That copy was a September commit, and VS Code shows it inside the phantom_chase folder.
+  - **Done:** deleted with your OK, along with its branch. No ROADMAP.md remains anywhere in the folder.
+
+- [ ] **#38 Old files and folders still in the project folder**: NEEDS YOU (decide on yours), asked 24 Nov
+  - **Asked:** "what did u even do when i asked u to delete dead code/ old files/folders". Item #34 cleared dead code in the tracked files but never audited the folder itself. That was a miss.
+  - **Done:** audited every file and folder at the top level, including what git ignores.
+  - Deleted as outdated:
+    - `docs/superpowers/specs/2026-10-20-auto-run-holdback-design.md`: the design for the holdback work that is on hold; its plan was already removed, and nothing points to it.
+    - `docs/research/2026-10-23-economy-prices.md`: price research superseded by the approved price plan (#16); nothing points to it.
+    - `graphify-out/`: 22 MB, a code map generated on 24 Oct and long out of date; it is regenerated on demand.
+  - Kept on purpose:
+    - `results/calibration` (the balance baseline that `tools/calibration.py` and its tests read);
+    - `docs/research/2026-10-22-rework-research.md` (the code cites it);
+    - the tutorial design spec (the code cites it);
+    - `docs/workflow.md`;
+    - `.testmap` (the test selector's map);
+    - `resume/` and `ipr/` (yours, never committed).
+  - The caches (`__pycache__`, `.pytest_cache`, `.ruff_cache`) remake themselves: no point deleting them.
+  - **Decide:**
+    - `dist/` (192 MB) holds the built 1.9.0 installer and MSIX, a Store folder and an `old/` folder.
+    - `build/` (25 MB) holds the PyInstaller scratch and the MSIX SDK that packaging uses.
+    - Your own files: `project-guide-light-mode.pdf` (13 MB, 21 Sep), `image.png` (21 Sep) and `Blender 4.5.lnk` (a shortcut).
 
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.
@@ -84,9 +104,7 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - The Cyber Gun and Heli Bomber never appear in versus. Add them?
     - Versus ignores your blaster skin, so everyone fires plasma. Show each player's own skin?
 
-- [ ] **#9 dist/ and build/ folders**: NEEDS YOU (later, on your word), asked 23 Nov
-  - **What they are:** building the game for the Store writes temporary files into `build/` (25 MB) and puts the finished game in `dist/` (192 MB, which may hold the Store package). Both are remade by the next build, and neither is in git.
-  - **Decide:** whether to delete them. I won't touch them until you say so.
+- [x] **#9 dist/ and build/ folders**: merged into #38 on 24 Nov. A correction to what I said on 23 Nov: `build/` isn't only scratch; it also holds the MSIX SDK that packaging uses.
 
 - [ ] **#10 PvP HUD readability**: NEEDS YOU (look), asked 15 Nov
   - **Done:** `94c43ac`.

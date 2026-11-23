@@ -135,7 +135,10 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
   - **Asked:** the chase-into-run transition didn't work because the mode screen sits between them. Improve the menu background instead.
     - Judge it with a critic on relevance, quality and animation; accept at 8/10 or more.
     - Blender or any tool is allowed.
+    - Added 24 Nov: if the critic scores it really low, research how to design it, how popular games design their menus, and take references (my call).
+    - Added 24 Nov: shut the laptop down when this is done.
   - **Doing:**
+    - Round 1 built (`cf90689`, `2bceba9`, `08f5971` on `menu-bg`): a painted city with four bands fading into a magenta haze, a moon, a train, cars, and billboards of the Phantom's eyes. It's with the critic now.
     - An Opus builder works on branch `menu-bg`, in the folder `phantom_chase_menu_bg`.
     - A fresh critic scores each round on five axes: relevance to the game, visual quality and composition, animation (must reach 8), menu readability and technical polish. The average must be 8 or more, with nothing under 6.
     - Only a passing round is merged to main.

@@ -104,6 +104,10 @@ class MenuCity:
             self._scaled, self._scaled_at = out, s
         return self._scaled
 
+    def prepare(self):
+        """Scale the art now, on a black screen, rather than on the first frame it is seen in."""
+        self._art()
+
     @staticmethod
     def _tiled(surface, img, offset, y):
         """*img* across the screen, scrolled *offset* real pixels, wrapping round."""

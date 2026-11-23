@@ -6596,18 +6596,23 @@ class MenuSystem:
         if cache is not None:
             return cache
 
-        # A scrim down the left so white type reads over whatever the city is doing
-        # beneath it.  Squared off, because a gradient that reaches the middle of the
-        # screen dims the one thing the screen is for.
-        # It holds under the list's longest row and then lets go, so the city to the right
-        # of it is at its full light: a gradient that reaches the middle of the screen dims
-        # the one thing the screen is for.
-        hold, edge = self.MENU_LEFT + self.MENU_COL_W * 0.5, self.MENU_LEFT + self.MENU_COL_W + 190
+        # A scrim down the left so white type reads over whatever is beneath it.  The
+        # overlays' is light and squared off: under PAUSED it lies over the run, and the
+        # droid stands in it.
+        edge = self.MENU_LEFT + self.MENU_COL_W + 150
         scrim = gfx.surface((edge, HEIGHT), pygame.SRCALPHA)
+        for x in range(0, edge, 2):
+            gfx.rect(scrim, (3, 4, 12, int(240 * (1 - x / edge) ** 3.4)), (x, 0, 2, HEIGHT))
+        # The main menu's is deeper: its city is lit right across, under the list too.  It
+        # holds under the list's longest row and then lets go, so the city to the right of
+        # it is at its full light -- a shade reaching the middle of the screen would dim the
+        # one thing the screen is for.
+        hold, edge = self.MENU_LEFT + self.MENU_COL_W * 0.5, self.MENU_LEFT + self.MENU_COL_W + 190
+        menu_scrim = gfx.surface((edge, HEIGHT), pygame.SRCALPHA)
         for x in range(0, edge, 2):
             k = 1.0 if x < hold else 1 - (x - hold) / (edge - hold)
             k = k * k * (3 - 2 * k)
-            gfx.rect(scrim, (4, 3, 14, int(self.SCRIM_ALPHA * k)), (x, 0, 2, HEIGHT))
+            gfx.rect(menu_scrim, (4, 3, 14, int(self.SCRIM_ALPHA * k)), (x, 0, 2, HEIGHT))
 
         scanlines = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         for sl_y in range(0, HEIGHT, 3):
@@ -6623,11 +6628,11 @@ class MenuSystem:
 
         # Blitted whole every frame and never drawn on again: run-length encoded, so
         # the blit skips their transparent pixels.
-        for static in (scrim, scanlines, vignette):
+        for static in (scrim, menu_scrim, scanlines, vignette):
             static.set_alpha(255, pygame.RLEACCEL)
 
         cache = self._menu_cache_data = {
-            'scrim': scrim, 'scanlines': scanlines, 'vignette': vignette,
+            'scrim': scrim, 'menu_scrim': menu_scrim, 'scanlines': scanlines, 'vignette': vignette,
             # The labels' face, for the small print: the key strips, captions and setting
             # values.  20 sets it as 24 (LABEL_SCALE): larger than the 22 it was, and the
             # longest setting value still fits beside its row.
@@ -6650,7 +6655,7 @@ class MenuSystem:
         # leans a little toward the mouse, the near buildings more than the far ones.
         self.draw_city(surface, t)
         # === SCRIM AND TITLE ===
-        gfx.blit(surface, cache['scrim'], (0, 0))
+        gfx.blit(surface, cache['menu_scrim'], (0, 0))
         self._draw_menu_title(surface, title, t, cache)
         # === THE LIST ===
         if menu_elapsed > self.BUTTONS_AT_S:
@@ -7289,7 +7294,7 @@ class IntroScreen:
         # The city is built now, on the black before anything shows, rather than on the
         # frame it first appears in: built there, it was a stall of a tenth of a second
         # right on the cut into its sight
-        self.menu._menu_scene()
+        self.menu._menu_scene().prepare()
         self.menu._menu_cache()
         self.start_time = time.time()
 
@@ -7816,9 +7821,9 @@ class IntroScreen:
             m._draw_menu_reflection(scene, mt)
             m._draw_menu_rain(scene, cache, mt, cam)
             if hand > 0:
-                cache['scrim'].set_alpha(int(255 * hand))
-                gfx.blit(scene, cache['scrim'], (0, 0))
-                cache['scrim'].set_alpha(255, pygame.RLEACCEL)
+                cache['menu_scrim'].set_alpha(int(255 * hand))
+                gfx.blit(scene, cache['menu_scrim'], (0, 0))
+                cache['menu_scrim'].set_alpha(255, pygame.RLEACCEL)
                 m._draw_title_rule(scene, cache, hand)
             if up < 1:                                  # rising out of the black
                 v = int(255 * up)

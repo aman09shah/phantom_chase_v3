@@ -22,6 +22,7 @@ import json
 import math
 import random
 
+import numpy as np
 import pygame
 
 from phantom_chase import draw as gfx
@@ -33,9 +34,9 @@ from phantom_chase.render import glow_circle
 # already, and a quarter of the bytes -- at less.
 BAKE = {'sky': 2, 'cloud': 1, 'mist': 1, 'haze': 1, 'far': 1, 'midfar': 1.5, 'mid': 1.5, 'near': 2}
 STREET_Y = 634                  # MenuSystem.MENU_STREET: where every band stands
-MOON = (1050, 168, 58)          # its centre and radius: high on the right, clear of the list
+MOON = (1072, 142, 44)          # its centre and radius: small and high, so the chase below wins the eye
 # The Phantom's spire, beyond the city, standing still against the moon: its x and its lens
-SPIRE = (1098, 152)
+SPIRE = (1100, 132)
 # The sky, top to bottom: (y, colour) stops.  Cold up high -- the counterweight to the city's
 # magenta -- warming to the glow on the horizon where the city is
 SKY_STOPS = ((0, (2, 8, 24)), (200, (6, 24, 52)), (360, (18, 40, 82)), (470, (64, 40, 108)),
@@ -85,8 +86,15 @@ HUNT_GAP_S = (8.0, 12.0)            # the time between surges, drawn afresh for 
 HUNT_RISE_S = 2.2                   # how long the Phantom takes to close in...
 HUNT_HOLD_S = 0.6                   # ...holds there...
 HUNT_FALL_S = 2.8                   # ...and drops back
-SWEEP_S = 2.4                       # how long the searchlight takes to cross
-SWEEP_FROM, SWEEP_TO = 1300, 560    # where its spot on the street starts and ends (game x)
+# The searchlight: it swings in from the right, finds the droid and holds on it through the
+# surge, then lets it go and swings off left.  Seconds against the surge's height:
+SWEEP_IN = (-1.7, -0.55)            # swinging in
+SWEEP_HOLD = (-0.55, 1.0)           # on the droid
+SWEEP_OUT = (1.0, 2.1)              # swinging off
+SWEEP_FROM, SWEEP_TO = 1320, 560    # where its spot on the street starts and ends (game x)
+SWEEP_ON = -46                      # where it holds: just behind the droid, the Phantom at its edge
+BEAM_HALF = 74                      # the beam's half-width where it meets the street
+BEAM_RGB = (255, 34, 64)
 RUNNER_X = 947                      # where the droid runs on the menu's street (MenuSystem.MENU_RUNNER_X)
 
 
@@ -154,24 +162,34 @@ def sweep(t):
     """The searchlight now: (its spot's x on the street, its strength 0..1), or None.
 
     Every other surge, from the second: a launch's intro runs about eleven seconds, so the first
-    searchlight comes some six seconds after the menu is up.  It reaches the droid at the surge's
-    height, and the Phantom just after.
+    searchlight comes some six seconds after the menu is up.
     """
     near = hunt_near(t)
     if near is None or not near[0] % 2:
         return None
-    at = near[1]
-    hit = (SWEEP_FROM - RUNNER_X) / (SWEEP_FROM - SWEEP_TO)          # the share of its path to the droid
-    # the eased path passes *hit* of the way along when u is where in_out(u) == hit
-    u_hit = math.acos(1 - 2 * hit) / math.pi
-    start = at - u_hit * SWEEP_S
-    u = (t - start) / SWEEP_S
-    if not 0 <= u <= 1:
+    d = t - near[1]
+    on = RUNNER_X + SWEEP_ON
+    if d < SWEEP_IN[0] or d > SWEEP_OUT[1]:
         return None
-    eased = (1 - math.cos(math.pi * u)) / 2
-    x = SWEEP_FROM - (SWEEP_FROM - SWEEP_TO) * eased
-    strength = min(1.0, u / 0.12, (1 - u) / 0.18)
-    return x, strength
+    if d < SWEEP_IN[1]:
+        u = (d - SWEEP_IN[0]) / (SWEEP_IN[1] - SWEEP_IN[0])
+        x = SWEEP_FROM + (on - SWEEP_FROM) * (1 - (1 - u) ** 3)            # easing to a stop on it
+    elif d < SWEEP_HOLD[1]:
+        x = on + 6 * math.sin((d - SWEEP_HOLD[0]) * 7.0)                     # held, tracking
+    else:
+        u = (d - SWEEP_OUT[0]) / (SWEEP_OUT[1] - SWEEP_OUT[0])
+        x = on + (SWEEP_TO - on) * u ** 2.2                                  # letting go
+    strength = min(1.0, (d - SWEEP_IN[0]) / 0.3, (SWEEP_OUT[1] - d) / 0.45)
+    return x, max(0.0, strength)
+
+
+def light_on(x, t):
+    """How much of the searchlight falls on something standing on the street at *x*: 0..1."""
+    now = sweep(t)
+    if now is None:
+        return 0.0
+    spot, k = now
+    return k * math.exp(-((x - spot) / (BEAM_HALF * 1.1)) ** 2)
 
 
 class MenuCity:
@@ -190,7 +208,7 @@ class MenuCity:
         self._scaled = None
         self._scaled_at = None
         self._unlit = {}
-        self._beam = None
+        self._roofline = None
         self.day = 0.0                  # what ParallaxBackground answers; the menu is always at night
         self.boards_alpha = 1.0         # the intro hides the billboards while its title is centred
         self.poked = -9.0               # when the menu's choice last moved: the eyes twitch at it
@@ -211,9 +229,19 @@ class MenuCity:
                 if name != 'sky':
                     img.set_alpha(255, pygame.RLEACCEL)
                 out[name] = img
+            # Behind a page the far and middle towers are held back a little further: pale, with
+            # their lit windows, they showed through the page's dim behind the edges of its cards
+            for name in ('far', 'midfar', 'mid'):
+                quiet = out[name].copy()
+                quiet.fill((160, 160, 172), special_flags=pygame.BLEND_RGB_MULT)
+                quiet.set_alpha(255, pygame.RLEACCEL)
+                out[name + '_quiet'] = quiet
+            # Where the near roofs are, column by column: where the searchlight strikes them
+            alpha = pygame.surfarray.array_alpha(out['near'])
+            solid = alpha > 200
+            self._roofline = np.where(solid.any(axis=1), solid.argmax(axis=1), alpha.shape[1])
             self._scaled, self._scaled_at = out, s
             self._unlit = {}
-            self._beam = None
         return self._scaled
 
     def prepare(self):
@@ -238,7 +266,8 @@ class MenuCity:
         self._draw_lens(surface, t)
         for spec in BANDS:
             name = spec['name']
-            self._tiled(surface, art[name], cam_x * spec['par'] * s, round(spec['top'] * s))
+            img = art.get(name + '_quiet', art[name]) if self.quiet else art[name]
+            self._tiled(surface, img, cam_x * spec['par'] * s, round(spec['top'] * s))
             band = self.meta['bands'][name]
             self._draw_beacons(surface, band['beacons'], spec, cam_x, t)
             self._draw_flicker(surface, name, band.get('flicker', ()), spec, cam_x, t)
@@ -251,6 +280,7 @@ class MenuCity:
                 self._tiled(surface, art['mist'], (t * 18 + cam_x * 0.36) * s + 700 * s, round(MIST_BAND[1] * s))
                 if not self.quiet:
                     self._draw_traffic(surface, t, self.FRONT_LANES)
+                    self._draw_beam(surface, t)          # behind the near towers, which block it
 
     # ---- the spire, and its searchlight ---------------------------------------------------------
     def _draw_lens(self, surface, t):
@@ -261,37 +291,70 @@ class MenuCity:
                  special_flags=pygame.BLEND_RGB_ADD)
         gfx.circle(surface, (255, int(60 + 150 * k), int(40 + 60 * k)), (x, y), 2.2 + 1.2 * k)
 
-    def draw_sweep(self, surface, t):
-        """The searchlight down from the spire onto the street, when it is sweeping.
-
-        Drawn by the menu after the street and before the two of them, so they stand in it.
-        """
-        now = sweep(t)
+    def beam_now(self, t):
+        """The searchlight's shape now -- (origin, spot on the street, half-width there, strength)
+        -- or None.  None behind a page."""
+        now = None if self.quiet else sweep(t)
         if now is None:
             return None
         x, k = now
+        return (SPIRE[0], SPIRE[1] + 4), (x, STREET_Y + 2), BEAM_HALF, k
+
+    def _draw_beam(self, surface, t):
+        """The searchlight's shaft: one soft beam, bright down its middle and soft at its edges,
+        fading as it falls -- worked out at a quarter of the frame's pixels and smoothed up."""
+        geo = self.beam_now(t)
+        if geo is None:
+            return
+        (ox, oy), (sx, gy), half, k = geo
         s = gfx.scale
-        ox, oy = SPIRE[0], SPIRE[1] + 4
-        ground = STREET_Y + 4
-        half = 46
-        left, right = min(ox, x - half * 1.8) - 8, max(ox, x + half * 1.8) + 8
-        top, bottom = oy - 8, ground + 26
-        sw, sh = pygame.Surface.get_size(surface)
-        if self._beam is None or self._beam.get_size() != (sw, sh):
-            self._beam = pygame.Surface((sw, sh))
-        beam = self._beam
-        box = pygame.Rect(round(left * s), round(top * s), round((right - left) * s), round((bottom - top) * s))
-        box = box.clip(pygame.Rect(0, 0, sw, sh))
-        beam.fill((0, 0, 0), box)
-        for spread, level in ((1.8, 0.20), (1.0, 0.24), (0.45, 0.30)):
-            c = (int(255 * level * k), int(36 * level * k), int(60 * level * k))
-            pts = [(ox - 1.5, oy), (ox + 1.5, oy), (x + half * spread, ground), (x - half * spread, ground)]
-            pygame.draw.polygon(beam, c, [(round(px * s), round(py * s)) for px, py in pts])
-        pool = glow_at(int(half * 4), 26, (200, 30, 50), k)
-        pygame.Surface.blit(beam, pool, (round((x - half * 2) * s), round((ground - 13) * s)),
-                            special_flags=pygame.BLEND_RGB_ADD)
-        pygame.Surface.blit(surface, beam, box, box, special_flags=pygame.BLEND_RGB_ADD)
-        return x, k
+        q = 4                                                    # real pixels to one worked out
+        left, right = min(ox, sx - half * 1.6) - 6, max(ox, sx + half * 1.6) + 6
+        top, bottom = oy, gy
+        w, h = max(2, int((right - left) * s / q)), max(2, int((bottom - top) * s / q))
+        gx = left + (np.arange(w) + 0.5) * (right - left) / w
+        gy_ = top + (np.arange(h) + 0.5) * (bottom - top) / h
+        u = (gy_ - oy) / (gy - oy)
+        cx = ox + (sx - ox) * u
+        hw = 2.5 + (half - 2.5) * u
+        d = (gx[:, None] - cx[None, :]) / hw[None, :]
+        across = np.exp(-2.4 * d * d)
+        along = (0.32 + 0.5 * (1 - u) ** 1.4)[None, :]
+        lum = across * along * k
+        rgb = (lum[..., None] * np.array(BEAM_RGB, np.float32) * 0.8).clip(0, 255).astype(np.uint8)
+        small = pygame.surfarray.make_surface(rgb)
+        big = pygame.transform.smoothscale(small, (round((right - left) * s), round((bottom - top) * s)))
+        pygame.Surface.blit(surface, big, (round(left * s), round(top * s)), special_flags=pygame.BLEND_RGB_ADD)
+
+    def draw_sweep(self, surface, t, cam_x):
+        """Where the searchlight lands: its pool on the wet street, and where it strikes the near
+        roofs.  Drawn by the menu after the street and before the two of them, who stand in it."""
+        geo = self.beam_now(t)
+        if geo is None:
+            return None
+        (ox, oy), (sx, gy), half, k = geo
+        s = gfx.scale
+        gfx.blit(surface, glow_at(int(half * 4.2), 30, (230, 40, 70), k), (sx - half * 2.1, gy - 16),
+                 special_flags=pygame.BLEND_RGB_ADD)
+        # and spilling forward down the wet road toward us, where the two of them throw their shadows
+        gfx.blit(surface, glow_at(int(half * 5.4), 110, (170, 22, 50), k), (sx - half * 2.7, gy - 18),
+                 special_flags=pygame.BLEND_RGB_ADD)
+        gfx.blit(surface, glow_at(int(half * 2.2), 14, (255, 120, 140), k), (sx - half * 1.1, gy - 8),
+                 special_flags=pygame.BLEND_RGB_ADD)
+        # The roofs it crosses: a hot edge where the shaft meets each, across its width
+        near = next(b for b in BANDS if b['name'] == 'near')
+        roof, img = self._roofline, self._art()['near']
+        off = cam_x * near['par'] * s
+        for side in (-0.55, 0.0, 0.55):
+            for y in range(450, int(gy) - 20, 3):
+                u = (y - oy) / (gy - oy)
+                x = ox + (sx - ox) * u + side * (2.5 + (half - 2.5) * u)
+                col = int(round(x * s + off)) % img.get_width()
+                if roof[col] / s + near['top'] <= y:
+                    gfx.blit(surface, glow_at(56, 18, (220, 40, 70), k * (1 - abs(side) * 0.5)), (x - 28, y - 7),
+                             special_flags=pygame.BLEND_RGB_ADD)
+                    break
+        return sx, k
 
     # ---- what moves on the bands ----------------------------------------------------------------
     @staticmethod
@@ -376,7 +439,7 @@ class MenuCity:
                 if clear < 1:
                     art = art.copy()
                     art.set_alpha(int(255 * clear))
-                gfx.blit(surface, art, (sx, b['y']))
+                gfx.blit(surface, art, (sx - 2, b['y'] - 2))
 
     # The lanes: (height, px a second -- its sign the way it flies --, where along its loop it
     # starts, its size, the colour its lights trail).  LANES fly behind the middle band, between
@@ -434,11 +497,25 @@ class MenuCity:
         gfx.blit(surface, headlight(), (head - 4, RAIL_Y - 25), special_flags=pygame.BLEND_RGB_ADD)
 
 
+TRAIN_CROSSING_S = (1280 + 60 + 5 * 74 + 100) / 560     # how long a train is on the screen
+
+
 @functools.lru_cache(maxsize=1)
 def _train_times(count=3000):
+    """When each train sets off: every 12-20 s, but never while the searchlight is sweeping --
+    a train through the beam was two events at once, and neither read."""
     rng = random.Random(77)
-    out, t = [], 1.0
+    sweeps = [(at + SWEEP_IN[0] - 0.6, at + SWEEP_OUT[1] + 0.6) for i, at in enumerate(_hunt_times()) if i % 2]
+    out, t, j = [], 1.0, 0
     for _ in range(count):
+        while j < len(sweeps) and sweeps[j][1] < t:
+            j += 1
+        if j < len(sweeps) and t < sweeps[j][1] and t + TRAIN_CROSSING_S > sweeps[j][0]:
+            early = sweeps[j][0] - TRAIN_CROSSING_S          # through before it, if there is room,
+            if (not out or early - out[-1] >= 9.0) and rng.random() < 0.5:
+                t = early
+            else:                                            # or held at the station till it is over
+                t = sweeps[j][1] + rng.uniform(0.5, 3.0)
         out.append(t)
         t += rng.uniform(*MenuCity.TRAIN_GAP_S)
     return tuple(out)
@@ -497,11 +574,11 @@ def _glow_step(w, h, rgb, step):
 def soft_glow(w, h, rgb):
     """A soft ellipse of light, black where it is dark, for adding on."""
     surf = gfx.surface((w, h))
-    steps = 12
+    steps = max(12, min(48, int(max(w, h) * gfx.scale / 6)))   # fine enough steps that no ring shows
     for i in range(steps):
         k = 1 - i / steps
         layer = gfx.surface((w, h))
-        gfx.ellipse(layer, tuple(int(c / steps) for c in rgb), ((w - w * k) / 2, (h - h * k) / 2, w * k, h * k))
+        gfx.ellipse(layer, tuple(round(c / steps) for c in rgb), ((w - w * k) / 2, (h - h * k) / 2, w * k, h * k))
         gfx.blit(surf, layer, special_flags=pygame.BLEND_RGB_ADD)
     return surf
 
@@ -579,6 +656,8 @@ def board_frame(kind, w, h, state, look=0, heat=0):
 
     *look* -3..3 turns the eyes toward the droid; *heat* 0..4 is how hard they burn in a surge.
     """
+    board = gfx.surface((w + 4, h + 30), pygame.SRCALPHA)
+    board.fill((0, 0, 0, 0))
     surf = gfx.surface((w, h), pygame.SRCALPHA)
     if kind == 0:
         hot = heat / 4
@@ -613,7 +692,16 @@ def board_frame(kind, w, h, state, look=0, heat=0):
             y = rng.uniform(0, h - 6)
             band = surf.subsurface(gfx.area((0, y, w, 5))).copy()
             pygame.Surface.blit(surf, band, gfx.pt((rng.choice((-6, 6)), y)))
-    return surf
+    # Its housing and the two posts it stands on, drawn with it so that they fade with it
+    frame = (8, 6, 16, 255)
+    for px in (6, w - 6):
+        gfx.rect(board, frame, (px, h + 4, 2.4, 26))
+    gfx.rect(board, frame, (0, 0, w + 4, h + 4))
+    trim = (*[int(c * 0.6) for c in edge[:3]], 255)
+    gfx.rect(board, trim, (0, 0, w + 4, 1.2))
+    gfx.rect(board, trim, (0, h + 2.8, w + 4, 1.2))
+    gfx.blit(board, surf, (2, 2))
+    return board
 
 
 @functools.lru_cache(maxsize=4)

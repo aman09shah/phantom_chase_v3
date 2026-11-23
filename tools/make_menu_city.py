@@ -144,8 +144,8 @@ def bake_sky():
     xx, yy = np.meshgrid(np.arange(w), np.arange(h), indexing='ij')
     d = np.sqrt((xx - mx) ** 2 + (yy - my) ** 2)
     out = np.maximum(0, d - mr)
-    rgb += (np.exp(-out / R(26)) * 0.42)[..., None] * np.array((150, 214, 255), np.float32)
-    rgb += (np.exp(-out / R(150)) * 0.22)[..., None] * np.array((190, 80, 190), np.float32)
+    rgb += (np.exp(-out / R(16)) * 0.32)[..., None] * np.array((150, 214, 255), np.float32)
+    rgb += (np.exp(-out / R(100)) * 0.14)[..., None] * np.array((190, 80, 190), np.float32)
     disc = np.clip((mr - d) / 1.2, 0, 1)
     inside = disc > 0
     nx = (xx[inside] - mx) / mr
@@ -174,8 +174,8 @@ def bake_sky():
     rgb[inside] = rgb[inside] * (1 - disc[inside][:, None]) + np.clip(moon, 0, 255) * disc[inside][:, None]
 
     # Two thin bars of cloud across its lower half, moonlit along their tops
-    for (cy, thick, x0, x1) in ((MOON[1] + 22, 4.5, MOON[0] - 150, MOON[0] + 140),
-                               (MOON[1] + 40, 6.0, MOON[0] - 90, MOON[0] + 210)):
+    for (cy, thick, x0, x1) in ((MOON[1] + 14, 3.5, MOON[0] - 130, MOON[0] + 110),
+                               (MOON[1] + 29, 4.5, MOON[0] - 80, MOON[0] + 180)):
         xs = np.arange(R(x0), R(x1))
         taper = np.sin(np.pi * (xs - R(x0)) / (R(x1) - R(x0))) ** 0.7
         for yy_ in range(R(cy - thick), R(cy + thick)):
@@ -415,27 +415,12 @@ def tower(band, rng, x, w, top, body, spec):
                         band.rect(band.body, (*mix(body, (0, 0, 0), 0.3), 255), wx, wy, ww, wh)
                 c += run
 
-    # At street level, the near band's shops -- lit glass under a neon awning -- set above the
-    # height of the two running past, and under them a dark wall of shutters: the run lane is
+    # At street level, the near band's frontages, set above the height of the two running past,
+    # each of its own kind -- a shop's panes lit unevenly, a neon fascia, a row of lanterns, a
+    # shuttered front with one lamp -- and under them a dark wall of shutters: the run lane is
     # the calmest strip of the street, so the chase is the clearest thing on it
     if spec.get('ground'):
-        g = spec['ground']
-        lane = floor_y - g                                   # the top of the runners' strip
-        glass = mix(mix(WINDOW_LIGHTS[rng.randrange(len(WINDOW_LIGHTS))], neon, 0.35), (0, 0, 0), rng.uniform(0.45, 0.65))
-        sx = x + 6
-        while sx < x + w - 20:
-            sw = min(rng.uniform(26, 60), x + w - 8 - sx)
-            if rng.random() < 0.75:
-                band.rect(band.lit, glass, sx, lane - 24, sw, 18)
-                band.rect(band.body, (*mix(body, (0, 0, 0), 0.5), 255), sx + sw * 0.35, lane - 22, 1.2, 14)
-            sx += sw + rng.uniform(6, 16)
-        band.rect(band.lit, mix(neon, (0, 0, 0), 0.2), x + 2, lane - 3, w - 4, 1.6)
-        shutter = mix(body, (60, 60, 90), 0.18)
-        for yy in range(int(lane + 6), int(floor_y - 4), 4):
-            band.rect(band.body, (*shutter, 255), x + 4, yy, w - 8, 1)
-        for _ in range(rng.randint(0, 2)):                  # a doorway, barely lit
-            dx = x + rng.uniform(8, max(9, w - 30))
-            band.rect(band.lit, mix(glass, (0, 0, 0), 0.75), dx, floor_y - 40, 14, 30)
+        storefront(band, rng, x, w, floor_y - spec['ground'], floor_y, body, neon)
 
     # Neon: a trim along the roof, a stripe up a corner, or a sign hung off the side
     if spec['neon'] > 0 and rng.random() < spec['neon']:
@@ -449,6 +434,59 @@ def tower(band, rng, x, w, top, body, spec):
             band.rect(band.lit, n_col, sx, top + 4 * sc, 1.5 * sc, max(10, reach * rng.uniform(0.4, 0.9)))
         else:
             vertical_sign(band, rng, x + (w if rng.random() < 0.5 else 0), top, floor_y - LANE_H - 10, neon, sc)
+
+
+def storefront(band, rng, x, w, lane, floor_y, body, neon):
+    """One building's street frontage, above the runners' strip, and the shutters below it."""
+    kind = rng.choices(('panes', 'fascia', 'lanterns', 'shutter', 'dark'), (3, 3, 2, 2, 1))[0]
+    warm = WINDOW_LIGHTS[rng.randrange(len(WINDOW_LIGHTS))]
+    dark = (*mix(body, (0, 0, 0), 0.45), 255)
+    top = lane - 26
+    band.rect(band.body, dark, x + 3, top, w - 6, 24)                       # the frontage itself
+    if kind == 'panes':                         # panes, each lit its own way, most of them dim
+        sx = x + 8
+        while sx < x + w - 18:
+            pw = min(rng.uniform(16, 34), x + w - 10 - sx)
+            light = rng.random()
+            if light < 0.35:                    # lit from inside, brighter toward the top
+                c = mix(mix(warm, neon, rng.uniform(0, 0.4)), (0, 0, 0), rng.uniform(0.35, 0.55))
+                band.rect(band.lit, c, sx, top + 4, pw, 8)
+                band.rect(band.lit, mix(c, (0, 0, 0), 0.45), sx, top + 12, pw, 8)
+            elif light < 0.6:                   # a lamp deep in the room: one warm spot
+                band.rect(band.lit, mix(warm, (0, 0, 0), 0.6), sx + pw * 0.3, top + 8, pw * 0.3, 10)
+            band.rect(band.body, dark, sx + pw / 2, top + 3, 1.2, 18)       # the mullion
+            sx += pw + rng.uniform(3, 8)
+        band.rect(band.lit, mix(neon, (0, 0, 0), 0.25), x + 4, top - 1, w - 8, 1.4)
+    elif kind == 'fascia':                      # a neon sign across the front: lettering, no fill
+        letter = mix(neon, (255, 255, 255), 0.3)
+        lx = x + 10
+        end = x + w - 10 - rng.uniform(0, w * 0.35)
+        while lx + 9 < end:
+            for p, q in glyph_strokes(rng, lx, top + 6, 8, 11):
+                band.line(band.lit, letter, p, q, 1.4)
+            lx += 12
+        band.rect(band.lit, mix(neon, (0, 0, 0), 0.4), x + 6, top + 2, (end - x) - 4, 1.2)
+        band.rect(band.lit, mix(neon, (0, 0, 0), 0.4), x + 6, top + 21, (end - x) - 4, 1.2)
+    elif kind == 'lanterns':                    # a row of paper lanterns under an awning
+        band.rect(band.lit, mix(neon, (0, 0, 0), 0.3), x + 4, top + 2, w - 8, 1.4)
+        lx = x + 10
+        while lx < x + w - 10:
+            c = mix((255, 150, 70) if rng.random() < 0.7 else (255, 70, 90), (0, 0, 0), rng.uniform(0.15, 0.4))
+            band.rect(band.lit, c, lx - 2.5, top + 7, 5, 7)
+            band.rect(band.lit, mix(c, (0, 0, 0), 0.6), lx - 0.5, top + 4, 1, 3)
+            lx += rng.uniform(11, 18)
+    elif kind == 'shutter':                     # shut for the night, one lamp over the door
+        lamp_x = x + rng.uniform(14, max(15, w - 14))
+        band.rect(band.lit, (255, 214, 150), lamp_x - 2, top + 2, 4, 2)
+        for i in range(8):
+            k = (1 - i / 8) ** 2 * 0.35
+            band.rect(band.lit, mix((0, 0, 0), (255, 190, 120), k), lamp_x - 3 - i, top + 4 + i * 2, 6 + 2 * i, 2)
+    shutter = mix(body, (60, 60, 90), 0.18)
+    for yy in range(int(lane + 6), int(floor_y - 4), 4):
+        band.rect(band.body, (*shutter, 255), x + 4, yy, w - 8, 1)
+    if rng.random() < 0.4:                      # a doorway, barely lit
+        dx = x + rng.uniform(8, max(9, w - 30))
+        band.rect(band.lit, mix(warm, (0, 0, 0), 0.82), dx, floor_y - 40, 14, 30)
 
 
 def glyph_strokes(rng, x, y, w, h):
@@ -515,15 +553,6 @@ def roof_sign(band, rng, x, roof, w, neon):
         lx += cell * 0.8 + 4
 
 
-def billboard(band, rng, x, y, w, h, neon):
-    """A screen with a frame: where the game hangs its animated pictures (city.json)."""
-    band.rect(band.body, (8, 6, 16, 255), x - 2, y - 2, w + 4, h + 4)
-    band.rect(band.lit, mix(neon, (0, 0, 0), 0.35), x - 2, y - 2, w + 4, 1.2)
-    band.rect(band.lit, mix(neon, (0, 0, 0), 0.35), x - 2, y + h + 0.8, w + 4, 1.2)
-    band.rect(band.body, (*mix((10, 8, 20), (0, 0, 0), 0), 255), x, y + h + 2, 2, 24)
-    band.rect(band.body, (10, 8, 20, 255), x + w - 2, y + h + 2, 2, 24)
-
-
 def finish(band, spec):
     """Mist at the foot, light bloomed into the air around it: the band, ready to ship."""
     body = pygame.surfarray.array3d(band.body).astype(np.float32)
@@ -570,7 +599,6 @@ def build_band(spec, seed):
         tower(band, rng, x, w, top, b, spec)
         x += w + rng.uniform(*spec['gap'])
     for (bx, by, bw, bh, colour, kind) in spec.get('boards', ()):
-        billboard(band, rng, bx, by, bw, bh, colour)
         band.signs.append({'x': bx, 'y': by, 'w': bw, 'h': bh, 'kind': kind})
     if spec.get('rail'):
         rail(band, rng)

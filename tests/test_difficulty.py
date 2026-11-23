@@ -172,8 +172,9 @@ def test_the_card_names_the_level_s_share_and_the_play_screen_says_it(g, monkeyp
     real = game.text_surface
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
     g.draw()
-    assert any(t.startswith("Difficulty  (EASY)") for t in said)
-    assert f"x{DIFFICULTY['easy']['score']:g}" in said
+    share = DIFFICULTY['easy']['score']
+    assert (f"x{share:g}", "easy", "x") in g.gameover_terms()
+    assert f"{share:g}" in said and "easy" in said
     assert f"x{DIFFICULTY['easy']['score']:g}" in g.difficulty_tag('easy')         # on the PLAY row's button
 
 
@@ -187,15 +188,14 @@ def test_the_shares_are_the_measured_ones_not_round_numbers():
     assert 1.12 <= DIFFICULTY['hard']['score'] <= 1.25
 
 
-def _card_rows(g, monkeypatch):
-    """The game-over card's sum, as drawn: [(label, value)] from its 36 px rows."""
+def _said(g, monkeypatch):
+    """Every piece of text the game-over card draws."""
     said = []
     real = game.text_surface
-    monkeypatch.setattr(game, "text_surface",
-                        lambda text, size=None, *a, **k: said.append((text, size)) or real(text, size, *a, **k))
+    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
     g.draw()
-    big = [t for t, size in said if size in (30, 36) and not t.startswith("NEW HIGH")]
-    return list(zip(big[0::2], big[1::2]))
+    monkeypatch.setattr(game, "text_surface", real)
+    return said
 
 
 def _die_on(g, level, rank=0):
@@ -221,18 +221,20 @@ def _num(text):
 
 
 @pytest.mark.parametrize("level, rank", [('hard', 3), ('easy', 2), ('normal', 0)])
-def test_the_card_s_rows_multiply_out_to_the_final_score(g, monkeypatch, level, rank):
+def test_the_card_s_sum_multiplies_out_to_the_final_score(g, monkeypatch, level, rank):
+    """Every figure of the sum is drawn, and they make the score drawn above them."""
     _die_on(g, level, rank)
-    rows = _card_rows(g, monkeypatch)
-    labels = [label for label, _ in rows]
-    final = labels.index("Final score")
+    terms = g.gameover_terms()
+    said = _said(g, monkeypatch)
     if rank:
-        assert f"Mission rank ({rank})" in labels
-    total = int(_num(rows[0][1]) + _num(rows[1][1]))
-    for label, value in rows[2:final]:
-        assert value.startswith('x'), label
-        total = int(total * _num(value))
-    assert total == _num(rows[final][1]) == g.score
+        assert f"rank {rank}" in [caption for _, caption, _ in terms]
+    total = int(_num(terms[0][0]) + _num(terms[1][0]))
+    for figure, caption, op in terms[2:]:
+        assert op == 'x', caption
+        total = int(total * _num(figure))
+    for figure, caption, _ in terms:
+        assert figure.lstrip('x') in said and caption in said
+    assert total == g.score and f"{g.score:,}" in said
 
 
 def test_the_level_buttons_show_their_share(g, monkeypatch):
@@ -261,7 +263,7 @@ def test_a_new_high_score_says_which_level_it_was_on(g, monkeypatch):
     real = game.text_surface
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
     g.draw()
-    assert "NEW HIGH SCORE ON HARD!" in said
+    assert "NEW BEST ON HARD" in said
 
 
 def _banner(g, monkeypatch):
@@ -270,26 +272,25 @@ def _banner(g, monkeypatch):
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
     g.draw()
     monkeypatch.setattr(game, "text_surface", real)
-    return [t for t in said if t.startswith("NEW HIGH SCORE")]
+    return [t for t in said if t.startswith("NEW BEST ON")]
 
 
 def test_each_level_keeps_its_own_best_and_the_card_shows_the_level_s(g, monkeypatch):
     """Critic, round 2: one best for all three levels, so a HARD player whose best was set on NORMAL
     could play a great HARD run and see no banner.  Each level keeps its own; the overall best is
-    the highest of them, and the card's Best row is the level's."""
+    the highest of them, and the best the card measures a run against is the level's."""
     import json
     _die_on(g, 'hard')
     hard = g.score
     assert g.high_scores == {'easy': 0, 'normal': 0, 'hard': hard} and g.high_score == hard
-    assert _banner(g, monkeypatch) == ["NEW HIGH SCORE ON HARD!"]
-    assert ("Best on HARD", f"{hard:,}") in _card_rows(g, monkeypatch)
+    assert _banner(g, monkeypatch) == ["NEW BEST ON HARD"]
     _die_on(g, 'normal')                                # the same run, worth less on NORMAL...
     assert g.score < hard
-    assert _banner(g, monkeypatch) == ["NEW HIGH SCORE ON NORMAL!"]     # ...but NORMAL's best
-    assert ("Best on NORMAL", f"{g.score:,}") in _card_rows(g, monkeypatch)
+    assert _banner(g, monkeypatch) == ["NEW BEST ON NORMAL"]     # ...but NORMAL's best
     assert g.high_scores['normal'] == g.score and g.high_scores['hard'] == hard == g.high_score
-    _die_on(g, 'hard')                                  # no better on HARD: no banner
+    _die_on(g, 'hard')                                  # no better on HARD: no banner, HARD's best
     assert _banner(g, monkeypatch) == []
+    assert f"BEST ON HARD  {hard:,}" in _said(g, monkeypatch)
     saved = json.loads(open(game.SAVE_FILE, encoding='utf-8').read())
     assert saved['high_score_by_level'] == g.high_scores and saved['high_score'] == hard
 

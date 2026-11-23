@@ -102,7 +102,7 @@ def test_a_run_into_the_stacks_does_a_feat_and_the_card_says_so(g):
     stacks = unlocks.FEATS[0]
     assert g.stats['best_district'] == 2 and g._new_feats == [stacks]
     said = _said(g, g._draw_game_over)
-    assert f"FEAT DONE: {stacks.title}" in said and "CHALLENGES" in said
+    assert f"FEAT DONE: {stacks.title}" in said
     _end_a_run(g, metres=330)
     assert g._new_feats == []                                    # done once
 
@@ -113,10 +113,12 @@ def test_smashes_are_kept_for_life(g):
     assert g.stats['smashes'] == 3
 
 
-def test_the_card_names_the_next_feat_and_how_far_along_it_is(g):
+def test_with_nothing_left_to_buy_the_card_names_the_next_feat(g, monkeypatch):
+    """One line of news: the coins come first, and with nothing left to spend them on, the feat."""
     _end_a_run(g, metres=100)
+    monkeypatch.setattr(g, "_next_buy", lambda: None)
     said = _said(g, g._draw_game_over)
-    assert "NEXT FEAT" in said and "Reach THE STACKS" in said and "past your best" in said
+    assert "NEXT FEAT" in said and "THE STACKS" in said
 
 
 def test_the_card_says_what_the_coins_are_for(g):
@@ -135,7 +137,7 @@ def test_the_card_says_what_the_coins_are_for(g):
 def test_the_best_score_and_distance_are_still_on_the_card(g):
     _end_a_run(g, metres=200)
     said = _said(g, g._draw_game_over)
-    assert "Best" in said and "200 m" in said
+    assert "200 m" in said and f"BEST ON {g.sim.play_level.upper()}" in said
 
 
 def test_a_save_keeps_the_new_stats(g, tmp_path):

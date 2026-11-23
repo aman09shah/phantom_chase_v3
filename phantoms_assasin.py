@@ -17330,33 +17330,6 @@ class Game:
             return []
         return self.reading.lines() or ["Nothing stood out: you kept it guessing."]
 
-    def _draw_hunter_card(self, lines, left, top, width):
-        """WHAT THE HUNTER READ: patterns from the run it watched."""
-        blocks = []                              # each line, wrapped to the card
-        for line in lines:
-            rows, row = [], ""
-            for word in line.split():
-                trial = f"{row} {word}".strip()
-                if row and get_font(30).size(trial)[0] > width - 44:
-                    rows.append(row)
-                    row = word
-                else:
-                    row = trial
-            blocks.append(rows + [row])
-        height = 66 + sum(26 * len(rows) + 16 for rows in blocks) + 44
-        gfx.blit(screen, alpha_rect(width, height, (40, 8, 20, 190), 12), (left, top))
-        gfx.rect(screen, NEON_RED, (left, top, width, height), 2, border_radius=12)
-        head = text_surface("WHAT THE HUNTER READ", 34, NEON_RED)
-        gfx.blit(screen, head, (left + 22, top + 18))
-        y = top + 66
-        for rows in blocks:
-            for row in rows:
-                gfx.blit(screen, text_surface(row, 30, WHITE), (left + 22, y))
-                y += 26
-            y += 16
-        note = text_surface("It watches when you last jumped, dashed and shot.", 24, (170, 150, 170))
-        gfx.blit(screen, note, (left + 22, top + height - 32))
-
     def _draw_game_over(self):
         if getattr(self, '_go_at', None) is None and not getattr(self, '_go_settled', False):
             self._start_gameover_break()
@@ -17370,88 +17343,106 @@ class Game:
             else:
                 self._go_break.draw(screen, age)
 
+    # The card was seven rows of sum, two goal lines, the missions panel and, after a Hunter run,
+    # a second panel beside it: Aman found it too much text, and it made the end of a run less
+    # interesting.  Now: the score, large; the sum under it as one row of terms; what ended the
+    # run; one line of news; the buttons.  The missions live on CHALLENGES.
+    GO_SCORE_Y = 160                # the score's top
+    GO_TERMS_Y = 252                # the sum's figures (their captions under them)
+    GO_DEATH_Y = 330                # what ended the run
+    GO_NEWS_Y = 392                 # the one thing worth saying, and the Hunter's read over it
+
+    def gameover_terms(self):
+        """The final score's sum as the card draws it: [(figure, caption, op)], op '' for the first
+        term, '+' or 'x' for the rest.  Every multiplier in the score is one of them."""
+        b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
+        dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
+        terms = [(f"{b['distance']:,}", f"{dist_m:,} m", ''),
+                 (f"{b['coins']:,}", f"{self.player.coins_collected} coins", '+')]
+        if b['rank_bonus'] > 0:
+            rank = getattr(self.player, 'rank_at_start', self.missions['rank'])
+            terms.append((f"x{1 + b['rank_bonus']:g}", f"rank {rank}", 'x'))
+        if b.get('level', 1.0) != 1.0:
+            terms.append((f"x{b['level']:g}", b['level_name'].lower(), 'x'))
+        return terms
+
+    def _gameover_news(self):
+        """The one line worth saying after the score, the biggest news first: a rank gained, a
+        feat or a mission done, the Daily streak paid; else what the coins are for, else the next feat."""
+        if getattr(self, '_run_ranks', None):
+            rank = self.missions['rank']
+            return f"RANK UP!  RANK {rank}: every run scores +{round(100 * missions.score_bonus(rank))}%", NEON_GREEN
+        if self._new_feats:                         # a feat is for life, a mission for a few runs
+            return f"FEAT DONE: {' + '.join(f.title for f in self._new_feats)}", NEON_GREEN
+        done = getattr(self, '_run_completed', None)
+        if done:
+            more = f"  (+{len(done) - 1} more)" if len(done) > 1 else ""
+            return f"MISSION DONE: {done[0]}{more}", NEON_GREEN
+        paid = getattr(self, '_daily_streak_reward', 0) if getattr(self, 'ranked', False) else 0
+        if paid:
+            return f"+{paid} coins for your {self.daily_today()['streak']}-day streak", NEON_YELLOW
+        row = self._next_buy()
+        if row:
+            name = row['label'].split('   ')[0]
+            short = row['price'] - self.total_coins
+            return ((f"You can afford {name}: SHOP, from the menu", NEON_YELLOW) if short <= 0
+                    else (f"{short:,} more coins for {name}", NEON_YELLOW))
+        nxt = None if getattr(self, 'ranked', False) else unlocks.next_feat(self.stats)
+        if nxt:
+            feat = nxt[0]
+            return f"NEXT FEAT  {feat.title}: {feat.words}", NEON_CYAN
+        return None
+
     def _draw_gameover_card(self):
-        """The card itself: the title, the score's sum, what ended the run, the goals, the missions
+        """The card itself: the title, the score and its sum, what ended the run, one line of news
         and the buttons, each arriving in turn after the screen breaks (_card_in)."""
         cx = WIDTH // 2
         turn = iter(range(100))
-        hunter_lines = self._hunter_lines()
-        if self.challenge is not None:          # a challenge's card says who won, and where the code is
-            words, colour, line = self._challenge_card()
-        else:
-            words, colour, line = "GAME OVER", NEON_RED, None
-        title = MenuSystem.row_text(words, 74, colour)
+        title, colour, line = self._challenge_card() if self.challenge is not None else ("GAME OVER", NEON_RED, None)
+        art = MenuSystem.row_text(title, 74, colour)
         u = self._card_in(next(turn))
         if u >= 1:
-            gfx.blit(screen, title, (cx - title.get_width() // 2, 100))
+            gfx.blit(screen, art, (cx - art.get_width() // 2, 70))
         elif u > 0:                                 # the title slams in, the rest slide in after it
-            hud.blit_centred(screen, self._faded(title, u), (cx, 100 + title.get_height() // 2),
+            hud.blit_centred(screen, self._faded(art, u), (cx, 70 + art.get_height() // 2),
                              1.0 + 0.6 * (1 - out_cubic(u)))
+        # The score, and beside it the best it is measured against (or that it is the new best)
         u = self._card_in(next(turn))
-        if line is not None:
-            banner = text_surface(line, 28, NEON_YELLOW)
-            self._card_blit(banner, (cx - banner.get_width() // 2, 164), u)
+        level = self.sim.play_level
+        score = text_surface(f"{self.score:,}", 72, NEON_YELLOW)
+        if line is not None:                        # a challenge: who won says it, under the title
+            tag = text_surface(line, 24, NEON_YELLOW)
         elif getattr(self, 'ranked', False):
             d = self.daily_today()
-            best = "NEW BEST TODAY!  " if getattr(self, '_daily_new_best', False) else ""
-            paid = getattr(self, '_daily_streak_reward', 0)
-            banner = text_surface(f"DAILY RUN   {best}Today's best {d['best_m']:,} m   "
-                                  f"attempt {d['attempts']}   streak {d['streak']} day"
-                                  + ("s" if d['streak'] != 1 else "")
-                                  + (f"   +{paid} coins" if paid else ""), 32, NEON_YELLOW)
-            self._card_blit(banner, (cx - banner.get_width() // 2, 162), u)
+            tag = text_surface("NEW BEST TODAY" if getattr(self, '_daily_new_best', False)
+                               else f"TODAY'S BEST  {d['best_m']:,} m", 24, NEON_ORANGE)
         elif getattr(self, '_new_high_score', False):
-            banner = text_surface(f"NEW HIGH SCORE ON {self.sim.play_level.upper()}!", 36,
-                                  self.DIFFICULTY_RGB.get(self.sim.play_level, NEON_YELLOW))
-            self._card_blit(banner, (cx - banner.get_width() // 2, 162), u)
-        dist_m = int(self.player.distance / PX_PER_M) if self.player else 0
-        b = getattr(self, '_breakdown', None) or score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
-        # Show the sum, so the final score is never a number with no explanation.
-        rows = [(f"Distance  ({dist_m:,} m x {POINTS_PER_M})", f"{b['distance']:,}"),
-                (f"Coins  ({self.player.coins_collected}, best combo {self.player.best_combo})",
-                 f"+{b['coins']:,}")]
-        if b['rank_bonus'] > 0:                 # every multiplier in the final score is on the card
-            rank = getattr(self.player, 'rank_at_start', self.missions['rank'])
-            rows.append((f"Mission rank ({rank})", f"x{1 + b['rank_bonus']:g}"))
-        if b.get('level', 1.0) != 1.0:
-            rows.append((f"Difficulty  ({b['level_name'].upper()})", f"x{b['level']:g}"))
-        rows += [("Final score", f"{self.score:,}"),
-                 (f"Best on {self.sim.play_level.upper()}", f"{self.high_scores.get(self.sim.play_level, 0):,}")]
-        y = 196
-        col = cx - 290 if hunter_lines else cx      # the score moves left for the Hunter's card
-        # Three multipliers (the shop's, a rank's, a level's) make seven rows: closer set, so the
-        # lines under them stay clear of the buttons
-        tight = len(rows) >= 6
-        size, step = (30, 29) if tight else (36, 40)
-        coin_row = rows[1][0]
-        source = None
-        for label, value in rows:
-            final = label == "Final score"
-            u = self._card_in(next(turn))
-            if final and u > 0:
-                gfx.line(screen, (90, 90, 120), (col - 260, y - 4 if tight else y - 6),
-                         (col - 260 + 520 * out_cubic(u), y - 4 if tight else y - 6), 1)
-            colour = NEON_YELLOW if final else WHITE
-            ls = text_surface(label, size, colour if final else (170, 170, 190))
-            vs = text_surface(value, size, colour)
-            self._card_blit(ls, (col - 260, y), u)
-            self._card_blit(vs, (col + 260 - vs.get_width(), y), u)
-            if label == coin_row:                   # the coins pour into the bank from this row
-                source = (col - 260 + ls.get_width() // 2, y + ls.get_height() // 2)
-            y += step
+            tag = text_surface(f"NEW BEST ON {level.upper()}", 24, self.DIFFICULTY_RGB.get(level, NEON_YELLOW))
+        else:
+            tag = text_surface(f"BEST ON {level.upper()}  {self.high_scores.get(level, 0):,}", 24, (150, 150, 172))
+        self._card_blit(score, (cx - score.get_width() // 2, self.GO_SCORE_Y), u)
+        self._card_blit(tag, (cx - tag.get_width() // 2, self.GO_SCORE_Y - 26), u)
+        # The sum: so the score is never a number with no explanation
         u = self._card_in(next(turn))
-        if self._death_line:        # under the score, clear of the Hunter's card
-            summary = text_surface(self._death_line, 26, (170, 170, 190))
-            self._card_blit(summary, (col - summary.get_width() // 2, y + (2 if tight else 6)), u)
+        source = self._draw_gameover_terms(cx, u)
         u = self._card_in(next(turn))
-        for i, (text, colour) in enumerate(self._goal_lines()):
-            line = text_surface(text, 26, colour)
-            self._card_blit(line, (col - line.get_width() // 2,
-                                   y + (30 if tight else 38) + (26 if tight else 28) * i), u)
-        if hunter_lines and self._card_in(next(turn)) > 0:
-            self._draw_hunter_card(hunter_lines, cx + 20, 190, 560)
-        if self._card_in(next(turn)) > 0:
-            self._draw_missions_panel(560, completed=self._run_completed)
+        if self._death_line:
+            death = text_surface(self._death_line, 26, (170, 170, 190))
+            self._card_blit(death, (cx - death.get_width() // 2, self.GO_DEATH_Y), u)
+        u = self._card_in(next(turn))
+        y = self.GO_NEWS_Y
+        read = self._hunter_lines()
+        if read:                                    # what the Hunter read: its clearest pattern
+            head = text_surface("THE HUNTER READ:  ", 26, NEON_RED)
+            words = text_surface(read[0], 26, WHITE)
+            x = cx - (head.get_width() + words.get_width()) // 2
+            self._card_blit(head, (x, y), u)
+            self._card_blit(words, (x + head.get_width(), y), u)
+            y += 36
+        news = self._gameover_news()
+        if news is not None:
+            said = text_surface(news[0], 26, news[1])
+            self._card_blit(said, (cx - said.get_width() // 2, y), u)
         shown = self._card_in(next(turn)) > 0
         mx, my = mouse_pos()
         self._gameover_buttons = {}
@@ -17468,6 +17459,38 @@ class Game:
         if shown:                                   # the bank comes up with the buttons; its pour once built
             self._draw_coin_pour(source)
 
+    GO_TERM_GAP = 26                # between a figure and the sign next to it
+
+    def _draw_gameover_terms(self, cx, u):
+        """The sum on one row, centred: each figure over its caption, a sign between them, the
+        added part in brackets when a multiplier follows.  Returns where the coins' figure is,
+        for the pour into the bank."""
+        terms = self.gameover_terms()
+        bracket = any(op == 'x' for _, _, op in terms)
+        parts = []                                  # (surface, caption or None, is the coins)
+        for i, (figure, caption, op) in enumerate(terms):
+            if op:
+                parts.append((text_surface('+' if op == '+' else 'x', 30, (120, 120, 150)), None, False))
+            if bracket and i == 0:
+                parts.append((text_surface('(', 34, (120, 120, 150)), None, False))
+            parts.append((text_surface(figure.lstrip('x'), 34, WHITE), text_surface(caption, 18, (150, 150, 172)), i == 1))
+            if bracket and i == 1:
+                parts.append((text_surface(')', 34, (120, 120, 150)), None, False))
+        widths = [max(s.get_width(), c.get_width() if c else 0) for s, c, _ in parts]
+        x = cx - (sum(widths) + self.GO_TERM_GAP * (len(parts) - 1)) / 2
+        y = self.GO_TERMS_Y
+        source = None
+        for (surf, caption, coins), w in zip(parts, widths):
+            mid = x + w / 2
+            top = y + (0 if caption else 2)
+            self._card_blit(surf, (mid - surf.get_width() / 2, top), u)
+            if caption:
+                self._card_blit(caption, (mid - caption.get_width() / 2, y + surf.get_height() + 2), u)
+            if coins:
+                source = (mid, y + surf.get_height() / 2)
+            x += w + self.GO_TERM_GAP
+        return source
+
     GAMEOVER_KEYS: ClassVar[dict] = {'again': 'SPACE', 'menu': 'ESC'}
 
     def _next_buy(self):
@@ -17475,27 +17498,6 @@ class Game:
         rows = [r for r in self._all_shop_rows()
                 if r['state'] == 'buy' and r['price'] and r['category'] != 'consumable']
         return min(rows, key=lambda r: r['price'], default=None)
-
-    def _goal_lines(self):
-        """What to play the next run for, on the result card: a feat just done or the one nearest,
-        and what the coins in the bank are worth.  The card was a score and two buttons."""
-        lines = []
-        if self._new_feats:
-            names = " + ".join(f.title for f in self._new_feats)
-            lines.append((f"FEAT DONE: {names}   (CHALLENGES)", NEON_GREEN))
-        elif not getattr(self, 'ranked', False):
-            nxt = unlocks.next_feat(self.stats)
-            if nxt:
-                feat = nxt[0]
-                lines.append((f"NEXT FEAT  {feat.title}:  {feat.words}  "
-                              f"({unlocks.how_far(self.stats, feat)})", NEON_CYAN))
-        row = self._next_buy()
-        if row:
-            name = row['label'].split('   ')[0]
-            short = row['price'] - self.total_coins
-            lines.append((f"You can afford {name}: SHOP, from the menu" if short <= 0
-                          else f"{short:,} more coins for {name}  ({self.total_coins:,} of {row['price']:,})", NEON_YELLOW))
-        return lines
 
     def _draw_card_action(self, r, text, key, accent, hot):
         """A button on an end card, in the menus' language: a bar, a label, and its key.

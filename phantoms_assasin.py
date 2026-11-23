@@ -6826,59 +6826,43 @@ class MenuSystem:
         gfx.blit(surface, self._menu_sprite(sprite, scale),
                  (feet[0] - anchor_x * scale, feet[1] - anchor_y * scale))
 
-    def chase_cast(self, t):
-        """Where the chase has the droid and the Phantom at *t*: ((feet, scale), (feet, scale)).
-
-        The Phantom breathes in and out of range rather than holding a fixed distance,
-        which is what the chase actually feels like to play."""
-        y = self.MENU_STREET
-        rx = int(WIDTH * self.MENU_CHASE_X)
-        px = rx - self.MENU_GAP_PX - int(70 * (1 + math.sin(t * 0.5)))
-        return ((rx, y), self.MENU_PLAYER_SPRITE), ((px, y), self.MENU_SPRITE)
-
-    @staticmethod
-    def chase_step(cam):
-        """The droid's frame of its run, *cam* px of street along: its hover is tied to the
-        scroll, so the cycle keeps step with the street."""
-        return int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
-
     def _draw_menu_chase(self, surface, cam, t):
         """The droid, and the Phantom closing on it: the game, in one picture."""
-        ((rx, y), me), ((px, _), scale) = self.chase_cast(t)
+        y, scale = self.MENU_STREET, self.MENU_SPRITE
+        me = self.MENU_PLAYER_SPRITE
+        rx = int(WIDTH * self.MENU_CHASE_X)
+        # The Phantom breathes in and out of range rather than holding a fixed
+        # distance, which is what the chase actually feels like to play.
+        px = rx - self.MENU_GAP_PX - int(70 * (1 + math.sin(t * 0.5)))
+        frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
         self._draw_menu_streaks(surface, t, px - ANCHOR_X * scale + 14,
                                 y - 100, y - 26, NEON_RED, 5)
         # Each throws its own colour on the wet road beneath it
         pool = ground_pool(int(170 * scale), 30, (150, 12, 40))
         gfx.blit(surface, pool, (px - 85 * scale, y - 15), special_flags=pygame.BLEND_RGB_ADD)
         gfx.blit(surface, alpha_ellipse(int(56 * scale), 8, (0, 0, 0, 70)), (px - 28 * scale, y - 3))
-        self.draw_chase_phantom(surface, (px, y), scale, t)
-        self._draw_menu_streaks(surface, t, rx - RUNNER_AX * me + 10,
-                                y - 92, y - 30, NEON_CYAN, 4)
-        pool = ground_pool(int(130 * me), 26, (0, 95, 110))
-        gfx.blit(surface, pool, (rx - 65 * me, y - 13), special_flags=pygame.BLEND_RGB_ADD)
-        gfx.blit(surface, alpha_ellipse(int(46 * me), 8, (0, 0, 0, 65)), (rx - 23 * me, y - 3))
-        self.draw_chase_droid(surface, (rx, y), me, self.chase_step(cam))
-
-    def draw_chase_phantom(self, surface, feet, scale, t):
-        """The chase's Phantom, its feet at *feet*, *scale* times its size in a run."""
-        frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
         self._blit_menu_sprite(surface, phantom_frame((150, 30, 45), NEON_RED, frame, 0),
-                               feet, ANCHOR_X, ANCHOR_Y, scale)
+                               (px, y), ANCHOR_X, ANCHOR_Y)
         # The eyes are drawn over the sprite rather than baked into it, so without
         # them the hood has two empty sockets and the whole figure reads as a blob.
         burn = int(abs(math.sin(t * 2.2)) * 70)
         for ex, ey in eye_positions(0):
-            eye = (feet[0] + ex * scale, feet[1] + ey * scale)
+            eye = (px + ex * scale, y + ey * scale)
             box = int(15 * scale)
             gfx.blit(surface, glow_circle(box, box // 2, (255, 190, 60, 70 + burn)),
                      (eye[0] - box // 2, eye[1] - box // 2))
             gfx.circle(surface, (255, min(255, 150 + burn), 40), eye, int(3.4 * scale))
             gfx.circle(surface, (255, 255, 210), eye, int(1.5 * scale))
 
-    def draw_chase_droid(self, surface, feet, scale, step, pose='run'):
-        """The chase's droid, its feet at *feet*, *scale* times its size in a run."""
-        self._blit_menu_sprite(surface, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, pose, step),
-                               feet, RUNNER_AX, RUNNER_AY, scale)
+        # Its hover is tied to the scroll, so the cycle keeps step with the street.
+        step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+        self._draw_menu_streaks(surface, t, rx - RUNNER_AX * me + 10,
+                                y - 92, y - 30, NEON_CYAN, 4)
+        pool = ground_pool(int(130 * me), 26, (0, 95, 110))
+        gfx.blit(surface, pool, (rx - 65 * me, y - 13), special_flags=pygame.BLEND_RGB_ADD)
+        gfx.blit(surface, alpha_ellipse(int(46 * me), 8, (0, 0, 0, 65)), (rx - 23 * me, y - 3))
+        self._blit_menu_sprite(surface, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step),
+                               (rx, y), RUNNER_AX, RUNNER_AY, me)
 
     @staticmethod
     def _draw_menu_streaks(surface, t, back, top, bottom, colour, count):
@@ -10810,9 +10794,7 @@ class Game:
         self._stats_at_start = dict(getattr(self, 'stats', DEFAULT_STATS))    # ...found against these
         self._ghost_trace = []          # [x, y] every GHOST_EVERY frames, for a Daily Run's ghost
         self._hitstop = 0               # frames the world holds still: something just landed
-        self._runin = 0                 # frames left of the drop-in that opens the tutorial
-        self._flow = 0                  # frames left of the shot that opens a run chosen on PLAY
-        self._flow_page = None
+        self._runin = 0                 # frames left of the drop-in that opens a run from the menu
         self._dying = 0                 # frames left of the death moment
         self._death_word = ""
         self._death_line = ""           # what ended the run, for the result card
@@ -10838,16 +10820,15 @@ class Game:
         self.sim.init_world()
         self.sim.god = self.dev['god']
 
-    # ---- the drop-in (the tutorial's arrival) ----------------------------------------------
+    # ---- the drop-in ---------------------------------------------------------------------
     # Choosing a mode used to cut straight to a running game, which read as the menu
-    # vanishing rather than as a run beginning.  So the tutorial opens the way
-    # Jetpack Joyride's does: the world holds still, the droid comes down out
+    # vanishing rather than as a run beginning.  So a run started from the menu opens
+    # the way Jetpack Joyride's does: the world holds still, the droid comes down out
     # of the sky onto the street with its thrusters lit, lands hard, and only then
     # does the chase start moving.  The world is frozen for all of it -- no distance
     # counts, nothing can reach you, and the hitbox never leaves the spot the run
     # starts from; only the drawing travels.  A retry skips it on purpose: getting
-    # straight back in is the loop a runner lives on.  A run chosen on PLAY opens on
-    # the menu's own chase instead (the shot, below).
+    # straight back in is the loop a runner lives on.
     RUNIN_FRAMES = 84               # 1.4s in all
     RUNIN_FALL = 50                 # ...of which this much is the drop
     RUNIN_PHANTOM = 62              # ...and the Phantom tears in behind you here, after you land
@@ -10858,8 +10839,8 @@ class Game:
     RUNIN_FROM = (-230.0, -560.0)   # where it starts, relative to where it lands: above and behind
 
     def _phantom_hidden(self):
-        """Still dropping in, and it has not come for you yet; or the shot is drawing it."""
-        return self._flow > 0 or (self._runin > 0 and self.RUNIN_FRAMES - self._runin < self.RUNIN_PHANTOM)
+        """Still dropping in, and it has not come for you yet."""
+        return self._runin > 0 and self.RUNIN_FRAMES - self._runin < self.RUNIN_PHANTOM
 
     def _runin_offset(self):
         """How far the drawn droid still is from the spot the run starts from."""
@@ -10901,137 +10882,6 @@ class Game:
         self.particles.update()
         if self._runin == 0:
             self.sound.play('beep_go')      # and now it is yours
-
-    # ---- the shot: the menu's chase becomes the run ------------------------------------------
-    # Aman asked for the menu's chase to flow into the real run.  A run chosen on PLAY (or
-    # FRIENDS) opens on the menu's own picture: the page lifts off the city, the droid and
-    # the Phantom are still running where the menu had them, and the shot pulls back from
-    # the menu's close framing to the run's wider one while the menu's street gives way to
-    # the run's.  The droid rises off the wet road into its hover and the two of them come
-    # to rest exactly where the run has them; then CHASE! and the world starts.  As in the
-    # drop-in, the world is held for all of it: only the drawing travels, and the street
-    # slides past under them at the run's own opening pace, so it is already moving when
-    # the run takes over.
-    FLOW_FRAMES = 72                # 1.2 s in all
-    FLOW_PAGE = 12                  # the page lifts off the menu's city over this many frames
-    FLOW_MIX = (8, 32)              # ...the menu's city gives way to the run's between these
-    FLOW_PULL = (4, 72)             # ...the shot pulls back from the menu's framing to the run's
-    # ...and at the end the droid hops off the road to where a run sets it down (50 px up, and
-    # it falls the first 10 frames of every run): up here, down in the run, one hop
-    FLOW_LIFT = (61, 72)
-    FLOW_PACE = BASE_SCROLL_SPEED * FULL_SPEED_MULT     # px a frame the street goes by: the run's opening pace
-    FLOW_ROAD_BACK = 1500           # the road drawn reaching this far back behind the start line
-
-    @staticmethod
-    def _flow_k(into, span):
-        return min(1.0, max(0.0, (into - span[0]) / (span[1] - span[0])))
-
-    def _flow_frame(self):
-        return self.FLOW_FRAMES - self._flow
-
-    def _flow_camera(self, into):
-        """The shot at *into* frames: the screen point the droid's place in the run is drawn at,
-        and the scale it is drawn at -- the menu's (MENU_PLAYER_SPRITE) to the run's (1)."""
-        m, p = self.menu, self.player
-        cam = self.camera.get_x()
-        run_feet = (p.world_x - cam, p.y)
-        start, scale0 = self.menu.chase_cast(0)[0]
-        hover = max(0.0, GROUND_Y - p.y)
-        # The run's road under the droid starts on the menu's road
-        menu_spot = (start[0], m.MENU_STREET - scale0 * hover)
-        e = in_out_cubic(self._flow_k(into, self.FLOW_PULL))
-        spot = (menu_spot[0] + (run_feet[0] - menu_spot[0]) * e, menu_spot[1] + (run_feet[1] - menu_spot[1]) * e)
-        return spot, scale0 + (1 - scale0) * e, hover, e
-
-    def flow_cast(self, into, t):
-        """Where the shot draws the droid and the Phantom *into* frames in, the menu's clock at
-        *t*: ((feet, scale), (feet, scale)), as chase_cast gives the menu's."""
-        spot, s, hover, e = self._flow_camera(into)
-        lift = 1 - (1 - self._flow_k(into, self.FLOW_LIFT)) ** 2     # thrown up, slowing to the top
-        droid = ((spot[0], spot[1] + s * hover * (1 - lift)), s)
-        (menu_feet, menu_scale) = self.menu.chase_cast(t)[1]
-        p, en = self.player, self.enemy
-        run = (spot[0] + s * (en.world_x - p.world_x), spot[1] + s * (en.y - p.y))
-        phantom = ((menu_feet[0] + (run[0] - menu_feet[0]) * e, menu_feet[1] + (run[1] - menu_feet[1]) * e),
-                   menu_scale + (s - menu_scale) * e)
-        return droid, phantom
-
-    def flow_pace(self, into):
-        """px of street a frame under the shot *into* frames in: the menu's street speed on the
-        screen at the start (MENU_SCROLL, at the menu's scale), the run's own (FLOW_PACE) at the
-        end, picking up evenly between -- the chase speeds up into the run."""
-        start = self.menu.MENU_SCROLL / FPS / self.menu.MENU_PLAYER_SPRITE
-        return start + (self.FLOW_PACE - start) * min(1.0, into / self.FLOW_FRAMES)
-
-    def flow_behind(self, into):
-        """How far the street still has to go by before the run takes over."""
-        return sum(self.flow_pace(f) for f in range(into, self.FLOW_FRAMES))
-
-    def _step_flow(self):
-        """One frame of the shot: the world stays put."""
-        self._flow -= 1
-        self.particles.update()
-        if self._flow == 0:
-            self._flow_page = None
-            self.sound.play('beep_go')      # and now it is yours
-
-    def _draw_flow(self):
-        """The shot: the held run drawn through the pulling-back camera, the menu's city over it
-        as it gives way, the two of them over both, and the page lifting off the top."""
-        into = self._flow_frame()
-        t = pygame.time.get_ticks() / 1000
-        city = 1 - smoothstep(self._flow_k(into, self.FLOW_MIX))
-        if city < 1:                                     # under the menu's city in full: not drawn
-            self._draw_flow_run(into)
-        # The menu's city over it, giving way
-        if city > 0:
-            canvas = getattr(self, '_flow_canvas', None)
-            if canvas is None or pygame.Surface.get_size(canvas) != pygame.Surface.get_size(screen):
-                canvas = self._flow_canvas = gfx.surface((WIDTH, HEIGHT))
-            self.menu.draw_city(canvas, t, chase=False)
-            canvas.set_alpha(round(255 * city))
-            gfx.blit(screen, canvas, (0, 0))
-        droid, phantom = self.flow_cast(into, t)
-        self.menu.draw_chase_phantom(screen, *phantom, t)
-        hop = self._flow_k(into, self.FLOW_LIFT)
-        pose = 'run' if hop <= 0 else 'jump' if hop < 0.75 else 'fall'
-        self.menu.draw_chase_droid(screen, *droid, self.menu.chase_step(t * self.menu.MENU_SCROLL), pose)
-        page = getattr(self, '_flow_page', None)
-        if page is not None and into < self.FLOW_PAGE:
-            page.set_alpha(round(255 * (1 - into / self.FLOW_PAGE)))
-            pygame.Surface.blit(screen, page, (0, 0))
-
-    def _draw_flow_run(self, into):
-        """The held run through the shot's camera, the street where it will be once the shot
-        catches up with it."""
-        spot, s, _hover, _e = self._flow_camera(into)
-        p = self.player
-        cam = self.camera.x
-        behind = self.flow_behind(into)                 # how far the street still has to come
-        anchor_x = max(p.world_x - cam, spot[0] / s)     # the droid's place on the run's frame:
-        anchor_y = p.y                                   # far enough in for the shot to fill the screen
-        # The run's road begins at its start line, and the shot sees behind it: the first
-        # piece is drawn reaching back, so they come along a street, not off a ledge
-        road = min((q for q in self.world.platforms if q.is_ground), key=lambda q: q.x, default=None)
-        kept = road and (road.x, road.width, road.open_left)
-        self.camera.x = p.world_x - behind - anchor_x
-        try:
-            if road is not None:
-                road.x, road.width, road.open_left = road.x - self.FLOW_ROAD_BACK, road.width + self.FLOW_ROAD_BACK, False
-            self._draw_game(hide_player=True, live=False)
-        finally:
-            self.camera.x = cam
-            if road is not None:
-                road.x, road.width, road.open_left = kept
-        w, h = WIDTH / s, HEIGHT / s
-        x0 = min(max(0.0, anchor_x - spot[0] / s), WIDTH - w)
-        y0 = min(max(0.0, anchor_y - spot[1] / s), HEIGHT - h)
-        real = pygame.Surface.get_size(screen)
-        crop = pygame.Rect(round(x0 * gfx.scale), round(y0 * gfx.scale), round(w * gfx.scale), round(h * gfx.scale))
-        crop = crop.clip(pygame.Rect((0, 0), real))
-        if crop.size != real:
-            zoomed = pygame.transform.smoothscale(pygame.Surface.subsurface(screen, crop), real)
-            pygame.Surface.blit(screen, zoomed, (0, 0))
 
     def start_game(self, ranked=None, intro=False, challenge=None):
         """Straight into a new run: the same kind as the last unless *ranked* or *challenge* says.
@@ -11080,8 +10930,7 @@ class Game:
         self._holdback_asked = set()     # what the Holdback tip has asked about this run
         self.state = STATE_PLAYING
         if intro:
-            self._flow = self.FLOW_FRAMES       # the menu's chase becomes the run; beep_go waits for it
-            self._flow_page = pygame.Surface.copy(screen) if screen is not None else None    # the page it lifts off
+            self._runin = self.RUNIN_FRAMES     # beep_go waits for the landing
         else:
             self.sound.play('beep_go')
         self.sound.play_music('game')
@@ -14519,8 +14368,6 @@ class Game:
             self._draw_countdown()
         elif self.state == STATE_TUTORIAL_END:
             self._draw_tutorial_end()
-        elif self.state == STATE_PLAYING and self._flow > 0:
-            self._draw_flow()
         else:
             self._draw_game()
             self._draw_run_start_cue()
@@ -14629,7 +14476,7 @@ class Game:
         if name == 'phantom':
             return self.enemy is not None and self.enemy.announce_timer > 0
         if name == 'cue':
-            return (self.world_ready and self._runin <= 0 and self._flow <= 0 and self.state == STATE_PLAYING
+            return (self.world_ready and self._runin <= 0 and self.state == STATE_PLAYING
                     and 0 <= now < self.RUN_CUE_S and not self.tutorial)
         if name == 'tutorial':
             card = getattr(self, '_tutorial_card', None)
@@ -17556,9 +17403,7 @@ class Game:
         lag = min(lag, self.STEP * self.MAX_STEPS_PER_FRAME)
         steps = 0
         while lag >= self.STEP - 1e-9:
-            if self._flow > 0 and self.state == STATE_PLAYING:
-                self._step_flow()                   # the menu's chase is still becoming the run
-            elif self._runin > 0 and self.state == STATE_PLAYING:
+            if self._runin > 0 and self.state == STATE_PLAYING:
                 self._step_runin()                  # the droid is still dropping in
             elif self._hitstop > 0 and self.state == STATE_PLAYING:
                 self._hitstop -= 1                  # the world holds still for a beat

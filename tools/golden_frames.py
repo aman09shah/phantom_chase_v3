@@ -348,21 +348,6 @@ def capture(out_dir):
     G._finish_tutorial()
     shot("tutorial_end")
 
-    # A run chosen on PLAY: the menu's chase becoming the run -- the page lifting off, the two
-    # cities crossing, the pull-back, and the hop into the run
-    G.leave_tutorial("menu")
-    G.open_modes()
-    G._mode_choice = "rookie"
-    shot("flow_00_page", 40_000)
-    set_seed(1234)
-    G.play_mode("rookie")
-    done = 0
-    for at in (6, 20, 44, 68):
-        while done < at:
-            G.advance(1 / 60)
-            done += 1
-        shot(f"flow_{at:02d}", 40_000 + at * 17)
-
     print(f"captured {len(names)} frames into {out}")
     return names
 

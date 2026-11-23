@@ -365,3 +365,18 @@ def test_the_logo_ships_with_the_game():
     spec = open(os.path.join(root, "packaging", "PhantomChase.spec"), encoding="utf-8").read()
     assert re.search(r"'assets',\s*'logo\.png'\)", spec)
     assert os.path.isfile(game.paths.resource("assets", "logo.png"))
+
+
+def test_the_menu_city_ships_with_the_game():
+    """The menu's city is painted files (tools/make_menu_city.py); a build without them is a menu
+    with nothing behind it."""
+    import os
+    import re
+    from phantom_chase import menu_city
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = open(os.path.join(root, "packaging", "PhantomChase.spec"), encoding="utf-8").read()
+    assert re.search(r"'assets',\s*'menu'\),\s*'assets/menu'", spec)
+    for name in menu_city.BAKE:
+        file = f"band_{name}.png" if name in {b['name'] for b in menu_city.BANDS} else f"{name}.png"
+        assert os.path.isfile(game.paths.resource("assets", "menu", file)), file
+    assert os.path.isfile(game.paths.resource("assets", "menu", "city.json"))

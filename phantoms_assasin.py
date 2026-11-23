@@ -54,6 +54,7 @@ from phantom_chase import challenge as challenges
 from phantom_chase import SUPPORT_EMAIL, VERSION, crash
 from phantom_chase import hardlight as hl
 from phantom_chase import tutorial as tut
+from phantom_chase.menu_city import MenuCity
 from phantom_chase.hunter import HunterController, body_state as hunter_body_state
 from phantom_chase.hunter import detect_events as hunter_events
 from phantom_chase.reading import PlayReading
@@ -6305,32 +6306,6 @@ def title_glitch(t):
 
 
 @functools.lru_cache(maxsize=16)
-def sky_craft(near, rightward, trail):
-    """A flying car seen from a long way off: a dark hull, a headlight, a smeared trail of light."""
-    size = (1.0, 1.5, 2.2)[near]
-    body_w, body_h, tail = 14 * size, 4 * size, 70 * size
-    w, h = int(body_w + tail + 8), int(body_h * 3 + 6)
-    surf = gfx.surface((w, h), pygame.SRCALPHA)
-    cy = h / 2
-    # The trail first, behind the hull and fading away from it
-    for i in range(int(tail)):
-        k = 1 - i / tail
-        x = (w - body_w - 4 - i) if rightward else (body_w + 4 + i)
-        gfx.rect(surf, (*trail, int(185 * k ** 2)), (x, cy - 0.5 * size, 1, max(1, size)))
-    hull = pygame.Rect(0, 0, body_w, body_h)
-    hull.center = ((w - body_w / 2 - 4) if rightward else (body_w / 2 + 4), cy)
-    gfx.rect(surf, (28, 30, 48, 255), hull, border_radius=int(2 * size))
-    gfx.line(surf, (90, 100, 140, 255), (hull.x + 2, hull.y), (hull.right - 2, hull.y), 1)
-    nose = (hull.right, cy) if rightward else (hull.x, cy)
-    gfx.blit(surf, glow_circle(int(10 * size), 4 * size, (220, 240, 255, 90)),
-             (nose[0] - 5 * size, nose[1] - 5 * size))
-    gfx.circle(surf, (255, 255, 255, 255), nose, max(1, size * 0.9))
-    back = (hull.x, cy) if rightward else (hull.right, cy)
-    gfx.circle(surf, (*trail, 255), back, max(1, size * 0.8))
-    return surf
-
-
-@functools.lru_cache(maxsize=16)
 def ground_pool(width, height, rgb):
     """Light thrown on the road: brightest under its source, fading to nothing at its edge.
 
@@ -6556,9 +6531,8 @@ class MenuSystem:
         cam = t * self.MENU_SCROLL
         self._menu_scene().draw(surface, cam + self._mouse_lean(t), t, game_time=self.MENU_NIGHT,
                                 world_x=self.MENU_DISTRICT_X)
-        self._draw_menu_traffic(surface, t)
         self._draw_menu_haze(surface, cache)
-        self._draw_menu_street(surface, cam)
+        self._draw_menu_street(surface, cam, t)
         if chase:
             self._draw_menu_chase(surface, cam, t)
         self._draw_menu_reflection(surface, t)
@@ -6608,9 +6582,10 @@ class MenuSystem:
     # The street is wet.  What is lit above it shows in it, upside down, squashed, rippling
     # and fainter the further down it goes: the neon twice over, never dimmed.
     MENU_REFLECT_SRC = 150          # px of the scene above the street that it mirrors
-    MENU_REFLECT_GAIN = 0.55        # how much of that light comes back at the street's edge
+    MENU_REFLECT_GAIN = 0.72        # how much of that light comes back at the street's edge
     MENU_RAIN = 150                 # drops in flight, over three depths
     MENU_LEAN_PX = 26               # how far the city leans toward the mouse, at the window's edge
+    SCRIM_ALPHA = 200               # the shade under the list, of 255, where it is deepest
     SELECTOR_RATE = 18.0            # how quickly the highlight closes on the row it is moving to (per s)
     SHINE_EVERY_S = 7.0             # a light runs across the title this often...
     SHINE_S = 0.7                   # ...taking this long
@@ -6624,10 +6599,15 @@ class MenuSystem:
         # A scrim down the left so white type reads over whatever the city is doing
         # beneath it.  Squared off, because a gradient that reaches the middle of the
         # screen dims the one thing the screen is for.
-        edge = self.MENU_LEFT + self.MENU_COL_W + 150
+        # It holds under the list's longest row and then lets go, so the city to the right
+        # of it is at its full light: a gradient that reaches the middle of the screen dims
+        # the one thing the screen is for.
+        hold, edge = self.MENU_LEFT + self.MENU_COL_W * 0.5, self.MENU_LEFT + self.MENU_COL_W + 190
         scrim = gfx.surface((edge, HEIGHT), pygame.SRCALPHA)
         for x in range(0, edge, 2):
-            gfx.rect(scrim, (3, 4, 12, int(240 * (1 - x / edge) ** 3.4)), (x, 0, 2, HEIGHT))
+            k = 1.0 if x < hold else 1 - (x - hold) / (edge - hold)
+            k = k * k * (3 - 2 * k)
+            gfx.rect(scrim, (4, 3, 14, int(self.SCRIM_ALPHA * k)), (x, 0, 2, HEIGHT))
 
         scanlines = gfx.surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         for sl_y in range(0, HEIGHT, 3):
@@ -6657,10 +6637,10 @@ class MenuSystem:
         return cache
 
     def _menu_scene(self):
-        """The city a run is played in, built once and drifting past behind the menu."""
+        """The menu's own city (phantom_chase/menu_city.py), loaded once and drifting past."""
         scene = getattr(self, '_menu_scene_data', None)
         if scene is None:
-            scene = self._menu_scene_data = ParallaxBackground()
+            scene = self._menu_scene_data = MenuCity()
         return scene
 
     def _draw_main_menu(self, surface, title, t, high_score, total_coins, menu_elapsed=0.0):
@@ -6698,37 +6678,6 @@ class MenuSystem:
             lean += (target - lean) * min(1.0, 4.0 * max(0.0, t - last))
         self._lean = lean
         return lean
-
-    # The sky lanes over the city: (height, px a second -- the sign is the way it flies --,
-    # where along its loop it starts, how near it is, and the colour its lights trail).
-    # Few and small, and up where the sky was empty: life over the city, not traffic
-    # to read.
-    MENU_SKY_FROM = 560             # left of this the sky belongs to the title
-    MENU_TRAFFIC = ((132, -58, 0, 0, (255, 60, 90)), (150, 44, 700, 0, (0, 220, 255)),
-                    (176, -86, 300, 1, (255, 60, 90)), (198, 70, 1100, 1, (255, 200, 80)),
-                    (226, -120, 900, 2, (255, 60, 90)), (118, 36, 1500, 0, (0, 220, 255)))
-
-    def _draw_menu_traffic(self, surface, t):
-        """Craft crossing the sky lanes, with their lights trailing behind them."""
-        loop = WIDTH + 600
-        for lane_y, speed, start, near, trail in self.MENU_TRAFFIC:
-            x = (start + t * speed) % loop - 300
-            if speed < 0:
-                x = WIDTH - x
-            # Into the haze over the title column, so nothing flies through the name
-            clear = max(0.0, min(1.0, (x - self.MENU_SKY_FROM) / 220))
-            if clear <= 0:
-                continue
-            craft = sky_craft(near, speed > 0, trail)
-            if clear < 1:
-                craft = craft.copy()            # the cached one is shared: fade a copy
-                craft.set_alpha(int(255 * clear))
-            w, h = craft.get_size()
-            bob = math.sin(t * 1.3 + start) * (1 + near)
-            gfx.blit(surface, craft, (x - w / 2, lane_y + bob - h / 2))
-            if int(t * 2 + start) % 2 == 0:            # the nav light, once a second
-                tip = x + (w / 2 - 4 if speed > 0 else -w / 2 + 4)
-                gfx.circle(surface, (255, 70, 70), (tip, lane_y + bob - 2 - near), 1 + (near == 2))
 
     def _draw_menu_haze(self, surface, cache):
         """Neon light hanging in the air over the street: added, never a shade laid over."""
@@ -6825,14 +6774,25 @@ class MenuSystem:
         self._selector_y, self._selector_t = y, t
         return y
 
-    def _draw_menu_street(self, surface, cam):
-        """The road they are running on: the menu's own wet street, under its reflection."""
+    def _draw_menu_street(self, surface, cam, t=None):
+        """The road they are running on: a run's road edge, wet, under its reflection.
+
+        The cyan edge, and the light running along it, are the run's own road; the road
+        itself is dark, because what lights it is the city coming back off the water.
+        """
+        t = cam / self.MENU_SCROLL if t is None else t
         y = self.MENU_STREET
-        gfx.rect(surface, (22, 24, 38), (0, y, WIDTH, HEIGHT - y))
-        gfx.rect(surface, (38, 42, 60), (0, y, WIDTH, 6))
-        gfx.line(surface, NEON_CYAN, (0, y), (WIDTH, y), 2)
-        for i in range(WIDTH // 80 + 2):
-            gfx.circle(surface, (120, 0, 170), (int(i * 80 - cam % 80 + 40), y + 18), 3)
+        gfx.rect(surface, (13, 11, 27), (0, y, WIDTH, HEIGHT - y))
+        gfx.rect(surface, (30, 26, 54), (0, y, WIDTH, 5))
+        hl.add(surface, hl.fade_up(WIDTH, 12, hl.mul(NEON_CYAN, 0.45)), (0, y - 12))
+        gfx.line(surface, hl.mix(NEON_CYAN, WHITE, 0.35), (0, y), (WIDTH, y), 2)
+        for k in range(3):                              # data running along the edge, as in a run
+            px = (k * 557 + t * 420 - cam) % (WIDTH + 300) - 150
+            gfx.rect(surface, WHITE, (px, y - 1, 40, 3))
+            hl.add(surface, hl.soft_dot(10, hl.mul(NEON_CYAN, 0.7)), (px + 30, y - 10))
+        lane = y + 46                                   # the lane's dashes, going by at the street's pace
+        for i in range(WIDTH // 150 + 2):
+            gfx.rect(surface, (44, 40, 72), (i * 150 - cam % 150, lane, 64, 3))
 
     @staticmethod
     @functools.lru_cache(maxsize=64)
@@ -7548,9 +7508,8 @@ class IntroScreen:
         """
         m = self.menu
         m._menu_scene().draw(surf, cam, t, game_time=m.MENU_NIGHT, world_x=m.MENU_DISTRICT_X)
-        m._draw_menu_traffic(surf, t)
         m._draw_menu_haze(surf, m._menu_cache())
-        m._draw_menu_street(surf, cam)
+        m._draw_menu_street(surf, cam, t)
 
     def _draw_sight(self, surface, t):
         m = self.menu
@@ -7851,9 +7810,8 @@ class IntroScreen:
             cam = mt * m.MENU_SCROLL
             cache = m._menu_cache()
             m._menu_scene().draw(scene, cam, mt, game_time=m.MENU_NIGHT, world_x=m.MENU_DISTRICT_X)
-            m._draw_menu_traffic(scene, mt)
             m._draw_menu_haze(scene, cache)
-            m._draw_menu_street(scene, cam)
+            m._draw_menu_street(scene, cam, mt)
             m._draw_menu_chase(scene, cam, mt)
             m._draw_menu_reflection(scene, mt)
             m._draw_menu_rain(scene, cache, mt, cam)

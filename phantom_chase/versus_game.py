@@ -19,7 +19,6 @@ import socket
 import pygame
 
 from phantom_chase import bots, netplay, versus
-from phantom_chase import tuning as pa_tuning
 from phantom_chase.render import alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import VERSUS_SPRINT_S
@@ -185,7 +184,6 @@ def build(pa):
             self.timer = 0.0
             self.result = None
             self._held = {}                         # device -> the controls it held last frame
-            self._lobby_keys = set()
             self.sound.play_music('menu')
 
         you = None                                  # online: which player this machine is
@@ -826,7 +824,6 @@ def build(pa):
         BOMB_RGB = (255, 220, 60)
         DREAD_RGB = (190, 90, 255)
         SPRINT_RGB = (255, 80, 120)
-        DIM_RGB = (120, 118, 145)
         CHIP_H = 22
         POINTS_POP_S = 1.6                          # "+1" over the points as a round is scored
 
@@ -1878,20 +1875,18 @@ PRACTICE_NOTE_S = 2.5           # a miss is explained this long
 PRACTICE_HUNT_S = 45.0          # the hunt: a round, shorter than a match's
 PRACTICE_CAUGHT_S = 1.5         # CAUGHT! (or TIME!) over the street, before the result
 PRACTICE_POUNCE_FROM_PX = 200   # the pounce is learned this far behind the runner: in reach
-PRACTICE_POUNCE_NEAR_PX = 120   # a lunge that comes this near them counts
 PRACTICE_WALL_AHEAD_PX = 600    # a wall up to this far in front of them is in their way
 PRACTICE_TOO_FAR_PX = 450       # landed this far ahead of them, turning back is the move
 PRACTICE_REVIVE_PX = 350        # a runner caught in a lesson comes back this far ahead: on screen, ahead of the Eye
 PRACTICE_TURN_AHEAD_PX = 450    # turning back is learned this far in front of them, them slowed...
 PRACTICE_TURN_HELD = 20         # ...and done by a catch made with it held this many frames, running at them
 PRACTICE_COMBO_FROM_PX = 160    # strike-then-pounce starts this near: a hit slows them only a second
-PRACTICE_TRICK_FROM_PX = 300
+PRACTICE_TRICK_FROM_PX = 300    # a trick is learned from this far behind them: you, them and the Eye in one look
 PRACTICE_JUMP_FROM_PX = 300     # the double jump: this far behind them, slowed (the screen's edge does not
 PRACTICE_JUMP_WALL_AHEAD_PX = 150   # carry you through it), with a wall this far ahead, between you and them...
-PRACTICE_JUMP_WALL_H = 150      # ...this tall: over one jump's rise (about 115 px), under two's (about 185)    # a trick is learned from this far behind them: you, them and the Eye in one look
+PRACTICE_JUMP_WALL_H = 150      # ...this tall: over one jump's rise (about 115 px), under two's (about 185)
 PRACTICE_HUNT_GAP_PX = 450      # the hunt starts with them this far ahead: out of reach, a chase
 PRACTICE_BEHIND_PX = 450        # this far behind them in the hunt, and the cue says how to catch up
-PRACTICE_CATCH_STEPS = ('pounce', 'turn', 'meet', 'catch')     # the steps a catch is part of; in the rest, none
 PRACTICE_CAUGHT_WORD_S = 1.2    # CAUGHT! where a lesson's catch happened, this long
 PRACTICE_COUNTDOWN_S = 2.0      # 3-2-1 over the held street before the hunt
 PRACTICE_HUNT_TRAP_AFTER_S = 5.0    # the hunt's trap: not before this far in, once you have closed on them
@@ -1990,7 +1985,7 @@ def build_practice(pa):
                 e.world_x = r.world_x - behind
                 e.glide_from(*was, pa.REVERSAL_FLIGHT_FRAMES)       # drawn going there, not jumping
             self._jump_wall = self._raise_jump_wall() if step == 'air_jump' else None
-            self._blinked, self._jam_said, self._trap_seen, self._wall_x = False, False, False, None
+            self._blinked, self._jam_said, self._wall_x = False, False, None
             self._said_now, self._jams = False, 0
             seat.snared = 0                             # the turn's slowing is the turn's
             if step == 'reversal':                      # their Reversal: the hunt turned on you, once
@@ -2004,7 +1999,7 @@ def build_practice(pa):
                 self._bots[1]._trap_frames = 6
             self._count, self._shown, self._achieved, self._nice = 0, 0.0, False, 0.0
             self._note, self._note_left, self._lunge_near, self._lunge_slowed = None, 0.0, None, None
-            self._eye_was, self._air_was = tuple(e.eye), e.air_jumps
+            self._eye_was = tuple(e.eye)
             if step == 'goal':
                 self.focus = 'begin'
 
@@ -2551,7 +2546,7 @@ def build_practice(pa):
                 e.glide_from(*was, pa.REVERSAL_FLIGHT_FRAMES)
             seat.trap_charge.refill()
             self._bots[1]._trap_frames = 6
-            self._trap_seen, self._shown = False, 0.0
+            self._shown = 0.0
 
         def _revive(self):
             """A runner out before the hunt is back, ahead: the lesson goes on."""

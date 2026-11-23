@@ -134,24 +134,6 @@ class Recorder:
         return path
 
 
-def index_row(recorder, rel_path, **extra):
-    """One ``index.jsonl`` row for a saved session.
-
-    Scripted collection and human recording write the same row, so every
-    loader, split and evaluation reads both kinds of data unchanged.
-    """
-    _, _, events = recorder.arrays()
-    meta = recorder.meta
-    return {
-        "session_id": meta["session_id"], "player_id": meta["player_id"],
-        "family": meta["family"], "seed": meta.get("seed"),
-        "path": Path(rel_path).as_posix(), "frames": len(recorder),
-        "died": meta.get("died"),
-        **{f"{name}s": int(events[:, j].sum()) for j, name in enumerate(EVENTS)},
-        **extra,
-    }
-
-
 @dataclass
 class Session:
     features: np.ndarray    # (frames, len(PERCEPTION_FIELDS))

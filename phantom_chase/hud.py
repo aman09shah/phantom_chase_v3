@@ -693,7 +693,7 @@ def _pips(surf, st, mo, t, box, out):
                 halo.set_alpha(None)
 
 
-def _keycap(surf, words, x, y, w, colour, lit, plate_rect, out, name):
+def _keycap(surf, words, x, y, w, colour, lit, out, name):
     size = fit(words, KEY_SIZES, w - 10)
     if lit:
         plate(surf, (x, y, w, KEY_H), (*colour, 255), 5)
@@ -779,7 +779,7 @@ def _row(surf, st, g, y, kw, ready_age, box, out, name):
     keycol = FATIGUE if g.fatigue else g.colour
     if g.ready and pop(ready_age, 0.35, 0.18) != 1.0:
         glow(surf, (kx, y, kw, KEY_H), g.lit, 160, 6, 5)
-    _keycap(surf, g.key, kx, y, kw, keycol, g.ready, box, out, f'{name}_key')
+    _keycap(surf, g.key, kx, y, kw, keycol, g.ready, out, f'{name}_key')
     gx = kx + kw + 8
     end = box.x + PAD + PIPS_W - (ammo_width(st.ammo) + 6 if st.ammo is not None else 0)
     rect = pygame.Rect(gx, y + 2, end - gx, KEY_H - 4)
@@ -912,7 +912,6 @@ def _ammo(surf, x, y, w, h, ammo, mo, out):
     that just loaded goes white and glows; the one just fired bursts and drains."""
     look = AMMO_SKINS.get(ammo.skin, AMMO_SKINS['plasma'])
     gfx.rect(surf, (16, 16, 30), (x, y, w, h), border_radius=5)
-    n = len(ammo.cells)
     ready_age, spent_age = mo.ammo_ready_age, mo.ammo_spent_age
     for i, frac in enumerate(ammo.cells):
         r = pygame.Rect(x + AMMO_PAD + i * (AMMO_CELL_W + AMMO_CELL_GAP), y + 3, AMMO_CELL_W, h - 6)

@@ -607,9 +607,8 @@ LOCKER_TABS = (('blasters', 'BLASTERS'),)
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
 SHOP_MOVES = ('shoot', 'dash', 'double_jump', 'trap')  # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
 # The list sits to the left so the preview can have the other half: the row text is written
-# to fit 420px, after the marker's 34 and before a status column of SHOP_STATUS_W.
+# to fit 420px, after the marker's 34.
 SHOP_LIST_X, SHOP_LIST_W = 84, 590            # 84: the menus' column, MenuSystem.MENU_LEFT
-SHOP_STATUS_W = 120
 SHOP_PANEL_X, SHOP_PANEL_W = 700, 530
 # The screens opened from the menu darken the whole city behind them evenly, exactly as the
 # pause darkens the run: one layer over the page, not a plate under each list -- plates of
@@ -2193,9 +2192,6 @@ class Player:
     def has_move(self, move):
         return getattr(self, self.MOVE_FLAGS[move])
 
-    def grant_move(self, move):
-        setattr(self, self.MOVE_FLAGS[move], True)
-
     def fit_boots(self, level):
         """Anti-Grav Boots of *level*: the double jump from level 1, and Jet Boots' tank of fuel
         from JET_BOOTS_LEVEL (none below it).  A save from before levels stored True: level 1."""
@@ -2247,7 +2243,6 @@ class Player:
         self.launch_lock = 0            # frames a launch is protected from the jump-key cut
         self.lift = 0.0                 # an updraft's pull this frame; SimCore sets it
         self.lifting = False            # ...and whether the player is actually riding it
-        self.launched = False           # a pad fired this frame, for SimCore's sound and dust
         self.coyote_timer = 0; self.jump_buffer = 0; self.prev_on_ground = False
         self._jump_consumed = False
         # Jet Boots (fit_boots): a tank of hover, in frames, and how far the thrust is eased in
@@ -2307,7 +2302,6 @@ class Player:
         self.vy = power
         self.on_ground = False
         self.launch_lock = LAUNCH_LOCK_FRAMES
-        self.launched = True
         self.pad_flight = True
         self.jumps_left = 2 if self.can_double_jump else 1
         self.coyote_timer = 0
@@ -2338,7 +2332,6 @@ class Player:
 
     def update(self, keys, platforms, difficulty, dt, particles, sound):
         self.dash_started = False       # SimCore judges a dash that starts this frame
-        self.launched = False
         # The speed power-up eases in and out rather than switching: it jumped by half the
         # runner's speed in one frame each way.
         boosted = self.speed_boost_timer > 0
@@ -4760,7 +4753,7 @@ class ChaserEnemy:
             frac = self.announce_timer / 90.0  # 1.0 at start, 0 at end
             alpha = min(255, int(frac * 400))  # quick fade-in, slow fade-out
 
-            ab_col, ab_desc = self.ability_text(self.ability_announce)
+            ab_col, _ = self.ability_text(self.ability_announce)
 
             # Full-width banner background
             banner_h, banner_y = self.BANNER_H, self.BANNER_Y
@@ -6335,7 +6328,6 @@ class MenuSystem:
         self.selected = None   # keyboard focus: a button name
         self.last_used = None  # ...and what it was on when you left
         self.font_lg = get_font(74)
-        self.font_md = get_font(48)
         self.font_sm = get_font(36)
         # The rows and the headings, in the face the title's PHANTOM is set in
         self.row_md, self.row_sm = get_font(48, self.ROW_FACE), get_font(36, self.ROW_FACE)
@@ -6390,7 +6382,7 @@ class MenuSystem:
     COL_TIGHT_H, COL_TIGHT_GAP = 31, 5  # settings: fourteen rows, ending above the menu's street
     ROW_IDLE = (150, 162, 196)          # the main menu's own colours for a row at rest...
     ROW_BAR = (46, 58, 84)              # ...and the bar beside it
-    STRIP_KEY, STRIP_WHAT = (176, 190, 226), (74, 86, 120)
+    STRIP_WHAT = (74, 86, 120)
 
     @classmethod
     def column_row(cls, i, tight=False, width=None):
@@ -8102,7 +8094,6 @@ class SimCore:
         self.downdrafts = 0             # times a vent ridden out slammed one back down
         self.slips = 0                  # Phase Shift eruptions got out of the way of
         self.counters = 0               # blaster shots landed on the Phantom's wind-up
-        self.shield_blasts = 0          # catches that went off on a shield
         self.rubble = []                # the shards of smashed bulkheads, lying in the street
         self.world_ready = False
         for seat in self.seats:
@@ -9404,7 +9395,6 @@ class SimCore:
                 if e.shield_blasted:
                     e.shield_blasted = False
                     events[seat]['shield'] = 'blast'
-                    self.shield_blasts += 1
             self._phase_news(e, events[seat])
 
     def _blaster_news(self, e, events):
@@ -14747,12 +14737,6 @@ class Game:
             show_combo=not self.tutorial,
             effects=[] if self.tutorial else self._hud_effects(), ammo=ammo)
 
-    def _trap_keys_short(self):
-        """_trap_keys, as the HUD's keycaps print keys (SHIFT, not LEFT SHIFT)."""
-        if self.input.last_device == 'pad' and any(True for _ in self.input.pads()):
-            return self._trap_keys()
-        return self.action_label('holdback', short=True), self.action_label('shoot', short=True)
-
     def _draw_hud(self, t):
         st = self._hud_state()
         watch = self.__dict__.get('_hud_watch')
@@ -15138,7 +15122,7 @@ class Game:
                 "                    or in the air: stay on the roofs, keep a coin line, let a bomb land ahead.",
                 f"                    Holding back also recharges the dash and Breakthrough {HOLDBACK_RECHARGE_MULT:g}x as fast.",
                 "SPACE (in air)  —  Double Jump",
-                f"Q  (RB on a pad) —  REVERSAL: the yellow meter under your pips fills as you take coins and",
+                "Q  (RB on a pad) —  REVERSAL: the yellow meter under your pips fills as you take coins and",
                 f"                    play with style ({SUPER_CHARGE} points; a hit takes none). Full, Q turns the chase",
                 f"                    round for {REVERSAL_S:g} s: the Phantom is thrown out ahead of you and flees, and",
                 "                    nothing can hurt you. Run into it to STRIKE it (a dash catches it up):",
@@ -15246,7 +15230,7 @@ class Game:
                 "After using an ability it has to cool down before the next one.",
                 "",
                 f"Out of sight behind you it runs at most x{PHANTOM_CATCHUP_MULT:g} its pace in view, never more than {PHANTOM_LEASH_PX // PX_PER_M} m",
-                f"  back, and the left edge flashes red as it returns. A stun within",
+                "  back, and the left edge flashes red as it returns. A stun within",
                 f"  {STUN_FATIGUE_WINDOW / 60:g} s of the last is RESISTED: {STUN_FATIGUE_MULT:.0%} as long (not the trap, a perfect dash or a stack).",
             ]),
             ("THREATS", NEON_ORANGE, [
@@ -16066,7 +16050,6 @@ class Game:
     def _draw_blaster_skin_preview(self, area, skin, colour, t, shadow):
         ground, k = area.bottom - 10, self.SKIN_SCALE
         since = t % self.SKIN_PREVIEW_S
-        tick = int(t * 60)
         me, foe = area.right - 110, area.x + 110
         gun, by = me - 29, ground - 50                  # the blaster, at the droid's hip
         hit_x = foe + 14
@@ -17739,7 +17722,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     if args.host is not None or args.join:
-        from phantom_chase import netplay, versus_game
+        from phantom_chase import netplay
         if args.join:
             where, _, port = args.join.partition(':')
             lobby = netplay.NetLobby.joining(where, int(port or netplay.PORT))

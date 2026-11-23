@@ -16,7 +16,6 @@ import random
 import pygame
 
 from phantom_chase import draw as gfx
-from phantom_chase.anim import out_cubic
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.shatter import BREAKS, GAP, HOT, _jagged
 

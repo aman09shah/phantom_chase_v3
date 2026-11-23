@@ -263,7 +263,3 @@ def make_player(family, seed):
     return ArchetypePlayer(make_profile(family, seed))
 
 
-def sample_profiles(families=None, per_family=40, seed_base=0):
-    """``per_family`` distinct players from each family, in a fixed order."""
-    families = sorted(FAMILIES) if families is None else list(families)
-    return [make_profile(f, seed_base + i) for f in families for i in range(per_family)]

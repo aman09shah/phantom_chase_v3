@@ -36,7 +36,6 @@ RESERVED_WHY = {'start': "always pauses", BREAKTHROUGH: "is always Breakthrough"
 PAD_DEFAULTS = {'jump': 'a', 'holdback': 'ls_left', 'dash': 'rt', 'shoot': 'x'}
 PAD_EXTRAS = {'jump': ('dpad_up', 'ls_up'), 'holdback': ('dpad_left', 'lb'),
               'dash': ('lt',), 'shoot': ('y',)}
-TRIGGERS = ('lt', 'rt')
 # Saves from before version 2 had dash on RB by default, with nothing to say the player chose it;
 # version 3 replaced sprint with Holdback
 BINDINGS_VERSION = 3

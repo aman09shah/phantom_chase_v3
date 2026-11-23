@@ -242,7 +242,7 @@ class _Sign:
     # --- building -------------------------------------------------------------------------------
 
     def _box(self, colour):
-        m, w, h = self.margin, self.box_w, self.box_h
+        w, h = self.box_w, self.box_h
         s = gfx.surface((w, h), pygame.SRCALPHA)
         s.fill((0, 0, 0, 0))
         r = max(6, round(h * 0.07))

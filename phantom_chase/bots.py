@@ -158,7 +158,6 @@ class RunnerBot:
         self._fingers = _Fingers()
         self._seen = deque(maxlen=self.t['reaction'] + 1)
         self._blind = 0                     # frames it has missed what is coming
-        self._bomb_wait = 0
         self._trap_frames = 0
         self._reads = {}                    # a Phantom's cast seen: whether this bot dodges it
         self._vents = {}                    # a vent come to (by its x): whether this bot rides it

@@ -11,7 +11,6 @@ Everything here is imported into phantoms_assasin, so game code uses the names
 directly.
 """
 
-import math
 
 # ---- world and speed ------------------------------------------------------------------
 CHUNK_WIDTH = 800

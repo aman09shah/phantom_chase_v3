@@ -15246,7 +15246,7 @@ class Game:
                 self.owned_abilities['consumables'] = held
             else:
                 self.owned_abilities[row['key']] = self._owned_level(row['key']) + 1
-            self.sound.play('powerup')
+            self.sound.play('purchase')                 # the till's ka-CHING
         else:
             return False
         self._save()

@@ -111,7 +111,7 @@ AUDIO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 SFX_NAMES = ('jump', 'land', 'coin', 'shoot', 'damage', 'enemy_hit', 'dash', 'level_up', 'death',
              'click', 'powerup', 'double_jump', 'beep_high', 'beep_go', 'static_click', 'stealth',
              'phantom_near', 'explosion', 'heartbeat', 'phantom_tell', 'perfect', 'launch',
-             'phantom_charge', 'smash', 'stun_stack', 'stun_lock')
+             'phantom_charge', 'smash', 'stun_stack', 'stun_lock', 'purchase')
 # Variation.  Every effect was one sample, and the most repeated of them, the coin, was heard
 # seventy times a run at one pitch.  The coin has a scale: a step for each note, climbed along a
 # run of coins (SimCore plays the step).  What else is heard most has more than one take, a
@@ -349,6 +349,24 @@ class SoundManager:
         buzz = np.tanh(5*np.sin(2*np.pi*82*t))*0.35*np.exp(-t*3)
         crackle = rng.uniform(-1, 1, n)*(rng.uniform(0, 1, n) > 0.8)*np.exp(-t*4)*0.35
         self.sounds['stun_lock'] = self._mk((boom*1.3 + whine + buzz + crackle)*self._ev(n, a=0.002, r=0.2), 0.32)
+        # A purchase in the shop: a till's ka-CHING (Aman asked for one).  The ka is the drawer's
+        # lever, a clack of filtered noise on a low knock with coins rattling in it; the CHING is a
+        # small bell struck twice, the second higher and softer, ringing out.  Its own stream.
+        rng = np.random.RandomState(21)
+        n = int(sr*0.9); t = np.linspace(0, 0.9, n, False)
+        clack = np.convolve(rng.uniform(-1, 1, n), np.ones(6)/6, 'same')*np.exp(-t*90)*0.9
+        knock = np.sin(2*np.pi*170*t)*np.exp(-t*60)*0.7
+        rattle = np.diff(rng.uniform(-1, 1, n + 1))*(rng.uniform(0, 1, n) > 0.93)*np.exp(-np.abs(t - 0.05)*60)*0.5
+
+        def bell(f0, at, amp):
+            s = np.clip(t - at, 0, None)
+            on = (t >= at).astype(float)
+            ring = sum(a*np.sin(2*np.pi*f0*r*s)*np.exp(-s*d)
+                       for r, a, d in ((1.0, 1.0, 5.0), (2.01, 0.45, 7.0), (3.03, 0.25, 10.0), (4.2, 0.12, 14.0)))
+            return ring*on*np.minimum(1, s*800)*amp
+
+        ching = bell(1975, 0.085, 0.8) + bell(2637, 0.165, 0.5)
+        self.sounds['purchase'] = self._mk((clack + knock + rattle + ching)*self._ev(n, a=0.001, r=0.25), 0.3)
 
     def _generate_music(self):
         """Generate procedural music tracks for menu and gameplay."""

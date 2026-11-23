@@ -31,7 +31,7 @@ SAMPLE_RATE = 44100
 SFX_TARGET_DB = {
     'damage': -13, 'enemy_hit': -14, 'stun_stack': -14, 'stun_lock': -12, 'perfect': -13, 'explosion': -14, 'death': -13, 'smash': -15,
     'jump': -18, 'double_jump': -18, 'dash': -17, 'shoot': -17, 'land': -24, 'launch': -15,
-    'coin': -20, 'powerup': -17, 'level_up': -16,
+    'coin': -20, 'powerup': -17, 'level_up': -16, 'purchase': -15,
     'phantom_tell': -16, 'phantom_charge': -16, 'stealth': -18, 'phantom_near': -19, 'heartbeat': -17,
     'click': -22, 'static_click': -26, 'beep_high': -17, 'beep_go': -15,
 }

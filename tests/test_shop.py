@@ -669,3 +669,18 @@ def test_a_decimal_in_the_preview_reads_as_a_decimal():
     with_point = game.shop_value_surface("1.7 s", game.WHITE).get_width()
     without = game.shop_value_surface("17 s", game.WHITE).get_width()
     assert with_point - without >= 5
+
+
+def test_a_purchase_rings_the_till_and_a_refusal_does_not(g, monkeypatch):
+    """Aman asked for a cha-ching on anything bought or upgraded: a sound of its own, not the
+    power-up's pickup chirp."""
+    from phantom.nulls import CountingSound
+    heard = CountingSound()
+    monkeypatch.setattr(g, "sound", heard)
+    row = _row(g, "dash")
+    assert not g._buy(row)                               # no coins: nothing rings
+    assert "purchase" not in heard.counts
+    g.total_coins = row["price"]
+    assert g._buy(_row(g, "dash"))
+    assert heard.counts.get("purchase") == 1 and "powerup" not in heard.counts
+    assert "purchase" in game.SFX_NAMES

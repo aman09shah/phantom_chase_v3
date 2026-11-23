@@ -140,3 +140,15 @@ def test_the_main_menu_has_no_footnote_of_rank_best_and_coins(monkeypatch, tmp_p
     shell.total_coins = 46_217
     shell.draw()
     assert not {"RANK", "BEST", "COINS", "46,217"} & set(said), said
+
+
+def test_the_city_does_not_jump_toward_the_mouse_when_the_intro_hands_over(menu, monkeypatch):
+    """The intro draws the city with no lean; the menu's first frame used to snap straight to the
+    mouse's, and the near buildings jumped 13 px at the cut.  It eases in from where the intro left it."""
+    monkeypatch.setattr(pg.mouse, "get_focused", lambda: True)
+    monkeypatch.setattr(game, "mouse_pos", lambda pos=None: (game.WIDTH, game.HEIGHT // 2))
+    first = menu._mouse_lean(11.0)
+    assert abs(first) < menu.MENU_LEAN_PX * 0.15, first
+    for i in range(1, 120):
+        lean = menu._mouse_lean(11.0 + i / 60)
+    assert lean == pytest.approx(menu.MENU_LEAN_PX, rel=0.05)

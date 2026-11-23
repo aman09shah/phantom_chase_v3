@@ -65,8 +65,10 @@ def capture(out_dir):
     G.state = g.STATE_MENU
     G._menu_enter_time = FROZEN_WALL - 10
     # The menu's city (phantom_chase/menu_city.py): the train mid-crossing at 1.7 s, the Phantom's
-    # billboard with its eyes shut at 0.12 s, and the city further along at 12.5 s
-    for ms in (0, 120, 1_700, 3_300, 8_000, 12_500):
+    # billboard with its eyes shut at 0.12 s, the city further along at 12.5 s, and the hunt's
+    # beat at 17.45 s -- the Phantom on the droid's heels, the eyes flared, the spire's searchlight
+    # on the droid -- and half a second on, the Phantom's shadow thrown up the wall
+    for ms in (0, 120, 1_700, 3_300, 8_000, 12_500, 17_450, 17_950):
         shot(f"menu_{ms:05d}ms", ms)
 
     G.owned_abilities.update(LOADOUT)

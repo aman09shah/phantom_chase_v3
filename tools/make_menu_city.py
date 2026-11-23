@@ -38,9 +38,10 @@ import pygame
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from phantom_chase.menu_city import (BAKE, BANDS, CLOUD_BAND, MIST_BAND, MOON, STREET_Y,  # noqa: E402
-                                     SKY_STOPS, RAIL_Y)
+                                     SKY_STOPS, RAIL_Y, SPIRE)
 
 OUT = ROOT / 'assets' / 'menu'
+LANE_H = 86             # the strip above the street the two of them run in: no signs hang in it
 S = 2                   # the scale the piece being painted is painted at (BAKE)
 W, H = 1280, 720
 
@@ -136,26 +137,53 @@ def bake_sky():
     col[ys > stops[-1][0]] = stops[-1][1]
     rgb[:] = col[None, :, :]
 
-    # The moon: a pale disc with soft maria, a rim lit pink by the city under it, a halo
+    # The moon: smaller than it was and made rather than mottled -- a sphere lit from the upper
+    # left, darkening to its limb, a few craters with a lit rim and a shadowed wall, a crisp edge,
+    # and a cold halo going magenta further out, where the city's light takes over
     mx, my, mr = (R(v) for v in MOON)
     xx, yy = np.meshgrid(np.arange(w), np.arange(h), indexing='ij')
     d = np.sqrt((xx - mx) ** 2 + (yy - my) ** 2)
-    halo = np.exp(-np.maximum(0, d - mr) / R(70)) * 0.55 + np.exp(-np.maximum(0, d - mr) / R(220)) * 0.35
-    halo_col = np.array((255, 120, 190), np.float32)
-    rgb += halo[..., None] * halo_col * 0.55
-    rng = np.random.default_rng(31)
-    tex = periodic_noise(R(2 * MOON[2]) + 2, R(2 * MOON[2]) + 2, 3, 3, rng, octaves=3)
-    disc = np.clip((mr - d) / 1.5, 0, 1)
+    out = np.maximum(0, d - mr)
+    rgb += (np.exp(-out / R(26)) * 0.42)[..., None] * np.array((150, 214, 255), np.float32)
+    rgb += (np.exp(-out / R(150)) * 0.22)[..., None] * np.array((190, 80, 190), np.float32)
+    disc = np.clip((mr - d) / 1.2, 0, 1)
     inside = disc > 0
-    lx = np.clip(xx - (mx - mr) - 1, 0, tex.shape[0] - 1)
-    ly = np.clip(yy - (my - mr) - 1, 0, tex.shape[1] - 1)
-    t = tex[lx[inside], ly[inside]]
-    face = np.array((255, 236, 246), np.float32)
-    shade = (0.86 + 0.16 * np.clip((t - 0.5) * 1.6 + 0.5, 0, 1))[:, None]
-    # lit from below-left by the city: the lower rim warmer
-    rim = np.clip((yy[inside] - my) / mr, 0, 1)[:, None]
-    moon = face * shade * (1 - 0.18 * (1 - rim)) + np.array((40, -30, -10)) * rim * 0.6
+    nx = (xx[inside] - mx) / mr
+    ny = (yy[inside] - my) / mr
+    nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0, 1))
+    light = np.array((-0.5, -0.42, 0.76))
+    light /= np.linalg.norm(light)
+    lam = np.clip(nx * light[0] + ny * light[1] + nz * light[2], 0, 1)
+    rng = np.random.default_rng(31)
+    tex = periodic_noise(2 * mr + 2, 2 * mr + 2, 4, 4, rng, octaves=3)
+    mare = tex[np.clip(xx[inside] - (mx - mr), 0, 2 * mr + 1), np.clip(yy[inside] - (my - mr), 0, 2 * mr + 1)]
+    bright = (0.55 + 0.45 * lam) * (0.9 + 0.1 * nz ** 0.4) * (0.93 + 0.07 * np.clip((mare - 0.45) * 3, -1, 1))
+    for cx, cy, cr in ((-0.35, -0.2, 0.17), (0.28, 0.3, 0.12), (-0.05, 0.45, 0.09), (0.42, -0.35, 0.08),
+                       (-0.5, 0.25, 0.07), (0.1, -0.05, 0.06)):
+        dx, dy = nx - cx, ny - cy
+        dd = np.sqrt(dx * dx + dy * dy) / cr
+        floor_ = dd < 0.85
+        bright[floor_] *= 0.9
+        ring = (dd >= 0.85) & (dd < 1.08)
+        facing = (dx[ring] * light[0] + dy[ring] * light[1]) / np.maximum(1e-3, np.sqrt(dx[ring] ** 2 + dy[ring] ** 2))
+        bright[ring] *= 1.0 - 0.10 * facing             # the wall toward the light in shadow, the far one lit
+    face = np.array((232, 240, 255), np.float32)
+    moon = face[None, :] * bright[:, None]
+    edge = (d[inside] > mr - R(1.6))
+    moon[edge] = np.maximum(moon[edge], np.array((240, 248, 255)) * (0.75 + 0.25 * lam[edge, None]))
     rgb[inside] = rgb[inside] * (1 - disc[inside][:, None]) + np.clip(moon, 0, 255) * disc[inside][:, None]
+
+    # Two thin bars of cloud across its lower half, moonlit along their tops
+    for (cy, thick, x0, x1) in ((MOON[1] + 22, 4.5, MOON[0] - 150, MOON[0] + 140),
+                               (MOON[1] + 40, 6.0, MOON[0] - 90, MOON[0] + 210)):
+        xs = np.arange(R(x0), R(x1))
+        taper = np.sin(np.pi * (xs - R(x0)) / (R(x1) - R(x0))) ** 0.7
+        for yy_ in range(R(cy - thick), R(cy + thick)):
+            k = 1 - abs(yy_ - R(cy)) / R(thick)
+            a = (k ** 0.8) * 0.8 * taper
+            rgb[xs, yy_] = rgb[xs, yy_] * (1 - a[:, None]) + np.array((40, 44, 92)) * a[:, None]
+        top = R(cy - thick * 0.6)
+        rgb[xs, top] += np.array((90, 110, 150)) * taper[:, None] * 0.8
 
     # Stars, only high and only a few: it is a city sky
     srng = random.Random(5)
@@ -169,7 +197,34 @@ def bake_sky():
 
     surf = pygame.Surface((w, h))
     pygame.surfarray.blit_array(surf, np.clip(rgb, 0, 255).astype(np.uint8))
+    spire(surf)
     return surf
+
+
+def spire(surf):
+    """The Phantom's spire, far beyond the city and so standing still: a black needle against the
+    moon, a crown with a lens in it (the game lights the lens), a mast with crossbars above."""
+    x, lens_y = SPIRE
+    dark = (8, 9, 22)
+    rim = (96, 150, 200)
+    def poly(pts, colour=dark):
+        pygame.draw.polygon(surf, colour, [(R(px), R(py)) for px, py in pts])
+    poly([(x - 13, 340), (x + 13, 340), (x + 7, lens_y + 14), (x - 7, lens_y + 14)])
+    poly([(x - 18, lens_y + 14), (x + 18, lens_y + 14), (x + 11, lens_y + 7), (x + 9, lens_y - 4),
+          (x - 9, lens_y - 4), (x - 11, lens_y + 7)])                       # the crown
+    poly([(x - 5, lens_y - 4), (x + 5, lens_y - 4), (x + 3, lens_y - 30), (x - 3, lens_y - 30)])
+    poly([(x - 1.2, lens_y - 30), (x + 1.2, lens_y - 30), (x + 0.6, lens_y - 66), (x - 0.6, lens_y - 66)])
+    for by, half in ((lens_y - 40, 7), (lens_y - 52, 4.5)):                  # crossbars on the mast
+        poly([(x - half, by), (x + half, by), (x + half, by + 1.4), (x - half, by + 1.4)])
+    for step in range(6):                                                     # bands down the shaft
+        y = lens_y + 30 + step * 26
+        hw = 7 + (13 - 7) * (y - lens_y - 14) / (340 - lens_y - 14)
+        poly([(x - hw - 0.6, y), (x + hw + 0.6, y), (x + hw + 0.6, y + 2), (x - hw - 0.6, y + 2)], (14, 16, 34))
+    # the moon catches its left edge
+    pygame.draw.line(surf, rim, (R(x - 7), R(lens_y + 14)), (R(x - 13), R(340)), max(1, R(0.7)))
+    pygame.draw.line(surf, rim, (R(x - 11), R(lens_y + 7)), (R(x - 9), R(lens_y - 4)), max(1, R(0.7)))
+    # the lens, unlit: the game lights it
+    pygame.draw.circle(surf, (60, 8, 16), (R(x), R(lens_y + 4)), R(3.6))
 
 
 # ---- clouds and mist -------------------------------------------------------------------------
@@ -223,6 +278,7 @@ class Band:
         self.lit.fill((0, 0, 0))
         self.beacons = []
         self.signs = []
+        self.flicker = []           # windows and signs the game makes buzz: [kind, x, y, w, h, colour]
 
     def y(self, v):
         """A game y on this band's canvas."""
@@ -327,7 +383,7 @@ def tower(band, rng, x, w, top, body, spec):
         lit_floor = rng.random() < 0.5
         for r in range(rows):
             wy = tt + gy * 0.8 + r * gy
-            if wy > floor_y - spec.get('ground', 0) - wh:
+            if wy > floor_y - spec.get('ground', 0) - (30 if spec.get('ground') else 0) - wh:
                 break
             if style < 0.35:                                 # floors lit end to end, others dark
                 if r % rng.choice((1, 2, 3)) == 0:
@@ -353,22 +409,33 @@ def tower(band, rng, x, w, top, body, spec):
                         b = strength * rng.uniform(0.6, 1.0)
                         lc = mix((0, 0, 0), light if rng.random() > 0.12 else WINDOW_LIGHTS[rng.randrange(5)], b)
                         band.rect(band.lit, lc, wx, wy, ww, wh)
+                        if spec.get('flicker') and rng.random() < spec['flicker']:
+                            band.flicker.append(['win', round(wx % band.tile, 1), round(wy, 1), ww, wh, list(lc)])
                     else:
                         band.rect(band.body, (*mix(body, (0, 0, 0), 0.3), 255), wx, wy, ww, wh)
                 c += run
 
-    # At street level, the near band's shops: lit glass under a neon awning
+    # At street level, the near band's shops -- lit glass under a neon awning -- set above the
+    # height of the two running past, and under them a dark wall of shutters: the run lane is
+    # the calmest strip of the street, so the chase is the clearest thing on it
     if spec.get('ground'):
         g = spec['ground']
-        glass = mix(mix(WINDOW_LIGHTS[rng.randrange(len(WINDOW_LIGHTS))], neon, 0.35), (0, 0, 0), rng.uniform(0.5, 0.7))
+        lane = floor_y - g                                   # the top of the runners' strip
+        glass = mix(mix(WINDOW_LIGHTS[rng.randrange(len(WINDOW_LIGHTS))], neon, 0.35), (0, 0, 0), rng.uniform(0.45, 0.65))
         sx = x + 6
         while sx < x + w - 20:
             sw = min(rng.uniform(26, 60), x + w - 8 - sx)
             if rng.random() < 0.75:
-                band.rect(band.lit, glass, sx, floor_y - g + 6, sw, g - 14)
-                band.rect(band.body, (*mix(body, (0, 0, 0), 0.5), 255), sx + sw * 0.35, floor_y - g + 10, 1.2, g - 18)
+                band.rect(band.lit, glass, sx, lane - 24, sw, 18)
+                band.rect(band.body, (*mix(body, (0, 0, 0), 0.5), 255), sx + sw * 0.35, lane - 22, 1.2, 14)
             sx += sw + rng.uniform(6, 16)
-        band.rect(band.lit, mix(neon, (0, 0, 0), 0.2), x + 2, floor_y - g + 2, w - 4, 1.6)
+        band.rect(band.lit, mix(neon, (0, 0, 0), 0.2), x + 2, lane - 3, w - 4, 1.6)
+        shutter = mix(body, (60, 60, 90), 0.18)
+        for yy in range(int(lane + 6), int(floor_y - 4), 4):
+            band.rect(band.body, (*shutter, 255), x + 4, yy, w - 8, 1)
+        for _ in range(rng.randint(0, 2)):                  # a doorway, barely lit
+            dx = x + rng.uniform(8, max(9, w - 30))
+            band.rect(band.lit, mix(glass, (0, 0, 0), 0.75), dx, floor_y - 40, 14, 30)
 
     # Neon: a trim along the roof, a stripe up a corner, or a sign hung off the side
     if spec['neon'] > 0 and rng.random() < spec['neon']:
@@ -378,9 +445,10 @@ def tower(band, rng, x, w, top, body, spec):
             band.rect(band.lit, n_col, x, top, w, max(1.0, 1.5 * sc))
         elif kind < 0.6:
             sx = x + (1.5 * sc if rng.random() < 0.5 else w - 3 * sc)
-            band.rect(band.lit, n_col, sx, top + 4 * sc, 1.5 * sc, (floor_y - top) * rng.uniform(0.3, 0.8))
+            reach = floor_y - spec.get('ground', 0) - 30 - top
+            band.rect(band.lit, n_col, sx, top + 4 * sc, 1.5 * sc, max(10, reach * rng.uniform(0.4, 0.9)))
         else:
-            vertical_sign(band, rng, x + (w if rng.random() < 0.5 else 0), top, floor_y, neon, sc)
+            vertical_sign(band, rng, x + (w if rng.random() < 0.5 else 0), top, floor_y - LANE_H - 10, neon, sc)
 
 
 def glyph_strokes(rng, x, y, w, h):
@@ -403,10 +471,12 @@ def vertical_sign(band, rng, x, top, floor_y, neon, sc):
     sw = rng.uniform(9, 14) * sc
     sh = rng.uniform(50, 120) * sc
     sy = top + rng.uniform(15, 70) * sc
-    if sy + sh > floor_y - 20:
-        sh = max(30 * sc, floor_y - 20 - sy)
+    sh = min(sh, floor_y - sy)                  # never down into the runners' strip
+    if sh < 24 * sc:
+        return
     sx = x - sw / 2
     band.rect(band.body, (12, 8, 22, 255), sx, sy, sw, sh)
+    band.flicker.append(['sign', round(sx % band.tile, 1), round(sy, 1), round(sw, 1), round(sh, 1), list(neon)])
     edge = mix(neon, (0, 0, 0), 0.1)
     for a, b in (((sx, sy), (sx + sw, sy)), ((sx + sw, sy), (sx + sw, sy + sh)),
                  ((sx + sw, sy + sh), (sx, sy + sh)), ((sx, sy + sh), (sx, sy))):
@@ -430,6 +500,7 @@ def roof_sign(band, rng, x, roof, w, neon):
         band.rect(band.body, frame, lx - 1, y + h, 2.4, legs + 1)
     band.line(band.body, frame, (x + w * 0.15, y + h + legs * 0.5), (x + w * 0.85, y + h + legs * 0.5), 1.2)
     band.rect(band.body, frame, x, y, w, h)
+    band.flicker.append(['sign', round(x % band.tile, 1), round(y, 1), round(w, 1), round(h, 1), list(neon)])
     edge = mix(neon, (0, 0, 0), 0.1)
     band.rect(band.lit, edge, x, y, w, 1.2)
     band.rect(band.lit, edge, x, y + h - 1.2, w, 1.2)
@@ -547,15 +618,16 @@ def main():
     at_scale('sky')
     sky = bake_sky()
     at_scale('cloud')
-    strips = {'cloud': bake_strip(CLOUD_BAND, 11, (236, 120, 176), (74, 46, 118), 3.6, (9, 2))}
+    strips = {'cloud': bake_strip(CLOUD_BAND, 11, (150, 186, 236), (40, 52, 106), 3.6, (9, 2))}
     at_scale('mist')
     strips['mist'] = bake_strip(MIST_BAND, 12, (200, 80, 160), (110, 50, 140), 2.0, (12, 2))
+    strips['haze'] = bake_strip(MIST_BAND, 13, (90, 170, 210), (50, 90, 140), 1.8, (10, 2))
     bands, meta = {}, {'bands': {}}
     for i, spec in enumerate(BANDS):
         at_scale(spec['name'])
         band = build_band(spec, 100 + i)
         bands[spec['name']] = finish(band, spec)
-        meta['bands'][spec['name']] = {'beacons': band.beacons, 'signs': band.signs}
+        meta['bands'][spec['name']] = {'beacons': band.beacons, 'signs': band.signs, 'flicker': band.flicker}
     if args.preview:
         preview(args.preview, args.cam, bands, sky, strips)
         return

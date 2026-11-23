@@ -498,9 +498,9 @@ def build_band(spec, seed):
         b = tuple(max(0, min(255, int(c * (1 + shade)))) for c in body)
         tower(band, rng, x, w, top, b, spec)
         x += w + rng.uniform(*spec['gap'])
-    for (bx, by, bw, bh, colour) in spec.get('boards', ()):
+    for (bx, by, bw, bh, colour, kind) in spec.get('boards', ()):
         billboard(band, rng, bx, by, bw, bh, colour)
-        band.signs.append({'x': bx, 'y': by, 'w': bw, 'h': bh})
+        band.signs.append({'x': bx, 'y': by, 'w': bw, 'h': bh, 'kind': kind})
     if spec.get('rail'):
         rail(band, rng)
     return band

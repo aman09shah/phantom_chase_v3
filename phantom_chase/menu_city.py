@@ -52,8 +52,10 @@ BANDS = (
          tall=(300, 380), tall_p=0.14, body=(20, 17, 50), fog=(70, 28, 98), fog_from=440, fog_pow=1.4,
          fog_k=0.7, win=(3.2, 3.6, 8, 10), lit=0.72, neon=0.6, bloom=4, bloom_k=0.85, scale=1.0,
          tanks=True, rail=True, spires=0.06, roofs=0.12,
-         boards=((700, 352, 92, 54, (255, 60, 90)), (1880, 338, 84, 50, (0, 220, 255)),
-                 (2560, 360, 92, 54, (255, 60, 90)))),
+         # Billboards: x, y, w, h, frame colour, and what they show (0 the Phantom's eyes, 1 the
+         # run's chevrons).  Spaced so the eyes are back over the street within a quarter-minute.
+         boards=((700, 352, 92, 54, (255, 60, 90), 0), (1250, 338, 84, 50, (0, 220, 255), 1),
+                 (1800, 346, 92, 54, (255, 60, 90), 0), (2550, 360, 92, 54, (255, 60, 90), 0))),
     dict(name='near', par=0.5, tile=2600, top=350, w=(80, 170), gap=(40, 170), tops=(450, 560),
          tall=(400, 440), tall_p=0.1, body=(10, 10, 26), fog=(30, 18, 58), fog_from=560, fog_pow=1.5,
          fog_k=0.5, win=(5, 6, 13, 15), lit=0.7, neon=0.85, bloom=6, bloom_k=0.95, scale=1.3,
@@ -163,7 +165,7 @@ class MenuCity:
             for sx in self._band_x(b['x'], spec, cam_x):
                 if sx + b['w'] < 0 or sx > 1280:
                     continue
-                art = board_frame(i % 2, b['w'], b['h'], board_state(t, i))
+                art = board_frame(b['kind'], b['w'], b['h'], board_state(t, i))
                 gfx.blit(surface, art, (sx, b['y']))
 
     # The lanes between the towers: (height, px a second -- its sign the way it flies --, where

@@ -28,6 +28,15 @@ INPUT_DELAY = 2             # frames between a press and the frame it is played 
 MAX_ROLLBACK = 8            # frames a machine may run ahead of what it knows of the others
 HASH_EVERY = 60             # frames between digests of the confirmed run
 SEND_MAX = 64               # inputs in one message at most (the unacknowledged ones, resent)
+# Keeping in step.  Each machine sees the other's frame as it was when it wrote, so both see the
+# other behind by the trip; half the difference between the two views is how far ahead this one
+# really is.  Ahead by SYNC_AHEAD frames or more (on the average of the last SYNC_WINDOW ticks),
+# it waits a tick, at most one in SYNC_SPACING, until they are level.  Without it, a machine that
+# dropped frames (a hitch, a slower laptop) was never caught back up: the other ran on at the
+# rollback limit, going back ~7.5 frames every frame and freezing whenever it passed it.
+SYNC_AHEAD = 2.0
+SYNC_WINDOW = 8
+SYNC_SPACING = 2
 
 # A player's input, one bit each: jump, Holdback, dash, shoot, Breakthrough (the Phantom's call),
 # super (the Phantom's trick)
@@ -39,7 +48,7 @@ INPUTS, DIGEST = 1, 2
 HELLO, WELCOME, START = 10, 11, 12      # the lobby's (NetLobby)
 CHAT = 20                               # a quick-chat phrase: (kind, seat, phrase, its number)
 PHRASES = ("NICE!", "GG", "RUN!", "OOPS!", "SO CLOSE!", "COME ON!")     # all there is to say: no typing
-_INPUTS = struct.Struct('<BBBIIIB')     # kind, epoch, seat, first frame, ack, sender's frame, count
+_INPUTS = struct.Struct('<BBBIIIBb')    # kind, epoch, seat, first frame, ack, sender's frame, count, its gap
 _DIGEST = struct.Struct('<BBBII')       # kind, epoch, seat, frame, digest
 
 
@@ -107,6 +116,10 @@ class Session:
         self.wrong_from = None                      # the first frame stepped on a wrong guess
         self.rollbacks = self.rolled = self.stalls = 0
         self.desync = None                          # (seat, frame) where a digest disagreed
+        self.their_gap = {i: 0 for i in everyone}           # how far behind each sees us, as it last said
+        self.gap_seen = {i: 0 for i in everyone}            # ...and we them: our frame less theirs as it lands
+        self.ahead = {s: deque(maxlen=SYNC_WINDOW) for s in range(seats) if s != local}
+        self.waits, self._since_wait = 0, SYNC_SPACING      # ticks waited to let the others catch up
         self.extra = []                             # (seat, bytes) that are not the run's: quick-chat
 
     @property
@@ -154,13 +167,16 @@ class Session:
             if len(data) < 2 or data[1] != self.epoch:
                 continue
             if kind == INPUTS:
-                _, _, who, first, ack, their_frame, count = _INPUTS.unpack_from(data)
+                _, _, who, first, ack, their_frame, count, gap = _INPUTS.unpack_from(data)
                 raw = data[_INPUTS.size:_INPUTS.size + count * WIDE]
                 self._take(who, first, [int.from_bytes(raw[k:k + WIDE], 'little')
                                         for k in range(0, len(raw) - WIDE + 1, WIDE)])
                 if who in self.acked:
                     self.acked[who] = max(self.acked[who], ack)
-                    self.their_frame[who] = max(self.their_frame[who], their_frame)
+                    if their_frame >= self.their_frame[who]:
+                        # measured as it lands, so both ends count the trip and nothing else
+                        self.their_frame[who], self.their_gap[who] = their_frame, gap
+                        self.gap_seen[who] = self.frame - their_frame
             elif kind == DIGEST:
                 _, _, who, f, d = _DIGEST.unpack(data)
                 self.theirs[(who, f)] = d
@@ -170,7 +186,7 @@ class Session:
         if self.watching:                           # nothing to send but what has come in
             for seat in range(self.seats):
                 self.link.send(seat, _INPUTS.pack(INPUTS, self.epoch, self.me, 0, self.confirmed[seat],
-                                                  self.frame, 0))
+                                                  self.frame, 0, 0))
             return
         mine = self.inputs[self.local]
         for seat in self.remotes + self.watchers:
@@ -179,8 +195,9 @@ class Session:
             frames = range(first, last + 1)
             bits = b''.join(mine[f].to_bytes(WIDE, 'little') for f in frames)
             ack = self.confirmed[seat] if seat < self.seats else 0
+            gap = max(-127, min(127, self.gap_seen[seat])) if seat < self.seats else 0
             self.link.send(seat, _INPUTS.pack(INPUTS, self.epoch, self.local, first, ack,
-                                              self.frame, len(frames)) + bits)
+                                              self.frame, len(frames), gap) + bits)
 
     # ---- stepping ----------------------------------------------------------------------
     def _step(self, f, live):
@@ -218,6 +235,10 @@ class Session:
         if self.watching:
             return self._watch()
         self._roll_back()
+        if self._should_wait():
+            self.waits += 1
+            self.send()
+            return None
         if self.remotes and self.frame - min(self.confirmed[s] for s in self.remotes) > self.max_rollback:
             self.stalls += 1
             self.send()
@@ -228,6 +249,22 @@ class Session:
         self._share_digests()
         self._forget()
         return events
+
+    def ahead_by(self, seat):
+        """How many frames this machine is ahead of *seat*, as seen on both ends (SYNC_AHEAD)."""
+        return (self.gap_seen[seat] - self.their_gap[seat]) / 2
+
+    def _should_wait(self):
+        """Ahead of someone, on the recent average: wait this tick (one in SYNC_SPACING at most)."""
+        for seat, seen in self.ahead.items():
+            seen.append(self.ahead_by(seat))
+        self._since_wait += 1
+        if self._since_wait < SYNC_SPACING:
+            return False
+        if any(len(seen) == SYNC_WINDOW and sum(seen) / SYNC_WINDOW >= SYNC_AHEAD for seen in self.ahead.values()):
+            self._since_wait = 0
+            return True
+        return False
 
     def _watch(self):
         """A watcher's tick: every frame whose inputs are all in, a few at most; None if none was."""

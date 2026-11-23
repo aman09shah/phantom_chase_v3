@@ -37,9 +37,11 @@ def _player(seat):
     return press
 
 
-def _play(roles, frames, lag=0, jitter=0, loss=0.0, settle=200, cut=None):
+def _play(roles, frames, lag=0, jitter=0, loss=0.0, settle=200, cut=None, skip=None):
     """Every machine of a room playing *frames* frames over a LoopHub, then running on with no
-    one pressing anything until every input is in.  (sessions, players' inputs by frame)."""
+    one pressing anything until every input is in.  *skip(seat, tick)*: that machine does not
+    tick then (a frame it dropped, as a slow or hitching machine does).  (sessions, players'
+    inputs by frame)."""
     hub = LoopHub(lag=lag, jitter=jitter, loss=loss, seed=9)
     n = len(roles)
     sessions = [Session(_room(roles), n, i, hub.link(i)) for i in range(n)]
@@ -51,6 +53,8 @@ def _play(roles, frames, lag=0, jitter=0, loss=0.0, settle=200, cut=None):
         if cut is not None and tick == cut[0] + cut[2]:
             hub.cut.discard(cut[1])
         for i, s in enumerate(sessions):
+            if skip is not None and skip(i, tick):
+                continue
             if s.frame + s.delay not in pressed[i]:
                 bits = players[i](s.frame) if tick < frames else 0
                 pressed[i][s.frame + s.delay] = bits
@@ -314,3 +318,28 @@ def test_the_players_never_wait_for_a_watcher():
     assert watcher.frame == watcher.delay                       # it heard nothing: the frames before any press
     assert [p.stalls for p in players] == [p.stalls for p in unwatched]
     assert _agreed(players, ROOM, pressed) >= 600
+
+
+# ---- keeping in step: a machine that falls behind is waited for -----------------------------
+# Aman found online play laggy at times.  Measured: two machines in step never go back or wait,
+# but once one drops frames (a hitch, a slower laptop) nothing brought them back in step, so the
+# other ran on at the rollback limit for the rest of the match: every frame it went back about
+# 7.5 frames (the other player seen jumping) and froze whenever the gap passed the limit.
+
+HITCHES = (lambda seat, tick: seat == 1 and tick % 300 < 8)           # 8 frames dropped every 5 s
+SLOWER = (lambda seat, tick: seat == 1 and tick % 12 == 0)            # about 55 frames a second
+
+
+@pytest.mark.parametrize("skip", [HITCHES, SLOWER], ids=["hitches", "slower"])
+def test_a_machine_that_falls_behind_is_waited_for_not_run_away_from(skip):
+    room = (Seat.RUNNER, Seat.PHANTOM)
+    sessions, pressed = _play(room, 1800, lag=1, jitter=1, skip=skip)
+    ahead = sessions[0]
+    assert ahead.rolled <= 120          # frames stepped again: ~470 without, as it ran at the limit
+    assert ahead.stalls <= 8            # and it hardly ever hits the limit and freezes
+    _agreed(sessions, room, pressed)
+
+
+def test_machines_in_step_never_wait():
+    sessions, _ = _play((Seat.RUNNER, Seat.PHANTOM), 900, lag=2, jitter=1)
+    assert all(s.waits == 0 and s.stalls == 0 for s in sessions)

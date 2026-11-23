@@ -996,3 +996,12 @@ VERSUS_BLINK_ARRIVE_FRAMES = 30 # arrived, it catches no one for this long: the 
 VERSUS_JAM_FRAMES = 90
 VERSUS_JAM_DREAD = 25
 VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this much Dread from a person's Phantom
+
+# ---- the HUNT: you are the Phantom, on your own, against bot runners (PLAY > HUNT) ------------
+HUNT_ROUND_S = 75.0             # one timed round: catch as many as you can
+HUNT_RUNNERS = (1, 2, 3)        # how many bot runners there can be; the PLAY screen chooses
+HUNT_RUNNERS_DEFAULT = 2
+HUNT_RESPAWN_S = 1.0            # a runner out of the round is back this long after, at the front of the pack
+HUNT_CATCH_POINTS = 100         # every catch scores this...
+HUNT_FAST_BONUS = 100           # ...and up to this much more for a quick one: all of it at once,
+HUNT_FAST_S = 15.0              # ...none of it once the runner has been in the round this long

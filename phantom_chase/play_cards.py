@@ -8,6 +8,12 @@ or two of words:
     HUNTER    the Phantom's eyes scanning, a beam sweeping over the droid and locking on
     TUTORIAL  the droid, hopping a block on a safe little course
     DAILY     a tear-off calendar: yesterday's page drops away to today's date
+
+and on the HUNT page, where you are the Phantom:
+
+    HUNT      the Phantom closing on a droid, crouching and pouncing; the droid is caught, and back
+    LEARN     the Phantom's Eye: its ring closes on the droid, which jumps clear as it strikes
+    RUNNERS   how many will run from you: that many droids, running
 """
 
 import datetime
@@ -18,7 +24,7 @@ import pygame
 from phantom_chase.movelist import Stage
 from phantom_chase.anim import in_quad, out_cubic
 
-PERIODS = {'rookie': 3.2, 'hunter': 2.8, 'tutorial': 2.4, 'daily': 3.0}
+PERIODS = {'rookie': 3.2, 'hunter': 2.8, 'tutorial': 2.4, 'daily': 3.0, 'hunt': 2.8, 'learn': 3.0}
 SCAN_RGB = (255, 60, 90)
 
 
@@ -159,7 +165,78 @@ def _daily(st, p, today):
             _page(st, off, today - datetime.timedelta(days=1), colour, -38 * out_cubic(v), int(255 * (1 - v)))
 
 
-SCENES = {'rookie': _rookie, 'hunter': _hunter, 'tutorial': _tutorial}
+# ---- HUNT: you, the Phantom, catch one -------------------------------------------------------------
+
+HUNT_BEATS = (0.40, 0.52, 0.66, 0.84)     # of the loop: it crouches, lunges, has it, and the droid is back
+
+
+def hunt_beats(p):
+    """(the Phantom's x off the middle, its stretch, whether the droid is there) *p* seconds in."""
+    u = p / PERIODS['hunt']
+    crouch, lunge, caught, back = HUNT_BEATS
+    if u < crouch:
+        return -150 + 90 * u / crouch, (1.0, 1.0), True
+    if u < lunge:
+        k = (u - crouch) / (lunge - crouch)
+        return -60.0, (1.0 + 0.18 * k, 1.0 - 0.2 * k), True
+    if u < caught:
+        k = out_cubic((u - lunge) / (caught - lunge))
+        return -60 + 120 * k, (1.25 - 0.25 * k, 0.85 + 0.15 * k), True
+    return 60.0, (1.0, 1.0), u >= back
+
+
+def _hunt(st, p):
+    st.floor()
+    x, stretch, droid = hunt_beats(p)
+    u = p / PERIODS['hunt']
+    if droid:
+        st.runner(st.area.w / 2 - 44 if u >= HUNT_BEATS[3] else 70, 0, 'run', scale=0.95)
+    st.phantom(x, 0, k=1.0, stretch=stretch)
+    if HUNT_BEATS[2] <= u < HUNT_BEATS[3]:          # the catch: a ring where the droid was
+        k = (u - HUNT_BEATS[2]) / (HUNT_BEATS[3] - HUNT_BEATS[2])
+        st.gfx.circle(st.screen, st.card, (int(st.mid + 70), int(st.ground - 30)), int(12 + 40 * out_cubic(k)),
+                      max(1, int(4 * (1 - k))))
+
+
+# ---- LEARN: the Phantom's Eye, one of its tricks -----------------------------------------------------
+
+def learn_ring(p):
+    """The strike's ring *p* seconds in: its radius while it closes, None once it has struck."""
+    u = p / PERIODS['learn']
+    return 64 - 50 * u / 0.7 if u < 0.7 else None
+
+
+def _learn(st, p):
+    st.floor()
+    u = p / PERIODS['learn']
+    st.phantom(-st.area.w / 2 + 52, 0, k=0.9)
+    lift = 54 * math.sin(math.pi * (u - 0.62) / 0.3) if 0.62 < u < 0.92 else 0.0   # it jumps clear
+    st.runner(40, lift, scale=1.0)
+    centre = (int(st.mid + 40), int(st.ground - 24))
+    r = learn_ring(p)
+    if r is not None:
+        st.gfx.circle(st.screen, st.card, centre, int(r), 2)
+        st.gfx.circle(st.screen, st.card, centre, 3)
+    elif u < 0.8:                                    # it struck where the droid was
+        k = (u - 0.7) / 0.1
+        st.gfx.circle(st.screen, st.card, centre, int(14 + 30 * k), max(1, int(5 * (1 - k))))
+
+
+def draw_pack(game, pa, area, t, n, colour):
+    """*n* droids running in *area*: how many will run from you."""
+    gfx, screen = pa.gfx, pa.screen
+    gfx.set_clip(screen, area)
+    st = Stage(game, pa, area, pa.NEON_CYAN, t)
+    st.card = colour
+    st.floor()
+    gap = 64
+    for i in range(n):
+        st.frame = int(t * 12 + 5 * i) % pa.RUNNER_FRAMES     # out of step with each other
+        st.runner((i - (n - 1) / 2) * gap, 0, 'run', scale=1.15)
+    gfx.set_clip(screen, None)
+
+
+SCENES = {'rookie': _rookie, 'hunter': _hunter, 'tutorial': _tutorial, 'hunt': _hunt, 'learn': _learn}
 
 
 def draw(game, pa, which, area, t, colour, today=None):

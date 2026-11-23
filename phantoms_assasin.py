@@ -45,7 +45,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, MonoFont, alpha_ellips
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import devmode, effects, hud, stats_view, unlocks
+from phantom_chase import devmode, effects, hud, hunt, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break
 from phantom_chase import trap as traps
@@ -485,7 +485,8 @@ STATE_CHALLENGES = 17      # CHALLENGES: the missions, the daily streak and the 
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100,
                     'flash_effects': True, 'controls_hint': 'auto', 'sharp_scaling': True,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
-                    'player_name': '', 'difficulty': 'normal'}
+                    'player_name': '', 'difficulty': 'normal',
+                    'play_tab': 'run', 'hunt_runners': HUNT_RUNNERS_DEFAULT}   # PLAY's RUN / HUNT, and the hunt's runners
 NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
 NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
 
@@ -12574,8 +12575,11 @@ class Game:
         self._apply_settings()
 
     def open_modes(self):
-        """PLAY: choose who chases you.  The last mode played is already picked."""
+        """PLAY: choose who chases you, or hunt as the Phantom.  The page last used is open, and on
+        it the last mode played (or the hunt) is already picked."""
         self._mode_choice = self._mode_above = self.settings['mode']
+        if self.play_tab() == 'hunt':
+            self._mode_choice = self._hunt_above = 'hunt'
         self.modes_menu.reset_hover()
         self.state = STATE_MODES
 
@@ -12658,6 +12662,11 @@ class Game:
         return {lv: pygame.Rect(left + i * (w + gap), y, w, h) for i, lv in enumerate(DIFFICULTIES)}
 
     def _handle_modes_event(self, event):
+        if self._play_tabs_event(event):
+            return
+        if self.play_tab() == 'hunt':
+            self._handle_hunt_event(event)
+            return
         on_bar = self._mode_choice in self.BAR
         if self._mode_choice == 'difficulty':
             if event.type == pygame.KEYDOWN:
@@ -12727,9 +12736,236 @@ class Game:
     def modes_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "DIFFICULTY"), ("DOWN", "TUTORIAL / DAILY"),
-                (pad.label('a', family) if on_pad else "ENTER", "RUN"),
+        hunting = self.play_tab() == 'hunt'
+        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "LEVEL, RUN / HUNT"),
+                ("DOWN", "RUNNERS" if hunting else "TUTORIAL / DAILY"),
+                (pad.label('a', family) if on_pad else "ENTER", "HUNT" if hunting else "RUN"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
+
+    # ---- PLAY's two pages: RUN (who chases you) and HUNT (you are the Phantom) ------------------
+    # Aman's list, 15 November: "play as the Phantom as a solo mode in PLAY".  PLAY's four cards
+    # filled it, so (Aman, 23 November) a RUN / HUNT switch beside its heading: RUN is the cards as
+    # they were, HUNT the hunt (phantom_chase/hunt.py), LEARN THE PHANTOM and how many runners.
+    PLAY_TABS = ('run', 'hunt')
+    TAB_RGB = {'run': NEON_CYAN, 'hunt': (255, 60, 90)}
+    HUNT_CARDS = ('hunt', 'learn')                      # the HUNT page's cards, left to right
+    HUNT_RGB, LEARN_RGB = (255, 60, 90), NEON_GREEN
+
+    def play_tab(self):
+        tab = self.settings.get('play_tab')
+        return tab if tab in self.PLAY_TABS else 'run'
+
+    def set_play_tab(self, tab):
+        """PLAY's page: the cursor goes with it to its first card, unless it is on the switch itself
+        or the level row, which both pages have."""
+        if tab not in self.PLAY_TABS or tab == self.play_tab():
+            return
+        self.settings['play_tab'] = tab
+        self._save(bank_coins=False)
+        self.sound.play('click')
+        if getattr(self, '_mode_choice', None) not in ('tabs', 'difficulty'):
+            self._mode_choice = 'hunt' if tab == 'hunt' else self.settings['mode']
+        self._mode_above = self.settings['mode']
+        self._hunt_above = 'hunt'
+
+    def _tab_rects(self):
+        """RUN and HUNT, beside PLAY's heading: {tab: its rect}."""
+        x, y, w, h, gap = MenuSystem.MENU_LEFT + 160, MenuSystem.COL_HEAD_Y + 6, 124, 42, 10
+        return {tab: pygame.Rect(x + i * (w + gap), y, w, h) for i, tab in enumerate(self.PLAY_TABS)}
+
+    def _play_tabs_event(self, event):
+        """The switch: TAB flips it, a click picks a page, UP from the level row reaches it and
+        LEFT / RIGHT there flip it.  True if the event was the switch's."""
+        other = next(t for t in self.PLAY_TABS if t != self.play_tab())
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
+            self.set_play_tab(other)
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for tab, rect in self._tab_rects().items():
+                if rect.collidepoint(event.pos):
+                    self.set_play_tab(tab)
+                    return True
+        if event.type != pygame.KEYDOWN:
+            return False
+        if self._mode_choice == 'difficulty' and event.key in (pygame.K_UP, pygame.K_w):
+            self._mode_choice = 'tabs'
+            self.sound.play('click')
+            return True
+        if self._mode_choice != 'tabs':
+            return False
+        if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+            self.set_play_tab(other)
+        elif event.key in (pygame.K_DOWN, pygame.K_s, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            self._mode_choice = 'difficulty'
+            self.sound.play('click')
+        return True
+
+    def hunt_runners(self):
+        """How many bot runners a hunt has (HUNT_RUNNERS): the RUNNERS row's choice."""
+        n = self.settings.get('hunt_runners', HUNT_RUNNERS_DEFAULT)
+        return n if n in HUNT_RUNNERS else HUNT_RUNNERS_DEFAULT
+
+    def set_hunt_runners(self, n):
+        if n in HUNT_RUNNERS and n != self.hunt_runners():
+            self.settings['hunt_runners'] = n
+            self._save(bank_coins=False)
+            self.sound.play('click')
+
+    def _hunt_cards(self):
+        """The HUNT page's two cards, where RUN's top two are."""
+        return dict(zip(self.HUNT_CARDS, self._mode_cards().values()))
+
+    def _hunt_bar(self):
+        """The RUNNERS row, under the HUNT page's cards across their width."""
+        cards = list(self._mode_cards().values())
+        return pygame.Rect(cards[0].x, cards[0].bottom + self.MODES_ROW_GAP, cards[-1].right - cards[0].x,
+                           cards[0].h)
+
+    def _runner_boxes(self):
+        """A box in the RUNNERS row for each count (HUNT_RUNNERS): {n: its rect}."""
+        bar, w, gap = self._hunt_bar(), 250, 18
+        left = bar.right - 24 - len(HUNT_RUNNERS) * w - (len(HUNT_RUNNERS) - 1) * gap
+        return {n: pygame.Rect(left + i * (w + gap), bar.y + 20, w, bar.h - 40) for i, n in enumerate(HUNT_RUNNERS)}
+
+    def start_hunt(self):
+        """The hunt, with the runners and level chosen: the window goes to it (hunt_game)."""
+        self._save(bank_coins=False)
+        self.handoff = 'hunt'
+
+    def _handle_hunt_event(self, event):
+        """The HUNT page: LEFT / RIGHT between its cards, or on RUNNERS how many; UP to the level
+        row, DOWN to RUNNERS; ENTER hunts (or, on LEARN THE PHANTOM, learns)."""
+        choice = self._mode_choice
+        sideways = (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d)
+        back_up = self._hunt_above if getattr(self, '_hunt_above', None) in self.HUNT_CARDS else 'hunt'
+        if event.type == pygame.KEYDOWN:
+            step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
+            if choice == 'difficulty':
+                if event.key in sideways:
+                    at = DIFFICULTIES.index(self.settings.get('difficulty', 'normal'))
+                    self.set_difficulty(DIFFICULTIES[max(0, min(len(DIFFICULTIES) - 1, at + step))])
+                elif event.key in (pygame.K_DOWN, pygame.K_s, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                    self._mode_choice = back_up
+                    self.sound.play('click')
+            elif event.key in (pygame.K_UP, pygame.K_w):
+                self._mode_choice = back_up if choice == 'runners' else 'difficulty'
+                self.sound.play('click')
+            elif event.key in (pygame.K_DOWN, pygame.K_s) and choice != 'runners':
+                self._hunt_above = choice if choice in self.HUNT_CARDS else 'hunt'
+                self._mode_choice = 'runners'
+                self.sound.play('click')
+            elif event.key in sideways and choice == 'runners':
+                at = HUNT_RUNNERS.index(self.hunt_runners())
+                self.set_hunt_runners(HUNT_RUNNERS[max(0, min(len(HUNT_RUNNERS) - 1, at + step))])
+            elif event.key in sideways:
+                at = self.HUNT_CARDS.index(choice) if choice in self.HUNT_CARDS else 0
+                self._mode_choice = self.HUNT_CARDS[(at + step) % len(self.HUNT_CARDS)]
+                self.sound.play('click')
+            elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
+                if choice == 'learn':
+                    self.handoff = 'practice'       # LEARN THE PHANTOM, as FRIENDS has it
+                else:
+                    self.start_hunt()
+            return
+        if event.type == pygame.MOUSEMOTION:
+            for card, rect in self._hunt_cards().items():
+                if rect.collidepoint(event.pos):
+                    self._mode_choice = card
+            if self._hunt_bar().collidepoint(event.pos):
+                self._mode_choice = 'runners'
+            return
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for level, rect in self._difficulty_rects().items():
+                if rect.collidepoint(event.pos):
+                    self.set_difficulty(level)
+                    return
+            for n, rect in self._runner_boxes().items():
+                if rect.collidepoint(event.pos):
+                    self._mode_choice = 'runners'
+                    self.set_hunt_runners(n)
+                    return
+            cards = self._hunt_cards()
+            if cards['hunt'].collidepoint(event.pos):
+                self.sound.play('click')
+                self.start_hunt()
+            elif cards['learn'].collidepoint(event.pos):
+                self.sound.play('click')
+                self.handoff = 'practice'
+
+    def _card_frame(self, card, colour, chosen):
+        """A PLAY card's edge: lit in its colour while chosen, and its bar down the left."""
+        if chosen:
+            gfx.blit(screen, edge_glow(card.w, card.h, colour, 40), card.topleft)
+            gfx.rect(screen, colour, card, 2, border_radius=4)
+        else:
+            gfx.rect(screen, CARD_EDGE, card, 1, border_radius=4)
+        gfx.rect(screen, colour if chosen else tuple(c // 2 for c in colour), (card.x, card.y + 8, 3, card.h - 16))
+
+    def _draw_play_tabs(self):
+        """RUN and HUNT beside PLAY's heading: the page open is lit, brighter while the cursor is on it."""
+        focused = self._mode_choice == 'tabs'
+        for tab, rect in self._tab_rects().items():
+            colour, on = self.TAB_RGB[tab], tab == self.play_tab()
+            if on:
+                gfx.blit(screen, edge_glow(rect.w, rect.h, colour, 34 if focused else 16), rect.topleft)
+            gfx.rect(screen, colour if on else CARD_EDGE, rect, 2 if on else 1, border_radius=4)
+            word = MenuSystem.row_text(tab.upper(), 28, colour if on else (140, 140, 160))
+            gfx.blit(screen, word, word.get_rect(center=rect.center))
+
+    def hunt_level_line(self, level=None):
+        """What the level row means on the HUNT page, from DIFFICULTY."""
+        level = level or self.settings.get('difficulty', 'normal')
+        return f"How good the bot runners are: a hunt scores x{DIFFICULTY[level]['score']:g}."
+
+    def _draw_hunt_page(self):
+        """The HUNT page: PHANTOM HUNT and LEARN THE PHANTOM as cards, and under them the RUNNERS
+        row, a box for each count with its best at the level chosen."""
+        level, n = self.settings.get('difficulty', 'normal'), self.hunt_runners()
+        cards = self._hunt_cards()
+        card, chosen = cards['hunt'], self._mode_choice == 'hunt'
+        self._card_frame(card, self.HUNT_RGB, chosen)
+        title = self.card_title("PHANTOM HUNT", self.HUNT_RGB, card)
+        gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
+        best = hunt.best(self.stats, n, level)
+        foot = (text_surface(f"Best: {best:,} pts", 30, NEON_YELLOW) if best is not None
+                else text_surface("Not hunted yet", 28, (150, 150, 165)))
+        self._draw_card_body('hunt', card, self.HUNT_RGB, chosen, "You are the Phantom",
+                             [f"{HUNT_ROUND_S:g} s to catch all you can;", "a runner caught comes back."], foot)
+        card, chosen = cards['learn'], self._mode_choice == 'learn'
+        self._card_frame(card, self.LEARN_RGB, chosen)
+        title = self.card_title("LEARN THE PHANTOM", self.LEARN_RGB, card)
+        gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
+        self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "One move at a time",
+                             ["Every move it has, on a", "bot runner: then catch it."], None)
+        bar, chosen = self._hunt_bar(), self._mode_choice == 'runners'
+        colour = NEON_CYAN
+        self._card_frame(bar, colour, chosen)
+        boxes = self._runner_boxes()
+        first = boxes[HUNT_RUNNERS[0]]
+        room = pygame.Rect(bar.x + 24, bar.y, first.x - bar.x - 48, bar.h)
+        title = MenuSystem.row_text("RUNNERS", 52, colour)
+        gfx.blit(screen, title, (room.centerx - title.get_width() // 2, bar.y + 52))
+        for k, line in enumerate(("How many bots", "run from you")):
+            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
+            gfx.blit(screen, surf, (room.centerx - surf.get_width() // 2, bar.y + 118 + k * 28))
+        t = pygame.time.get_ticks() / 1000
+        for count, box in boxes.items():
+            on = count == n
+            gfx.rect(screen, (14, 14, 28), box, border_radius=4)
+            scene = pygame.Rect(box.x + 2, box.y + 2, box.w - 4, box.h - 66)
+            play_cards.draw_pack(self, sys.modules[__name__], scene, t, count, colour)
+            if not on:
+                gfx.blit(screen, alpha_rect(box.w, box.h, (8, 8, 18, 130), 4), box.topleft)
+            else:
+                gfx.blit(screen, edge_glow(box.w, box.h, colour, 30 if chosen else 14), box.topleft)
+            gfx.rect(screen, colour if on else CARD_EDGE, box, 2 if on else 1, border_radius=4)
+            name = text_surface(f"{count} RUNNER{'S' if count > 1 else ''}", 26,
+                                (240, 240, 250) if on else (150, 150, 165))
+            gfx.blit(screen, name, (box.centerx - name.get_width() // 2, box.bottom - 60))
+            mine = hunt.best(self.stats, count, level)
+            sub = text_surface(f"Best {mine:,}" if mine is not None else "Not hunted yet", 22,
+                               NEON_YELLOW if on and mine is not None else (140, 140, 160))
+            gfx.blit(screen, sub, (box.centerx - sub.get_width() // 2, box.bottom - 30))
 
     def card_scene_rect(self, card):
         """Where a PLAY card's live scene goes: its left, under the title."""
@@ -12768,7 +13004,14 @@ class Game:
         on plates, over the menu's city, under the column's heading.  The cards were boxes with
         coloured outlines over a flat grid under a centred title."""
         self.menu.draw_page(screen, chase=False)        # the missions reach down over the street
-        self.modes_menu.draw_heading(screen, "PLAY", "WHO CHASES YOU?")
+        hunting = self.play_tab() == 'hunt'
+        self.modes_menu.draw_heading(screen, "PLAY", "YOU ARE THE PHANTOM" if hunting else "WHO CHASES YOU?")
+        self._draw_play_tabs()
+        if hunting:
+            self._draw_hunt_page()
+            self._draw_difficulty_row()
+            self._draw_back_strip(self.modes_keys())
+            return
         best = self.stats.get('best_by_mode', {})
         for mode, card in self._mode_cards().items():
             name, colour, tagline, lines = MODE_INFO[mode]
@@ -12931,7 +13174,8 @@ class Game:
             tag = text_surface(self.difficulty_tag(level), 22, colour if on else (140, 140, 160))
             gfx.blit(screen, tag, tag.get_rect(center=rect.center))
         if focused:
-            line = text_surface(self.difficulty_line(), 22, self.DIFFICULTY_RGB[chosen])
+            words = self.hunt_level_line() if self.play_tab() == 'hunt' else self.difficulty_line()
+            line = text_surface(words, 22, self.DIFFICULTY_RGB[chosen])
             gfx.blit(screen, line, (rects[DIFFICULTIES[-1]].right - line.get_width(), first.y - 30))
 
     def _draw_tutorial_tile(self):
@@ -17450,6 +17694,12 @@ def _practice():
     return versus_game.build_practice(sys.modules[__name__])()
 
 
+def _hunt():
+    """The HUNT (PLAY > HUNT): you are the Phantom against bot runners, on the window the game has open."""
+    from phantom_chase import hunt_game
+    return hunt_game.build_hunt(sys.modules[__name__])()
+
+
 def _online(lobby=None):
     """Versus online, on the window the game has open: its own HOST / JOIN screen, or straight into
     a *lobby* (netplay.NetLobby) already hosting or joining."""
@@ -17458,10 +17708,10 @@ def _online(lobby=None):
 
 
 def _next_game(handoff, old):
-    """The game the window goes to on *handoff* ('versus', 'online' or 'menu'), with the pads
+    """The game the window goes to on *handoff* ('versus', 'online', 'practice', 'hunt' or 'menu'), with the pads
     *old* has open: no new game hears them plugged in again."""
     new = (_versus() if handoff == 'versus' else _online() if handoff == 'online' else
-           _practice() if handoff == 'practice' else _back_to_menu())
+           _practice() if handoff == 'practice' else _hunt() if handoff == 'hunt' else _back_to_menu())
     new.input.adopt(old.input)
     return new
 

@@ -611,6 +611,12 @@ SPEED_BOOST_MULT = 1.5
 SPEED_BOOST_EASE_S = 1.0        # the boost eases in and out over this long: at 0.3 s it was abruptly fast (Aman)
 MAGNET_FRAMES = 720
 HEAL_PIPS = 1                   # a heal pickup gives one pip back
+# It turns up once the runner is a pip down: one in the street every this many chunks while they
+# are hurt (about 25 s at the opening pace, less as it speeds up).  It used to need the runner
+# under half health, and then came one chunk in 25: Aman never saw one in a run, not even after
+# a revive, which puts the runner back to full.  Counted, not drawn: no random draw, so the
+# street a seed makes is the same however hurt the runner is.
+HEAL_EVERY_CHUNKS = 14
 COIN_PICKUP_RADIUS = 40
 COIN_PICKUP_RADIUS_UPGRADED = 50    # Coin Magnet+
 MAGNET_PULL_RADIUS = 150

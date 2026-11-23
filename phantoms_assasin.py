@@ -5270,6 +5270,7 @@ class InfiniteWorldGenerator:
         self.allowed_obstacle_types = []  # What a chunk may hold; the calendar's by chunk when it is on
         self.calendar = False           # Set by SimCore: walls and spikes start by distance (WALLS_FROM_CHUNK)
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
+        self.heal_wait = 0              # chunks made since the runner was hurt without a heal in them
         self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
         self.gaps = []                  # (left, right) of each gap in the ground, for spacing obstacles
         self.routes = []                # (left, right) of each rooftop run: its coins replace the grid's
@@ -5535,9 +5536,13 @@ class InfiniteWorldGenerator:
         if chunk_id >= 2 and self.rng.random() < 0.09 + diff * 0.01:
             self._place_powerup(chunk_id, self.rng.choice(['shield', 'speed', 'magnet']))
 
-        # === HEAL POWER-UP — only when player HP < 50%, lower spawn rate ===
-        if chunk_id >= 2 and self.fixed is None and self.player_health_ratio < 0.5 and self.rng.random() < 0.04:
-            self._place_powerup(chunk_id, 'heal')
+        # === HEAL POWER-UP — once the runner is a pip down, every HEAL_EVERY_CHUNKS ===
+        if chunk_id >= 2 and self.fixed is None and self.player_health_ratio < 1:
+            self.heal_wait += 1
+            if self.heal_wait >= HEAL_EVERY_CHUNKS and self._place_powerup(chunk_id, 'heal'):
+                self.heal_wait = 0
+        else:
+            self.heal_wait = 0
 
         # === COINS — last, once everything they sit above exists ===
         self._place_coins(chunk_id)

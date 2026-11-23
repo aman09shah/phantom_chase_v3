@@ -145,3 +145,27 @@ def test_a_shield_blast_is_said_over_the_phantom(monkeypatch):
 def test_the_hud_names_overdrive():
     names = [row[3] for row in game.Game.HUD_POWER_UPS]
     assert names == ["SHIELD", "OVERDRIVE", "MAGNET"]
+
+
+# ---- the heal: it turns up once you are hurt ------------------------------------------------
+# It was only made while the runner was under half health, and then in one chunk in 25: Aman
+# never saw one in a run, not even after a revive (which puts the runner back to full).
+
+def _heals_made(seed, ratio, chunks):
+    set_seed(seed)
+    w = make_sim().reset().world
+    w.player_health_ratio = ratio
+    first = max(p.chunk_id for p in w.platforms) + 1
+    for cid in range(first, first + chunks):
+        w.generate_chunk(cid)
+    return [pu for pu in w.powerups if pu.ptype == 'heal' and pu.chunk_id >= first]
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_one_pip_down_a_heal_turns_up_within_the_promised_stretch(seed):
+    pips = game.PLAYER_PIPS
+    assert _heals_made(seed, (pips - 1) / pips, tuning.HEAL_EVERY_CHUNKS)
+
+
+def test_a_whole_runner_is_never_offered_one():
+    assert not _heals_made(3, 1.0, 4 * tuning.HEAL_EVERY_CHUNKS)

@@ -144,8 +144,8 @@ def bake_sky():
     xx, yy = np.meshgrid(np.arange(w), np.arange(h), indexing='ij')
     d = np.sqrt((xx - mx) ** 2 + (yy - my) ** 2)
     out = np.maximum(0, d - mr)
-    rgb += (np.exp(-out / R(16)) * 0.32)[..., None] * np.array((150, 214, 255), np.float32)
-    rgb += (np.exp(-out / R(100)) * 0.14)[..., None] * np.array((190, 80, 190), np.float32)
+    rgb += (np.exp(-out / R(10)) * 0.30)[..., None] * np.array((150, 214, 255), np.float32)
+    rgb += (np.exp(-out / R(45)) * 0.08)[..., None] * np.array((190, 80, 190), np.float32)
     disc = np.clip((mr - d) / 1.2, 0, 1)
     inside = disc > 0
     nx = (xx[inside] - mx) / mr
@@ -374,12 +374,15 @@ def tower(band, rng, x, w, top, body, spec):
     light = WINDOW_LIGHTS[rng.randrange(len(WINDOW_LIGHTS))]
     style = rng.random()
     strength = spec['lit'] * rng.uniform(0.55, 1.0)
-    for (tx, tw, tt) in tiers:
+    for i, (tx, tw, tt) in enumerate(tiers):
         cols = int((tw - 2 * gx * 0.6) // gx)
         if cols < 1:
             continue
         x0 = tx + (tw - cols * gx) / 2 + (gx - ww) / 2
-        rows = int((floor_y - tt - gy) // gy)
+        # a set-back tier has its own floors only, down to the roof of the one it stands on: run
+        # to the street, its grid lay over the one below, offset, as a bright checkered blot
+        bottom = floor_y if i == 0 else tiers[i - 1][2]
+        rows = int((bottom - tt - gy) // gy)
         lit_floor = rng.random() < 0.5
         for r in range(rows):
             wy = tt + gy * 0.8 + r * gy

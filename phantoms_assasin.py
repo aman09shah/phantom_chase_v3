@@ -62,7 +62,7 @@ from phantom_chase.reading import PlayReading
 from phantom_chase.sprites import (RUNNER_AX, RUNNER_AY, RUNNER_FRAMES, RUNNER_H, RUNNER_STRIDE_PX,
                                    RUNNER_W, runner_joints, runner_frame, runner_pose)
 from phantom_chase.sprites import (ANCHOR_X, ANCHOR_Y, FACE_CENTRE, FACE_SIZE, PHANTOM_FPS, PHANTOM_FRAMES,
-                                   SPRITE_W, VOID as PHANTOM_VOID, crouch_scale, crouch_step, eye_positions,
+                                   SPRITE_H, SPRITE_W, VOID as PHANTOM_VOID, crouch_scale, crouch_step, eye_positions,
                                    phantom_frame, phantom_parts)
 from phantom_chase.anim import (Track, in_cubic, in_out_cubic, in_quad, out_back, out_cubic, out_expo,  # noqa: E402
                                 out_quad, window)
@@ -6959,28 +6959,72 @@ class MenuSystem:
         out.fill(tuple(round(c * k) for c in MenuSystem.BLACK), special_flags=pygame.BLEND_RGB_ADD)
         return out
 
-    @functools.lru_cache(maxsize=160)
-    def _leaning_phantom(self, frame, lean, tone=0):
-        """The Phantom's frame at the menu's size, leaning forward *lean* steps about its feet,
-        in *tone* (see _tone).  Returns it and where its feet are in it."""
-        scale = self.MENU_SPRITE
-        big = self._tone(self._menu_sprite(phantom_frame((150, 30, 45), NEON_RED, frame, 0), scale), tone)
-        angle = -self.LEAN_DEG * lean / self.LEAN_STEPS
-        w, h = big.get_size()
-        feet = (ANCHOR_X * scale, ANCHOR_Y * scale)
-        if not lean:
-            return big, feet
-        turned = gfx.wrap(pygame.transform.rotate(big, angle))
-        tw, th = turned.get_size()
-        vx, vy = self._lean_point(feet[0] - w / 2, feet[1] - h / 2, angle)
-        return turned, (tw / 2 + vx, th / 2 + vy)
+    PHANTOM_SS = 2                  # the menu's Phantom is drawn this many times over size and brought down
+    PHANTOM_EDGE = 2.2              # ...with its neon edge this many game px wide: the run frame's weight
 
-    @functools.lru_cache(maxsize=48)
+    @functools.lru_cache(maxsize=320)
+    def _leaning_phantom(self, frame, lean, tone=0):
+        """The Phantom at the menu's size, leaning *lean* steps, in *tone*: _phantom_shape in a tone."""
+        art, at = self._phantom_shape(frame, lean)
+        return self._tone(art, tone), at
+
+    def prepare_chase(self):
+        """Make the Phantom's shapes now, on a black screen: each is drawn at twice the size and
+        brought down, and made in the middle of its first surge they were a stall."""
+        for frame in range(PHANTOM_FRAMES):
+            for lean in range(self.LEAN_STEPS + 1):
+                self._phantom_shape(frame, lean)
+
+    @functools.lru_cache(maxsize=96)
+    def _phantom_shape(self, frame, lean):
+        """The Phantom at the menu's size, leaning forward *lean* steps about its feet.  Returns it
+        and where its feet are in it.  Made once for each frame and lean.
+
+        Drawn from its own shapes (phantom_big) at twice the size and brought down, with the lean,
+        in one filtered step: the run's 1x frame blown up half again was soft, and turned with
+        transform.rotate, which does not filter, its outline went to steps."""
+        k = self.MENU_SPRITE * self.PHANTOM_SS
+        pad = 12 * k
+        canvas = gfx.surface((SPRITE_W * k + 2 * pad, SPRITE_H * k + 2 * pad), pygame.SRCALPHA)
+        canvas.fill((0, 0, 0, 0))
+        feet = (ANCHOR_X * k + pad, ANCHOR_Y * k + pad)
+        phantom_big(canvas, feet, k, frame, eyes=0, body=PHANTOM_BODY)
+        # phantom_big's lines are weighed for close-ups; at this size its neon edge came out half
+        # the weight of the run's own frame and the figure read thin.  Stroked again at that weight,
+        # with the joints filled round so the thick line has no notches at its corners.
+        outline, arm, claws, _ = phantom_parts(frame)
+        def at(p):
+            return (feet[0] + p[0] * k, feet[1] + p[1] * k)
+        w = self.PHANTOM_EDGE * self.PHANTOM_SS
+        for shape, closed in ((outline, True), (arm, True)) + tuple((c, False) for c in claws):
+            pts = [at(p) for p in shape]
+            gfx.lines(canvas, NEON_RED, closed, pts, round(w))
+            for pt in pts:
+                gfx.circle(canvas, NEON_RED, pt, w / 2)
+        for y in (-16, -10):
+            gfx.line(canvas, (200, 40, 60), at((-13, y)), at((8, y)), round(w * 0.6))
+        angle = -self.LEAN_DEG * lean / self.LEAN_STEPS
+        s = gfx.scale
+        w, h = pygame.Surface.get_size(canvas)
+        if lean:
+            small = pygame.transform.rotozoom(canvas, angle, 1 / self.PHANTOM_SS)
+        else:
+            small = pygame.transform.smoothscale(canvas, (round(w / self.PHANTOM_SS), round(h / self.PHANTOM_SS)))
+        tw, th = small.get_size()
+        vx, vy = self._lean_point(feet[0] * s - w / 2, feet[1] * s - h / 2, angle)
+        at = ((tw / 2 + vx / self.PHANTOM_SS) / s, (th / 2 + vy / self.PHANTOM_SS) / s)
+        return gfx.wrap(small), at
+
+    @functools.lru_cache(maxsize=96)
     def _droid_tone(self, step, tone=0):
-        """The droid's frame at the menu's size in *tone*, and where its feet are in it."""
+        """The droid at the menu's size in *tone*, and where its feet are in it.  Asked of
+        runner_frame at that size -- it is drawn four times over and brought down -- rather than
+        the run's 72x76 frame blown up, which was a thumbnail scaled up, and looked it."""
         me = self.MENU_PLAYER_SPRITE
-        big = self._menu_sprite(runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step), me)
-        return self._tone(big, tone), (RUNNER_AX * me, RUNNER_AY * me)
+        big = runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step,
+                           out=(round(RUNNER_W * me), round(RUNNER_H * me)))
+        return self._tone(big, tone), (RUNNER_AX * me * round(RUNNER_W * me) / (RUNNER_W * me),
+                                       RUNNER_AY * me * round(RUNNER_H * me) / (RUNNER_H * me))
 
     BLACK_AT = 0.36                 # the searchlight's light on a figure where it turns black
 
@@ -7578,6 +7622,7 @@ class IntroScreen:
         # frame it first appears in: built there, it was a stall of a tenth of a second
         # right on the cut into its sight
         self.menu._menu_scene().prepare()
+        self.menu.prepare_chase()
         self.menu._menu_cache()
         self.start_time = time.time()
 

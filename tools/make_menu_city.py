@@ -173,18 +173,6 @@ def bake_sky():
     moon[edge] = np.maximum(moon[edge], np.array((240, 248, 255)) * (0.75 + 0.25 * lam[edge, None]))
     rgb[inside] = rgb[inside] * (1 - disc[inside][:, None]) + np.clip(moon, 0, 255) * disc[inside][:, None]
 
-    # Two thin bars of cloud across its lower half, moonlit along their tops
-    for (cy, thick, x0, x1) in ((MOON[1] + 14, 3.5, MOON[0] - 130, MOON[0] + 110),
-                               (MOON[1] + 29, 4.5, MOON[0] - 80, MOON[0] + 180)):
-        xs = np.arange(R(x0), R(x1))
-        taper = np.sin(np.pi * (xs - R(x0)) / (R(x1) - R(x0))) ** 0.7
-        for yy_ in range(R(cy - thick), R(cy + thick)):
-            k = 1 - abs(yy_ - R(cy)) / R(thick)
-            a = (k ** 0.8) * 0.8 * taper
-            rgb[xs, yy_] = rgb[xs, yy_] * (1 - a[:, None]) + np.array((40, 44, 92)) * a[:, None]
-        top = R(cy - thick * 0.6)
-        rgb[xs, top] += np.array((90, 110, 150)) * taper[:, None] * 0.8
-
     # Stars, only high and only a few: it is a city sky
     srng = random.Random(5)
     for _ in range(70):

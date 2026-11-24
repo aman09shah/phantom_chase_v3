@@ -24,7 +24,7 @@ def test_it_times_menu_sections_and_gameplay_statements_then_restores_the_method
 
     menu = results["main menu"]["sections_ms"]
     assert any("THE CITY" in label for label in menu)
-    assert any("SCANLINES" in label for label in menu)
+    assert any("VIGNETTE" in label for label in menu)          # the last section, as well as the first
     assert any("self.background.draw" in label for label in results["gameplay"]["sections_ms"])
     assert results["calibration"]["fullscreen_alpha_blit_ms"] > 0
     assert game.MenuSystem._draw_main_menu is menu_draw

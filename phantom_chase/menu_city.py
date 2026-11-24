@@ -230,6 +230,14 @@ class MenuCity:
                 out[name] = img
             # Behind a page the towers are held back a little further: pale, with their lit windows
             # and signs, they showed through the page's dim behind the edges and lines of its cards
+            # ...and the moon is taken out of the sky: on PLAY it sat between the difficulty
+            # buttons, and the spire against it under the H of HARD
+            sky = out['sky'].copy()
+            r = MOON[2] * 3.2
+            box = pygame.Rect(round((MOON[0] - r) * s), 0, round(2 * r * s), round((MOON[1] + r) * s))
+            clean = pygame.transform.scale(sky.subsurface((round(200 * s), 0, 1, box.bottom)), (box.w, box.bottom))
+            sky.blit(clean, box.topleft)
+            out['sky_quiet'] = sky
             for name in ('far', 'midfar', 'mid', 'near'):
                 quiet = out[name].copy()
                 # the near band's lit parts are its signs and frontages, which read as lettering
@@ -265,15 +273,16 @@ class MenuCity:
     def draw(self, surface, cam_x, t, game_time=0, world_x=None):
         s = gfx.scale
         art = self._art()
-        pygame.Surface.blit(surface, art['sky'], (0, 0))
+        pygame.Surface.blit(surface, art['sky_quiet' if self.quiet else 'sky'], (0, 0))
         self._tiled(surface, art['cloud'], (t * 7 + cam_x * 0.02) * s, round(CLOUD_BAND[1] * s))
-        self._draw_veil(surface, t)
+        if not self.quiet:                           # behind a page there is no moon to veil
+            self._draw_veil(surface, t)
         if not self.quiet:
             self._draw_ping(surface, t)
         at = self.meta.get('spire')                  # the spire stands in front of both
-        if at is not None and 'spire' in art:
+        if at is not None and 'spire' in art and not self.quiet:
             pygame.Surface.blit(surface, art['spire'], gfx.pt(at))
-        self._draw_lens(surface, t)
+            self._draw_lens(surface, t)
         for spec in BANDS:
             name = spec['name']
             img = art.get(name + '_quiet', art[name]) if self.quiet else art[name]
@@ -326,8 +335,8 @@ class MenuCity:
         w, h = bank.get_size()
         r = MOON[2]
         drift = 4 * math.sin(t * 0.17)
-        x = MOON[0] - r * 1.9 + (1 - cover) * r * self.VEIL_SLIDE + drift     # its leading edge
-        gfx.blit(surface, bank, (x - w * 0.08, MOON[1] - h * 0.5 + 6))
+        x = MOON[0] - r * 1.6 + (1 - cover) * r * self.VEIL_SLIDE + drift     # where its dense body starts
+        gfx.blit(surface, bank, (x - w * 0.2, MOON[1] - h * 0.5))
 
     RING_S = 1.8                    # how long the lens's ring takes to spread and fade...
     RING_R = 118                    # ...and how wide it gets: never past the top of the frame
@@ -615,15 +624,20 @@ def _glow_step(w, h, rgb, step):
 
 @functools.lru_cache(maxsize=48)
 def soft_glow(w, h, rgb):
-    """A soft ellipse of light, black where it is dark, for adding on."""
-    surf = gfx.surface((w, h))
-    steps = max(12, min(48, int(max(w, h) * gfx.scale / 6)))   # fine enough steps that no ring shows
-    for i in range(steps):
-        k = 1 - i / steps
-        layer = gfx.surface((w, h))
-        gfx.ellipse(layer, tuple(round(c / steps) for c in rgb), ((w - w * k) / 2, (h - h * k) / 2, w * k, h * k))
-        gfx.blit(surf, layer, special_flags=pygame.BLEND_RGB_ADD)
-    return surf
+    """A soft ellipse of light, black where it is dark, for adding on: brightest in the middle and
+    falling away smoothly to nothing at its edge.  Worked out per pixel and dithered -- built as
+    nested ellipses, a dozen of them, it showed as rings round anything small and bright."""
+    s = gfx.scale
+    pw, ph = max(1, round(w * s)), max(1, round(h * s))
+    xs = (np.arange(pw) + 0.5) / pw * 2 - 1
+    ys = (np.arange(ph) + 0.5) / ph * 2 - 1
+    r = np.sqrt(xs[:, None] ** 2 + ys[None, :] ** 2)
+    k = np.clip(1 - r, 0, 1) ** 1.25
+    k = k * k * (3 - 2 * k) * 0.5 + k * 0.5
+    noise = np.random.default_rng(pw * 131 + ph).random((pw, ph)) - 0.5
+    rgb_a = np.stack([np.clip(k * c + noise, 0, 255) for c in rgb], axis=-1).astype(np.uint8)
+    return gfx.wrap(pygame.surfarray.make_surface(rgb_a))
+
 
 
 @functools.lru_cache(maxsize=24)
@@ -652,30 +666,28 @@ def beam_shaft(sx, level, scale):
 
 @functools.lru_cache(maxsize=2)
 def _moon_cloud(scale):
-    w, h = round(MOON[2] * 6 * scale), round(MOON[2] * 2.6 * scale)
+    """A bank of cloud built out of puffs: billowing along its top, ragged at its leading (left)
+    end where the puffs thin out and break up, and dense enough in its body to hide the moon --
+    rim and all -- when it lies over it."""
+    w, h = round(MOON[2] * 6 * scale), round(MOON[2] * 3.6 * scale)
     rng = np.random.default_rng(23)
-    xs = np.linspace(0, 1, w)[:, None]
-    ys = np.linspace(0, 1, h)[None, :]
-    # A bank, flat underneath and billowing on top, with a ragged leading (left) edge
-    n = np.zeros((w, h))
-    for octave, amp in ((5, 1.0), (11, 0.5), (23, 0.25)):
-        gx = rng.random((octave + 2, octave + 2))
-        ix = np.clip((xs * octave).astype(int), 0, octave)
-        iy = np.clip((ys * octave).astype(int), 0, octave)
-        fx = xs * octave - ix
-        fy = ys * octave - iy
-        fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
-        a, b_ = gx[ix, iy], gx[ix + 1, iy]
-        c, d = gx[ix, iy + 1], gx[ix + 1, iy + 1]
-        n += amp * ((a + (b_ - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy)
-    n /= 1.75
-    body = np.clip((ys - (0.36 - 0.34 * n)) * 6, 0, 1) * np.clip((0.94 - ys) * 9, 0, 1)
-    edge = np.clip((xs - 0.06 - 0.12 * n) * 9, 0, 1) * np.clip((1.0 - xs) * 4, 0, 1)
-    alpha = np.clip(body * edge * (0.7 + 0.5 * n), 0, 0.93)
-    lit = np.clip(1 - (ys - (0.36 - 0.34 * n)) * 5, 0, 1)          # moonlight on its upper edge
+    xs = np.arange(w)[:, None] / scale
+    ys = np.arange(h)[None, :] / scale
+    dens = np.zeros((w, h))
+    W, H = w / scale, h / scale
+    for _ in range(190):
+        u = rng.random() ** 0.7                                # more of them toward the back
+        cx = W * (0.04 + 0.94 * u)
+        size = MOON[2] * rng.uniform(0.25, 0.55) * (0.45 + 0.55 * min(1.0, u * 3))   # small at the ragged end
+        cy = H * rng.uniform(0.28, 0.74) - size * 0.2
+        dens += np.exp(-(((xs - cx) / (size * 1.3)) ** 2 + ((ys - cy) / size) ** 2))
+    alpha = np.clip((dens - 0.35) * 1.6, 0, 1)
+    alpha = alpha * alpha * (3 - 2 * alpha) * 0.985
+    # lit by the moon along the tops of its puffs: where density is rising toward the top
+    lit = np.clip(np.diff(dens, axis=1, prepend=dens[:, :1]) * -6 * scale, 0, 1)
     rgb = np.empty((w, h, 3))
-    for i, (dark, light) in enumerate(((22, 120), (26, 128), (52, 170))):
-        rgb[..., i] = dark + (light - dark) * lit * 0.55
+    for i, (dark, light) in enumerate(((20, 120), (24, 130), (48, 172))):
+        rgb[..., i] = dark + (light - dark) * lit * 0.6
     surf = pygame.Surface((w, h), pygame.SRCALPHA)
     pygame.surfarray.blit_array(surf, rgb.astype(np.uint8))
     a_ = pygame.surfarray.pixels_alpha(surf)
@@ -705,6 +717,8 @@ def lens_ring(r, level):
     rng = np.random.default_rng(r)
     phase = rng.uniform(0, 6.28, 3)
     width = 1.2 + 2.6 * (0.5 + 0.5 * np.sin(ang * 3 + phase[0])) * (0.6 + 0.4 * np.sin(ang * 7 + phase[1]))
+    # a wave front through smog, not a drawn circle: its radius wanders round it
+    dist = dist / (1 + 0.07 * np.sin(ang * 2 + phase[2]) + 0.04 * np.sin(ang * 5 + phase[0] * 1.7))
     toward = 0.45 + 0.55 * np.clip(np.cos(ang - 2.2), 0, 1)           # down and to the left
     lum = np.exp(-((dist - r) / width) ** 2) * toward * level / 10
     rgb = np.zeros((size, size, 3), np.uint8)
@@ -793,12 +807,14 @@ def board_frame(kind, w, h, state, look=0, heat=0):
     surf = gfx.surface((w, h), pygame.SRCALPHA)
     if kind == 0:
         hot = heat / 4
-        gfx.rect(surf, (int(40 + 60 * hot), 4, int(14 + 10 * hot), 235), (0, 0, w, h))
+        # Between surges the screen is all but dark -- two eyes in a hood, watching -- so it does not
+        # pull the eye from the street; it burns red as the Phantom surges
+        gfx.rect(surf, (int(12 + 88 * hot), int(3 + 1 * hot), int(9 + 15 * hot), 240), (0, 0, w, h))
         for y in range(0, h, 3):
-            gfx.line(surf, (int(70 + 70 * hot), int(10 + 10 * hot), 24, 255), (0, y), (w, y), 1)
+            gfx.line(surf, (int(22 + 118 * hot), int(5 + 15 * hot), int(14 + 10 * hot), 255), (0, y), (w, y), 1)
         cx, cy = w / 2 + look * 0.8, h * 0.52
         # a hood's outline, and the eyes in it
-        gfx.polygon(surf, (int(120 + 100 * hot), 16, 40, 255), [(cx - 26, h), (cx - 18, cy - 18), (cx, cy - 27),
+        gfx.polygon(surf, (int(48 + 172 * hot), int(8 + 8 * hot), int(18 + 22 * hot), 255), [(cx - 26, h), (cx - 18, cy - 18), (cx, cy - 27),
                                                                  (cx + 18, cy - 18), (cx + 26, h)])
         gfx.polygon(surf, (20, 2, 8, 255), [(cx - 18, h), (cx - 13, cy - 12), (cx, cy - 19),
                                              (cx + 13, cy - 12), (cx + 18, h)])
@@ -808,7 +824,7 @@ def board_frame(kind, w, h, state, look=0, heat=0):
             ex2 = cx + ex + look * 0.9
             gfx.ellipse(surf, (255, int(150 - 60 * hot), 40, int(120 + 100 * hot)), (ex2 - 6 - hot * 2, cy - eh - hot, 12 + hot * 4, eh * 2 + hot * 2))
             gfx.ellipse(surf, (255, int(210 + 45 * hot), int(80 + 140 * hot), 255), (ex2 - 3.5, cy - eh / 2, 7, eh))
-        edge = (255, int(50 + 120 * hot), int(80 + 100 * hot), 255)
+        edge = (int(120 + 135 * hot), int(24 + 146 * hot), int(40 + 140 * hot), 255)
     else:
         gfx.rect(surf, (2, 22, 34, 235), (0, 0, w, h))
         for y in range(0, h, 3):

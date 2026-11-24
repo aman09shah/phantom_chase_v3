@@ -6868,13 +6868,13 @@ class MenuSystem:
         # time to.  It winds up for it -- leaning in, its eyes burning, its wake torn longer --
         # and the street flashes red under it as it lands.
         close = menu_city.closeness(t)
-        px = rx - self.MENU_GAP_PX - int(self.MENU_SURGE_PX * (1 - close))
+        px = self._phantom_x(t)
         wind = max(0.0, min(1.0, (close - 0.45) / 0.55))
         wind = wind * wind * (3 - 2 * wind)
         frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
         step = int(cam / RUNNER_STRIDE_PX) % RUNNER_FRAMES
-        lit_p = 0.0 if city.quiet else menu_city.light_on(px, t)
-        lit_r = 0.0 if city.quiet else menu_city.light_on(rx, t)
+        lit_p = 0.0 if city.quiet else self._black(self._phantom_x, t)
+        lit_r = 0.0 if city.quiet else self._black(lambda _: rx, t)
         self._menu_chase_now = (px, frame, step, lit_p, lit_r)
 
         self._draw_menu_streaks(surface, t, px - ANCHOR_X * scale + 14, y - 100, y - 26, NEON_RED,
@@ -6901,33 +6901,24 @@ class MenuSystem:
                              (px - 34 - 110 * burst - length, sy))
         gfx.blit(surface, alpha_ellipse(int(56 * scale), 8, (0, 0, 0, 70)), (px - 28 * scale, y - 3))
         lean = round(wind * self.LEAN_STEPS)
-        art, at = self._leaning_phantom(frame, lean)
-        gfx.blit(surface, art, (px - at[0], y - at[1]))
-        if lit_p > 0.03:                            # the searchlight behind it: a black shape, rimmed red
-            self._backlit(surface, lambda tone: self._leaning_phantom(frame, lean, tone), (px, y), lit_p)
-        # The eyes are drawn over the sprite rather than baked into it, so without
-        # them the hood has two empty sockets and the whole figure reads as a blob.
-        burn = int(abs(math.sin(t * 2.2)) * 70 * (1 - wind) + 150 * wind)
+        self._draw_backlit(surface, lambda tone: self._leaning_phantom(frame, lean, tone), (px, y), lit_p)
+        # The eyes are drawn over the sprite rather than baked into it, so without them the hood
+        # has two empty sockets.  The game's lidded slits with a hot core, their light shaped like
+        # them, opening and burning hotter as it surges; still burning when it is a black shape.
         angle = -self.LEAN_DEG * lean / self.LEAN_STEPS
-        for ex, ey in eye_positions(0):
+        for (ex, ey), brow in zip(eye_positions(0), (1, -1)):
             ox, oy = self._lean_point(ex * scale, ey * scale, angle)
             eye = (px + ox, y + oy)
-            box = int(15 * scale * (1 + 0.25 * wind))
-            gfx.blit(surface, glow_circle(box, box // 2, (255, int(190 - 110 * wind), 60, min(170, 70 + burn))),
-                     (eye[0] - box // 2, eye[1] - box // 2))
-            gfx.circle(surface, (255, min(255, 150 + burn // 2), 40), eye, int(3.4 * scale))
-            gfx.circle(surface, (255, 255, 210), eye, int(1.5 * scale))
+            slit_eye(surface, eye, 2.3 * scale * (1 + 0.25 * wind), brow, wind)
 
         # Its hover is tied to the scroll, so the cycle keeps step with the street.
         self._draw_menu_streaks(surface, t, rx - RUNNER_AX * me + 10, y - 92, y - 30, NEON_CYAN, 4)
         pool = ground_pool(int(130 * me), 26, (0, 95, 110))
         gfx.blit(surface, pool, (rx - 65 * me, y - 13), special_flags=pygame.BLEND_RGB_ADD)
         gfx.blit(surface, alpha_ellipse(int(46 * me), 8, (0, 0, 0, 65)), (rx - 23 * me, y - 3))
-        droid = runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step)
-        self._blit_menu_sprite(surface, droid, (rx, y), RUNNER_AX, RUNNER_AY, me)
-        if lit_r > 0.03:                            # caught in it from behind: black, rimmed, its visor burning
-            self._backlit(surface, lambda tone: self._droid_tone(step, tone), (rx, y), lit_r)
-            k = self._black(lit_r)
+        self._draw_backlit(surface, lambda tone: self._droid_tone(step, tone), (rx, y), lit_r)
+        k = lit_r
+        if k > 0:                                   # caught in it from behind: its visor still burning
             vx, vy = rx + 4, y - 61
             gfx.blit(surface, menu_city.glow_at(20, 10, (220, 50, 140), k), (vx - 10, vy - 5),
                      special_flags=pygame.BLEND_RGB_ADD)
@@ -6948,20 +6939,30 @@ class MenuSystem:
     RIM = (255, 56, 84)             # ...and the light catching its top and back edges
     RIM_PX = 1.6                    # how thick that edge is, in the game's pixels
 
+    BLACK_STEPS = 6                 # the figure's colour, lit to black, in this many steps
+
     @staticmethod
     def _tone(big, tone):
-        """*big* as it is, or as a flat shape -- 'black' or 'rim' -- keeping its outline."""
+        """*big* as it is (0), its colour taken *tone* steps of BLACK_STEPS toward black -- one
+        opaque figure, its own alpha kept, never two laid one over the other -- or 'rim', the flat
+        red of the light round its edge."""
         if not tone:
             return big
         out = big.copy()
-        out.fill((0, 0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        out.fill(MenuSystem.BLACK if tone == 'black' else MenuSystem.RIM, special_flags=pygame.BLEND_RGB_ADD)
+        if tone == 'rim':
+            out.fill((0, 0, 0), special_flags=pygame.BLEND_RGB_MULT)
+            out.fill(MenuSystem.RIM, special_flags=pygame.BLEND_RGB_ADD)
+            return out
+        k = tone / MenuSystem.BLACK_STEPS
+        keep = round(255 * (1 - k))
+        out.fill((keep, keep, keep), special_flags=pygame.BLEND_RGB_MULT)
+        out.fill(tuple(round(c * k) for c in MenuSystem.BLACK), special_flags=pygame.BLEND_RGB_ADD)
         return out
 
     @functools.lru_cache(maxsize=160)
-    def _leaning_phantom(self, frame, lean, tone=''):
+    def _leaning_phantom(self, frame, lean, tone=0):
         """The Phantom's frame at the menu's size, leaning forward *lean* steps about its feet,
-        in *tone* ('' itself, 'black' or 'rim').  Returns it and where its feet are in it."""
+        in *tone* (see _tone).  Returns it and where its feet are in it."""
         scale = self.MENU_SPRITE
         big = self._tone(self._menu_sprite(phantom_frame((150, 30, 45), NEON_RED, frame, 0), scale), tone)
         angle = -self.LEAN_DEG * lean / self.LEAN_STEPS
@@ -6975,74 +6976,101 @@ class MenuSystem:
         return turned, (tw / 2 + vx, th / 2 + vy)
 
     @functools.lru_cache(maxsize=48)
-    def _droid_tone(self, step, tone=''):
+    def _droid_tone(self, step, tone=0):
         """The droid's frame at the menu's size in *tone*, and where its feet are in it."""
         me = self.MENU_PLAYER_SPRITE
         big = self._menu_sprite(runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', step), me)
         return self._tone(big, tone), (RUNNER_AX * me, RUNNER_AY * me)
 
+    BLACK_AT = 0.36                 # the searchlight's light on a figure where it turns black
+
+    def _phantom_x(self, t):
+        """Where the Phantom is on the street at *t*: drifting, and surging to a body's length."""
+        return self.MENU_RUNNER_X - self.MENU_GAP_PX - int(self.MENU_SURGE_PX * (1 - menu_city.closeness(t)))
+
     @staticmethod
-    def _black(light):
-        """How far into a black shape a figure is with *light* behind it: none below 0.2, all the way
-        from 0.5 -- quickly, since half of it is a muddy figure neither lit nor dark."""
-        k = max(0.0, min(1.0, (light - 0.2) / 0.3))
-        return k * k * (3 - 2 * k)
+    def _black(x, t):
+        """How far into a black shape a figure is at *t*, standing at *x*(t): 0, 1/3, 2/3 or 1 -- the
+        share of the frames before, at and after *t* that it has the light behind it.  So any change
+        takes two frames between lit and black, however fast or slowly the light crosses it: a ramp
+        on the light itself took a fifth of a second on the Phantom, a figure neither lit nor dark."""
+        return sum(menu_city.light_on(x(t + d / 60), t + d / 60) >= MenuSystem.BLACK_AT for d in (-1, 0, 1)) / 3
 
-    def _backlit(self, surface, art, feet, light):
-        """A figure with the searchlight behind it: a thin red edge along its top and back where the
-        light comes round it, and the figure itself going black."""
-        k = self._black(light)
-        rim, at = art('rim')
-        black, _ = art('black')
-        r = self.RIM_PX
-        rim.set_alpha(int(255 * k))
-        for dx, dy in ((-r, -r), (0, -r), (-r, 0)):
-            gfx.blit(surface, rim, (feet[0] - at[0] + dx, feet[1] - at[1] + dy))
-        rim.set_alpha(255)
-        black.set_alpha(int(255 * k))
-        gfx.blit(surface, black, (feet[0] - at[0], feet[1] - at[1]))
-        black.set_alpha(255)
+    def _draw_backlit(self, surface, art, feet, light):
+        # *light* here is how black the figure is, 0..1 (_black)
+        """A figure, lit as it is or with the searchlight behind it: then a thin red edge along its
+        top and back where the light comes round it, and the figure itself one opaque shape whose
+        colour has gone toward black."""
+        tone = round(light * self.BLACK_STEPS)
+        figure, at = art(tone)
+        if tone:
+            rim, _ = art('rim')
+            r = self.RIM_PX
+            rim.set_alpha(round(255 * tone / self.BLACK_STEPS))
+            for dx, dy in ((-r, -r), (0, -r), (-r, 0)):
+                gfx.blit(surface, rim, (feet[0] - at[0] + dx, feet[1] - at[1] + dy))
+            rim.set_alpha(255)
+        gfx.blit(surface, figure, (feet[0] - at[0], feet[1] - at[1]))
 
-    SHADOW_STRETCH = 1.7            # how far down the road a shadow reaches, against the figure's height
-    SHADOW_SPREAD = 1.1             # how much wider it is where it reaches us than at the feet
-    SHADOW_FADE = 0.8               # ...and how much fainter
+    SHADOW_STRETCH = 2.4            # how far down the road a shadow reaches, against the figure's height
+    SHADOW_WIDTH = 0.8              # how wide it is at the feet, against the figure
+    SHADOW_SPREAD = 0.45            # how much wider it is where it reaches us
+    SHADOW_FADE = 0.7               # ...and how much fainter
+    SHADOW_SHEAR_PER_PX = 1 / 640   # its lean away from the spire, per px the figure stands from it
 
-    @functools.lru_cache(maxsize=96)
-    def _road_shadow(self, kind, frame, scale):
-        """A figure's shadow thrown toward us along the wet road by the light behind it: its shape
-        upside down from where it meets the road, widening and fading as it comes nearer, soft at
-        its edges.  Returns it, its soft margin, half its width, and where its middle is against the figure's feet."""
+    @functools.lru_cache(maxsize=160)
+    def _road_shadow(self, kind, frame, scale, shear):
+        """A figure's shadow down the wet road toward us, from the searchlight behind it: a hard
+        light's, so sharp and dark where it leaves the feet, softening and fading as it comes nearer,
+        narrow and long, and leaning *shear* px across for each px down, away from the light.
+        Returns it and, in game units, where the feet are in it."""
         sprite = (phantom_frame((150, 30, 45), NEON_RED, frame, 0) if kind == 'phantom'
                   else runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', frame))
         s = gfx.scale
         body = pygame.Surface.get_bounding_rect(sprite)          # the drawn shape, without its margin
         sprite = pygame.Surface.subsurface(sprite, body)
         w, h = body.size
-        shape = pygame.transform.smoothscale(sprite, (max(1, round(w * scale)), max(1, round(h * scale * self.SHADOW_STRETCH))))
-        shape = pygame.transform.flip(shape, False, True)
+        sw = max(1, round(w * scale * self.SHADOW_WIDTH))
+        sh = max(1, round(h * scale * self.SHADOW_STRETCH))
+        shape = pygame.transform.flip(pygame.transform.smoothscale(sprite, (sw, sh)), False, True)
         shape.fill((0, 0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        shape.fill((10, 4, 16), special_flags=pygame.BLEND_RGB_ADD)
-        sw, sh = shape.get_size()
-        pad = round(12 * s)
-        wide = round(sw * (1 + self.SHADOW_SPREAD))
-        out = pygame.Surface((wide + pad * 2, sh + pad * 2), pygame.SRCALPHA)
-        out.fill((10, 4, 16, 0))
-        strips = 28
-        for i in range(strips):                         # row by row, wider and fainter toward us
-            v = i / strips
-            top, bottom = round(sh * v), round(sh * (i + 1) / strips)
+        shape.fill((8, 3, 12), special_flags=pygame.BLEND_RGB_ADD)
+        reach = abs(shear) * sh
+        pad = round(10 * s)
+        wide = round(sw * (1 + self.SHADOW_SPREAD) + reach + pad * 2)
+        tall = sh + pad * 2
+        x0 = pad + (reach if shear < 0 else 0) + sw * self.SHADOW_SPREAD / 2      # the feet's middle, less half
+        sharp = pygame.Surface((wide, tall), pygame.SRCALPHA)
+        sharp.fill((8, 3, 12, 0))
+        strips = 40
+        for i in range(strips):                         # row by row: wider, fainter and further across
+            v = (i + 0.5) / strips
+            top, bottom = round(sh * i / strips), round(sh * (i + 1) / strips)
             if bottom <= top:
                 continue
             row = shape.subsurface((0, top, sw, bottom - top))
             rw = max(1, round(sw * (1 + self.SHADOW_SPREAD * v)))
             row = pygame.transform.smoothscale(row, (rw, bottom - top))
             row.set_alpha(round(255 * (1 - self.SHADOW_FADE * v)))
-            out.blit(row, (pad + (wide - rw) / 2, pad + top))
-        ow, oh = out.get_size()
-        tiny = pygame.transform.smoothscale(out, (max(1, ow // 5), max(1, oh // 5)))
-        soft = gfx.wrap(pygame.transform.smoothscale(tiny, (ow, oh)))
+            sharp.blit(row, (x0 + (sw - rw) / 2 + shear * top, pad + top))
+        tiny = pygame.transform.smoothscale(sharp, (max(1, wide // 6), max(1, tall // 6)))
+        soft = pygame.transform.smoothscale(tiny, (wide, tall))
+        # Sharp at the feet, soft further off: the two laid one into the other down its length
+        out = pygame.Surface((wide, tall), pygame.SRCALPHA)
+        out.fill((8, 3, 12, 0))
+        bands = 16
+        for i in range(bands):
+            v = i / (bands - 1)
+            top, bottom = round(tall * i / bands), round(tall * (i + 1) / bands)
+            for src, k in ((sharp, 1 - v), (soft, v)):
+                if k <= 0:
+                    continue
+                part = src.subsurface((0, top, wide, bottom - top)).copy()
+                part.set_alpha(round(255 * k))
+                out.blit(part, (0, top))
+        feet_x = (x0 + sw / 2) / s
         centre = (body.centerx / s - (ANCHOR_X if kind == 'phantom' else RUNNER_AX)) * scale
-        return soft, pad / s, (wide / s) / 2 + pad / s, centre
+        return gfx.wrap(out), (feet_x - centre, pad / s)
 
     def _draw_menu_shadows(self, surface, t):
         """The two of them, when the searchlight is behind them: their shadows down the road at us.
@@ -7053,21 +7081,21 @@ class MenuSystem:
         if geo is None:
             return
         px, frame, step, lit_p, lit_r = now
-        spot = geo[1][0]
         y = self.MENU_STREET
-        for kind, x, f, k, scale, ax in (('phantom', px, frame, lit_p, self.MENU_SPRITE, ANCHOR_X),
-                                         ('droid', self.MENU_RUNNER_X, step, lit_r, self.MENU_PLAYER_SPRITE, RUNNER_AX)):
-            if k < 0.03:
+        for kind, x, f, k, scale in (('phantom', px, frame, lit_p, self.MENU_SPRITE),
+                                     ('droid', self.MENU_RUNNER_X, step, lit_r, self.MENU_PLAYER_SPRITE)):
+            black = k
+            if black <= 0:
                 continue
-            shadow, pad, half, centre = self._road_shadow(kind, f, scale)
-            black = self._black(k)
-            lean = (x - spot) * 0.5                     # away from where the light comes down
+            shear = round((x - menu_city.SPIRE[0]) * self.SHADOW_SHEAR_PER_PX * 20) / 20
+            shadow, feet = self._road_shadow(kind, f, scale, shear)
             # Its own reflection goes where its shadow lies: a figure with the light behind it
             # mirrors nothing but black, and the red of it left there read as a dark reflection
-            gfx.blit(surface, self._reflection_hold(round(half * 2), round(HEIGHT - y), round(black * 10)),
-                     (x + centre - half + lean * 0.5, y + 1), special_flags=pygame.BLEND_RGB_MULT)
-            shadow.set_alpha(int(235 * black))
-            gfx.blit(surface, shadow, (x + centre - half + lean, y - pad + 1))
+            hw = 46 * scale
+            gfx.blit(surface, self._reflection_hold(round(hw * 2), round(HEIGHT - y), round(black * 10)),
+                     (x - hw, y + 1), special_flags=pygame.BLEND_RGB_MULT)
+            shadow.set_alpha(round(240 * black))
+            gfx.blit(surface, shadow, (x - feet[0], y - feet[1] + 1))
             shadow.set_alpha(255)
 
     @functools.lru_cache(maxsize=48)
@@ -7360,6 +7388,30 @@ def burning_eye(surf, at, r, brow=0):
 
     gfx.polygon(surf, EYE_AMBER, lidded(x, y, r))
     gfx.polygon(surf, (255, 250, 215), lidded(x, y + r * 0.18, r * 0.5))
+
+
+def slit_eye(surf, at, r, brow, heat=0.0):
+    """One of the Phantom's eyes at a figure's size: the lidded slit of burning_eye, with its light
+    shaped like the slit -- wide and flat, falling off softly -- where burning_eye's round glows,
+    made for close-ups, read at this size as two orange discs.  *heat* 0..1 burns it hotter."""
+    x, y = at
+    gw, gh = r * (5 + 2 * heat), r * (1.8 + 0.6 * heat)
+    gfx.blit(surf, menu_city.glow_at(round(gw), max(2, round(gh)), (255, 96, 24), 0.55 + 0.45 * heat),
+             (x - gw / 2, y - gh / 2), special_flags=pygame.BLEND_RGB_ADD)
+    inner, outer = (x + brow * r, y - r * 0.05), (x - brow * r, y - r * 0.8)
+    slope = (outer[1] - inner[1]) / (outer[0] - inner[0])
+
+    def lidded(cx, cy, rx, ry):
+        pts = []
+        for i in range(36):
+            a = 2 * math.pi * i / 36
+            px, py = cx + math.cos(a) * rx, cy + math.sin(a) * ry
+            pts.append((px, max(py, inner[1] + (px - inner[0]) * slope)))
+        return pts
+
+    gfx.polygon(surf, EYE_AMBER, lidded(x, y, r * 1.15, r))
+    core = (255, 250, 215) if heat < 0.5 else (255, 255, 245)
+    gfx.polygon(surf, core, lidded(x, y + r * 0.18, r * 0.6, r * 0.45))
 
 
 def phantom_big(surf, feet, k, frame, step=0, stretch=(1.0, 1.0), eyes=1.0, body=None, edge=None):

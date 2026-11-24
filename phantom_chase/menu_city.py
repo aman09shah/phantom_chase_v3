@@ -32,7 +32,7 @@ from phantom_chase.render import glow_circle
 # The scale each file is painted at, against the game's 1280x720: the sharp near bands at
 # twice it, for the sharpest render scale there is, and the hazy far ones and the sky -- soft
 # already, and a quarter of the bytes -- at less.
-BAKE = {'sky': 2, 'cloud': 1, 'mist': 1, 'haze': 1, 'far': 1, 'midfar': 1.5, 'mid': 1.5, 'near': 2}
+BAKE = {'sky': 2, 'spire': 2, 'cloud': 1, 'mist': 1, 'haze': 1, 'far': 1, 'midfar': 1.5, 'mid': 1.5, 'near': 2}
 STREET_Y = 634                  # MenuSystem.MENU_STREET: where every band stands
 MOON = (1072, 142, 44)          # its centre and radius: small and high, so the chase below wins the eye
 # The Phantom's spire, beyond the city, standing still against the moon: its x and its lens
@@ -197,7 +197,7 @@ class MenuCity:
 
     def __init__(self, images=None, meta=None):
         if images is None:
-            images = {name: pygame.image.load(_asset(f'{name}.png')) for name in ('sky', 'cloud', 'mist', 'haze')}
+            images = {name: pygame.image.load(_asset(f'{name}.png')) for name in ('sky', 'spire', 'cloud', 'mist', 'haze')}
             for spec in BANDS:
                 images[spec['name']] = pygame.image.load(_asset(f"band_{spec['name']}.png"))
         if meta is None:
@@ -232,7 +232,10 @@ class MenuCity:
             # and signs, they showed through the page's dim behind the edges and lines of its cards
             for name in ('far', 'midfar', 'mid', 'near'):
                 quiet = out[name].copy()
-                quiet.fill((160, 160, 172), special_flags=pygame.BLEND_RGB_MULT)
+                # the near band's lit parts are its signs and frontages, which read as lettering
+                # in among the page's own: held back further
+                k = (100, 100, 110) if name == 'near' else (160, 160, 172)
+                quiet.fill(k, special_flags=pygame.BLEND_RGB_MULT)
                 quiet.set_alpha(255, pygame.RLEACCEL)
                 out[name + '_quiet'] = quiet
             self._scaled, self._scaled_at = out, s
@@ -265,9 +268,12 @@ class MenuCity:
         pygame.Surface.blit(surface, art['sky'], (0, 0))
         self._tiled(surface, art['cloud'], (t * 7 + cam_x * 0.02) * s, round(CLOUD_BAND[1] * s))
         self._draw_veil(surface, t)
-        self._draw_lens(surface, t)
         if not self.quiet:
             self._draw_ping(surface, t)
+        at = self.meta.get('spire')                  # the spire stands in front of both
+        if at is not None and 'spire' in art:
+            pygame.Surface.blit(surface, art['spire'], gfx.pt(at))
+        self._draw_lens(surface, t)
         for spec in BANDS:
             name = spec['name']
             img = art.get(name + '_quiet', art[name]) if self.quiet else art[name]
@@ -278,9 +284,11 @@ class MenuCity:
                 self._draw_flicker(surface, name, band.get('flicker', ()), spec, cam_x, t)
             if name == 'midfar':
                 self._tiled(surface, art['haze'], (t * 11 + cam_x * 0.16) * s, round((MIST_BAND[1] - 70) * s))
-                self._draw_traffic(surface, t, self.LANES)
+                if not self.quiet:                       # cars crossed the pages' type
+                    self._draw_traffic(surface, t, self.LANES)
             if name == 'mid':
-                self._draw_boards(surface, band['signs'], spec, cam_x, t)
+                if not self.quiet:                       # and so did the boards, under HUNTER's lines
+                    self._draw_boards(surface, band['signs'], spec, cam_x, t)
                 if not self.quiet:                       # it crossed the cards' edges on the PLAY page
                     self._draw_train(surface, t)
                 self._tiled(surface, art['mist'], (t * 18 + cam_x * 0.36) * s + 700 * s, round(MIST_BAND[1] * s))
@@ -292,50 +300,53 @@ class MenuCity:
     def _draw_lens(self, surface, t):
         """The lens in the Phantom's spire: a dull ember, burning up as the Phantom surges."""
         x, y = SPIRE[0], SPIRE[1] + 4
-        k = 0.35 + 0.65 * flare(t)
+        k = 0.2 if self.quiet else 0.35 + 0.65 * flare(t)
         gfx.blit(surface, glow_at(60, 60, (150, 16, 30), k), (x - 30, y - 30),
                  special_flags=pygame.BLEND_RGB_ADD)
         gfx.circle(surface, (255, int(60 + 150 * k), int(40 + 60 * k)), (x, y), 2.2 + 1.2 * k)
 
-    VEIL = 0.82                     # how thickly the cloud lies over the moon between surges
+    VEIL_SLIDE = 3.2                # how far the cloud slides off the moon, in moon radii
 
-    def _draw_veil(self, surface, t):
-        """Cloud over the moon between surges, drawing off it as the Phantom surges: the moon and
-        the spire against it are the payoff of the beat, not a standing feature of the sky."""
+    def veil_now(self, t):
+        """How far the cloud is across the moon: 1 over it, 0 slid clear of it."""
+        if self.quiet:
+            return 1.0
         clear = flare(t)
         now = sweep(t)
         if now is not None:
             clear = max(clear, now[1])
-        k = self.VEIL * (1 - _smooth(clear))
-        if k <= 0.02:
-            return
-        veil = moon_veil(round(k * 12))
-        w, h = veil.get_size()
-        drift = 6 * math.sin(t * 0.13) + 70 * _smooth(clear)       # it slides off as it thins
-        gfx.blit(surface, veil, (MOON[0] - w / 2 + drift, MOON[1] - h / 2 + 4))
+        return 1 - _smooth(clear)
 
-    PING_S = 1.6                    # how long a ripple from the lens takes to spread and fade
-    PING_R = 300                    # ...and how far it gets
+    def _draw_veil(self, surface, t):
+        """A bank of cloud over the moon between surges, sliding off it as the Phantom surges: the
+        moon and the spire against it are the payoff of the beat, not a standing feature of the sky.
+        Its edge goes visibly across the disc; it is not a tint over the moon."""
+        cover = self.veil_now(t)
+        bank = moon_cloud()
+        w, h = bank.get_size()
+        r = MOON[2]
+        drift = 4 * math.sin(t * 0.17)
+        x = MOON[0] - r * 1.9 + (1 - cover) * r * self.VEIL_SLIDE + drift     # its leading edge
+        gfx.blit(surface, bank, (x - w * 0.08, MOON[1] - h * 0.5 + 6))
+
+    RING_S = 1.8                    # how long the lens's ring takes to spread and fade...
+    RING_R = 118                    # ...and how wide it gets: never past the top of the frame
 
     def _draw_ping(self, surface, t):
-        """On each surge the lens sends red ripples out across the sky, behind the towers: the
-        spire answering the Phantom, high in the frame where the hunt is otherwise not."""
+        """When the searchlight comes on, the lens sends one ring out across the sky behind the
+        spire: uneven, brightest toward the street it is looking at, fading as it goes."""
         near = hunt_near(t)
-        if near is None:
+        if near is None or not near[0] % 2:
             return
-        s = gfx.scale
-        x, y = SPIRE[0], SPIRE[1] + 4
-        for lag in (0.0, 0.3):
-            d = (t - near[1] + 0.25 - lag) / self.PING_S
-            if not 0 < d < 1:
-                continue
-            r = 8 + self.PING_R * (1 - (1 - d) ** 2)
-            k = (1 - d) ** 1.5
-            # Straight onto the sky, which the towers are then drawn over: the night blue there
-            # with the red added in, rather than a ring surface the size of the sky made each frame
-            for width, level in ((7, 0.25), (3, 0.6), (1, 1.0)):
-                c = (min(255, 8 + int(255 * k * level)), 14 + int(30 * k * level), 40 + int(50 * k * level))
-                pygame.draw.circle(surface, c, (round(x * s), round(y * s)), round(r * s), max(1, round(width * s)))
+        d = (t - near[1] - SWEEP_IN[0] + 0.2) / self.RING_S
+        if not 0 < d < 1:
+            return
+        r = 10 + (self.RING_R - 10) * (1 - (1 - d) ** 2)
+        ring = lens_ring(round(r / 4) * 4, round((1 - d) ** 1.4 * 10))
+        if ring is not None:
+            w, h = ring.get_size()
+            x, y = SPIRE[0], SPIRE[1] + 4
+            gfx.blit(surface, ring, (x - w / 2, y - h / 2), special_flags=pygame.BLEND_RGB_ADD)
 
     def beam_now(self, t):
         """The searchlight's shape now -- (origin, spot on the street, half-width there, strength)
@@ -348,29 +359,15 @@ class MenuCity:
 
     def _draw_beam(self, surface, t):
         """The searchlight's shaft: one soft beam, bright down its middle and soft at its edges,
-        fading as it falls -- worked out at a quarter of the frame's pixels and smoothed up."""
+        fading as it falls.  Made once for each spot on the street it can fall on (2 px apart) and
+        each strength -- it holds on the droid for a second and a half, and remade every frame it
+        was the costliest thing in the menu."""
         geo = self.beam_now(t)
         if geo is None:
             return
         (ox, oy), (sx, gy), half, k = geo
-        s = gfx.scale
-        q = 4                                                    # real pixels to one worked out
-        left, right = min(ox, sx - half * 1.6) - 6, max(ox, sx + half * 1.6) + 6
-        top, bottom = oy, gy
-        w, h = max(2, int((right - left) * s / q)), max(2, int((bottom - top) * s / q))
-        gx = left + (np.arange(w) + 0.5) * (right - left) / w
-        gy_ = top + (np.arange(h) + 0.5) * (bottom - top) / h
-        u = (gy_ - oy) / (gy - oy)
-        cx = ox + (sx - ox) * u
-        hw = 2.5 + (half - 2.5) * u
-        d = (gx[:, None] - cx[None, :]) / hw[None, :]
-        across = np.exp(-2.4 * d * d)
-        along = (0.32 + 0.5 * (1 - u) ** 1.4)[None, :]
-        lum = across * along * k
-        rgb = (lum[..., None] * np.array(BEAM_RGB, np.float32) * 0.8).clip(0, 255).astype(np.uint8)
-        small = pygame.surfarray.make_surface(rgb)
-        big = pygame.transform.smoothscale(small, (round((right - left) * s), round((bottom - top) * s)))
-        pygame.Surface.blit(surface, big, (round(left * s), round(top * s)), special_flags=pygame.BLEND_RGB_ADD)
+        art, at = beam_shaft(round(sx / 2) * 2, round(k * 12), gfx.scale)
+        pygame.Surface.blit(surface, art, at, special_flags=pygame.BLEND_RGB_ADD)
 
     def draw_sweep(self, surface, t, cam_x):
         """Where the searchlight lands: its pool on the wet street, spilling down the road toward us.
@@ -510,7 +507,7 @@ class MenuCity:
                 gfx.circle(surface, (255, 70, 70), (tip, lane_y + bob - 3 - near), 1 + (near == 2))
 
     TRAIN_GAP_S = (12.0, 20.0)      # a train along the line every so often, never on a beat...
-    TRAIN_SPEED = 560               # ...this fast, in game px a second
+    TRAIN_SPEED = 740               # ...this fast, in game px a second
     TRAIN_CARS = 5
 
     def _draw_train(self, surface, t):
@@ -530,25 +527,27 @@ class MenuCity:
         gfx.blit(surface, headlight(), (head - 4, RAIL_Y - 25), special_flags=pygame.BLEND_RGB_ADD)
 
 
-TRAIN_CROSSING_S = (1280 + 60 + 5 * 74 + 100) / 560     # how long a train is on the screen
+TRAIN_CROSSING_S = (1280 + 60 + 5 * 74 + 100) / MenuCity.TRAIN_SPEED     # how long a train is on the screen
 
 
 @functools.lru_cache(maxsize=1)
 def _train_times(count=3000):
-    """When each train sets off: every 12-20 s, but never while the searchlight is sweeping --
-    a train through the beam was two events at once, and neither read."""
+    """When each train sets off: every 12-20 s, but never across a surge or the searchlight --
+    a train through either was two events at once, and neither read.  One that would be is held
+    at the station until it can cross clear of all of them."""
     rng = random.Random(77)
-    sweeps = [(at + SWEEP_IN[0] - 0.6, at + SWEEP_OUT[1] + 0.6) for i, at in enumerate(_hunt_times()) if i % 2]
+    windows = [(at + SWEEP_IN[0] - 0.6, at + max(SWEEP_OUT[1], 1.2) + 0.6) for at in _hunt_times()]
     out, t, j = [], 1.0, 0
-    for _ in range(count):
-        while j < len(sweeps) and sweeps[j][1] < t:
+    while len(out) < count:
+        while j < len(windows) and windows[j][1] <= t:
             j += 1
-        if j < len(sweeps) and t < sweeps[j][1] and t + TRAIN_CROSSING_S > sweeps[j][0]:
-            early = sweeps[j][0] - TRAIN_CROSSING_S          # through before it, if there is room,
-            if (not out or early - out[-1] >= 9.0) and rng.random() < 0.5:
-                t = early
-            else:                                            # or held at the station till it is over
-                t = sweeps[j][1] + rng.uniform(0.5, 3.0)
+        k = j
+        while k < len(windows) and windows[k][0] < t + TRAIN_CROSSING_S:
+            if t < windows[k][1]:                   # it would cross this one: wait it out
+                t = windows[k][1] + rng.uniform(0.3, 1.5)
+            k += 1
+        if k < len(windows) and windows[k][0] < t + TRAIN_CROSSING_S:
+            continue                                # pushed into the next one: look again
         out.append(t)
         t += rng.uniform(*MenuCity.TRAIN_GAP_S)
     return tuple(out)
@@ -627,23 +626,93 @@ def soft_glow(w, h, rgb):
     return surf
 
 
-@functools.lru_cache(maxsize=13)
-def moon_veil(level):
-    """A drift of cloud the size of the moon and its halo, *level* 0-12 thick."""
-    w, h = MOON[2] * 5, MOON[2] * 2.6
-    surf = gfx.surface((w, h), pygame.SRCALPHA)
-    surf.fill((0, 0, 0, 0))
-    rng = random.Random(9)
-    for _ in range(26):                                    # overlapping puffs, thickest in the middle
-        cx, cy = rng.gauss(w / 2, w / 7), rng.gauss(h / 2, h / 9)
-        rw, rh = rng.uniform(0.25, 0.5) * w, rng.uniform(0.25, 0.45) * h
-        layer = gfx.surface((w, h), pygame.SRCALPHA)
-        layer.fill((0, 0, 0, 0))
-        for i in range(6):
-            k = 1 - i / 6
-            gfx.ellipse(layer, (40, 48, 90, int(24 * level / 12)), (cx - rw * k / 2, cy - rh * k / 2, rw * k, rh * k))
-        pygame.Surface.blit(surf, layer, (0, 0))
-    return surf
+@functools.lru_cache(maxsize=24)
+def beam_shaft(sx, level, scale):
+    """The searchlight's shaft from the spire's lens to *sx* on the street at *level*/12 strength,
+    worked out at a quarter of the pixels and smoothed up; and where it goes, in real pixels."""
+    k = level / 12
+    ox, oy = SPIRE[0], SPIRE[1] + 4
+    gy, half = STREET_Y + 2, BEAM_HALF
+    q = 4                                                    # real pixels to one worked out
+    left, right = min(ox, sx - half * 1.6) - 6, max(ox, sx + half * 1.6) + 6
+    top, bottom = oy, gy
+    w, h = max(2, int((right - left) * scale / q)), max(2, int((bottom - top) * scale / q))
+    gx = left + (np.arange(w) + 0.5) * (right - left) / w
+    gy_ = top + (np.arange(h) + 0.5) * (bottom - top) / h
+    u = (gy_ - oy) / (gy - oy)
+    cx = ox + (sx - ox) * u
+    hw = 2.5 + (half - 2.5) * u
+    d = (gx[:, None] - cx[None, :]) / hw[None, :]
+    lum = np.exp(-2.4 * d * d) * (0.32 + 0.5 * (1 - u) ** 1.4)[None, :] * k
+    rgb = (lum[..., None] * np.array(BEAM_RGB, np.float32) * 0.8).clip(0, 255).astype(np.uint8)
+    big = pygame.transform.smoothscale(pygame.surfarray.make_surface(rgb),
+                                       (round((right - left) * scale), round((bottom - top) * scale)))
+    return big, (round(left * scale), round(top * scale))
+
+
+@functools.lru_cache(maxsize=2)
+def _moon_cloud(scale):
+    w, h = round(MOON[2] * 6 * scale), round(MOON[2] * 2.6 * scale)
+    rng = np.random.default_rng(23)
+    xs = np.linspace(0, 1, w)[:, None]
+    ys = np.linspace(0, 1, h)[None, :]
+    # A bank, flat underneath and billowing on top, with a ragged leading (left) edge
+    n = np.zeros((w, h))
+    for octave, amp in ((5, 1.0), (11, 0.5), (23, 0.25)):
+        gx = rng.random((octave + 2, octave + 2))
+        ix = np.clip((xs * octave).astype(int), 0, octave)
+        iy = np.clip((ys * octave).astype(int), 0, octave)
+        fx = xs * octave - ix
+        fy = ys * octave - iy
+        fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        a, b_ = gx[ix, iy], gx[ix + 1, iy]
+        c, d = gx[ix, iy + 1], gx[ix + 1, iy + 1]
+        n += amp * ((a + (b_ - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy)
+    n /= 1.75
+    body = np.clip((ys - (0.36 - 0.34 * n)) * 6, 0, 1) * np.clip((0.94 - ys) * 9, 0, 1)
+    edge = np.clip((xs - 0.06 - 0.12 * n) * 9, 0, 1) * np.clip((1.0 - xs) * 4, 0, 1)
+    alpha = np.clip(body * edge * (0.7 + 0.5 * n), 0, 0.93)
+    lit = np.clip(1 - (ys - (0.36 - 0.34 * n)) * 5, 0, 1)          # moonlight on its upper edge
+    rgb = np.empty((w, h, 3))
+    for i, (dark, light) in enumerate(((22, 120), (26, 128), (52, 170))):
+        rgb[..., i] = dark + (light - dark) * lit * 0.55
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    pygame.surfarray.blit_array(surf, rgb.astype(np.uint8))
+    a_ = pygame.surfarray.pixels_alpha(surf)
+    a_[:] = (alpha * 255).astype(np.uint8)
+    del a_
+    return gfx.wrap(surf)
+
+
+def moon_cloud():
+    """The bank of cloud that slides over the moon between surges."""
+    return _moon_cloud(gfx.scale)
+
+
+@functools.lru_cache(maxsize=96)
+def lens_ring(r, level):
+    """One ring out of the lens, *r* across and *level* 1-10 bright: uneven round its length, at
+    its strongest toward the street below-left, where the light is looking."""
+    if level <= 0 or r < 4:
+        return None
+    s = gfx.scale
+    size = int((r + 12) * 2 * s)
+    c = size / 2
+    yy, xx = np.mgrid[0:size, 0:size]
+    dx, dy = (xx - c) / s, (yy - c) / s
+    dist = np.sqrt(dx * dx + dy * dy)
+    ang = np.arctan2(dy, dx)
+    rng = np.random.default_rng(r)
+    phase = rng.uniform(0, 6.28, 3)
+    width = 1.2 + 2.6 * (0.5 + 0.5 * np.sin(ang * 3 + phase[0])) * (0.6 + 0.4 * np.sin(ang * 7 + phase[1]))
+    toward = 0.45 + 0.55 * np.clip(np.cos(ang - 2.2), 0, 1)           # down and to the left
+    lum = np.exp(-((dist - r) / width) ** 2) * toward * level / 10
+    rgb = np.zeros((size, size, 3), np.uint8)
+    rgb[..., 0] = np.clip(lum * 240, 0, 255)
+    rgb[..., 1] = np.clip(lum * 34, 0, 255)
+    rgb[..., 2] = np.clip(lum * 66, 0, 255)
+    surf = pygame.surfarray.make_surface(rgb.transpose(1, 0, 2))
+    return gfx.wrap(surf)
 
 
 @functools.lru_cache(maxsize=16)

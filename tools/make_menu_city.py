@@ -197,8 +197,18 @@ def bake_sky():
 
     surf = pygame.Surface((w, h))
     pygame.surfarray.blit_array(surf, np.clip(rgb, 0, 255).astype(np.uint8))
-    spire(surf)
     return surf
+
+
+def bake_spire():
+    """The spire on a layer of its own, cut to its bounds: the game draws it over what passes
+    behind it -- the cloud on the moon, the rings the lens sends out.  Returns it and its top-left."""
+    w, h = R(W), R(H)
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    surf.fill((0, 0, 0, 0))
+    spire(surf)
+    box = surf.get_bounding_rect()
+    return surf.subsurface(box).copy(), (box.x / S, box.y / S)
 
 
 def spire(surf):
@@ -487,9 +497,6 @@ def storefront(band, rng, x, w, lane, floor_y, body, neon):
     shutter = mix(body, (60, 60, 90), 0.18)
     for yy in range(int(lane + 6), int(floor_y - 4), 4):
         band.rect(band.body, (*shutter, 255), x + 4, yy, w - 8, 1)
-    if rng.random() < 0.4:                      # a doorway, barely lit
-        dx = x + rng.uniform(8, max(9, w - 30))
-        band.rect(band.lit, mix(warm, (0, 0, 0), 0.82), dx, floor_y - 40, 14, 30)
 
 
 def glyph_strokes(rng, x, y, w, h):
@@ -648,12 +655,13 @@ def main():
     pygame.init()
     at_scale('sky')
     sky = bake_sky()
+    spire_art, spire_at = bake_spire()
     at_scale('cloud')
     strips = {'cloud': bake_strip(CLOUD_BAND, 11, (150, 186, 236), (40, 52, 106), 3.6, (9, 2))}
     at_scale('mist')
     strips['mist'] = bake_strip(MIST_BAND, 12, (200, 80, 160), (110, 50, 140), 2.0, (12, 2))
     strips['haze'] = bake_strip(MIST_BAND, 13, (90, 170, 210), (50, 90, 140), 1.8, (10, 2))
-    bands, meta = {}, {'bands': {}}
+    bands, meta = {}, {'bands': {}, 'spire': [round(spire_at[0], 2), round(spire_at[1], 2)]}
     for i, spec in enumerate(BANDS):
         at_scale(spec['name'])
         band = build_band(spec, 100 + i)
@@ -664,6 +672,7 @@ def main():
         return
     OUT.mkdir(parents=True, exist_ok=True)
     save(sky, OUT / 'sky.png')
+    save(spire_art, OUT / 'spire.png')
     for name, surf in strips.items():
         save(surf, OUT / f'{name}.png')
     for name, surf in bands.items():

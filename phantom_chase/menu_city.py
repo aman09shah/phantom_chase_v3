@@ -683,11 +683,16 @@ def _moon_cloud(scale):
         dens += np.exp(-(((xs - cx) / (size * 1.3)) ** 2 + ((ys - cy) / size) ** 2))
     alpha = np.clip((dens - 0.35) * 1.6, 0, 1)
     alpha = alpha * alpha * (3 - 2 * alpha) * 0.985
+    # its far (right) end thins away into the sky rather than stopping at the edge of the image
+    tail = np.clip((W - xs) / (W * 0.3), 0, 1) ** 1.5
+    alpha = alpha * tail * np.clip(ys / (H * 0.12), 0, 1) * np.clip((H - ys) / (H * 0.12), 0, 1)
     # lit by the moon along the tops of its puffs: where density is rising toward the top
-    lit = np.clip(np.diff(dens, axis=1, prepend=dens[:, :1]) * -6 * scale, 0, 1)
+    lit = np.clip(np.diff(dens, axis=1, prepend=dens[:, :1]) * -4 * scale, 0, 1) ** 2
     rgb = np.empty((w, h, 3))
-    for i, (dark, light) in enumerate(((20, 120), (24, 130), (48, 172))):
-        rgb[..., i] = dark + (light - dark) * lit * 0.6
+    # the night sky's own blue, a shade darker -- a bank of cloud, not a grey shape on the sky --
+    # with only the very tops of its puffs catching the moon
+    for i, (dark, light) in enumerate(((10, 110), (18, 124), (40, 168))):
+        rgb[..., i] = dark + (light - dark) * lit * 0.5
     surf = pygame.Surface((w, h), pygame.SRCALPHA)
     pygame.surfarray.blit_array(surf, rgb.astype(np.uint8))
     a_ = pygame.surfarray.pixels_alpha(surf)

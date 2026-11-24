@@ -137,8 +137,31 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - Blender or any tool is allowed.
     - Added 24 Nov: if the critic scores it really low, research how to design it, how popular games design their menus, and take references (my call).
     - Added 24 Nov: shut the laptop down when this is done.
+    - Added 24 Nov: since round 1 scored close, the bar is now 9: an average of 9 or more, with no axis under 8.
   - **Doing:**
-    - Round 1 built (`cf90689`, `2bceba9`, `08f5971` on `menu-bg`): a painted city with four bands fading into a magenta haze, a moon, a train, cars, and billboards of the Phantom's eyes. It's with the critic now.
+    - Round 1 built (`cf90689`, `2bceba9`, `08f5971` on `menu-bg`): a painted city with four bands fading into a magenta haze, a moon, a train, cars, and billboards of the Phantom's eyes. The critic scored it 7.8 and it failed: animation 7.5 and readability 7.5, the other three 8.0. That's close, so no research round was needed; round 2 is being built from the critic's notes.
+    - Round 2 added the "hunt beat": every 8–12 s the Phantom surges, its eyes flare on the billboards, and on alternate beats a red searchlight sweeps from the spire and throws a giant shadow. It also brought a cooler sky and a crafted moon. A fresh critic scored it 7.9 against the 9 bar: the plain surge doesn't read, the shadow is physically wrong and pops, billboard frames are left empty, the storefronts look like placeholders, and the beam is banded. The critic also had the darker page dim (185→195) reverted, because it darkened the pause too. Round 3 is being built.
+    - Round 3 (`97f561f`) brought the surge to one body length with a red road flash, a soft searchlight that holds on the droid, varied shopfronts, no empty billboard frames, and the pause back to how it was. It scored 8.3. Open problems: the silhouettes aren't truly black, there's a pink smear behind the droid, billboards sit under the page text, the plain surge's landing is weak, the moon still pulls the eye, and one tower has a window blob. Round 4 is being built.
+    - Round 4 (`1b33893`) made the silhouettes truly black with a red rim, fixed the smear and the window blob, gave the plain surge a burst and wake plus sky rings, veiled the moon between beats, and dimmed billboards on pages. It scored 8.5. Open problems: the half-lit figure shows as a see-through ghost for a frame, the shadows are mushy, the sky rings read as HUD, the moon veil is weak, billboards and drones still sit under page text, pale rectangles stand on the street, a train crosses a surge, and the Phantom's flared eyes are flat discs. Round 5, the last, is being built.
+    - Added 25 Nov: Aman asked to see the latest round in the game so they can review it once. Round 5 (`339cee2`) is opened from the `phantom_chase_menu_bg` folder (`python phantoms_assasin.py`), with the same save as a normal dev run. Main is untouched until Aman decides.
+    - Added 25 Nov (Aman, with a screenshot of the menu chase): improve the picture quality, the droid especially. On the menu it looks pixelated and soft next to the crisp Phantom.
+      - Done in `155d7ba`: the droid is drawn at its menu size instead of being scaled up 1.75×, and the Phantom is re-drawn at 2×.
+    - Added 25 Nov (Aman, after seeing round 5 in the game): "looks quite nice, interested to see how u improve on it further". Keep improving past round 5, on the critic's notes.
+    - Round 5 scored 8.6. Open problems:
+      - cyan streaks cross the Phantom's face at the peak;
+      - the Phantom flickers black and red twice as the light goes out;
+      - the spire and moon sit behind HARD and NORMAL on the PLAY page;
+      - grey domes at the figures' feet;
+      - the moon's veil edge is blocky;
+      - the lens glow is banded;
+      - the red billboard pulls the eye in calm stretches;
+      - a ghost tagline at the hand-off;
+      - the scanline overlay stripes unevenly at 1080p.
+      Round 6 is being built.
+    - Added 25 Nov (Aman): "let me see round wise results from now on". Round 5 is good as it is, but Aman wants to see how far it improves. After each round:
+      - open it in the game;
+      - update `phantom_chase_iterations/19-menu-background/progression.png` (a row per round, with the score);
+      - report the score and what changed.
     - An Opus builder works on branch `menu-bg`, in the folder `phantom_chase_menu_bg`.
     - A fresh critic scores each round on five axes: relevance to the game, visual quality and composition, animation (must reach 8), menu readability and technical polish. The average must be 8 or more, with nothing under 6.
     - Only a passing round is merged to main.

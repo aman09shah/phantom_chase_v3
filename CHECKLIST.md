@@ -162,6 +162,11 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
       - open it in the game;
       - update `phantom_chase_iterations/19-menu-background/progression.png` (a row per round, with the score);
       - report the score and what changed.
+    - Round 6 (`0b27f39`, `e002879`) scored 8.5. A fresh critic each round moves the score by about ±0.2, so rounds 4–6 sit level at 8.5–8.6.
+      - **Fixed:** the streaks across the Phantom, the light-out flicker, the moon and spire behind the PLAY row, the grey domes, the banded lens glow, the board's pull between beats. The scanlines are dropped, which the critic agreed looks better, and the menu now draws faster than main.
+      - **Left:** stair-stepped shadows, the moon reveal reading as a phase change, a scribbly ring, an earlier tagline ghost, and pixel-art eye boards.
+      - **Not done, Aman's call:** the critic marked the Phantom's flat red style down as placeholder-looking. That's character art, which is on hold, so it's left alone.
+      - Round 7 is being built.
     - An Opus builder works on branch `menu-bg`, in the folder `phantom_chase_menu_bg`.
     - A fresh critic scores each round on five axes: relevance to the game, visual quality and composition, animation (must reach 8), menu readability and technical polish. The average must be 8 or more, with nothing under 6.
     - Only a passing round is merged to main.

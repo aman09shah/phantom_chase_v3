@@ -131,7 +131,7 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
 
 ## In progress
 
-- [ ] **#14 Menu background redesign**: IN PROGRESS, asked 23 Nov
+- [ ] **#14 Menu background redesign**: NEEDS YOU (look in the game), merged 25 Nov
   - **Asked:** the chase-into-run transition didn't work because the mode screen sits between them. Improve the menu background instead.
     - Judge it with a critic on relevance, quality and animation; accept at 8/10 or more.
     - Blender or any tool is allowed.
@@ -173,7 +173,10 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
       - **Left:** the droid's shadow reads as a mitten, the moon reveal is a fade rather than cloud drifting off, the cloud is partly airbrushed, and the Phantom's trail looks like stacked coins.
       - **Critic's verdict:** "a different class of menu from the old one".
       - The scores by round are on `progression.png`.
-  - **Check (NEEDS YOU):** pick which round to merge into the game: 7 (recommended), an earlier one, or none. Merging means a rebase onto main, then a batch run and a push.
+  - **Check:** pick which round to merge into the game: 7 (recommended), an earlier one, or none. Merging means a rebase onto main, then a batch run and a push.
+    - Aman, 25 Nov: "go ahead w r7". Merged: `menu-bg` rebased onto main with no conflicts and fast-forwarded (12 commits, up to `6fac088`).
+      - **Batch:** 2889 passed. The known holdback test failed. `test_snapshot` also missed its 2 ms limit at 2.00 ms, with the laptop loaded (the batch took 8 min against the usual 2); it passed alone.
+      - The menu code is identical to what the critic judged.
     - An Opus builder works on branch `menu-bg`, in the folder `phantom_chase_menu_bg`.
     - A fresh critic scores each round on five axes: relevance to the game, visual quality and composition, animation (must reach 8), menu readability and technical polish. The average must be 8 or more, with nothing under 6.
     - Only a passing round is merged to main.

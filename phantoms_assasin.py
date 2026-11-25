@@ -6870,6 +6870,7 @@ class MenuSystem:
         lit_p = 0.0 if city.quiet else self._black('phantom', t)
         lit_r = 0.0 if city.quiet else self._black('droid', t)
         self._menu_chase_now = (px, frame, step, lit_p, lit_r)
+        self._menu_lights_later = []              # what is drawn after the wet road mirrors the scene
         # The droid's wake first, under the Phantom: drawn after it, at the height of a surge it
         # tore across the Phantom's face
         self._draw_menu_streaks(surface, t, rx - RUNNER_AX * me + 10, y - 92, y - 30, NEON_CYAN, 4)
@@ -6897,7 +6898,7 @@ class MenuSystem:
                     gfx.blit(surface, alpha_rect(int(length), 2, (255, 60, 90, int(230 * (1 - burst)))),
                              (px - 34 - 110 * burst - length, sy))
         if lit_p < 1:                               # its contact shadow: none with the light behind it
-            gfx.blit(surface, alpha_ellipse(int(56 * scale), 8, (0, 0, 0, round(70 * (1 - lit_p)))), (px - 28 * scale, y - 3))
+            gfx.blit(surface, menu_city.contact_shadow(round(56 * scale), 10, round(90 * (1 - lit_p))), (px - 28 * scale, y - 4))
         lean = round(wind * self.LEAN_STEPS)
         self._draw_backlit(surface, lambda tone: self._leaning_phantom(frame, lean, tone), (px, y), lit_p)
         # The eyes are drawn over the sprite rather than baked into it, so without them the hood
@@ -6905,7 +6906,6 @@ class MenuSystem:
         # them, opening and burning hotter as it surges; still burning when it is a black shape.
         # With the light behind it they are drawn after the wet road has mirrored the scene: a
         # black figure mirrors black, and its eyes burning in the water inside its shadow did not
-        self._menu_lights_later = []
         eyes = (self._draw_phantom_eyes, (px, y, lean, wind))
         if lit_p > 0:
             self._menu_lights_later.append(eyes)
@@ -6916,7 +6916,7 @@ class MenuSystem:
         pool = ground_pool(int(130 * me), 26, (0, 95, 110))
         gfx.blit(surface, pool, (rx - 65 * me, y - 13), special_flags=pygame.BLEND_RGB_ADD)
         if lit_r < 1:
-            gfx.blit(surface, alpha_ellipse(int(46 * me), 8, (0, 0, 0, round(65 * (1 - lit_r)))), (rx - 23 * me, y - 3))
+            gfx.blit(surface, menu_city.contact_shadow(round(46 * me), 10, round(85 * (1 - lit_r))), (rx - 23 * me, y - 4))
         self._draw_backlit(surface, lambda tone: self._droid_tone(step, tone), (rx, y), lit_r)
         if lit_r > 0:                               # caught in it from behind: its visor still burning
             self._menu_lights_later.append((self._draw_visor, (rx, y, lit_r)))
@@ -7074,75 +7074,123 @@ class MenuSystem:
         colour has gone toward black."""
         tone = round(light * self.BLACK_STEPS)
         figure, at = art(tone)
-        if tone:
-            rim, _ = art('rim')
-            r = self.RIM_PX
-            rim.set_alpha(round(255 * tone / self.BLACK_STEPS))
-            for dx, dy in ((-r, -r), (0, -r), (-r, 0)):
-                gfx.blit(surface, rim, (feet[0] - at[0] + dx, feet[1] - at[1] + dy))
-            rim.set_alpha(255)
         gfx.blit(surface, figure, (feet[0] - at[0], feet[1] - at[1]))
+        if tone:
+            # The rim of light round its edge, drawn after the wet road has mirrored the scene --
+            # mirrored, it ringed the figure's shadow in pink -- and only where it shows past the figure
+            edge, pad = self._rim_edge(art('rim')[0], figure)
+            self._menu_lights_later.append((self._blit_rim, (edge, (feet[0] - at[0] - pad, feet[1] - at[1] - pad),
+                                                              round(255 * tone / self.BLACK_STEPS))))
+
+    @functools.lru_cache(maxsize=96)
+    def _rim_edge(self, rim, figure):
+        """The red rim's three offset copies with the figure's own shape taken out of them: the edge
+        alone.  Returns it and its margin, in game px."""
+        r = self.RIM_PX
+        pad = r + 1
+        w, h = figure.get_size()
+        edge = gfx.surface((w + 2 * pad, h + 2 * pad), pygame.SRCALPHA)
+        edge.fill((0, 0, 0, 0))
+        for dx, dy in ((-r, -r), (0, -r), (-r, 0)):
+            gfx.blit(edge, rim, (pad + dx, pad + dy))
+        hole = figure.copy()
+        hole.fill((0, 0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        gfx.blit(edge, hole, (pad, pad), special_flags=pygame.BLEND_RGBA_SUB)
+        return edge, pad
+
+    @staticmethod
+    def _blit_rim(surface, edge, at, alpha):
+        edge.set_alpha(alpha)
+        gfx.blit(surface, edge, at)
+        edge.set_alpha(255)
 
     SHADOW_STRETCH = 2.4            # how far down the road a shadow reaches, against the figure's height
-    SHADOW_WIDTH = 0.8              # how wide it is at the feet, against the figure
-    SHADOW_SPREAD = 0.45            # how much wider it is where it reaches us
+    SHADOW_WIDTH = 1.0              # how wide it is at the feet, against the figure: over its own dark reflection
+    SHADOW_SPREAD = 0.35            # how much wider it is where it reaches us
     SHADOW_FADE = 0.7               # ...and how much fainter
     SHADOW_SHEAR_PER_PX = 1 / 640   # its lean away from the spire, per px the figure stands from it
+
+    SHADOW_MERGE = 14               # how far apart (game px) parts of a figure may be and still merge in its shadow
 
     @functools.lru_cache(maxsize=160)
     def _road_shadow(self, kind, frame, scale, shear):
         """A figure's shadow down the wet road toward us, from the searchlight behind it: a hard
         light's, so sharp and dark where it leaves the feet, softening and fading as it comes nearer,
         narrow and long, and leaning *shear* px across for each px down, away from the light.
-        Returns it and, in game units, where the feet are in it."""
-        # From the figures as the menu draws them, at their size: from the run's 1x frames, blown
-        # up, the shadows' edges came out in steps
+        Returns it and, in game units, where the feet are in it.
+
+        Worked out per pixel: every pixel of it looks up where on the figure it falls and samples
+        it between pixels, so its edges are smooth at any lean -- laid down row by row, they stepped.
+        Further from the feet its legs, claws and hem merge into one soft form: carried all the way
+        down they read as fingers, and the shadow as a clawed hand."""
         sprite, feet = self._phantom_shape(frame, 0) if kind == 'phantom' else self._droid_tone(frame, 0)
         s = gfx.scale
-        body = pygame.Surface.get_bounding_rect(sprite)          # the drawn shape, without its margin
-        sprite = pygame.Surface.subsurface(sprite, body)
-        w, h = body.size
-        sw = max(1, round(w * self.SHADOW_WIDTH))
-        sh = max(1, round(h * self.SHADOW_STRETCH))
-        shape = pygame.transform.flip(pygame.transform.smoothscale(sprite, (sw, sh)), False, True)
-        shape.fill((0, 0, 0), special_flags=pygame.BLEND_RGB_MULT)
-        shape.fill((8, 3, 12), special_flags=pygame.BLEND_RGB_ADD)
-        reach = abs(shear) * sh
-        pad = round(10 * s)
-        wide = round(sw * (1 + self.SHADOW_SPREAD) + reach + pad * 2)
-        tall = sh + pad * 2
-        x0 = pad + (reach if shear < 0 else 0) + sw * self.SHADOW_SPREAD / 2      # the feet's middle, less half
-        sharp = pygame.Surface((wide, tall), pygame.SRCALPHA)
-        sharp.fill((8, 3, 12, 0))
-        strips = 40
-        for i in range(strips):                         # row by row: wider, fainter and further across
-            v = (i + 0.5) / strips
-            top, bottom = round(sh * i / strips), round(sh * (i + 1) / strips)
-            if bottom <= top:
-                continue
-            row = shape.subsurface((0, top, sw, bottom - top))
-            rw = max(1, round(sw * (1 + self.SHADOW_SPREAD * v)))
-            row = pygame.transform.smoothscale(row, (rw, bottom - top))
-            row.set_alpha(round(255 * (1 - self.SHADOW_FADE * v)))
-            sharp.blit(row, (x0 + (sw - rw) / 2 + shear * top, pad + top))
-        tiny = pygame.transform.smoothscale(sharp, (max(1, wide // 6), max(1, tall // 6)))
-        soft = pygame.transform.smoothscale(tiny, (wide, tall))
-        # Sharp at the feet, soft further off: the two laid one into the other down its length
-        out = pygame.Surface((wide, tall), pygame.SRCALPHA)
-        out.fill((8, 3, 12, 0))
-        bands = 16
-        for i in range(bands):
-            v = i / (bands - 1)
-            top, bottom = round(tall * i / bands), round(tall * (i + 1) / bands)
-            for src, k in ((sharp, 1 - v), (soft, v)):
-                if k <= 0:
-                    continue
-                part = src.subsurface((0, top, wide, bottom - top)).copy()
-                part.set_alpha(round(255 * k))
-                out.blit(part, (0, top))
-        feet_x = (x0 + sw / 2) / s
+        body = pygame.Surface.get_bounding_rect(sprite)
+        plain = pygame.Surface(body.size, pygame.SRCALPHA)           # a plain surface, for surfarray
+        plain.fill((0, 0, 0, 0))
+        pygame.Surface.blit(plain, sprite, (0, 0), body)
+        A = pygame.surfarray.array_alpha(plain).astype(np.float32) / 255
+        A = A[:, ::-1]                                          # flipped: its feet first
+        w, h = A.shape
+        # the figure closed up: gaps narrower than SHADOW_MERGE filled across
+        r = max(1, round(self.SHADOW_MERGE * s / 2))
+        pad_a = np.pad(A, ((r, r), (r, r)))
+        grown = np.max([pad_a[i:i + w, r:r + h] for i in range(2 * r + 1)], axis=0)
+        grown = np.max([np.pad(grown, ((0, 0), (r, r)))[:, j:j + h] for j in range(2 * r + 1)], axis=0)
+        pad_g = np.pad(grown, ((r, r), (r, r)), constant_values=1)
+        closed = np.min([pad_g[i:i + w, r:r + h] for i in range(2 * r + 1)], axis=0)
+        closed = np.min([np.pad(closed, ((0, 0), (r, r)), constant_values=1)[:, j:j + h] for j in range(2 * r + 1)], axis=0)
+        L = max(2, round(h * self.SHADOW_STRETCH))
+        sw = w * self.SHADOW_WIDTH
+        spread_w = sw * (1 + self.SHADOW_SPREAD)
+        reach = abs(shear) * L
+        pad = round(12 * s)
+        W, H = round(spread_w + reach + 2 * pad), L + 2 * pad
+        X0 = pad + (reach if shear < 0 else 0) + spread_w / 2      # where the feet's middle falls, on the first row
+        yo = np.arange(L, dtype=np.float32)
+        u = yo / (L - 1)
+        xo = np.arange(W, dtype=np.float32)[:, None]
+        widen = self.SHADOW_WIDTH * (1 + self.SHADOW_SPREAD * u)[None, :]
+        sc = (xo - (X0 + shear * yo)[None, :]) / widen + w / 2 - 0.5
+        sr = np.broadcast_to((u * (h - 1))[None, :], sc.shape)
+        merge = np.clip(u / 0.12, 0, 1)[None, :]           # one form almost from the feet
+
+        def sample(img):
+            x0 = np.floor(sc).astype(int)
+            y0 = np.floor(sr).astype(int)
+            fx, fy = sc - x0, sr - y0
+            out = np.zeros(sc.shape, np.float32)
+            for dx, dy, wt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+                xi, yi = x0 + dx, y0 + dy
+                ok = (xi >= 0) & (xi < w) & (yi >= 0) & (yi < h)
+                out += np.where(ok, img[np.clip(xi, 0, w - 1), np.clip(yi, 0, h - 1)], 0) * wt
+            return out
+
+        a = (sample(A) * (1 - merge) + sample(closed) * merge) * (1 - self.SHADOW_FADE * u)[None, :]
+        full = np.zeros((W, H), np.float32)
+        full[:, pad:pad + L] = a
+        # sharp at the feet, softening down its length: blended row by row with a blurred copy
+        k = max(1, round(4 * s))
+        soft = full
+        for _ in range(2):
+            for axis in (0, 1):
+                widths = [(k + 1, k), (0, 0)] if axis == 0 else [(0, 0), (k + 1, k)]
+                c = np.cumsum(np.pad(soft, widths), axis=axis)
+                n = soft.shape[axis]
+                hi = np.take(c, range(2 * k + 1, 2 * k + 1 + n), axis=axis)
+                lo = np.take(c, range(0, n), axis=axis)
+                soft = (hi - lo) / (2 * k + 1)
+        blend = np.zeros(H, np.float32)
+        blend[pad:pad + L] = np.clip(u / 0.7, 0, 1)
+        blend[pad + L:] = 1
+        out_a = full * (1 - blend[None, :]) + soft * blend[None, :]
+        surf = pygame.Surface((W, H), pygame.SRCALPHA)
+        surf.fill((8, 3, 12, 0))
+        pa = pygame.surfarray.pixels_alpha(surf)
+        pa[:] = np.clip(out_a * 255, 0, 255).astype(np.uint8)
+        del pa
         centre = body.centerx / s - feet[0]
-        return gfx.wrap(out), (feet_x - centre, pad / s)
+        return gfx.wrap(surf), (X0 / s - centre * self.SHADOW_WIDTH, pad / s)
 
     def _draw_menu_shadows(self, surface, t):
         """The two of them, when the searchlight is behind them: their shadows down the road at us.
@@ -7245,9 +7293,18 @@ class MenuSystem:
         x = self.MENU_LEFT
         rule_y = self.logo_rect()[1] + self.logo_rect()[3] + 8
         k = max(0.0, min(1.0, alpha))
-        gfx.line(surface, (0, int(70 * k), int(95 * k)), (x, rule_y), (x + self.MENU_COL_W, rule_y), 2)
-        gfx.blit(surface, cache['label'].render("OUTRUN THE PHANTOM", True,
-                                               (int(120 * k), int(132 * k), int(170 * k))), (x + 3, rule_y + 12))
+        if k <= 0:
+            return
+        # Faded in by its alpha: darkened in its colour instead, it was a dark ghost of itself
+        # sitting behind the title as that flew in over it
+        line = gfx.surface((self.MENU_COL_W, 2), pygame.SRCALPHA)
+        line.fill((0, 70, 95, round(255 * k)))
+        gfx.blit(surface, line, (x, rule_y - 1))
+        label = cache['label'].render("OUTRUN THE PHANTOM", True, (120, 132, 170))
+        if k < 1:
+            label = label.copy()
+            label.set_alpha(round(255 * k))
+        gfx.blit(surface, label, (x + 3, rule_y + 12))
 
     def _draw_title_torn(self, surface, cache, art, at, glitch):
         """The title mid-glitch: a slice or two of it shoved sideways, and its colours
@@ -8189,7 +8246,7 @@ class IntroScreen:
                 cache['menu_scrim'].set_alpha(int(255 * hand))
                 gfx.blit(scene, cache['menu_scrim'], (0, 0))
                 cache['menu_scrim'].set_alpha(255, pygame.RLEACCEL)
-                m._draw_title_rule(scene, cache, hand)
+                m._draw_title_rule(scene, cache, (hand - 0.85) / 0.15)   # not till the title has landed
             if hand < 1:                                # a soft shade under the centred title and its line
                 lx, ly, lw, lh = self.logo_rect(t)
                 shade = self._title_shade(round(16 * (1 - hand)))

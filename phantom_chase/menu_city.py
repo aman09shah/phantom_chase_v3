@@ -314,29 +314,40 @@ class MenuCity:
                  special_flags=pygame.BLEND_RGB_ADD)
         gfx.circle(surface, (255, int(60 + 150 * k), int(40 + 60 * k)), (x, y), 2.2 + 1.2 * k)
 
-    VEIL_SLIDE = 3.2                # how far the cloud slides off the moon, in moon radii
+    VEIL_SLIDE = 0.8                # how far the cloud drifts as it thins, in moon radii
+
+    REVEAL_S = (1.6, 0.2)           # the cloud starts to thin this long before a surge, clear this long before
+    COVER_S = (1.4, 3.4)            # ...and starts to close again this long after it, closed by this long after
 
     def veil_now(self, t):
-        """How far the cloud is across the moon: 1 over it, 0 slid clear of it."""
+        """How thick the cloud over the moon is: 1 lying over it, 0 gone.  It thins over a second
+        and a half before each surge and closes again over two after: thinning, not a hard edge
+        wiped across the limb, which bit the moon into a crescent and read as a change of phase."""
         if self.quiet:
             return 1.0
-        clear = flare(t)
-        now = sweep(t)
-        if now is not None:
-            clear = max(clear, now[1])
-        return 1 - _smooth(clear)
+        near = hunt_near(t)
+        if near is None:
+            return 1.0
+        d = t - near[1]
+        if d < 0:
+            return 1 - _smooth((d + self.REVEAL_S[0]) / (self.REVEAL_S[0] - self.REVEAL_S[1]))
+        return _smooth((d - self.COVER_S[0]) / (self.COVER_S[1] - self.COVER_S[0]))
 
     def _draw_veil(self, surface, t):
         """A bank of cloud over the moon between surges, sliding off it as the Phantom surges: the
         moon and the spire against it are the payoff of the beat, not a standing feature of the sky.
         Its edge goes visibly across the disc; it is not a tint over the moon."""
         cover = self.veil_now(t)
+        if cover <= 0.01:
+            return
         bank = moon_cloud()
         w, h = bank.get_size()
         r = MOON[2]
         drift = 4 * math.sin(t * 0.17)
         x = MOON[0] - r * 1.6 + (1 - cover) * r * self.VEIL_SLIDE + drift     # where its dense body starts
+        bank.set_alpha(round(255 * cover))
         gfx.blit(surface, bank, (x - w * 0.2, MOON[1] - h * 0.5))
+        bank.set_alpha(255)
 
     RING_S = 1.8                    # how long the lens's ring takes to spread and fade...
     RING_R = 118                    # ...and how wide it gets: never past the top of the frame
@@ -608,6 +619,23 @@ def blit_glow(surface, rect, rgb, k):
     pygame.Surface.blit(surface, big, gfx.pt((x, y)), special_flags=pygame.BLEND_RGB_ADD)
 
 
+@functools.lru_cache(maxsize=16)
+def contact_shadow(w, h, alpha):
+    """A soft dark oval under a figure's feet, its alpha falling smoothly to nothing at its edge:
+    a hard-edged ellipse there showed as a grey ring on the lit street line."""
+    s = gfx.scale
+    pw, ph = max(1, round(w * s)), max(1, round(h * s))
+    xs = (np.arange(pw) + 0.5) / pw * 2 - 1
+    ys = (np.arange(ph) + 0.5) / ph * 2 - 1
+    k = np.clip(1 - np.sqrt(xs[:, None] ** 2 + ys[None, :] ** 2), 0, 1) ** 1.6
+    surf = pygame.Surface((pw, ph), pygame.SRCALPHA)
+    surf.fill((0, 0, 0, 0))
+    a_ = pygame.surfarray.pixels_alpha(surf)
+    a_[:] = (k * alpha).astype(np.uint8)
+    del a_
+    return gfx.wrap(surf)
+
+
 def glow_at(w, h, rgb, k):
     """soft_glow at strength *k* 0..1, in twelve steps: each made once, not every frame."""
     return _glow_step(w, h, rgb, round(max(0.0, min(1.0, k)) * 12))
@@ -681,18 +709,19 @@ def _moon_cloud(scale):
         size = MOON[2] * rng.uniform(0.25, 0.55) * (0.45 + 0.55 * min(1.0, u * 3))   # small at the ragged end
         cy = H * rng.uniform(0.28, 0.74) - size * 0.2
         dens += np.exp(-(((xs - cx) / (size * 1.3)) ** 2 + ((ys - cy) / size) ** 2))
-    alpha = np.clip((dens - 0.35) * 1.6, 0, 1)
+    alpha = np.clip((dens - 0.45) * 2.4, 0, 1)
     alpha = alpha * alpha * (3 - 2 * alpha) * 0.985
     # its far (right) end thins away into the sky rather than stopping at the edge of the image
     tail = np.clip((W - xs) / (W * 0.3), 0, 1) ** 1.5
     alpha = alpha * tail * np.clip(ys / (H * 0.12), 0, 1) * np.clip((H - ys) / (H * 0.12), 0, 1)
     # lit by the moon along the tops of its puffs: where density is rising toward the top
-    lit = np.clip(np.diff(dens, axis=1, prepend=dens[:, :1]) * -4 * scale, 0, 1) ** 2
+    slope = np.diff(dens, axis=1, prepend=dens[:, :1]) * scale
+    lit = np.clip(-slope * 4, 0, 1) ** 1.5                  # the tops of its puffs, catching the moon
+    under = np.clip(slope * 3, 0, 1)                         # their undersides, in shadow
     rgb = np.empty((w, h, 3))
-    # the night sky's own blue, a shade darker -- a bank of cloud, not a grey shape on the sky --
-    # with only the very tops of its puffs catching the moon
-    for i, (dark, light) in enumerate(((10, 110), (18, 124), (40, 168))):
-        rgb[..., i] = dark + (light - dark) * lit * 0.5
+    # the night sky's own blue, a shade darker -- a bank of cloud, not a grey shape on the sky
+    for i, (dark, light, deep) in enumerate(((12, 118, 4), (20, 130, 8), (44, 172, 22))):
+        rgb[..., i] = dark + (light - dark) * lit * 0.55 - (dark - deep) * under
     surf = pygame.Surface((w, h), pygame.SRCALPHA)
     pygame.surfarray.blit_array(surf, rgb.astype(np.uint8))
     a_ = pygame.surfarray.pixels_alpha(surf)
@@ -708,30 +737,32 @@ def moon_cloud():
 
 @functools.lru_cache(maxsize=96)
 def lens_ring(r, level):
-    """One ring out of the lens, *r* across and *level* 1-10 bright: uneven round its length, at
-    its strongest toward the street below-left, where the light is looking."""
+    """What the lens sends out at *r* across and *level* 1-10 bright: three thin arcs of a slight
+    ellipse, one inside the next and each fainter, on the side away from the moon (the right) --
+    a pulse through smog, never a line drawn across the moon's face."""
     if level <= 0 or r < 4:
         return None
     s = gfx.scale
-    size = int((r + 12) * 2 * s)
+    size = int((r + 14) * 2 * s)
     c = size / 2
     yy, xx = np.mgrid[0:size, 0:size]
     dx, dy = (xx - c) / s, (yy - c) / s
-    dist = np.sqrt(dx * dx + dy * dy)
+    dist = np.sqrt(dx * dx + (dy * 1.18) ** 2)
     ang = np.arctan2(dy, dx)
-    rng = np.random.default_rng(r)
-    phase = rng.uniform(0, 6.28, 3)
-    width = 1.2 + 2.6 * (0.5 + 0.5 * np.sin(ang * 3 + phase[0])) * (0.6 + 0.4 * np.sin(ang * 7 + phase[1]))
-    # a wave front through smog, not a drawn circle: its radius wanders round it
-    dist = dist / (1 + 0.07 * np.sin(ang * 2 + phase[2]) + 0.04 * np.sin(ang * 5 + phase[0] * 1.7))
-    toward = 0.45 + 0.55 * np.clip(np.cos(ang - 2.2), 0, 1)           # down and to the left
-    lum = np.exp(-((dist - r) / width) ** 2) * toward * level / 10
+    # the side facing the moon (left, about 180 degrees) is left out, and the arcs fade into it
+    side = np.clip((np.cos(ang) + 0.25) / 0.75, 0, 1) ** 1.5
+    lum = np.zeros_like(dist)
+    for gap, k in ((0, 1.0), (7, 0.55), (14, 0.28)):
+        rr = r - gap
+        if rr > 3:
+            lum += k * np.exp(-((dist - rr) / 1.3) ** 2)
+    lum *= side * level / 10
     rgb = np.zeros((size, size, 3), np.uint8)
     rgb[..., 0] = np.clip(lum * 240, 0, 255)
     rgb[..., 1] = np.clip(lum * 34, 0, 255)
     rgb[..., 2] = np.clip(lum * 66, 0, 255)
-    surf = pygame.surfarray.make_surface(rgb.transpose(1, 0, 2))
-    return gfx.wrap(surf)
+    return gfx.wrap(pygame.surfarray.make_surface(rgb.transpose(1, 0, 2)))
+
 
 
 @functools.lru_cache(maxsize=16)
@@ -801,6 +832,72 @@ def board_state(t, i):
     return 0
 
 
+BOARD_SS = 3                    # the boards' pictures are drawn this many times over and brought down
+
+
+def _lidded(cx, cy, rx, ry, inner, outer):
+    """An ellipse cut flat along the lid from *inner* to *outer*: the Phantom's eye."""
+    slope = (outer[1] - inner[1]) / (outer[0] - inner[0])
+    pts = []
+    for i in range(40):
+        a = 2 * math.pi * i / 40
+        px, py = cx + math.cos(a) * rx, cy + math.sin(a) * ry
+        pts.append((px, max(py, inner[1] + (px - inner[0]) * slope)))
+    return pts
+
+
+@functools.lru_cache(maxsize=256)
+def board_picture(kind, w, h, state, look, heat, scale):
+    """The picture on a billboard, drawn at BOARD_SS times its size and brought down: the hood's
+    edges and the eyes come out clean, where drawn at size they were stair-stepped and round."""
+    K = scale * BOARD_SS
+    W, H = round(w * K), round(h * K)
+    big = pygame.Surface((W, H), pygame.SRCALPHA)
+    hot = heat / 4
+
+    def P(pts):
+        return [(x * K, y * K) for x, y in pts]
+
+    if kind == 0:
+        # Between surges the screen is all but dark -- a hood and two eyes, watching -- so it does
+        # not pull the eye from the street; it burns red as the Phantom surges
+        big.fill((int(12 + 88 * hot), int(3 + 1 * hot), int(9 + 15 * hot), 240))
+        line = (int(22 + 118 * hot), int(5 + 15 * hot), int(14 + 10 * hot), 255)
+        for y in range(0, h, 3):
+            pygame.draw.rect(big, line, (0, round(y * K), W, round(K)))
+        cx, cy = w / 2 + look * 0.8, h * 0.54
+        hood = [(cx - 27, h), (cx - 22, cy - 6), (cx - 15, cy - 19), (cx - 4, cy - 27), (cx + 4, cy - 27),
+                (cx + 15, cy - 19), (cx + 22, cy - 6), (cx + 27, h)]
+        face = [(cx - 18, h), (cx - 16, cy - 4), (cx - 10, cy - 14), (cx, cy - 19), (cx + 10, cy - 14),
+                (cx + 16, cy - 4), (cx + 18, h)]
+        pygame.draw.polygon(big, (int(48 + 172 * hot), int(8 + 8 * hot), int(18 + 22 * hot), 255), P(hood))
+        pygame.draw.polygon(big, (16, 2, 7, 255), P(face))
+        open_k = (1.0, 0.45, 0.08, 1.0)[state] * (1 + 0.2 * hot)
+        for ex, brow in ((-6.5, 1), (6.5, -1)):
+            x, y = cx + ex + look * 0.9, cy - 3
+            r = 3.4 * (1 + 0.15 * hot)
+            ry = max(0.35, r * 0.62 * open_k)
+            inner, outer = (x + brow * r, y - r * 0.05), (x - brow * r, y - r * 0.8)
+            glow = pygame.Surface((W, H), pygame.SRCALPHA)
+            gw, gh = r * 3.4, max(ry, 0.6) * 1.9                 # a flat glow the shape of the slit
+            pygame.draw.ellipse(glow, (255, 100, 30, int(40 + 70 * hot)),
+                                pygame.Rect(round((x - gw / 2) * K), round((y + r * 0.15 - gh / 2) * K),
+                                            round(gw * K), round(gh * K)))
+            big.blit(glow, (0, 0))
+            pygame.draw.polygon(big, (255, 170, 50, 255), P(_lidded(x, y + r * 0.15, r * 1.35, ry, inner, outer)))
+            pygame.draw.polygon(big, (255, 245, 205, 255),
+                                P(_lidded(x + brow * r * 0.2, y + r * 0.3, r * 0.7, max(0.25, ry * 0.45), inner, outer)))
+    else:
+        big.fill((2, 22, 34, 235))
+        for y in range(0, h, 3):
+            pygame.draw.rect(big, (4, 36, 54, 255), (0, round(y * K), W, round(K)))
+        for i in range(3):
+            x = w * 0.22 + i * 16
+            pygame.draw.lines(big, (0, 230, 255, 255), False, P([(x, h * 0.25), (x + 12, h * 0.5), (x, h * 0.75)]),
+                              round(3 * K))
+    return gfx.wrap(pygame.transform.smoothscale(big, (round(w * scale), round(h * scale))))
+
+
 @functools.lru_cache(maxsize=256)
 def board_frame(kind, w, h, state, look=0, heat=0):
     """A billboard's picture: the Phantom's eyes over the street, or the run's own cyan chevrons.
@@ -809,35 +906,10 @@ def board_frame(kind, w, h, state, look=0, heat=0):
     """
     board = gfx.surface((w + 4, h + 30), pygame.SRCALPHA)
     board.fill((0, 0, 0, 0))
-    surf = gfx.surface((w, h), pygame.SRCALPHA)
-    if kind == 0:
-        hot = heat / 4
-        # Between surges the screen is all but dark -- two eyes in a hood, watching -- so it does not
-        # pull the eye from the street; it burns red as the Phantom surges
-        gfx.rect(surf, (int(12 + 88 * hot), int(3 + 1 * hot), int(9 + 15 * hot), 240), (0, 0, w, h))
-        for y in range(0, h, 3):
-            gfx.line(surf, (int(22 + 118 * hot), int(5 + 15 * hot), int(14 + 10 * hot), 255), (0, y), (w, y), 1)
-        cx, cy = w / 2 + look * 0.8, h * 0.52
-        # a hood's outline, and the eyes in it
-        gfx.polygon(surf, (int(48 + 172 * hot), int(8 + 8 * hot), int(18 + 22 * hot), 255), [(cx - 26, h), (cx - 18, cy - 18), (cx, cy - 27),
-                                                                 (cx + 18, cy - 18), (cx + 26, h)])
-        gfx.polygon(surf, (20, 2, 8, 255), [(cx - 18, h), (cx - 13, cy - 12), (cx, cy - 19),
-                                             (cx + 13, cy - 12), (cx + 18, h)])
-        open_k = (1.0, 0.45, 0.08, 1.0)[state] * (1 + 0.25 * hot)
-        for ex in (-6.5, 6.5):
-            eh = max(1, 5 * open_k)
-            ex2 = cx + ex + look * 0.9
-            gfx.ellipse(surf, (255, int(150 - 60 * hot), 40, int(120 + 100 * hot)), (ex2 - 6 - hot * 2, cy - eh - hot, 12 + hot * 4, eh * 2 + hot * 2))
-            gfx.ellipse(surf, (255, int(210 + 45 * hot), int(80 + 140 * hot), 255), (ex2 - 3.5, cy - eh / 2, 7, eh))
-        edge = (int(120 + 135 * hot), int(24 + 146 * hot), int(40 + 140 * hot), 255)
-    else:
-        gfx.rect(surf, (2, 22, 34, 235), (0, 0, w, h))
-        for y in range(0, h, 3):
-            gfx.line(surf, (4, 36, 54, 255), (0, y), (w, y), 1)
-        for i in range(3):
-            x = w * 0.22 + i * 16
-            gfx.lines(surf, (0, 230, 255, 255), False, [(x, h * 0.25), (x + 12, h * 0.5), (x, h * 0.75)], 3)
-        edge = (0, 220, 255, 255)
+    surf = board_picture(kind, w, h, state, look, heat, gfx.scale).copy()   # the cached one is shared
+    hot = heat / 4
+    edge = ((int(120 + 135 * hot), int(24 + 146 * hot), int(40 + 140 * hot), 255) if kind == 0
+            else (0, 220, 255, 255))
     gfx.rect(surf, edge, (0, 0, w, h), 1)
     if state == 3:                                          # static: a band shoved sideways
         rng = random.Random(w * 7 + h)

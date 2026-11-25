@@ -167,6 +167,13 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
       - **Left:** stair-stepped shadows, the moon reveal reading as a phase change, a scribbly ring, an earlier tagline ghost, and pixel-art eye boards.
       - **Not done, Aman's call:** the critic marked the Phantom's flat red style down as placeholder-looking. That's character art, which is on hold, so it's left alone.
       - Round 7 is being built.
+    - Added 25 Nov (Aman): stop after round 7. After it is scored, Aman picks a round to merge (or none).
+    - Round 7 (`0d5a7a9`, the final round) scored 8.7, the highest of the seven but under the 9 bar.
+      - **Fixed:** the shadows have smooth edges, the ring is three arcs off the moon, there's no tagline ghost, the eye boards are clean with slit eyes, and there's no grey ring under the droid.
+      - **Left:** the droid's shadow reads as a mitten, the moon reveal is a fade rather than cloud drifting off, the cloud is partly airbrushed, and the Phantom's trail looks like stacked coins.
+      - **Critic's verdict:** "a different class of menu from the old one".
+      - The scores by round are on `progression.png`.
+  - **Check (NEEDS YOU):** pick which round to merge into the game: 7 (recommended), an earlier one, or none. Merging means a rebase onto main, then a batch run and a push.
     - An Opus builder works on branch `menu-bg`, in the folder `phantom_chase_menu_bg`.
     - A fresh critic scores each round on five axes: relevance to the game, visual quality and composition, animation (must reach 8), menu readability and technical polish. The average must be 8 or more, with nothing under 6.
     - Only a passing round is merged to main.

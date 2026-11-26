@@ -61,14 +61,12 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - Manual: no college name needed; add the HOD as second guide; on the last page, remove the roll no. and add Dr. Amarsinh Vidhate.
     - Report: delete the roll no.; add the second guide.
     - The GitHub/Drive link is left out: you'll ask ma'am whether it's needed and tell her the repo is private because the work is published.
+    - Later on 26 Nov: Ms. Mahajan and Dr. Vidhate are both kept as "Guide", as she stated in her message. With the college name off the Manual, the department name comes off too.
   - **Done:** rebuilt all three PDFs in `ipr/phantom_chase_filing/` (not committed, as always). Page counts are unchanged: Report 25, Manual 36, Source 22.
-    - Report and Source, page 1: the Roll No. column is gone. Dr. Amarsinh V. Vidhate is row 3 as "Guide, Author and Owner". That matches the professor's example filing, which lists him as "Author and Owners".
-    - Manual: the college name is off the cover and the title page; the department stays. The title page lists both guides. The last page (Acknowledgement) has no roll number, lists both guides, and thanks Dr. Vidhate as guide and Head of the Department.
-    - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for the college name to go from the Manual.
-  - **Check:**
-    - Look at the three PDFs.
-    - Is Dr. Vidhate meant to be an author and owner too, like Ms. Mahajan, or only a guide? Being an owner gives him a share of the copyright. I followed the example.
-    - Ask ma'am about the link.
+    - Report and Source, page 1: the Roll No. column is gone. Ms. Neha Mahajan and Dr. Amarsinh V. Vidhate are rows 2 and 3, both as "Guide". You are "Author and Owner".
+    - Manual: the college and department names are off the cover and the title page. The title page lists both guides. The last page (Acknowledgement) has no roll number, lists both guides, and thanks Dr. Vidhate as guide and Head of the Department.
+    - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for it to come off the Manual.
+  - **Check:** look at the three PDFs, then ask ma'am about the link.
 
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.

@@ -55,6 +55,21 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - `build/` (25 MB) holds the PyInstaller scratch and the MSIX SDK that packaging uses.
     - Your own files: `project-guide-light-mode.pdf` (13 MB, 21 Sep), `image.png` (21 Sep) and `Blender 4.5.lnk` (a shortcut).
 
+- [ ] **#39 The professor's changes to the IPR filing (#36)**: NEEDS YOU (look, then send), asked 26 Nov
+  - **Asked:**
+    - Source Code: remove the roll no. column on the first page; add Dr. Amarsinh V. Vidhate as second guide.
+    - Manual: no college name needed; add the HOD as second guide; on the last page, remove the roll no. and add Dr. Amarsinh Vidhate.
+    - Report: delete the roll no.; add the second guide.
+    - The GitHub/Drive link is left out: you'll ask ma'am whether it's needed and tell her the repo is private because the work is published.
+  - **Done:** rebuilt all three PDFs in `ipr/phantom_chase_filing/` (not committed, as always). Page counts are unchanged: Report 25, Manual 36, Source 22.
+    - Report and Source, page 1: the Roll No. column is gone. Dr. Amarsinh V. Vidhate is row 3 as "Guide, Author and Owner". That matches the professor's example filing, which lists him as "Author and Owners".
+    - Manual: the college name is off the cover and the title page; the department stays. The title page lists both guides. The last page (Acknowledgement) has no roll number, lists both guides, and thanks Dr. Vidhate as guide and Head of the Department.
+    - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for the college name to go from the Manual.
+  - **Check:**
+    - Look at the three PDFs.
+    - Is Dr. Vidhate meant to be an author and owner too, like Ms. Mahajan, or only a guide? Being an owner gives him a share of the copyright. I followed the example.
+    - Ask ma'am about the link.
+
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.
   - **Done:** `99ce915`. It's a till: a lever clack with coins rattling, then a small bell struck twice. It replaced the power-up chirp. I only checked its waveform; I can't hear it.

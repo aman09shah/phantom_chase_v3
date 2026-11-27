@@ -76,6 +76,15 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - The Report's intro text (page 10) already named Enter, Space and A, but it left out START; it's added.
   - **Check:** page 19 of the manual.
 
+- [ ] **#41 Installer of the latest version, to send to friends**: NEEDS YOU (send it, and hear back), asked 27 Nov
+  - **Asked:** an installer build of the latest version, to send to friends.
+  - **Done:** `dist/PhantomChase-1.9.0-setup.exe` (29 MB, 27 Nov), built from `69abe0a`, with the new menu background. The 13 Nov installer moved to `dist/old/PhantomChase-1.9.0-setup-2026-11-13.exe`.
+    - The full release run before the build: 2922 passed, 2 failed. Neither stops a build for friends:
+      - `test_holdback_worth`, red since 18 Nov (#25);
+      - the Store screenshot moments, which are re-timed only before a Store update (#17).
+    - The packaged game ran for 12 s with a throwaway save folder and didn't crash.
+  - **Check:** send it. Your friends will see Windows' "unrecognised app" warning, because the installer isn't signed. Pass on anything they report.
+
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.
   - **Done:** `99ce915`. It's a till: a lever clack with coins rattling, then a small bell struck twice. It replaced the power-up chirp. I only checked its waveform; I can't hear it.

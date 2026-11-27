@@ -68,6 +68,14 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for it to come off the Manual.
   - **Check:** look at the three PDFs, then ask ma'am about the link.
 
+- [ ] **#40 IPR manual: the intro diagram says "any key skips it"**: NEEDS YOU (look), asked 27 Nov
+  - **Asked:** you caught it in the manual's flow diagram. In the filed version, the intro plays in full the first time. After that, only Enter, Space, or A or START on a controller skip it, not any key.
+  - **Done:** rebuilt the PDFs (not committed).
+    - The diagram's box now says "Intro (skippable after the first time)". The keys didn't fit in the box.
+    - Manual §5.1 (page 19) names the keys in its text.
+    - The Report's intro text (page 10) already named Enter, Space and A, but it left out START; it's added.
+  - **Check:** page 19 of the manual.
+
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.
   - **Done:** `99ce915`. It's a till: a lever clack with coins rattling, then a small bell struck twice. It replaced the power-up chirp. I only checked its waveform; I can't hear it.

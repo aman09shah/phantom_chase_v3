@@ -638,6 +638,31 @@ def _reversal_mark(c, s, S):
     pygame.draw.polygon(s, c, [(tip, cy + r), (S * 0.42, cy + r - S * 0.22), (S * 0.42, cy + r + S * 0.22)])
 
 
+def _medal(colour, s, S, kind):
+    """A mission's medal: a hexagon in its colour, ringed in dark, with a check for a mission done
+    or chevrons for a rank gained, in dark."""
+    hexagon = [(S / 2 + S * 0.46 * math.cos(math.pi / 3 * i + math.pi / 6),
+                S / 2 + S * 0.46 * math.sin(math.pi / 3 * i + math.pi / 6)) for i in range(6)]
+    pygame.draw.polygon(s, VOID, hexagon)
+    inner = [(S / 2 + (x - S / 2) * 0.84, S / 2 + (y - S / 2) * 0.84) for x, y in hexagon]
+    pygame.draw.polygon(s, colour, inner)
+    pygame.draw.polygon(s, mix(colour, WHITE, 0.5), inner, max(1, round(S * 0.05)))
+    w = max(2, round(S * 0.11))
+    if kind == 'rank':
+        for y0 in (0.36, 0.56):
+            pygame.draw.lines(s, VOID, False, [(S * 0.3, S * (y0 + 0.12)), (S * 0.5, S * y0),
+                                               (S * 0.7, S * (y0 + 0.12))], w)
+    else:
+        pygame.draw.lines(s, VOID, False, [(S * 0.3, S * 0.52), (S * 0.44, S * 0.66), (S * 0.71, S * 0.36)], w)
+
+
+@cached(16)
+def medal(kind, size):
+    """A mission's medal, *size* square: 'mission' (green, a check) or 'rank' (yellow, chevrons)."""
+    colour = NEON_YELLOW if kind == 'rank' else NEON_GREEN
+    return _canvas(size, size, lambda big, k: _medal(colour, big, k * size, kind))
+
+
 MARKS = {'dash': _dash_mark, 'breakthrough': _breakthrough_mark, 'reversal': _reversal_mark}
 
 

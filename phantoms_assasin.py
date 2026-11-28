@@ -11203,6 +11203,8 @@ class Game:
         self._run_hits = {}             # cause -> times it took a pip
         self._ambush_watch = None       # (catches when it began, game time) while an ambush is on
         self._mission_news = []         # [(text, colour, game time)] shown over the run
+        self._news_badges = {}          # a line of that news -> the badge it is shown as, if one
+        self._mission_medals = []       # the badges that have flown to the corner this run
         self._run_completed = []        # missions finished this run, for the result screen
         self._new_feats = []            # the feats (unlocks) this run finished, for the result screen
         self._stats_at_start = dict(getattr(self, 'stats', DEFAULT_STATS))    # ...found against these
@@ -13831,39 +13833,120 @@ class Game:
         done, ranks = missions.check(self.missions, self.run_stats, self.stats, self._moves_owned())
         for text, coins in done:
             self.total_coins += coins
-            self._mission_news.append((f"MISSION COMPLETE: {text}   +{coins} coins", NEON_GREEN, self.game_time))
+            line = f"MISSION COMPLETE: {text}   +{coins} coins"
+            self._mission_news.append((line, NEON_GREEN, self.game_time))
+            self.__dict__.setdefault('_news_badges', {})[line] = ('mission', text, coins)
             self.sound.play('level_up')
         for rank, coins in ranks:
             self.total_coins += coins
             bonus = round(100 * missions.score_bonus(rank))
-            self._mission_news.append((f"RANK {rank}!   score +{bonus}%   +{coins} coins", NEON_YELLOW,
-                                       self.game_time))
+            line = f"RANK {rank}!   score +{bonus}%   +{coins} coins"
+            self._mission_news.append((line, NEON_YELLOW, self.game_time))
+            self.__dict__.setdefault('_news_badges', {})[line] = ('rank', (f"RANK {rank}!", f"SCORE +{bonus}%"), coins)
         if done or ranks:
             self._run_completed = getattr(self, '_run_completed', []) + [t for t, _ in done]
             self._run_ranks = getattr(self, '_run_ranks', []) + [r for r, _ in ranks]
 
     MISSION_NEWS_S = 3.0
 
+    # A mission's badge: it pops in, holds, then shrinks to its medal and flies to the corner
+    BADGE_POP_S, BADGE_FLY_AT_S, BADGE_FLY_S = 0.2, 2.3, 0.6
+    BADGE_MEDAL, DOCK_MEDAL, DOCK_STEP = 46, 22, 26
+
+    def mission_badge(self, line):
+        """(kind, words, coins) for a line of mission news shown as a badge, or None."""
+        badge = self.__dict__.get('_news_badges', {}).get(line)
+        if badge is None:
+            return None
+        kind, words, coins = badge
+        return kind, words if isinstance(words, str) else "   ".join(words), coins
+
+    def mission_medals(self):
+        """The kinds of the badges docked in the corner this run, in the order they landed."""
+        return list(self.__dict__.get('_mission_medals', []))
+
+    def _dock_at(self, i):
+        """Where the *i*-th medal docks: a row under the status strip and the Reversal's meter."""
+        layout = self.__dict__.get('_hud_layout')
+        rects = [layout.rects[k] for k in ('strip', 'left') if layout is not None and k in layout.rects]
+        sup = self.__dict__.get('_super_rect')
+        if sup is not None:
+            rects.append(sup)
+        top = max((r.bottom for r in rects), default=150) + 8
+        return 14 + self.DOCK_MEDAL / 2 + i * self.DOCK_STEP, top + self.DOCK_MEDAL / 2
+
     def _draw_mission_news(self):
-        """A mission finished mid-run: one line under the HUD, then the next.
+        """A mission finished mid-run: its badge under the HUD (or a line, for other news), then the
+        next.  A badge then flies to the corner and stays there, a medal, for the rest of the run.
 
         Three stacked at once used to land on top of the Phantom's ability
         banner.  They queue instead: the one being shown keeps its place and the
         rest wait, which is also how they read -- one thing finished, then another.
         """
+        badges = self.__dict__.setdefault('_news_badges', {})
+        medals = self.__dict__.setdefault('_mission_medals', [])
+        for text, _, since in self._mission_news:
+            if self.game_time - since >= self.MISSION_NEWS_S and text in badges:
+                medals.append(badges.pop(text)[0])      # it has flown: docked
         self._mission_news = [n for n in self._mission_news
                               if self.game_time - n[2] < self.MISSION_NEWS_S]
+        for i, kind in enumerate(medals):
+            hud.blit_centred(screen, hud.medal(kind, self.DOCK_MEDAL), self._dock_at(i))
         if self._banner_now != 'mission' or not self._mission_news:
             return
         text, colour, since = self._mission_news[0]
         age = self.game_time - since
-        alpha = int(255 * min(1.0, age / 0.2, (self.MISSION_NEWS_S - age) / 0.5)) // 16 * 16
-        if alpha > 0:
-            surf = text_surface(text, 30, colour, alpha)
-            gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 118))
+        badge = badges.get(text)
+        if badge is not None:
+            self._draw_badge(badge, colour, age, self._dock_at(len(medals)))
+        else:
+            alpha = int(255 * min(1.0, age / 0.2, (self.MISSION_NEWS_S - age) / 0.5)) // 16 * 16
+            if alpha > 0:
+                surf = text_surface(text, 30, colour, alpha)
+                gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 118))
         # whatever is behind it in the queue waits rather than expiring unseen
         now = self.game_time
         self._mission_news[1:] = [(t, c, now) for t, c, _ in self._mission_news[1:]]
+
+    def _draw_badge(self, badge, colour, age, dock):
+        """The badge: its medal, MISSION COMPLETE (or the rank) over the mission's words, and the
+        coins it paid; popping in, holding, then its plate fading as the medal flies to *dock*."""
+        kind, words, coins = badge
+        head, body_words = ("MISSION COMPLETE", words) if kind == 'mission' else words
+        title = text_surface(head, 18, colour)
+        body = text_surface(body_words, 24, WHITE)
+        paid = text_surface(f"+{coins:,}", 24, NEON_YELLOW)
+        m, pad = self.BADGE_MEDAL, 14
+        coin_w = 24 + 6 + paid.get_width()
+        w = pad + m + 12 + max(title.get_width(), body.get_width()) + 20 + coin_w + pad
+        h = 66
+        x, y = WIDTH // 2 - w // 2, 112
+        medal_at = (x + pad + m / 2, y + h / 2)
+        fly = max(0.0, (age - self.BADGE_FLY_AT_S) / self.BADGE_FLY_S)
+        if fly >= 1:
+            return
+        pop = min(1.0, age / self.BADGE_POP_S)
+        swell = 1 + 0.25 * (1 - hud.out_cubic(pop))     # it lands from a little bigger
+        plate_a = 1.0 - min(1.0, fly / 0.25)            # the plate goes as the medal leaves it
+        if plate_a > 0:
+            card = gfx.surface((w, h), pygame.SRCALPHA)
+            gfx.rect(card, (10, 12, 26, 235), (0, 0, w, h), border_radius=12)
+            gfx.rect(card, colour, (0, 0, w, h), 3, border_radius=12)
+            tx = pad + m + 12
+            gfx.blit(card, title, (tx, 9))
+            gfx.blit(card, body, (tx, 9 + title.get_height() + 2))
+            cx = w - pad - coin_w
+            coin_art.draw(card, cx + 12, h // 2, r=11, lit=False)
+            gfx.blit(card, paid, (cx + 30, h // 2 - paid.get_height() // 2))
+            if pop < 1:
+                card = gfx.wrap(pygame.transform.smoothscale(card, gfx.sized((w * swell, h * swell))))
+            card.set_alpha(int(255 * min(pop * 1.6, 1.0) * plate_a))
+            gfx.blit(screen, card, (WIDTH / 2 - card.get_width() / 2, y + h / 2 - card.get_height() / 2))
+        e = fly * fly * (3 - 2 * fly)                   # eased both ends
+        mx = medal_at[0] + (dock[0] - medal_at[0]) * e
+        my = medal_at[1] + (dock[1] - medal_at[1]) * e + 36 * math.sin(math.pi * e)   # dips under the HUD's plates
+        size = round((m + (self.DOCK_MEDAL - m) * e) * (swell if pop < 1 else 1.0))
+        hud.blit_centred(screen, hud.medal(kind, size), (mx, my))
 
     def _draw_missions_panel(self, top, completed=(), left=None, width=660, px=26):
         """The rank, what it is worth, and the set: each goal with its progress -- or DONE, or how

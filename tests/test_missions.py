@@ -264,6 +264,9 @@ def test_a_mission_finished_mid_run_pays_at_once_and_is_saved(g):
         g.update(1 / 60)
     assert g.total_coins == bank + M.mission_coins(0)
     assert g._mission_news and "MISSION COMPLETE" in g._mission_news[0][0]
+    text = g._mission_news[0][0]
+    kind, words, coins = g.mission_badge(text)                 # the badge says what the line said
+    assert kind == 'mission' and words and words in text and coins == M.mission_coins(0)
     g.draw()
     g._game_over()
     saved = json.loads(Path(game.SAVE_FILE).read_text())["missions"]
@@ -296,3 +299,20 @@ def test_the_panels_draw(g):
     g._run_completed = ["a", "b", "c", "d"]
     g._game_over()
     g.draw()
+
+
+def test_a_mission_s_badge_docks_as_a_medal_in_the_corner_and_a_new_run_starts_with_none(g):
+    key = g.missions["set"][0]["key"]
+    goal = M.target(g.missions, key)
+    for _ in range(16):
+        g.player.world_x = game.SPAWN_X + goal * game.PX_PER_M + 50
+        g.player.health = g.player.max_health
+        g.update(1 / 60)
+    g.draw()
+    assert g.mission_medals() == []                             # still flying
+    g.game_time += g.MISSION_NEWS_S + 0.1
+    g.draw()
+    assert g.mission_medals() == ['mission']                    # docked, for the rest of the run
+    g.start_game()
+    assert g.mission_medals() == []
+

@@ -134,6 +134,13 @@ def capture(out_dir):
         G.game_time = began + ms / 1000
         shot(f"coin_fly_{ms:03d}ms")
     G.game_time = began
+    # A mission's badge: popped in and holding, then its medal on the way to the corner
+    line = "MISSION COMPLETE: Run 250 m in one run   +50 coins"
+    for ms in (600, 2550):
+        G._mission_news = [(line, g.NEON_GREEN, G.game_time - ms / 1000)]
+        G._news_badges = {line: ("mission", "Run 250 m in one run", 50)}
+        shot(f"mission_badge_{ms:04d}ms")
+    G._mission_news, G._news_badges, G._mission_medals = [], {}, []
     # Event words stamped in (impact.py): SPIKED! over the Phantom slamming in, landing in its
     # shards, and settled; PERFECT DASH! over the runner mid-pop; then gone again
     for ms in (40, 140, 400):

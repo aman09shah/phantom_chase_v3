@@ -215,7 +215,7 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
 
 ## Queued
 
-- [ ] **#15 Visuals group 2**: IN PROGRESS (started 28 Nov), asked 16 Nov ("group-wise as before, then decide what to keep or remove")
+- [ ] **#15 Visuals group 2**: QUEUED, asked 16 Nov ("group-wise as before, then decide what to keep or remove")
   - One commit per item, like group 1; then you keep or drop each one:
     - coins fly into the counter;
     - icons on the DASH, BREAKTHROUGH and REVERSAL plates;
@@ -228,7 +228,7 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - toggle switches and volume sliders in SETTINGS.
   - Main menu row icons wait for #14.
   - **Done so far** (sheets in `phantom_chase_iterations/visuals-group2/`, notes in its notes.md):
-    - Coins fly into the counter: a coin picked up arcs from the street into the HUD's coin, and the count goes up and pulses as it lands. The "+1" along the plate is gone.
+    - ~~Coins fly into the counter~~: DROPPED 28 Nov at your word after playing it ("so distracting, pointless and bad"): in a runner the eyes belong on the street, and it pulled them to the corner on every coin. Reverted; the "+1" along the coin plate is back.
     - Marks on the DASH, BREAKTHROUGH and REVERSAL plates: chevrons, a bulkhead breaking, a U-turn; each in the plate's lettering colour.
     - Threat warnings as filling rings: the bomb and the Cyber Gun fill a ring, orange to red, as they come; their name and seconds (or charge) sit on a tab under it.
     - Mission-complete badge: a medal, the mission and its coins pop in, then the medal flies to a row under the status strip and stays for the run (a rank gained: yellow, with chevrons).

@@ -98,7 +98,10 @@ CHIP_TOP = max(RIGHT.bottom + 12 + COMBO_R - CHIP // 2, HELI_BOTTOM + 4)
 COMBO_C = (WIDTH - 12 - COMBO_R - 2, CHIP_TOP + CHIP // 2)
 
 # The motion, in seconds
-PULSE_S = 0.3                   # a coin landing in the counter: the count pulses
+FLY_S = 0.3                     # the "+1" flying into the coin...
+FLY_FADE_S = 0.15               # ...and fading as it lands
+LAND_S = 0.24                   # when it lands: the count pulses
+PULSE_S = 0.3
 PIP_FLASH_S = 0.12              # a lost pip goes white once...
 PIP_BREAK_S = 0.45              # ...then breaks off
 HIT_S = 0.3                     # the plate answers a hit
@@ -1160,19 +1163,46 @@ def _coins(surf, st, mo, out):
     words = f"{st.coins:,}"
     room = box.w - 14 - 14 - COIN_ICON - 14 - 6          # both margins, the icon and the gap to it
     size = fit(words, COIN_SIZES, room)
-    landed = mo.coin_age                    # the count goes up as a coin lands in it (Game.coin_flights)
+    landed = None if mo.coin_age is None or mo.coin_age < LAND_S else mo.coin_age - LAND_S
     s = pop(landed, PULSE_S, 0.16)
     out.pulse = s
-    # The count's own room, unscaled, so a pulse never pushes the coin about
+    # The count's own room, unscaled, so a pulse never pushes the coin or the "+1" about
     rest = ink(words, size)
     ix = right - rest.w - 14 - COIN_ICON // 2
     num = text_ink(surf, words, size, NEON_YELLOW, right, mid, anchor='right', scale=s)
     out.texts.append(('coins', words, num, box))
-    if landed is not None and landed < PULSE_S:     # a ring flung off the coin as one lands
+    if landed is not None and landed < PULSE_S:     # a ring flung off the coin as the "+1" lands
         u = landed / PULSE_S
         blit_centred(surf, ring(int(COIN_ICON / 2 + 12 * u), 2, 1.0, NEON_YELLOW), (ix, mid))
     blit_centred(surf, icon('coin', COIN_ICON), (ix, mid), scale=s)
     out.rects['coin_icon'] = pygame.Rect(ix - COIN_ICON // 2, mid - COIN_ICON // 2, COIN_ICON, COIN_ICON)
+    if mo.coin_age is not None and mo.coin_age < FLY_S + FLY_FADE_S:
+        _fly_in(surf, mo, ix, mid, box, out)
+
+
+def _fly_in(surf, mo, ix, mid, box, out):
+    """The "+1" flies along the plate into the coin, with a short trail, and fades as it lands."""
+    words = f"+{mo.coin_gain}"
+    half = ink_width(words, 26) / 2
+    start = max(ix - 92, box.x + 8 + half)
+    end = ix - 26
+    u = clamp(mo.coin_age / FLY_S)
+    e = out_cubic(u)
+    x, y = start + (end - start) * e, mid - 14 * math.sin(e * math.pi)
+    alpha = 255 if mo.coin_age < FLY_S else int(255 * (1 - (mo.coin_age - FLY_S) / FLY_FADE_S))
+    for k in (3, 2, 1):                             # its trail
+        te = out_cubic(max(0.0, u - k * 0.06))
+        dot = disc(3, (*NEON_YELLOW, 255))
+        dot.set_alpha(int(alpha * 0.22 * (4 - k)))
+        blit_centred(surf, dot, (max(box.x + 6, start + (end - start) * te - 16), mid - 14 * math.sin(te * math.pi)))
+        dot.set_alpha(None)
+    img = text_surface(words, 26, WHITE)
+    img.set_alpha(alpha)
+    r = img.get_rect(center=(round(x), round(y)))
+    gfx.blit(surf, img, r.topleft)
+    img.set_alpha(None)
+    b = ink(words, 26)
+    out.texts.append(('plus', words, pygame.Rect(r.x + b.x, r.y + b.y, b.w, b.h), box))
 
 
 def combo_colour(clock):

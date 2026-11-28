@@ -4,7 +4,6 @@ The HUD is drawn from a State the game fills each frame (Game._hud_state) and re
 what it put where; these tests read both, and the pixels where a rate or a clear zone is the point.
 """
 
-import math
 from itertools import pairwise
 
 import pytest
@@ -219,76 +218,45 @@ def test_every_text_fits_its_plate(g, monkeypatch, case):
 
 # ---- the coin pickup ------------------------------------------------------------------------
 
-def _pick_up(g, n=1):
-    """*n* coins picked up in the world just ahead of the runner, as SimCore collects them."""
-    p = g.player
-    for _ in range(n):
-        coin = game.Coin(p.world_x + 20, p.y - p.height // 2)
-        coin.collected = True
-        g.world.coins.append(coin)
-        p.coins += 1
-    return coin
-
-
-def test_a_coin_picked_up_flies_from_the_street_into_the_counter_and_counts_as_it_lands(g):
+def test_the_coin_plus_one_flies_into_the_coin_and_ends(g):
     p = g.player
     p.coins = 40
-    draw(g, now=1.0)
-    coin = _pick_up(g)
-    layout = draw(g, now=1.0)
-    (x0, y0, u0), = g.coin_flights()
-    assert u0 == 0 and abs(x0 - (coin.x - g.camera.x)) < 1        # it leaves from where it was picked up
-    assert abs(y0 - coin.y) <= 5                                # (bobbing, as the street drew it)
-    assert texts(layout)['coins'] == "40"                       # not counted while it is in the air
+    steady = draw(g, now=1.0)
+    plate = steady.rects['coins']
+    before = [at(x, y) for x in range(plate.left, plate.right, 3) for y in range(plate.top, plate.bottom, 3)]
+    p.coins = 41
+    xs = []
+    for now in (1.0, 1.0 + 0.1, 1.0 + 0.2):
+        layout = draw(g, now=now)
+        assert texts(layout)['plus'] == "+1"
+        xs.append(next(ink.centerx for name, _, ink, _ in layout.texts if name == 'plus'))
     icon = layout.rects['coin_icon']
-    gaps = []
-    for now in (1.0, 1.0 + game.Game.COIN_FLY_S * 0.5, 1.0 + game.Game.COIN_FLY_S * 0.9):
-        draw(g, now=now)
-        (x, y, _), = g.coin_flights()
-        gaps.append(math.hypot(icon.centerx - x, icon.centery - y))
-    assert gaps[0] > gaps[1] > gaps[2]                          # towards the counter...
-    layout = draw(g, now=1.0 + game.Game.COIN_FLY_S + 0.01)
-    assert g.coin_flights() == [] and texts(layout)['coins'] == "41"   # ...where it counts
-    layout = draw(g, now=1.0 + game.Game.COIN_FLY_S + 0.1)
-    assert layout.pulse > 1.0                                   # and the count pulses as it lands
-    layout = draw(g, now=1.0 + game.Game.COIN_FLY_S + 1.0)
-    assert layout.pulse == 1.0
-
-
-def test_a_coin_counted_without_a_flight_counts_at_once(g):
-    p = g.player
+    assert xs[0] < xs[1] < xs[2] <= icon.centerx                 # towards the coin...
+    layout = draw(g, now=1.0 + 0.3)
+    assert layout.pulse > 1.0                                   # ...which pulses as it lands
+    layout = draw(g, now=1.0 + 1.0)
+    assert 'plus' not in texts(layout) and layout.pulse == 1.0  # and then it is over
     p.coins = 40
-    draw(g, now=1.0)
-    p.coins = 45                                                # not off the street: nothing to fly
-    assert texts(draw(g, now=1.0))['coins'] == "45"
+    draw(g, now=1.0 + 1.1)                                      # (a fall in the count is no pickup)
+    after = [at(x, y) for x in range(plate.left, plate.right, 3) for y in range(plate.top, plate.bottom, 3)]
+    assert after == before
 
 
-def test_a_coin_noticed_only_once_it_is_off_the_screen_counts_without_flying(g):
-    """The world stepped without drawing (a capture, a hitch): a coin long left behind is not
-    flown in from off the left edge, over the HUD."""
-    p = g.player
-    p.coins = 40
-    draw(g, now=1.0)
-    coin = _pick_up(g)
-    coin.x = g.camera.x - 400
-    layout = draw(g, now=1.0)
-    assert g.coin_flights() == [] and texts(layout)['coins'] == "41"
-
-
-def test_a_magnet_s_stream_of_coins_pulses_at_most_three_times_a_second_and_ends_on_the_total(g):
+def test_a_magnet_s_stream_of_coins_pulses_at_most_three_times_a_second(g):
     p = g.player
     draw(g, now=1.0)
-    starts, last = 0, None
+    starts, last, pluses = 0, None, set()
     for i in range(120):                                        # a coin every frame for 2 s
-        _pick_up(g)
+        p.coins += 1
         layout = draw(g, now=1.0 + i * STEP)
-        if layout.moments.coin_age == 0:
+        pluses.add(texts(layout).get('plus'))
+        age = layout.moments.coin_age
+        if age == 0:
             starts += 1
             assert last is None or i * STEP - last >= 1 / tuning.HUD_MAX_FLASH_HZ - 1e-9
             last = i * STEP
     assert 2 <= starts <= 2 * tuning.HUD_MAX_FLASH_HZ
-    layout = draw(g, now=1.0 + 120 * STEP + game.Game.COIN_FLY_S)
-    assert g.coin_flights() == [] and texts(layout)['coins'] == f"{p.coins:,}"
+    assert any(w and w != "+1" for w in pluses)                 # what comes in meanwhile adds up in flight
 
 
 # ---- flashing ---------------------------------------------------------------------------------

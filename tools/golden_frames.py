@@ -124,16 +124,6 @@ def capture(out_dir):
         shot(f"effects_adrenaline_{age:02d}")
     G.sim.blasts.clear()
     G._adrenaline_at = -99
-    # A coin picked up flies from the street into the HUD's counter: leaving, mid-arc, nearly in
-    G.draw()                                      # the coins already collected: nothing to fly
-    coin = g.Coin(p.world_x + 20, p.y - p.height // 2)
-    coin.collected, p.coins = True, p.coins + 1
-    G.world.coins.append(coin)
-    began = G.game_time
-    for ms in (0, 180, 360):
-        G.game_time = began + ms / 1000
-        shot(f"coin_fly_{ms:03d}ms")
-    G.game_time = began
     # A mission's badge: popped in and holding, then its medal on the way to the corner
     line = "MISSION COMPLETE: Run 250 m in one run   +50 coins"
     for ms in (600, 2550):

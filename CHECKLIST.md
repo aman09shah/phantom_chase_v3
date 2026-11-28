@@ -230,6 +230,7 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
   - **Done so far** (sheets in `phantom_chase_iterations/visuals-group2/`, notes in its notes.md):
     - Coins fly into the counter: a coin picked up arcs from the street into the HUD's coin, and the count goes up and pulses as it lands. The "+1" along the plate is gone.
     - Marks on the DASH, BREAKTHROUGH and REVERSAL plates: chevrons, a bulkhead breaking, a U-turn; each in the plate's lettering colour.
+    - Threat warnings as filling rings: the bomb and the Cyber Gun fill a ring, orange to red, as they come; their name and seconds (or charge) sit on a tab under it.
 
 - [ ] **#16 Shop prices**: QUEUED, LAST, approved 19 Nov
   - **Approved:**

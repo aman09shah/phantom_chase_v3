@@ -350,6 +350,18 @@ def test_a_threat_chip_is_steady_until_its_last_two_seconds_then_blinks_at_two_h
     assert _rises(late + late[:1], (max(late) + min(late)) / 2) == tuning.HUD_THREAT_BLINK_HZ
 
 
+def test_a_threat_s_ring_fills_as_it_comes(g):
+    g.game_time = 50.0
+    fills = []
+    for secs in (4.5, 3.0, 1.5, 0.5):
+        _bomb_in(g, secs)
+        fills.append(draw(g).fills['chip_bomb'])
+    assert fills == sorted(fills) and fills[0] < 0.25 and fills[-1] > 0.85
+    gun = g.sim.cyber_gun
+    gun.active, gun.charge_timer = True, gun.charge_max // 4
+    assert abs(draw(g).fills['chip_gun'] - 0.25) < 0.02             # charging: filled as far as it has charged
+
+
 # ---- everything the old HUD said is still said ------------------------------------------------
 
 def test_the_mode_revives_and_the_daily_gap_are_on_the_strip(g, monkeypatch):
@@ -382,8 +394,11 @@ def test_every_power_up_and_threat_has_a_chip(g):
         assert f'chip_{kind}' in layout.rects, kind
     gun = g.sim.cyber_gun
     pct = int(gun.charge_timer / gun.charge_max * 100)
-    words = " ".join(texts(layout).values())
-    assert "! BOMB" in words and "! CYBER GUN" in words and f"CHARGING {pct}%" in words
+    words = texts(layout)
+    for e in g._hud_effects():                                  # each threat's name and its figure
+        if e.threat:
+            assert words[f'chip_{e.kind}_label'] == e.label and words[f'chip_{e.kind}_detail'] == e.figure()
+    assert words['chip_gun_detail'] == f"{pct}%"
     alerts = " ".join(w for w, _ in g._hud_alerts())             # the same, as the old lines
     assert "SHIELD 6s" in alerts and f"! CYBER GUN CHARGING {pct}%" in alerts and "! BOMB 2s" in alerts
 

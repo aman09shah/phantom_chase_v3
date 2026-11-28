@@ -140,6 +140,10 @@ class Effect:
     def blinking(self):
         return self.threat and self.secs <= HUD_THREAT_BLINK_S
 
+    def figure(self):
+        """A threat's figure alone, as its ring shows it: "2s", "44%"."""
+        return self.detail.split()[-1] if self.detail else ""
+
 
 @dataclass
 class Slot:
@@ -280,6 +284,7 @@ class Layout:
     blocks: dict = field(default_factory=dict)      # gauge name -> blocks drawn
     pip_rects: list = field(default_factory=list)
     pulse: float = 1.0                              # the coin count's scale this frame
+    fills: dict = field(default_factory=dict)       # chip name -> how full its threat ring is, 0..1
     moments: Moments = field(default_factory=Moments)
     t: float = 0.0
 
@@ -1161,13 +1166,15 @@ def text_box(words, size, cx, mid_y):
     return pygame.Rect(round(cx - b.w / 2), round(mid_y - b.h / 2), b.w, b.h)
 
 
-THREAT_SIZE = 19
+THREAT_NAME_SIZE, THREAT_NAME_H = 13, 17      # a threat's name, on a tab under its ring
+THREAT_CALM, THREAT_HOT = NEON_ORANGE, NEON_RED   # its ring, from just warned to about to fire
 
 
 def chip_width(e):
     if not e.threat:
         return CHIP
-    return CHIP + max(ink_width(f"! {e.label}", THREAT_SIZE), ink_width(e.detail, THREAT_SIZE)) + 10
+    # Room for the widest figure, so the chip never changes width as the seconds count down
+    return max(CHIP, ink_width(e.label, THREAT_NAME_SIZE) + 6 + ink_width("100%", THREAT_NAME_SIZE) + 14)
 
 
 def _chip(surf, x, y, e, t, out):
@@ -1177,18 +1184,7 @@ def _chip(surf, x, y, e, t, out):
     rect = pygame.Rect(x, y, w, CHIP)
     out.rects[f'chip_{e.kind}'] = rect
     if e.threat:
-        on = not e.blinking() or (t * HUD_THREAT_BLINK_HZ) % 1 < 0.6
-        plate(surf, rect, (70, 6, 14, 225), 9)
-        gfx.rect(surf, NEON_RED if on else (120, 20, 30), rect, 3, border_radius=9)
-        cx, cy = x + CHIP / 2, y + CHIP / 2
-        blit_centred(surf, ring(19, 4, 1.0, (90, 30, 40)), (cx, cy))
-        blit_centred(surf, ring(19, 4, e.frac, col), (cx, cy))
-        blit_centred(surf, icon(e.kind, 24), (cx, cy))
-        label = f"! {e.label}"
-        r = text_ink(surf, label, THREAT_SIZE, WHITE, x + CHIP - 2, y + 17, shadow=0)
-        out.texts.append((f'chip_{e.kind}_label', label, r, rect))
-        r = text_ink(surf, e.detail, THREAT_SIZE, e.detail_colour, x + CHIP - 2, y + 36, shadow=0)
-        out.texts.append((f'chip_{e.kind}_detail', e.detail, r, rect))
+        _threat(surf, rect, e, t, out)
         return
     plate(surf, rect, PLATE, 9, mix(col, VOID, 0.55), 2)
     cx, cy = x + CHIP / 2 - 4, y + CHIP / 2 - 4
@@ -1198,6 +1194,40 @@ def _chip(surf, x, y, e, t, out):
     words = f"{e.secs:.0f}"
     r = text_ink(surf, words, 15, WHITE, x + CHIP - 5, y + CHIP - 9, anchor='right', shadow=200)
     out.texts.append((f'chip_{e.kind}_secs', words, r, rect))
+
+
+def _threat(surf, rect, e, t, out):
+    """A threat as a ring that fills as it comes -- orange when it is first warned of, red as it is
+    about to fire, a white-hot head on its leading edge -- round its icon, with its name and its
+    figure on a tab under it.  The edge blinks through its last seconds."""
+    fill = clamp(1 - e.frac)
+    out.fills[f'chip_{e.kind}'] = fill
+    hot = mix(THREAT_CALM, THREAT_HOT, fill)
+    on = not e.blinking() or (t * HUD_THREAT_BLINK_HZ) % 1 < 0.6
+    x, y, w = rect.x, rect.y, rect.w
+    plate(surf, rect, (40, 6, 12, 225), 9)
+    gfx.rect(surf, hot if on else (110, 24, 30), rect, 3 if on else 2, border_radius=9)
+    cx, cy, r = x + w / 2, y + CHIP / 2, 21
+    if on and fill > 0.6:                           # nearly due: the ring glows
+        glow(surf, (cx - r, cy - r, 2 * r, 2 * r), hot, 120 * (fill - 0.6) / 0.4, 8, r)
+    blit_centred(surf, ring(r, 5, 1.0, (70, 24, 34)), (cx, cy))
+    blit_centred(surf, ring(r, 5, fill, hot), (cx, cy))
+    if 0 < fill < 1:                                # its leading edge, white-hot
+        a = -math.pi / 2 + 2 * math.pi * fill
+        blit_centred(surf, disc(3, (255, 236, 220, 255)), (cx + (r - 2.5) * math.cos(a), cy + (r - 2.5) * math.sin(a)))
+    blit_centred(surf, icon(e.kind, 28), (cx, cy))
+    tab = pygame.Rect(x, y + CHIP + 3, w, THREAT_NAME_H)
+    plate(surf, tab, (40, 6, 12, 225), 6)
+    words = e.figure()
+    gap = 6 if words else 0
+    span = ink_width(e.label, THREAT_NAME_SIZE) + gap + (ink_width(words, THREAT_NAME_SIZE) if words else 0)
+    left = tab.centerx - span / 2
+    r3 = text_ink(surf, e.label, THREAT_NAME_SIZE, hot, left, tab.centery, shadow=0)
+    out.texts.append((f'chip_{e.kind}_label', e.label, r3, tab))
+    if words:
+        r2 = text_ink(surf, words, THREAT_NAME_SIZE, WHITE, r3.right + gap, tab.centery, shadow=0)
+        out.texts.append((f'chip_{e.kind}_detail', words, r2, tab))
+    out.rects[f'chip_{e.kind}_name'] = tab
 
 
 def draw_right(surf, st, mo, t, out):

@@ -124,6 +124,16 @@ def capture(out_dir):
         shot(f"effects_adrenaline_{age:02d}")
     G.sim.blasts.clear()
     G._adrenaline_at = -99
+    # A coin picked up flies from the street into the HUD's counter: leaving, mid-arc, nearly in
+    G.draw()                                      # the coins already collected: nothing to fly
+    coin = g.Coin(p.world_x + 20, p.y - p.height // 2)
+    coin.collected, p.coins = True, p.coins + 1
+    G.world.coins.append(coin)
+    began = G.game_time
+    for ms in (0, 180, 360):
+        G.game_time = began + ms / 1000
+        shot(f"coin_fly_{ms:03d}ms")
+    G.game_time = began
     # Event words stamped in (impact.py): SPIKED! over the Phantom slamming in, landing in its
     # shards, and settled; PERFECT DASH! over the runner mid-pop; then gone again
     for ms in (40, 140, 400):

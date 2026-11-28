@@ -14,7 +14,7 @@ import math
 import pickle
 import time
 from collections import Counter, OrderedDict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from itertools import pairwise
 from pathlib import Path
 from typing import ClassVar, List
@@ -15162,12 +15162,78 @@ class Game:
 
     def _draw_hud(self, t):
         st = self._hud_state()
+        flights = self._track_coin_flights(t)
+        if flights:                                 # a coin counts as it lands, not as it is picked up
+            st = dc_replace(st, coins=max(0, st.coins - len(flights)))
         watch = self.__dict__.get('_hud_watch')
         if watch is None:
             watch = self._hud_watch = hud.Watch()
         self._hud_layout = hud.draw(screen, st, watch.observe(self.player, st, self.game_time), t)
+        self._draw_coin_flights(t)
         self._draw_super_meter(t)
         self._draw_hud_rest(self.player)
+
+    # ---- coins flying from the street into the counter ---------------------------------------
+    COIN_FLY_S = 0.42               # a coin picked up flies this long into the HUD's counter
+    COIN_FLY_LIFT = 70              # how far its arc rises above the straight line, at the start
+
+    def _track_coin_flights(self, t):
+        """Start a flight for every coin collected since the last frame, from where it was on the
+        screen, and let the landed ones go.  A new run starts with nothing in the air."""
+        if self.__dict__.get('_coin_flight_run') is not self.player:
+            self._coin_flight_run = self.player
+            self._coin_flights = []
+            self._coins_flown = {c for c in self.world.coins if c.collected}
+        now, cam = self.game_time, self.camera.x
+        for c in self.world.coins:
+            if c.collected and c not in self._coins_flown:
+                self._coins_flown.add(c)
+                if not -30 < c.x - cam < WIDTH + 30:   # noticed late, long left behind: counted at once
+                    continue
+                y = c.y + math.sin(t * 3 + c.phase) * 5         # where Coin.draw had it bobbing
+                self._coin_flights.append((c.x - cam, y, now, c.phase))
+        self._coin_flights = [f for f in self._coin_flights if now - f[2] < self.COIN_FLY_S]
+        if len(self._coins_flown) > 4 * len(self.world.coins) + 64:     # culled coins: forget them
+            self._coins_flown &= set(self.world.coins)
+        return self._coin_flights
+
+    def coin_flights(self, now=None):
+        """(x, y, u) of each coin in the air, u from 0 (picked up) to 1 (in the counter)."""
+        return [f[:3] for f in self._coin_flight_points(now)]
+
+    def _coin_flight_points(self, now=None, behind=0.0):
+        """As coin_flights, with each coin's spin phase; *behind* puts each one that far back
+        along its own path (its trail), never before it was picked up."""
+        now = self.game_time if now is None else now
+        layout = self.__dict__.get('_hud_layout')
+        if layout is None or 'coin_icon' not in layout.rects:
+            return []
+        ex, ey = layout.rects['coin_icon'].center
+        out = []
+        for x0, y0, at, phase in self.__dict__.get('_coin_flights', []):
+            u = (now - at) / self.COIN_FLY_S
+            if not 0 <= u < 1:
+                continue
+            u = max(0.0, u - behind)
+            e = 0.3 * u + 0.7 * u * u                       # leaves gently, then is pulled in
+            # A quadratic arc: up off the street first, then down into the counter
+            cx, cy = x0 + (ex - x0) * 0.25, min(y0, ey) - self.COIN_FLY_LIFT
+            x = (1 - e) ** 2 * x0 + 2 * (1 - e) * e * cx + e * e * ex
+            y = (1 - e) ** 2 * y0 + 2 * (1 - e) * e * cy + e * e * ey
+            out.append((x, y, u, phase))
+        return out
+
+    def _draw_coin_flights(self, t):
+        for k in (3, 2, 1):                         # a short fading trail: it reads as moving
+            dot = hud.disc(2 + (4 - k), (*NEON_YELLOW, 255))
+            dot.set_alpha(int(255 * 0.2 * (4 - k)))
+            for x, y, u, _ in self._coin_flight_points(behind=k * 0.07):
+                if u > 0:
+                    hud.blit_centred(screen, dot, (x, y))
+            dot.set_alpha(None)
+        for x, y, u, phase in self._coin_flight_points():
+            r = round(coin_art.STREET_R + (hud.COIN_ICON / 2 - coin_art.STREET_R) * u)
+            coin_art.draw(screen, round(x), round(y), r=r, spin=coin_art.spin_at(t * 2.5, phase))
 
     # ---- the super: the Reversal, as drawn -------------------------------------------------
     SUPER_METER: ClassVar[tuple] = (96, 118, 276, 26)      # under the left plate, beside the mode's tag

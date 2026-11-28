@@ -215,7 +215,7 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
 
 ## Queued
 
-- [ ] **#15 Visuals group 2**: QUEUED, asked 16 Nov ("group-wise as before, then decide what to keep or remove")
+- [ ] **#15 Visuals group 2**: IN PROGRESS (started 28 Nov), asked 16 Nov ("group-wise as before, then decide what to keep or remove")
   - One commit per item, like group 1; then you keep or drop each one:
     - coins fly into the counter;
     - icons on the DASH, BREAKTHROUGH and REVERSAL plates;
@@ -227,6 +227,8 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
     - a rank badge in place of PROFILE's header line;
     - toggle switches and volume sliders in SETTINGS.
   - Main menu row icons wait for #14.
+  - **Done so far** (sheets in `phantom_chase_iterations/visuals-group2/`, notes in its notes.md):
+    - Coins fly into the counter: a coin picked up arcs from the street into the HUD's coin, and the count goes up and pulses as it lands. The "+1" along the plate is gone.
 
 - [ ] **#16 Shop prices**: QUEUED, LAST, approved 19 Nov
   - **Approved:**

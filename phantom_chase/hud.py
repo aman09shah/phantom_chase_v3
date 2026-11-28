@@ -81,7 +81,8 @@ RING_STEPS = 120                # a ring's fill is drawn to the nearest of this 
 LEFT_X, TOP, PAD = 12, 10, 12
 PIPS_W, PIPS_H, PIP_GAP = 288, 24, 4
 ROW_Y0, ROW_STEP, KEY_H = 42, 30, 26    # the first row's top inside the plate, the step to the next
-KEY_MIN_W, KEY_MAX_W, KEY_SIZES = 76, 132, (15, 13, 12, 11)
+KEY_MIN_W, KEY_MAX_W, KEY_SIZES = 76, 132, (15, 13, 12, 11)     # the word's room, past its mark
+MARK, MARK_GAP = 18, 5          # a move's mark on its name plate, and the gap to the word
 SLOT_W, SLOT_GAP = 44, 6
 SLOT_KEY_H, SLOT_KEY_SIZES = 18, (13, 12, 11, 10)
 AMMO_CELL_W, AMMO_CELL_GAP, AMMO_PAD = 16, 4, 4
@@ -600,6 +601,47 @@ def _jam(c, s, S):
     pygame.draw.rect(s, WHITE, (S * 0.28, S * 0.74, S * 0.5, S * 0.06))
 
 
+# ---- the moves' marks, on their name plates: one colour, the plate's lettering's ---------------
+
+def _dash_mark(c, s, S):
+    """Dash: two chevrons forward, with speed lines trailing."""
+    w = max(2, round(S * 0.14))
+    for x0 in (0.34, 0.58):
+        pygame.draw.lines(s, c, False, [(S * x0, S * 0.2), (S * (x0 + 0.24), S * 0.5), (S * x0, S * 0.8)], w)
+    for y, x0 in ((0.32, 0.04), (0.5, 0.0), (0.68, 0.04)):
+        pygame.draw.line(s, c, (S * x0, S * y), (S * (x0 + 0.22), S * y), max(1, round(S * 0.08)))
+
+
+def _breakthrough_mark(c, s, S):
+    """Breakthrough: a bulkhead split by a deep jagged crack, two big shards thrown off it."""
+    slab = [(S * 0.04, S * 0.1), (S * 0.5, S * 0.1), (S * 0.34, S * 0.32), (S * 0.52, S * 0.5),
+            (S * 0.32, S * 0.7), (S * 0.46, S * 0.9), (S * 0.04, S * 0.9)]
+    pygame.draw.polygon(s, c, slab)
+    for pts in (((0.58, 0.08), (0.9, 0.2), (0.78, 0.42), (0.56, 0.32)),
+                ((0.66, 0.54), (0.96, 0.62), (0.84, 0.9), (0.6, 0.78))):
+        pygame.draw.polygon(s, c, [(S * x, S * y) for x, y in pts])
+
+
+def _reversal_mark(c, s, S):
+    """Reversal: the chase turns round -- a U-turn, its head pointing back the way it came."""
+    w = max(2, round(S * 0.15))
+    r = S * 0.24
+    cx, cy = S * 0.6, S * 0.42
+    arc = [(cx + r * math.sin(a), cy - r * math.cos(a)) for a in (i * math.pi / 12 for i in range(13))]
+    pygame.draw.lines(s, c, False, [(S * 0.14, cy - r), (cx, cy - r)] + arc + [(S * 0.4, cy + r)], w)
+    tip = S * 0.08
+    pygame.draw.polygon(s, c, [(tip, cy + r), (S * 0.42, cy + r - S * 0.22), (S * 0.42, cy + r + S * 0.22)])
+
+
+MARKS = {'dash': _dash_mark, 'breakthrough': _breakthrough_mark, 'reversal': _reversal_mark}
+
+
+@cached(32)
+def mark(kind, size, colour):
+    """A move's mark, *size* square, in *colour*: drawn in the plate's lettering's colour."""
+    return _canvas(size, size, lambda big, k: MARKS[kind](colour, big, k * size))
+
+
 ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun,
          'trap': _trap, 'jam': _jam, 'jet': _jet, 'heal': _heal, 'surge': _surge}
 ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED,
@@ -690,14 +732,20 @@ def _pips(surf, st, mo, t, box, out):
                 halo.set_alpha(None)
 
 
-def _keycap(surf, words, x, y, w, colour, lit, out, name):
-    size = fit(words, KEY_SIZES, w - 10)
+def _keycap(surf, words, x, y, w, colour, lit, out, name, glyph=None):
+    """A move's name plate: lit, filled in its colour with dark lettering; not, dark with its
+    lettering in colour.  With a *glyph*, the move's mark leads the word, in the lettering's colour."""
+    room = MARK + MARK_GAP if glyph else 0
+    size = fit(words, KEY_SIZES, w - 10 - room)
+    ink_c = VOID if lit else colour
     if lit:
         plate(surf, (x, y, w, KEY_H), (*colour, 255), 5)
-        r = text_ink(surf, words, size, VOID, x + w / 2, y + KEY_H / 2, anchor='centre', shadow=0)
     else:
         plate(surf, (x, y, w, KEY_H), (8, 8, 18, 200), 5, (*colour, 255), 2)
-        r = text_ink(surf, words, size, colour, x + w / 2, y + KEY_H / 2, anchor='centre', shadow=0)
+    if glyph:
+        blit_centred(surf, mark(glyph, MARK, ink_c), (x + 7 + MARK / 2, y + KEY_H / 2))
+        out.rects[f'{name}_mark'] = pygame.Rect(x + 7, y + (KEY_H - MARK) // 2, MARK, MARK)
+    r = text_ink(surf, words, size, ink_c, x + room / 2 + w / 2, y + KEY_H / 2, anchor='centre', shadow=0)
     key = pygame.Rect(x, y, w, KEY_H)
     out.rects[name] = key
     out.texts.append((name, words, r, key))
@@ -706,8 +754,8 @@ def _keycap(surf, words, x, y, w, colour, lit, out, name):
 def key_width(st):
     """One width for both keycaps, so their gauges start together: as wide as the longer label."""
     keys = [g.key for g in (st.dash, st.bt) if g is not None]
-    need = max(ink_width(k, KEY_SIZES[0]) + round(KEY_H * 0.7) for k in keys)
-    return int(clamp(need, KEY_MIN_W, KEY_MAX_W))
+    need = max(ink_width(k, KEY_SIZES[0]) + round(KEY_H * 0.7) for k in keys) + MARK + MARK_GAP
+    return int(clamp(need, KEY_MIN_W + MARK + MARK_GAP, KEY_MAX_W + MARK + MARK_GAP))
 
 
 GAUGE_GAP = 3
@@ -776,7 +824,8 @@ def _row(surf, st, g, y, kw, ready_age, box, out, name):
     keycol = FATIGUE if g.fatigue else g.colour
     if g.ready and pop(ready_age, 0.35, 0.18) != 1.0:
         glow(surf, (kx, y, kw, KEY_H), g.lit, 160, 6, 5)
-    _keycap(surf, g.key, kx, y, kw, keycol, g.ready, out, f'{name}_key')
+    _keycap(surf, g.key, kx, y, kw, keycol, g.ready, out, f'{name}_key',
+            glyph='dash' if name == 'dash' else 'breakthrough')
     gx = kx + kw + 8
     end = box.x + PAD + PIPS_W - (ammo_width(st.ammo) + 6 if st.ammo is not None else 0)
     rect = pygame.Rect(gx, y + 2, end - gx, KEY_H - 4)

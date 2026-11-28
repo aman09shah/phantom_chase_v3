@@ -15274,7 +15274,8 @@ class Game:
         pulse = 0.5 + 0.5 * math.sin(t * 8)
         gfx.rect(screen, (12, 14, 28), (x, y, w, h), border_radius=6)
         chip = text_surface(movelist.NAMES['reversal'], 20, (12, 14, 28))
-        cw = chip.get_width() + 14
+        room = hud.MARK + hud.MARK_GAP                  # its mark leads the word, as on DASH's plate
+        cw = chip.get_width() + 14 + room
         word = self.super_words()
         if sim.hunt > 0:
             colour, frac = hl.mix(self.SUPER_RGB, WHITE, 0.5), sim.hunt / REVERSAL_FRAMES
@@ -15283,7 +15284,8 @@ class Game:
         else:
             colour, frac = self.SUPER_RGB, sim.super_charge / SUPER_CHARGE
         gfx.rect(screen, colour, (x, y, cw, h), border_radius=6)
-        gfx.blit(screen, chip, (x + 7, y + (h - chip.get_height()) // 2))
+        hud.blit_centred(screen, hud.mark('reversal', hud.MARK, (12, 14, 28)), (x + 7 + hud.MARK / 2, y + h / 2))
+        gfx.blit(screen, chip, (x + 7 + room, y + (h - chip.get_height()) // 2))
         inset = self.SUPER_BAR_INSET
         bx, bar, bh = x + cw + inset, w - cw - 2 * inset, h - 2 * inset
         gfx.rect(screen, (40, 44, 70), (bx, y + inset, bar, bh), border_radius=3)

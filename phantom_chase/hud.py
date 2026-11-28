@@ -663,6 +663,90 @@ def medal(kind, size):
     return _canvas(size, size, lambda big, k: _medal(colour, big, k * size, kind))
 
 
+# ---- what ended a run: a badge for each cause, for the result card ----------------------------
+
+def _cause_phantom(c, s, S):
+    """The Phantom: its hooded head, its slit eyes lit."""
+    hood = [(S * 0.5, S * 0.16), (S * 0.74, S * 0.3), (S * 0.8, S * 0.62), (S * 0.68, S * 0.84),
+            (S * 0.32, S * 0.84), (S * 0.2, S * 0.62), (S * 0.26, S * 0.3)]
+    pygame.draw.polygon(s, (30, 12, 40), hood)
+    pygame.draw.polygon(s, c, hood, max(1, round(S * 0.05)))
+    for x0, x1 in ((0.3, 0.46), (0.54, 0.7)):
+        pygame.draw.polygon(s, c, [(S * x0, S * 0.5), (S * x1, S * 0.54), (S * x1, S * 0.6), (S * x0, S * 0.56)])
+
+
+def _cause_phantom_shot(c, s, S):
+    """The Phantom's shot: an orb coming in, its trail behind it."""
+    for i, (x, r) in enumerate(((0.26, 0.06), (0.4, 0.09), (0.66, 0.2))):
+        pygame.draw.circle(s, c, (S * x, S * (0.62 - 0.12 * i)), S * r)
+    pygame.draw.circle(s, WHITE, (S * 0.68, S * 0.36), S * 0.08)
+
+
+def _cause_cyber_gun(c, s, S):
+    """The Cyber Gun: its crosshair."""
+    w = max(2, round(S * 0.08))
+    pygame.draw.circle(s, c, (S / 2, S / 2), S * 0.28, w)
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        pygame.draw.line(s, c, (S / 2 + dx * S * 0.12, S / 2 + dy * S * 0.12),
+                         (S / 2 + dx * S * 0.38, S / 2 + dy * S * 0.38), w)
+    pygame.draw.circle(s, c, (S / 2, S / 2), S * 0.05)
+
+
+def _cause_bomb(c, s, S):
+    """A bomb: its round body, a cap, and a lit fuse."""
+    pygame.draw.circle(s, c, (S * 0.46, S * 0.58), S * 0.24)
+    pygame.draw.rect(s, c, (S * 0.52, S * 0.26, S * 0.14, S * 0.12))
+    pygame.draw.line(s, c, (S * 0.6, S * 0.28), (S * 0.72, S * 0.18), max(1, round(S * 0.05)))
+    pygame.draw.circle(s, WHITE, (S * 0.74, S * 0.16), S * 0.06)
+    pygame.draw.circle(s, VOID, (S * 0.38, S * 0.5), S * 0.06)
+
+
+def _cause_spikes(c, s, S):
+    """Spikes: three, the middle one tallest."""
+    for x, top in ((0.28, 0.36), (0.5, 0.2), (0.72, 0.36)):
+        pygame.draw.polygon(s, c, [(S * (x - 0.12), S * 0.78), (S * x, S * top), (S * (x + 0.12), S * 0.78)])
+    pygame.draw.rect(s, c, (S * 0.14, S * 0.76, S * 0.72, S * 0.06))
+
+
+def _cause_laser_gate(c, s, S):
+    """A laser gate: two posts, a beam between them."""
+    for x in (0.2, 0.72):
+        pygame.draw.rect(s, c, (S * x, S * 0.2, S * 0.08, S * 0.62))
+    for y in (0.36, 0.52, 0.68):
+        pygame.draw.line(s, WHITE, (S * 0.28, S * y), (S * 0.72, S * y), max(1, round(S * 0.04)))
+
+
+def _cause_pit(c, s, S):
+    """The gap: the street broken off either side, and the way down."""
+    w = max(2, round(S * 0.08))
+    pygame.draw.line(s, c, (S * 0.12, S * 0.38), (S * 0.34, S * 0.38), w)
+    pygame.draw.line(s, c, (S * 0.66, S * 0.38), (S * 0.88, S * 0.38), w)
+    pygame.draw.line(s, c, (S * 0.5, S * 0.3), (S * 0.5, S * 0.68), w)
+    pygame.draw.polygon(s, c, [(S * 0.38, S * 0.62), (S * 0.62, S * 0.62), (S * 0.5, S * 0.82)])
+
+
+# The cause's painter and its colour: the ring round the badge and the picture in it
+CAUSES = {'phantom': (_cause_phantom, (255, 60, 110)), 'phantom_shot': (_cause_phantom_shot, (255, 60, 110)),
+          'cyber_gun': (_cause_cyber_gun, NEON_RED), 'bomb': (_cause_bomb, NEON_ORANGE),
+          'spikes': (_cause_spikes, (210, 218, 236)), 'laser_gate': (_cause_laser_gate, (255, 70, 200)),
+          'pit': (_cause_pit, (120, 160, 255))}
+
+
+@cached(16)
+def cause_badge(kind, size):
+    """What ended a run, *size* square: its picture on a dark disc ringed in its colour."""
+    paint, colour = CAUSES[kind]
+
+    def both(big, k):
+        S = k * size
+        pygame.draw.circle(big, (14, 12, 26), (S / 2, S / 2), S * 0.48)
+        pygame.draw.circle(big, colour, (S / 2, S / 2), S * 0.48, max(2, round(S * 0.06)))
+        inner = pygame.Surface((round(S * 0.74), round(S * 0.74)), pygame.SRCALPHA)
+        paint(colour, inner, S * 0.74)
+        big.blit(inner, (S * 0.13, S * 0.13))
+    return _canvas(size, size, both)
+
+
 MARKS = {'dash': _dash_mark, 'breakthrough': _breakthrough_mark, 'reversal': _reversal_mark}
 
 

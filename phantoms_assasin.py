@@ -11213,7 +11213,8 @@ class Game:
         self._runin = 0                 # frames left of the drop-in that opens a run from the menu
         self._dying = 0                 # frames left of the death moment
         self._death_word = ""
-        self._death_line = ""           # what ended the run, for the result card
+        self._death_line = ""           # what ended the run, for the result card...
+        self._death_cause = None        # ...and the cause, for its badge beside that line
         self.continue_timer = 0
         self._countdown_start = 0.0  # time.time() when countdown began
         self._countdown_duration = 3.0  # seconds
@@ -14358,6 +14359,7 @@ class Game:
             self.sound.set_tension(0.0)         # the chase is over: the pulse stops with it
         self._death_word = self.DEATH_WORDS.get(p.last_hurt_by, "DOWN")
         self._death_line = self._death_summary()
+        self._death_cause = p.last_hurt_by if p.last_hurt_by in hud.CAUSES else None
         self._death_at = (p.world_x, min(p.y, GROUND_Y) - p.height // 2)
         x, y = self._death_at
         self.particles.emit(x, y, 26, NEON_CYAN, speed=(2, 7), life=(20, 40), size=(2, 5))
@@ -17763,6 +17765,7 @@ class Game:
     GO_SCORE_Y = 160                # the score's top
     GO_TERMS_Y = 252                # the sum's figures (their captions under them)
     GO_DEATH_Y = 330                # what ended the run
+    GO_CAUSE_PX = 40                # its badge
     GO_NEWS_Y = 392                 # the one thing worth saying, and the Hunter's read over it
 
     def gameover_terms(self):
@@ -17841,7 +17844,13 @@ class Game:
         u = self._card_in(next(turn))
         if self._death_line:
             death = text_surface(self._death_line, 26, (170, 170, 190))
-            self._card_blit(death, (cx - death.get_width() // 2, self.GO_DEATH_Y), u)
+            cause = self.__dict__.get('_death_cause')
+            badge = hud.cause_badge(cause, self.GO_CAUSE_PX) if cause else None
+            room = self.GO_CAUSE_PX + 12 if badge else 0     # its badge leads the line; the two centred
+            x = cx - (death.get_width() + room) // 2
+            if badge:
+                self._card_blit(badge, (x, self.GO_DEATH_Y + death.get_height() // 2 - self.GO_CAUSE_PX // 2), u)
+            self._card_blit(death, (x + room, self.GO_DEATH_Y), u)
         u = self._card_in(next(turn))
         y = self.GO_NEWS_Y
         read = self._hunter_lines()

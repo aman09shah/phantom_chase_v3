@@ -102,13 +102,26 @@ def test_the_card_says_what_ended_the_run(g, cause, phrase):
     assert g._death_line.endswith(f"{int(g.game_time)} s")
 
 
+@pytest.mark.parametrize("cause", list(game.Game.DEATH_CAUSES) + [None])
+def test_the_card_shows_what_ended_the_run_as_its_badge(g, cause):
+    """Every cause the card can name has a badge of its own beside the line; an unknown one, none."""
+    from phantom_chase import hud
+    g.player.last_hurt_by = cause
+    g.player.health = 0
+    g.update(STEP)
+    assert g._death_cause == cause
+    if cause is not None:
+        assert cause in hud.CAUSES                              # it has a picture
+        assert hud.cause_badge(cause, 40).get_size() == (40, 40)
+
+
 def test_a_new_run_forgets_how_the_last_one_ended(g):
     g.player.last_hurt_by = "spikes"
     g.player.health = 0
     g.update(STEP)
-    assert g._death_line
+    assert g._death_line and g._death_cause == "spikes"
     g.reset_game()
-    assert g._death_line == ""
+    assert g._death_line == "" and g._death_cause is None
 
 
 def test_standing_on_the_ground_reads_as_standing_on_the_ground(g):

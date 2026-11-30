@@ -16,6 +16,28 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
 
 ---
 
+## Before the next release: ranked (30 Nov)
+
+Scored by how much change each still needs before the update can ship (10 = must change).
+Work goes from the top.
+
+| Rank | Item | Score | Why |
+|---|---|---|---|
+| 1 | #42 Playing as the Phantom | 9 | Half of versus and all of HUNT are new in this update, and measured, it has no skill curve |
+| 2 | #7 Daily Run says "In development" | 8 | A card can't ship saying that; your call: keep it with a challenge code (about half a day) or remove it (about an hour) |
+| 3 | #21, #23 A new player's first minutes | 7 | The first run lasts 78 s against a 2-minute target, and the tutorial got "worse". The update is about keeping players, and this is where they leave |
+| 4 | #16 Shop prices | 8 | Approved; built last on purpose, just before the release |
+| 5 | #17 Store screenshots, the release run, the build | 8 | The last step |
+| 6 | #5 Online lag | 5 | Fixed in code; needs your online test before versus ships |
+| 7 | #8 Versus: no Cyber Gun or Heli, everyone's plasma | 5 | Goes into #42's rework |
+| 8 | #28 The laser gate's power-down flash looks "on" | 4 | A hazard that misreads is unfair; a small fix |
+| 9 | #25 The red holdback test | 3 | Not seen by players, but the release run should be green or explained |
+| 10 | #15 Visuals group 2, items 6–9 | 3 | Polish; item 6 (the next-buy bar) is built and not committed |
+| – | #22, #24, #26, #29, #30, #32 | 2–4 | Design calls, not blockers |
+| – | #18 voice chat, #19 characters, #31 catch-up music, #33 the hook | – | Parked |
+
+Waiting only on you to play or look (no more work from me unless you find something): #1–#4, #10–#14, #41.
+
 ## Needs you: check or decide
 
 - [ ] **#1 Label font**: NEEDS YOU (look), asked 23 Nov; you picked D and asked for it bigger on 24 Nov
@@ -84,6 +106,24 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
       - the Store screenshot moments, which are re-timed only before a Store update (#17).
     - The packaged game ran for 12 s with a throwaway save folder and didn't crash.
   - **Check:** send it. Your friends will see Windows' "unrecognised app" warning, because the installer isn't signed. Pass on anything they report.
+
+- [ ] **#42 Playing as the Phantom is flawed**: NEEDS YOU (answer, then approve a design), noted 30 Nov
+  - **Your note:** "playing w phantom is really flawed and seems poorly designed, not nearly on par w playing as droid. needs a major rework/redesign/reengineering."
+  - This covers the HUNT mode (#6) and the Phantom's side of versus.
+  - **Done: a diagnosis** (no code changed). Hunts were played headlessly, 3 rounds each, with five kinds of Phantom player against EASY, NORMAL and HARD runners. Frames and numbers are in `phantom_chase_iterations/20-phantom-play/diagnosis/`.
+    1. **The screen isn't yours.** The camera follows the lead runner, and the Phantom is held at the left edge. A player who runs, sprints and pounces spends 75–96% of the round pinned there, a median 740 px behind, and catches 0–3 runners in three rounds.
+    2. **The body can't do the job.** Running and pouncing never close that gap. The only thing that does is the blink, cast with a second cursor (the Eye) on I J K L while the body runs on the arrows. That is two-handed aiming on one keyboard.
+    3. **No skill curve.** Better play doesn't catch more. Against NORMAL runners, the game's own Phantom bot caught 1 on EASY, 35 on NORMAL and 1 on HARD. The results are luck.
+    4. **Nothing to read, nothing to lose.** The Phantom has a hard floor (pits can't take it) and nothing on the street hurts it. The droid's whole game is reading the street; the Phantom's isn't.
+    5. **It isn't the Phantom players know.** The Phantom you run from has rage, stealth, Phase Shift and shots, and it calls in the Cyber Gun and the Heli. The one you play has walls, strikes and blinks.
+    6. **The HUD is about the runners.** Their pips and kits fill the top; your Dread is a thin strip in the corner.
+  - **Proposed direction** (not built: it needs your OK):
+    - Give the Phantom its own camera in HUNT, so the runners flee ahead of it and one that gets away off the right edge escapes.
+    - Give it its known moves on single buttons, aimed by where it's facing (rage burst, stealth, Phase Shift dive, a charged shot), with no second cursor.
+    - Give it stakes: the street blocks and trips it too.
+    - Tune it so better play catches more.
+    - Versus then takes the same Phantom.
+  - **Answer:** what moment felt worst when you played it?
 
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.

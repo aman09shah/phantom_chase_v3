@@ -120,6 +120,8 @@ Waiting only on you to play or look (no more work from me unless you find someth
       - Of the 806 words that appear only once or twice, none is misspelt.
       - The Source Code PDF was read back and compared with the code, line by line, indentation included: all 63 files and 36,663 lines match exactly, in order.
     - **Read by eye:** every page of the Report and the Manual, and pages 1, 2, 3 and 561 of the Source Code.
+  - **Your notes, 2 Dec (after skimming them):** you're making the repo public, so the "access is given on request" line comes off. Move the Report's novelty section wholly onto the next page; its heading sat alone at the foot of page 25. The rest looked fine.
+    - **Done:** the line is gone from the Report, the Source Code and the Manual. The repository link now stands on its own. The novelty section starts on a fresh page (page 26) with all its points; page 25 ends after the versus figure. Page counts are unchanged, and the Manual's contents page numbers were checked again: all correct.
 
 - [ ] **#44 The characters and colour skins back in the game**: NEEDS YOU (look in the game), asked 2 Dec
   - **Asked:** put the characters and skins back in the game, so the IPR filing (#43) doesn't have to say they aren't in the code or the game.

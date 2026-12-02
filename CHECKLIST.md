@@ -76,6 +76,7 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - `dist/` (192 MB) holds the built 1.9.0 installer and MSIX, a Store folder and an `old/` folder.
     - `build/` (25 MB) holds the PyInstaller scratch and the MSIX SDK that packaging uses.
     - Your own files: `project-guide-light-mode.pdf` (13 MB, 21 Sep), `image.png` (21 Sep) and `Blender 4.5.lnk` (a shortcut).
+    - On the Desktop, beside the project: the unused IPR snapshots `phantom_chase_ipr_snapshot_6fb4657` (about 100 MB), `phantom_chase_ipr_snapshot_2c7e626` and `phantom_chase_ipr_snapshot_82a07d7`. The filing now uses `phantom_chase_ipr_snapshot_ca6f851`; keep that one.
 
 - [ ] **#39 The professor's changes to the IPR filing (#36)**: NEEDS YOU (look, then send), asked 26 Nov
   - **Asked:**
@@ -98,7 +99,17 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - **People:** as the filing names them. You: Student, Author and Owner. Ms. Neha Mahajan (her surname added) and Dr. Amarsinh V. Vidhate: Faculty, Guide. Their columns now line up with tab stops; before, runs of spaces left them ragged.
     - **The sentences:** "developed by the following student, under the guidance of the following faculty", and "in favor of the above applicant, who has developed the software under the guidance of the above faculty". The reference had several applicants.
     - **Dates:** the reference's date (18/09/2026) is removed. Both date lines are left blank for the office to fill in, as its "Dated:" line already was.
-  - **Check:** whether the guides should instead be "Author and Owners", as the reference listed its faculty. The filing has them as "Guide", as the professor said.
+  - **Check:** get it signed. You said on 2 Dec to keep the guides as "Guide".
+
+- [ ] **#47 One name for the game everywhere**: NEEDS YOU (look), asked 2 Dec
+  - **Asked:** the game is called "Phantom Chase: Infinite Runner" in some places and "Phantom Chase: Neural Hunter" in others. Make it the same everywhere.
+  - **Done:** `ca6f851`. The name is **Phantom Chase: Neural Hunter**, as on the window, the app's file details and all the IPR documents. "Infinite Runner Edition" was left in three places, and it is gone from all of them: the first line of `phantoms_assasin.py`, the line the game prints when it starts, and the README's heading.
+    - **The IPR filing** is rebuilt from that version (snapshot `phantom_chase_ipr_snapshot_ca6f851`). Compared line by line with the PDFs before the rebuild, the only changes are those two lines in the Source Code PDF. The page counts and check results are the same.
+    - **Left alone on purpose:**
+      - "Phantom Chase" is the short form, used on the Store (the name reserved there), the installer, the main menu's title, the privacy page and crash reports.
+      - "an infinite runner" in a sentence says what kind of game it is. It isn't a name.
+    - The old snapshot `phantom_chase_ipr_snapshot_6fb4657` (about 100 MB, with its test build) isn't used any more. It's added to #38.
+  - **Check:** say if you'd rather the main menu or the Store showed the full name. The Store's name is changed in Partner Center, and only you can do that.
 
 - [ ] **#45 All three IPR documents ready to submit**: NEEDS YOU (read, then submit), asked 2 Dec
   - **Asked:** the PIN code goes on your address. The Manual looked poorly formatted last time. Do a very thorough check of all three documents (Report, Manual, Source Code), so they're ready to submit with no errors at all.

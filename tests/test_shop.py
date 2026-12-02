@@ -36,6 +36,10 @@ def _price(key, level):
     return next(levels for k, _n, _c, levels in game.SHOP_ITEMS if k == key)[level][0]
 
 
+def _skin_price(key):
+    return next(price for k, _n, _d, price in game.SKINS if k == key)
+
+
 def _row(g, key):
     return next(r for r in g._all_shop_rows() if r["key"] == key)
 
@@ -59,7 +63,7 @@ def _each_row(g):
 # ---- the tabs ---------------------------------------------------------------------
 
 def test_the_shop_and_the_locker_hold_everything_once(g):
-    """The shop is ABILITIES and UPGRADES; the blaster skins are the LOCKER's."""
+    """The shop is ABILITIES and UPGRADES; skins went to the LOCKER, with the characters."""
     _max_shelf_lines(g)
     tabs = {}
     for tab, _ in game.SHOP_TABS + game.LOCKER_TABS:
@@ -67,7 +71,8 @@ def test_the_shop_and_the_locker_hold_everything_once(g):
         tabs[tab] = [r["key"] for r in g._shop_rows()]
     assert [t for t, _ in game.SHOP_TABS] == ["abilities", "upgrades"]
     assert tabs["abilities"] == ["shoot", "dash", "double_jump", "trap"]
-    assert tabs["blasters"] == [k for k, *_ in game.BLASTER_SKINS]
+    assert tabs["skins"] == [k for k, *_ in game.SKINS]
+    assert tabs["characters"] == list(game.skins.SKINS)
     assert set(tabs["upgrades"]) == ({"armor_level", "revival_potion", "magnet_upgrade"}
                                      | {c[0] for c in game.CONSUMABLES})
     everything = [k for keys in tabs.values() for k in keys]
@@ -90,7 +95,7 @@ def test_clicking_a_tab_opens_it(g):
 
 
 def test_the_shop_opens_on_abilities(g):
-    g._open_shop_tab("upgrades")
+    g._open_shop_tab("skins")
     g.open_shop()
     assert g._shop_tab == "abilities"
 
@@ -133,6 +138,16 @@ def test_progression_lasts_several_times_longer_than_it_did():
     assert total > 3 * 795          # every ability and upgrade used to cost 795 coins
 
 
+def test_skins_buy_then_equip(g):
+    both = _skin_price("pink") + _skin_price("green")
+    g.total_coins = both + 400
+    assert g._buy(_row(g, "pink")) and g.owned_abilities["skin"] == "pink"
+    assert g._buy(_row(g, "green")) and g.owned_abilities["skin"] == "green"
+    assert _row(g, "pink")["state"] == "equip"
+    assert g._buy(_row(g, "pink")) and g.total_coins == 400
+    assert not g._buy(_row(g, "pink"))                 # already worn
+
+
 def test_something_is_for_sale_within_a_few_first_runs():
     # The moves themselves are earned by distance, so the shop has to offer something within
     # a few runs of a new player's (a first level costs about one of Aman's runs: test_economy).
@@ -144,14 +159,13 @@ def test_something_is_for_sale_within_a_few_first_runs():
 def test_the_shop_works_from_the_keyboard(g):
     g.total_coins = _price("shoot", 1) + 10
     g.owned_abilities["shoot"] = 1
-    _max_shelf_lines(g)
-    g._open_shop_tab("upgrades")                       # the longest tab, with the shelf on sale
+    g.open_locker()
+    g._open_shop_tab("skins")                          # the one tab long enough to scroll (the LOCKER's)
     g._handle_shop_key(pg.K_DOWN)
     assert g._shop_selected == 0
     g._handle_shop_key(pg.K_UP)                        # wraps to the last row...
     assert g._shop_selected == len(g._shop_rows()) - 1
-    assert g._shop_scroll == g._shop_max_scroll()      # ...and scrolls it into view
-    g.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "trap": 1})
+    assert g._shop_scroll == g._shop_max_scroll() > 0  # ...and scrolls it into view
     g.open_shop()
     blaster = next(i for i, r in enumerate(g._shop_rows()) if r["key"] == "shoot")
     g._handle_shop_key(pg.K_DOWN)
@@ -166,6 +180,7 @@ def test_every_shop_text_fits_its_row(g):
     for key, name, _, levels in game.SHOP_ITEMS:
         texts.append(f"{name}   Lv {len(levels)}/{len(levels)}")
         texts += [f"Lv {i + 1}: {desc}" for i, (_, desc) in enumerate(levels)] + [levels[0][1]]
+    texts += [desc for _, _, desc, _ in game.SKINS]
     texts += [text for _, name, desc, *_ in game.BLASTER_SKINS for text in (name, desc)]
     for _, name, desc, _, _ in game.CONSUMABLES:
         texts += [desc, f"{name}   x{game.CONSUMABLE_MAX_STOCK} ready"]
@@ -208,8 +223,8 @@ def test_no_vignette_is_an_almost_empty_stage(g):
     """
     g.total_coins = 20_000
     g.owned_abilities.update({"shoot": 1, "dash": 1, "double_jump": 1, "armor_level": 2,
-                              "revival_potion": 1, "perk": "overclock",
-                              "owned_perks": ["overclock", "ironclad"]})
+                              "revival_potion": 1, "skin": "acid", "perk": "overclock",
+                              "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     for i, row in _each_row(g):
         best = max(_stage_ink(g, i, ms) for ms in (0, 600, 1_200, 1_900))
         assert best > 0.015, (row["key"], best)
@@ -440,19 +455,42 @@ def test_a_continue_never_touches_banked_coins(g):
     g._continue_revive()                                    # no token: nothing happens
     assert g.continues_used == 2
 
+# ---- skins: a look, and nothing else ------------------------------------------------
+
+def _run_with(shell, abilities, ranked=False):
+    shell.owned_abilities = dict(abilities)
+    shell.start_game(ranked=ranked)
+    p = shell.player
+    return int(p.max_health), p.dash_cooldown_max, p.can_double_jump
+
+
+def test_a_skin_changes_nothing_but_the_colour(shell):
+    plain = _run_with(shell, {"armor_level": 2})
+    for skin, *_ in game.SKINS:
+        assert _run_with(shell, {"armor_level": 2, "skin": skin}) == plain, skin
+
+
+def test_every_skin_on_sale_is_drawn_in_a_colour_of_its_own():
+    """A skin with no colour of its own used to draw cyan, and nothing said so."""
+    sold = [key for key, _name, _desc, _price in game.SKINS]
+    missing = [key for key in sold if key not in game.SKIN_COLOURS]
+    assert not missing, missing
+    assert len({game.SKIN_COLOURS[key] for key in sold}) == len(sold)
+
+
 @pytest.mark.parametrize("worn", ["overclock", "pink"])
 def test_a_save_that_bought_a_trait_skin_keeps_it_as_a_perk(tmp_path, monkeypatch, worn):
-    """...and the colour it also bought is gone, with the colours (no refund)."""
     import json
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     with open(game.SAVE_FILE, "w") as f:
         json.dump({"total_coins": 10, "abilities": {"skin": worn, "owned_skins": ["pink", "overclock", "ironclad"]}}, f)
-    loaded = game.Game()
-    owned = loaded.owned_abilities
+    owned = game.Game().owned_abilities
+    assert owned["owned_skins"] == ["pink"]
     assert owned["owned_perks"] == ["overclock", "ironclad"]
-    assert "owned_skins" not in owned and "skin" not in owned
-    assert loaded.total_coins == 10
-    assert (owned.get("perk") == "overclock") == (worn == "overclock")   # the trait carries on
+    if worn == "overclock":                                 # the trait carries on; the look goes back to the default
+        assert owned["perk"] == "overclock" and "skin" not in owned
+    else:
+        assert owned["skin"] == "pink" and "perk" not in owned
 
 
 # ---- the perks, taken out for now -------------------------------------------------
@@ -502,7 +540,7 @@ def test_a_saved_equipped_perk_plays_as_no_perk(shell, perk):
 def test_an_old_save_with_perks_loads_and_saves_with_nothing_lost(tmp_path, monkeypatch):
     import json
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
-    abilities = {"armor_level": 2, "dash": 3, "double_jump": 1,
+    abilities = {"armor_level": 2, "dash": 3, "double_jump": 1, "skin": "pink", "owned_skins": ["pink"],
                  "perk": "featherweight", "owned_perks": ["overclock", "featherweight"],
                  "consumables": {"spare_pip": 2}}
     with open(game.SAVE_FILE, "w") as f:
@@ -549,7 +587,9 @@ def test_every_row_describes_itself(g, monkeypatch):
     assert not [t for t in seen if "Nothing it would change" in t]
 
 
-def test_every_level_has_words_of_its_own(g):
+def test_every_skin_and_level_has_words_of_its_own(g):
+    skins = [g._shop_preview(_row(g, k))["blurb"] for k, *_ in game.SKINS]
+    assert len(set(skins)) == len(skins)
     for key, count in (("dash", 4), ("shoot", 4), ("trap", 3), ("double_jump", 3)):
         levels = []
         for owned in range(1, count):                   # each level on sale, from the first paid one

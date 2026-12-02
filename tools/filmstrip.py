@@ -2,7 +2,7 @@
 
     python tools/filmstrip.py OUT.png                    # 16 frames from 12s in
     python tools/filmstrip.py OUT.png --start 20 --every 3 --zoom 6
-    python tools/filmstrip.py OUT.png --press jump@2:14,dash@40 --frames 64
+    python tools/filmstrip.py OUT.png --character courier --press jump@2:14,dash@40 --frames 64
 
 golden_frames renders unrelated stills with the clock frozen, which is the right tool
 for "did this change what the game looks like".  It is the wrong tool for "does the
@@ -45,7 +45,7 @@ def presses(script):
     return held
 
 
-def strip(out, start, frames, every, zoom, style, seed, press=""):
+def strip(out, start, frames, every, zoom, style, seed, character=None, press=""):
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     out = Path(out).resolve()
     from phantom_chase import paths
@@ -67,6 +67,8 @@ def strip(out, start, frames, every, zoom, style, seed, press=""):
     set_seed(seed)
     game.start_game()
     game.state = g.STATE_PLAYING
+    if character:
+        game.sim.player.character = character
     policy = make_player(style, 3)
     script = presses(press) if press else None
     from phantom.nulls import Keys
@@ -119,10 +121,11 @@ def _main(argv=None):
     ap.add_argument("--zoom", type=int, default=4)
     ap.add_argument("--style", default="cautious", help="which scripted player drives")
     ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--character", help="who runs (skins.SKINS); the droid by default")
     ap.add_argument("--press", default="", help="moves pressed instead of the bot's in the strip, "
                     "as move@tick[:ticks held], e.g. jump@2:14,dash@40")
     args = ap.parse_args(argv)
-    strip(args.out, args.start, args.frames, args.every, args.zoom, args.style, args.seed, args.press)
+    strip(args.out, args.start, args.frames, args.every, args.zoom, args.style, args.seed, args.character, args.press)
 
 
 if __name__ == "__main__":

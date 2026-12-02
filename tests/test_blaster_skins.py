@@ -53,6 +53,12 @@ def test_the_blaster_every_player_starts_with_is_the_plasma_fireball_and_costs_n
     assert tuning.BLASTER_SKINS[0][3] == 0
 
 
+def test_the_neural_bolt_is_priced_in_the_colours_range():
+    price = next(row[3] for row in tuning.BLASTER_SKINS if row[0] == 'neural')
+    colours = [row[3] for row in tuning.SKINS]
+    assert min(colours) <= price <= max(colours)
+
+
 @pytest.mark.parametrize('skin', KEYS)
 @pytest.mark.parametrize('part', PARTS)
 def test_every_skin_draws_every_part_of_the_shot(skin, part):
@@ -148,9 +154,9 @@ def _row(g, key):
     return next(r for r in g._shop_rows() if r['key'] == key)
 
 
-def test_the_locker_is_the_tab_of_blaster_skins(g):
+def test_the_locker_has_a_tab_of_blaster_skins_beside_the_characters_and_the_colours(g):
     tabs = [t for t, _ in g._shop_tabs()]
-    assert tabs == ['blasters']
+    assert tabs[:2] == ['characters', 'skins'] and 'blasters' in tabs
     g._open_shop_tab('blasters')
     assert [r['key'] for r in g._shop_rows()] == KEYS
     assert all(r['category'] == 'blaster' for r in g._shop_rows())
@@ -196,7 +202,7 @@ def test_a_skin_worn_but_never_bought_is_not_worn(g):
 
 def test_a_save_from_before_blaster_skins_wears_the_fireball(monkeypatch, tmp_path):
     path = tmp_path / "old.json"
-    path.write_text(json.dumps({"total_coins": 10, "abilities": {"armor_level": 1}}))
+    path.write_text(json.dumps({"total_coins": 10, "abilities": {"skin": "pink", "owned_skins": ["pink"]}}))
     monkeypatch.setattr(game, "SAVE_FILE", str(path))
     shell = game.Game()
     shell.start_game()

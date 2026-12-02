@@ -287,8 +287,8 @@ def capture(out_dir):
     # The perk keys are a save from when perks were sold: they must change nothing drawn.
     G.total_coins = 20_000
     G.owned_abilities.update({"shoot": 2, "dash": 2, "double_jump": 1, "armor_level": 2,
-                              "revival_potion": 1, "perk": "overclock",
-                              "owned_perks": ["overclock", "ironclad"]})
+                              "revival_potion": 1, "skin": "acid", "perk": "overclock",
+                              "owned_skins": ["acid"], "owned_perks": ["overclock", "ironclad"]})
     G.open_shop()
     # Jet Boots' scene runs its own 3.2 s (Game.JET_SCENE_S): sampled across that, not the others'.
     jet_times = tuple(int(g.Game.JET_SCENE_S * 1000 * i / 4) for i in range(4))
@@ -296,7 +296,7 @@ def capture(out_dir):
     trap_times = tuple(int(g.Game.TRAP_SCENE_S * 1000 * i / 6) for i in range(6))
     own_times = {"double_jump": jet_times, "trap": trap_times}
     for key in ("shoot", "dash", "double_jump", "trap", "magnet_upgrade", "armor_level",
-                "revival_potion", "spare_pip"):
+                "revival_potion", "spare_pip", "acid"):
         if key == "spare_pip":
             G.owned_abilities["armor_level"] = 4        # the Spare Pip is on sale once the armour is maxed
         row = next(r for r in G._all_shop_rows() if r["key"] == key)

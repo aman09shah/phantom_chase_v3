@@ -869,13 +869,25 @@ SHOP_ITEMS = (
 # kept only so a save from when they were skins can still be sorted (Game._migrate_trait_skins).
 RETIRED_PERKS = ('overclock', 'featherweight', 'ironclad')
 
-# The colour skins are out of the game, with the characters (Aman, 21 November), and not refunded.
+# Skins are long goals (real characters will take their place): x2.5 in the review of 19 November, the
+# factor a run's earnings rose by, so each is some 2-10 of Aman's runs and all of them about 44.
+SKINS = (  # (skin, name, description, price)
+    ('pink', 'Neon Pink', 'Vibrant pink cyberpunk look', 3750),
+    ('green', 'Toxic Green', 'Radioactive green glow', 3750),
+    ('gold', 'Golden Elite', 'Prestigious golden finish', 10000),
+    ('crimson', 'Crimson Red', 'Blood-red phantom hunter', 5000),
+    ('ice', 'Ice Blue', 'Frozen crystal aesthetic', 5000),
+    ('shadow', 'Shadow Purple', 'Dark void energy', 6250),
+    ('acid', 'Acid Lime', 'Corrosive lime burn', 11250),
+    ('cobalt', 'Cobalt Surge', 'Deep electric blue', 13750),
+    ('chrome', 'Chrome Finish', 'Polished steel, lit by the city', 17500),
+)
 
 # Blaster skins: how the Neural Blaster's shot looks -- the shot, its trail, the flash as it leaves
 # and what it does where it lands -- and nothing else (the cage, the lock and the words over a held
 # Phantom are every skin's).  The first is every player's from the start.  Another skin is a row
-# here and its art function in phantom_chase/blaster_art.py (ART), under the same key.  Priced x2.5
-# in the review of 19 November.
+# here and its art function in phantom_chase/blaster_art.py (ART), under the same key.  Priced in
+# the colours' range: x2.5 with them in the review of 19 November.
 BLASTER_SKINS = (  # (skin, name, description, price, colour: its sparks, and its mark in the LOCKER)
     ('plasma', 'Plasma Fireball', 'A ball of orange plasma with a comet tail', 0, (255, 150, 40)),
     ('neural', 'Neural Bolt', 'A crackling lens of cyan in a magenta sheath', 7500, (40, 235, 255)),
@@ -884,7 +896,7 @@ DEFAULT_BLASTER_SKIN = BLASTER_SKINS[0][0]
 
 # ---- the shelf that never empties ---------------------------------------------------------
 # Everything above is bought once and owned for good, so the shop closes behind a player who
-# keeps at it: all of it is some tens of thousands of coins, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
+# keeps at it: all of it comes to some 135,000 coins, ~78 of Aman's runs (19 November), but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was
 # left with nowhere to spend.  A consumable is bought again for every run, which is the only
 # shape of spend that cannot run out.
 #

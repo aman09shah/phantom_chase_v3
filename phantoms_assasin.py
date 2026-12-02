@@ -45,7 +45,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellip
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import devmode, effects, hud, hunt, stats_view, unlocks
+from phantom_chase import devmode, effects, hud, hunt, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break
 from phantom_chase import trap as traps
@@ -487,7 +487,7 @@ STATE_CHALLENGES = 17      # CHALLENGES: the missions, the daily streak and the 
 DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100,
                     'flash_effects': True, 'controls_hint': 'auto', 'sharp_scaling': True,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
-                    'player_name': '', 'difficulty': 'normal',
+                    'character': 'droid', 'player_name': '', 'difficulty': 'normal',
                     'play_tab': 'run', 'hunt_runners': HUNT_RUNNERS_DEFAULT}   # PLAY's RUN / HUNT, and the hunt's runners
 NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
 NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
@@ -513,8 +513,7 @@ MODE_INFO = {
 RETIRED_MODE_COLOURS = {'adaptive': (180, 0, 255)}
 SETTING_LABELS = {'sound': 'SOUND',                                       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'sharp_scaling': 'SCALING'}
-RETIRED_SETTINGS = ('fullscreen', 'screen_shake',   # gone (Aman, 15 November): dropped from old saves
-                    'character')                    # ...the characters with them (Aman, 21 November)
+RETIRED_SETTINGS = ('fullscreen', 'screen_shake')   # gone (Aman, 15 November): dropped from old saves
 # What an on/off setting says it is, where ON and OFF would not say: SHARP SCALING: ON
 # meant smooth, which is the opposite of what it read as.
 SETTING_WORDS = {'sharp_scaling': ('SMOOTH', 'CRISP')}
@@ -605,7 +604,7 @@ SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
 SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'))
 # The LOCKER: the shop's list, for looks -- who you are, your colour, and how your blaster's shots look
-LOCKER_TABS = (('blasters', 'BLASTERS'),)
+LOCKER_TABS = (('characters', 'CHARACTERS'), ('skins', 'SKINS'), ('blasters', 'BLASTERS'))
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
 SHOP_MOVES = ('shoot', 'dash', 'double_jump', 'trap')  # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
 # The list sits to the left so the preview can have the other half: the row text is written
@@ -2274,6 +2273,8 @@ class Player:
         self._jet_held = False          # the jump key has been the hover's since it was last let go
         self.land_squash = 0; self.state = "run"
         self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
+        self.stride = 0.0               # frames into a character's run loop (skins.stride_step)
+        self.top_rise = 0.0             # the fastest it has risen since it left the ground
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
         self.holdback = 0.0             # 0 at full speed, 1 held back to the street's pace...
         self.boost = 0.0                # ...and how far the speed power-up has eased in
@@ -2286,7 +2287,8 @@ class Player:
         self.rank_bonus = 0.0                 # the missions' rank, as a share more score (Game.start_game)
         self.coin_points = 0                   # points from coins, at the combo value of each pickup
         self.distance = 0.0
-        self.skin_color = 'cyan'  # its colour (SKIN_COLOURS): versus tells its players apart by it
+        self.skin_color = 'cyan'  # Default skin
+        self.character = 'droid'  # ...on the droid, or one of skins.SKINS
         self.blaster_skin = DEFAULT_BLASTER_SKIN    # how its shots look (tuning.BLASTER_SKINS)
 
     def get_rect(self):
@@ -2423,6 +2425,8 @@ class Player:
             # it dropped from 3.5x to 1x in one frame, and read as running into a wall.
             k = (self.dash_ease / (DASH_EASE_FRAMES + 1)) ** 2
             self.vx += (self.scroll_speed * DASH_SPEED_MULT - self.vx) * k
+            if self.dash_ease == 1 and self.on_ground:
+                self._pick_up_stride('dash')
             self.dash_ease -= 1
         if self.dash_cooldown > 0:
             bursting = dashing or self.breakthrough_timer > 0
@@ -2644,8 +2648,10 @@ class Player:
                     self.y = plr.top; self.vy = 0; self.on_ground = True
                     break
 
+        self.top_rise = 0.0 if self.on_ground else min(self.top_rise, self.vy)
         travelled = abs(self.world_x - SPAWN_X - self.distance)
         self.hover_phase += hover_px(travelled) / RUNNER_STRIDE_PX
+        self.stride += skins.stride_step(travelled)
         self.distance = self.world_x - SPAWN_X
 
         if self.on_ground and not was_on_ground and not self.prev_on_ground:
@@ -2653,6 +2659,8 @@ class Player:
             particles.emit(self.world_x, self.y, 4, (150,150,180),
                           speed=(1,3), life=(8,15), size=(1,3), angles=(200,340))
         self.prev_on_ground = was_on_ground
+        if self.land_squash == 1 and self.on_ground:
+            self._pick_up_stride('land')
         if self.land_squash > 0: self.land_squash -= 1
 
         if self.invincible > 0: self.invincible -= 1
@@ -2662,6 +2670,15 @@ class Player:
         if self.dash_timer > 0: self.state = "dash"
         elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
         else: self.state = "run"
+
+    def _pick_up_stride(self, after):
+        """A character's legs carry on from the landing or the dash they come out of."""
+        if self.character in skins.SKINS[1:]:
+            self.stride = skins.resume_frame(self.character, after)
+
+    def _skin_cell(self):
+        return skins.skin_cell(self.on_ground, self.vy, self.dash_timer, self.dash_ease, self.land_squash, self.stride,
+                               self.top_rise)
 
     def draw(self, surface, cam_x, game_time, blink=True):
         """*blink* False while the world is held (a countdown): frozen on the blink's
@@ -2707,8 +2724,9 @@ class Player:
             # ─── HOVER WASH ───
             # Thrust hitting the road: the droid's half of the gap it is holding open.
             # Live rather than baked, so it keeps breathing while the droid is held
-            # still on the countdown.
-            if self.on_ground:
+            # still on the countdown.  A character with feet has no thrust to wash the road.
+            body = self.character if self.character in skins.SKINS[1:] else None
+            if self.on_ground and body is None:
                 heat = 0.6 + 0.4 * math.sin(gt * 7)
                 # Scaled RGB, not alpha: BLEND_RGB_ADD ignores a surface's alpha, so
                 # the brightness has to live in the colour (as launch_beam does).
@@ -2724,6 +2742,10 @@ class Player:
             # ─── DASH AFTERIMAGES ───
             if self.state == "dash":
                 for i in range(1, 5):
+                    if body:
+                        ghost = skins.skin_frame(body, *self._skin_cell(), ghost=max(20, 100 - i * 20))
+                        gfx.blit(surface, ghost, (cx - i * 14 - skins.SKIN_AX, btm - skins.SKIN_AY))
+                        continue
                     ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
                     gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
 
@@ -2732,8 +2754,8 @@ class Player:
                 fuel = self.jet_fuel / self.jet_fuel_max if self.jet_fuel_max else 0.0
                 low = 1.0 if fuel <= 0 else max(0.0, 1.0 - fuel / JET_LOW)
                 jet_flames(surface, cx, btm + 1, smoothstep(self.jet), low, accent, spread=max(5, dw // 4))
-            # ─── JET EXHAUST (when falling) ───
-            elif not self.on_ground and self.vy > 0:
+            # ─── JET EXHAUST (when falling): the droid's; a character has nothing to fire ───
+            elif not self.on_ground and self.vy > 0 and body is None:
                 for side in [-1, 1]:
                     jx = cx + side * (dw // 4)
                     jy = btm + 1
@@ -2750,14 +2772,18 @@ class Player:
             # ─── THE DROID: a pre-drawn figure, its pose from what it is doing ───
             # The frame comes from distance travelled in every pose, not just 'run',
             # so the hover keeps breathing through a jump and a dash.
-            pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
-            frame = int(self.hover_phase) % RUNNER_FRAMES
-            gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
-            # a live glow on the visor's eye, pulsing: the core's one focal feature,
-            # kept alive between the baked frames
-            hx, hy = runner_joints(pose, frame).eye
-            gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
-                     (cx + int(hx) - 8, btm + int(hy) - 8))
+            if body:
+                gfx.blit(surface, skins.skin_frame(body, *self._skin_cell()),
+                         (cx - skins.SKIN_AX, btm - skins.SKIN_AY))
+            else:
+                pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
+                frame = int(self.hover_phase) % RUNNER_FRAMES
+                gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
+                # a live glow on the visor's eye, pulsing: the core's one focal feature,
+                # kept alive between the baked frames
+                hx, hy = runner_joints(pose, frame).eye
+                gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
+                         (cx + int(hx) - 8, btm + int(hy) - 8))
 
             # ─── THE HUNT: a Reversal's aura, thinning as its time runs out ───
             if self.hunting > 0:
@@ -10084,7 +10110,8 @@ class TutorialSim(SimCore):
     # Which HUD gauge a cue is about: lit up while the world waits on it, so the bar is learned too
     SPOTLIGHT: ClassVar[dict] = {'dash': 'dash_gauge', 'breakthrough': 'bt_gauge', 'trap': 'trap'}
 
-    def __init__(self, particles, sound, camera):
+    def __init__(self, particles, sound, camera, skin=None):
+        self.skin = skin
         super().__init__(particles, sound, camera, dict(tut.LOADOUT))
 
     def reset_world_state(self, seed=None):
@@ -10136,6 +10163,8 @@ class TutorialSim(SimCore):
         checkpoint it is being put back at) with full pips."""
         super().init_world()
         p = self.player
+        if self.skin:
+            p.skin_color = self.skin            # the look is theirs; the traits are not
         s = tut.COURSE[min(self.section, len(tut.COURSE) - 1)]
         # Only where it is taught and after: before, holding back is only slowing down.  In hand from
         # the trap lesson's start, where its line says how to throw it before it is met.
@@ -10975,6 +11004,7 @@ class Game:
             self.legacy_high_score = self.save_data.get('legacy_high_score', 0)
         self.high_scores = self._load_bests()
         self.total_coins = self.save_data.get('total_coins', 0)
+        self.characters_all = bool(self.save_data.get(unlocks.ALL, False))   # the developer panel's: the whole roster
         self.owned_abilities = self.save_data.get('abilities', {})
         self._migrate_trait_skins()
         # The moves this player had before every move came from the first run: a save from before
@@ -10983,7 +11013,6 @@ class Game:
         # Every move from the first run: written back once the rest of the save is read (below)
         moved_up = self._migrate_to_starter_levels()
         moved_up = self._retire_score_mult() or moved_up
-        moved_up = self._retire_colour_skins() or moved_up
         # What this run plays with: what you own, plus any consumable it spent.  A
         # consumable must never reach owned_abilities, or one run's pip would be kept.
         self.loadout = self.owned_abilities
@@ -11077,7 +11106,7 @@ class Game:
                                m.MENU_COL_W, m.MENU_ROW_H)
 
         # As Aman approved it (22 October) and asked for it (15 November): the Daily Run is in PLAY,
-        # the missions and the feats are CHALLENGES, the blaster skins the LOCKER, STATS is
+        # the missions and the feats are CHALLENGES, characters and skins the LOCKER, STATS is
         # PROFILE, and the guide is HOW TO PLAY in SETTINGS
         self.menu.add_button('play', 'PLAY', menu_row(0), self.open_modes)
         self.menu.add_button('friends', 'PLAY WITH FRIENDS', menu_row(1), self.open_friends)
@@ -11206,7 +11235,7 @@ class Game:
         self._news_badges = {}          # a line of that news -> the badge it is shown as, if one
         self._mission_medals = []       # the badges that have flown to the corner this run
         self._run_completed = []        # missions finished this run, for the result screen
-        self._new_feats = []            # the feats (unlocks) this run finished, for the result screen
+        self._new_feats = []       # the feats (unlocks) this run finished, for the result screen
         self._stats_at_start = dict(getattr(self, 'stats', DEFAULT_STATS))    # ...found against these
         self._ghost_trace = []          # [x, y] every GHOST_EVERY frames, for a Daily Run's ghost
         self._hitstop = 0               # frames the world holds still: something just landed
@@ -11236,6 +11265,7 @@ class Game:
     def _init_world(self):
         self.sim.init_world()
         self.sim.god = self.dev['god']
+        self.sim.player.character = self.settings.get('character', 'droid')   # the body is a setting, not the sim's
 
     # ---- the drop-in ---------------------------------------------------------------------
     # Choosing a mode used to cut straight to a running game, which read as the menu
@@ -11361,7 +11391,7 @@ class Game:
     def start_tutorial(self):
         if not self.tutorial:
             self._run_sim = self.sim
-        self.sim = TutorialSim(self.particles, self.sound, self.camera)
+        self.sim = TutorialSim(self.particles, self.sound, self.camera, skin=self.owned_abilities.get('skin'))
         self.sim.blaster_skin = self.blaster_skin()
         self.tutorial = True
         self.ranked = False             # a Daily Run before it left its ghost and "vs best" on
@@ -11728,16 +11758,6 @@ class Game:
                 self.high_scores[level] = best // 2
         self.high_score = max(self.high_scores.values())
         return True
-
-    def _retire_colour_skins(self):
-        """Drop the colour skins from a save: they are out of the game (Aman, 21 November), with no
-        refund (Aman's call).  The worn one has to go too, or the droid would still run in it.
-        True if the save had any."""
-        owned = self.owned_abilities
-        had = 'owned_skins' in owned or 'skin' in owned
-        owned.pop('owned_skins', None)
-        owned.pop('skin', None)
-        return had
 
     # ---- the trap: what the shell reads for it and says about it ---------------------------
 
@@ -12751,9 +12771,9 @@ class Game:
         self.state = STATE_SHOP
 
     def open_locker(self):
-        """The LOCKER: the blaster skins (bought), in the shop's list and preview."""
+        """The LOCKER: characters (earned by feats) and skins (bought), in the shop's list and preview."""
         self._shop_place = 'locker'
-        self._open_shop_tab(LOCKER_TABS[0][0])
+        self._open_shop_tab('characters')
         self.state = STATE_SHOP
 
     def _shop_tabs(self):
@@ -12848,20 +12868,26 @@ class Game:
         self._dev_done()
 
     def _dev_everything(self):
-        """Every line of the shop at its top level, and every blaster skin owned.  A run already
+        """Every line of the shop at its top level, and every colour owned.  A run already
         going keeps what it started with; the next one has it all."""
         for key, _name, _category, levels in SHOP_ITEMS:
             self.owned_abilities[key] = len(levels)
+        self.owned_abilities['owned_skins'] = [skin for skin, *_rest in SKINS]
         self.owned_abilities['owned_blaster_skins'] = [skin for skin, *_rest in BLASTER_SKINS]
+        self.characters_all = True
         self._dev_done()
 
     def _dev_starter(self):
-        """What a new save holds: the starter level of each move, nothing bought, no blaster skins."""
+        """What a new save holds: the starter level of each move, nothing bought, no colours."""
         for key, _name, _category, _levels in SHOP_ITEMS:
             self.owned_abilities.pop(key, None)
         self.owned_abilities.update(STARTER_LOADOUT)
+        self.owned_abilities['owned_skins'] = []
+        self.owned_abilities['skin'] = 'cyan'
         self.owned_abilities['owned_blaster_skins'] = []
         self.owned_abilities['blaster_skin'] = DEFAULT_BLASTER_SKIN
+        self.characters_all = False
+        self._apply_settings()                      # a character no longer earned goes back to the droid
         self._dev_done()
 
     def _dev_runs(self, by):
@@ -12933,6 +12959,10 @@ class Game:
         self._apply_settings()
         self._save(bank_coins=False)
 
+    def characters(self):
+        """The characters this save has earned (phantom_chase/unlocks.py), in the roster's order."""
+        return unlocks.unlocked(getattr(self, 'stats', DEFAULT_STATS), getattr(self, 'characters_all', False))
+
     def change_volume(self, key, step, wrap=False):
         """LEFT / RIGHT step a volume by VOLUME_STEP; ENTER steps up, wrapping past 100%."""
         value = self.settings[key] + step * VOLUME_STEP
@@ -12944,6 +12974,11 @@ class Game:
 
     def _apply_settings(self):
         """Push settings into the systems they control, and relabel the menus."""
+        if self.settings.get('character') not in self.characters():    # not earned, or since taken out
+            self.settings['character'] = 'droid'
+        sim = getattr(self, 'sim', None)
+        if sim is not None and getattr(sim, 'player', None) is not None:
+            sim.player.character = self.settings['character']
         if getattr(self.sound, 'available', True) and self.sound.enabled != self.settings['sound']:
             self.sound.toggle()
         if hasattr(self.sound, 'set_volumes'):
@@ -13500,24 +13535,6 @@ class Game:
         return [pygame.Rect(plate.x + 22 + (i // rows) * col_w, top + (i % rows) * self.FEAT_ROW_H, col_w, self.FEAT_ROW_H)
                 for i in range(n)]
 
-    FEAT_RING_R = 15
-
-    def _draw_feat_ring(self, centre, share, earned):
-        """How far a feat has got, as a ring that fills round from the top; a done one is a solid
-        disc with a tick in it."""
-        r, (cx, cy) = self.FEAT_RING_R, centre
-        gfx.circle(screen, (44, 40, 70), centre, r, 4)
-        if earned:
-            gfx.circle(screen, NEON_PURPLE, centre, r)
-            gfx.lines(screen, WHITE, False, [(cx - 7, cy), (cx - 2, cy + 6), (cx + 8, cy - 6)], 3)
-            return
-        share = max(0.0, min(1.0, share))
-        if share > 0:
-            steps = max(2, int(48 * share))
-            pts = [(cx + r * math.sin(2 * math.pi * share * k / steps), cy - r * math.cos(2 * math.pi * share * k / steps))
-                   for k in range(steps + 1)]
-            gfx.lines(screen, NEON_PURPLE, False, pts, 4)
-
     def _challenge_plate(self, rect, title, colour):
         gfx.rect(screen, CARD_EDGE, rect, 1, border_radius=4)
         gfx.rect(screen, colour, (rect.x, rect.y + 8, 3, rect.h - 16))
@@ -13525,7 +13542,7 @@ class Game:
 
     def _draw_challenges(self):
         self.menu.draw_page(screen, chase=False)
-        done = sum(unlocks.done(self.stats, f) for f in unlocks.FEATS)
+        done = sum(unlocks.have(self.stats, f) >= f.need for f in unlocks.FEATS)
         self.menu.draw_heading(screen, "CHALLENGES",
                                f"RANK {self.missions['rank']}   {done} OF {len(unlocks.FEATS)} FEATS", scrim=False)
         plates = self._challenge_plates()
@@ -13551,19 +13568,24 @@ class Game:
             y += 8
         f = plates['feats']
         self._challenge_plate(f, "FEATS", NEON_PURPLE)
+        reward = text_surface("Each one earns a character for the LOCKER", 20, (150, 150, 180))
+        gfx.blit(screen, reward, (f.right - reward.get_width() - 22, f.y + 14))
         cells = self._feat_cells(f)
         col_w = cells[0].w
         words_size = 19 if len(set(c.x for c in cells)) < 3 else 17
         for feat, cell in zip(unlocks.FEATS, cells):
             x, y = cell.topleft
-            earned = unlocks.done(self.stats, feat)
-            self._draw_feat_ring((x + self.FEAT_RING_R + 2, y + self.FEAT_ROW_H // 2 - 2),
-                                 1.0 if earned else unlocks.have(self.stats, feat) / feat.need, earned)
-            left = x + 2 * self.FEAT_RING_R + 14
-            name = text_surface(feat.title, 22, NEON_PURPLE if earned else (160, 150, 190))
-            gfx.blit(screen, name, (left, y))
+            earned = unlocks.have(self.stats, feat) >= feat.need
+            icon = (round(skins.SKIN_W * 0.52), round(skins.SKIN_H * 0.52))
+            body = skins.skin_frame(feat.character, 'run', 0, out=icon)
+            if not earned:
+                body = body.copy()
+                body.set_alpha(90)
+            gfx.blit(screen, body, (x - 6, y - 6))
+            name = text_surface(feat.character.upper(), 22, NEON_PURPLE if earned else (160, 150, 190))
+            gfx.blit(screen, name, (x + icon[0] + 8, y))
             words = text_surface(feat.words, words_size, (205, 205, 222) if not earned else (150, 150, 170))
-            gfx.blit(screen, words, (left, y + 22))
+            gfx.blit(screen, words, (x + icon[0] + 8, y + 22))
             state = text_surface("EARNED" if earned else unlocks.how_far(self.stats, feat), 19,
                                  NEON_GREEN if earned else NEON_YELLOW)
             gfx.blit(screen, state, (x + col_w - state.get_width() - 20, y + 2))
@@ -14404,7 +14426,7 @@ class Game:
         s['best_perfect_run'] = max(s['best_perfect_run'], self.run_stats['perfect'])
         s['best_district'] = max(s.get('best_district', 0), self.run_stats['district'])
         s['smashes'] = s.get('smashes', 0) + self.run_stats['smashes']
-        self._new_feats = unlocks.newly(self._stats_at_start, s)
+        self._new_feats = [] if self.characters_all else unlocks.newly(self._stats_at_start, s)
         self._record_history()
 
     def _record_history(self):
@@ -14439,6 +14461,7 @@ class Game:
             'moves_at_start': [m for m in moves if m in self.sim.owned_abilities],
             'moves_earned': [],                   # nothing is earned in a run any more
             'abilities': dict(self.sim.owned_abilities),
+            'skin': self.owned_abilities.get('skin'),
             'seed': self.sim.world_seed,          # the Daily Run's shared level; None otherwise
             'new_high_score': bool(getattr(self, '_new_high_score', False)),
             'missions_done': len(getattr(self, '_run_completed', ())),
@@ -14671,6 +14694,7 @@ class Game:
                 'daily': getattr(self, 'daily', {}),
                 'daily_history': getattr(self, 'daily_history', {}),
                 'moves_earned': True,
+                unlocks.ALL: bool(getattr(self, 'characters_all', False)),
                 'loadout_version': LOADOUT_VERSION,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
                 'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
@@ -15437,6 +15461,10 @@ class Game:
 
     @staticmethod
     def _shop_tab_of(row):
+        if row['category'] == 'skin':
+            return 'skins'
+        if row['category'] == 'character':
+            return 'characters'
         if row['category'] == 'blaster':
             return 'blasters'
         return 'abilities' if row['key'] in SHOP_MOVES else 'upgrades'
@@ -15499,6 +15527,22 @@ class Game:
             rows.append({'key': key, 'label': label, 'desc': desc, 'category': category,
                          'price': None if maxed else levels[level][0], 'state': state,
                          'icon': icons.SHOP.get(key), 'name': name, 'level': level, 'levels': len(levels)})
+        earned, wearing = self.characters(), self.settings.get('character', 'droid')
+        for name in skins.SKINS:                    # the characters: earned by feats, worn for nothing
+            feat = next((f for f in unlocks.FEATS if f.character == name), None)
+            if name in earned:
+                state = 'equipped' if name == wearing else 'equip'
+                desc = "Where everyone starts" if feat is None else f"Earned: {feat.words}"
+            else:
+                state, desc = 'locked', f"{feat.words}  ({unlocks.how_far(self.stats, feat)})"
+            rows.append({'key': name, 'label': name.upper(), 'desc': desc, 'category': 'character',
+                         'price': None, 'state': state})
+        owned_skins = self.owned_abilities.get('owned_skins', [])
+        worn = self.owned_abilities.get('skin', '')
+        for skin, name, desc, price in SKINS:
+            state = 'equipped' if worn == skin else 'equip' if skin in owned_skins else 'buy'
+            rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'skin',
+                         'price': price, 'state': state})
         worn, owned = self.blaster_skin(), self.blaster_skins_owned()
         for skin, name, desc, price, _colour in BLASTER_SKINS:     # the blaster skins: bought, worn for nothing
             state = 'equipped' if worn == skin else 'equip' if skin in owned else 'buy'
@@ -15538,6 +15582,8 @@ class Game:
         if category == 'consumable':
             slot, amount = next(c[4] for c in CONSUMABLES if c[0] == key)
             return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
+        if category == 'skin':
+            return None if owned.get('skin') == key else {**owned, 'skin': key}
         if category == 'blaster':
             return None                         # looks only: nothing it plays with changes
         if row['state'] != 'buy':
@@ -15548,11 +15594,18 @@ class Game:
         """The panel beside the list: what this row looks like, and what it would change.
 
         Measured against what the player is carrying rather than against a bare loadout,
-        because "+2 pips" means nothing without the nine you already have, and a blaster skin is
+        because "+2 pips" means nothing without the nine you already have, and a skin is
         measured against the one being worn -- only one can be, so that is the choice.
         """
         after = self._row_loadout(row)
         changes = loadout.compare(self._carried(), after) if after else []
+        worn = self.owned_abilities.get('skin')
+        if row['category'] == 'character':
+            blurb = ("Looks only: the droid's moves, hitbox and numbers, in another body."
+                     if row['state'] != 'locked' else      # the feat and how far, derived, are on its row
+                     "Not earned yet: do the feat on its row and it is yours to wear. Looks only.")
+            return {'title': row['label'], 'against': "WORN" if row['state'] == 'equipped' else "",
+                    'blurb': blurb, 'skin': worn, 'changes': [], 'price': None, 'left': None}
         if row['category'] == 'blaster':
             price = row['price'] if row['state'] == 'buy' else None
             wearing = next(n for k, n, *_ in BLASTER_SKINS if k == self.blaster_skin())
@@ -15560,23 +15613,34 @@ class Game:
                     'against': "WORN" if row['state'] == 'equipped' else f"vs {wearing} (worn)",
                     'blurb': "Looks only: how your blaster's shots look, the flash as they leave and what "
                              "they do where they land. Every number stays the same.",
-                    'changes': [], 'price': price,
+                    'skin': worn, 'changes': [], 'price': price,
                     'left': None if price is None else self.total_coins - price}
         against = ""
-        if row['category'] == 'consumable':
+        if row['category'] == 'skin' and after:
+            against = next((f"vs {n} (worn)" for k, n, _, _ in SKINS if k == worn), "")
+        elif row['category'] == 'consumable':
             against = "for one run"
         price = row['price'] if row['state'] == 'buy' else None
         levels = next((lv for k, _, _, lv in SHOP_ITEMS if k == row['key']), None)
         level = 1 if not levels else min(self._owned_level(row['key']) + 1, len(levels))
         return {'title': row['label'].split('   ')[0].upper(), 'against': against,
                 'blurb': SHOP_BLURBS.get((row['key'], level), ''),
+                'skin': row['key'] if row['category'] == 'skin' else worn,
                 'changes': changes, 'price': price,
                 'left': None if price is None else self.total_coins - price}
 
     def _buy(self, row):
-        """Buy the next level of a row, or buy or equip a blaster skin.  True if anything changed."""
+        """Buy the next level of a row, or equip a skin or wear a character.  True if anything changed."""
+        if row['category'] == 'character':          # earned, never bought: worn, or locked
+            if row['state'] != 'equip':
+                return False
+            self.settings['character'] = row['key']
+            self._apply_settings()
+            self.sound.play('click')
+            self._save(bank_coins=False)
+            return True
         avail = self.total_coins + (self.player.coins if self.player else 0)
-        worn = 'blaster_skin'
+        worn = 'blaster_skin' if row['category'] == 'blaster' else 'skin'
         if row['state'] == 'equip':
             self.owned_abilities[worn] = row['key']
             self.sound.play('click')
@@ -15586,8 +15650,9 @@ class Game:
             self._shop_spent = (avail, avail - row['price'], now, row['key'])
             # the pip the purchase fills pops, or the row's icon when the row has no pips
             self._shop_pop = (row['key'], row['level'] if row.get('levels', 1) > 1 else None, now)
-            if row['category'] == 'blaster':
-                self.owned_abilities.setdefault('owned_blaster_skins', []).append(row['key'])
+            if row['category'] in ('skin', 'blaster'):
+                owned = 'owned_blaster_skins' if row['category'] == 'blaster' else 'owned_skins'
+                self.owned_abilities.setdefault(owned, []).append(row['key'])
                 self.owned_abilities[worn] = row['key']
             elif row['category'] == 'consumable':
                 held = dict(self.owned_abilities.get('consumables') or {})
@@ -15678,7 +15743,7 @@ class Game:
             ("GAMEPLAY", NEON_GREEN, [
                 "You are a droid on a hover rig, tearing through an infinite cyberpunk city.",
                 "The Phantom (red enemy) chases you from behind — don't let it catch you!",
-                "Every move is yours from the first run. Coins buy upgrades in the Shop.",
+                "Every move is yours from the first run. Coins buy upgrades and skins in the Shop.",
                 "Your integrity pips are at the top-left. Every hit costs one; lose them all and you die.",
                 "A fall down a pit costs a pip too, and puts you back on the street past it.",
                 "The game gets harder the further you run — speed increases,",
@@ -15774,9 +15839,10 @@ class Game:
                 f"  first time through. Reaching one pays coins:"
                 f" {district_coins(1)} for the second, {DISTRICT_COINS} more for each after it.",
                 "",
-                f"FEATS: {len(unlocks.FEATS)} long goals on CHALLENGES: reaching a district, a long combo,",
-                "  bulkheads smashed, perfect dashes landed, the distance and the runs put in.",
-                "  CHALLENGES shows how far off each one is, and the card after a run shows the nearest.",
+                f"CHARACTERS: {len(unlocks.FEATS)} other bodies for the droid, each earned by a feat: reaching a district,",
+                "  a long combo, bulkheads smashed, perfect dashes landed, the distance and the runs put in.",
+                "  Looks only. SETTINGS > CHARACTER shows the next one and how far off it is, and so does",
+                "  the card after a run.",
                 "",
                 "REVIVES: a continue costs a revive token, never coins. Tokens come from the shop:",
                 "  each Revival Potion level starts every run with one more.",
@@ -15836,6 +15902,7 @@ class Game:
                 f"{name}  ({' / '.join(str(price) if price else 'yours' for price, _ in levels)})  —  {SHOP_SUMMARIES[key]}"
                 for key, name, _, levels in SHOP_ITEMS
             ] + [
+                f"Skins  ({min(s[3] for s in SKINS)}-{max(s[3] for s in SKINS)})  —  how you look, and nothing else.",
             ] + [
                 f"{name}  ({price})  —  {desc.lower()}; buy it again for the next one."
                 f"  On sale once {next(n for k, n, _c, _l in SHOP_ITEMS if k == slot)} is at its top level."
@@ -16053,10 +16120,12 @@ class Game:
         self._guide_scroll = max(0, min(self._guide_max_scroll(), getattr(self, '_guide_scroll', 0) + delta))
 
     def shop_caption(self):
-        """The small print under the heading: none.  The coins are the coin and the number beside it
-        (_draw_shop_coins): "180 COINS TO SPEND" was words where Aman and a friend who played it
-        wanted a picture; the LOCKER's count of characters went with the characters."""
-        return ""
+        """The small print under the heading: the LOCKER's count of characters, and nothing in
+        the SHOP.  The coins are the coin and the number beside it (_draw_shop_coins): "180
+        COINS TO SPEND" was words where Aman and a friend who played it wanted a picture."""
+        if getattr(self, '_shop_place', 'shop') != 'locker':
+            return ""
+        return f"{len(self.characters())} OF {len(skins.SKINS)} CHARACTERS EARNED"
 
     SHOP_COUNT_S = 0.4              # a purchase: the count runs down to what is left over this...
     SHOP_FLY_S = 0.55               # ...and its coins fly from the count into the row, the last landing by this
@@ -16177,11 +16246,10 @@ class Game:
     def shop_keys(self):
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
-        does = "EQUIP / BUY" if getattr(self, '_shop_place', 'shop') == 'locker' else "BUY"
-        tabs = [("LEFT / RIGHT", "TABS")] if len(self._shop_tabs()) > 1 else []     # the LOCKER has one
-        return tabs + [("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
-                       (pad.label('a', family) if on_pad else "ENTER", does),
-                       (pad.label('b', family) if on_pad else "ESC", "BACK")]
+        does = "WEAR / BUY" if getattr(self, '_shop_place', 'shop') == 'locker' else "BUY"
+        return [("LEFT / RIGHT", "TABS"), ("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
+                (pad.label('a', family) if on_pad else "ENTER", does),
+                (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
     def _shop_page(self):
         """The shop's page: a gradient from SHOP_BG_TOP to SHOP_BG_BOTTOM, drawn once a scale."""
@@ -16221,17 +16289,19 @@ class Game:
             state, price = row['state'], row['price']
             affordable = price is not None and avail >= price
             if state == 'equip':
-                status, status_col = "EQUIP", NEON_CYAN
+                status, status_col = ("WEAR" if row['category'] == 'character' else "EQUIP"), NEON_CYAN
             elif state == 'locked':
                 status, status_col = "LOCKED", (140, 140, 165)
             elif state != 'buy':
                 status_col = NEON_GREEN
-                status = {'owned': "OWNED", 'max': "MAX", 'equipped': "EQUIPPED"}[state]
+                status = {'owned': "OWNED", 'max': "MAX", 'equipped': "WORN" if row['category'] == 'character'
+                          else "EQUIPPED"}[state]
             elif affordable:
                 status, status_col = f"{price:,}", NEON_YELLOW
             else:
                 status, status_col = f"{price:,}", (220, 90, 100)
-            cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'consumable': NEON_YELLOW,
+            cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'skin': NEON_PINK,
+                       'consumable': NEON_YELLOW, 'character': NEON_PURPLE,
                        'blaster': NEON_ORANGE}[row['category']]
             gfx.rect(screen, CARD_EDGE, r, 1, border_radius=4)          # each row its own, quietly
             if focus:
@@ -16616,6 +16686,16 @@ class Game:
         mid = area.centerx
         frame = int(t * 12) % RUNNER_FRAMES
         gfx.set_clip(screen, area)
+        if row.get('category') == 'character':      # the LOCKER: the character itself, running
+            k = 1.7
+            self._draw_character_preview(area.x + 16, area.bottom - 14 - round(skins.SKIN_AY * k) - 6, k,
+                                         name=key, span=area.w - 32)
+            if row['state'] == 'locked':            # shown, but plainly not yours yet
+                gfx.blit(screen, alpha_rect(area.w, area.h, (10, 10, 24, 150)), area.topleft)
+                word = text_surface("LOCKED", 34, (190, 190, 210))
+                gfx.blit(screen, word, (area.centerx - word.get_width() // 2, area.y + 16))
+            gfx.set_clip(screen, None)
+            return
 
         def shadow(x, w=60):
             gfx.blit(screen, alpha_ellipse(w, 10, (0, 0, 0, 70)), (int(x) - w // 2, ground - 4))
@@ -16841,7 +16921,7 @@ class Game:
 
         t = pygame.time.get_ticks() / 1000
         stage = self._shop_stage = pygame.Rect(x + 12, stage_top, w - 24, self.PREVIEW_STAGE_H)
-        self._draw_preview_scene(stage, row, NEON_CYAN, t)
+        self._draw_preview_scene(stage, row, SKIN_COLOURS.get(view['skin'], NEON_CYAN), t)
 
         y = stage.bottom + 12
         for line in blurb:
@@ -17290,6 +17370,31 @@ class Game:
             gfx.blit(screen, text_surface(line, 22, (200, 210, 235)), (x, y))
             y += 24
 
+    def _draw_character_preview(self, x, top, k=2.0, name=None, span=None):
+        """A character (the one worn, unless *name*) running on a strip of road *span* wide, at *k*
+        times the size it runs at, the street under it moving at the starting speed so its feet keep
+        their grip."""
+        name = name or self.settings.get('character', 'droid')
+        ground = pygame.time.get_ticks() / 1000 * BASE_SCROLL_SPEED * FPS
+        road = top + round(skins.SKIN_AY * k) + 6
+        span = WIDTH - x - 48 if span is None else span
+        gfx.rect(screen, (24, 20, 44), (x, road, span, 10))
+        gfx.line(screen, NEON_CYAN, (x, road), (x + span, road), 2)
+        for i in range(-1, span // 40 + 1):                   # lane marks, sliding back with the street
+            mx = x + i * 40 + 40 - ground % 40
+            if x <= mx <= x + span - 16:
+                gfx.line(screen, (90, 110, 160), (mx, road + 5), (mx + 16, road + 5), 2)
+        mid = x + span // 2
+        if name == 'droid':
+            size = (round(RUNNER_W * k), round(RUNNER_H * k))
+            frame = int(ground / RUNNER_STRIDE_PX) % RUNNER_FRAMES
+            gfx.blit(screen, runner_frame(NEON_CYAN, (18, 18, 30), NEON_PINK, 'run', frame, out=size),
+                     (mid - RUNNER_AX * k, road - RUNNER_AY * k))
+        else:
+            size = (round(skins.SKIN_W * k), round(skins.SKIN_H * k))
+            gfx.blit(screen, skins.skin_frame(name, 'run', skins.run_frame(ground), out=size),
+                     (mid - skins.SKIN_AX * k, road - skins.SKIN_AY * k))
+
     def _draw_controls(self):
         self._overlay_scrim = self._draw_overlay_world()
         if self._controls_view == 'controller':
@@ -17718,12 +17823,14 @@ class Game:
 
     def _gameover_news(self):
         """The one line worth saying after the score, the biggest news first: a rank gained, a
-        feat or a mission done, the Daily streak paid; else what the coins are for, else the next feat."""
+        character earned or a mission done, the Daily streak paid; else what the coins are for, else
+        the next character and the feat that earns it."""
         if getattr(self, '_run_ranks', None):
             rank = self.missions['rank']
             return f"RANK UP!  RANK {rank}: every run scores +{round(100 * missions.score_bonus(rank))}%", NEON_GREEN
-        if self._new_feats:                         # a feat is for life, a mission for a few runs
-            return f"FEAT DONE: {' + '.join(f.title for f in self._new_feats)}", NEON_GREEN
+        if self._new_feats:                         # a character is for life, a mission for a few runs
+            names = " + ".join(f.character.upper() for f in self._new_feats)
+            return f"NEW CHARACTER: {names}, in the LOCKER", NEON_GREEN
         done = getattr(self, '_run_completed', None)
         if done:
             more = f"  (+{len(done) - 1} more)" if len(done) > 1 else ""
@@ -17737,10 +17844,10 @@ class Game:
             short = row['price'] - self.total_coins
             return ((f"You can afford {name}: SHOP, from the menu", NEON_YELLOW) if short <= 0
                     else (f"{short:,} more coins for {name}", NEON_YELLOW))
-        nxt = None if getattr(self, 'ranked', False) else unlocks.next_feat(self.stats)
+        nxt = None if getattr(self, 'ranked', False) or self.characters_all else unlocks.next_feat(self.stats)
         if nxt:
             feat = nxt[0]
-            return f"NEXT FEAT  {feat.title}: {feat.words}", NEON_CYAN
+            return f"NEXT CHARACTER  {feat.character.upper()}: {feat.words}", NEON_CYAN
         return None
 
     def _draw_gameover_card(self):
@@ -17852,7 +17959,7 @@ class Game:
     def _next_buy(self):
         """The cheapest thing the shop still sells that changes how a run plays: what coins are for."""
         rows = [r for r in self._all_shop_rows()
-                if r['state'] == 'buy' and r['price'] and r['category'] != 'consumable']
+                if r['state'] == 'buy' and r['price'] and r['category'] not in ('skin', 'consumable')]
         return min(rows, key=lambda r: r['price'], default=None)
 
     def _draw_card_action(self, r, text, key, accent, hot):

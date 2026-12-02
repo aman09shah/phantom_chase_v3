@@ -84,7 +84,8 @@ def test_coins_fly_from_the_count_into_the_row_bought_and_are_gone_after(g):
 def test_wearing_a_skin_you_own_spends_nothing_and_flies_nothing(g):
     g.total_coins = 0
     g._shop_spent = None
-    g.open_locker()                                     # the Plasma Fireball, every player's
+    g.open_locker()
+    g._open_shop_tab("characters")
     row = next(r for r in g._shop_rows() if r["state"] == "equipped")
     g._buy(row)
     assert g.shop_flying_coins(0.1) == []

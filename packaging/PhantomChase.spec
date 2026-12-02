@@ -24,6 +24,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, '..'))
 datas = [
     (os.path.join(ROOT, 'assets', 'audio'), 'assets/audio'),
     (os.path.join(ROOT, 'assets', 'fonts'), 'assets/fonts'),
+    (os.path.join(ROOT, 'assets', 'skins'), 'assets/skins'),
     (os.path.join(ROOT, 'assets', 'icons'), 'assets/icons'),
     (os.path.join(ROOT, 'assets', 'menu'), 'assets/menu'),
     (os.path.join(ROOT, 'assets', 'icon.png'), 'assets'),

@@ -66,17 +66,17 @@ def test_a_consumable_costs_part_of_a_run_and_less_than_a_level():
         assert RUN / 3 <= price < tuning.SHOP_FIRST_PRICE
 
 
-def test_a_versus_player_keeps_their_own_colour():
-    """The colours left the shop, not the game: versus tells its players apart by them."""
-    from phantom_chase import versus_game
-    assert all(name in game.SKIN_COLOURS for name in versus_game.COLOURS)
+def test_skins_are_long_term_goals():
+    prices = [price for *_, price in game.SKINS]
+    assert min(prices) >= 2 * RUN
+    assert sum(prices) >= 40 * RUN
 
 
 def test_a_save_keeps_every_level_and_every_coin_it_had(tmp_path, monkeypatch):
     """Levels bought at the old prices stay bought: nothing refunded, nothing taken.  The dash
     and blaster gained a starter level 1 since, so theirs read one up (tests/test_new_player.py)."""
     owned = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "revival_potion": 3,
-             "magnet_upgrade": 1}
+             "magnet_upgrade": 1, "skin": "gold", "owned_skins": ["gold"]}
     now = {**owned, "shoot": 4, "dash": 4, "trap": 1}
     save = tmp_path / "rich.json"
     save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True, "total_coins": 1234,
@@ -96,7 +96,8 @@ def _old_save(tmp_path, monkeypatch, **extra):
     save = tmp_path / "mult.json"
     save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True, "total_coins": 500,
                                 "high_score": 80_001, "high_score_by_level": {"normal": 60_000, "hard": 80_001},
-                                "abilities": {"armor_level": 2, "score_mult": 1}, **extra}))
+                                "abilities": {"armor_level": 2, "score_mult": 1, "skin": "gold",
+                                              "owned_skins": ["gold"]}, **extra}))
     monkeypatch.setattr(game, "SAVE_FILE", str(save))
     return save
 
@@ -107,6 +108,7 @@ def test_a_save_that_owns_the_score_multiplier_is_refunded_once(tmp_path, monkey
     g = game.Game()
     assert g.total_coins == 500 + tuning.SCORE_MULT_REFUND
     assert "score_mult" not in g.owned_abilities and g.owned_abilities["armor_level"] == 2
+    assert g.owned_abilities["owned_skins"] == ["gold"]
     # Bests it doubled are halved, and the old one is kept as the OLD SCORING best
     assert g.high_scores["normal"] == 30_000 and g.high_scores["hard"] == 40_000 == g.high_score
     assert g.legacy_high_score == 80_001
@@ -139,6 +141,8 @@ def test_the_shop_asks_the_price_in_the_table(tmp_path, monkeypatch):
         row = next(r for r in g._all_shop_rows() if r["key"] == key)
         if row["state"] == "buy":
             assert row["price"] == levels[int(g.owned_abilities.get(key, 0))][0], key
+    for key, _name, _desc, price in game.SKINS:
+        assert next(r for r in g._all_shop_rows() if r["key"] == key)["price"] == price
 
 
 def test_the_readme_describes_the_shop_as_it_prices():

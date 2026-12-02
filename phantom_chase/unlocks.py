@@ -1,10 +1,10 @@
-"""Feats: long goals that outlast a run, on CHALLENGES.
+"""Characters are earned: each one is the mark of something done in the city.
 
-Each is something done in the city -- four for how deep into it a run has got, three for a way
-of playing, two for the miles and the nights put in -- which is what a run is for when it cannot
-beat the last one's distance.  They each earned a character once; the characters are out of the
-game (Aman, 21 November), and the feats stay as goals in their own right.  Nothing here changes
-how anyone plays.
+Each feat is something done in the city -- four for how deep into it a run has got, three for a
+way of playing, two for the miles and the nights put in -- which is what a run is for when it
+cannot beat the last one's distance.  The droid is where everyone starts, and each feat earns
+one of the other characters.  CHALLENGES shows them as goals, each with its name and a ring for
+how far it has got.  Looks only: nothing here changes how anyone plays.
 
 Everything is read from the lifetime stats in the save, so a feat already done before this
 existed counts from the first launch after it.
@@ -13,34 +13,37 @@ existed counts from the first launch after it.
 from collections import namedtuple
 
 from phantom_chase import districts
+from phantom_chase.skins import SKINS
 from phantom_chase.tuning import CHUNK_WIDTH, COMBO_TIERS
 
 PX_PER_M = 50
 
-MARATHON_M = 42_195             # a marathon, over every run
-STREET_RUNS = 50                # the runs a regular puts in
+MARATHON_M = 42_195             # Stride's: a marathon, over every run
+STREET_RUNS = 50                # Spray's: the runs a regular puts in
 
-# its name, what to do, the lifetime stat it reads, how much of it
-Feat = namedtuple('Feat', 'title words stat need')
+# its name, the character it earns, what to do, the lifetime stat it reads, how much of it
+Feat = namedtuple('Feat', 'title character words stat need')
 
 
-def _reach(n):
+def _reach(character, n):
     name = districts.DISTRICTS[n].name
-    return Feat(name, f"Reach {name}", 'best_district', n + 1)
+    return Feat(name, character, f"Reach {name}", 'best_district', n + 1)
 
 
 FEATS = (
-    _reach(1),
-    _reach(2),
-    _reach(3),
-    _reach(4),
-    Feat("COMBO", f"Build a x3 combo ({COMBO_TIERS[1]} in a row)", 'best_combo', COMBO_TIERS[1]),
-    Feat("WRECKER", "Smash 10 bulkheads with Breakthrough", 'smashes', 10),
-    Feat("PERFECT", "Land 15 perfect dashes", 'perfect_dashes', 15),
-    Feat("MARATHON", f"Run a marathon: {MARATHON_M:,} m in all", 'total_distance_m', MARATHON_M),
-    Feat("REGULAR", f"Play {STREET_RUNS} runs", 'runs', STREET_RUNS),
+    _reach('courier', 1),
+    _reach('pixel', 2),
+    _reach('glide', 3),
+    _reach('shade', 4),
+    Feat("COMBO", 'pulse', f"Build a x3 combo ({COMBO_TIERS[1]} in a row)", 'best_combo', COMBO_TIERS[1]),
+    Feat("WRECKER", 'stomp', "Smash 10 bulkheads with Breakthrough", 'smashes', 10),
+    Feat("PERFECT", 'wisp', "Land 15 perfect dashes", 'perfect_dashes', 15),
+    Feat("MARATHON", 'stride', f"Run a marathon: {MARATHON_M:,} m in all", 'total_distance_m', MARATHON_M),
+    Feat("REGULAR", 'spray', f"Play {STREET_RUNS} runs", 'runs', STREET_RUNS),
 )
+assert {f.character for f in FEATS} == set(SKINS[1:]), "every character but the droid is earned by one feat"
 assert len({f.title for f in FEATS}) == len(FEATS), "every feat has a name of its own"
+ALL = 'characters_all'          # a save's flag for the whole roster (the developer panel sets it)
 
 
 def district_of(metres):
@@ -68,13 +71,19 @@ def how_far(stats, feat):
     return f"{min(have(stats, feat), feat.need):,} of {feat.need:,}"
 
 
+def unlocked(stats, everything=False):
+    """The characters these stats have earned, in the roster's order; the droid always."""
+    earned = {f.character for f in FEATS if everything or done(stats, f)}
+    return tuple(c for c in SKINS if c == SKINS[0] or c in earned)
+
+
 def newly(before, after):
-    """The feats done between two readings of the stats, in their order."""
+    """The feats done between two readings of the stats, in their order: each a character earned."""
     return [f for f in FEATS if not done(before, f) and done(after, f)]
 
 
 def next_feat(stats):
-    """The feat nearest done, as (feat, have, need); None once every one is done."""
+    """The feat nearest done, as (feat, have, need); None once the roster is complete."""
     left = [(f, have(stats, f)) for f in FEATS if not done(stats, f)]
     if not left:
         return None

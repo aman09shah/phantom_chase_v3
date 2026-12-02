@@ -90,7 +90,19 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for it to come off the Manual.
   - **Check:** look at the three PDFs, then ask ma'am about the link.
 
-- [ ] **#43 IPR filing brought up to the current game, and the professor's three points**: NEEDS YOU (decide, then look), asked 2 Dec
+- [ ] **#44 The characters and colour skins back in the game**: NEEDS YOU (look in the game), asked 2 Dec
+  - **Asked:** put the characters and skins back in the game, so the IPR filing (#43) doesn't have to say they aren't in the code or the game.
+  - **Done:** the 21 Nov removal (`3d67f1a`) is undone on top of everything since. That brings back:
+    - all nine characters, Stride and Spray included, with their sprite sheets and the Blender pipeline;
+    - the nine colour skins;
+    - the LOCKER's CHARACTERS and SKINS tabs.
+  - Each feat on CHALLENGES earns its character again.
+  - The result card's news says "NEW CHARACTER: COURIER, in the LOCKER" when one is earned, and "NEXT CHARACTER" otherwise.
+  - Colour skins dropped from saves on 21 Nov don't come back. There was no refund then, and nothing is refunded now.
+  - Tests: 2,879 selected passed. Frames checked: the LOCKER's tabs, a run as Stride, the card, CHALLENGES.
+  - **Check:** the LOCKER in the game. You called Stride and Spray off-tone on 21 Nov; say if those two should stay out (the filing would drop them too).
+
+- [ ] **#43 IPR filing brought up to the current game, and the professor's three points**: IN PROGRESS, asked 2 Dec
   - **Asked:** update the Manual and the other documents to the game as it is now, without removing the characters and skins part. The professor asked for three things:
     1. the complete code, from start to end;
     2. the GitHub repo link;
@@ -104,6 +116,7 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - **Point 3, published or not:** not changed, pending your decision. The Manual still says 1.8.2 was published on the Microsoft Store in October 2026, and that 1.9.0, the version filed, hasn't been released.
     - Pages now: Report 26, Manual 38, Source Code 557.
   - **Decide:** published (my recommendation, and your preference) or unpublished. Then look at the PDFs.
+  - **Answered 2 Dec:** published. Also: your own address on the filing is now your home address (given in chat, kept out of this file); both guides keep the college's address.
 
 - [ ] **#40 IPR manual: the intro diagram says "any key skips it"**: NEEDS YOU (look), asked 27 Nov
   - **Asked:** you caught it in the manual's flow diagram. In the filed version, the intro plays in full the first time. After that, only Enter, Space, or A or START on a controller skip it, not any key.

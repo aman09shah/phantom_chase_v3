@@ -524,6 +524,8 @@ def build(pa):
             self.sim.reset(seed=self.match_seed + self.match.round, seats=seats)
             self._bots = {i: bots.make(seat.role, self.slot_level(i), self.match_seed + 7 * self.match.round + i)
                           for i, seat in enumerate(seats) if self.slot_level(i) is not None}
+            for seat in self.sim.runners:
+                seat.player.character = 'droid'     # told apart by colour: each player's own
             self.vs, self.timer = INTRO, INTRO_S
             self.sound.play_music('game')
 

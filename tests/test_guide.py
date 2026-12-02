@@ -149,7 +149,7 @@ def test_the_guide_does_not_send_holdback_to_a_pad(g):
     assert not any(re.search(r"(?<![\w-])pads?\b", line.lower()) for line in block), block
 
 
-def test_the_guide_says_what_a_district_pays_and_how_many_feats_there_are(g):
+def test_the_guide_says_what_a_district_pays_and_how_characters_are_earned(g):
     text = _guide(g)
     assert "pip back" not in text and f"{game.district_coins(1)} for the second" in text
-    assert f"FEATS: {len(game.unlocks.FEATS)} long goals" in text
+    assert "CHARACTERS" in text and "earned by a feat" in text

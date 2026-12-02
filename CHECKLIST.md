@@ -90,6 +90,37 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for it to come off the Manual.
   - **Check:** look at the three PDFs, then ask ma'am about the link.
 
+- [ ] **#45 All three IPR documents ready to submit**: NEEDS YOU (read, then submit), asked 2 Dec
+  - **Asked:** the PIN code goes on your address. The Manual looked poorly formatted last time. Do a very thorough check of all three documents (Report, Manual, Source Code), so they're ready to submit with no errors at all.
+  - **Done** (the PDFs are not committed, as always). Pages now: Report 26, Manual 33, Source Code 561.
+    - **Address:** yours now reads the home address you gave (kept in ipr/ only). Page 1 of the Report and the Source Code gives the addresses as a table: your row, and one row for both guides with the college's address.
+    - **What made the Manual look bad, fixed:**
+      - A table's caption held the whole table to it, so long tables jumped to the next page and left half a page empty.
+      - Each figure went to the next page whole.
+      - Headings were glued to what followed.
+
+      Tables now break across pages with their header repeated. Figures shrink a little to fit the page they're on. A heading never sits alone at the bottom of a page. The Manual went from 37 pages to 33.
+    - **Screenshots re-taken:**
+      - The first-run tips were covering the street in the run shots. They're gone.
+      - The game-over card was missing its cause line. It now shows the cause and its badge.
+      - PROFILE's charts were caught before they had grown in.
+      - The "worn looks" strip is cropped closer to the runner.
+    - **Text fixes:**
+      - the Hunter's card line is "THE HUNTER READ", as the game has it;
+      - the Storage figure is measured: about 80 MB for the game with the characters back;
+      - the data-flow diagram's arc no longer runs off the top;
+      - "Hardware Requirements" now matches "Software Requirements";
+      - the doubled brackets in page 1's language line are gone.
+    - **Fonts:** every font is now embedded, Times and Arial included, so the PDFs look the same on any computer.
+    - **Checked by script:**
+      - All 89 entries in the Manual's contents, list of figures and list of tables point to the right page.
+      - Every figure and table number cited in the text exists.
+      - No text runs off a page or overlaps other text.
+      - No leftover template braces.
+      - Of the 806 words that appear only once or twice, none is misspelt.
+      - The Source Code PDF was read back and compared with the code, line by line, indentation included: all 63 files and 36,663 lines match exactly, in order.
+    - **Read by eye:** every page of the Report and the Manual, and pages 1, 2, 3 and 561 of the Source Code.
+
 - [ ] **#44 The characters and colour skins back in the game**: NEEDS YOU (look in the game), asked 2 Dec
   - **Asked:** put the characters and skins back in the game, so the IPR filing (#43) doesn't have to say they aren't in the code or the game.
   - **Done:** the 21 Nov removal (`3d67f1a`) is undone on top of everything since. That brings back:
@@ -101,6 +132,7 @@ Waiting only on you to play or look (no more work from me unless you find someth
   - Colour skins dropped from saves on 21 Nov don't come back. There was no refund then, and nothing is refunded now.
   - Tests: 2,879 selected passed. Frames checked: the LOCKER's tabs, a run as Stride, the card, CHALLENGES.
   - **Check:** the LOCKER in the game. You called Stride and Spray off-tone on 21 Nov; say if those two should stay out (the filing would drop them too).
+  - **Your note, 2 Dec:** these are temporary changes to the game, made just for the IPR. We'll look at the rest of the changes later; until then, nothing more is built on them.
 
 - [ ] **#43 IPR filing brought up to the current game, and the professor's three points**: NEEDS YOU (look, then send), asked 2 Dec
   - **Asked:** update the Manual and the other documents to the game as it is now, without removing the characters and skins part. The professor asked for three things:

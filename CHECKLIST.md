@@ -90,6 +90,21 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for it to come off the Manual.
   - **Check:** look at the three PDFs, then ask ma'am about the link.
 
+- [ ] **#43 IPR filing brought up to the current game, and the professor's three points**: NEEDS YOU (decide, then look), asked 2 Dec
+  - **Asked:** update the Manual and the other documents to the game as it is now, without removing the characters and skins part. The professor asked for three things:
+    1. the complete code, from start to end;
+    2. the GitHub repo link;
+    3. every reference to the project being published removed from the documents and the repo, because, by her account, published works get more scrutiny.
+  - You'd rather file it as a published work, and asked for my honest view on the unpublished road.
+  - **Done:** rebuilt all three PDFs in `ipr/phantom_chase_filing/` (not committed, as always) from a new snapshot of the current game, `Desktop/phantom_chase_ipr_snapshot_2c7e626`. The 20 Nov snapshot and its screenshots are kept beside it.
+    - **Current game:** the HUNT (a new Manual section and a Report snapshot), the painted menu city, the new game-over card, threat rings and mission badges, heals, the label font, online time sync. All 148 screenshots were re-taken from the current game.
+    - **Characters and skins kept:** Manual 2.3 keeps the nine characters, their feats, the nine colour skins and all their figures. It says plainly that they were taken out on 21 Nov, pending a redesign, so they aren't in the version filed, and that its pictures come from the 20 Nov build. The LOCKER section now shows the blaster skins only, as the game has them.
+    - **Point 1, complete code:** the Source Code PDF now prints every line of all 62 game files, 36,420 lines on 557 pages (1.9 MB). The tests and tools are still left out; they would add about 34,000 lines.
+    - **Point 2, GitHub link:** on page 1 of the Report and the Source Code, and in Manual 3.4: https://github.com/aman09shah/phantom_chase_v3, marked "private repository; access is given on request".
+    - **Point 3, published or not:** not changed, pending your decision. The Manual still says 1.8.2 was published on the Microsoft Store in October 2026, and that 1.9.0, the version filed, hasn't been released.
+    - Pages now: Report 26, Manual 38, Source Code 557.
+  - **Decide:** published (my recommendation, and your preference) or unpublished. Then look at the PDFs.
+
 - [ ] **#40 IPR manual: the intro diagram says "any key skips it"**: NEEDS YOU (look), asked 27 Nov
   - **Asked:** you caught it in the manual's flow diagram. In the filed version, the intro plays in full the first time. After that, only Enter, Space, or A or START on a controller skip it, not any key.
   - **Done:** rebuilt the PDFs (not committed).

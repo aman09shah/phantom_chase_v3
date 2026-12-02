@@ -1,5 +1,5 @@
 # ============================================================================
-# PHANTOM CHASE: Neural Hunter — INFINITE RUNNER EDITION
+# Phantom Chase: Neural Hunter
 # ============================================================================
 
 import datetime
@@ -18234,7 +18234,7 @@ class Game:
 
     def run(self):
         """The main loop, until the window closes."""
-        print("PHANTOM CHASE: Infinite Runner Edition")
+        print("Phantom Chase: Neural Hunter")
         running = True
         last = time.perf_counter()
         while running and self.handoff is None:

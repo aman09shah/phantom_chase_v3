@@ -1,4 +1,4 @@
-# Phantom Chase: Neural Hunter — Infinite Runner Edition
+# Phantom Chase: Neural Hunter
 
 > **Published on the Microsoft Store.** Version 1.8.2 passed certification and went live in
 > October 2026; 1.9.0 is the next update. It also builds as a Windows

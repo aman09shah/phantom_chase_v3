@@ -102,7 +102,7 @@ Waiting only on you to play or look (no more work from me unless you find someth
   - Tests: 2,879 selected passed. Frames checked: the LOCKER's tabs, a run as Stride, the card, CHALLENGES.
   - **Check:** the LOCKER in the game. You called Stride and Spray off-tone on 21 Nov; say if those two should stay out (the filing would drop them too).
 
-- [ ] **#43 IPR filing brought up to the current game, and the professor's three points**: IN PROGRESS, asked 2 Dec
+- [ ] **#43 IPR filing brought up to the current game, and the professor's three points**: NEEDS YOU (look, then send), asked 2 Dec
   - **Asked:** update the Manual and the other documents to the game as it is now, without removing the characters and skins part. The professor asked for three things:
     1. the complete code, from start to end;
     2. the GitHub repo link;
@@ -117,6 +117,13 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - Pages now: Report 26, Manual 38, Source Code 557.
   - **Decide:** published (my recommendation, and your preference) or unpublished. Then look at the PDFs.
   - **Answered 2 Dec:** published. Also: your own address on the filing is now your home address (given in chat, kept out of this file); both guides keep the college's address.
+  - **Done after your answer:** with the characters back in the game (#44), the PDFs are rebuilt from a snapshot of `6fb4657` (`Desktop/phantom_chase_ipr_snapshot_6fb4657`).
+    - Every screenshot, the characters' included, was re-taken from that version.
+    - The characters and skins are described as part of the game, with no "taken out" wording anywhere.
+    - Page 1 of the Report and the Source Code gives each person's address: yours on one line, the college's for both guides on another. The Manual carries no addresses, as before.
+    - Filed as published: the Manual keeps 1.8.2's Store publication in October 2026.
+    - Pages: Report 26, Manual 37, Source Code 561 (all 63 game files, 36,663 lines).
+  - **Check:** your address has no PIN code; tell me it and I'll add it. Then look at the PDFs and send them.
 
 - [ ] **#40 IPR manual: the intro diagram says "any key skips it"**: NEEDS YOU (look), asked 27 Nov
   - **Asked:** you caught it in the manual's flow diagram. In the filed version, the intro plays in full the first time. After that, only Enter, Space, or A or START on a controller skip it, not any key.

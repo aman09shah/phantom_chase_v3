@@ -90,6 +90,16 @@ Waiting only on you to play or look (no more work from me unless you find someth
     - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for it to come off the Manual.
   - **Check:** look at the three PDFs, then ask ma'am about the link.
 
+- [ ] **#46 The institute's NOC for the IPR filing**: NEEDS YOU (look, then get it signed), asked 2 Dec
+  - **Asked:** you added an institute NOC reference document given by the professor. Make the changes in it for our project.
+  - **Done:** `ipr/phantom_chase_filing/Institute_NOC_Phantom_Chase.docx`, with a PDF copy beside it. The reference is untouched. The layout, wording and signature block are the reference's own. Changed:
+    - **The work:** "PHANTOM CHASE: NEURAL HUNTER" (it was another team's project).
+    - **Department:** Computer Science and Business Systems (it was Computer Engineering).
+    - **People:** as the filing names them. You: Student, Author and Owner. Ms. Neha Mahajan (her surname added) and Dr. Amarsinh V. Vidhate: Faculty, Guide. Their columns now line up with tab stops; before, runs of spaces left them ragged.
+    - **The sentences:** "developed by the following student, under the guidance of the following faculty", and "in favor of the above applicant, who has developed the software under the guidance of the above faculty". The reference had several applicants.
+    - **Dates:** the reference's date (18/09/2026) is removed. Both date lines are left blank for the office to fill in, as its "Dated:" line already was.
+  - **Check:** whether the guides should instead be "Author and Owners", as the reference listed its faculty. The filing has them as "Guide", as the professor said.
+
 - [ ] **#45 All three IPR documents ready to submit**: NEEDS YOU (read, then submit), asked 2 Dec
   - **Asked:** the PIN code goes on your address. The Manual looked poorly formatted last time. Do a very thorough check of all three documents (Report, Manual, Source Code), so they're ready to submit with no errors at all.
   - **Done** (the PDFs are not committed, as always). Pages now: Report 26, Manual 33, Source Code 561.

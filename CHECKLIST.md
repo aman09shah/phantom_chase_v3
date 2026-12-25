@@ -16,29 +16,73 @@ work starts. Each item says what was asked, what was done, and what Aman needs t
 
 ---
 
-## Before the next release: ranked (30 Nov)
+## Everything left, ranked by impact and need (25 Dec)
 
-Scored by how much change each still needs before the update can ship (10 = must change).
-Work goes from the top.
+Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the top.
 
-| Rank | Item | Score | Why |
+| Rank | Item | Who | Why here |
 |---|---|---|---|
-| 1 | #42 Playing as the Phantom | 9 | Half of versus and all of HUNT are new in this update, and measured, it has no skill curve |
-| 2 | #7 Daily Run says "In development" | 8 | A card can't ship saying that; your call: keep it with a challenge code (about half a day) or remove it (about an hour) |
-| 3 | #21, #23 A new player's first minutes | 7 | The first run lasts 78 s against a 2-minute target, and the tutorial got "worse". The update is about keeping players, and this is where they leave |
-| 4 | #16 Shop prices | 8 | Approved; built last on purpose, just before the release |
-| 5 | #17 Store screenshots, the release run, the build | 8 | The last step |
-| 6 | #5 Online lag | 5 | Fixed in code; needs your online test before versus ships |
-| 7 | #8 Versus: no Cyber Gun or Heli, everyone's plasma | 5 | Goes into #42's rework |
-| 8 | #28 The laser gate's power-down flash looks "on" | 4 | A hazard that misreads is unfair; a small fix |
-| 9 | #25 The red holdback test | 3 | Not seen by players, but the release run should be green or explained |
-| 10 | #15 Visuals group 2, items 6–9 | 3 | Polish; item 6 (the next-buy bar) is built and not committed |
-| – | #22, #24, #26, #29, #30, #32 | 2–4 | Design calls, not blockers |
-| – | #18 voice chat, #19 characters, #31 catch-up music, #33 the hook | – | Parked |
+| **A** | **Before the repo goes public** | | |
+| 1 | #49 A private detail in the old commits | You (OK), then me | Once public it can't be taken back |
+| 2 | #50 The repo is private, and what it would show | You | The IPR filing links to it |
+| 3 | #45, #46 Submit the IPR filing, NOC signed | You | Built and waiting |
+| **B** | **Needed for the update** | | |
+| 4 | #51 "Out of memory" crash on pause | Me | A crash; a small fix |
+| 5 | #52 Enter does nothing on the main menu and on pause | Me | The first key a new player presses; a small fix |
+| 6 | #42 Playing as the Phantom (with #6, #8, #32) | You (answer), then me | The weakest part, and new in this update |
+| 7 | #53 Online can't connect over the internet (with #5) | You (decide) | A button that can't do what it says |
+| 8 | #54 A new player's first minutes (with #21, #23) | Me, then you | Where players leave |
+| 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
+| 10 | #55 The Hunter's card, and its difficulty | Me | The card claims something untrue; EASY isn't easy |
+| 11 | #44 Characters: keep or remove | You (decide) | They are in the build now |
+| 12 | #28 The laser gate's power-down looks "on" | Me | A hazard that misreads; a small fix |
+| 13 | #16 Shop prices | Me, last | Approved; after every other change |
+| 14 | #56 Store listing, privacy page, README line; #17 screenshots; the build | Me, then you | The last step; the listing describes an older game |
+| **C** | **After the update** | | |
+| 15 | #33 The hook: a reason to play past the first lap of districts | You | The biggest thing for keeping players |
+| 16 | #22 Chasers react to traps, and a Hunter retrain | Me | The Hunter's next real step |
+| 17 | #15 Visuals group 2 | Me | Polish; item 6 is built and not committed |
+| 18 | #25, #24, #26, #29, #30 | You (decide) | Balance calls |
+| 19 | #31, #18, #27, #19 | Parked | |
 
-Waiting only on you to play or look (no more work from me unless you find something): #1–#4, #10–#14, #41.
+Waiting on you to play, look or listen: #1 to #4, #10 to #14, #41 (rebuild the installer after 4 and 5), #47.
+Clearing up: #38.
 
 ## Needs you: check or decide
+
+- [ ] **#48 Full review of the game and the project**: NEEDS YOU (read), asked 25 Dec
+  - **Asked:** go through the whole project, play the game, take screenshots, and analyse the gameplay, features and options. Break down everything in and around the game: what it is, what it does, where it lacks, what could improve, and anything you should know. Then put everything left on this checklist in order of priority, by impact and need.
+  - **Done:** `phantom_chase_iterations/21-full-review/REVIEW.md`, with the screenshots beside it. It covers every mode, screen and part of the project, three runs from a new save, 300 bot runs and your own 147 runs. The new findings are #49 to #56, and the ranking above is new.
+    - All tests: 2992 passed, 3 failed: the holdback measure (#25), the Store screenshot moments (#17), and the README's version line (#56).
+  - **Check:** does the order match what matters to you?
+
+- [ ] **#49 A private detail in the old commits**: NEEDS YOU (OK the clean-up), found 25 Dec
+  - **Found:** on 2 Dec I wrote a private detail of yours into this file, against your rule. It is out of the file now, but the old commits still hold it.
+  - **Decide:** OK rewriting the history from 2 Dec on and force-pushing it to `v3`. The commits after it get new ids, including `ca6f851`. Do this before the repo goes public.
+
+- [ ] **#50 The repo is still private, and what it would show**: NEEDS YOU (decide), found 25 Dec
+  - **Found:** the IPR filing links to the repo, but nobody else can open it yet.
+  - **Decide:** what goes public with it. This checklist (your notes, the IPR items), the `.claude` folder and your commit email would all be visible. I recommend taking this file and `.claude` out of the public copy.
+
+- [ ] **#51 "Out of memory" crash on pause**: QUEUED, found 25 Dec
+  - **Found:** your crash of 28 Nov, pausing 3 s into a run. The game uses about 143 MB of memory, but NumPy reserves about 640 MB more at launch. One setting before it loads brings the total from 795 MB to 154 MB.
+  - **To do:** that setting, and a pause screen that survives its background failing to load.
+
+- [ ] **#52 Enter does nothing on the main menu and on pause**: QUEUED, found 25 Dec
+  - **Found:** PLAY looks selected, but no row is until an arrow key is pressed.
+
+- [ ] **#53 Online can't connect over the internet**: NEEDS YOU (decide), found 25 Dec
+  - **Found:** the room code holds the host's home-network address, so it only works on the same network, even with the port open.
+  - **Decide:** label it "same network" for this update (small), or build the internet connection first (EOS, which needs your account).
+
+- [ ] **#54 A new player's first minutes**: QUEUED, found 25 Dec
+  - **Found:** the dash and the trap are prompted within two seconds and the jump not until about 18 s. TUTORIAL and ROOKIE both say "Start here", and ROOKIE is the one selected. The whole HUD shows from the start. Bots' first runs last about 100 s against the 120 s target.
+
+- [ ] **#55 The Hunter's card, and its difficulty**: QUEUED, found 25 Dec
+  - **Found:** the card says "It learns", but it is trained beforehand and frozen. It catches starting-kit bots in 37 s on EASY and 32 s on HARD.
+
+- [ ] **#56 The Store text describes an older game**: QUEUED, found 25 Dec
+  - **Found:** the listing says moves are earned by distance and the game is single player, and it tells Microsoft it makes no network connections. The live privacy page says there are no online features. The README's version line, which you removed on 16 Dec, is still expected by a release test.
 
 - [ ] **#1 Label font**: NEEDS YOU (look), asked 23 Nov; you picked D and asked for it bigger on 24 Nov
   - **Asked:** the small labels (PROFILE's "BEST ON HARD", the chart's axes, the bottom strip) are "vibe coded slop"; you want a legible font for labels, which aren't titles or body text.
@@ -114,7 +158,7 @@ Waiting only on you to play or look (no more work from me unless you find someth
 - [ ] **#45 All three IPR documents ready to submit**: NEEDS YOU (read, then submit), asked 2 Dec
   - **Asked:** the PIN code goes on your address. The Manual looked poorly formatted last time. Do a very thorough check of all three documents (Report, Manual, Source Code), so they're ready to submit with no errors at all.
   - **Done** (the PDFs are not committed, as always). Pages now: Report 26, Manual 33, Source Code 561.
-    - **Address:** yours now reads the home address you gave (kept in ipr/ only). Page 1 of the Report and the Source Code gives the addresses as a table: your row, and one row for both guides with the college's address.
+    - **Address:** yours is the home address you gave, now with its PIN code (kept in ipr/ only). Page 1 of the Report and the Source Code gives the addresses as a table: your row, and one row for both guides with the college's address.
     - **What made the Manual look bad, fixed:**
       - A table's caption held the whole table to it, so long tables jumped to the next page and left half a page empty.
       - Each figure went to the next page whole.

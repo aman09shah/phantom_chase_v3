@@ -56,9 +56,11 @@ Clearing up: #38.
     - All tests: 2992 passed, 3 failed: the holdback measure (#25), the Store screenshot moments (#17), and the README's version line (#56).
   - **Check:** does the order match what matters to you?
 
-- [ ] **#57 Clean the repo, then the improvements**: IN PROGRESS, asked 25 Dec
+- [ ] **#57 Clean the repo, then the improvements**: NEEDS YOU (check-in before #42), asked 25 Dec
   - **Asked:** remove CLAUDE.md and `.claude` from the repo, remove the home address from the repo, then start the improvements with playing as the Phantom (#42). Check in once after the first two, before starting on the Phantom.
-  - **Done:** CLAUDE.md and `.claude` are out of the repo; the copies on this laptop stay.
+  - **Done:** CLAUDE.md and `.claude` are out of the repo; the copies on this laptop stay. The detail in #49 is out of every commit on `main`.
+    - Still there: GitHub keeps the replaced commits, and they can be opened by id. Older commits still hold CLAUDE.md and `.claude`.
+  - **Decide:** before going public, replace the GitHub repo with a fresh one under the same name, which clears the replaced commits. Should the Claude files come out of the older commits at the same time? That changes most commit ids.
 
 - [ ] **#49 A private detail in the old commits**: NEEDS YOU (one step on GitHub), found 25 Dec
   - **Found:** on 2 Dec I wrote a private detail of yours into this file, against your rule.

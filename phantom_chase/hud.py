@@ -175,7 +175,7 @@ class State:
     pips: int
     max_pips: int
     dash: Gauge | None          # None until the dash is owned
-    bt: Gauge
+    bt: Gauge | None            # None until it first matters to a new player (Game.HUD_PARTS)
     hold: float = 0.0           # how far Holdback is speeding the recharges, 0..1
     hold_rate: float = 1.0      # the recharge rate it gives, as a multiple of the plain one
     slots: tuple = ()
@@ -192,6 +192,7 @@ class State:
     effects: list = field(default_factory=list)
     show_combo: bool = True     # the tutorial leaves it out: it never teaches it
     ammo: Ammo | None = None    # None without the blaster
+    show_coins: bool = True     # not before a new player's first coin
 
 
 @dataclass
@@ -255,7 +256,7 @@ class Watch:
                 self.lost = range(st.pips, max(pips, self.lost.stop))
         if st.dash is not None and st.dash.ready and not dash:
             self.at['dash'] = now
-        if st.bt.ready and not bt:
+        if st.bt is not None and st.bt.ready and bt is False:
             self.at['bt'] = now
         if st.mult > mult:
             self.at['combo'] = now
@@ -275,7 +276,8 @@ class Watch:
 
     @staticmethod
     def _snapshot(st):
-        return (st.coins, st.pips, st.dash is not None and st.dash.ready, st.bt.ready, st.mult, st.combo,
+        return (st.coins, st.pips, st.dash is not None and st.dash.ready,
+                None if st.bt is None else st.bt.ready, st.mult, st.combo,
                 None if st.ammo is None else st.ammo.loaded)
 
 
@@ -812,9 +814,9 @@ def ammo_width(ammo):
 
 
 def left_rect(st):
-    rows = 1 + (st.dash is not None)
+    rows = max((st.dash is not None) + (st.bt is not None), st.ammo is not None)
     w = PAD + PIPS_W + PAD + sum(slot_width(slot) + SLOT_GAP for slot in st.slots)
-    return pygame.Rect(LEFT_X, TOP, w, ROW_Y0 + rows * ROW_STEP - 4 + 6)
+    return pygame.Rect(LEFT_X, TOP, w, ROW_Y0 + rows * ROW_STEP + 2)
 
 
 def _pips(surf, st, mo, t, box, out):
@@ -1113,16 +1115,18 @@ def draw_left(surf, st, mo, t, out):
     plate(surf, box, PLATE, 10, (*NEON_RED, 255) if hit else EDGE, 3 if hit else 2)
     gfx.rect(surf, st.mode_colour, (box.x + 2, box.y + 8, 3, box.h - 16), border_radius=2)   # the mode's spine
     _pips(surf, st, mo, t, box, out)
-    kw = key_width(st)
+    kw = key_width(st) if st.dash or st.bt else 0
     y = box.y + ROW_Y0
     if st.dash is not None:
         _row(surf, st, st.dash, y, kw, mo.dash_ready_age, box, out, 'dash')
         y += ROW_STEP
-    _row(surf, st, st.bt, y, kw, mo.bt_ready_age, box, out, 'bt')
+    if st.bt is not None:
+        _row(surf, st, st.bt, y, kw, mo.bt_ready_age, box, out, 'bt')
+        y += ROW_STEP
     if st.ammo is not None:                         # the blaster's ammo, at the end of the rows
         w = ammo_width(st.ammo)
         top = box.y + ROW_Y0
-        _ammo(surf, box.x + PAD + PIPS_W - w, top, w, y + KEY_H - top, st.ammo, mo, out)
+        _ammo(surf, box.x + PAD + PIPS_W - w, top, w, max(ROW_STEP, y - top) - ROW_STEP + KEY_H, st.ammo, mo, out)
     sx = box.x + PAD + PIPS_W + PAD
     for i, slot in enumerate(st.slots):             # the seam past the pips
         w = slot_width(slot)
@@ -1370,10 +1374,11 @@ def _threat(surf, rect, e, t, out):
 
 
 def draw_right(surf, st, mo, t, out):
-    plate(surf, RIGHT, PLATE, 10, EDGE, 2)
-    gfx.rect(surf, NEON_YELLOW, (RIGHT.right - 5, RIGHT.y + 8, 3, RIGHT.h - 16), border_radius=2)
-    out.rects['coins'] = RIGHT
-    _coins(surf, st, mo, out)
+    if st.show_coins:
+        plate(surf, RIGHT, PLATE, 10, EDGE, 2)
+        gfx.rect(surf, NEON_YELLOW, (RIGHT.right - 5, RIGHT.y + 8, 3, RIGHT.h - 16), border_radius=2)
+        out.rects['coins'] = RIGHT
+        _coins(surf, st, mo, out)
     if st.show_combo:
         _combo(surf, st, mo, t, out)
     x = COMBO_C[0] - COMBO_R - 10                   # the chips run left from the combo...

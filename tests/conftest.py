@@ -46,3 +46,12 @@ def pytest_configure(config):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         config.pluginmanager.register(module.Recorder(config), "phantom-testmap")
+
+
+@pytest.fixture(autouse=True)
+def _the_whole_hud(request, monkeypatch):
+    """A new save's HUD comes a part at a time (Game.HUD_PARTS).  Only tests/test_hud_reveal.py is
+    about that: everywhere else a new game has all of it, as anyone who has played does."""
+    if request.path.name != "test_hud_reveal.py":
+        from phantom.headless import game
+        monkeypatch.setattr(game.Game, "HUD_AT_FIRST", game.Game.HUD_PARTS)

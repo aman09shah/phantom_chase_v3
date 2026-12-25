@@ -11063,6 +11063,10 @@ class Game:
         self.tutorial = False           # the tutorial is running (its own sim stands in for the run's)
         self.tutorial_done = bool(self.save_data.get('tutorial_done', False))
         self.tutorial_paid = bool(self.save_data.get('tutorial_paid', False))     # its first-finish coins
+        seen = self.save_data.get('hud_seen')       # the parts of the HUD that have mattered yet (HUD_PARTS)
+        if seen is None:                            # a save from before: whoever has played knows them all
+            seen = self.HUD_PARTS if self.stats.get('runs', 0) else self.HUD_AT_FIRST
+        self.hud_seen = set(seen) & set(self.HUD_PARTS)
         best = self.save_data.get('tutorial_best')
         self.tutorial_best = float(best) if isinstance(best, (int, float)) and best > 0 else None
         self.tutorial_time = None       # THE CHASE's time this time through, None if it was skipped
@@ -11459,6 +11463,7 @@ class Game:
         """Done: saved as done, THE CHASE's time kept if it is the best, and the first time it
         is run to the end, the coins for a first upgrade (tut.FIRST_FINISH_COINS)."""
         self.tutorial_done = True
+        self.hud_seen |= set(self.HUD_TAUGHT)
         self.tutorial_time = self.sim.chase_time
         self._tutorial_best_before = self.tutorial_best
         if self.tutorial_time is not None:
@@ -12717,8 +12722,8 @@ class Game:
     def _controls_hint_groups(self):
         """The key hint along the bottom, as glyphs.py tokens: one group for each thing it says,
         the keys (or, when a pad was the last thing used, the pad's own buttons) then a short
-        word.  Only the moves this player has -- and, while a trap is being aimed, how to aim,
-        throw and put it away."""
+        word.  Only the moves this player has, and on AUTO only those the HUD shows yet -- and,
+        while a trap is being aimed, how to aim, throw and put it away."""
         p, pa = self.player, sys.modules[__name__]
         on_pad = movelist.on_pad(self)
         family = self.input.pad_family() if on_pad else None
@@ -12733,14 +12738,16 @@ class Game:
             throws = throw if on_pad else act('shoot') + ["/"] + act('dash')
             return [act('aim') + ["AIM"], throws + ["THROW"], ["LET GO OF"] + hold + ["TO CANCEL"]]
         groups = [act('holdback') + ["HOLD BACK"], act('jump') + ["JUMP"]]
-        if p.can_shoot:
+        shown = lambda part: self.settings.get('controls_hint') == 'on' or self._hud_shows(part)
+        if p.can_shoot and shown('ammo'):
             groups.append(act('shoot') + ["SHOOT"])
-        if p.can_dash:
+        if p.can_dash and shown('dash'):
             groups.append(act('dash') + ["DASH"])
-        if p.can_trap:
+        if p.can_trap and shown('trap'):
             groups.append(hold + ["+"] + throw + ["TRAP"])
-        groups.append(act('breakthrough') + ["BREAKTHROUGH"])
-        if p.can_super and (not on_pad or self.input.super_on_pad()):
+        if shown('breakthrough'):
+            groups.append(act('breakthrough') + ["BREAKTHROUGH"])
+        if p.can_super and shown('super') and (not on_pad or self.input.super_on_pad()):
             groups.append(act('super') + ["REVERSAL"])
         if on_pad:
             return groups + [[('pad', 'start', family), "PAUSE"]]
@@ -12901,8 +12908,9 @@ class Game:
         self._dev_done()
 
     def _dev_starter(self):
-        """What a new save holds: the starter level of each move, nothing bought, no colours, no tip learnt."""
-        self.tips_done = set()
+        """What a new save holds: the starter level of each move, nothing bought, no colours, no tip learnt,
+        no part of the HUD met."""
+        self.tips_done, self.hud_seen = set(), set()
         for key, _name, _category, _levels in SHOP_ITEMS:
             self.owned_abilities.pop(key, None)
         self.owned_abilities.update(STARTER_LOADOUT)
@@ -14725,6 +14733,7 @@ class Game:
                 unlocks.ALL: bool(getattr(self, 'characters_all', False)),
                 'loadout_version': LOADOUT_VERSION,
                 'tips_done': sorted(getattr(self, 'tips_done', ())),
+                'hud_seen': sorted(getattr(self, 'hud_seen', ())),
                 'tutorial_done': bool(getattr(self, 'tutorial_done', False)),
                 'tutorial_paid': bool(getattr(self, 'tutorial_paid', False)),
                 'tutorial_best': getattr(self, 'tutorial_best', None),
@@ -14818,6 +14827,7 @@ class Game:
                            self.player.world_x - self.enemy.world_x,
                            self.enemy.contact_count > catches_before, self.player.has_move('dash'))
         self._update_tips(tips_before, keys)
+        self._reveal_hud()
         self._heartbeat()
         self._update_tension()
         if self.player.health < health_before:
@@ -15238,6 +15248,33 @@ class Game:
             return title, ""                        # what is left is the tracker's, under it
         return f"{int(self.player.distance / PX_PER_M):,} m", f"SCORE {self.score:,}"
 
+    # A new player's HUD comes a part at a time (Aman, 25 December): each part the first time it
+    # matters, and from then on.  The pips, the distance and the mode are there from the start.
+    HUD_PARTS = ('dash', 'breakthrough', 'ammo', 'trap', 'coins', 'combo', 'super')
+    HUD_AT_FIRST = ()
+    HUD_TAUGHT = ('dash', 'breakthrough', 'ammo', 'trap')       # by the tutorial, which shows them throughout
+
+    def _reveal_hud(self):
+        """The parts of the HUD that matter now, from now on.  A move's comes with its tip, or its use."""
+        if self.tutorial or len(self.hud_seen) == len(self.HUD_PARTS):
+            return
+        p, sim, tip = self.player, self.sim, self._tip
+        near = p.world_x + self.HAZARD_AHEAD_PX
+        matters = {
+            'dash': tip in ('dash', 'perfect') or p.dash_timer > 0,
+            'breakthrough': p.breakthrough_timer > 0 or any(o.active and o.breakable and p.world_x < o.x < near
+                                                            for o in self.world.obstacles),
+            'ammo': tip == 'shoot' or p.shots_fired > 0,
+            'trap': tip == 'trap' or sim.trap_aiming or (p.can_trap and not sim.trap_charge.ready),
+            'coins': p.coins > 0,
+            'combo': combo_multiplier(p.combo) > 1,
+            'super': p.can_super and (sim.super_charge >= SUPER_CHARGE or sim.hunt > 0),
+        }
+        self.hud_seen |= {part for part, now in matters.items() if now}
+
+    def _hud_shows(self, part):
+        return self.tutorial or part in self.hud_seen
+
     def _hud_state(self):
         """What the HUD shows this frame (phantom_chase/hud.py), every figure read from the run
         or derived from tuning.py, and every move by its name in the MOVE LIST (movelist.NAMES),
@@ -15246,7 +15283,7 @@ class Game:
         p = self.player
         mult = combo_multiplier(p.combo)
         dash = None
-        if p.can_dash:
+        if p.can_dash and self._hud_shows('dash'):
             ready = p.dash_cooldown <= 0 and p.dash_timer <= 0
             frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.dash_cooldown / max(1, p.dash_cooldown_now)))
             dash = hud.Gauge(names['dash'], frac, hud.blocks(p.dash_cooldown_max, HUD_DASH_BLOCK_S),
@@ -15255,6 +15292,8 @@ class Game:
         frac = 1.0 if ready else min(0.999, max(0.0, 1 - p.breakthrough_cooldown / BREAKTHROUGH_COOLDOWN))
         bt = hud.Gauge(names['breakthrough'], frac,
                        hud.blocks(BREAKTHROUGH_COOLDOWN, HUD_BREAKTHROUGH_BLOCK_S), ready, hud.BT_COLOUR, hud.BT_LIT)
+        if not self._hud_shows('breakthrough'):
+            bt = None
         # Holdback lights the gauges by as much as it is speeding them, which is nothing at 1x
         hold = p.catching_breath if HOLDBACK_RECHARGE_MULT > 1 else 0.0
         name, colour = self._mode_tag()
@@ -15269,7 +15308,7 @@ class Game:
             tags.append((f"{'+' if gap >= 0 else ''}{gap:.0f} m vs best", NEON_GREEN if gap >= 0 else NEON_ORANGE))
         big, small = self._hud_centre()
         slots = []
-        if p.can_trap:
+        if p.can_trap and self._hud_shows('trap'):
             charge = self.sim.trap_charge
             slots.append(hud.Slot(names['trap'], charge.frac, traps.COLOUR, "", charge.ready, self.sim.trap_aiming,
                                   icon='trap'))
@@ -15279,7 +15318,7 @@ class Game:
             slots.append(hud.Slot(names['jet'], fuel, tank, "", fuel >= 1.0, p.jetting, icon='jet'))
         slots = tuple(slots)
         ammo = None
-        if p.can_shoot:                             # the blaster's charges: loaded, then the one coming back
+        if p.can_shoot and self._hud_shows('ammo'):     # the blaster's charges: loaded, then the one coming back
             back = 1 - p.fireball_cooldown / max(1, p.fireball_cooldown_max) if p.fireball_cooldown else 0.0
             cells = tuple(1.0 if i < p.charges else min(0.999, back) if i == p.charges else 0.0
                           for i in range(p.charges_max))
@@ -15294,7 +15333,7 @@ class Game:
             combo_next=combo_progress(p.combo),
             # The tutorial never teaches the combo or the threats' timers: drawn, they were
             # more text competing with the one line that does the teaching
-            show_combo=not self.tutorial,
+            show_combo=not self.tutorial and self._hud_shows('combo'), show_coins=self._hud_shows('coins'),
             effects=[] if self.tutorial else self._hud_effects(), ammo=ammo)
 
     def _draw_hud(self, t):
@@ -15332,7 +15371,7 @@ class Game:
         """The Reversal's charge under its name; READY when it is full; through a hunt, its time
         running down and the strikes landed."""
         sim, p = self.sim, self.player
-        if p is None or not p.can_super:
+        if p is None or not p.can_super or not self._hud_shows('super'):
             return
         x, y, w, h = self.SUPER_METER
         # Past the strip beside it, however many tags it has: at a fixed x, HUNTER with its revives

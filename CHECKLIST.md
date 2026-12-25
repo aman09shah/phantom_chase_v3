@@ -32,7 +32,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 5 | #52 Enter does nothing on the main menu and on pause | Done 25 Dec | |
 | 6 | #60 HUNT, judged and upgraded (with #42, #6, #8, #32) | Me | The weakest part, and new in this update |
 | 7 | #61 Internet play (with #53, #5) | Me | A button that can't do what it says |
-| 8 | #54 A new player's first minutes (with #21, #23) | Me | #62, the HUD in parts, is left |
+| 8 | #54 A new player's first minutes (with #21, #23) | You (check) | Tips, PLAY and the HUD in parts are done |
 | 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
 | 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
 | 11 | #44 Characters | Decided: they stay | |
@@ -63,8 +63,11 @@ Clearing up: #38.
 - [ ] **#61 Internet play for this update**: QUEUED, asked 25 Dec
   - **Asked:** build it for the update (your answer to #53).
 
-- [ ] **#62 The HUD shows each part when it first matters**: QUEUED, asked 25 Dec
+- [ ] **#62 The HUD shows each part when it first matters**: NEEDS YOU (look), asked 25 Dec
   - **Asked:** yes to showing a new player each part only then (your answer to #54).
+  - **Done:** a new player starts with their health, the distance and the mode. The dash, blaster and trap gauges come with their tips, Breakthrough with the first wall that needs it, coins with the first coin, the combo when it first multiplies, and the Reversal when it is first full. Each stays from then on. The key hints along the bottom follow the same order.
+    - Anyone who has already played keeps the whole HUD, and finishing the tutorial brings in the moves it taught.
+  - **Check:** the new-player steps in #54 show this too.
 
 - [ ] **#48 Full review of the game and the project**: NEEDS YOU (read), asked 25 Dec
   - **Asked:** go through the whole project, play the game, take screenshots, and analyse the gameplay, features and options. Break down everything in and around the game: what it is, what it does, where it lacks, what could improve, and anything you should know. Then put everything left on this checklist in order of priority, by impact and need.

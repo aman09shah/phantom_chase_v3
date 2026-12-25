@@ -33,9 +33,9 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 7 | #53 Online can't connect over the internet (with #5) | You (decide) | A button that can't do what it says |
 | 8 | #54 A new player's first minutes (with #21, #23) | Me, then you | Tips and PLAY fixed; the HUD is your call |
 | 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
-| 10 | #55 The Hunter's card, and its difficulty | Me | Card fixed; EASY still isn't easy |
+| 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
 | 11 | #44 Characters: keep or remove | You (decide) | They are in the build now |
-| 12 | #28 The laser gate's power-down looks "on" | Me | A hazard that misreads; a small fix |
+| 12 | #28 The laser gate's power-down looked "on" | You (look) | Fixed 25 Dec |
 | 13 | #16 Shop prices | Me, last | Approved; after every other change |
 | 14 | #56 Store listing, privacy page, README line; #17 screenshots; the build | Me, then you | The last step; the listing describes an older game |
 | **C** | **After the update** | | |
@@ -91,10 +91,16 @@ Clearing up: #38.
   - **Decide:** should the HUD show each part only when it first matters (the Reversal bar when it first fills, the combo at the first coin streak), or stay whole from the start?
   - **Not done:** the length of a first run. It moves with the prices and balance, so it goes with #16.
 
-- [ ] **#55 The Hunter's card, and its difficulty**: QUEUED (the difficulty), found 25 Dec
-  - **Found:** the card said "It learns", but it is trained beforehand and frozen. It catches starting-kit bots in 37 s on EASY and 32 s on HARD.
+- [ ] **#55 The Hunter's card, and its difficulty**: NEEDS YOU (play it), found 25 Dec
+  - **Found:** the card said "It learns", but it is trained beforehand and frozen. EASY was barely easier than HARD, because the Hunter's sprint closed all the way in at every level.
   - **Done:** the card says "Trained on runners", as HOW TO PLAY already did.
-  - **To do:** make EASY easier against the Hunter, and measure it.
+    - On EASY the Hunter now eases off a little sooner as it closes. A starting kit lasts about 57 s against it (bots, median of 60 runs), up from 36 s. The Hunter on NORMAL is 35 s and the Rookie on EASY is 76 s. NORMAL and HARD are unchanged.
+  - **Check:** a Hunter run on EASY: is it still tense, and fair?
+
+- [ ] **#28 The laser gate's power-down looked "on"**: NEEDS YOU (look), from before this list
+  - **Found:** switching the gate off made it flash white, brighter than the live beam, and an open gate kept two red lines.
+  - **Done:** the red goes at once. The pylons turn green and the arrows on the street turn to point forward.
+  - **Check:** in the tutorial's laser lesson, is it clear when the gate is off?
 
 - [ ] **#56 The Store text describes an older game**: QUEUED, found 25 Dec
   - **Found:** the listing says moves are earned by distance and the game is single player, and it tells Microsoft it makes no network connections. The live privacy page says there are no online features. The README's version line, which you removed on 16 Dec, is still expected by a release test.
@@ -464,7 +470,6 @@ the right section.
 - [ ] **#25** The holdback slow test: the Rookie comes for a perfect dash without being waited for. It has been red since 18 Nov.
 - [ ] **#26** Phase Shift while the runner is on rooftops: a design call, for example no Phase Shift then.
 - [ ] **#27** Menu colour options: you wanted to change them, and I asked what bothered you.
-- [ ] **#28** The laser gate's power-down flash looks "on".
 - [ ] **#29** Revival Potion: should it be used up, instead of giving N tokens every run?
 - [ ] **#30** A diminishing-stun rule, so the Phantom can't be stun-locked from every source.
 - [ ] **#31** Catch-up music: a build-up as a stunned Phantom closes in from off screen. This is for a sound rework.

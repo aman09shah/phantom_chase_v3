@@ -2076,20 +2076,18 @@ class LaserGate:
             if self.rearmed_at is not None and frame - self.rearmed_at < LASER_GATE_REARM_FRAMES:
                 surge, lit = 1 - (frame - self.rearmed_at) / LASER_GATE_REARM_FRAMES, True
             self._draw_live(surface, sx, top, band, frame, lit, surge)
-        else:                       # off: the emitter line, dim, so the gate still stands there
-            gfx.line(surface, hl.mul(hl.DANGER, 0.5), band[0], band[1], 1)
-            gfx.line(surface, hl.mul(hl.DANGER, 0.35), band[3], band[2], 1)
+        else:                       # off: no beam and no red, only the pylons, in the strip's mint
             power = 0.0
             if state == 'down':
                 power = 1 - (frame - self.opened_at) / LASER_GATE_POWER_DOWN_FRAMES
                 self._draw_power_down(surface, sx, top, band, power)
-        self._draw_pylon(surface, far, top - self.RISE, GROUND_Y - self.RISE, 0.55, lit, power)
-        self._draw_pylon(surface, near, top, GROUND_Y + 2, 1.0, lit, power)
+        self._draw_pylon(surface, far, top - self.RISE, GROUND_Y - self.RISE, 0.55, lit, power, state == 'armed')
+        self._draw_pylon(surface, near, top, GROUND_Y + 2, 1.0, lit, power, state == 'armed')
 
     def _draw_zone(self, surface, cam_x):
         """The trigger zone: a strip of light along the street before the gate, chevrons in it
-        pointing back.  Dim while it waits, bright with the runner on it, mint once Holdback has
-        opened the gate; gone once the runner is past."""
+        pointing back.  Dim while it waits, bright with the runner on it; mint, its chevrons
+        pointing on, once Holdback has opened the gate; gone once the runner is past."""
         if self.passed:
             return
         left, right = self.zone()
@@ -2105,9 +2103,10 @@ class LaserGate:
         w, h = sr - sl, self.STRIP_H
         hl.add(surface, hl.fade_up(w, h, hl.mul(rgb, 0.55 * k)), (sl, GROUND_Y - h))
         gfx.line(surface, hl.mul(rgb, k), (sl, GROUND_Y - 1), (sr, GROUND_Y - 1), 2)
+        tip, tail = (5, -3) if self.opened_at is not None else (-3, 5)      # on, or back: ease off
         for cx in range(sl + self.CHEVRON_EVERY // 2, sr - 6, self.CHEVRON_EVERY):
             gfx.lines(surface, hl.mul(rgb, k), False,
-                      [(cx + 5, GROUND_Y - 13), (cx - 3, GROUND_Y - 8), (cx + 5, GROUND_Y - 3)], 2)
+                      [(cx + tail, GROUND_Y - 13), (cx + tip, GROUND_Y - 8), (cx + tail, GROUND_Y - 3)], 2)
 
     def _draw_live(self, surface, sx, top, band, frame, lit, surge=0.0):
         """Live: a sheet of light between the pylons, a white-hot core crackling down it.  The
@@ -2139,37 +2138,35 @@ class LaserGate:
             hl.add(surface, hl.side_glow(120, h, hl.mul(WHITE, 0.6 * surge), 2.0), (int(sx) - 60, top - self.RISE))
 
     def _draw_power_down(self, surface, sx, top, band, power):
-        """Powering down: the sheet sinks into the street with a white-hot edge on it, the nodes
-        above that edge gone dark, fading as it goes -- off before the runner gets there."""
+        """Powering down: the beam cannot hurt from the first frame of it, so it never looks live.
+        What is left is a thin mist sinking into the street, a mint line on top of it, the nodes
+        above that line gone mint.  (It was a white flash the height of the gate over a filled
+        sheet: brighter than the live beam at the moment it went off.)"""
         if power <= 0:
             return
         edge = GROUND_Y - (GROUND_Y - top) * power ** 1.5
-        sheet = [band[0], (band[0][0], edge), (band[3][0], edge - self.RISE), band[3]]
         if GROUND_Y - edge > 2:
-            hl.add(surface, hl.side_glow(72, int(GROUND_Y - edge) + self.RISE, hl.mul(hl.DANGER, 0.8 * power), 1.6),
-                   (int(sx) - 36, int(edge) - self.RISE))
-            gfx.polygon(surface, hl.mix((60, 10, 20), (255, 70, 100), power), sheet)
-        gfx.line(surface, WHITE, (band[0][0], edge), (band[3][0], edge - self.RISE), 3)
-        hl.add(surface, hl.soft_dot(14, hl.mul(WHITE, power)), (int(sx) - 14, int(edge) - self.RISE // 2 - 14))
-        if power > 0.8:                                       # the cut itself: a flash the height of it
-            hl.add(surface, hl.side_glow(110, LASER_GATE_HEIGHT, hl.mul(WHITE, (power - 0.8) * 2.5), 2.2),
-                   (int(sx) - 55, top))
+            hl.add(surface, hl.side_glow(44, int(GROUND_Y - edge) + self.RISE, hl.mul(self.OPEN_RGB, 0.3 * power), 1.6),
+                   (int(sx) - 22, int(edge) - self.RISE))
+        gfx.line(surface, hl.mul(self.OPEN_RGB, 0.4 + 0.6 * power), (band[0][0], edge), (band[3][0], edge - self.RISE), 2)
 
-    def _draw_pylon(self, surface, cx, top, bottom, k, lit, power=1.0):
+    def _draw_pylon(self, surface, cx, top, bottom, k, lit, power, armed):
         """A pylon: a dark mast in a frame of light, with an emitter node at each rung and a cap.
-        *power*: how much of it, from the ground up, still has power (1 armed, 0 off)."""
+        *power*: how much of it, from the ground up, still has power (1 armed, 0 off).  Not *armed*,
+        it is the mint of an open gate, not the red of a live one."""
         w = self.PYLON_W
         r = pygame.Rect(cx - w // 2, top - self.CAP, w, bottom - top + self.CAP)
         gfx.rect(surface, hl.mix((16, 14, 30), (0, 0, 0), 1 - k), r)
-        edge = hl.mul(hl.DANGER, (0.95 if lit else 0.55 if power > 0 else 0.35) * k)
-        gfx.rect(surface, edge, r, 1)
+        off = hl.mul(self.OPEN_RGB, 0.6)
+        gfx.rect(surface, hl.mul(hl.mul(hl.DANGER, 0.95 if lit else 0.55) if armed else off, k), r, 1)
         on = hl.mix(hl.DANGER, WHITE, 0.6) if lit else hl.mul(hl.DANGER, 0.7)
         for i in range(self.NODES):
             f = (i + 0.5) / self.NODES
             y = bottom - (LASER_GATE_HEIGHT - 6) * f
-            gfx.rect(surface, hl.mul(on if f < power else (40, 20, 30), k), (cx - 2, int(y) - 2, 4, 4))
+            node = on if armed else (40, 40, 50) if f < power else self.OPEN_RGB
+            gfx.rect(surface, hl.mul(node, k), (cx - 2, int(y) - 2, 4, 4))
         cap = pygame.Rect(cx - w // 2 - 2, top - self.CAP - 6, w + 4, 6)
-        gfx.rect(surface, hl.mul((255, 220, 225) if lit else hl.DANGER if power >= 1 else (90, 30, 45), k), cap)
+        gfx.rect(surface, hl.mul((255, 220, 225) if lit else hl.DANGER if armed else self.OPEN_RGB, k), cap)
         if lit:
             hl.add(surface, hl.soft_dot(10, hl.mul(hl.DANGER, 0.8 * k)), (cx - 10, top - self.CAP - 13))
 
@@ -8740,7 +8737,9 @@ class SimCore:
             if getattr(self.enemy.controller, 'is_hunter', False):
                 self.enemy.sprint_mult = HUNTER_SPRINT_MULT
                 self.enemy.catch_stun = HUNTER_CATCH_STUN_FRAMES
-                self.enemy.pace_near, self.enemy.pace_ramp = HUNTER_PACE_NEAR, HUNTER_PACE_RAMP
+                self.enemy.pace_near, self.enemy.pace_ramp = (
+                    (HUNTER_EASY_PACE_NEAR, HUNTER_EASY_PACE_RAMP) if self.play_level == 'easy'
+                    else (HUNTER_PACE_NEAR, HUNTER_PACE_RAMP))
         # A newcomer's Rookie eases off; the Hunter never does
         hunter = getattr(self.enemy.controller, 'is_hunter', False)
         self.enemy.ease_for_newcomer(0.0 if hunter else newcomer_ease(self.runs_played))

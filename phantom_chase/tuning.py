@@ -302,6 +302,11 @@ PHANTOM_BRAKE = 0.8             # ...and shed: it digs in a little harder than i
 PHANTOM_PACE_NEAR = 20          # a sprint is no faster than a run this close...
 PHANTOM_PACE_RAMP = 200         # ...and full out this much further back: it settles ~120px behind
 HUNTER_PACE_NEAR, HUNTER_PACE_RAMP = 0, 60     # the Hunter's: it settles inside the 40px catch
+# ...but on EASY it eases off sooner, so it still presses closer than the Rookie and has to wait for a
+# falter.  EASY's slower 'pace' alone did little: a sprint that closes all the way in catches a steady
+# runner at any level.  Measured 25 December (60 runs a level, scripted players, starter kit), median
+# seconds: the Hunter on NORMAL 35, on EASY 36 before and 57 with this, the Rookie on EASY 76.
+HUNTER_EASY_PACE_NEAR, HUNTER_EASY_PACE_RAMP = 10, 100
 # Off the screen behind the runner its sprint is this many times as fast, easing in over the ramp
 # from the screen's edge (the runner is drawn SPAWN_X from it).  Measured 15 November against a
 # NORMAL bot: on screen 10-43% of a run, sprinting all the time it was off it but gaining only

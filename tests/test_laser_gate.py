@@ -53,6 +53,25 @@ def test_a_power_down_plays_out_then_stays_off_and_a_rearm_makes_it_live_again()
     assert gate.rearmed and not gate.can_open    # once past, it never opens again
 
 
+def test_a_gate_that_is_off_never_looks_as_live_as_an_armed_one():
+    """It flashed white, brighter than the live beam, on the frame it went off, and an open one kept
+    two red lines where the beam had been."""
+    def red(gate, frame):
+        gate.now = frame
+        surface = pg.Surface((game.WIDTH, game.HEIGHT))
+        gate.draw(surface, gate.x - 400, 0)
+        # the street between the pylons, and the glow either side of it, clear of the strip
+        r, g, _ = pg.transform.average_color(surface, pg.Rect(370, game.GROUND_Y - 200, 60, 150))[:3]
+        return r - g, r
+    armed = game.LaserGate(5_000, 30)
+    dimmest = min(red(armed, f) for f in range(60))
+    gate = game.LaserGate(5_000, 30)
+    gate.power_down(100)
+    for f in range(100, 100 + DOWN + 5):
+        redness, brightness = red(gate, f)
+        assert redness <= 0 and brightness < dimmest[1] / 2, (f - 100, redness, brightness, dimmest)
+
+
 def test_the_beam_is_too_tall_for_a_double_jump():
     jump = game.PLAYER_JUMP_POWER ** 2 / (2 * game.GRAVITY)
     double = (game.PLAYER_JUMP_POWER * game.DOUBLE_JUMP_MULT) ** 2 / (2 * game.GRAVITY)

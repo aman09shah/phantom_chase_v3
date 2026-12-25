@@ -4,13 +4,18 @@ It is the Phantom's: how fast it runs, how often it uses a trick and how often i
 Daily Run, friend challenges and the tutorial are always NORMAL, so a run there is the same run
 for everyone."""
 
+import statistics
+
 import pygame
 import pytest
 
 from phantom.headless import game
 from phantom.nulls import NO_KEYS
 from phantom.runner import make_sim
+from phantom.players.archetypes import FAMILIES, make_player
+from phantom.seeding import set_seed
 from phantom_chase import bots
+from phantom_chase.hunter import HunterController
 from phantom_chase.tuning import DIFFICULTIES, DIFFICULTY, STARTER_LOADOUT
 
 
@@ -42,6 +47,47 @@ def test_the_level_sets_the_phantom_s_pace_tricks_and_shots():
     assert seen['easy'][0] < seen['normal'][0] < seen['hard'][0]
     assert seen['easy'][1] > seen['normal'][1] > seen['hard'][1]
     assert seen['easy'][2] < seen['normal'][2] < seen['hard'][2]
+
+
+def _hunter_sim(level):
+    sim = make_sim(dict(STARTER_LOADOUT))
+    sim.play_level = level
+    sim.controller_factory = lambda: HunterController(game.ChaserEnemy.ACTIONS)
+    return sim
+
+
+def test_on_easy_the_hunter_eases_off_sooner_and_still_presses_closer_than_the_rookie():
+    """EASY was hard against the Hunter: its sprint closed all the way in at every level, so a slower
+    pace hardly showed (a starting kit lasted 37 s on EASY and 32 s on HARD)."""
+    def sprint(sim, gap):
+        e = sim.reset(seed=4).enemy
+        e._last_dx, e._last_dy, e._runner_untouchable = gap, 0.0, False
+        e.apply_action(game.ChaserEnemy.ACTIONS.index('sprint'))
+        return e.target_vx / e.speed
+    gap = 50                                    # just outside the 40px catch
+    easy, normal, hard = (sprint(_hunter_sim(lv), gap) for lv in DIFFICULTIES)
+    rookie = sprint(_sim('easy'), gap)
+    assert rookie < easy < normal == hard
+
+
+@pytest.mark.slow
+def test_a_starting_kit_lasts_longer_against_the_hunter_on_easy_than_on_normal():
+    """Measured 25 December on these 20 runs a level, median seconds: NORMAL 36, EASY 52; EASY was
+    43 before it eased off sooner."""
+    lasted = {}
+    for level in ('easy', 'normal'):
+        sim, seconds = _hunter_sim(level), []
+        for family in FAMILIES:
+            for index in range(4):
+                set_seed(1000 + index)
+                sim.reset()
+                player = make_player(family, index)
+                for step in range(120 * 60):
+                    if sim.step(1 / 60, player(sim, step))['died']:
+                        break
+                seconds.append(step / 60)
+        lasted[level] = statistics.median(seconds)
+    assert lasted['easy'] > 1.3 * lasted['normal'], lasted
 
 
 @pytest.mark.slow

@@ -229,7 +229,7 @@ def draw_pack(game, pa, area, t, n, colour):
     st = Stage(game, pa, area, pa.NEON_CYAN, t)
     st.card = colour
     st.floor()
-    gap = 64
+    gap = min(64, (area.w - 40) / n)
     for i in range(n):
         st.frame = int(t * 12 + 5 * i) % pa.RUNNER_FRAMES     # out of step with each other
         st.runner((i - (n - 1) / 2) * gap, 0, 'run', scale=1.15)

@@ -50,7 +50,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellip
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import devmode, effects, hud, hunt, skins, stats_view, unlocks
+from phantom_chase import devmode, effects, hud, hunt, prowl, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break
 from phantom_chase import trap as traps
@@ -3644,7 +3644,7 @@ class ChaserEnemy:
     def marking(self):
         """Stopped under its mark, about to come up: 0 as the mark appears, 1 as it erupts."""
         left = self.ability_timer - PHASE_ERUPT_FRAMES
-        return 1.0 - left / PHASE_MARK_FRAMES if self.buried and left <= PHASE_MARK_FRAMES else None
+        return 1.0 - left / self.mark_frames if self.buried and left <= self.mark_frames else None
 
     @property
     def erupt_due(self):
@@ -4755,6 +4755,8 @@ class ChaserEnemy:
     banner_span = None              # (left, right) the HUD leaves free across the band; the Game sets it
     rng = random                    # where its shots are rolled: SimCore hands it the run's own stream
     pilot = None                    # a person's PhantomPad when a person plays it (SimCore._build_phantom)
+    prowl = None                    # a hunting player's body and moves (phantom_chase/prowl.py); no other Phantom's
+    mark_frames = PHASE_MARK_FRAMES     # how long its mark shows before it comes up: the hunt's is shorter
     sprint_fuel = VERSUS_SPRINT_S * 60      # frames of sprint left in a person's Phantom's tank
     sprint_dry = False              # ...run dry with DASH still held
 
@@ -8687,6 +8689,8 @@ class SimCore:
         if piloted:
             self.enemy.pilot = PhantomPad()
             self.enemy.ease_for_newcomer(0.0)
+            if getattr(self.rules, 'prowls', False):        # the HUNT's: a Phantom with moves of its own
+                self.enemy.prowl, self.enemy.pilot = prowl.Prowl(), prowl.ProwlPad()
             if sum(seat.role == Seat.PHANTOM for seat in self.seats) > 1:
                 self.rival = ChaserEnemy(SPAWN_X - 230, GROUND_Y, 0, eid=2, auto_traverse=False)   # in from the edge
                 self.rival.rng = self.rng
@@ -9197,7 +9201,7 @@ class SimCore:
                                         speed=(2, 6), life=(10, 20), size=(2, 4))
                 p.invincible = HIT_INVINCIBLE_FRAMES
             for e in self.phantoms():
-                if (not e.active or e.stunned > 0 or e.buried or e.eid in gate.zapped
+                if (not e.active or e.stunned > 0 or e.buried or e.prowl is not None or e.eid in gate.zapped
                         or not beam.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                             e.width, e.height))):
                     continue
@@ -9257,7 +9261,7 @@ class SimCore:
             sprang = not bed.live(frame - 1)
             hurts = bed.get_rect().inflate(-10, -8)
             for e in self.phantoms():
-                if (not e.active or e.buried or e.fleeing > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
+                if (not e.active or e.buried or e.prowl is not None or e.fleeing > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
                         or not hurts.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                              e.width, e.height))):
                     continue
@@ -9304,7 +9308,7 @@ class SimCore:
                 continue
             column = v.get_rect()
             for e in self.phantoms():
-                if (not e.active or e.buried or e.fleeing > 0 or e.eid in v.slammed
+                if (not e.active or e.buried or e.prowl is not None or e.fleeing > 0 or e.eid in v.slammed
                         or e.world_x - e.width // 2 < self.camera.x
                         or not column.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                               e.width, e.height))):
@@ -9327,7 +9331,7 @@ class SimCore:
 
     def _trip_on_rubble(self, e):
         """A Phantom running through a field of shards trips and goes down: once per field."""
-        if e is None or not e.active or e.stunned > 0 or e.buried or e.y < GROUND_Y - 6:
+        if e is None or not e.active or e.stunned > 0 or e.buried or e.prowl is not None or e.y < GROUND_Y - 6:
             return
         for field in self.rubble:
             if field.armed and field.covers(e.world_x):
@@ -9448,7 +9452,7 @@ class SimCore:
                 bodies = self.pilot_bodies()
                 k = [s for s in seats if s.role == Seat.PHANTOM].index(seat)
                 if k < len(bodies):
-                    bodies[k].pilot = PhantomPad.read(keys, seat.keys)
+                    bodies[k].pilot = type(bodies[k].pilot).read(keys, seat.keys)
                 seat.keys = keys
         self._chase(events)
         self._haunt()
@@ -9757,8 +9761,8 @@ class SimCore:
         if self.rules is None and e is not None and e.fleeing > 0 and e.pilot is None and e.hunter is self.player:
             self.camera.follow(e.world_x, self.player.scroll_speed, REVERSAL_HOLD_AT)
         else:
-            self.camera.follow(self.player.world_x, self.player.scroll_speed,
-                               SPAWN_X if self.rules is None else self.rules.lead_at)
+            x, at = (self.player.world_x, SPAWN_X) if self.rules is None else self.rules.look(self)
+            self.camera.follow(x, self.player.scroll_speed, at)
         if self.heli_bomber:
             self.heli_bomber.place(self.camera.x)
         self._update_rubble()
@@ -9800,6 +9804,10 @@ class SimCore:
 
     def _hunt(self, e, events, runners):
         """One Phantom's turn: at the runner nearest it, then each runner checked against it."""
+        if e.prowl is not None:                     # the HUNT's: its body and its catches are the rules'
+            self.seat = self._quarry(e)
+            self.rules.turn(self, e)
+            return
         e.tick_glide()
         if e.fleeing > 0:
             self._flee(e, events, runners)
@@ -9912,6 +9920,8 @@ class SimCore:
         what has run its tell to pass."""
         self.haunt_events = []
         for e in self.pilot_bodies():
+            if e.prowl is not None:
+                continue                    # no Eye and no Dread: its moves are its body's
             pad = e.pilot
             lo, hi = VERSUS_EYE_MARGIN, WIDTH - VERSUS_EYE_MARGIN
             e.eye[0] = max(lo, min(hi, e.eye[0] + pad.eye[0] * VERSUS_EYE_SPEED))
@@ -13415,13 +13425,13 @@ class Game:
         foot = (text_surface(f"Best: {best:,} pts", 30, NEON_YELLOW) if best is not None
                 else text_surface("Not hunted yet", 28, (150, 150, 165)))
         self._draw_card_body('hunt', card, self.HUNT_RGB, chosen, "You are the Phantom",
-                             [f"{HUNT_ROUND_S:g} s to catch all you can;", "a runner caught comes back."], foot)
+                             [f"{HUNT_ROUND_S:g} s against a pack: change", "moves to build a chain."], foot)
         card, chosen = cards['learn'], self._mode_choice == 'learn'
         self._card_frame(card, self.LEARN_RGB, chosen)
         title = self.card_title("LEARN THE PHANTOM", self.LEARN_RGB, card)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-        self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "One move at a time",
-                             ["Every move it has, on a", "bot runner: then catch it."], None)
+        self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "For VERSUS",
+                             ["Its moves against people,", "one at a time, on a bot."], None)
         bar, chosen = self._hunt_bar(), self._mode_choice == 'runners'
         colour = NEON_CYAN
         self._card_frame(bar, colour, chosen)
@@ -13448,7 +13458,7 @@ class Game:
                                 (240, 240, 250) if on else (150, 150, 165))
             gfx.blit(screen, name, (box.centerx - name.get_width() // 2, box.bottom - 60))
             mine = hunt.best(self.stats, count, level)
-            sub = text_surface(f"Best {mine:,}" if mine is not None else "Not hunted yet", 22,
+            sub = text_surface(f"Best {mine:,}   {hunt.rank(mine, count, level)}" if mine is not None else "Not hunted yet", 22,
                                NEON_YELLOW if on and mine is not None else (140, 140, 160))
             gfx.blit(screen, sub, (box.centerx - sub.get_width() // 2, box.bottom - 30))
 

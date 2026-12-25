@@ -35,6 +35,10 @@ class VersusRules:
         self.events = []            # this step's: ('snare', seat), ('out', seat, how)
         self.over = None            # 'phantom' (every runner out) or 'runners' (the clock ran out)
 
+    def look(self, sim):
+        """What the camera follows, and how far from the screen's left it is held: the runner furthest on."""
+        return sim.player.world_x, self.lead_at
+
     # ---- each step -----------------------------------------------------------------------
     def before(self, sim):
         self.events = []

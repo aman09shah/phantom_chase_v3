@@ -60,9 +60,10 @@ Clearing up: #38.
   - **Asked:** remove CLAUDE.md and `.claude` from the repo, remove the home address from the repo, then start the improvements with playing as the Phantom (#42). Check in once after the first two, before starting on the Phantom.
   - **Done:** CLAUDE.md and `.claude` are out of the repo; the copies on this laptop stay.
 
-- [ ] **#49 A private detail in the old commits**: NEEDS YOU (OK the clean-up), found 25 Dec
-  - **Found:** on 2 Dec I wrote a private detail of yours into this file, against your rule. It is out of the file now, but the old commits still hold it.
-  - **Decide:** OK rewriting the history from 2 Dec on and force-pushing it to `v3`. The commits after it get new ids, including `ca6f851`. Do this before the repo goes public.
+- [ ] **#49 A private detail in the old commits**: NEEDS YOU (one step on GitHub), found 25 Dec
+  - **Found:** on 2 Dec I wrote a private detail of yours into this file, against your rule.
+  - **Done:** with your OK, the commits from 2 Dec on were rewritten without it and force-pushed. The files are identical to before; only those commits' ids changed.
+  - **Check:** see #57: GitHub may keep the replaced commits for a while.
 
 - [ ] **#50 The repo is still private, and what it would show**: NEEDS YOU (decide), found 25 Dec
   - **Found:** the IPR filing links to the repo, but nobody else can open it yet.
@@ -151,7 +152,7 @@ Clearing up: #38.
 
 - [ ] **#47 One name for the game everywhere**: NEEDS YOU (look), asked 2 Dec
   - **Asked:** the game is called "Phantom Chase: Infinite Runner" in some places and "Phantom Chase: Neural Hunter" in others. Make it the same everywhere.
-  - **Done:** `ca6f851`. The name is **Phantom Chase: Neural Hunter**, as on the window, the app's file details and all the IPR documents. "Infinite Runner Edition" was left in three places, and it is gone from all of them: the first line of `phantoms_assasin.py`, the line the game prints when it starts, and the README's heading.
+  - **Done:** `a30b4d3`. The name is **Phantom Chase: Neural Hunter**, as on the window, the app's file details and all the IPR documents. "Infinite Runner Edition" was left in three places, and it is gone from all of them: the first line of `phantoms_assasin.py`, the line the game prints when it starts, and the README's heading.
     - **The IPR filing** is rebuilt from that version (snapshot `phantom_chase_ipr_snapshot_ca6f851`). Compared line by line with the PDFs before the rebuild, the only changes are those two lines in the Source Code PDF. The page counts and check results are the same.
     - **Left alone on purpose:**
       - "Phantom Chase" is the short form, used on the Store (the name reserved there), the installer, the main menu's title, the privacy page and crash reports.

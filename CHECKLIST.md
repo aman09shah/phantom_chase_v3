@@ -22,8 +22,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 
 | Rank | Item | Who | Why here |
 |---|---|---|---|
-| **A** | **Before the repo goes public** | | |
-| 1 | #49 A private detail in the old commits | You (OK), then me | Once public it can't be taken back |
+| **A** | **The repo and the filing** | | |
 | 1 | #59 The public repo still shows a private detail in old commits | You, now | It is public |
 | 2 | #50 What the public repo shows | You (decide) | This list and your commit email are visible |
 | 3 | #45, #46 Submit the IPR filing, NOC signed | You | Built and waiting |
@@ -31,7 +30,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 4 | #51 "Out of memory" crash on pause | Done 25 Dec | |
 | 5 | #52 Enter does nothing on the main menu and on pause | Done 25 Dec | |
 | 6 | #60 HUNT, judged and upgraded (with #42, #6, #8, #32) | Me | The weakest part, and new in this update |
-| 7 | #61 Internet play (with #53, #5) | Me | A button that can't do what it says |
+| 7 | #61 Internet play (with #53, #5) | You (Epic setup), then me | A button that can't do what it says |
 | 8 | #54 A new player's first minutes (with #21, #23) | You (check) | Tips, PLAY and the HUD in parts are done |
 | 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
 | 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
@@ -60,8 +59,16 @@ Clearing up: #38.
   - **Asked:** HUNT "is still very flat and bad, does not feel like the full potential or complete use of the phantom". Go back to the version before the rebuild, have an external judge (Opus 5.6) score it on criteria that suit it, keep upgrading on its reviews, and research other games and sources to improve how it plays.
   - **Done:** the rebuild (`8bd1f60`, `77da7ee`) is taken out, with its pad buttons (#58).
 
-- [ ] **#61 Internet play for this update**: QUEUED, asked 25 Dec
+- [ ] **#61 Internet play for this update**: NEEDS YOU (set up Epic, about 15 minutes), asked 25 Dec
   - **Asked:** build it for the update (your answer to #53).
+  - **Why it needs you:** many home and mobile connections can't be reached directly, so the game needs relay servers. Epic Online Services has them, tries a direct connection first and falls back to a relay by itself. Its SDK and ids only come from the owner's Epic account. Players need no Epic account.
+  - **To do (you):**
+    1. Sign in at `dev.epicgames.com/portal` and create an organization when it asks.
+    2. Under "Your products", choose Create Product and name it Phantom Chase.
+    3. In the product's settings, add a client with a client policy that allows Connect, Lobbies and P2P for an untrusted game client.
+    4. Dashboard > Downloads & Release notes > EOS SDK: choose C, the latest version, and download it.
+    5. Put the zip in Downloads and tell me. I also need the product, sandbox, deployment and client ids and the client secret. Put those in a text file in your user folder, not in the repo. Epic says a game client's id and secret may ship inside the game.
+  - **Then (me):** rooms by code over Epic's connection, using the netcode already built and tested.
 
 - [ ] **#62 The HUD shows each part when it first matters**: NEEDS YOU (look), asked 25 Dec
   - **Asked:** yes to showing a new player each part only then (your answer to #54).

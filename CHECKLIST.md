@@ -76,10 +76,17 @@ Clearing up: #38.
     - A long chain hands you the Cyber Gun (a beam along the height of your eyes), and the next long one the helicopter's bomb, before the frenzy.
     - A pack left alone turns on you and fires together. Flyers climb out of a pounce's way. Runners come in pairs. A shot bowls over whoever is beside the one it hits.
     - Fixed: "IT IS OPEN NOW" was untrue after a shield broke, and a pounce then was punished.
-  - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6, round 2 7.1, round 3 7.8. Round 4 is being judged.
+  - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6, round 2 7.1, round 3 7.8, round 4 7.3.
+    - Round 4 lost its points to a crash I put in: on a new save the game closed within the first two catches. It is fixed, with a test that draws a new player's hunt, and 33 whole rounds from a new save run through. Without the crash the judge's marks come to 7.8, so the round itself moved nothing forward.
+  - **When it resumes (round 5), in the judge's order:**
+    1. Catching a runner who hasn't noticed you must always be right. Only a pounce into a "!" should be wrong.
+    2. No dead ends: frightened runners take any move, and each kind has two good answers that pay differently.
+    3. A wrong catch scores almost nothing, so reading every "!" backwards falls below a beginner.
+    4. The pack turns on a long chain too, not only on an idle hunter.
+    5. Small bugs: "TIME!" over the Nightmare's words, the Nightmare not holding the chain in LAST CHAIN, and coins behind the intro.
   - **Pad:** RT or LT pounce, X shot, stick or D-pad down (or Y) dive, B vanish, RB nightmare, A jump, stick left turn back.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
-  - **To check:** nothing yet. It is being judged and will change; try it any time in PLAY > HUNT.
+  - **To check:** play it in PLAY > HUNT, and say whether it is still flat and whether round 5 should follow the judge's list.
 
 - [ ] **#61 Internet play for this update**: NEEDS YOU (set up Epic, about 15 minutes), asked 25 Dec
   - **Asked:** build it for the update (your answer to #53).

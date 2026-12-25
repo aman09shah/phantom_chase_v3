@@ -565,6 +565,24 @@ def test_a_hunt_keeps_the_score_it_played_as_the_best_in_the_save():
     assert hunt.best(game.Game().stats, H.runners, H.level) == rules.points     # in the save, for the PLAY page
 
 
+@pytest.mark.parametrize('who, seed', [('beginner', 1), ('pouncer', 2), ('hunter', 3)])
+def test_a_new_players_first_hunt_is_drawn_through_every_catch(who, seed):
+    """Every prompt is still to be taught, and each frame drawn: the prompts read who is in reach."""
+    H = _shell()
+    H.stats.pop('hunt_taught', None)
+    H.match_seed = seed
+    H.start_round()
+    H.vs, bot, sim = hunt_game.PLAYING, Hunter(who, seed), H.sim
+    H.seat_keys = lambda people_only=False: [bots.Held(bot(sim))] + [
+        sim.rules.keys(sim, i) for i in range(1, len(sim.seats))]
+    while sim.rules.frames < 14 * FPS:
+        H.update(1 / 60)
+        H.draw()
+        lock = sim.enemy.prowl.lock
+        assert lock is None or sim.rules.prey_of(sim, lock) is not None     # no one who is out is in reach
+    assert len(sim.rules.catches) > 3
+
+
 def test_no_pad_control_does_two_things_in_a_hunt_and_every_move_has_one():
     H = _shell()
     controls = [c for cs in H.pad_controls().values() for c in cs]

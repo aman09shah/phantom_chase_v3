@@ -311,6 +311,8 @@ class HuntRules(VersusRules):
         for i, how in self.taken.items():
             sim.seats[i].out, sim.seats[i].out_at = how, self.frames
         self.taken = {}
+        if e.prowl.lock is not None and self.prey_of(sim, e.prowl.lock) is None:
+            e.prowl.lock = None                     # out, and so in no one's reach: what draws the street asks of it
         if self.chain_left and (self.overtime or not e.prowl.nightmare):    # a nightmare holds it
             self.chain_left -= 1
             if not self.chain_left:

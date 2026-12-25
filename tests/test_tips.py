@@ -56,10 +56,48 @@ def _phantom_behind(g, px):
     g.sim.enemy.world_x = g.sim.player.world_x - px
 
 
-def test_a_wall_ahead_prompts_a_jump_and_jumping_retires_it(g, monkeypatch):
+def test_a_new_players_first_tip_is_the_jump_whatever_else_would_help(monkeypatch, tmp_path):
+    """The first frame said DASH THROUGH and the second second the trap's two buttons; the jump,
+    waiting for something to jump, came as late as 18 s in."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    shell = game.Game()
+    shell.start_game()
+    shell.update(1 / 60)
+    p = shell.sim.player
+    p.on_ground, shell._tip = True, None
+    assert p.shot_ready
+    for px in (100, 200, 900):                          # where the blaster, the dash, the trap would help
+        _phantom_behind(shell, px)
+        shell._tip_since -= 5
+        assert _tick(shell) == "jump", px
+    p.on_ground, p.vy = False, 0.0                      # dropping in at the start, or knocked up
+    for px in (100, 200, 900):
+        assert not [t for t in ("double_jump", "dash", "shoot", "trap") if shell._tip_applies(t)], px
+
+
+def test_the_new_player_loadout_brings_the_tips_back(g):
+    g.tips_done.update(g.TIP_ORDER)
+    g._dev_starter()
+    assert not g.tips_done
+
+
+def test_the_trap_tip_waits_for_the_dash(monkeypatch, tmp_path):
+    """Two buttons and an aim: not the second thing to learn."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    shell = game.Game()
+    shell.start_game()
+    shell.update(1 / 60)
+    _phantom_behind(shell, 900)
+    shell.tips_done.add("jump")
+    assert not shell._tip_applies("trap")
+    shell.tips_done.add("dash")
+    assert shell._tip_applies("trap")
+
+
+def test_the_jump_tip_is_up_until_the_first_jump_and_then_gone(g, monkeypatch):
     _phantom_behind(g, 900)
     g.sim.player.on_ground = True
-    monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 200)
+    monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 9999)
     assert _tick(g) == "jump"
     before = g._tip_snapshot()
     g.sim.player.jumps_left -= 1                       # what a jump does
@@ -71,6 +109,7 @@ def test_a_wall_ahead_prompts_a_jump_and_jumping_retires_it(g, monkeypatch):
 
 def test_nothing_ahead_and_nothing_behind_shows_nothing(g, monkeypatch):
     _phantom_behind(g, 900)
+    g.tips_done.add("jump")
     monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 9999)
     assert _tick(g) is None
 
@@ -327,12 +366,12 @@ def test_the_holdback_tip_waits_for_the_jump_tip(g, monkeypatch):
     _clear_ahead(g, monkeypatch)
     g.tips_done.discard("jump")
     _rooftop_run_ahead(g)
-    assert _tick(g) is None
+    assert _tick(g) == "jump"
 
 
 def test_the_double_jump_tip_cuts_in_front_of_the_holdback_tip(g, monkeypatch):
     """The last tip in the order: the moves the player has come first."""
-    _clear_ahead(g, monkeypatch)
+    _clear_ahead(g, monkeypatch)                        # (which has the jump learnt)
     _rooftop_run_ahead(g)
     assert _tick(g) == "holdback"
     p = g.sim.player
@@ -422,7 +461,7 @@ def test_the_holdback_tip_ends_at_the_runner_clear_of_what_is_ahead(g, monkeypat
 
 
 def test_the_hazard_probe_runs_on_the_real_world(g):
-    assert 0 < g._hazard_ahead_px() <= g.JUMP_TIP_PX
+    assert 0 < g._hazard_ahead_px() <= g.HAZARD_AHEAD_PX
 
 
 def test_tips_done_are_saved(g):
@@ -595,6 +634,7 @@ def test_in_a_hunt_the_only_tip_is_the_hunt_s(g, monkeypatch):
     getting away from it say the wrong thing."""
     p = g.sim.player
     p.can_dash = True
+    g.tips_done.add("jump")
     monkeypatch.setattr(g, "_hazard_ahead_px", lambda horizon=None: 100)
     assert g._tip_applies("dash")
     g.sim.hunt = 100

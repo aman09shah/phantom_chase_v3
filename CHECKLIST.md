@@ -31,9 +31,9 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 5 | #52 Enter does nothing on the main menu and on pause | Done 25 Dec | |
 | 6 | #42 Playing as the Phantom (with #6, #8, #32): rebuilt in HUNT | You (play it), then me (versus) | The weakest part, and new in this update |
 | 7 | #53 Online can't connect over the internet (with #5) | You (decide) | A button that can't do what it says |
-| 8 | #54 A new player's first minutes (with #21, #23) | Me, then you | Where players leave |
+| 8 | #54 A new player's first minutes (with #21, #23) | Me, then you | Tips and PLAY fixed; the HUD is your call |
 | 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
-| 10 | #55 The Hunter's card, and its difficulty | Me | The card claims something untrue; EASY isn't easy |
+| 10 | #55 The Hunter's card, and its difficulty | Me | Card fixed; EASY still isn't easy |
 | 11 | #44 Characters: keep or remove | You (decide) | They are in the build now |
 | 12 | #28 The laser gate's power-down looks "on" | Me | A hazard that misreads; a small fix |
 | 13 | #16 Shop prices | Me, last | Approved; after every other change |
@@ -83,11 +83,18 @@ Clearing up: #38.
   - **Found:** the room code holds the host's home-network address, so it only works on the same network, even with the port open.
   - **Decide:** label it "same network" for this update (small), or build the internet connection first (EOS, which needs your account).
 
-- [ ] **#54 A new player's first minutes**: QUEUED, found 25 Dec
-  - **Found:** the dash and the trap are prompted within two seconds and the jump not until about 18 s. TUTORIAL and ROOKIE both say "Start here", and ROOKIE is the one selected. The whole HUD shows from the start. Bots' first runs last about 100 s against the 120 s target.
+- [ ] **#54 A new player's first minutes**: NEEDS YOU (check, and one decision), found 25 Dec
+  - **Found:** the dash and the trap were prompted within two seconds, and the jump as late as 18 s. TUTORIAL and ROOKIE both said "Start here", and ROOKIE was the one selected. The whole HUD shows from the start. Bots' first runs last about 100 s against the 120 s target.
+  - **Done:** JUMP is the first tip, from the first moment until the player jumps. The double jump, dash and blaster tips wait for that, and the trap tip waits for the dash too.
+    - PLAY opens on TUTORIAL until the player has finished it or made a run. Only its card says "Start here".
+  - **Check:** on the menu press F10, choose NEW PLAYER LOADOUT and set RUNS PLAYED to 0, then play a Rookie run: do the first tips read well? (That takes away what you have bought in the save the code uses; EVERY UPGRADE gives it back.)
+  - **Decide:** should the HUD show each part only when it first matters (the Reversal bar when it first fills, the combo at the first coin streak), or stay whole from the start?
+  - **Not done:** the length of a first run. It moves with the prices and balance, so it goes with #16.
 
-- [ ] **#55 The Hunter's card, and its difficulty**: QUEUED, found 25 Dec
-  - **Found:** the card says "It learns", but it is trained beforehand and frozen. It catches starting-kit bots in 37 s on EASY and 32 s on HARD.
+- [ ] **#55 The Hunter's card, and its difficulty**: QUEUED (the difficulty), found 25 Dec
+  - **Found:** the card said "It learns", but it is trained beforehand and frozen. It catches starting-kit bots in 37 s on EASY and 32 s on HARD.
+  - **Done:** the card says "Trained on runners", as HOW TO PLAY already did.
+  - **To do:** make EASY easier against the Hunter, and measure it.
 
 - [ ] **#56 The Store text describes an older game**: QUEUED, found 25 Dec
   - **Found:** the listing says moves are earned by distance and the game is single player, and it tells Microsoft it makes no network connections. The live privacy page says there are no online features. The README's version line, which you removed on 16 Dec, is still expected by a release test.

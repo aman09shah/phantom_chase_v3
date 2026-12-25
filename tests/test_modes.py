@@ -16,6 +16,7 @@ def g(monkeypatch, tmp_path):
     shell = game.Game()
     shell.state = game.STATE_MENU
     shell._menu_enter_time -= 99
+    shell.stats["runs"] = 1             # not a new player, whom PLAY points at the tutorial
     return shell
 
 
@@ -171,6 +172,28 @@ def test_every_frame_of_the_drop_in_draws(g):
 
 
 # ---- the TUTORIAL card, under Rookie's ----------------------------------------------
+
+def test_a_new_player_is_offered_the_tutorial_until_they_have_run_or_done_it(g):
+    g.stats["runs"], g.tutorial_done = 0, False
+    g.open_modes()
+    assert g._mode_choice == "tutorial"
+    g.stats["runs"] = 1
+    g.open_modes()
+    assert g._mode_choice == g.settings["mode"]
+    g.stats["runs"], g.tutorial_done = 0, True
+    g.open_modes()
+    assert g._mode_choice == g.settings["mode"]
+
+
+def test_only_the_tutorial_says_to_start_there():
+    assert not any("start here" in " ".join([tag, *lines]).lower() for _, _, tag, lines in game.MODE_INFO.values())
+
+
+def test_the_hunters_card_does_not_say_it_learns():
+    """It was trained before it shipped and never changes: hunter.py's weights are frozen."""
+    _, _, tag, lines = game.MODE_INFO["hunter"]
+    assert "learn" not in " ".join([tag, *lines]).lower()
+
 
 def test_the_tutorial_is_a_card_under_rookie_and_the_daily_run_one_under_hunter(g):
     tut, cards, daily = g._tutorial_tile(), g._mode_cards(), g._daily_tile()

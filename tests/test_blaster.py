@@ -174,6 +174,7 @@ def test_a_flinch_is_not_said(g, monkeypatch):
 def test_the_shoot_tip_waits_for_a_shot_that_would_stun(g):
     p, e = g.player, g.enemy
     p.can_shoot, p.fireball_cooldown = True, 0
+    g.tips_done.add('jump')                             # the jump's tip comes before every other
     e.world_x, e.telegraph, e.shot_charge = p.world_x - FAR, None, 0
     assert not g._tip_applies('shoot')
     e.telegraph = 'rage'

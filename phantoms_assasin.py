@@ -509,8 +509,8 @@ MODES = ('rookie', 'hunter')
 # Name, colour, what it is in a few words, and what that means for the player.
 MODE_INFO = {
     'rookie': ('ROOKIE', (0, 255, 255), "Fixed rules",
-               ["The same chase every run:", "learn it. Start here."]),
-    'hunter': ('HUNTER', (255, 50, 80), "It learns",
+               ["The same chase every run:", "learn it, then beat it."]),
+    'hunter': ('HUNTER', (255, 50, 80), "Trained on runners",
                ["Reads your jumps, dashes", "and shots, then says so."]),
 }
 # Modes that have left the game, and the colour the runs played in them keep on the Stats
@@ -12134,7 +12134,11 @@ class Game:
 
     # ---- tips: teaching inside the run ---------------------------------------------
     # One prompt at a time, above the player, at the moment it helps.  Doing the
-    # thing retires its tip for good.
+    # thing retires its tip for good.  The jump comes first, from the first frame: the
+    # moves for a Phantom close behind wait for it, and the trap, two buttons and an aim,
+    # for the dash as well.
+    TIP_AFTER: ClassVar[dict] = {'double_jump': {'jump'}, 'dash': {'jump'}, 'shoot': {'jump'}, 'holdback': {'jump'},
+                                 'perfect': {'dash'}, 'trap': {'jump', 'dash'}}
     TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'hunt', 'reversal', 'trap',
                  'holdback')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
@@ -12151,7 +12155,7 @@ class Game:
     }
     TIP_MIN_S = 1.2           # a tip stays up at least this long, so it does not flicker
     HOLDBACK_TIP_FRAMES = TutorialSim.HOLDBACK_FRAMES     # holding back this long is using it
-    JUMP_TIP_PX = 420         # a wall, spike or pit this close ahead prompts a jump
+    HAZARD_AHEAD_PX = 420     # how far ahead a wall, spike or pit is looked for
     HOLDBACK_TIP_PX = 600     # a rooftop run or a gap's arc of coins this close ahead prompts a holdback
     # A bomb's holdback tip comes up TIP_MIN_S before the drop, long enough to be read by
     # then, and stays while easing off still lets the bomb land ahead: from the drop, about
@@ -12238,17 +12242,19 @@ class Game:
         behind = p.world_x - enemy.world_x if enemy is not None and enemy.active else float('inf')
         if self.sim.hunt > 0:
             return tip == 'hunt'                         # the Phantom is in flight: nothing about escaping it
+        if not self.TIP_AFTER.get(tip, set()) <= self.tips_done:
+            return False
         if tip == 'vent':
             return bool(p.lift) and not p.lifting
         if tip == 'jump':
-            return p.on_ground and self._hazard_ahead_px() < self.JUMP_TIP_PX
+            return p.on_ground
         if tip == 'holdback':
-            # Not before the jump tip, and never with the Phantom at your back: holding back
-            # lets it gain, so there it is the wrong thing to be told.
+            # Never with the Phantom at your back: holding back lets it gain, so there it is
+            # the wrong thing to be told.
             # And once a run for each of the places it is for, until it is used: asked
             # before every rooftop run, coin arc and bomb, it was up a fifth of a long run.
             asked = () if self._tip == 'holdback' else self._holdback_asked
-            return ('jump' in self.tips_done and not 0 < behind < self.DASH_TIP_PX
+            return (not 0 < behind < self.DASH_TIP_PX
                     and self._holdback_for(asked) is not None)
         if tip == 'double_jump':
             return p.can_double_jump and not p.on_ground and p.jumps_left > 0 and p.vy > -6
@@ -12272,7 +12278,7 @@ class Game:
             return p.can_trap and self.sim.trap_charge.ready and enemy is not None and enemy.active
         if tip == 'perfect':
             # once dash is known: when a dash right now would be a perfect one
-            return ('dash' in self.tips_done and p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
+            return (p.can_dash and p.dash_cooldown <= 0 and p.dash_timer <= 0
                     and p._since_ready >= PERFECT_READY_FRAMES
                     and enemy is not None and enemy.stunned <= 0
                     and 0 < behind < PERFECT_DASH_PX + 40 and enemy.vx > p.running_speed())
@@ -12311,7 +12317,7 @@ class Game:
             return 'coins'
         return None
 
-    def _hazard_ahead_px(self, horizon=JUMP_TIP_PX):
+    def _hazard_ahead_px(self, horizon=HAZARD_AHEAD_PX):
         """How far ahead the next thing to jump is - a wall, spikes, a ledge at body
         height or the edge of a pit; *horizon* if there is none."""
         p = self.player
@@ -12949,7 +12955,8 @@ class Game:
         self._dev_done()
 
     def _dev_starter(self):
-        """What a new save holds: the starter level of each move, nothing bought, no colours."""
+        """What a new save holds: the starter level of each move, nothing bought, no colours, no tip learnt."""
+        self.tips_done = set()
         for key, _name, _category, _levels in SHOP_ITEMS:
             self.owned_abilities.pop(key, None)
         self.owned_abilities.update(STARTER_LOADOUT)
@@ -13097,8 +13104,11 @@ class Game:
 
     def open_modes(self):
         """PLAY: choose who chases you, or hunt as the Phantom.  The page last used is open, and on
-        it the last mode played (or the hunt) is already picked."""
+        it the last mode played (or the hunt) is already picked -- or, for someone who has never run
+        nor finished it, the tutorial, whose card says to start there."""
         self._mode_choice = self._mode_above = self.settings['mode']
+        if not self.stats.get('runs', 0) and not self.tutorial_done:
+            self._mode_choice = 'tutorial'
         if self.play_tab() == 'hunt':
             self._mode_choice = self._hunt_above = 'hunt'
         self.modes_menu.reset_hover()

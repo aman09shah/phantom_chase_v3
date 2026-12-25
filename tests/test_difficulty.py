@@ -92,6 +92,7 @@ def _key(g, key):
 
 
 def test_on_the_play_screen_up_reaches_the_level_and_left_right_change_it(g):
+    g.stats['runs'] = 1                 # not a new player, whom PLAY points at the tutorial
     g.open_modes()
     _key(g, pygame.K_UP)
     assert g._mode_choice == 'difficulty'

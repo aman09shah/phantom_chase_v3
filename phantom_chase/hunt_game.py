@@ -59,6 +59,7 @@ def build_hunt(pa):
         RESULT_ITEMS = (('again', "HUNT AGAIN"), ('menu', "MENU"))
 
         def __init__(self):
+            self._stale = None                      # keys down since a menu: not moves until let go
             super().__init__()
             self.runners = runners_of(self.settings)
             self.level = level_of(self.settings)
@@ -87,24 +88,70 @@ def build_hunt(pa):
             self.paused = False
             self.sound.play_music('game')
 
-        def seat_keys(self, people_only=False):
-            """You steer the Phantom on any device; the bots run."""
-            pressed = pygame.key.get_pressed()
-            hide = {prowl.STEALTH_KEY} if self._hide_held(pressed) else ()
-            me = pa.merged_keys(self.input.game_keys(pressed), pa.ActionKeys(hide))
-            return [me] + [None if people_only else self._bots[i](self.sim, seat)
-                           for i, seat in enumerate(self.sim.seats) if i]
+        def pad_controls(self):
+            """What each move is on, on a pad: {action: its controls, the one it is named by first}.
+            The four a player can bind stay where they put them; DIVE has RB and STEALTH has Y (in a run
+            a second SHOOT), or the next one free, so no control ever does two things."""
+            bound = self.input.pad_bindings
+            taken = {*bound.values(), *pa.pad.RESERVED}
+            own = {'breakthrough': (pa.pad.BREAKTHROUGH,)}
+            for action, wanted in (('super', ('rb', 'lb', 'dpad_down', 'rs', 'ls')),
+                                   ('stealth', ('y', 'dpad_down', 'lb', 'rs', 'ls', 'back'))):
+                own[action] = (next(c for c in wanted if c not in taken),)
+                taken.add(own[action][0])
+            for action in pa.ACTIONS:
+                own[action] = (bound[action],) + tuple(c for c in pa.pad.PAD_EXTRAS[action] if c not in taken)
+            return own
 
-        def _hide_held(self, pressed):
-            """DOWN, for STEALTH: the arrow or S, unless a move is bound to it; down on a pad."""
+        def stealth_key(self):
+            """STEALTH on the keyboard: DOWN, or the next key no move is bound to."""
             taken = {k for action in pa.ACTIONS for k in self.input.keys_for(action)}
-            return (any(pressed[k] for k in pa.SPARE_KEYS if k not in taken)
-                    or any(self.input._pad_any(c) for c in ('dpad_down', 'ls_down')))
+            return next(k for k in (pygame.K_DOWN, pygame.K_s, pygame.K_e, pygame.K_r, pygame.K_c) if k not in taken)
+
+        SIM_KEY = {**pa.DEFAULT_BINDINGS, 'breakthrough': pa.BREAKTHROUGH_KEY, 'super': pa.SUPER_KEY,
+                   'stealth': prowl.STEALTH_KEY}
+
+        def held_keys(self):
+            """The sim's keys you hold, on the keyboard and every pad; the prompts follow the one used."""
+            pressed = pygame.key.get_pressed()
+            typed = self.input.device_keys(pressed, KEYBOARD)
+            on_keys = {k for k in self.SIM_KEY.values() if typed[k]}
+            if pressed[self.stealth_key()]:
+                on_keys.add(prowl.STEALTH_KEY)
+            on_pad = {self.SIM_KEY[action] for action, controls in self.pad_controls().items()
+                      if any(self.input._pad_any(c) for c in controls)}
+            if on_pad or on_keys:
+                self.input.last_device = 'pad' if on_pad else 'keyboard'
+            return on_keys | on_pad
+
+        def seat_keys(self, people_only=False):
+            """You steer the Phantom on any device; the bots run.  A button still down from a menu -- the
+            A or B that resumed the hunt -- is not a move until it has been let go."""
+            held = self.held_keys()
+            self._stale = (self._stale or set()) & held
+            return [pa.ActionKeys(held - self._stale)] + [
+                None if people_only else self._bots[i](self.sim, seat) for i, seat in enumerate(self.sim.seats) if i]
+
+        def _button(self, i, action):
+            if self.lobby.devices[0] == KEYBOARD:
+                return pa.key_label(self.stealth_key()).upper() if action == 'stealth' else super()._button(i, action)
+            return pa.pad.label(self.pad_controls()[action][0], self.input.pad(self.lobby.devices[0]).family)
+
+        def pause_words(self):
+            if self.lobby.devices[0] == KEYBOARD:
+                return "ESC: PAUSE"
+            return f"{pa.pad.label('start', self.input.pad(self.lobby.devices[0]).family)}: PAUSE"
 
         def update(self, dt):
             # the prompts name the buttons of whatever you last touched
             pad_id = next(iter(self.input.joysticks), None)
             self.lobby.devices[0] = pad_id if self.input.last_device == 'pad' and pad_id is not None else KEYBOARD
+            if self.paused or self.vs != PLAYING:
+                held = self.held_keys()
+                if self.vs == INTRO and not self.paused and self._stale is not None \
+                        and pygame.K_SPACE in held - self._stale:
+                    self.timer = 0.0                # JUMP, pressed afresh: begin
+                self._stale = held
             caught = len(self.sim.rules.catches)
             super().update(dt)
             rules = self.sim.rules
@@ -124,8 +171,6 @@ def build_hunt(pa):
                     self.focus = self._result_items()[0][0]
                     self.sound.play_music('menu')
                 return
-            if self.vs == INTRO and self.timer < INTRO_S - 0.5 and self.seat_keys(people_only=True)[0][pygame.K_SPACE]:
-                self.timer = 0.0
             if self.vs == PLAYING and self._hold > 0:       # the catch lands
                 self._hold -= dt
                 self._latch()
@@ -158,12 +203,6 @@ def build_hunt(pa):
             return "YOU" if i == 0 else f"RUNNER {i}"
 
         # ---- drawing ---------------------------------------------------------------------
-        def move_button(self, action):
-            """What a move is on, on the device last touched."""
-            if action != 'stealth':
-                return self._button(0, action)
-            return "DOWN" if self.lobby.devices[0] == KEYBOARD else "D-PAD DOWN"
-
         TILE_W, TILE_H, TILE_GAP = 112, 50, 6
 
         def move_tiles(self):
@@ -186,7 +225,7 @@ def build_hunt(pa):
                 ink = (12, 10, 22) if ready else (225, 225, 238)
                 name = text_surface(word, 24, ink)
                 pa.gfx.blit(screen, name, (rect.centerx - name.get_width() // 2, rect.y + 7))
-                key = text_surface(self.move_button(action), 18, ink)
+                key = text_surface(self._button(0, action), 18, ink)
                 pa.gfx.blit(screen, key, (rect.centerx - key.get_width() // 2, rect.y + 29))
 
         def _draw_haunts(self, screen, cam_x, t):
@@ -257,7 +296,7 @@ def build_hunt(pa):
                 ("YOU ARE THE PHANTOM", 48, (255, 80, 120)),
                 (f"CATCH ALL YOU CAN IN {HUNT_ROUND_S:g} S.  A RUNNER WHO LEAVES THE SCREEN HAS GOT AWAY", small, grey),
                 (f"{b(0, 'jump')} x2 JUMP     {b(0, 'holdback')} TURN BACK     WALLS, PITS AND SPIKES SLOW YOU", small, grey),
-            ] + [(f"{self.move_button(action)}   {word}:  {does}", small, colour)
+            ] + [(f"{self._button(0, action)}   {word}:  {does}", small, colour)
                  for _, word, action, colour, does in MOVES] + [
                 ("EVERY CATCH BRINGS ALL YOUR MOVES BACK", small, (255, 255, 255)),
                 (f"{max(1, int(self.timer) + 1)}", 40, (255, 255, 255)),

@@ -56,6 +56,14 @@ Clearing up: #38.
     - All tests: 2992 passed, 3 failed: the holdback measure (#25), the Store screenshot moments (#17), and the README's version line (#56).
   - **Check:** does the order match what matters to you?
 
+- [ ] **#58 Controller buttons in HUNT**: NEEDS YOU (play it on your pad), asked 25 Dec
+  - **Asked:** make sure the controller controls are mapped properly before you test it.
+  - **Done:** checked with a simulated pad, since none is plugged in here. A jump (twice for a double), stick left or LB turn back, RT or LT pounce, X shot (hold), B rage, RB dive (hold), Y stealth, MENU pause.
+    - Stealth moved to Y. It was on stick or D-pad down, so turning back with the stick pulled low set it off.
+    - The A or B that resumes a paused hunt no longer jumps or uses rage.
+    - If you have moved a button in settings, dive and stealth take the next free one and the screen names it. Dive used to vanish if RB was taken.
+  - **Check:** do the buttons feel right on your own pad?
+
 - [ ] **#57 Clean the repo, then the improvements**: NEEDS YOU (decide on the old commits), asked 25 Dec
   - **Asked:** remove CLAUDE.md and `.claude` from the repo, remove the home address from the repo, then start the improvements with playing as the Phantom (#42). Check in once after the first two, before starting on the Phantom.
   - **Done:** CLAUDE.md and `.claude` are out of the repo; the copies on this laptop stay. The detail in #49 is out of every commit on `main`.

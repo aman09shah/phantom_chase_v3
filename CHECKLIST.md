@@ -56,6 +56,10 @@ Clearing up: #38.
     - All tests: 2992 passed, 3 failed: the holdback measure (#25), the Store screenshot moments (#17), and the README's version line (#56).
   - **Check:** does the order match what matters to you?
 
+- [ ] **#57 Clean the repo, then the improvements**: IN PROGRESS, asked 25 Dec
+  - **Asked:** remove CLAUDE.md and `.claude` from the repo, remove the home address from the repo, then start the improvements with playing as the Phantom (#42). Check in once after the first two, before starting on the Phantom.
+  - **Done:** CLAUDE.md and `.claude` are out of the repo; the copies on this laptop stay.
+
 - [ ] **#49 A private detail in the old commits**: NEEDS YOU (OK the clean-up), found 25 Dec
   - **Found:** on 2 Dec I wrote a private detail of yours into this file, against your rule. It is out of the file now, but the old commits still hold it.
   - **Decide:** OK rewriting the history from 2 Dec on and force-pushing it to `v3`. The commits after it get new ids, including `ca6f851`. Do this before the repo goes public.

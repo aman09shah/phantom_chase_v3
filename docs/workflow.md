@@ -3,7 +3,7 @@
 Written 16 November 2026, after an audit of the test suite (2,025 tests in 115 files) found
 that more of a task's time was going on moving tests than on what the player sees. This
 page is the process from a request to a pushed change, what each group of tests is for,
-and when each one runs. `CLAUDE.md` holds the same rules in short.
+and when each one runs.
 
 ## The short version
 

@@ -78,7 +78,7 @@ def test_main_menu_offers_profile_and_settings(g):
 
 
 def test_menus_work_from_the_keyboard(g):
-    _key(g, g.menu, pg.K_DOWN)                     # play
+    g.menu.restore()                               # play
     _key(g, g.menu, pg.K_DOWN)                     # friends
     _key(g, g.menu, pg.K_DOWN)                     # challenges
     _key(g, g.menu, pg.K_DOWN)                     # locker
@@ -594,17 +594,83 @@ def test_the_menu_points_at_what_you_last_chose(g):
     assert g.menu.selected == "settings"
 
 
-def test_a_last_choice_that_is_no_longer_there_just_clears(g):
+def test_a_last_choice_that_is_no_longer_there_goes_back_to_the_first_row(g):
     g.menu.last_used = "exit"
     g.menu.buttons["exit"]["hidden"] = True
     try:
         g.menu.restore()
-        assert g.menu.selected is None
+        assert g.menu.selected == "play"
     finally:
         g.menu.buttons["exit"]["hidden"] = False
     g.menu.last_used = "no_such_button"
     g.menu.restore()
-    assert g.menu.selected is None
+    assert g.menu.selected == "play"
+
+
+def _press(g, key):
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=key, mod=0, unicode="", scancode=0))
+
+
+def test_enter_on_the_menu_the_intro_leaves_takes_play(g):
+    g.menu.last_used = None
+    g._finish_intro()
+    g._menu_enter_time -= 99
+    _press(g, pg.K_RETURN)
+    assert g.state == game.STATE_MODES
+
+
+@pytest.mark.parametrize("tutorial", [False, True])
+def test_enter_on_a_fresh_pause_resumes(g, tutorial):
+    """...even when the last pause was left on another row: ENTER must not leave the run."""
+    if tutorial:
+        g.start_tutorial()
+    else:
+        _play(g)
+    try:
+        for leave in ("resume", list(g._pause_menu_now().buttons)[-1]):
+            g._pause_menu_now().select(leave)
+            g.state = game.STATE_PLAYING
+            _press(g, pg.K_ESCAPE)
+            assert g.state == game.STATE_PAUSED
+            _press(g, pg.K_RETURN)
+            assert g.state == game.STATE_COUNTDOWN
+    finally:
+        g.leave_tutorial()
+
+
+def test_losing_the_window_pauses_on_resume(g):
+    _play(g)
+    g.pause_menu.select("menu")
+    g.handle_event(pg.event.Event(next(iter(g.WINDOW_AWAY))))
+    assert (g.state, g.pause_menu.selected) == (game.STATE_PAUSED, "resume")
+
+
+def test_settings_closed_mid_run_come_back_to_their_own_row(g):
+    _play(g)
+    _press(g, pg.K_ESCAPE)
+    g.pause_menu.select("settings")
+    _press(g, pg.K_RETURN)
+    _press(g, pg.K_ESCAPE)
+    assert (g.state, g.pause_menu.selected) == (game.STATE_PAUSED, "settings")
+
+
+def test_pausing_never_loads_the_menus_city(g, monkeypatch):
+    """The pause menu built the whole city to twitch eyes nobody could see, and a run died of
+    "Out of memory" doing it."""
+    def no_memory(*_a, **_k):
+        raise pg.error("Out of memory")
+    monkeypatch.setattr(game, "MenuCity", no_memory)
+    _play(g)
+    _press(g, pg.K_ESCAPE)
+    g.draw()
+    for _ in range(3):
+        _press(g, pg.K_DOWN)                       # the last of them is SETTINGS
+        g.draw()
+    _press(g, pg.K_RETURN)
+    assert g.state == game.STATE_SETTINGS
+    for _ in range(2):
+        _press(g, pg.K_DOWN)
+        g.draw()
 
 def test_the_best_perfect_dash_run_is_kept_and_only_beaten_upwards(g):
     # The game's hardest move was a lifetime tally shown nowhere; a per-run best

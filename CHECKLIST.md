@@ -27,8 +27,8 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 2 | #50 The repo is private, and what it would show | You | The IPR filing links to it |
 | 3 | #45, #46 Submit the IPR filing, NOC signed | You | Built and waiting |
 | **B** | **Needed for the update** | | |
-| 4 | #51 "Out of memory" crash on pause | Me | A crash; a small fix |
-| 5 | #52 Enter does nothing on the main menu and on pause | Me | The first key a new player presses; a small fix |
+| 4 | #51 "Out of memory" crash on pause | Done 25 Dec | |
+| 5 | #52 Enter does nothing on the main menu and on pause | Done 25 Dec | |
 | 6 | #42 Playing as the Phantom (with #6, #8, #32): rebuilt in HUNT | You (play it), then me (versus) | The weakest part, and new in this update |
 | 7 | #53 Online can't connect over the internet (with #5) | You (decide) | A button that can't do what it says |
 | 8 | #54 A new player's first minutes (with #21, #23) | Me, then you | Where players leave |
@@ -45,7 +45,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 18 | #25, #24, #26, #29, #30 | You (decide) | Balance calls |
 | 19 | #31, #18, #27, #19 | Parked | |
 
-Waiting on you to play, look or listen: #1 to #4, #10 to #14, #41 (rebuild the installer after 4 and 5), #47.
+Waiting on you to play, look or listen: #1 to #4, #10 to #14, #41 (rebuild the installer: 4 and 5 are fixed), #47.
 Clearing up: #38.
 
 ## Needs you: check or decide
@@ -78,13 +78,6 @@ Clearing up: #38.
 - [ ] **#50 The repo is still private, and what it would show**: NEEDS YOU (decide), found 25 Dec
   - **Found:** the IPR filing links to the repo, but nobody else can open it yet.
   - **Decide:** what goes public with it. This checklist (your notes, the IPR items), the `.claude` folder and your commit email would all be visible. I recommend taking this file and `.claude` out of the public copy.
-
-- [ ] **#51 "Out of memory" crash on pause**: QUEUED, found 25 Dec
-  - **Found:** your crash of 28 Nov, pausing 3 s into a run. The game uses about 143 MB of memory, but NumPy reserves about 640 MB more at launch. One setting before it loads brings the total from 795 MB to 154 MB.
-  - **To do:** that setting, and a pause screen that survives its background failing to load.
-
-- [ ] **#52 Enter does nothing on the main menu and on pause**: QUEUED, found 25 Dec
-  - **Found:** PLAY looks selected, but no row is until an arrow key is pressed.
 
 - [ ] **#53 Online can't connect over the internet**: NEEDS YOU (decide), found 25 Dec
   - **Found:** the room code holds the host's home-network address, so it only works on the same network, even with the port open.
@@ -472,6 +465,15 @@ the right section.
 - [ ] **#33** The game's hook: you were thinking about it.
 
 ## Done
+
+- [x] **#51 "Out of memory" crash on pause**: DONE, found 25 Dec
+  - **Found:** your crash of 28 Nov, pausing 3 s into a run. Two causes: NumPy reserved about 640 MB at launch, and the pause menu loaded the whole main-menu city for an effect nobody could see.
+  - **Done:** the game starts at 154 MB of memory where it was 795 MB, and a paused run takes 287 MB. Pausing no longer loads the city.
+    - Your other crash report (11 Nov, leaving an online lobby) was already fixed.
+
+- [x] **#52 Enter does nothing on the main menu and on pause**: DONE, found 25 Dec
+  - **Found:** PLAY looked selected, but no row was until an arrow key was pressed.
+  - **Done:** PLAY is highlighted when the menu appears, and Enter (A on a pad) takes it. Every pause starts on RESUME, the tutorial's too, wherever the last one was left.
 
 - [x] **#20 PvP brought up to date with the current mechanics**: 23 Nov, `9463f25`. Scripted set pieces no longer hit a Phantom a person controls; the ambush had been throwing it about 1,500 px. Nothing to check. The findings are in #8.
 - [x] **#34 Dead code and outdated files cleared**: 23 Nov, `f1aa61d` and `389ce53`. The golden frames are identical before and after. Nothing to check.

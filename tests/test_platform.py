@@ -309,3 +309,24 @@ def test_exit_raises_system_exit(g, monkeypatch):
     monkeypatch.setattr(game.pygame, "quit", lambda: None)
     with pytest.raises(SystemExit):
         g.exit_game()
+
+
+def test_numpy_loads_with_one_blas_thread():
+    """Its maths library reserves memory for every thread it might use: about 640 MB on an
+    8-core laptop, for a game that needs 150.  The setting only counts before numpy loads."""
+    import os
+    import subprocess
+    import sys
+    code = (
+        "import os, sys\n"
+        "class Watch:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'numpy': print('BLAS', os.environ.get('OPENBLAS_NUM_THREADS'), flush=True)\n"
+        "sys.meta_path.insert(0, Watch())\n"
+        "import phantoms_assasin\n")
+    env = {k: v for k, v in os.environ.items() if k != 'OPENBLAS_NUM_THREADS'}
+    env.update(SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
+    root = os.path.dirname(os.path.abspath(game.__file__))
+    out = subprocess.run([sys.executable, '-c', code], cwd=root, env=env, capture_output=True,
+                         text=True, timeout=60).stdout
+    assert [line for line in out.splitlines() if line.startswith('BLAS')][:1] == ['BLAS 1']

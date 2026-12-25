@@ -2,6 +2,12 @@
 # Phantom Chase: Neural Hunter
 # ============================================================================
 
+import os
+# NumPy's maths library reserves memory for every thread it might use: about 640 MB on an
+# 8-core laptop, for a game that needs 150, and a run died of "Out of memory".  One thread is
+# all the game's small sums want.  It only counts if set before anything loads NumPy.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import datetime
 import zlib
 import pygame
@@ -21,7 +27,6 @@ from typing import ClassVar, List
 import collections
 import functools
 import json
-import os
 import sys
 
 # Windows with display scaling (125% on a 1080p laptop) told an unaware game its
@@ -6421,6 +6426,10 @@ class MenuSystem:
         for btn in self.buttons.values():
             btn['hover'] = False
 
+    def select_first(self):
+        """Point at the first row showing, so ENTER takes it."""
+        self.select(next(name for name, btn in self.buttons.items() if not btn['hidden']))
+
     def restore(self):
         """Come back pointing at the row you left from.
 
@@ -6432,7 +6441,7 @@ class MenuSystem:
         if self.last_used in self.buttons and not self.buttons[self.last_used]['hidden']:
             self.select(self.last_used)
         else:
-            self.reset_hover()
+            self.select_first()
 
     def draw(self, surface, title="", high_score=0, total_coins=0, is_main_menu=False, menu_elapsed=0.0,
              caption="", keys=(), scrim=True):
@@ -6867,7 +6876,9 @@ class MenuSystem:
             return None
         target = chosen['rect'].y
         if getattr(self, '_selector_to', target) != target:
-            self._menu_scene().poked = t                # the Phantom's eyes twitch at the move
+            scene = getattr(self, '_menu_scene_data', None)
+            if scene is not None:                       # only the main menu has a city: never load one for this
+                scene.poked = t                         # the Phantom's eyes twitch at the move
         self._selector_to = target
         last = getattr(self, '_selector_t', None)
         y = getattr(self, '_selector_y', None)
@@ -12853,6 +12864,11 @@ class Game:
     def exit_game(self): self._save(); pygame.quit(); sys.exit()   # exit() is absent from frozen builds
     def resume_game(self): self._begin_countdown()
 
+    def _pause_run(self):
+        """Hold the run, with RESUME picked: wherever the last pause was left, ENTER goes on."""
+        self.state = STATE_PAUSED
+        self._pause_menu_now().select_first()
+
     # ---- settings & stats ---------------------------------------------------
 
     def open_settings(self, return_state):
@@ -12886,7 +12902,9 @@ class Game:
             return
         if self.state not in (STATE_MENU, STATE_PLAYING, STATE_PAUSED) or getattr(self, 'tutorial', False):
             return
-        self._dev_return = STATE_PAUSED if self.state in (STATE_PLAYING, STATE_PAUSED) else STATE_MENU
+        if self.state == STATE_PLAYING:
+            self._pause_run()
+        self._dev_return = STATE_PAUSED if self.state == STATE_PAUSED else STATE_MENU
         rows = self.dev_menu.buttons
         in_run = self._dev_return == STATE_PAUSED
         for key in ('spawn', 'refill'):
@@ -14675,6 +14693,7 @@ class Game:
         self.boot_screen.stop()
         self.state = STATE_MENU
         self.menu._lean, self.menu._lean_t = 0.0, None      # the intro's city leans nowhere
+        self.menu.restore()                           # PLAY picked: ENTER takes it
         self._menu_enter_time = time.time()
         if not self._intro_music:                     # already rising under the title: not again
             self.sound.play_music('menu')
@@ -18117,7 +18136,7 @@ class Game:
             # they resume -- through the countdown -- when they are ready.
             self._window_away = True
             if self.state in (STATE_PLAYING, STATE_COUNTDOWN):
-                self.state = STATE_PAUSED
+                self._pause_run()
             return keep_running
         if event.type in self.WINDOW_BACK:
             self._window_away = False
@@ -18160,7 +18179,7 @@ class Game:
             self._settle_pour()                 # ...the coins in the bank; the press goes on
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_p):
-                if self.state == STATE_PLAYING: self.state = STATE_PAUSED
+                if self.state == STATE_PLAYING: self._pause_run()
                 elif self.state == STATE_PAUSED: self.resume_game()
                 elif event.key == pygame.K_ESCAPE:
                     if self.state in (STATE_SHOP, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_CHALLENGES):

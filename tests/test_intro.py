@@ -352,9 +352,9 @@ def test_a_key_during_the_menus_reveal_finishes_it_rather_than_being_lost(fresh)
     down = pg.event.Event(pg.KEYDOWN, key=pg.K_DOWN, mod=0, unicode="", scancode=0)
     fresh.handle_event(down)
     assert time.time() - fresh._menu_enter_time >= game.MenuSystem.BUTTONS_AT_S
-    assert fresh.menu.selected is None, "the press that finished the reveal does not also move"
+    assert fresh.menu.selected == 'play', "the press that finished the reveal does not also move"
     fresh.handle_event(down)
-    assert fresh.menu.selected is not None
+    assert fresh.menu.selected == 'friends'
 
 
 def test_the_logo_ships_with_the_game():

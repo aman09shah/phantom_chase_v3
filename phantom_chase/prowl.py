@@ -230,6 +230,7 @@ class Prowl:
     def caught(self, e, leap=True):
         """It has one: the pounce is back at once, and it springs on from there."""
         self.wait[POUNCE] = 0.0
+        self.ambush = 0                         # one ambush, not one after another
         self.rest, self.flow, self.prey, self.swipe = 0, HUNT_FLOW_FRAMES, None, False
         if e.pouncing or e.pounce_tell:
             e.pouncing = e.pounce_tell = 0

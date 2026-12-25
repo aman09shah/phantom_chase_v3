@@ -55,7 +55,7 @@ Clearing up: #38.
   - **Found:** the detail in #49 is gone from `main`, but GitHub still opens the replaced commits by id, and its public activity feed lists those ids.
   - **To do (you):** delete the GitHub repo and create an empty public one with the same name. Its address stays the same. Then I push the clean history.
 
-- [ ] **#60 HUNT judged and upgraded until it is good**: IN PROGRESS, asked 25 Dec
+- [ ] **#60 HUNT judged and upgraded until it is good**: PAUSED after round 4 (on your word), asked 25 Dec
   - **Asked:** HUNT "is still very flat and bad, does not feel like the full potential or complete use of the phantom". Go back to the version before the rebuild, have an external judge (Opus 5.6) score it on criteria that suit it, keep upgrading on its reviews, and research other games and sources to improve how it plays.
   - **Also asked (25 Dec, later):** "keep working until the judge scores 9/10". So the bar is a mean of 9 or more, both key marks 9 or more, nothing under 8.
   - **Done:** the rebuild (`8bd1f60`, `77da7ee`) is taken out, with its pad buttons (#58). Judged as it was before (round 0): **4.1/10**.
@@ -69,7 +69,14 @@ Clearing up: #38.
     - Runners hunted for too long make a break for the edge of the screen, and one that gets away costs a step. One with a dash ready also dodges shots.
     - Every hunt has a twist part-way through (a convoy, an airlift, a wall of shields, or two gold marks), and the kinds come in a different order each time.
     - The Phantom grows and darkens as the chain builds, and frightened runners look back, scream and drop things.
-  - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6, round 2 7.1. Round 3 is being judged.
+  - **Also asked (25 Dec, later still):** "pause the work after this round": it stops once round 4 is built and scored.
+  - **Done, round 4:** built from round 3's review.
+    - The colour of a "!" is now always the best move for that runner. The wrong move halves the chain, and a PERFECT one counts even if you just used it.
+    - A white ring marked NOW runs out round a runner who has just spent its dash, its shot or its jets: a pounce then is PERFECT. So are two at once from below.
+    - A long chain hands you the Cyber Gun (a beam along the height of your eyes), and the next long one the helicopter's bomb, before the frenzy.
+    - A pack left alone turns on you and fires together. Flyers climb out of a pounce's way. Runners come in pairs. A shot bowls over whoever is beside the one it hits.
+    - Fixed: "IT IS OPEN NOW" was untrue after a shield broke, and a pounce then was punished.
+  - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6, round 2 7.1, round 3 7.8. Round 4 is being judged.
   - **Pad:** RT or LT pounce, X shot, stick or D-pad down (or Y) dive, B vanish, RB nightmare, A jump, stick left turn back.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** nothing yet. It is being judged and will change; try it any time in PLAY > HUNT.

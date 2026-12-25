@@ -4,26 +4,32 @@ knows, and the bot that runs it.
 Four kinds, each with moves that are right for it, one that is the best (hunt.BEST), and some that
 are not:
 
-    runner   a dash it answers a pounce with, if it knows the Phantom is there.  Best: make it
-             spend the dash, and pounce
-    gunner   stands its ground: aims (a line of light), then shoots.  Best: go under it
+    runner   a dash, out of a pounce's way or a shot's, if it knows the Phantom is there.  Best: go
+             under it
+    gunner   stands its ground: aims (a line of light), then shoots.  Best: an ambush
     shield   a pounce bounces off and breaks it.  Best: shoot it, and pounce
-    flyer    hovers over the street, out of a dive's reach.  Best: jump, and pounce in the air
+    flyer    hovers over the street, out of a dive's reach, and climbs out of a pounce's.
+             Best: shoot it down
     mark     the gold one: a runner worth six, and only here a while.  Best: an ambush
+
+A dash, a climb or a shot SPENT (being crowded, shot at, or shooting) leaves it open for
+HUNT_NOW_S: a pounce then is the best there is, whoever it is.
 
 And a mood, which is what they do about it: CALM (jogging), ALERT (it knows: a "!" says so),
 FEAR (it saw one of them caught: it runs, or falls over, and does nothing clever) and DOWN
 (knocked over).  Out of their sight -- vanished, or under the street -- they calm down again.
 
 They run as a pack: one who sees another down goes back to help them up, and has nothing ready
-while it does; a shield keeps to the back, between the rest and the Phantom.  And one who has been
-hunted long enough makes a break for it, flat out, and gets away if it is let.
+while it does; a shield keeps to the back, between the rest and the Phantom, and those who came in
+together stay together.  One who has been hunted long enough makes a break for it, flat out, and gets
+away if it is let.  And a pack no one is caught from turns on the Phantom, and fires together.
 """
 
 import random
 
 from phantom_chase import bots
-from phantom_chase.tuning import (GRAVITY, HUNT_ALERT_PACE, HUNT_CALM_PACE, HUNT_DOWN_FRAMES, HUNT_DOWN_PACE,
+from phantom_chase.tuning import (GRAVITY, HUNT_ALERT_PACE, HUNT_CLIMB_S, HUNT_CLIMB_UP, HUNT_JETS_S,
+                                  HUNT_NOW_PACE, HUNT_NOW_S, HUNT_RALLY_TELL_S, HUNT_SUNK_UP, HUNT_CALM_PACE, HUNT_DOWN_FRAMES, HUNT_DOWN_PACE,
                                   HUNT_FEAR_DOWN, HUNT_FEAR_PACE, HUNT_FLYER_UP, HUNT_GUN_FAR, HUNT_GUN_NEAR,
                                   HUNT_BREAK_PACE, HUNT_GUN_RELOAD_S, HUNT_HELP_FRAMES, HUNT_HELP_PACE,
                                   HUNT_LOST_FRAMES, HUNT_PREY, HUNT_REAR_PACE, HUNT_SCATTER, HUNT_SHOT_TAG_S, HUNT_SIGHT_PX)
@@ -63,8 +69,13 @@ class Prey:
         self.dash = False           # this frame's
         self.tagged = 0             # frames in which a catch is the shot's
         self.told = None            # what it had ready when it was shot down
-        self.under = None           # ...and what it had as the Phantom went under the street
-        self.spoiled = 0            # frames since a pounce at it went wrong in which another is no clean catch
+        self.under = None           # ...and what it had as the Phantom went under the street, or vanished
+        self.open = 0               # frames left in which what kept it safe is just spent: the time to pounce
+        self.struck = False         # it is down by the Cyber Gun, a bomb, or another shot into it
+        self.climb = self.jets = 0  # a flyer: frames of its climb left, and until its jets are back
+        self.rallying = False       # turned on the Phantom with the rest: it fires once, whatever it is
+        self.mate = None            # who it came in with: (their Prey, their body, px ahead of them)
+        self.gone = False           # out of the round
         self.nerve = 0              # frames it has stood being hunted
         self.breaking = False       # it has had enough: flat out for the edge of the screen
         self.spread = 1.0           # how fast it bolts
@@ -85,7 +96,13 @@ class Prey:
             return 'dash'
         if self.kind == GUNNER and self.mood == ALERT and not self.reload:
             return 'gun'
+        if self.aloft and self.mood == ALERT and not self.jets:
+            return 'jets'
         return None
+
+    def spend(self, open_=True):
+        """What kept it safe is used up: *open_*, unless it went on getting out of a pounce's way."""
+        self.open = round(HUNT_NOW_S * FPS) if open_ else 0
 
     def can_dodge(self, p):
         return self.kind in DASHERS and self.mood == ALERT and p.dash_cooldown <= 0 and p.dash_timer <= 0
@@ -104,7 +121,7 @@ class Prey:
         """It saw one of them caught."""
         if self.mood == DOWN:
             return
-        self.aiming, self.dodge_in = 0, None
+        self.aiming, self.dodge_in, self.rallying, self.open = 0, None, False, 0
         if self.rng.random() < HUNT_FEAR_DOWN and not self.aloft:
             self.knock()
         else:
@@ -116,12 +133,19 @@ class Prey:
         self.mood, self.left, self.aloft = DOWN, frames, False
         self.nerve, self.breaking = 0, False
         self.steady = frames + BUMP_GRACE
-        self.aiming, self.dodge_in = 0, None
+        self.aiming, self.dodge_in, self.rallying, self.open, self.climb = 0, None, False, 0, 0
 
-    def shot(self, p):
+    def rally(self, wait):
+        """Round on the Phantom with the rest of them, and fire *wait* frames after the first does."""
+        self.mood, self.lost, self.rallying = ALERT, 0, True
+        self.aiming = round(HUNT_RALLY_TELL_S * FPS) + wait
+
+    def shot(self, p, struck=False):
         """The Phantom's bolt: whatever kept it safe is gone, and it is down.  What it had ready is
-        remembered (told): the catch that follows is judged by it."""
+        remembered (told): the catch that follows is judged by it.  *struck*: by something better
+        than a bolt, and that catch is clean whatever it had."""
         self.told = self.told or self.answer(p) or ('air' if self.aloft else None)
+        self.struck = self.struck or struck
         self.shield = False
         self.knock()
         self.tagged = round(HUNT_SHOT_TAG_S * FPS)
@@ -136,10 +160,12 @@ class Prey:
         self.age += 1
         self.dash = False
         self.steady, self.tagged = max(0, self.steady - 1), max(0, self.tagged - 1)
-        self.spoiled = max(0, self.spoiled - 1)
+        self.open, self.jets, self.climb = max(0, self.open - 1), max(0, self.jets - 1), max(0, self.climb - 1)
         self.reload = max(0, self.reload - 1)
         if not self.tagged:
-            self.told = None
+            self.told, self.struck = None, False
+        if self.open < HUNT_NOW_S * FPS - 12 and self.answer(p):       # it has it back
+            self.open = 0
         gap = abs(p.world_x - e.world_x)
         if self.mood in (FEAR, DOWN):
             self.left -= 1
@@ -159,20 +185,34 @@ class Prey:
             self.breaking = self.breaking or self.nerve > self.t['nerve_s'] * FPS
         self.helping = friend is not None and self.mood in (CALM, ALERT) and not self.aloft and not self.breaking
         # a dash: out of a pounce's way, or clear of a Phantom that has been on its heels
-        near = self.can_dodge(p) and not self.helping and self.sees(e, p) and gap < BAIT_PX
+        near = (self.can_dodge(p) or self.answer(p) == 'jets' and e.y < GROUND_Y - 40) and not self.helping and self.sees(e, p) and gap < BAIT_PX
         self.pressed = self.pressed + 1 if near else 0
         if self.dodge_in is not None:
             self.dodge_in -= 1
             if self.dodge_in <= 0:
                 had, self.dodge_in = self.answer(p), None
                 self.dash = had == 'dash'
+                if had == 'jets':
+                    self._rise()
                 if had == 'gun':
                     self.aiming, self.reload = 0, round(HUNT_GUN_RELOAD_S * FPS)
                     return True                     # into it as it comes
         elif self.pressed >= BAIT_FRAMES:
-            self.dash = True
+            self.pressed = 0
+            self.spend()
+            if self.aloft:
+                self._rise()
+            else:
+                self.dash = True
         fired = False
-        if self.kind == GUNNER:
+        if self.rallying:
+            self.aiming -= 1
+            if self.aiming <= 0:
+                self.aiming, self.rallying, fired = 0, False, over
+                if self.kind == GUNNER:
+                    self.reload = round(HUNT_GUN_RELOAD_S * FPS)
+                    self.spend()
+        elif self.kind == GUNNER:
             sure = (self.mood == ALERT and not self.helping and not self.breaking and over and self.sees_far(e, p) and HUNT_GUN_NEAR < gap < HUNT_GUN_FAR)
             if self.aiming:
                 self.aiming -= 1
@@ -180,6 +220,7 @@ class Prey:
                     self.aiming = 0
                 elif not self.aiming:
                     fired, self.reload = True, round(HUNT_GUN_RELOAD_S * FPS)
+                    self.spend()
             elif sure and not self.reload and p.on_ground:
                 self.aiming = self.t['aim']
         p.pace = PACE[self.mood] * self.gait * (0.55 if self.aiming else 1.0) * (0.85 if crowded else 1.0)
@@ -192,13 +233,20 @@ class Prey:
             p.pace = HUNT_HELP_PACE if ahead < 40 else PACE[ALERT]
             if abs(ahead) < 60:
                 other.left -= HUNT_HELP_FRAMES
+        elif self.open and self.mood == ALERT:
+            p.pace = HUNT_NOW_PACE
         elif rear and self.shield and self.mood == ALERT:
             p.pace *= HUNT_REAR_PACE
         if self.aloft:                          # it rides its jets at a height of its own
-            want = GROUND_Y - HUNT_FLYER_UP + 10 * self.rng.uniform(-0.1, 0.1)
-            p.vy = max(-7.0, min(7.0, (want - p.y) * 0.16)) - GRAVITY
+            up = HUNT_FLYER_UP + HUNT_CLIMB_UP if self.climb else HUNT_SUNK_UP if self.jets else HUNT_FLYER_UP
+            want, quick = GROUND_Y - up + 10 * self.rng.uniform(-0.1, 0.1), 15.0 if self.climb else 7.0
+            p.vy = max(-quick, min(quick, (want - p.y) * 0.16)) - GRAVITY
             p.on_ground, p.jet, p.jet_fuel, p.jet_fuel_max = False, 1.0, 60, 60
         return fired
+
+    def _rise(self):
+        """A flyer's jets, all at once: up out of reach, and then down to where it can be had."""
+        self.climb, self.jets = round(HUNT_CLIMB_S * FPS), round(HUNT_JETS_S * FPS)
 
     def sees_far(self, e, p):
         """A gunner's aim holds further than it notices from, along its own height."""

@@ -8,9 +8,10 @@ from phantom.headless import game
 from phantom.nulls import NO_KEYS
 from phantom.runner import make_sim
 from phantom_chase import hunt, versus
+from phantom_chase.screen import WIDTH
 from phantom_chase.tuning import maxed_loadout
-from phantom_chase.tuning import (DIFFICULTY, HUNT_CATCH_POINTS, HUNT_FAST_BONUS, HUNT_FAST_S, HUNT_RESPAWN_S,
-                                  HUNT_ROUND_S, VERSUS_SPAWN_GAP)
+from phantom_chase.tuning import (DIFFICULTY, HUNT_AHEAD_PX, HUNT_AWAY_AHEAD_PX, HUNT_AWAY_PX, HUNT_CATCH_POINTS,
+                                  HUNT_FAST_BONUS, HUNT_FAST_S, HUNT_PHANTOM_AT, HUNT_RESPAWN_S, HUNT_ROUND_S)
 
 Seat = game.Seat
 FPS = 60
@@ -29,46 +30,79 @@ def _steps(sim, n):
 
 
 def _off_the_edge(sim, seat):
-    seat.player.world_x = sim.camera.x - 300
+    seat.player.world_x = sim.camera.x + WIDTH + HUNT_AWAY_PX + 40
 
 
-def test_a_runner_out_of_the_hunt_is_back_at_the_front_of_the_pack_after_the_respawn_time():
+def _catch(sim, seat):
+    """The Phantom on top of *seat*, who can be caught."""
+    seat.player.invincible = 0
+    seat.player.dash_timer = 0
+    sim.enemy.stunned = sim.enemy.attack_cooldown = 0
+    seat.player.world_x, seat.player.y = sim.enemy.world_x + 5, sim.enemy.y
+    _steps(sim, 1)
+
+
+def test_a_runner_off_the_screen_got_away_and_scores_nothing():
+    sim = _hunt(2)
+    _steps(sim, FPS)
+    _off_the_edge(sim, sim.seats[2])
+    _steps(sim, 1)
+    assert sim.seats[2].out == hunt.AWAY
+    assert sim.rules.catches == [] and sim.rules.away == 1
+
+
+def test_the_screen_is_the_phantoms_the_camera_holds_it_with_the_street_ahead():
+    sim = _hunt(2)
+    _steps(sim, 3 * FPS)
+    behind = sim.seats[1].player.world_x
+    at = sim.enemy.world_x - sim.camera.x
+    assert HUNT_PHANTOM_AT - 10 <= at <= HUNT_PHANTOM_AT + 80      # it trails a body on the move a little
+    assert behind > sim.enemy.world_x                               # the runners are ahead of it
+
+
+def test_a_runner_out_of_the_hunt_is_replaced_ahead_of_the_phantom_after_the_respawn_time():
     sim = _hunt(2)
     _steps(sim, 2 * FPS)
-    a, b = sim.seats[1], sim.seats[2]
-    _off_the_edge(sim, b)
-    _steps(sim, 1)
-    assert b.out == versus.EDGE
-    _steps(sim, int(HUNT_RESPAWN_S * FPS) - 2)
+    b = sim.seats[2]
+    _catch(sim, b)
+    assert b.out == versus.CAUGHT
+    _steps(sim, int(HUNT_RESPAWN_S * FPS) - 1)
     assert b.out is not None                        # not before its time
-    _steps(sim, 2)
+    _steps(sim, 1)
     assert b.out is None and b in sim.runners
-    assert b.player.world_x >= a.player.world_x + VERSUS_SPAWN_GAP - 1
+    assert b.player.world_x >= sim.enemy.world_x + HUNT_AHEAD_PX - 30
     assert b.player.health == b.player.max_health   # a fresh runner, every pip back
 
 
-def test_the_hunt_ends_on_the_clock_and_never_because_everyone_is_out():
-    sim = _hunt(1, round_s=4)
+def test_letting_a_runner_go_never_brings_a_nearer_one_than_catching_it():
+    assert HUNT_AWAY_AHEAD_PX > HUNT_AHEAD_PX
+
+
+def test_the_street_never_stands_still_with_no_one_in_it():
+    sim = _hunt(1)
     _steps(sim, FPS)
-    _off_the_edge(sim, sim.seats[1])
-    _steps(sim, 1)
+    _catch(sim, sim.seats[1])
     assert not sim.runners
-    assert sim.rules.over is None                   # versus would end here: the Phantom caught everyone
-    _steps(sim, int(HUNT_RESPAWN_S * FPS) + 1)
-    assert sim.runners                              # back, though no step ran with a runner in it
-    _steps(sim, 3 * FPS)
+    before = sim.enemy.world_x
+    _steps(sim, 5)                                  # the only runner: the next is in at once
+    assert sim.runners and sim.enemy.world_x > before
+
+
+def test_the_hunt_ends_on_the_clock():
+    sim = _hunt(1, round_s=4)
+    _steps(sim, 4 * FPS - 1)
+    assert sim.rules.over is None
+    _steps(sim, 1)
     assert sim.rules.over == 'time'
 
 
-def test_every_runner_out_is_a_catch_with_how_long_it_had_lasted():
+def test_a_catch_is_kept_with_how_long_that_runner_had_lasted():
     sim = _hunt(2)
     _steps(sim, 3 * FPS)
-    _off_the_edge(sim, sim.seats[2])
-    _steps(sim, 1)
+    _catch(sim, sim.seats[2])
     assert sim.rules.catches == [(2, 3 * FPS + 1)]
     _steps(sim, int(HUNT_RESPAWN_S * FPS) + 2 * FPS)
-    _off_the_edge(sim, sim.seats[2])                # the same runner again: its time counts from its return
-    _steps(sim, 1)
+    _catch(sim, sim.seats[2])                       # the same seat again: its time counts from its return
     assert sim.rules.catches[-1][0] == 2
     assert abs(sim.rules.catches[-1][1] - 2 * FPS) <= 2
 
@@ -147,13 +181,16 @@ def test_a_hunt_shows_the_score_it_played_and_keeps_its_best_in_the_save():
     G.settings['hunt_runners'] = 1
     G._save(bank_coins=False)
     H = hunt_game.build_hunt(game)()
-    for _ in range(int(3.5 * FPS)):                 # the intro
+    for _ in range(int((hunt_game.INTRO_S + 0.5) * FPS)):
         H.update(1 / 60)
-    for _ in range(2):
+    for n in (1, 2):
         for _ in range(2 * FPS):
             H.update(1 / 60)
-        _off_the_edge(H.sim, H.sim.seats[1])
+        runner = H.sim.seats[1].player
+        runner.invincible = runner.dash_timer = H.sim.enemy.stunned = 0
+        runner.world_x, runner.y = H.sim.enemy.world_x + 5, H.sim.enemy.y
         H.update(1 / 60)
+        assert len(H.sim.rules.catches) == n
     H.sim.rules.round_frames = H.sim.rules.frames + 1
     for _ in range(3 * FPS):
         H.update(1 / 60)

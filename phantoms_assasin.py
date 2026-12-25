@@ -45,7 +45,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellip
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import devmode, effects, hud, hunt, skins, stats_view, unlocks
+from phantom_chase import devmode, effects, hud, hunt, prowl, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break
 from phantom_chase import trap as traps
@@ -3061,6 +3061,8 @@ class ChaserEnemy:
         self.dread = float(VERSUS_DREAD_START)
         self.haunts = []                # {'kind': 'wall' | 'strike' | 'blink', 'x', 'y', 'frames'}
         self.blink_cooldown = 0
+        self.prowl = None               # a hunting player's moves (phantom_chase/prowl.py); versus's has none
+        self.mark_frames, self.spent_frames = PHASE_MARK_FRAMES, PHASE_SPENT_FRAMES    # a dive's own are shorter
         self.tell_started = None        # the wind-up that began this frame, for the sound cue
         self.shot_charge = 0            # frames until a charging shot leaves; 0: not charging
         self.shot_charge_started = False    # ...it began this frame, for the sound cue
@@ -3594,7 +3596,7 @@ class ChaserEnemy:
             if self.ability_timer <= 0:
                 if self.current_ability == 'phase_shift':
                     # Up through its mark and it caught no one: spent, and theirs to run past
-                    self.stunned = max(self.stunned, PHASE_SPENT_FRAMES)
+                    self.stunned = max(self.stunned, self.spent_frames)
                     self.stun_count += 1
                     self.phase_event = 'dodged'
                 elif (self.chain_chance > 0 and not self.chained and self.pilot is None and not self.is_echo
@@ -3642,7 +3644,7 @@ class ChaserEnemy:
     def marking(self):
         """Stopped under its mark, about to come up: 0 as the mark appears, 1 as it erupts."""
         left = self.ability_timer - PHASE_ERUPT_FRAMES
-        return 1.0 - left / PHASE_MARK_FRAMES if self.buried and left <= PHASE_MARK_FRAMES else None
+        return 1.0 - left / self.mark_frames if self.buried and left <= self.mark_frames else None
 
     @property
     def erupt_due(self):
@@ -3704,14 +3706,18 @@ class ChaserEnemy:
                 self.phase_event = 'mark'
             particles.emit_trail(self.world_x, self.y - 2, (0, 150, 255), 1, 3)
         else:
-            self.world_x = self.erupt_x
-            if self.ability_timer == PHASE_ERUPT_FRAMES:
-                self.phase_event = 'erupt'
-            if self.ability_timer <= PHASE_ERUPT_FRAMES:    # thrown up its pillar: it falls from the top
-                up = 1.0 - (self.ability_timer - 1) / PHASE_ERUPT_FRAMES
-                self.y = self.erupt_y - (PHASE_ERUPT_HEIGHT - self.height) * up
-                self.on_ground = False
+            self.rise()
         self.facing = 1
+
+    def rise(self):
+        """One frame at its mark: waiting under it, then thrown up through it."""
+        self.world_x = self.erupt_x
+        if self.ability_timer == PHASE_ERUPT_FRAMES:
+            self.phase_event = 'erupt'
+        if self.ability_timer <= PHASE_ERUPT_FRAMES:    # thrown up its pillar: it falls from the top
+            up = 1.0 - (self.ability_timer - 1) / PHASE_ERUPT_FRAMES
+            self.y = self.erupt_y - (PHASE_ERUPT_HEIGHT - self.height) * up
+            self.on_ground = False
 
     def flee(self, hunter, platforms=(), obstacles=()):
         """One frame of flight from *hunter*, for a Phantom the game plays: it keeps flee_lead
@@ -3859,6 +3865,13 @@ class ChaserEnemy:
         lift = max((v.lift_for(body) for v in vents), default=0.0)
         if not lift:
             return
+        if self.prowl is not None:                         # a person's: on JUMP held, as a runner's
+            if self.pilot.lift:
+                self.vy = max(self.vy - UPDRAFT_THRUST * lift, -UPDRAFT_MAX_RISE * lift)
+                self.on_ground = False
+            elif self.vy > 0:
+                self.vy *= UPDRAFT_DRAG
+            return
         still = self.y - player.y                          # how far below them it is
         coast = min(self.vy, 0.0) ** 2 / (2 * GRAVITY)     # how far it would rise letting go now
         if self._wants_up(player) or (not self.on_ground and still > coast + 4 and still > 0):
@@ -3869,7 +3882,7 @@ class ChaserEnemy:
 
     def _take_pad(self, player, pads):
         """Thrown up by a pad it runs over, as the runner is -- only when it wants the height."""
-        if not pads or not self._wants_up(player):
+        if not pads or (self.prowl is None and not self._wants_up(player)):
             return
         body = pygame.Rect(int(self.world_x) - self.width // 2, int(self.y) - self.height,
                            self.width, self.height)
@@ -3933,9 +3946,14 @@ class ChaserEnemy:
 
         # Ability cycling: timer always ticks; activation gated by grace
         self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
+        if self.prowl is not None:
+            self.prowl.tick(self)
         self._update_ability(player, particles)
         if self.phase_shift_active:         # under the street: the rift is all that moves it
-            self._ride_rift(player, platforms, particles, obstacles)
+            if self.prowl is not None:
+                self.prowl.dive(self, platforms, obstacles, particles)
+            else:
+                self._ride_rift(player, platforms, particles, obstacles)
             self._after_move(player)
             return
 
@@ -3978,7 +3996,10 @@ class ChaserEnemy:
             # --- decide -------------------------------------------------------
             # One action, chosen by the controller and applied directly.  Every
             # line below this point may read vx but none may reassign it.
-            if self.pilot is not None:
+            if self.prowl is not None:
+                self.prowl.steer(self)
+                self._ride_vent(player, vents)
+            elif self.pilot is not None:
                 self._fly(self.pilot)
             else:
                 if self._decision_timer <= 0:
@@ -4001,14 +4022,15 @@ class ChaserEnemy:
                     and (False if self.pilot is not None else       # a person's Phantom casts, it does not fire
                          d < PHANTOM_SHOT_RANGE and self.rng.random() < PHANTOM_SHOT_CHANCE * self.shot_share * self.shot_scale)):
                 self._charge_shot(PHANTOM_SHOT_COOLDOWN)
-            if self.shot_charge:
+            if self.prowl is not None:
+                self.prowl.aim(self, self._fire)
+            elif self.shot_charge:
                 self.shot_charge -= 1
                 if not self.shot_charge:
                     # Aimed when it leaves, not when it was decided: the tell is a promise
                     # about when, and the runner answers it by moving
                     direction = 1 if player.world_x > self.world_x else -1
-                    self.fireballs.append(Fireball(self.world_x, self.y - self.height//2, direction, False,
-                                                   speed_factor(self.difficulty)))
+                    self._fire(direction)
             if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
 
         # Physics — sub-step collision to prevent tunneling at high speed
@@ -4146,19 +4168,26 @@ class ChaserEnemy:
         self._stood_on = stood if self.on_ground else None
 
         # Hard floor — never fall below ground regardless of state
-        if self.y > GROUND_Y:
+        # -- but one a person hunts with falls into a pit, as a runner does (prowl.py)
+        if self.prowl is not None and not any(p.x <= self.world_x <= p.x + p.width and p.y <= GROUND_Y
+                                              and p.y + p.height > self.y for p in platforms):
+            if self.y > HEIGHT + PIT_FALL_PX:
+                self.prowl.fell(self, platforms)
+        elif self.y > GROUND_Y:
             self.y = GROUND_Y; self.vy = 0; self.on_ground = True
         if self.y > HEIGHT + 200:
             self.y = GROUND_Y - 50; self.vy = 0
 
-        if self.auto_traverse and self.stunned <= 0:
+        if (self.auto_traverse or self.prowl is not None) and self.stunned <= 0:
             self._take_pad(player, pads)
 
         # Hop only when the player is on the far side of what stopped us.  A
         # player pinned against the near face of a low ledge is right here; a
         # hop puts the chaser on the ledge directly overhead, 60px up and out
         # of contact range, where it stays for the rest of the run.
-        if ledge_top is not None and self.on_ground:
+        if ledge_top is not None and self.prowl is not None:
+            self.prowl.bump(self, total_dx)
+        elif ledge_top is not None and self.on_ground:
             player_beyond = (player.world_x > ledge_edge if ledge_edge >= self.world_x
                              else player.world_x < ledge_edge)
             if player_beyond:
@@ -4167,13 +4196,18 @@ class ChaserEnemy:
 
         self._after_move(player)
 
+    def _fire(self, direction):
+        shot = Fireball(self.world_x, self.y - self.height//2, direction, False, speed_factor(self.difficulty))
+        self.fireballs.append(shot)
+        return shot
+
     def _after_move(self, player):
         """The end of its turn, however it moved: its shots fly, and its clocks run."""
         for fb in self.fireballs[:]:
             fb.update()
             pdx = fb.x - player.world_x
             pdy = fb.y - (player.y - player.height//2)
-            if fb.active and math.hypot(pdx, pdy) < 25 and player.invincible == 0:
+            if fb.active and self.prowl is None and math.hypot(pdx, pdy) < 25 and player.invincible == 0:
                 if not player.absorb():
                     player.take_hit(PHANTOM_FIREBALL_DAMAGE, 'phantom_shot'); player.invincible = SHOT_INVINCIBLE_FRAMES
                     self.shot_landed = True
@@ -4241,9 +4275,9 @@ class ChaserEnemy:
         if self.erupting:       # what is in its column on any frame it rises: it is past them after that
             if (not self.seized and player.invincible == 0
                     and self.erupt_rect(player).colliderect(player.get_rect())):
-                self.seized = True      # thrown up with the pillar: the hit lands as it tops out
+                self.seized = player    # thrown up with the pillar: the hit lands as it tops out
                 player.vy, player.on_ground = min(player.vy, PHASE_THROW_VY), False
-            if not self.seized or self.ability_timer > 1:
+            if self.seized is not player or self.ability_timer > 1:    # the one it has, of however many run
                 return False
             reached, player.invincible = True, 0
         else:
@@ -4316,6 +4350,8 @@ class ChaserEnemy:
 
     def check_hit(self, player_fbs, particles, sound):
         if self.buried: return False
+        if self.prowl is not None:
+            return self.prowl.hit(self, player_fbs, particles, sound)
         for fb in player_fbs[:]:
             if not fb.active or fb.dodged: continue
             # Stunned by the blaster, a shot stacks; in a blaster flinch, it is judged afresh.  Any
@@ -8679,6 +8715,9 @@ class SimCore:
         if piloted:
             self.enemy.pilot = PhantomPad()
             self.enemy.ease_for_newcomer(0.0)
+            if getattr(self.rules, 'prowls', False):        # the HUNT's: a Phantom with moves of its own
+                self.enemy.prowl, self.enemy.pilot = prowl.Prowl(), prowl.ProwlPad()
+                self.enemy.stun_scale = HUNT_STUN_SCALE
             if sum(seat.role == Seat.PHANTOM for seat in self.seats) > 1:
                 self.rival = ChaserEnemy(SPAWN_X - 230, GROUND_Y, 0, eid=2, auto_traverse=False)   # in from the edge
                 self.rival.rng = self.rng
@@ -9188,6 +9227,7 @@ class SimCore:
                 p.invincible = HIT_INVINCIBLE_FRAMES
             for e in self.phantoms():
                 if (not e.active or e.stunned > 0 or e.buried or e.eid in gate.zapped
+                        or (e.prowl is not None and e.prowl.untouchable(e))
                         or not beam.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                             e.width, e.height))):
                     continue
@@ -9239,7 +9279,9 @@ class SimCore:
         one hunted in a Reversal is the runner's to strike, as with the city's guns."""
         frame = self.frame
         for bed in self.world.obstacles:
-            if bed.otype != 'hazard' or bed.beat is None or not bed.active:
+            if bed.otype != 'hazard' or not bed.active:
+                continue
+            if bed.beat is None and not any(e.prowl is not None for e in self.phantoms()):
                 continue
             bed.now = frame
             if not bed.live(frame):
@@ -9247,6 +9289,15 @@ class SimCore:
             sprang = not bed.live(frame - 1)
             hurts = bed.get_rect().inflate(-10, -8)
             for e in self.phantoms():
+                if e.prowl is not None:             # a hunting player's: spikes are spikes, but to a pounce
+                    if (e.eid not in bed.spiked and not e.prowl.untouchable(e) and hurts.colliderect(pygame.Rect(
+                            int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height))):
+                        bed.spiked.add(e.eid)
+                        e.prowl.spiked(e)
+                        self.sound.play('enemy_hit')
+                        self.particles.emit(bed.x, hurts.top, 18, (255, 90, 120), speed=(2, 7), life=(12, 26),
+                                            size=(2, 5), angles=(-160, -20))
+                    continue
                 if (not e.active or e.buried or e.fleeing > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
                         or not hurts.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                              e.width, e.height))):
@@ -9438,7 +9489,7 @@ class SimCore:
                 bodies = self.pilot_bodies()
                 k = [s for s in seats if s.role == Seat.PHANTOM].index(seat)
                 if k < len(bodies):
-                    bodies[k].pilot = PhantomPad.read(keys, seat.keys)
+                    bodies[k].pilot = type(bodies[k].pilot).read(keys, seat.keys)
                 seat.keys = keys
         self._chase(events)
         self._haunt()
@@ -9747,8 +9798,8 @@ class SimCore:
         if self.rules is None and e is not None and e.fleeing > 0 and e.pilot is None and e.hunter is self.player:
             self.camera.follow(e.world_x, self.player.scroll_speed, REVERSAL_HOLD_AT)
         else:
-            self.camera.follow(self.player.world_x, self.player.scroll_speed,
-                               SPAWN_X if self.rules is None else self.rules.lead_at)
+            x, at = (self.player.world_x, SPAWN_X) if self.rules is None else self.rules.look(self)
+            self.camera.follow(x, self.player.scroll_speed, at)
         if self.heli_bomber:
             self.heli_bomber.place(self.camera.x)
         self._update_rubble()
@@ -9902,6 +9953,8 @@ class SimCore:
         what has run its tell to pass."""
         self.haunt_events = []
         for e in self.pilot_bodies():
+            if e.prowl is not None:
+                continue                    # no Eye and no Dread: its moves are its body's
             pad = e.pilot
             lo, hi = VERSUS_EYE_MARGIN, WIDTH - VERSUS_EYE_MARGIN
             e.eye[0] = max(lo, min(hi, e.eye[0] + pad.eye[0] * VERSUS_EYE_SPEED))
@@ -13380,13 +13433,13 @@ class Game:
         foot = (text_surface(f"Best: {best:,} pts", 30, NEON_YELLOW) if best is not None
                 else text_surface("Not hunted yet", 28, (150, 150, 165)))
         self._draw_card_body('hunt', card, self.HUNT_RGB, chosen, "You are the Phantom",
-                             [f"{HUNT_ROUND_S:g} s to catch all you can;", "a runner caught comes back."], foot)
+                             [f"{HUNT_ROUND_S:g} s to catch all you can;", "every catch readies your moves."], foot)
         card, chosen = cards['learn'], self._mode_choice == 'learn'
         self._card_frame(card, self.LEARN_RGB, chosen)
         title = self.card_title("LEARN THE PHANTOM", self.LEARN_RGB, card)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-        self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "One move at a time",
-                             ["Every move it has, on a", "bot runner: then catch it."], None)
+        self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "Its moves in versus",
+                             ["One at a time, on a bot", "runner: then catch it."], None)
         bar, chosen = self._hunt_bar(), self._mode_choice == 'runners'
         colour = NEON_CYAN
         self._card_frame(bar, colour, chosen)

@@ -16,7 +16,7 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import (BLASTER_BURST_HOLD_FRAMES, BLASTER_POINT_BLANK_PX, BLASTER_ROUND_GAP_FRAMES, DASH_CHAIN_FRAMES, DOWNDRAFT_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
+from phantom_chase.tuning import (HUNT_DIVE_MARK_FRAMES, HUNT_STEALTH_SEEN_PX, BLASTER_BURST_HOLD_FRAMES, BLASTER_POINT_BLANK_PX, BLASTER_ROUND_GAP_FRAMES, DASH_CHAIN_FRAMES, DOWNDRAFT_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
                                   VERSUS_EDGE_PX, VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
                                   VERSUS_EYE_MARGIN, VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
 from phantom_chase.screen import WIDTH
@@ -167,10 +167,18 @@ class RunnerBot:
         p = seat.player
         world = sim.world
         phantoms = [e for e in sim.phantoms() if e.active] if hasattr(sim, 'phantoms') else [sim.enemy]
-        behind = [p.world_x - e.world_x for e in phantoms]
+        behind = [p.world_x - e.world_x for e in phantoms if not self._unseen(p, e)]
         chaser = min((g for g in behind if g > -60), default=9999.0)
         return {'gap': gap_ahead(p, world.platforms), 'wall': wall_ahead(p, world.platforms, world.obstacles),
                 'ground': p.on_ground, 'chaser': chaser}
+
+    @staticmethod
+    def _unseen(p, e):
+        """A hunting Phantom in its stealth: nothing to run from until it is right there."""
+        prowl = getattr(e, 'prowl', None)
+        return prowl is not None and prowl.hidden(e) and abs(p.world_x - e.world_x) > HUNT_STEALTH_SEEN_PX
+
+    SHOT_READ_PX = 260              # a hunting Phantom's shot this near is jumped, if it is read
 
     def __call__(self, sim, seat):
         if self._frame is not None and sim.frame < self._frame:
@@ -239,6 +247,19 @@ class RunnerBot:
                     self._reads[key] = read < self.DODGE_BASE + self.DODGE_KIT * t['kit']
                 if self._reads[key] and e.erupt_x > p.world_x:
                     held.add(BACK)
+            # a hunting Phantom's shot, coming along the street: jumped, if this bot reads it.  Its level
+            # is the share it reads: EASY few, HARD most
+            if getattr(e, 'prowl', None) is not None:
+                for fb in e.fireballs:
+                    away = (p.world_x - fb.x) * (1 if fb.vx > 0 else -1)
+                    key = ('shot', getattr(fb, 'number', 0), 0)
+                    if not fb.active or not 0 < away < self.SHOT_READ_PX or abs(fb.y - (p.y - p.height / 2)) > 40:
+                        continue
+                    if key not in self._reads:
+                        read = random.Random(f"shot:{self.level}:{self.seed}:{key[1]}").random()
+                        self._reads[key] = read < self.DODGE_KIT * t['kit']
+                    if self._reads[key] and p.on_ground:
+                        fingers.tap(JUMP, 10)
         if len(self._reads) > 64:
             self._reads.clear()
 
@@ -459,6 +480,75 @@ class PhantomBot:
         _, _, tell, lead, key = next(p for p in self.PLANS if p[0] == kind)
         self._aiming = 0
         return (kind, tell, lead, key, rng.uniform(-t['aim'], t['aim']))
+
+
+PROWLER = {
+    #          thinks every  misses a jump  pounces from up to (px)  uses a move that would help (a think)
+    'easy':   dict(think=24, miss=0.35, pounce=230, use=0.05),
+    'normal': dict(think=10, miss=0.12, pounce=170, use=0.25),
+    'hard':   dict(think=3, miss=0.0, pounce=135, use=0.9),
+}
+
+
+class ProwlerBot:
+    """The hunt's Phantom played by the game: what measures whether playing it better catches more
+    (tools and tests; in the hunt itself a person plays it).  It reads the run as a player sees it:
+    jumps what the street puts in its way, and uses each move where it would pay."""
+
+    role = 'phantom'
+
+    def __init__(self, level='normal', seed=0):
+        self.level, self.seed, self.t = level, seed, PROWLER[level]
+        self._rng = random.Random(f"prowler:{level}:{seed}")
+        self._fingers = _Fingers()
+        self._think = self._blind = 0
+        self._met = False                   # what is ahead has been judged once: jumped or fumbled
+
+    def __call__(self, sim, seat, body):
+        t, rng, fingers, e = self.t, self._rng, self._fingers, body
+        ahead = [s.player for s in sim.runners if s.player.world_x > e.world_x - 20]
+        held = set()
+        if e.phase_shift_active:
+            # under the street until it is ahead of one by what they run while it comes up
+            due = any(-15 < e.world_x - (q.world_x + q.vx * (HUNT_DIVE_MARK_FRAMES + 3)) < 60 for q in ahead)
+            if e.prowl.diving and not (due and (self.level != 'easy' or rng.random() < 0.3)):
+                held.add(BOMB)
+            return Held(fingers.held(held))
+        spikes = min((o.get_rect().left - e.world_x for o in sim.world.obstacles
+                      if o.active and o.otype == 'hazard' and o.get_rect().right > e.world_x), default=HORIZON)
+        spikes = min([spikes] + [f.left - e.world_x for f in sim.rubble if f.armed and f.right > e.world_x])
+        coming = min(gap_ahead(e, sim.world.platforms), wall_ahead(e, sim.world.platforms, sim.world.obstacles),
+                     spikes)
+        near = 40 + 7 * abs(e.vx)
+        if self._blind:
+            self._blind -= 1
+        elif coming < near and e.on_ground:
+            if rng.random() < t['miss']:
+                self._blind = 30
+            else:
+                fingers.tap(JUMP)
+        elif not e.on_ground and e.vy > 2 and e.air_jumps and coming < 30:
+            fingers.tap(JUMP)
+        if self._think:
+            self._think -= 1
+        elif ahead:
+            self._think = t['think']
+            q = min(ahead, key=lambda q: q.world_x)
+            gap, level = q.world_x - e.world_x, abs(q.y - e.y) < 60
+            clear = coming > min(gap, 200)
+            ready = lambda move: e.prowl.ready(e, move)
+            if 30 < gap < t['pounce'] and level and clear and ready('pounce'):
+                fingers.tap(DASH)
+            elif rng.random() < t['use']:
+                if gap > 300 and ready('rage'):
+                    fingers.tap(CALL)
+                elif 60 < gap < 260 and ready('dive') and e.current_ability is None:
+                    fingers.tap(BOMB, 4)
+                elif 90 < gap < 600 and level and clear and ready('shot'):
+                    fingers.tap(SHOOT)
+                elif gap < 260 and ready('stealth') and e.current_ability is None:
+                    fingers.tap(EYE_DOWN)
+        return Held(fingers.held(held))
 
 
 def make(role, level, seed):

@@ -29,7 +29,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | **B** | **Needed for the update** | | |
 | 4 | #51 "Out of memory" crash on pause | Me | A crash; a small fix |
 | 5 | #52 Enter does nothing on the main menu and on pause | Me | The first key a new player presses; a small fix |
-| 6 | #42 Playing as the Phantom (with #6, #8, #32) | You (answer), then me | The weakest part, and new in this update |
+| 6 | #42 Playing as the Phantom (with #6, #8, #32): rebuilt in HUNT | You (play it), then me (versus) | The weakest part, and new in this update |
 | 7 | #53 Online can't connect over the internet (with #5) | You (decide) | A button that can't do what it says |
 | 8 | #54 A new player's first minutes (with #21, #23) | Me, then you | Where players leave |
 | 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
@@ -56,7 +56,7 @@ Clearing up: #38.
     - All tests: 2992 passed, 3 failed: the holdback measure (#25), the Store screenshot moments (#17), and the README's version line (#56).
   - **Check:** does the order match what matters to you?
 
-- [ ] **#57 Clean the repo, then the improvements**: NEEDS YOU (check-in before #42), asked 25 Dec
+- [ ] **#57 Clean the repo, then the improvements**: NEEDS YOU (decide on the old commits), asked 25 Dec
   - **Asked:** remove CLAUDE.md and `.claude` from the repo, remove the home address from the repo, then start the improvements with playing as the Phantom (#42). Check in once after the first two, before starting on the Phantom.
   - **Done:** CLAUDE.md and `.claude` are out of the repo; the copies on this laptop stay. The detail in #49 is out of every commit on `main`.
     - Still there: GitHub keeps the replaced commits, and they can be opened by id. Older commits still hold CLAUDE.md and `.claude`.
@@ -248,7 +248,7 @@ Clearing up: #38.
     - The packaged game ran for 12 s with a throwaway save folder and didn't crash.
   - **Check:** send it. Your friends will see Windows' "unrecognised app" warning, because the installer isn't signed. Pass on anything they report.
 
-- [ ] **#42 Playing as the Phantom is flawed**: NEEDS YOU (answer, then approve a design), noted 30 Nov
+- [ ] **#42 Playing as the Phantom is flawed**: NEEDS YOU (play HUNT), noted 30 Nov
   - **Your note:** "playing w phantom is really flawed and seems poorly designed, not nearly on par w playing as droid. needs a major rework/redesign/reengineering."
   - This covers the HUNT mode (#6) and the Phantom's side of versus.
   - **Done: a diagnosis** (no code changed). Hunts were played headlessly, 3 rounds each, with five kinds of Phantom player against EASY, NORMAL and HARD runners. Frames and numbers are in `phantom_chase_iterations/20-phantom-play/diagnosis/`.
@@ -264,7 +264,16 @@ Clearing up: #38.
     - Give it stakes: the street blocks and trips it too.
     - Tune it so better play catches more.
     - Versus then takes the same Phantom.
-  - **Answer:** what moment felt worst when you played it?
+  - **25 Dec:** you said go on this direction. **Built in HUNT**, for you to play. Versus is unchanged; it follows once you like this one.
+    - **The screen is yours.** The camera follows the Phantom, with the runners ahead. One who leaves the screen got away and scores nothing. Only your catches score.
+    - **Five moves, one button each:** pounce (Shift), a charged shot that slows (F), rage through walls (B), a dive under the street (Q, held), stealth (Down). The second cursor is gone. Every catch brings all five back.
+    - **The street counts.** Walls stop you, pits and spikes cost you time. A runner's bolt staggers you for a third of a second, then you have two seconds' grace.
+    - **On screen:** your moves and their buttons along the top, brackets round a runner your pounce would reach, a column over a dive that lights up when it would hit, GETTING AWAY under a runner near the edge.
+    - **Better play now catches more.** Bot players with 2 NORMAL runners, average of 4 rounds: doing nothing 0, a beginner 1.2, a decent player 4.0, a strong one 8.8. It was 1 / 35 / 1.
+    - Fixed on the way: with two runners, a dive could catch the wrong one.
+    - Frames and numbers: `phantom_chase_iterations/22-hunt-rebuild/`.
+  - **Check:** play PLAY > HUNT a few times, on EASY and NORMAL. Is it fun? Are five moves too many? Is NORMAL too hard at first?
+  - **Not done yet:** versus, and LEARN THE PHANTOM, which still teaches the versus moves (its card now says so). HUNT teaches its own on the opening screen.
 
 - [ ] **#2 Cha-ching on purchases**: NEEDS YOU (listen), asked 23 Nov
   - **Asked:** a cha-ching sound when anything is bought or upgraded in the shop.

@@ -35,6 +35,10 @@ class VersusRules:
         self.events = []            # this step's: ('snare', seat), ('out', seat, how)
         self.over = None            # 'phantom' (every runner out) or 'runners' (the clock ran out)
 
+    def look(self, sim):
+        """What the camera follows, and how far from the screen's left it is held: the runner furthest on."""
+        return sim.player.world_x, self.lead_at
+
     # ---- each step -----------------------------------------------------------------------
     def before(self, sim):
         self.events = []
@@ -59,9 +63,7 @@ class VersusRules:
                    DOWN if p.health <= 0 else
                    EDGE if p.world_x + p.width / 2 < cam.x + VERSUS_EDGE_PX else None)
             if how is not None:
-                seat.out = how
-                seat.out_at = self.frames
-                self.events.append(('out', sim.seats.index(seat), how))
+                self._put_out(sim, seat, how)
                 sim.sound.play('death')
                 sim.particles.emit(p.world_x, p.y - p.height // 2, 24, (255, 60, 110),
                                    speed=(2, 8), life=(15, 35), size=(2, 6))
@@ -69,6 +71,11 @@ class VersusRules:
             self.over = 'phantom'
         elif self.frames >= self.round_frames:
             self.over = 'runners'
+
+    def _put_out(self, sim, seat, how):
+        seat.out = how
+        seat.out_at = self.frames
+        self.events.append(('out', sim.seats.index(seat), how))
 
     # ---- runners on one another ----------------------------------------------------------
     def _runners_meet(self, sim, runners):

@@ -64,7 +64,12 @@ Clearing up: #38.
     - A clean catch raises a chain that multiplies the score: the right move for that runner, and not the one you just used. A miss lowers it.
     - Runners come in kinds: one with a dash, a gunner, a shield, a flyer, and a gold mark that leaves soon. They frighten when they see a catch, and go back for one who is down.
     - It ends in a frenzy, where SHOT calls down the helicopter's bomb. A chain still on at 0:00 plays on until it breaks. Ranks D to S+.
-  - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6. Round 2 is built from round 1's review and is being judged.
+  - **Done, round 3:** built from round 2's review.
+    - Each kind has one best move, and a catch made with it is PERFECT: four times the points and two steps on the chain. The wrong move takes a step off.
+    - Runners hunted for too long make a break for the edge of the screen, and one that gets away costs a step. One with a dash ready also dodges shots.
+    - Every hunt has a twist part-way through (a convoy, an airlift, a wall of shields, or two gold marks), and the kinds come in a different order each time.
+    - The Phantom grows and darkens as the chain builds, and frightened runners look back, scream and drop things.
+  - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6, round 2 7.1. Round 3 is being judged.
   - **Pad:** RT or LT pounce, X shot, stick or D-pad down (or Y) dive, B vanish, RB nightmare, A jump, stick left turn back.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** nothing yet. It is being judged and will change; try it any time in PLAY > HUNT.

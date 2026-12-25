@@ -1038,25 +1038,40 @@ HUNT_FEAR_PACE = 1.5            # they saw one of them caught
 HUNT_DOWN_PACE = 0.3            # knocked down, getting up
 HUNT_DOWN_FRAMES = 60
 HUNT_SIGHT_PX = 640             # they can notice it this near
-HUNT_LOST_FRAMES = 24           # out of their sight (vanished, or under the street) this long, they calm down
-HUNT_FEAR_PX = 300              # a catch frightens everyone this near
+HUNT_LOST_FRAMES = 54           # out of their sight (vanished, or under the street) this long, they calm down
+HUNT_FEAR_PX = 230              # a catch frightens everyone this near...
+HUNT_FEAR_CHAIN_PX = 32         # ...and this much further for each step of the chain: at x7 and up, the street
+HUNT_SCATTER = (0.75, 1.3)      # ...and they bolt, no two at the same pace: a share of the one above
 HUNT_FEAR_DOWN = 0.25           # ...and this share of them falls over
-HUNT_HELP_PX = 300              # one who sees another down this near goes back for them...
+HUNT_HELP_PX = 220              # one who sees another down this near goes back for them...
 HUNT_HELP_PACE = 0.45           # ...slowing to this as they come up...
 HUNT_HELP_FRAMES = 2            # ...and has them up this many times as fast, once beside them
 HUNT_REAR_PACE = 0.9            # a shield keeps to the back of the pack: its pace, with others by it
 HUNT_PREY = {                   # notice: frames in sight until they know; dodge: frames to answer a pounce;
-    'easy':   {'notice': 45, 'dodge': 11, 'dash_s': 3.6, 'aim': 52, 'fear_s': 2.2, 'chain_s': 6.5},
-    'normal': {'notice': 24, 'dodge': 7, 'dash_s': 2.4, 'aim': 38, 'fear_s': 1.5, 'chain_s': 5.5},
-    'hard':   {'notice': 14, 'dodge': 5, 'dash_s': 1.8, 'aim': 28, 'fear_s': 1.0, 'chain_s': 4.6},
-}                               # dash_s: their dash's recharge; aim: a gunner's; chain_s: how long your chain lasts
+    'easy':   {'notice': 36, 'dodge': 10, 'dash_s': 2.6, 'aim': 52, 'fear_s': 1.8, 'chain_s': 6.5, 'nerve_s': 5.0},
+    'normal': {'notice': 14, 'dodge': 6, 'dash_s': 1.6, 'aim': 36, 'fear_s': 1.2, 'chain_s': 5.5, 'nerve_s': 3.4},
+    'hard':   {'notice': 6, 'dodge': 4, 'dash_s': 1.1, 'aim': 25, 'fear_s': 0.7, 'chain_s': 4.6, 'nerve_s': 2.4},
+}                               # dash_s: their dash's recharge; aim: a gunner's; chain_s: how long your chain lasts;
+                                # nerve_s: how long one stands being hunted before it makes a break for it
+HUNT_BREAK_PACE = 2.3           # a break: flat out, faster than the Phantom, with nothing ready.  Off the screen's
+                                # right, it has escaped, and the chain is a step down
+HUNT_SEEN_PX = 130              # an ambush with another of them this near it is seen: no clean catch, and they are ready
+HUNT_SPOILED_S = 2.0            # dodged, or off a shield: a pounce at the same one this soon is no clean catch
+HUNT_BAIT_FRAMES = 80           # a runner's dash is just spent for this long: the time to take it
 HUNT_KINDS = {                  # how often each kind comes, by level, once it has come in at all (HUNT_FROM_S)
     'easy':   {'runner': 6, 'gunner': 1, 'shield': 2, 'flyer': 2},
     'normal': {'runner': 4, 'gunner': 3, 'shield': 2, 'flyer': 2},
     'hard':   {'runner': 3, 'gunner': 3, 'shield': 3, 'flyer': 2},
 }
-HUNT_FROM_S = {'runner': 0.0, 'gunner': 6.0, 'shield': 16.0, 'flyer': 23.0}    # s into the round each first comes
-HUNT_MARK_S = (28.0, 48.0)      # a MARK comes in at each of these
+HUNT_FROM_S = (6.0, 14.0, 21.0)     # s into the round the other three kinds first come, in an order of the round's own
+HUNT_MARK_S = ((22.0, 30.0), (46.0, 54.0))      # a MARK comes in some time in each of these
+HUNT_TWIST_S = (33.0, 54.0)     # each hunt has a twist of its own, announced as it opens, for this part of it:
+HUNT_TWISTS = {                 # how often each kind comes then ('gold': two marks at once, instead)
+    'convoy': {'gunner': 6, 'runner': 2},
+    'airlift': {'flyer': 6, 'runner': 2},
+    'wall': {'shield': 6, 'gunner': 1, 'runner': 1},
+    'gold': None,
+}
 HUNT_MARK_LASTS_S = 14.0        # ...and is gone this long after
 HUNT_FRENZY_S = 18.0            # the last of the round: catches count double, moves come back faster
 HUNT_FRENZY_POINTS = 2
@@ -1101,7 +1116,7 @@ HUNT_VANISH_AHEAD = 300
 HUNT_VANISH_S = 2.0
 HUNT_AMBUSH_TAG_FRAMES = 40     # a pounce this soon after it is still an ambush
 HUNT_TERROR = 100               # NIGHTMARE: this much terror
-HUNT_TERROR_CATCH = 1           # ...a catch is worth...
+HUNT_TERROR_CATCH = 0           # ...a catch is worth...
 HUNT_TERROR_CLEAN = 4           # ...and this much more, a clean one
 HUNT_TERROR_SMASH = 2           # ...and a wall gone through
 HUNT_NIGHTMARE_S = 6.0
@@ -1119,6 +1134,8 @@ HUNT_POINTS = {'runner': 50, 'gunner': 80, 'shield': 80, 'flyer': 100, 'mark': 3
 HUNT_CHAIN_BURN = 0.06           # ...and each step up it burns this share quicker: a long chain is hard to hold
 HUNT_CHAIN_MAX = 10             # a CLEAN catch adds 1 to it: the right move for that runner, and not the last one used
 HUNT_CLEAN_POINTS = 2           # ...and scores this many times as much
+HUNT_PERFECT_POINTS = 4         # a PERFECT one, the best move there is for its kind, scores this many times...
+HUNT_PERFECT_STEPS = 2          # ...and is worth this many steps
 HUNT_SLOPPY_S = 0.25            # any other catch only gives back this share of the chain's time
 HUNT_MISS_S = 0.2               # a move that catches no one costs a step of it, and this share of its time
 HUNT_LAST_SHARE = 0.8           # the clock out with a chain on: it goes on until the chain breaks, and each

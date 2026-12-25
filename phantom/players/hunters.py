@@ -7,6 +7,7 @@ run as a person reads the screen, a few frames late, and holds the hunt's keys.
     vanisher  vanishes, and a pounce at who comes
     cycler    whichever move is back, never looking at the street
     beginner  one move at a time, slowly, the wrong one a third of the time
+    backward  the hunter, taking every "!" for its opposite
     hunter    the right move for each runner, and not the last one used
 """
 
@@ -16,13 +17,13 @@ from collections import deque
 import pygame
 
 from phantom_chase import prowl
-from phantom_chase.prey import FLYER
+from phantom_chase.prey import FLYER, GUNNER
 from phantom_chase.tuning import HUNT_ERUPT_HALF
 
 JUMP, BACK, DASH, SHOT, VANISH, SUPER, DIVE = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f,
                                                pygame.K_b, pygame.K_q, prowl.DIVE_KEY)
-NAMES = ('idle', 'mash', 'pouncer', 'aimed', 'shooter', 'diver', 'vanisher', 'cycler', 'beginner', 'hunter')
-LATE = {'beginner': 22, 'hunter': 11}
+NAMES = ('idle', 'mash', 'pouncer', 'aimed', 'shooter', 'diver', 'vanisher', 'cycler', 'beginner', 'backward', 'hunter')
+LATE = {'beginner': 22, 'hunter': 11, 'backward': 11}
 
 
 class Hunter:
@@ -125,6 +126,9 @@ class Hunter:
                 return None
         return None
 
+    def _backward(self, sim, e, w, seen):
+        return self._hunter(sim, e, w, [r if r[8] or r[2] == 'down' else (*r[:3], False, r[4], not (r[5] or r[3]), *r[6:]) for r in seen])
+
     def _hunter(self, sim, e, w, seen):
         """A clean catch when there is one to be made, any catch when the chain is running out."""
         rules = sim.rules
@@ -171,11 +175,12 @@ class Hunter:
         if ready and not aloft and last != prowl.DIVE and 120 < x < 620 and w.ready(e, prowl.DIVE):
             self.quiet = 4
             return {DIVE}
-        if ready and last != prowl.SHOT and x < 560 and w.ready(e, prowl.SHOT):
+        if ready and (shield or kind == GUNNER) and last != prowl.SHOT and x < 560 and w.ready(e, prowl.SHOT):
             self.tap(SHOT)
             self.quiet = 14
             return None
-        if last != 'ambush' and w.ready(e, prowl.VANISH) and (ready or x > 420 or last == prowl.POUNCE):
+        if last != 'ambush' and w.ready(e, prowl.VANISH) and (ready or x > 420 or last == prowl.POUNCE) \
+                and not any(0 < abs(r[6] - x) < 130 for r in near):
             self.tap(VANISH)
             self.quiet = 18
         return None

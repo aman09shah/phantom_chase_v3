@@ -7,7 +7,7 @@ round by round (CHECKLIST #60).
 
 One timed round.  Every catch joins a chain, and a CLEAN one adds one to what the chain multiplies:
 the right move for that runner (a pounce at one with nothing ready, anything else at one with a "!"),
-and not the move just used.  Any other catch only buys the chain some time, and a move that catches
+and not the move just used.  A PERFECT one, the best way there is to take its kind, adds two, and the wrong move takes one off.  Any other catch only buys the chain some time, and a move that catches
 no one costs it some.  A catch gives the pounce straight back and frightens whoever saw it, so one
 leads into the next.  The night builds: the kinds come in one at a time, a MARK comes and goes, the
 last HUNT_FRENZY_S are a FRENZY, and a chain still on when the clock runs out plays itself out.
@@ -22,30 +22,35 @@ from collections import Counter, namedtuple
 import pygame
 
 from phantom_chase import prey as preys, prowl as prowls
-from phantom_chase.prey import DOWN, MARK
+from phantom_chase.prey import ALERT, DOWN, FLYER, GUNNER, MARK, RUNNER, SHIELD
 from phantom_chase.prowl import DIVE, NIGHTMARE, POUNCE, SHOT
 from phantom_chase.screen import WIDTH
-from phantom_chase.tuning import (BASE_SCROLL_SPEED, DIFFICULTY, FULL_SPEED_MULT, HUNT_AWAY_PX, HUNT_BOLT_REACH,
-                                  HUNT_CHAIN_BURN, HUNT_CHAIN_MAX, HUNT_CLEAN_POINTS, HUNT_ERUPT_HALF, HUNT_ERUPT_HEIGHT, HUNT_FEAR_PX,
+from phantom_chase.tuning import (BASE_SCROLL_SPEED, DIFFICULTY, FULL_SPEED_MULT, HUNT_AWAY_PX, HUNT_BAIT_FRAMES, HUNT_BOLT_REACH,
+                                  HUNT_CHAIN_BURN, HUNT_CHAIN_MAX, HUNT_CLEAN_POINTS, HUNT_ERUPT_HALF, HUNT_ERUPT_HEIGHT, HUNT_FEAR_CHAIN_PX,
+                                  HUNT_FEAR_PX,
                                   HUNT_FRENZY_HASTE, HUNT_FRENZY_POINTS, HUNT_FRENZY_S, HUNT_FROM_S, HUNT_HELP_PX, HUNT_KINDS, HUNT_LAST_SHARE,
                                   HUNT_MARK_LASTS_S, HUNT_MARK_S, HUNT_MISS_S, HUNT_NIGHTMARE_REACH,
-                                  HUNT_PACE, HUNT_PACK_FAR, HUNT_PACK_NEAR, HUNT_PHANTOM_AT, HUNT_POINTS,
+                                  HUNT_PACE, HUNT_PACK_FAR, HUNT_PACK_NEAR, HUNT_PERFECT_POINTS, HUNT_PERFECT_STEPS, HUNT_PHANTOM_AT, HUNT_POINTS,
                                   HUNT_POUNCE_BACK, HUNT_POUNCE_CATCH, HUNT_POUNCE_FRAMES, HUNT_POUNCE_PACE,
                                   HUNT_POUNCE_REACH, HUNT_POUNCE_TELL_FRAMES, HUNT_POUNCE_UP, HUNT_PREY,
-                                  HUNT_RESPAWN_S, HUNT_ROUND_S, HUNT_RUNNERS_DEFAULT, HUNT_SHOT_HIT, HUNT_SHOT_REACH, HUNT_SHOT_SPEED,
-                                  HUNT_SLOPPY_S, HUNT_STRIKE_FALL_FRAMES, HUNT_STRIKE_PX, HUNT_SWIPE_REACH,
+                                  HUNT_RESPAWN_S, HUNT_ROUND_S, HUNT_RUNNERS_DEFAULT, HUNT_SEEN_PX, HUNT_SHOT_HIT, HUNT_SHOT_REACH, HUNT_SHOT_SPEED,
+                                  HUNT_SLOPPY_S, HUNT_SPOILED_S, HUNT_STRIKE_FALL_FRAMES, HUNT_STRIKE_PX, HUNT_SWIPE_REACH,
                                   HUNT_TERROR, HUNT_TERROR_CATCH, HUNT_TERROR_CLEAN, HUNT_TERROR_SMASH,
-                                  HUNT_TOGETHER, HUNT_TURNED_AT, HUNT_TWIN_AHEAD, HUNT_TWIN_LUNGE, HUNT_VANISH_AHEAD,
+                                  HUNT_TOGETHER, HUNT_TURNED_AT, HUNT_TWIN_AHEAD, HUNT_TWIN_LUNGE, HUNT_TWIST_S, HUNT_TWISTS, HUNT_VANISH_AHEAD,
                                   SPEED_RAMP_MAX, SPEED_RAMP_SCALE)
 from phantom_chase.versus import CAUGHT, FPS, VersusRules
 
 TIME = 'time'                       # how a hunt is over: its clock ran out
-AWAY = 'away'                       # how a runner went out, besides caught
+AWAY = 'away'                       # how a runner went out, besides caught: it escaped...
+LEFT = 'left'                       # ...or was run past, which is nothing to it: it joins the pack again
 AMBUSH = 'ambush'                   # a pounce out of a vanishing
 WAYS = (POUNCE, SHOT, DIVE, AMBUSH, NIGHTMARE)      # the ways to catch one
 GROUND_Y = 620.0
+# The best way to take each kind (a runner's: just after its dash is spent)
+BEST = {RUNNER: POUNCE, GUNNER: DIVE, SHIELD: SHOT, FLYER: POUNCE, MARK: AMBUSH}
+CLEAN, PERFECT = 1, 2
 
-Catch = namedtuple('Catch', 'frame seat kind way chain points clean')
+Catch = namedtuple('Catch', 'frame seat kind way chain points clean')     # clean: 0, CLEAN or PERFECT
 
 
 def full_speed(difficulty):
@@ -54,11 +59,11 @@ def full_speed(difficulty):
         1.0 + SPEED_RAMP_MAX * (1.0 - math.exp(-max(0.0, difficulty) / SPEED_RAMP_SCALE)))
 
 
-def catch_points(kind, chain, level, frenzy=False, clean=False):
+def catch_points(kind, chain, level, frenzy=False, clean=0):
     """What a catch scores: its kind's points, times the chain it is in and the level's share, and
     more in the frenzy and for a clean one."""
     return round(HUNT_POINTS[kind] * chain * (HUNT_FRENZY_POINTS if frenzy else 1)
-                 * (HUNT_CLEAN_POINTS if clean else 1) * DIFFICULTY[level]['score'])
+                 * (1, HUNT_CLEAN_POINTS, HUNT_PERFECT_POINTS)[clean] * DIFFICULTY[level]['score'])
 
 
 class Bolt:
@@ -81,13 +86,13 @@ class HuntRules(VersusRules):
 
     prowls = True                   # SimCore gives the Phantom its hunting moves (prowl.Prowl)
 
-    def __init__(self, round_s=HUNT_ROUND_S, level='normal', seed=0):
+    def __init__(self, round_s=HUNT_ROUND_S, level='normal', seed=0, twist=None):
         super().__init__(round_s, teammates=True)
         self.level = level
         self.rng = preys.stream(seed)
         self.catches = []           # every Catch, in order
         self.points = 0
-        self.away = 0               # how many got away
+        self.away = 0               # how many escaped
         self.prey = {}              # seat number -> its Prey
         self.bots = {}              # ...and its bot
         self.back_at = {}           # seat number -> the frame another comes in at
@@ -96,7 +101,15 @@ class HuntRules(VersusRules):
         self.best_chain = 0
         self.bolts = []
         self.twin = None            # the nightmare's second body
-        self.marks_due = [round(s * FPS) for s in HUNT_MARK_S]
+        # This round's own: its twist, when its marks come, and the order the kinds first come in
+        self.twist = twist or self.rng.choice(sorted(HUNT_TWISTS))
+        marks = [HUNT_TWIST_S[0]] * 2 if self.twist == 'gold' else [self.rng.uniform(*span) for span in HUNT_MARK_S]
+        self.marks_due = [round(s * FPS) for s in marks]
+        others = [GUNNER, SHIELD, FLYER]
+        if level != 'easy':
+            self.rng.shuffle(others)
+        self.starts = dict(zip(others, HUNT_FROM_S))
+        self.twisted = False
         self.frenzied = False
         self.overtime = False       # the clock is out, and a chain is still on
         self.late = 0               # catches since it ran out
@@ -111,6 +124,10 @@ class HuntRules(VersusRules):
     @property
     def frenzy(self):
         return self.round_frames - self.frames <= HUNT_FRENZY_S * FPS
+
+    @property
+    def twisting(self):
+        return HUNT_TWIST_S[0] <= self.seconds() < HUNT_TWIST_S[1]
 
     @property
     def chain_for(self):
@@ -136,7 +153,9 @@ class HuntRules(VersusRules):
 
     def _bring_in(self, sim, i, x, kind=None):
         """Runner *i* in the round, fresh, at *x* or the first street after it."""
-        kind = kind or preys.kind_for(self.level, self.seconds(), self.rng, HUNT_KINDS, HUNT_FROM_S)
+        if kind is None:
+            now = self.twisting and HUNT_TWISTS[self.twist]
+            kind = preys.kind_for(self.seconds(), self.rng, now or HUNT_KINDS[self.level], {} if now else self.starts)
         was, seat = sim.seat, sim.seats[i]
         seat.owned_abilities = preys.loadout(kind)
         sim.seat = seat
@@ -166,6 +185,9 @@ class HuntRules(VersusRules):
         e, prowl = sim.enemy, sim.enemy.prowl
         prowl.full = full_speed(sim.difficulty)
         prowl.haste = HUNT_FRENZY_HASTE if self.frenzy else 1.0
+        if self.twisting and not self.twisted:
+            self.twisted = True
+            self.events.append(('twist', self.twist))
         self._come_in(sim)
         # The street is the hunter's: nothing on it for anyone to pick up, and the city's guns wait
         sim.world.coins, sim.world.powerups = [], []
@@ -218,13 +240,17 @@ class HuntRules(VersusRules):
             if seat.role != seat.RUNNER or seat.out or i in self.taken:
                 continue
             prey = self.prey[i]
-            gone = seat.player.world_x < cam.x - HUNT_AWAY_PX
-            if gone or prey.kind == MARK and prey.age > HUNT_MARK_LASTS_S * FPS and prey.mood != DOWN:
+            if seat.player.world_x < cam.x - HUNT_AWAY_PX:
+                self._put_out(seat, LEFT, i)
+                continue
+            late = prey.kind == MARK and prey.age > HUNT_MARK_LASTS_S * FPS and prey.mood != DOWN
+            if late or prey.breaking and seat.player.world_x > cam.x + WIDTH + 30:
                 self._put_out(seat, AWAY, i)
                 self.away += 1
+                self.chain = max(1, self.chain - 1) if self.chain_left else 0
                 p = seat.player
                 self.events.append(('away', i, prey.kind, p.world_x, p.y))
-                if not gone:
+                if late:
                     sim.particles.emit(p.world_x, p.y - 30, 24, (255, 220, 80), speed=(2, 8), life=(12, 26), size=(2, 5))
         for i, how in self.taken.items():
             sim.seats[i].out, sim.seats[i].out_at = how, self.frames
@@ -258,6 +284,7 @@ class HuntRules(VersusRules):
         prowl.lock = self._mark_one(sim, e)
         took = len(self.catches)
         was = e.phase_shift_active
+        self.up_through = [s.player for i, s in self._running(sim) if self._over(e, s.player)] if e.erupting else []
         prowl.turn(e, sim.world.platforms, sim.particles)
         for event in list(prowl.events):
             getattr(self, '_on_' + event[0], lambda *_: None)(sim, e, *event[1:])
@@ -335,16 +362,23 @@ class HuntRules(VersusRules):
         self.misses += 1
         if self.chain_left:
             self.chain_left = max(1, self.chain_left - round(HUNT_MISS_S * self.chain_for))
-            self.chain = max(1, self.chain - 1)
-            self.events.append(('miss', x, y))
+            self.chain, was = max(1, self.chain - 1), self.chain
+            self.events.append(('miss', x, y, was > self.chain))
+        else:
+            self.events.append(('miss', x, y, False))
 
     def _on_dive(self, sim, e):
         self.dive_took = 0
+        for i, seat in self._running(sim):          # what each has ready as it goes is what the catch is judged by
+            prey = self.prey[i]
+            prey.under = prey.answer(seat.player)
         sim.sound.play('stealth')
 
     def _on_risen(self, sim, e):
         if not self.dive_took:
             self.miss(e.world_x, e.y)
+        for prey in self.prey.values():
+            prey.under = None
 
     def _on_mark(self, sim, e):
         sim.sound.play('phantom_tell')
@@ -380,13 +414,18 @@ class HuntRules(VersusRules):
                                size=(2, 5))
         self.twin = None
 
+    up_through = ()
+
+    def _over(self, e, p):
+        """Is *p* where a dive is coming up?"""
+        return abs(p.world_x - e.erupt_x) <= HUNT_ERUPT_HALF[self.level] and p.y > GROUND_Y - HUNT_ERUPT_HEIGHT
+
     # ---- it, and each of them --------------------------------------------------------------
     def _meet(self, sim, e, i, seat):
         prowl, p, prey = e.prowl, seat.player, self.prey[i]
         dx, dy = abs(p.world_x - e.world_x), abs((p.y - p.height / 2) - (e.y - e.height / 2))
         if e.phase_shift_active:
-            half = HUNT_ERUPT_HALF[self.level]
-            if e.erupting and abs(p.world_x - e.erupt_x) <= half and p.y > GROUND_Y - HUNT_ERUPT_HEIGHT:
+            if e.erupting and self._over(e, p):
                 self.catch(sim, e, i, DIVE)
             return
         if e.stunned > 0:
@@ -404,13 +443,15 @@ class HuntRules(VersusRules):
             if p.dash_timer > 0:
                 if prowl.prey is p:                     # out of its way: the leap goes on past
                     prowl.prey = None
+                    prey.spoiled = round(HUNT_SPOILED_S * FPS)
                     self.events.append(('dodged', i, p.world_x, p.y))
                     sim.sound.play('static_click')
                 return
             if max(dx, dy) < HUNT_POUNCE_CATCH:
                 if prey.shield:
-                    prey.shield = False
+                    prey.shield, prey.spoiled = False, round(HUNT_SPOILED_S * FPS)
                     prey.knock(34)
+                    self.miss(e.world_x, e.y)
                     prowl.bounced(e)
                     self.events.append(('bounced', i, p.world_x, p.y))
                     sim.sound.play('smash')
@@ -425,23 +466,39 @@ class HuntRules(VersusRules):
             self.events.append(('knocked', i, p.world_x, p.y))
             sim.sound.play('land')
 
-    @staticmethod
-    def right(prey, p, way):
-        """Is *way* the right move for this runner?  A pounce for one with nothing ready for it,
-        something else for one with a "!"; an ambush for anyone; a shot for one in the air."""
-        if way == AMBUSH:
-            return True
-        ready = prey.told or prey.answer(p)
+    def seen_by(self, sim, p):
+        """Who is near enough to *p* to see it ambushed: they must be on their feet."""
+        return [(self.prey[k], s.player) for k, s in self._running(sim)
+                if s.player is not p and self.prey[k].mood != DOWN and abs(s.player.world_x - p.world_x) < HUNT_SEEN_PX]
+
+    def grade(self, sim, prey, p, way):
+        """How good *way* is for this runner: 0, CLEAN (the right move) or PERFECT (the best, BEST).
+
+        A pounce is right for one with nothing ready, and anything else for one with a "!".  A shot
+        is right for one in the air (one with a dash is out of its way), a dive for two at once, and an ambush for one who is alone."""
+        ready = prey.told or prey.under or prey.answer(p)
         if way == POUNCE:
-            return not ready
-        return way in (SHOT, DIVE) and bool(ready)
+            just = prey.kind == RUNNER and p.dash_cooldown > p.dash_cooldown_max - HUNT_BAIT_FRAMES and p.dash_cooldown > 0
+            return 0 if ready or prey.spoiled else PERFECT if prey.aloft or just else CLEAN
+        if way == AMBUSH:
+            good = not self.seen_by(sim, p)
+        elif way == DIVE:
+            good = bool(ready) or len(self.up_through) > 1
+        else:
+            good = way == SHOT and bool(ready)
+        return 0 if not good else PERFECT if BEST[prey.kind] == way else CLEAN
 
     def catch(self, sim, e, i, way):
         """It has runner *i*, this *way*."""
         seat, prey, prowl = sim.seats[i], self.prey[i], e.prowl
         p = seat.player
-        clean = self.right(prey, p, way) and way != self.last_way
-        self.chain = min(HUNT_CHAIN_MAX, self.chain + clean) if self.chain_left else 1
+        clean = 0 if way == self.last_way else self.grade(sim, prey, p, way)
+        why = 'same' if way == self.last_way else 'seen' if way == AMBUSH else 'wrong'
+        if way == AMBUSH:
+            for other, q in self.seen_by(sim, p):       # they saw it: ready, and off
+                other.mood, other.noticed, other.lost, q.dash_cooldown = ALERT, other.t['notice'], 0, 0
+        step = (-1 if why == 'wrong' and way != NIGHTMARE else 0, 1, HUNT_PERFECT_STEPS)[clean]
+        self.chain = max(1, min(HUNT_CHAIN_MAX, self.chain + step)) if self.chain_left else 1
         self.best_chain = max(self.best_chain, self.chain)
         full = self.chain_for * HUNT_LAST_SHARE ** self.late
         self.late += self.overtime
@@ -450,17 +507,19 @@ class HuntRules(VersusRules):
         points = catch_points(prey.kind, self.chain, self.level, self.frenzy, clean)
         self.points += points
         self.catches.append(Catch(self.frames, i, prey.kind, way, self.chain, points, clean))
-        self.events.append(('catch', i, prey.kind, way, self.chain, points, p.world_x, p.y - p.height / 2, clean, way == self.last_way))
+        self.events.append(('catch', i, prey.kind, way, self.chain, points, p.world_x, p.y - p.height / 2, clean, why))
         self.last_way = way
-        prowl.scare(HUNT_TERROR_CATCH + (HUNT_TERROR_CLEAN if clean else 0)
+        prowl.scare(HUNT_TERROR_CATCH + HUNT_TERROR_CLEAN * clean
                     + (HUNT_TERROR // 2 if prey.kind == MARK else 0))
         self._put_out(seat, CAUGHT, i)
         if way in (POUNCE, SHOT, AMBUSH):
             prowl.caught(e)
         elif way == DIVE:
             prowl.wait[POUNCE] = 0.0
+        fear = HUNT_FEAR_PX + HUNT_FEAR_CHAIN_PX * self.chain
         for k, other in self._running(sim):         # everyone who saw it
-            if k != i and abs(other.player.world_x - p.world_x) < HUNT_FEAR_PX:
+            if k != i and abs(other.player.world_x - p.world_x) < fear and not (
+                    way == AMBUSH and abs(other.player.world_x - p.world_x) < HUNT_SEEN_PX):
                 self.prey[k].frighten()
         sim.sound.play('death' if prey.kind == MARK else 'enemy_hit')
 
@@ -470,6 +529,8 @@ class HuntRules(VersusRules):
             b.step()
             for i, seat in self._running(sim):
                 p, prey = seat.player, self.prey[i]
+                if b.at is p and abs(b.x - p.world_x) < 120 and not prey.shield and prey.answer(p) == 'dash':
+                    prey.dodge_in, b.at = 1, None           # one with a dash is out of a bolt's way too
                 if (b.left > 0 and p.dash_timer <= 0
                         and math.hypot(b.x - p.world_x, b.y - (p.y - p.height / 2)) < HUNT_SHOT_HIT):
                     b.left = -1
@@ -501,8 +562,8 @@ class HuntRules(VersusRules):
             if hit and not e.phase_shift_active:
                 if e.prowl.shot_down(e):
                     self.staggers += 1
-                    self.chain = (self.chain + 1) // 2 if self.chain else 0
-                    self.events.append(('staggered', e.world_x, e.y))
+                    self.chain, was = (self.chain + 1) // 2, self.chain
+                    self.events.append(('staggered', e.world_x, e.y, was > self.chain))
                     sim.sound.play('damage')
                 sim.particles.emit(s[0], s[1], 14, (255, 170, 60), speed=(3, 8), life=(10, 22), size=(2, 5))
             elif s[3] > 0:
@@ -553,6 +614,10 @@ class HuntRules(VersusRules):
         heli.drop_timer = sim.game_time             # it drops when it is told to, not on its own clock
         for bomb in heli.bombs:
             bomb.crossed = True                     # nothing of its own side's hurts it
+            p = getattr(bomb, 'at', None)
+            if p is not None and bomb.falling:      # it follows who it was dropped on, to where they will be
+                bomb.target_x = p.world_x + p.vx * (bomb.FALL_FRAMES - bomb.frame)
+                bomb.target_y = p.y
             if bomb.exploded and not getattr(bomb, 'felt', False):
                 bomb.felt, hit = True, False
                 for i, seat in self._running(sim):
@@ -573,16 +638,15 @@ class HuntRules(VersusRules):
         p = min(ahead, key=lambda p: abs(p.world_x - e.world_x))
         heli._drop_bomb(p, sim.camera.x, sim.sound, sim.particles, sim.world.platforms)
         bomb = heli.bombs[-1]
-        bomb.FALL_FRAMES = HUNT_STRIKE_FALL_FRAMES
-        bomb.target_x = p.world_x + p.vx * HUNT_STRIKE_FALL_FRAMES
-        bomb.target_y = min(bomb.target_y, p.y)
+        bomb.FALL_FRAMES, bomb.blast_radius = HUNT_STRIKE_FALL_FRAMES, HUNT_STRIKE_PX
+        bomb.at = p
         return True
 
 
 # ---- a round's marks, and the best -------------------------------------------------------------
 
 RANKS = ('D', 'C', 'B', 'A', 'S', 'S+')
-RANK_AT = (0, 4000, 11000, 25000, 48000, 80000)      # points on NORMAL with the pack the game starts with
+RANK_AT = (0, 5000, 15000, 38000, 70000, 110000)      # points on NORMAL with the pack the game starts with
 
 
 def rank_marks(runners, level):

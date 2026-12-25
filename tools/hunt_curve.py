@@ -23,17 +23,21 @@ def play(job):
     sim = make_sim()
     sim.rules = rules = hunt.HuntRules(level=level, seed=seed)
     sim.reset(seed=seed, seats=[game.Seat(game.Seat.PHANTOM)] + [game.Seat(game.Seat.RUNNER, {}) for _ in range(pack)])
-    who, stunned, screen = Hunter(name, seed), 0, []
+    who, stunned, screen, seen, bang = Hunter(name, seed), 0, [], 0, 0
     while not rules.over:
         sim.step(1 / 60, [bots.Held(who(sim))] + [rules.keys(sim, i) or bots.Held() for i in range(1, pack + 1)])
         stunned += sim.enemy.stunned > 0
+        on = [i for i, s in rules._running(sim) if 0 < s.player.world_x - sim.camera.x < 1280]
+        seen += len(on)
+        bang += sum(bool(rules.prey[i].answer(sim.seats[i].player)) for i in on)
         screen.append(sum(0 < s.player.world_x - sim.camera.x < 1280 for s in sim.runners))
     at = [c.frame / 60 for c in rules.catches]
 
     waits = [b - a for a, b in zip([0, *at], [*at, rules.round_frames / 60])]
     return name, level, dict(score=rules.points, catches=len(at), chain=rules.best_chain, away=rules.away,
                              first=at[0] if at else 75.0, wait=max(waits), stun=stunned / rules.round_frames,
-                             nightmares=rules.nightmares, clean=sum(c.clean for c in rules.catches), miss=rules.misses,
+                             nightmares=rules.nightmares, clean=sum(c.clean > 0 for c in rules.catches), perfect=sum(c.clean > 1 for c in rules.catches),
+                             bang=bang / max(1, seen), miss=rules.misses,
                              late=rules.late, busy=sum(n >= 3 for n in screen) / len(screen), ways=dict(hunt.ways_made(rules.catches)))
 
 
@@ -49,7 +53,7 @@ def main():
     jobs = [(n, lv, a.pack, s) for lv in a.levels.split(',') for n in a.who.split(',') for s in range(1, a.rounds + 1)]
     with Pool(6) as pool:
         out = pool.map(play, jobs, chunksize=1)
-    print(f"{'level':7}{'who':10}{'score':>7} {'rank':4}{'min':>6}{'max':>7}{'catch':>6}{'chain':>6}{'away':>5}{'first':>6}{'wait':>6}{'stun':>5}{'night':>6}{'clean':>6}{'miss':>5}{'late':>5}{'3+on':>6}  ways")
+    print(f"{'level':7}{'who':10}{'score':>7} {'rank':4}{'min':>6}{'max':>7}{'catch':>6}{'chain':>6}{'away':>5}{'first':>6}{'wait':>6}{'stun':>5}{'night':>6}{'clean':>6}{'perf':>5}{'!':>5}{'miss':>5}{'late':>5}{'3+on':>6}  ways")
     for lv in a.levels.split(','):
         for n in a.who.split(','):
             r = [x for m, l, x in out if m == n and l == lv]
@@ -57,7 +61,7 @@ def main():
             ways = {w: sum(x['ways'].get(w, 0) for x in r) / len(r) for w in hunt.WAYS}
             print(f"{lv:7}{n:10}{mean('score'):7.0f} {hunt.rank(mean('score'), a.pack, lv):4}{min(x['score'] for x in r):6}"
                   f"{max(x['score'] for x in r):7}{mean('catches'):6.1f}{mean('chain'):6.1f}{mean('away'):5.1f}{mean('first'):6.1f}"
-                  f"{mean('wait'):6.1f}{mean('stun'):5.0%}{mean('nightmares'):6.1f}{mean('clean'):6.1f}{mean('miss'):5.1f}{mean('late'):5.1f}{mean('busy'):6.0%}  "
+                  f"{mean('wait'):6.1f}{mean('stun'):5.0%}{mean('nightmares'):6.1f}{mean('clean'):6.1f}{mean('perfect'):5.1f}{mean('bang'):5.0%}{mean('miss'):5.1f}{mean('late'):5.1f}{mean('busy'):6.0%}  "
                   + ' '.join(f"{w[:5]}:{k:.1f}" for w, k in ways.items() if k))
 
 

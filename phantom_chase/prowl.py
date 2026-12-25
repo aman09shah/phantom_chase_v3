@@ -8,8 +8,9 @@ flows up what it cannot go through.  What it has is one button a move:
     SHOT       (SHOOT)         a bolt that knocks a runner down, and one out of the air
     DIVE       (DOWN, held)    under the street, and up through it when let go
     VANISH     (BREAKTHROUGH)  gone, and out ahead of the next runner, unseen, facing them
-    NIGHTMARE  (SUPER)         bought with the terror its catches make: huge, two of it, and
-                               everyone it touches is caught
+    NIGHTMARE  (SUPER)         bought with the terror its catches make: huge, and two of it.
+                               Whoever it touches falls, and POUNCE is a swipe, from both sides
+                               at once, that has everyone in its way
 
 A Prowl is kept on the Phantom's body (ChaserEnemy.prowl, None for every other Phantom).  It
 moves the body and says what was asked of it; who is caught is the rules' (hunt.HuntRules.turn).
@@ -21,11 +22,12 @@ import pygame
 
 from phantom_chase.tuning import (GRAVITY, HUNT_AIR_JUMPS, HUNT_AMBUSH_TAG_FRAMES, HUNT_DIVE_COOLDOWN_S,
                                   HUNT_DIVE_MARK_FRAMES, HUNT_DIVE_PACE, HUNT_DIVE_S, HUNT_FLOW_FRAMES,
-                                  HUNT_FLOW_PACE, HUNT_FRENZY_HASTE, HUNT_HIT_GRACE_S, HUNT_HIT_STUN, HUNT_JUMP,
+                                  HUNT_FLOW_PACE, HUNT_HIT_GRACE_S, HUNT_HIT_STUN, HUNT_JUMP,
                                   HUNT_LEAP, HUNT_NIGHTMARE_PACE, HUNT_NIGHTMARE_S, HUNT_PACE,
                                   HUNT_POUNCE_COOLDOWN_S, HUNT_POUNCE_FRAMES, HUNT_POUNCE_PACE,
                                   HUNT_POUNCE_REST_FRAMES, HUNT_POUNCE_REST_PACE, HUNT_POUNCE_TELL_FRAMES,
-                                  HUNT_SHOT_COOLDOWN_S, HUNT_SHOT_TELL_FRAMES, HUNT_TERROR,
+                                  HUNT_SHOT_COOLDOWN_S, HUNT_SHOT_TELL_FRAMES, HUNT_SWIPE_COOLDOWN_S,
+                                  HUNT_SWIPE_FRAMES, HUNT_TERROR,
                                   HUNT_VANISH_COOLDOWN_S, HUNT_VANISH_S, PHASE_ERUPT_FRAMES)
 
 FPS = 60
@@ -79,6 +81,7 @@ class Prowl:
         self.lurking = False                    # stood ahead of them, waiting
         self.under_for = 0                      # frames of the dive it can still stay under
         self.nightmare = 0                      # frames of it left
+        self.swipe = False                      # this pounce is the nightmare's
         self.grace = 0
         self.dived_from = 0.0
         self.trail = []                         # where it has just been, while it is quick: (x, y)
@@ -166,7 +169,8 @@ class Prowl:
             self.ambushing = bool(self.hidden or self.ambush)
             if self.prey is not None:
                 self.way = 1 if self.prey.world_x >= e.world_x else -1
-            self.wait[POUNCE] = COOLDOWN[POUNCE]
+            self.swipe = bool(self.nightmare)
+            self.wait[POUNCE] = HUNT_SWIPE_COOLDOWN_S * FPS if self.swipe else COOLDOWN[POUNCE]
             e.pounce_tell = HUNT_POUNCE_TELL_FRAMES
             self.lurking = False
             self.events.append(('pounce',))
@@ -185,7 +189,7 @@ class Prowl:
         if e.pounce_tell:
             e.pounce_tell -= 1
             if not e.pounce_tell:
-                e.pouncing = HUNT_POUNCE_FRAMES
+                e.pouncing = HUNT_SWIPE_FRAMES if self.swipe else HUNT_POUNCE_FRAMES
                 self._show(e)
         elif e.pouncing:
             e.pouncing -= 1
@@ -198,7 +202,7 @@ class Prowl:
 
     def _leap(self, e):
         """Straight at the runner it marked, and past where they were if they are gone."""
-        speed = self.full * HUNT_POUNCE_PACE
+        speed = self.full * HUNT_POUNCE_PACE * (0.75 if self.swipe else 1.0)
         prey = self.prey
         if prey is None:
             e.vx, e.vy = self.way * speed, 0.0 if e.on_ground else e.vy * 0.6
@@ -216,13 +220,17 @@ class Prowl:
     def missed(self, e):
         e.pouncing = 0
         e.vx = self.way * self.full * HUNT_PACE
-        self.rest, self.prey = HUNT_POUNCE_REST_FRAMES, None
+        self.prey = None
+        if self.swipe:
+            self.swipe = False
+            return
+        self.rest = HUNT_POUNCE_REST_FRAMES
         self.events.append(('missed',))
 
     def caught(self, e, leap=True):
         """It has one: the pounce is back at once, and it springs on from there."""
         self.wait[POUNCE] = 0.0
-        self.rest, self.flow, self.prey = 0, HUNT_FLOW_FRAMES, None
+        self.rest, self.flow, self.prey, self.swipe = 0, HUNT_FLOW_FRAMES, None, False
         if e.pouncing or e.pounce_tell:
             e.pouncing = e.pounce_tell = 0
             e.vx = self.way * self.full * HUNT_PACE * HUNT_FLOW_PACE

@@ -1022,13 +1022,13 @@ VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this muc
 # ---- the HUNT: you are the Phantom, on your own, against bot runners (PLAY > HUNT) ------------
 # Every pace is a share of a runner's full speed at the time, every size in px, every "frames" 1/60 s.
 HUNT_ROUND_S = 75.0             # one timed round
-HUNT_RUNNERS = (3, 4, 5)        # how many runners the pack has; the PLAY screen chooses
-HUNT_RUNNERS_DEFAULT = 4
-HUNT_RESPAWN_S = 2.4            # one caught or got away: another joins the pack this long after
+HUNT_RUNNERS = (4, 5, 6)        # how many runners the pack has; the PLAY screen chooses
+HUNT_RUNNERS_DEFAULT = 5
+HUNT_RESPAWN_S = 1.1            # one caught or got away: another joins the pack this long after
 HUNT_PHANTOM_AT = 330           # px from the screen's left the Phantom is held, running on...
 HUNT_TURNED_AT = 760            # ...and facing back
 HUNT_PACK_NEAR = (95, 150)      # px between runners who come in together...
-HUNT_PACK_FAR = (300, 420)      # ...and between one group and the next
+HUNT_PACK_FAR = (230, 330)      # ...and between one group and the next
 HUNT_TOGETHER = 0.6             # how often the next is one of the same group
 HUNT_AWAY_PX = 90               # a runner this far off the screen's left has got away
 # The runners: how they run by mood, and what each level's know how to do
@@ -1039,25 +1039,30 @@ HUNT_DOWN_PACE = 0.3            # knocked down, getting up
 HUNT_DOWN_FRAMES = 60
 HUNT_SIGHT_PX = 640             # they can notice it this near
 HUNT_LOST_FRAMES = 24           # out of their sight (vanished, or under the street) this long, they calm down
-HUNT_FEAR_PX = 460              # a catch frightens everyone this near
+HUNT_FEAR_PX = 300              # a catch frightens everyone this near
 HUNT_FEAR_DOWN = 0.25           # ...and this share of them falls over
+HUNT_HELP_PX = 300              # one who sees another down this near goes back for them...
+HUNT_HELP_PACE = 0.45           # ...slowing to this as they come up...
+HUNT_HELP_FRAMES = 2            # ...and has them up this many times as fast, once beside them
+HUNT_REAR_PACE = 0.9            # a shield keeps to the back of the pack: its pace, with others by it
 HUNT_PREY = {                   # notice: frames in sight until they know; dodge: frames to answer a pounce;
-    'easy':   {'notice': 60, 'dodge': 12, 'dash_s': 4.0, 'aim': 52, 'fear_s': 3.2, 'chain_s': 6.5},
-    'normal': {'notice': 36, 'dodge': 8, 'dash_s': 3.0, 'aim': 38, 'fear_s': 2.4, 'chain_s': 5.5},
-    'hard':   {'notice': 20, 'dodge': 5, 'dash_s': 2.2, 'aim': 28, 'fear_s': 1.6, 'chain_s': 4.6},
+    'easy':   {'notice': 45, 'dodge': 11, 'dash_s': 3.6, 'aim': 52, 'fear_s': 2.2, 'chain_s': 6.5},
+    'normal': {'notice': 24, 'dodge': 7, 'dash_s': 2.4, 'aim': 38, 'fear_s': 1.5, 'chain_s': 5.5},
+    'hard':   {'notice': 14, 'dodge': 5, 'dash_s': 1.8, 'aim': 28, 'fear_s': 1.0, 'chain_s': 4.6},
 }                               # dash_s: their dash's recharge; aim: a gunner's; chain_s: how long your chain lasts
 HUNT_KINDS = {                  # how often each kind comes, by level, once it has come in at all (HUNT_FROM_S)
     'easy':   {'runner': 6, 'gunner': 1, 'shield': 2, 'flyer': 2},
-    'normal': {'runner': 4, 'gunner': 2, 'shield': 2, 'flyer': 2},
+    'normal': {'runner': 4, 'gunner': 3, 'shield': 2, 'flyer': 2},
     'hard':   {'runner': 3, 'gunner': 3, 'shield': 3, 'flyer': 2},
 }
-HUNT_FROM_S = {'runner': 0.0, 'gunner': 9.0, 'shield': 16.0, 'flyer': 23.0}    # s into the round each first comes
+HUNT_FROM_S = {'runner': 0.0, 'gunner': 6.0, 'shield': 16.0, 'flyer': 23.0}    # s into the round each first comes
 HUNT_MARK_S = (28.0, 48.0)      # a MARK comes in at each of these
 HUNT_MARK_LASTS_S = 14.0        # ...and is gone this long after
 HUNT_FRENZY_S = 18.0            # the last of the round: catches count double, moves come back faster
 HUNT_FRENZY_POINTS = 2
 HUNT_FRENZY_HASTE = 1.75        # ...this many times as fast
-HUNT_BOMB_S = 2.6               # ...and the helicopter bombs the pack this often
+HUNT_STRIKE_FALL_FRAMES = 20    # ...and SHOT calls the helicopter's bomb down on them, this long falling...
+HUNT_STRIKE_PX = 130            # ...which knocks down everyone this near where it lands
 HUNT_BOLT_REACH = 32            # a gunner's bolt lands this near the Phantom's middle
 HUNT_GUN_NEAR, HUNT_GUN_FAR = 70, 600   # a gunner takes aim at it this near and this far
 HUNT_GUN_RELOAD_S = 2.4
@@ -1096,16 +1101,25 @@ HUNT_VANISH_AHEAD = 300
 HUNT_VANISH_S = 2.0
 HUNT_AMBUSH_TAG_FRAMES = 40     # a pounce this soon after it is still an ambush
 HUNT_TERROR = 100               # NIGHTMARE: this much terror
-HUNT_TERROR_CATCH = 3           # ...a catch is worth...
-HUNT_TERROR_NEW_WAY = 5         # ...and this much more, a different way from the last
+HUNT_TERROR_CATCH = 1           # ...a catch is worth...
+HUNT_TERROR_CLEAN = 4           # ...and this much more, a clean one
 HUNT_TERROR_SMASH = 2           # ...and a wall gone through
 HUNT_NIGHTMARE_S = 6.0
 HUNT_NIGHTMARE_PACE = 2.15
-HUNT_NIGHTMARE_REACH = 62       # it catches whoever it touches, this near
-HUNT_TWIN_PACE = 2.5            # ...and its twin runs down the others
+HUNT_NIGHTMARE_REACH = 62       # it knocks down whoever it touches, this near
+HUNT_SWIPE_REACH = 92           # its pounce is a swipe: everyone this near its way is caught...
+HUNT_SWIPE_FRAMES = 13          # ...for this long...
+HUNT_SWIPE_COOLDOWN_S = 0.6     # ...and again this soon
+HUNT_TWIN_LUNGE = 0.8           # px of a runner's full speed a frame it swipes back at
+HUNT_TWIN_AHEAD = 520           # its twin runs this far ahead, facing it, and swipes when it does
 HUNT_HIT_STUN = 22              # a gunner's bolt staggers it this long...
 HUNT_HIT_GRACE_S = 3.0          # ...and the next does nothing until this long after
 # The score: a kind's points, times the chain, times the level's share, doubled in the frenzy
 HUNT_POINTS = {'runner': 50, 'gunner': 80, 'shield': 80, 'flyer': 100, 'mark': 300}
 HUNT_CHAIN_BURN = 0.06           # ...and each step up it burns this share quicker: a long chain is hard to hold
-HUNT_CHAIN_MAX = 10             # a catch made a different way from the last adds 1 to it; the same way holds it
+HUNT_CHAIN_MAX = 10             # a CLEAN catch adds 1 to it: the right move for that runner, and not the last one used
+HUNT_CLEAN_POINTS = 2           # ...and scores this many times as much
+HUNT_SLOPPY_S = 0.25            # any other catch only gives back this share of the chain's time
+HUNT_MISS_S = 0.2               # a move that catches no one costs a step of it, and this share of its time
+HUNT_LAST_SHARE = 0.8           # the clock out with a chain on: it goes on until the chain breaks, and each
+                                # catch then gives back this much less than the one before

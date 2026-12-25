@@ -14,6 +14,9 @@ Four kinds, each with a move that is the answer to it, and one that is not:
 And a mood, which is what they do about it: CALM (jogging), ALERT (it knows: a "!" says so),
 FEAR (it saw one of them caught: it runs, or falls over, and does nothing clever) and DOWN
 (knocked over).  Out of their sight -- vanished, or under the street -- they calm down again.
+
+They run as a pack: one who sees another down goes back to help them up, and has nothing ready
+while it does; a shield keeps to the back, between the rest and the Phantom.
 """
 
 import random
@@ -21,7 +24,8 @@ import random
 from phantom_chase import bots
 from phantom_chase.tuning import (GRAVITY, HUNT_ALERT_PACE, HUNT_CALM_PACE, HUNT_DOWN_FRAMES, HUNT_DOWN_PACE,
                                   HUNT_FEAR_DOWN, HUNT_FEAR_PACE, HUNT_FLYER_UP, HUNT_GUN_FAR, HUNT_GUN_NEAR,
-                                  HUNT_GUN_RELOAD_S, HUNT_LOST_FRAMES, HUNT_PREY, HUNT_SHOT_TAG_S, HUNT_SIGHT_PX)
+                                  HUNT_GUN_RELOAD_S, HUNT_HELP_FRAMES, HUNT_HELP_PACE,
+                                  HUNT_LOST_FRAMES, HUNT_PREY, HUNT_REAR_PACE, HUNT_SHOT_TAG_S, HUNT_SIGHT_PX)
 
 FPS = 60
 GROUND_Y = 620.0
@@ -57,6 +61,8 @@ class Prey:
         self.pressed = 0            # frames the Phantom has been right behind it
         self.dash = False           # this frame's
         self.tagged = 0             # frames in which a catch is the shot's
+        self.told = None            # what it had ready when it was shot down
+        self.helping = False        # it has gone back for one who is down
         self.age = 0
         self.gait = rng.uniform(0.95, 1.05)     # no two run quite alike
 
@@ -64,6 +70,10 @@ class Prey:
     def answer(self, p):
         """What it has ready for a pounce it sees coming: 'dash', 'gun', or None.  Used, it is a while
         coming back, and that is when to take it."""
+        if self.shield:
+            return 'shield'
+        if self.helping:
+            return None
         if self.can_dodge(p):
             return 'dash'
         if self.kind == GUNNER and self.mood == ALERT and not self.reload:
@@ -99,21 +109,27 @@ class Prey:
         self.steady = frames + BUMP_GRACE
         self.aiming, self.dodge_in = 0, None
 
-    def shot(self):
-        """The Phantom's bolt: whatever kept it safe is gone, and it is down."""
+    def shot(self, p):
+        """The Phantom's bolt: whatever kept it safe is gone, and it is down.  What it had ready is
+        remembered (told): the catch that follows is judged by it."""
+        self.told = self.told or self.answer(p) or ('air' if self.aloft else None)
         self.shield = False
         self.knock()
         self.tagged = round(HUNT_SHOT_TAG_S * FPS)
 
     # ---- each frame ----------------------------------------------------------------------
-    def update(self, e, p, over, crowded=False):
+    def update(self, e, p, over, crowded=False, friend=None, rear=False):
         """What it knows now, and what it does about it, before it moves.  *over*: is it on the
         screen?  A gunner only shoots from where it can be seen to.  *crowded*: another is just in
-        front of it, and it eases off rather than run in their footprints.  True as it fires."""
+        front of it, and it eases off rather than run in their footprints.  *friend*: (px to one who is
+        down near it, their Prey), if it can go to them.  *rear*: others are by it, for a shield to cover.
+        True as it fires."""
         self.age += 1
         self.dash = False
         self.steady, self.tagged = max(0, self.steady - 1), max(0, self.tagged - 1)
         self.reload = max(0, self.reload - 1)
+        if not self.tagged:
+            self.told = None
         gap = abs(p.world_x - e.world_x)
         if self.mood in (FEAR, DOWN):
             self.left -= 1
@@ -128,8 +144,9 @@ class Prey:
             self.lost += 1
             if self.lost >= HUNT_LOST_FRAMES:
                 self.mood, self.noticed = CALM, 0
+        self.helping = friend is not None and self.mood in (CALM, ALERT) and not self.aloft
         # a dash: out of a pounce's way, or clear of a Phantom that has been on its heels
-        near = self.can_dodge(p) and self.sees(e, p) and gap < BAIT_PX
+        near = self.can_dodge(p) and not self.helping and self.sees(e, p) and gap < BAIT_PX
         self.pressed = self.pressed + 1 if near else 0
         if self.dodge_in is not None:
             self.dodge_in -= 1
@@ -143,7 +160,7 @@ class Prey:
             self.dash = True
         fired = False
         if self.kind == GUNNER:
-            sure = (self.mood == ALERT and over and self.sees_far(e, p) and HUNT_GUN_NEAR < gap < HUNT_GUN_FAR)
+            sure = (self.mood == ALERT and not self.helping and over and self.sees_far(e, p) and HUNT_GUN_NEAR < gap < HUNT_GUN_FAR)
             if self.aiming:
                 self.aiming -= 1
                 if not sure:
@@ -153,6 +170,13 @@ class Prey:
             elif sure and not self.reload and p.on_ground:
                 self.aiming = self.t['aim']
         p.pace = PACE[self.mood] * self.gait * (0.55 if self.aiming else 1.0) * (0.85 if crowded else 1.0)
+        if self.helping:                        # it waits for them to come up, or goes to them, and has them on their feet
+            ahead, other = friend
+            p.pace = HUNT_HELP_PACE if ahead < 40 else PACE[ALERT]
+            if abs(ahead) < 60:
+                other.left -= HUNT_HELP_FRAMES
+        elif rear and self.shield and self.mood == ALERT:
+            p.pace *= HUNT_REAR_PACE
         if self.aloft:                          # it rides its jets at a height of its own
             want = GROUND_Y - HUNT_FLYER_UP + 10 * self.rng.uniform(-0.1, 0.1)
             p.vy = max(-7.0, min(7.0, (want - p.y) * 0.16)) - GRAVITY

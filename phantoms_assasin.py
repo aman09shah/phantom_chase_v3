@@ -4689,6 +4689,9 @@ class ChaserEnemy:
 
     def _palette(self, t):
         """(body, edge) colours for its current state — distinct per mode."""
+        if self.paint is not None:
+            return self.paint
+
         def stepped(speed):
             return round(abs(math.sin(t * speed)) * self.PULSE_STEPS) / self.PULSE_STEPS
         if self.rage_active:
@@ -4755,6 +4758,7 @@ class ChaserEnemy:
     banner_span = None              # (left, right) the HUD leaves free across the band; the Game sets it
     rng = random                    # where its shots are rolled: SimCore hands it the run's own stream
     pilot = None                    # a person's PhantomPad when a person plays it (SimCore._build_phantom)
+    paint = None                    # (body, edge) it is drawn in whatever its state: the hunt's nightmare
     prowl = None                    # a hunting player's body and moves (phantom_chase/prowl.py); no other Phantom's
     mark_frames = PHASE_MARK_FRAMES     # how long its mark shows before it comes up: the hunt's is shorter
     sprint_fuel = VERSUS_SPRINT_S * 60      # frames of sprint left in a person's Phantom's tank
@@ -8764,7 +8768,7 @@ class SimCore:
     def _perfect_dash(self):
         """A dash timed as the Phantom closes in, or as it winds up close by: it staggers."""
         p, e = self.player, self.enemy
-        if e is None or not e.active or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
+        if e is None or not e.active or e.prowl is not None or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
             return False
         behind = p.world_x - e.world_x
         level = abs(p.y - e.y) < PERFECT_DASH_DY

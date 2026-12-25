@@ -1,5 +1,6 @@
 """The HUNT: you are the Phantom on your own, against a pack of bot runners, for one timed round
-(phantom_chase/hunt.py).  Every catch joins a chain, and a different way from the last raises it."""
+(phantom_chase/hunt.py).  Every catch joins a chain, and a clean one raises it: the right move for
+that runner, and not the move just used."""
 
 import pygame
 import pytest
@@ -9,7 +10,7 @@ from phantom.nulls import NO_KEYS
 from phantom.players.hunters import DASH, DIVE, SHOT, SUPER, VANISH, Hunter
 from phantom.runner import make_sim
 from phantom_chase import bots, hunt, hunt_game, prey as preys, prowl
-from phantom_chase.tuning import (DIFFICULTY, HUNT_CHAIN_MAX, HUNT_FRENZY_POINTS, HUNT_FRENZY_S, HUNT_MARK_S,
+from phantom_chase.tuning import (DIFFICULTY, HUNT_CHAIN_MAX, HUNT_CLEAN_POINTS, HUNT_FRENZY_POINTS, HUNT_FRENZY_S, HUNT_MARK_S,
                                   HUNT_POINTS, HUNT_RESPAWN_S, HUNT_ROUND_S, HUNT_RUNNERS, HUNT_RUNNERS_DEFAULT,
                                   HUNT_TERROR)
 
@@ -72,21 +73,63 @@ def test_the_hunt_ends_on_the_clock_though_everyone_is_caught_at_once():
         sim.rules.catch(sim, sim.enemy, i, prowl.POUNCE)
     _steps(sim, 2)
     assert sim.rules.over is None and sim.runners   # nobody in: the next comes in at once
+    sim.rules.chain_left = 1
     _steps(sim, 3 * FPS + 1)
+    assert sim.rules.over == hunt.TIME
+
+
+def test_a_chain_still_on_as_the_clock_runs_out_plays_on_until_it_breaks():
+    sim = _hunt(round_s=4)
+    _steps(sim, 4 * FPS - 2)
+    _alone(sim, gap=2000)
+    sim.rules.catch(sim, sim.enemy, 1, prowl.POUNCE)
+    left = sim.rules.chain_left
+    _steps(sim, left - 1)
+    assert sim.rules.overtime and sim.rules.over is None
+    sim.rules.catch(sim, sim.enemy, 2, hunt.AMBUSH)
+    sim.rules.catch(sim, sim.enemy, 3, prowl.POUNCE)
+    assert sim.rules.chain_left < 0.9 * sim.rules.chain_for     # each catch buys less than the last, so it does end
+    _steps(sim, sim.rules.chain_left + 1)
     assert sim.rules.over == hunt.TIME
 
 
 # ---- the score ------------------------------------------------------------------------------
 
-def test_a_different_way_raises_the_chain_and_the_same_way_only_holds_it():
+def test_only_the_right_move_and_not_the_last_one_again_raises_the_chain():
     sim = _hunt()
-    chain = []
-    for way in (prowl.POUNCE, prowl.POUNCE, prowl.DIVE, prowl.POUNCE, prowl.POUNCE):
-        _alone(sim)
+    chain, clean = [], []
+    for way, kind, mood in ((prowl.POUNCE, 'runner', preys.CALM),
+                            (prowl.POUNCE, 'runner', preys.CALM),       # the same move again
+                            (prowl.DIVE, 'runner', preys.CALM),         # nothing ready: a dive is wasted on it
+                            (prowl.POUNCE, 'runner', preys.CALM),
+                            (prowl.DIVE, 'shield', preys.CALM),
+                            (hunt.AMBUSH, 'runner', preys.ALERT),
+                            (prowl.NIGHTMARE, 'runner', preys.CALM)):
+        _alone(sim, kind, mood=mood)
         sim.rules.taken = {}
         sim.rules.catch(sim, sim.enemy, 1, way)
         chain.append(sim.rules.chain)
-    assert chain == [1, 1, 2, 3, 3]
+        clean.append(sim.rules.catches[-1].clean)
+    assert clean == [True, False, False, True, True, True, False]
+    assert chain == [1, 1, 1, 2, 3, 4, 4]
+
+
+def test_a_move_that_catches_no_one_costs_the_chain_a_step_and_some_time():
+    sim = _hunt()
+    _alone(sim, gap=2000)
+    sim.rules.chain, sim.rules.chain_left = 4, 300
+    seen = _steps(sim, 40, DASH)
+    assert any(e[0] == 'miss' for e in seen)
+    assert sim.rules.chain == 3 and sim.rules.chain_left < 300 - 40
+
+
+def test_a_nightmare_holds_the_chains_time():
+    sim = _hunt()
+    _alone(sim, gap=2000)
+    sim.rules.chain, sim.rules.chain_left = 4, 300
+    sim.enemy.prowl.nightmare = 60
+    _steps(sim, 30)
+    assert sim.rules.chain_left == 300
 
 
 def test_a_chain_left_too_long_is_over():
@@ -102,10 +145,11 @@ def test_a_chain_left_too_long_is_over():
 
 
 @pytest.mark.parametrize('level', ['easy', 'normal', 'hard'])
-def test_a_catch_is_worth_its_kind_times_the_chain_and_the_level_and_more_in_the_frenzy(level):
+def test_a_catch_is_worth_its_kind_times_the_chain_and_the_level_and_more_clean_or_in_the_frenzy(level):
     share = DIFFICULTY[level]['score']
     for kind, worth in HUNT_POINTS.items():
         assert hunt.catch_points(kind, 3, level) == round(3 * worth * share)
+        assert hunt.catch_points(kind, 3, level, clean=True) == round(3 * worth * HUNT_CLEAN_POINTS * share)
         assert hunt.catch_points(kind, 3, level, frenzy=True) == round(3 * worth * HUNT_FRENZY_POINTS * share)
 
 
@@ -199,7 +243,7 @@ def test_a_vanishing_ends_out_ahead_of_the_next_runner_unseen_and_a_pounce_from_
     assert [c[3] for c in _caught(seen)][:1] == [hunt.AMBUSH]
 
 
-def test_a_nightmare_needs_full_terror_and_then_touch_catches_even_a_shield():
+def test_a_nightmare_needs_full_terror_and_knocks_down_who_it_touches_but_only_a_swipe_catches():
     sim = _hunt()
     e = sim.enemy
     e.prowl.terror = HUNT_TERROR - 1
@@ -208,8 +252,49 @@ def test_a_nightmare_needs_full_terror_and_then_touch_catches_even_a_shield():
     _steps(sim, 1)
     e.prowl.terror = HUNT_TERROR
     _alone(sim, 'shield', gap=120)
-    seen = _steps(sim, 60, SUPER)
-    assert sim.rules.nightmares == 1 and _caught(seen)[0][3] == prowl.NIGHTMARE
+    prey = sim.rules.prey[1]
+    seen = _steps(sim, 30, SUPER)
+    assert sim.rules.nightmares == 1 and not _caught(seen)
+    assert prey.mood == preys.DOWN and not prey.shield
+    caught = _caught(_steps(sim, 20, SUPER, DASH))
+    assert caught and caught[0][3] == prowl.NIGHTMARE
+
+
+def test_the_nightmares_twin_catches_only_when_you_swipe():
+    sim = _hunt()
+    e = sim.enemy
+    e.prowl.terror = HUNT_TERROR
+    _steps(sim, 1, SUPER)
+    _steps(sim, 30)
+    _, p = _alone(sim, gap=2000)
+    p.world_x = sim.rules.twin.world_x
+    assert not _caught(_steps(sim, 1))
+    assert _caught(_steps(sim, 10, DASH))
+
+
+def test_a_runner_goes_back_for_one_who_is_down_and_has_nothing_ready_while_it_does():
+    sim = _hunt()
+    prey, p = _alone(sim, gap=300, mood=preys.ALERT)
+    assert prey.answer(p) == 'dash'
+    other = sim.rules.prey[2]
+    sim.seats[2].player.world_x = p.world_x - 40
+    other.knock()
+    left = other.left
+    _steps(sim, 10, bots_run=True)
+    assert prey.helping and prey.answer(p) is None
+    assert left - other.left > 10                   # up sooner for the help
+
+
+def test_in_the_frenzy_the_shot_is_a_bomb_that_knocks_down_everyone_by_it():
+    sim = _hunt(round_s=16)                         # the frenzy is on from the start
+    _steps(sim, 5)
+    sim.heli_bomber.active = True
+    _alone(sim, gap=300)
+    sim.seats[2].player.world_x = sim.seats[1].player.world_x + 60
+    _steps(sim, 1, SHOT)
+    _steps(sim, 45)
+    assert not sim.rules.bolts
+    assert [sim.rules.prey[i].mood for i in (1, 2)] == [preys.DOWN] * 2
 
 
 def test_a_gunners_bolt_staggers_it_and_halves_the_chain_and_a_dive_goes_under_it():
@@ -223,6 +308,14 @@ def test_a_gunners_bolt_staggers_it_and_halves_the_chain_and_a_dive_goes_under_i
         _steps(sim, 6, *([DIVE] if under else []))
         assert rules.staggers == staggers
         assert rules.chain == (3 if staggers else 6)
+
+
+def test_a_runners_well_timed_dash_does_not_stun_it():
+    sim = _hunt()
+    _, p = _alone(sim, gap=60, mood=preys.ALERT)
+    sim.seat = sim.seats[1]
+    p._ready_for, sim.enemy.vx = 10 ** 3, p.running_speed() + 5
+    assert not sim._perfect_dash() and sim.enemy.stunned == 0
 
 
 # ---- the arc --------------------------------------------------------------------------------
@@ -291,7 +384,7 @@ def test_a_hunt_keeps_the_score_it_played_as_the_best_in_the_save():
         rules.catch(H.sim, H.sim.enemy, rules._running(H.sim)[0][0], way)
         for _ in range(30):
             H.update(1 / 60)
-    rules.round_frames = rules.frames + 1
+    rules.chain_left, rules.round_frames = 1, rules.frames + 1
     for _ in range(4 * FPS):
         H.update(1 / 60)
         H.draw()

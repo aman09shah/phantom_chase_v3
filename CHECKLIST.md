@@ -60,10 +60,11 @@ Clearing up: #38.
   - **Also asked (25 Dec, later):** "keep working until the judge scores 9/10". So the bar is a mean of 9 or more, both key marks 9 or more, nothing under 8.
   - **Done:** the rebuild (`8bd1f60`, `77da7ee`) is taken out, with its pad buttons (#58). Judged as it was before (round 0): **4.1/10**.
   - **Done:** a new HUNT, built from that review and the research:
-    - You chase a pack of 3, 4 or 5 for 75 s with five moves: pounce, shot, dive under the street, vanish and ambush, and a nightmare bought with terror. A catch gives the pounce straight back.
-    - A different move each catch raises a chain that multiplies the score; the same move only holds it.
-    - Runners come in kinds: one with a dash, a gunner, a shield, a flyer, and a gold mark that leaves soon. They frighten when they see a catch.
-    - It ends in a frenzy, and a rank D to S.
+    - You chase a pack of 4, 5 or 6 for 75 s with five moves: pounce, shot, dive under the street, vanish and ambush, and a nightmare bought with terror. A catch gives the pounce straight back.
+    - A clean catch raises a chain that multiplies the score: the right move for that runner, and not the one you just used. A miss lowers it.
+    - Runners come in kinds: one with a dash, a gunner, a shield, a flyer, and a gold mark that leaves soon. They frighten when they see a catch, and go back for one who is down.
+    - It ends in a frenzy, where SHOT calls down the helicopter's bomb. A chain still on at 0:00 plays on until it breaks. Ranks D to S+.
+  - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6. Round 2 is built from round 1's review and is being judged.
   - **Pad:** RT or LT pounce, X shot, stick or D-pad down (or Y) dive, B vanish, RB nightmare, A jump, stick left turn back.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** nothing yet. It is being judged and will change; try it any time in PLAY > HUNT.

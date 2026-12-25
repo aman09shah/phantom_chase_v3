@@ -24,17 +24,18 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 |---|---|---|---|
 | **A** | **Before the repo goes public** | | |
 | 1 | #49 A private detail in the old commits | You (OK), then me | Once public it can't be taken back |
-| 2 | #50 The repo is private, and what it would show | You | The IPR filing links to it |
+| 1 | #59 The public repo still shows a private detail in old commits | You, now | It is public |
+| 2 | #50 What the public repo shows | You (decide) | This list and your commit email are visible |
 | 3 | #45, #46 Submit the IPR filing, NOC signed | You | Built and waiting |
 | **B** | **Needed for the update** | | |
 | 4 | #51 "Out of memory" crash on pause | Done 25 Dec | |
 | 5 | #52 Enter does nothing on the main menu and on pause | Done 25 Dec | |
-| 6 | #42 Playing as the Phantom (with #6, #8, #32): rebuilt in HUNT | You (play it), then me (versus) | The weakest part, and new in this update |
-| 7 | #53 Online can't connect over the internet (with #5) | You (decide) | A button that can't do what it says |
-| 8 | #54 A new player's first minutes (with #21, #23) | Me, then you | Tips and PLAY fixed; the HUD is your call |
+| 6 | #60 HUNT, judged and upgraded (with #42, #6, #8, #32) | Me | The weakest part, and new in this update |
+| 7 | #61 Internet play (with #53, #5) | Me | A button that can't do what it says |
+| 8 | #54 A new player's first minutes (with #21, #23) | Me | #62, the HUD in parts, is left |
 | 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
 | 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
-| 11 | #44 Characters: keep or remove | You (decide) | They are in the build now |
+| 11 | #44 Characters | Decided: they stay | |
 | 12 | #28 The laser gate's power-down looked "on" | You (look) | Fixed 25 Dec |
 | 13 | #16 Shop prices | Me, last | Approved; after every other change |
 | 14 | #56 Store listing, privacy page, README line; #17 screenshots; the build | Me, then you | The last step; the listing describes an older game |
@@ -50,13 +51,28 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
+- [ ] **#59 The repo is public, and old commits still show a private detail**: NEEDS YOU NOW, found 25 Dec
+  - **You said:** the repo is public, because the copyright office will need it.
+  - **Found:** the detail in #49 is gone from `main`, but GitHub still opens the replaced commits by id, and its public activity feed lists those ids.
+  - **To do (you):** delete the GitHub repo and create an empty public one with the same name. Its address stays the same. Then I push the clean history.
+
+- [ ] **#60 HUNT judged and upgraded until it is good**: IN PROGRESS, asked 25 Dec
+  - **Asked:** HUNT "is still very flat and bad, does not feel like the full potential or complete use of the phantom". Go back to the version before the rebuild, have an external judge (Opus 5.6) score it on criteria that suit it, keep upgrading on its reviews, and research other games and sources to improve how it plays.
+  - **Done:** the rebuild (`8bd1f60`, `77da7ee`) is taken out, with its pad buttons (#58).
+
+- [ ] **#61 Internet play for this update**: QUEUED, asked 25 Dec
+  - **Asked:** build it for the update (your answer to #53).
+
+- [ ] **#62 The HUD shows each part when it first matters**: QUEUED, asked 25 Dec
+  - **Asked:** yes to showing a new player each part only then (your answer to #54).
+
 - [ ] **#48 Full review of the game and the project**: NEEDS YOU (read), asked 25 Dec
   - **Asked:** go through the whole project, play the game, take screenshots, and analyse the gameplay, features and options. Break down everything in and around the game: what it is, what it does, where it lacks, what could improve, and anything you should know. Then put everything left on this checklist in order of priority, by impact and need.
   - **Done:** `phantom_chase_iterations/21-full-review/REVIEW.md`, with the screenshots beside it. It covers every mode, screen and part of the project, three runs from a new save, 300 bot runs and your own 147 runs. The new findings are #49 to #56, and the ranking above is new.
     - All tests: 2992 passed, 3 failed: the holdback measure (#25), the Store screenshot moments (#17), and the README's version line (#56).
   - **Check:** does the order match what matters to you?
 
-- [ ] **#58 Controller buttons in HUNT**: NEEDS YOU (play it on your pad), asked 25 Dec
+- [ ] **#58 Controller buttons in HUNT**: SUPERSEDED by #60 (that version of HUNT is taken out), asked 25 Dec
   - **Asked:** make sure the controller controls are mapped properly before you test it.
   - **Done:** checked with a simulated pad, since none is plugged in here. A jump (twice for a double), stick left or LB turn back, RT or LT pounce, X shot (hold), B rage, RB dive (hold), Y stealth, MENU pause.
     - Stealth moved to Y. It was on stick or D-pad down, so turning back with the stick pulled low set it off.
@@ -75,11 +91,11 @@ Clearing up: #38.
   - **Done:** with your OK, the commits from 2 Dec on were rewritten without it and force-pushed. The files are identical to before; only those commits' ids changed.
   - **Check:** see #57: GitHub may keep the replaced commits for a while.
 
-- [ ] **#50 The repo is still private, and what it would show**: NEEDS YOU (decide), found 25 Dec
+- [ ] **#50 What the public repo shows**: NEEDS YOU (decide), found 25 Dec; public since 25 Dec
   - **Found:** the IPR filing links to the repo, but nobody else can open it yet.
   - **Decide:** what goes public with it. This checklist (your notes, the IPR items), the `.claude` folder and your commit email would all be visible. I recommend taking this file and `.claude` out of the public copy.
 
-- [ ] **#53 Online can't connect over the internet**: NEEDS YOU (decide), found 25 Dec
+- [ ] **#53 Online can't connect over the internet**: DECIDED 25 Dec, build it for this update: see #61
   - **Found:** the room code holds the host's home-network address, so it only works on the same network, even with the port open.
   - **Decide:** label it "same network" for this update (small), or build the internet connection first (EOS, which needs your account).
 
@@ -209,7 +225,7 @@ Clearing up: #38.
   - **Your notes, 2 Dec (after skimming them):** you're making the repo public, so the "access is given on request" line comes off. Move the Report's novelty section wholly onto the next page; its heading sat alone at the foot of page 25. The rest looked fine.
     - **Done:** the line is gone from the Report, the Source Code and the Manual. The repository link now stands on its own. The novelty section starts on a fresh page (page 26) with all its points; page 25 ends after the versus figure. Page counts are unchanged, and the Manual's contents page numbers were checked again: all correct.
 
-- [ ] **#44 The characters and colour skins back in the game**: NEEDS YOU (look in the game), asked 2 Dec
+- [ ] **#44 The characters and colour skins back in the game**: NEEDS YOU (look in the game), asked 2 Dec; you said on 25 Dec that they stay
   - **Asked:** put the characters and skins back in the game, so the IPR filing (#43) doesn't have to say they aren't in the code or the game.
   - **Done:** the 21 Nov removal (`3d67f1a`) is undone on top of everything since. That brings back:
     - all nine characters, Stride and Spray included, with their sprite sheets and the Blender pipeline;
@@ -262,7 +278,7 @@ Clearing up: #38.
     - The packaged game ran for 12 s with a throwaway save folder and didn't crash.
   - **Check:** send it. Your friends will see Windows' "unrecognised app" warning, because the installer isn't signed. Pass on anything they report.
 
-- [ ] **#42 Playing as the Phantom is flawed**: NEEDS YOU (play HUNT), noted 30 Nov
+- [ ] **#42 Playing as the Phantom is flawed**: IN PROGRESS as #60 (you played the rebuild below: "very flat and bad"; it is taken out), noted 30 Nov
   - **Your note:** "playing w phantom is really flawed and seems poorly designed, not nearly on par w playing as droid. needs a major rework/redesign/reengineering."
   - This covers the HUNT mode (#6) and the Phantom's side of versus.
   - **Done: a diagnosis** (no code changed). Hunts were played headlessly, 3 rounds each, with five kinds of Phantom player against EASY, NORMAL and HARD runners. Frames and numbers are in `phantom_chase_iterations/20-phantom-play/diagnosis/`.
@@ -326,7 +342,7 @@ Clearing up: #38.
     - Should the hunt pay coins?
     - Is the scoring right?
 
-- [ ] **#7 Daily Run: keep or remove?**: NEEDS YOU (decide), asked 16 Nov
+- [ ] **#7 Daily Run: keep or remove?**: NEEDS YOU (decide), asked 16 Nov; on 25 Dec you had no idea yet
   - **Done:** a review.
     - **Use:** you played it 6 times in about 150 runs, and the streak never passed 1.
     - **The problem:** with no server, "the same level for everyone" can't be compared, and friend challenges already do the same.

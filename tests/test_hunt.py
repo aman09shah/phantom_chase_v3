@@ -1,6 +1,6 @@
 """The HUNT: you are the Phantom on your own, against a pack of bot runners, for one timed round
-(phantom_chase/hunt.py).  Every catch joins a chain, and a clean one raises it: the right move for
-that runner, and not the move just used."""
+(phantom_chase/hunt.py).  Every catch joins a chain; what the street offers for a moment (hunt.FEATS)
+makes one PERFECT; and the one wrong move is a pounce into a "!"."""
 
 import pygame
 import pytest
@@ -10,7 +10,8 @@ from phantom.nulls import NO_KEYS
 from phantom.players.hunters import DASH, DIVE, SHOT, SUPER, VANISH, Hunter
 from phantom.runner import make_sim
 from phantom_chase import bots, hunt, hunt_game, prey as preys, prowl
-from phantom_chase.tuning import (DIFFICULTY, HUNT_CHAIN_MAX, HUNT_CLEAN_POINTS, HUNT_PERFECT_POINTS, HUNT_TWIST_S,
+from phantom_chase.tuning import (DIFFICULTY, HUNT_CHAIN_MAX, HUNT_CHAIN_PLAIN, HUNT_CLEAN_POINTS, HUNT_HIGH_PX, HUNT_PERFECT_POINTS,
+                                  HUNT_PERFECT_STEPS, HUNT_RALLY_CHAIN, HUNT_ROUSED_S, HUNT_TWIST_S, HUNT_WAY_POINTS,
                                   HUNT_TWISTS, HUNT_BOWL_PX, HUNT_CALL_CHAIN, HUNT_FRENZY_S, HUNT_HASTEN_S,
                                   HUNT_POUNCE_UP, HUNT_RALLY_S, HUNT_MARK_S,
                                   HUNT_POINTS, HUNT_RESPAWN_S, HUNT_ROUND_S, HUNT_RUNNERS, HUNT_RUNNERS_DEFAULT,
@@ -95,40 +96,51 @@ def test_a_chain_still_on_as_the_clock_runs_out_plays_on_until_it_breaks():
     assert sim.rules.over == hunt.TIME
 
 
-def _graded(sim, way, kind='runner', ready=False, chain=4, open_=0, last=None):
-    """How a catch of a lone *kind* by *way* is graded, and the chain it leaves."""
-    prey, p = _alone(sim, kind, mood=preys.ALERT if ready or open_ else preys.CALM)
-    prey.shield, prey.open = kind == 'shield' and ready, open_
-    if not ready:
-        p.dash_cooldown = prey.reload = prey.jets = 90
-    assert bool(prey.answer(p)) == ready
+def _graded(way, kind='runner', chain=2, last=None, mood=preys.ALERT, **prey_is):
+    """How a catch of a lone *kind* by *way* is graded, its feat, and the chain it leaves."""
+    sim = _hunt()
+    prey, p = _alone(sim, kind, mood=mood)
+    p.dash_cooldown = prey.reload = prey.jets = 90
+    for name, value in prey_is.items():
+        setattr(prey, name, value)
     rules = sim.rules
     rules.chain, rules.chain_left, (rules.last_way, rules.last_kind) = chain, 300, last or (None, None)
     rules.catch(sim, sim.enemy, 1, way)
-    return rules.catches[-1].clean, rules.chain
+    return rules.catches[-1].clean, rules.catches[-1].feat, rules.chain
 
 
-@pytest.mark.parametrize('kind', list(hunt.BEST))
-def test_a_ready_runner_is_no_pounce_and_the_move_in_its_colour_is_perfect(kind):
-    for way in (prowl.POUNCE, prowl.SHOT, prowl.DIVE, hunt.AMBUSH):
-        grade, chain = _graded(_hunt(), way, kind, ready=True)
-        want = 0 if way == prowl.POUNCE else hunt.PERFECT if way == hunt.BEST[kind] else hunt.CLEAN
-        assert (grade, chain) == (want, {0: 2, hunt.CLEAN: 5, hunt.PERFECT: 6}[want]), way     # the wrong one halves it
-    assert dict((m[0], m[3]) for m in hunt_game.MOVES)[
-        {way: move for move, way in hunt_game.WAY_OF.items()}[hunt.BEST[kind]]] == hunt_game.COLOUR[hunt.BEST[kind]]
+@pytest.mark.parametrize('kind', list(HUNT_POINTS))
+def test_any_move_at_any_runner_adds_a_step_and_the_last_one_again_at_the_last_kind_only_holds(kind):
+    ways = (prowl.POUNCE, prowl.SHOT, prowl.DIVE, hunt.AMBUSH)
+    for way in ways:
+        assert _graded(way, kind) == (hunt.CLEAN, None, 3), way
+        assert _graded(way, kind, last=(way, kind)) == (0, None, 2), way
+        assert _graded(way, kind, mood=preys.FEAR) == (hunt.CLEAN, None, 3), way    # frightened: any move will do
 
 
-def test_a_runner_with_nothing_ready_is_a_pounce_and_a_perfect_one_as_it_has_just_spent_it():
-    assert _graded(_hunt(), prowl.POUNCE) == (hunt.CLEAN, 5)
-    assert _graded(_hunt(), prowl.POUNCE, open_=60) == (hunt.PERFECT, 6)
-    for way in (prowl.SHOT, prowl.DIVE, hunt.AMBUSH):
-        assert _graded(_hunt(), way) == (0, 2)
+@pytest.mark.parametrize('feat, way, prey_is', [
+    (hunt.NOW, prowl.POUNCE, dict(open=60)), (hunt.SIGHTS, prowl.DIVE, dict(sights=True)),
+    (hunt.SIGHTS, prowl.POUNCE, dict(aiming=9)), (hunt.UNSEEN, hunt.AMBUSH, dict(mood=preys.CALM)),
+    (hunt.ESCAPE, prowl.SHOT, dict(breaking=True))])
+def test_a_feat_is_perfect_even_again_and_only_it_climbs_past_the_plain_chain(feat, way, prey_is):
+    assert _graded(way, last=(way, 'runner'), **prey_is) == (hunt.PERFECT, feat, 2 + HUNT_PERFECT_STEPS)
+    assert _graded(way, chain=HUNT_CHAIN_PLAIN, **prey_is)[2] == HUNT_CHAIN_PLAIN + HUNT_PERFECT_STEPS
+    assert _graded(way, chain=HUNT_CHAIN_PLAIN)[2] == HUNT_CHAIN_PLAIN
+    if feat == hunt.UNSEEN:
+        assert _graded(prowl.POUNCE, **prey_is)[1] is None          # seen coming or not, a plain pounce is no ambush
 
 
-def test_the_same_move_at_the_same_kind_only_holds_the_chain_unless_it_is_perfect():
-    assert _graded(_hunt(), prowl.POUNCE, last=(prowl.POUNCE, 'runner')) == (0, 4)
-    assert _graded(_hunt(), prowl.POUNCE, last=(prowl.POUNCE, 'gunner')) == (hunt.CLEAN, 5)
-    assert _graded(_hunt(), prowl.DIVE, ready=True, last=(prowl.DIVE, 'runner')) == (hunt.PERFECT, 6)
+def test_a_pounce_into_a_ready_runner_breaks_the_chain_and_costs_time_once():
+    for kind in ('runner', 'flyer', 'shield'):
+        sim = _hunt()
+        prey, p = _alone(sim, kind, gap=120, mood=preys.ALERT)
+        if kind == 'flyer':
+            sim.enemy.y, sim.enemy.on_ground = p.y, False
+        rules = sim.rules
+        rules.chain, rules.chain_left = 7, 300
+        seen = _steps(sim, 40, DASH, bots_run=True)
+        assert not [c for c in _caught(seen) if rules.lost['ready'] == 0], kind
+        assert (rules.lost['ready'], rules.lost['miss'], rules.misses) == (6, 0, 1), kind
 
 
 def test_two_at_once_from_below_are_perfect_whatever_they_had():
@@ -138,7 +150,7 @@ def test_two_at_once_from_below_are_perfect_whatever_they_had():
     _steps(sim, 60, DIVE)
     p.world_x, q.world_x = sim.enemy.world_x - 10, sim.enemy.world_x + 30
     caught = _caught(_steps(sim, 30))
-    assert [c[8] for c in caught] == [hunt.PERFECT] * 2
+    assert [c[8:] for c in caught] == [(hunt.PERFECT, hunt.TWO)] * 2
 
 
 def test_a_clean_catch_brings_the_other_moves_nearer():
@@ -170,23 +182,53 @@ def test_a_flyer_climbs_out_of_a_pounce_and_then_sinks_within_reach():
     assert prey.answer(p) is None and prowl.GROUND_Y - p.y < HUNT_POUNCE_UP
 
 
-def test_a_pack_no_one_is_caught_from_turns_and_fires_together_and_a_catch_stops_it():
-    for stop in (False, True):
-        sim = _hunt()
-        _alone(sim, gap=250, mood=preys.ALERT)
-        for i in (2, 3):
-            sim.seats[i].player.world_x = sim.enemy.world_x + 250 + 90 * i
-        sim.rules.idle = round(HUNT_RALLY_S['normal'] * FPS)
-        assert any(e[0] == 'rally' for e in _steps(sim, 1))
-        assert all(sim.rules.prey[i].rallying for i in (1, 2, 3))
-        if stop:
-            sim.rules.catch(sim, sim.enemy, 1, prowl.POUNCE)
-        fired = 0
-        for _ in range(130):
-            before = len(sim.rules.shots)
-            _steps(sim, 1, bots_run=True)
-            fired += len(sim.rules.shots) > before
-        assert fired == 0 if stop else fired >= 2
+def _facing(chain=0, idle=0, roused=0):
+    """Three of them on the screen, who know you are there, and how long they have stood for it."""
+    sim = _hunt()
+    _alone(sim, gap=250, mood=preys.ALERT)
+    for i in (2, 3):
+        sim.seats[i].player.world_x = sim.enemy.world_x + 250 + 90 * i
+    rules = sim.rules
+    rules.idle, rules.roused = idle, roused
+    rules.chain, rules.chain_left = chain, 10 ** 4 if chain else 0
+    return sim, any(e[0] == 'rally' for e in _steps(sim, 1))
+
+
+def test_a_pack_turns_when_no_one_is_caught_and_when_a_long_chain_has_gone_on():
+    idle, roused = round(HUNT_RALLY_S['normal'] * FPS), round(HUNT_ROUSED_S['normal'] * FPS)
+    assert _facing(idle=idle)[1] and not _facing(idle=idle - 9)[1]
+    assert _facing(HUNT_RALLY_CHAIN, roused=roused)[1]
+    assert not _facing(HUNT_RALLY_CHAIN - 1, roused=roused - 1)[1]
+
+
+def test_a_pack_that_has_turned_fires_right_at_you_and_a_catch_does_not_stop_the_rest():
+    sim, turned = _facing(idle=10 ** 4)
+    rules, e = sim.rules, sim.enemy
+    assert turned and all(rules.prey[i].rallying for i in (1, 2, 3))
+    rules.catch(sim, e, 1, prowl.POUNCE)
+    fired = []
+    for _ in range(130):
+        e.y, e.vy, e.on_ground = 420.0, 0.0, False                  # up off their own height
+        before = len(rules.shots)
+        _steps(sim, 1, bots_run=True)
+        fired += rules.shots[before:]
+    assert len(fired) >= 2 and all(vy < -1 for _, _, _, _, vy in fired)
+
+
+def test_a_catch_beside_one_who_is_aiming_with_the_pack_does_not_frighten_it():
+    sim, _ = _facing(idle=10 ** 4)
+    sim.seats[2].player.world_x = sim.seats[1].player.world_x + 40
+    sim.rules.catch(sim, sim.enemy, 1, prowl.POUNCE)
+    assert sim.rules.prey[2].rallying and sim.rules.prey[2].mood == preys.ALERT
+
+
+def test_no_high_ledge_comes_onto_the_street_of_a_hunt():
+    sim = _hunt()
+    seen = set()
+    for _ in range(20 * FPS):
+        _steps(sim, 1, bots_run=True)
+        seen |= {p.y for p in sim.world.platforms if not p.is_ground and sim.camera.x < p.x < sim.camera.x + game.WIDTH and p.x > 2 * game.WIDTH}
+    assert seen and min(seen) >= preys.GROUND_Y - HUNT_HIGH_PX
 
 
 def test_a_long_chain_calls_the_cyber_gun_and_then_the_helicopter_for_one_shot_each():
@@ -194,6 +236,7 @@ def test_a_long_chain_calls_the_cyber_gun_and_then_the_helicopter_for_one_shot_e
     rules = sim.rules
     _alone(sim)
     rules.chain, rules.chain_left = HUNT_CALL_CHAIN[0] - 1, 300
+    rules.prey[1].breaking = True
     rules.catch(sim, sim.enemy, 1, prowl.POUNCE)
     assert rules.call == hunt.GUN
     _steps(sim, 1)
@@ -205,19 +248,19 @@ def test_a_long_chain_calls_the_cyber_gun_and_then_the_helicopter_for_one_shot_e
     assert [rules.prey[i].mood == preys.DOWN for i in (1, 2, 3)] == [True, True, False]
     _alone(sim)
     rules.chain, rules.chain_left, rules.last_way = HUNT_CALL_CHAIN[1] - 1, 300, None
+    rules.prey[1].breaking = True
     rules.catch(sim, sim.enemy, 1, prowl.POUNCE)
     assert rules.call == hunt.BOMB
 
 
-def test_a_dive_is_judged_by_what_the_runner_had_as_it_went_under():
+def test_a_dive_under_a_gunners_aim_and_up_through_it_is_perfect():
     sim = _hunt()
     prey, p = _alone(sim, 'gunner', gap=200, mood=preys.ALERT)
-    assert prey.answer(p) == 'gun'
+    prey.aiming = 20
     _steps(sim, 60, DIVE)
-    prey.mood = preys.CALM                              # it cannot see it down there, and forgets
+    assert not prey.aiming                              # it cannot see you down there, and lowers it
     p.world_x = sim.enemy.world_x + 10
-    caught = _caught(_steps(sim, 30))
-    assert caught and caught[0][8] == hunt.CLEAN
+    assert [c[9] for c in _caught(_steps(sim, 30))] == [hunt.SIGHTS]
 
 
 def test_a_runner_hunted_long_enough_makes_a_break_and_escaping_costs_a_step():
@@ -272,9 +315,12 @@ def test_a_move_that_catches_no_one_costs_the_chain_a_step_and_some_time():
     assert sim.rules.chain == 3 and sim.rules.chain_left < 300 - 40
 
 
-def test_a_nightmare_holds_the_chains_time():
+@pytest.mark.parametrize('overtime', [False, True])
+def test_a_nightmare_holds_the_chains_time(overtime):
     sim = _hunt()
     _alone(sim, gap=2000)
+    if overtime:
+        sim.rules.frames = sim.rules.round_frames
     sim.rules.chain, sim.rules.chain_left = 4, 300
     sim.enemy.prowl.nightmare = 60
     _steps(sim, 30)
@@ -294,12 +340,13 @@ def test_a_chain_left_too_long_is_over():
 
 
 @pytest.mark.parametrize('level', ['easy', 'normal', 'hard'])
-def test_a_catch_is_worth_its_kind_times_the_chain_and_the_level_and_more_clean(level):
+def test_a_catch_is_worth_its_kind_times_the_chain_the_way_and_the_level_and_more_when_perfect(level):
     share = DIFFICULTY[level]['score']
+    assert set(HUNT_WAY_POINTS) == set(hunt.WAYS)
     for kind, worth in HUNT_POINTS.items():
-        assert hunt.catch_points(kind, 3, level) == round(3 * worth * share)
-        assert hunt.catch_points(kind, 3, level, clean=hunt.CLEAN) == round(3 * worth * HUNT_CLEAN_POINTS * share)
-        assert hunt.catch_points(kind, 3, level, clean=hunt.PERFECT) == round(3 * worth * HUNT_PERFECT_POINTS * share)
+        for way, much in HUNT_WAY_POINTS.items():
+            for clean, times in ((0, 1), (hunt.CLEAN, HUNT_CLEAN_POINTS), (hunt.PERFECT, HUNT_PERFECT_POINTS)):
+                assert hunt.catch_points(kind, 3, level, clean, way) == round(3 * worth * much * times * share)
 
 
 def test_each_pack_and_level_keeps_its_own_best():
@@ -365,6 +412,16 @@ def test_a_runner_with_its_dash_ready_is_out_of_a_shots_way_and_one_without_is_h
     _steps(sim, 1, SHOT)
     seen = _steps(sim, 40, bots_run=True)
     assert any(e[0] == 'shot' for e in seen) == bool(spent)
+
+
+def test_an_ambush_goes_through_a_shield():
+    sim = _hunt()
+    _alone(sim, 'shield', gap=300)
+    _steps(sim, 1, VANISH)
+    seen = []
+    for _ in range(100):
+        seen += _steps(sim, 1, *([DASH] if sim.enemy.prowl.lock is sim.seats[1].player else []), bots_run=True)
+    assert _caught(seen)[0][2:4] == ('shield', hunt.AMBUSH) and not any(e[0] == 'bounced' for e in seen)
 
 
 def test_a_dive_comes_up_through_a_shield_and_not_through_a_flyer():
@@ -475,7 +532,7 @@ def test_a_gunners_bolt_staggers_it_and_halves_the_chain_and_a_dive_goes_under_i
         rules, e = sim.rules, sim.enemy
         rules.chain, rules.chain_left = 6, 300
         _steps(sim, 2, *([DIVE] if under else []))
-        rules.shots = [[e.world_x + 40, e.y - e.height / 2, -15.0, 70]]
+        rules.shots = [[e.world_x + 40, e.y - e.height / 2, -15.0, 70, 0.0]]
         _steps(sim, 6, *([DIVE] if under else []))
         assert rules.staggers == staggers
         assert rules.chain == (3 if staggers else 6)
@@ -597,4 +654,4 @@ def test_every_move_fits_on_its_tile_and_the_tiles_on_the_screen():
     assert all(a.right < b.left for a, b in zip(tiles, tiles[1:]))
 
 
-assert HUNT_CHAIN_MAX > 3
+assert HUNT_CHAIN_PLAIN + HUNT_PERFECT_STEPS <= HUNT_CHAIN_MAX

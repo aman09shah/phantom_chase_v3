@@ -2,9 +2,9 @@
 HUNT).  The rules are phantom_chase/hunt.py's; this is versus's shell (versus_game.build) with no
 lobby: the PLAY screen chose how big the pack is and how good, and a hunt starts at once.
 
-What it draws says three things, and says them on the street, where the eyes are: who a pounce
-would reach (red brackets), who is ready for it (a "!"), and what the chain is worth (over the
-Phantom's head).  It writes one thing to the save, the best hunt of this pack at this level
+What it draws says a few things, and says them on the street, where the eyes are: who a pounce
+would reach (brackets), who is ready for it and with what (an amber "!"), where a PERFECT is there
+to be had (whatever is white), and what the chain is worth (over the Phantom's head).  It writes one thing to the save, the best hunt of this pack at this level
 (hunt.record_best), and nothing of a run's: no coins, no high score, no distance.
 """
 
@@ -17,20 +17,20 @@ from phantom_chase import bots, hunt, prey as preys, prowl, versus, versus_game
 from phantom_chase.prowl import DIVE, NIGHTMARE, POUNCE, SHOT, VANISH
 from phantom_chase.render import alpha_ellipse, alpha_rect, glow_circle, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, DIFFICULTY, HUNT_CHAIN_MAX, HUNT_DIVE_S, HUNT_ERUPT_HALF,
-                                  HUNT_ERUPT_HEIGHT, HUNT_CLEAN_POINTS, HUNT_PERFECT_POINTS, HUNT_PERFECT_STEPS, HUNT_POUNCE_REST_FRAMES, HUNT_TWIST_S,
+from phantom_chase.tuning import (DIFFICULTIES, DIFFICULTY, HUNT_CHAIN_MAX, HUNT_CHAIN_PLAIN, HUNT_DIVE_S, HUNT_ERUPT_HALF,
+                                  HUNT_ERUPT_HEIGHT, HUNT_PERFECT_POINTS, HUNT_POUNCE_REST_FRAMES, HUNT_TWIST_S,
                                   HUNT_FRENZY_S, HUNT_LANCE_HALF, HUNT_NOW_S, HUNT_SHOT_REACH, HUNT_STRIKE_PX, HUNT_MARK_LASTS_S,
                                   HUNT_NIGHTMARE_S, HUNT_POINTS, HUNT_ROUND_S, HUNT_SWIPE_FRAMES, HUNT_RUNNERS, HUNT_RUNNERS_DEFAULT)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
                                           versus_game.MATCH_OVER)
-INTRO_S = 9.0               # the moves, to be read; any move begins the hunt
+INTRO_S = 25.0              # the moves, to be read; any move begins the hunt
 INTRO_AGAIN_S = 2.0         # ...and once they have been
 TIME_UP_S = 1.6             # TIME! over the street as the clock ran out, before the result
 POP_S = 0.95                # a catch's points rise off it this long
 SAY_S = 1.7                 # a banner stays this long
-HOLD = {'catch': 2, 'clean': 5, 'perfect': 10, 'mark': 16, 'nightmare': 20, 'bounced': 4, 'staggered': 6}     # frames the world holds still
+HOLD = {'catch': 2, 'clean': 5, 'perfect': 10, 'mark': 16, 'nightmare': 20, 'bounced': 5, 'staggered': 6, 'dodged': 4}     # frames the world holds still
 BURST_RGB = {preys.RUNNER: (0, 255, 255), preys.GUNNER: (255, 70, 60), preys.SHIELD: (90, 150, 255), preys.FLYER: (80, 255, 120),
              preys.MARK: (255, 215, 70)}
 KILL_S = 0.45               # a catch is seen this long: the claws, and what is left of the runner
@@ -39,19 +39,27 @@ NIGHT_SCALE = 2.1
 GROWN = 0.5                 # how much bigger it is at a full chain: it is becoming the nightmare
 LANE_Y = 628                # what went wrong is said here, under its feet: never over a runner or the chain
 # Each hunt's twist: its name, and how to take it
-TWIST = {'convoy': ("A GUNNER CONVOY", VANISH, "AMBUSH THEM"), 'airlift': ("AN AIRLIFT", SHOT, "SHOOT THEM DOWN"),
+TWIST = {'convoy': ("A GUNNER CONVOY", VANISH, "GET AHEAD OF THEM"), 'airlift': ("AN AIRLIFT", SHOT, "SHOOT THEM DOWN"),
          'wall': ("A SHIELD WALL", SHOT, "SHOOT THEM OPEN"), 'gold': ("TWO MARKS AT ONCE", VANISH, "AMBUSH THEM"),
-         'rally': ("THE PACK FIGHTS BACK", DIVE, "HIDE FROM THE SHOTS")}
+         'rally': ("THE PACK FIGHTS BACK", DIVE, "UP THROUGH THEM AS THEY AIM")}
 CALL = {hunt.GUN: ("CYBER GUN", (190, 110, 255), "DOWN THE LINE OF YOUR EYES"), hunt.BOMB: ("BOMB", (255, 150, 60), "ON THE NEXT ONE AHEAD")}
+HOW = {hunt.TWO: "NO TWO AT ONCE: DIVE, AND COME UP WHERE TWO RUN TOGETHER",
+       hunt.UNSEEN: "NONE TAKEN UNSEEN: VANISH, AND WAIT FOR THE BRACKETS TO TURN WHITE",
+       hunt.NOW: "NO CATCH IN THE WHITE RING: MAKE ONE DASH, THEN POUNCE",
+       hunt.SIGHTS: "NONE TAKEN AS IT AIMED: DIVE UNDER THE RED LINE, AND UP THROUGH THE GUNNER",
+       hunt.ESCAPE: "NONE STOPPED AS IT BROKE FOR THE EDGE: POUNCE AT THE ONE WITH THE ARROWS"}
 TOLD = 3                    # a thing said in the lane is said this often in a round, and then only the chain shows it
-PLAIN = (150, 150, 165)     # a catch that was not clean
-NOW_RGB = (255, 255, 255)   # the ring on one who has just spent what kept it safe
+PLAIN = (150, 150, 165)     # a catch that added nothing to the chain
+WHITE = (255, 255, 255)     # what is white is a PERFECT, there to be had: the ring, the brackets, the dive's box
+READY, AIMS = (255, 196, 50), (255, 70, 50)     # the "!": it has something ready for a pounce; and it is taking aim
+FEAT_WORD = {hunt.NOW: "NOTHING LEFT", hunt.TWO: "TWO AT ONCE", hunt.SIGHTS: "IN ITS SIGHTS", hunt.UNSEEN: "NEVER SAW YOU",
+             hunt.ESCAPE: "NO ESCAPE"}
 # Each move: its word, the action it is on, its colour, and what it is for
-MOVES = ((POUNCE, "POUNCE", 'dash', (255, 70, 100), "LEAP AT WHO IS BRACKETED.  A CATCH GIVES IT STRAIGHT BACK"),
-         (SHOT, "SHOT", 'shoot', (255, 170, 60), "KNOCKS ONE DOWN, AND WHOEVER IS BESIDE IT.  THEN POUNCE"),
-         (DIVE, "DIVE", 'dive', (90, 170, 255), "HOLD TO GO UNDER, LET GO TO COME UP.  TWO AT ONCE IS PERFECT"),
-         (VANISH, "VANISH", 'breakthrough', (200, 110, 255), "GONE, AND WAITING AHEAD OF THEM, UNSEEN.  THEN POUNCE"),
-         (NIGHTMARE, "NIGHTMARE", 'super', (255, 40, 60), "WHEN TERROR IS FULL: TWO OF YOU.  POUNCE TO SWIPE FROM BOTH SIDES"))
+MOVES = ((POUNCE, "POUNCE", 'dash', (255, 70, 100), "LEAP AT THE ONE IN BRACKETS.  A CATCH GIVES IT BACK"),
+         (SHOT, "SHOT", 'shoot', (255, 170, 60), "KNOCKS ONE DOWN, READY OR NOT.  THEN POUNCE"),
+         (DIVE, "DIVE", 'dive', (90, 170, 255), "HOLD: UNDER THE STREET.  LET GO: UP THROUGH THEM"),
+         (VANISH, "VANISH", 'breakthrough', (200, 110, 255), "OUT OF SIGHT, AHEAD OF THEM.  THEN POUNCE"),
+         (NIGHTMARE, "NIGHTMARE", 'super', (255, 40, 60), "WHEN IT IS FULL: TWO OF YOU"))
 COLOUR = {m[0]: m[3] for m in MOVES} | {hunt.AMBUSH: (200, 110, 255)}
 WAY_WORD = {POUNCE: "POUNCE", SHOT: "SHOT DOWN", DIVE: "FROM BELOW", hunt.AMBUSH: "AMBUSH", NIGHTMARE: "NIGHTMARE"}
 WAY_OF = {POUNCE: POUNCE, SHOT: SHOT, DIVE: DIVE, VANISH: hunt.AMBUSH, NIGHTMARE: NIGHTMARE}   # the way a move catches
@@ -131,6 +139,7 @@ def build_hunt(pa):
             self.taught = dict(self.stats.get('hunt_taught') or {})      # way -> catches made so, ever
             self._pops, self._rings, self._says, self._gone, self._kills, self._bursts = [], [], [], [], [], []
             self._told, self._said, self._steps, self._chain_was = None, {}, None, 0
+            self._broke, self._blurs = None, []     # (when, what the chain was) as it broke; runners' shapes, dashing
             self._hold, self._tick, self._full = 0, 0, 0
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
             self.paused = False
@@ -235,6 +244,8 @@ def build_hunt(pa):
                 rules = self.sim.rules
                 if rules.chain != self._chain_was and rules.chain_left:
                     self._steps = (self._tick, rules.chain - self._chain_was)
+                    if rules.chain < self._chain_was - 1:
+                        self._broke = (self._tick, self._chain_was)
                 self._chain_was = rules.chain
 
         # ---- what just happened, seen and heard ------------------------------------------------
@@ -277,7 +288,7 @@ def build_hunt(pa):
             rules = self.sim.rules
             for what, *rest in events:
                 if what == 'catch':
-                    i, kind, way, chain, points, x, y, clean, why = rest
+                    i, kind, way, chain, points, x, y, clean, feat = rest
                     self._hold = max(self._hold, HOLD['mark' if kind == preys.MARK else 'perfect' if clean == hunt.PERFECT else
                                                        'clean' if clean else 'catch'])
                     self._kill(i, kind, way, chain, x, y, clean)
@@ -289,20 +300,18 @@ def build_hunt(pa):
                     self._rings.append((self._tick + self._hold - 2, x, y, COLOUR[way] if good else PLAIN, kind == preys.MARK))
                     if clean == hunt.PERFECT:
                         self._rings.append((self._tick + self._hold + 2, x, y, (255, 255, 255), True))
-                        if way == POUNCE:
+                        if feat == hunt.NOW:
                             self.taught['now'] = self.taught.get('now', 0) + 1
                     self.sound.play('coin', min(7, chain - 1))
                     self.taught[way] = self.taught.get(way, 0) + 1
                     lines = [(f"+{points:,}", 46 if kind == preys.MARK or clean == hunt.PERFECT else 36 if clean else 26,
                               (255, 235, 130))]
-                    if clean:
-                        lines.append((f"{'PERFECT' if clean == hunt.PERFECT else 'CLEAN'} {WAY_WORD[way]}",
-                                      28 if clean == hunt.PERFECT else 22, COLOUR[way]))
+                    if feat:
+                        lines += [("PERFECT", 30, WHITE), (FEAT_WORD[feat], 24, COLOUR[way])]
+                    elif clean:
+                        lines.append((WAY_WORD[way], 22, COLOUR[way]))
                     elif way != NIGHTMARE:
-                        fell = "CHAIN HALVED" if chain < self._chain_was else "NOT CLEAN"
-                        self._tell({'same': "SAME MOVE, SAME KIND: THE CHAIN HOLDS",
-                                    'wrong': f"IT WAS READY FOR A POUNCE: {fell}" if way == POUNCE else
-                                    f"NO ! ON IT, SO POUNCE: {fell}"}[why], (210, 210, 228))
+                        self._tell("SAME MOVE, SAME KIND: THE CHAIN HOLDS", (210, 210, 228))
                     self._pop(x - 84 * self.sim.enemy.prowl.way, y - 60, lines, self._hold - 1)     # behind it: it is off ahead
                     if kind == preys.MARK:
                         self._say("THE MARK IS YOURS", (255, 220, 80))
@@ -310,15 +319,18 @@ def build_hunt(pa):
                         self._full = chain
                         self._say(f"x{chain}  FULL CHAIN", chain_rgb(chain))
                 elif what == 'dodged':
-                    self._dodge = self._tick
-                    self._tell("DODGED", (150, 235, 255))
+                    self._hold = max(self._hold, HOLD['dodged'])
+                    self._pop(rest[1], rest[2] - 70, [("DODGED", 34, READY)], 2)
+                    self._rings.append((self._tick, rest[1], rest[2] - 30, READY, False))
+                    self._ready_told(rules)
                 elif what == 'bounced':
                     self._hold = max(self._hold, HOLD['bounced'])
-                    self._tell("OFF ITS SHIELD: IT IS OPEN NOW", (150, 190, 255))
+                    self._pop(rest[1], rest[2] - 70, [("SHIELD", 34, READY)], 2)
+                    self._ready_told(rules)
                 elif what == 'spent':
                     self._tell("IT DASHED CLEAR: POUNCE BEFORE THE RING RUNS OUT", (150, 235, 255))
                 elif what == 'rally':
-                    self._say("THEY TURN ON YOU", (255, 90, 60), 52, "TAKE ONE, JUMP THE SHOTS, OR GET OUT OF SIGHT")
+                    self._say("THEY TURN ON YOU", (255, 90, 60), 52, "TAKE ONE AS IT AIMS, OR GET OUT OF SIGHT")
                 elif what == 'call':
                     name, colour, where = CALL[rest[0]]
                     self._say(f"x{rules.chain}  THE {'CYBER GUN' if rest[0] == hunt.GUN else 'HELICOPTER'} IS YOURS", colour, 46,
@@ -365,6 +377,9 @@ def build_hunt(pa):
                     e = self.sim.enemy
                     self._rings.append((self._tick, e.world_x, e.y - 30, (255, 40, 60), True))
 
+        def _ready_told(self, rules):
+            self._tell("IT HAD A !" + (": CHAIN BROKEN" if self._chain_was > 1 and rules.chain == 1 else ""), READY)
+
         def end_round(self):
             """The clock ran out: the score kept if it is the best of this pack at this level, and the
             save written with it."""
@@ -375,6 +390,7 @@ def build_hunt(pa):
             self.stats['hunt_taught'] = self.taught
             pa.Game._save(self, bank_coins=False)   # versus never saves; the hunt keeps its best
             self.sim.enemy.stunned = 0
+            self._says, self._told = [], None       # TIME! has the screen to itself
             self.vs, self.timer = ROUND_OVER, TIME_UP_S
             self.sound.play('explosion')
 
@@ -400,6 +416,10 @@ def build_hunt(pa):
             sim.world.draw(screen, cam_x, t)
             for field in sim.rubble:
                 pa.shatter.draw_rubble(screen, cam_x, field)
+            self._blurs = [b for b in self._blurs if self._tick - b[0] < 16]
+            for at, bx, by, art in self._blurs:
+                art.set_alpha(int(170 * (1 - (self._tick - at) / 16)))
+                gfx.blit(screen, art, (bx - cam_x - 60, by - 95))
             for i, seat in rules._running(sim):
                 self._draw_prey(screen, rules.prey[i], seat.player, cam_x, t)
             self._draw_ghosts(screen, cam_x)
@@ -426,6 +446,14 @@ def build_hunt(pa):
             keep, p.invincible = p.invincible, 0
             try:
                 x = p.world_x - cam_x
+                if p.dash_timer > 0 and not self._hold and self._tick % 2:     # it dashes: where it just was, still there
+                    art, at = gfx.surface((120, 120), pygame.SRCALPHA), (p.world_x, p.y)
+                    p.world_x, p.y = 60.0, 95.0
+                    try:
+                        p.draw(art, 0.0, t, blink=False)
+                    finally:
+                        p.world_x, p.y = at
+                    self._blurs.append((self._tick, *at, art))
                 if prey.breaking:                   # flat out for the edge: a streak behind it, and where it is going
                     for k in range(3):
                         gfx.line(screen, (255, 200, 90), (x - 26 - 12 * k, p.y - 14 - 13 * k), (x - 70 - 18 * k, p.y - 14 - 13 * k), 3)
@@ -656,10 +684,11 @@ def build_hunt(pa):
                 gfx.blit(screen, glow_circle(60, 24, (255, 80, 110, 110)), (b.x - cam_x - 30, b.y - 30))
                 gfx.circle(screen, (255, 90, 120), (b.x - cam_x, b.y), 11)
                 gfx.circle(screen, (255, 255, 255), (b.x - cam_x, b.y), 6)
-            for x, y, vx, _ in rules.shots:
-                d = 1 if vx > 0 else -1
-                gfx.line(screen, (255, 120, 40), (x - cam_x - 34 * d, y), (x - cam_x, y), 6)
-                gfx.line(screen, (255, 240, 200), (x - cam_x - 18 * d, y), (x - cam_x + 4 * d, y), 3)
+            for x, y, vx, _, vy in rules.shots:
+                far = max(1.0, math.hypot(vx, vy))
+                dx, dy, sx = vx / far, vy / far, x - cam_x
+                gfx.line(screen, (255, 120, 40), (sx - 34 * dx, y - 34 * dy), (sx, y), 6)
+                gfx.line(screen, (255, 240, 200), (sx - 18 * dx, y - 18 * dy), (sx + 4 * dx, y + 4 * dy), 3)
 
         def _bracket(self, screen, box, colour, wide=3):
             for cx, dx in ((box.left, 12), (box.right, -12)):
@@ -667,6 +696,28 @@ def build_hunt(pa):
                     for ink, px in ((INK, wide + 2), (colour, wide)):
                         gfx.line(screen, ink, (cx, cy), (cx + dx, cy), px)
                         gfx.line(screen, ink, (cx, cy), (cx, cy + dy), px)
+
+        def _bang(self, screen, x, y, what, aims):
+            """The "!" over a runner: on an amber plate, red as it takes aim, and beside it what it has
+            ready: a dash, a gun, a shield or its jets."""
+            rgb, box = AIMS if aims else READY, pygame.Rect(int(x) - 24, int(y) - 14, 48, 28)
+            gfx.rect(screen, INK, box.inflate(6, 6), border_radius=9)
+            gfx.rect(screen, rgb, box, border_radius=7)
+            word = text_surface("!", 30, INK)
+            gfx.blit(screen, word, (box.x + 12 - word.get_width() / 2, box.centery - word.get_height() / 2))
+            cx, cy = box.x + 33, box.centery
+            if what == 'dash':
+                for k in (-6, 2):
+                    gfx.lines(screen, INK, False, [(cx + k, cy - 6), (cx + k + 6, cy), (cx + k, cy + 6)], 3)
+            elif what == 'gun':
+                gfx.circle(screen, INK, (cx, cy), 7, 2)
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    gfx.line(screen, INK, (cx + 4 * dx, cy + 4 * dy), (cx + 10 * dx, cy + 10 * dy), 2)
+            elif what == 'shield':
+                gfx.polygon(screen, INK, [(cx - 8, cy - 8), (cx + 8, cy - 8), (cx + 7, cy + 3), (cx, cy + 10), (cx - 7, cy + 3)])
+            else:
+                for k in (-6, 1):
+                    gfx.lines(screen, INK, False, [(cx - 6, cy + k + 6), (cx, cy + k), (cx + 6, cy + k + 6)], 3)
 
         def _draw_marks(self, screen, rules, e, w, cam_x, t):
             """On the street: who a pounce would go for and whether they are ready for it, a gunner's
@@ -686,20 +737,16 @@ def build_hunt(pa):
                 if prey.aiming:                     # a line of light at it, closing as the time runs out
                     k = max(0.0, 1 - prey.aiming / prey.t['aim'])
                     y, to = p.y - p.height / 2, e.world_x - cam_x
-                    gfx.line(screen, (255, 60, 40), (x, y), (to, y), 1 + int(3 * k))
+                    end = y if prey.kind == preys.GUNNER else e.y - e.height / 2       # the rest of a pack that turns aim right at you
+                    gfx.line(screen, (255, 60, 40), (x, y), (to, end), 1 + int(3 * k))
                     gfx.circle(screen, (255, 210, 120), (x + (12 if to > x else -12), y), 4 + int(9 * k), 2)
-                if ready and (prey.under or prey.mood != preys.CALM):       # in the colour of the best move for it
-                    colour = COLOUR[hunt.BEST[prey.kind]]
-                    top = p.y - p.height - 38 + 2 * math.sin(t * 9 + i)
-                    gfx.circle(screen, INK, (x, top + 9), 15)
-                    gfx.circle(screen, colour, (x, top + 9), 13)
-                    bang = text_surface("!", 28, INK)
-                    gfx.blit(screen, bang, (x - bang.get_width() / 2, top + 9 - bang.get_height() / 2))
+                if ready and (prey.under or prey.shield or prey.mood != preys.CALM):
+                    self._bang(screen, x, p.y - p.height - 30 + 2 * math.sin(t * 9 + i), ready, prey.aiming)
                 elif prey.open and prey.mood == preys.ALERT:        # it has just spent it: the ring runs out, and so does the chance
                     share, mid = prey.open / (HUNT_NOW_S * 60), p.y - p.height / 2
                     gfx.circle(screen, INK, (x, mid), 41, 7)
-                    gfx.arc(screen, NOW_RGB, (x - 40, mid - 40, 80, 80), math.pi / 2, math.pi / 2 + 2 * math.pi * share, 5)
-                    word = outlined("NOW", 26, NOW_RGB)
+                    gfx.arc(screen, WHITE, (x - 40, mid - 40, 80, 80), math.pi / 2, math.pi / 2 + 2 * math.pi * share, 5)
+                    word = outlined("NOW", 26, WHITE)
                     gfx.blit(screen, word, (x - word.get_width() / 2, mid - 68))
                 elif prey.aloft:                    # nothing ready, but up there: a pounce from the air
                     top = p.y - p.height - 30
@@ -711,21 +758,27 @@ def build_hunt(pa):
                 if w.lock is p and w.ready(e, POUNCE):
                     box = pygame.Rect(0, 0, p.width + 26, p.height + 22)
                     box.center = (int(x), int(p.y - p.height / 2))
-                    self._bracket(screen, box, (255, 225, 110) if ready else COLOUR[POUNCE], 2 if ready else 4)
+                    unseen = w.hidden or w.ambush
+                    if ready and not unseen:
+                        self._bracket(screen, box, READY, 2)
+                    else:
+                        perfect = rules.feat(prey, hunt.AMBUSH if unseen else SHOT if prey.tagged else POUNCE)
+                        self._bracket(screen, box, WHITE if perfect else COLOUR[POUNCE], 6 if perfect else 4)
             if e.phase_shift_active and w.under_for:
                 half = HUNT_ERUPT_HALF[self.level]
                 ahead = e.world_x
-                over = [bool(rules.prey[i].under) for i, s in rules._running(self.sim)
+                over = [rules.prey[i] for i, s in rules._running(self.sim)
                         if abs(s.player.world_x + s.player.vx * 10 - ahead) < half and not rules.prey[i].aloft]
-                on = any(over) or len(over) > 1         # white: right for whoever is up there.  Over one with no "!" it is not
+                perfect = len(over) > 1 or any(rules.feat(prey, DIVE) for prey in over)
                 x, y = ahead - cam_x, int(prowl.GROUND_Y)
-                gfx.blit(screen, alpha_rect(half * 2, HUNT_ERUPT_HEIGHT, (*COLOUR[DIVE], 120 if on else 30)),
+                gfx.blit(screen, alpha_rect(half * 2, HUNT_ERUPT_HEIGHT, (*COLOUR[DIVE], 120 if over else 30)),
                          (x - half, y - HUNT_ERUPT_HEIGHT))
-                gfx.rect(screen, (255, 255, 255) if on else COLOUR[DIVE], (x - half, y - HUNT_ERUPT_HEIGHT, half * 2, HUNT_ERUPT_HEIGHT), 4 if on else 1)
+                gfx.rect(screen, WHITE if perfect else COLOUR[DIVE], (x - half, y - HUNT_ERUPT_HEIGHT, half * 2, HUNT_ERUPT_HEIGHT),
+                         6 if perfect else 4 if over else 1)
                 left = w.under_for / (HUNT_DIVE_S * 60)
                 gfx.line(screen, (255, 255, 255), (x - half * left, y + 6), (x + half * left, y + 6), 4)
                 if self.taught.get(DIVE, 0) < TAUGHT:
-                    self._prompt(screen, x, y - HUNT_ERUPT_HEIGHT - 34, "LET GO: UP THROUGH THEM" if on else "NO ! ON THAT ONE" if over else "GET UNDER ONE WITH A !", COLOUR[DIVE])
+                    self._prompt(screen, x, y - HUNT_ERUPT_HEIGHT - 34, "LET GO: UP THROUGH THEM" if over else "GET UNDER ONE", COLOUR[DIVE])
                 return
             if near is not None and not w.nightmare and not e.phase_shift_active:
                 self._teach(screen, rules, e, w, near, cam_x)
@@ -751,11 +804,11 @@ def build_hunt(pa):
                 self._prompt(screen, w.lock.world_x - cam_x, y, f"{b('dash')}: IT HAS NOTHING LEFT", COLOUR[POUNCE])
             elif new(POUNCE) and w.lock is p and w.ready(e, POUNCE) and not prey.answer(p) and not prey.shield:
                 self._prompt(screen, x, y, f"{b('dash')}: POUNCE", COLOUR[POUNCE])
-            elif prey.answer(p) and hunt.BEST[prey.kind] == SHOT and new(SHOT) and w.ready(e, SHOT):
+            elif prey.answer(p) and (prey.shield or prey.aloft) and new(SHOT) and w.ready(e, SHOT):
                 self._prompt(screen, x, y, f"{b('shoot')}: SHOOT IT {'DOWN' if prey.aloft else 'OPEN'}", COLOUR[SHOT])
-            elif prey.answer(p) and hunt.BEST[prey.kind] == DIVE and new(DIVE) and not new(POUNCE) and w.ready(e, DIVE) and gap < 640:
+            elif prey.answer(p) and not prey.aloft and new(DIVE) and not new(POUNCE) and w.ready(e, DIVE) and gap < 640:
                 self._prompt(screen, x, y, f"HOLD {b('dive')}: GO UNDER IT", COLOUR[DIVE])
-            elif prey.answer(p) and hunt.BEST[prey.kind] == hunt.AMBUSH and new(hunt.AMBUSH) and w.ready(e, VANISH):
+            elif prey.answer(p) and not prey.aloft and new(hunt.AMBUSH) and not new(DIVE) and w.ready(e, VANISH):
                 self._prompt(screen, x, y, f"{b('breakthrough')}: VANISH AHEAD OF IT", COLOUR[VANISH])
             elif prey.tagged and new(SHOT) and w.lock is p and w.ready(e, POUNCE):
                 self._prompt(screen, x, y, f"{b('dash')}: TAKE IT", COLOUR[SHOT])
@@ -771,6 +824,13 @@ def build_hunt(pa):
 
         def _draw_chain(self, screen, rules, e, cam_x):
             """What the next catch is worth, over its head, and the time left to make it."""
+            if self._broke is not None and self._tick - self._broke[0] < 34:       # what it was, in two
+                k = (self._tick - self._broke[0]) / 34
+                was = outlined(f"x{self._broke[1]}", 44, (255, 70, 60), alpha=255 * min(1.0, 2.2 - 2.2 * k))
+                w, h = pygame.Surface.get_size(was)
+                bx, by = e.world_x - cam_x - 92, max(150.0, e.y - e.height - 78)
+                for part, side in (((0, 0, w // 2, h), -1), ((w // 2, 0, w - w // 2, h), 1)):
+                    gfx.blit(screen, was, (bx - w / 2 + part[0] + side * (3 + 16 * k), by + 70 * k * k + (4 * side)), part)
             if rules.chain < 1 or not rules.chain_left:
                 return
             banner = any(s[4] for s in self._says)      # clear of what is being said up there
@@ -899,7 +959,7 @@ def build_hunt(pa):
 
         # ---- before and after ----------------------------------------------------------------------
         def _draw_intro(self, screen):
-            """The moves, a row each in its colour, and the two things to know."""
+            """The moves, a row each in its colour, and the two signs to know."""
             w, h = 980, 496
             x, y = WIDTH // 2 - w // 2, 96
             gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 235), 14), (x, y))
@@ -921,10 +981,15 @@ def build_hunt(pa):
                 line = text_surface(does, 22, (225, 225, 238))
                 gfx.blit(screen, line, (x + 322, yy + 17 - line.get_height() / 2))
             for k, (words, colour) in enumerate((
-                    ("NO !: POUNCE.   !: ANY OTHER MOVE, AND BEST THE ONE IN ITS COLOUR.   WHITE RING: POUNCE NOW", (120, 240, 255)),
-                    (f"RIGHT MOVE: CLEAN, x{HUNT_CLEAN_POINTS} AND CHAIN +1.   THE BEST ONE: PERFECT, x{HUNT_PERFECT_POINTS} AND CHAIN +{HUNT_PERFECT_STEPS}.   WRONG: HALVED", (255, 235, 130)))):
+                    ("IT IS READY FOR A POUNCE, AND ONE BREAKS YOUR CHAIN.  USE ANY OTHER MOVE", READY),
+                    (f"A PERFECT CATCH IS THERE: x{HUNT_PERFECT_POINTS} POINTS, AND THE ONLY WAY PAST CHAIN x{HUNT_CHAIN_PLAIN}", WHITE))):
+                yy = y + 382 + k * 36
+                if k:
+                    self._bracket(screen, pygame.Rect(x + 98, yy - 13, 36, 26), WHITE, 4)
+                else:
+                    self._bang(screen, x + 116, yy, 'dash', False)
                 line = text_surface(words, 23, colour)
-                gfx.blit(screen, line, (WIDTH // 2 - line.get_width() // 2, y + 372 + k * 32))
+                gfx.blit(screen, line, (x + 164, yy - line.get_height() / 2))
             foot = text_surface(f"{self._button(0, 'jump')}: JUMP     {self._button(0, 'holdback')}: TURN BACK     {self.pause_words()}", 22,
                                 (170, 170, 195))
             gfx.blit(screen, foot, (WIDTH // 2 - foot.get_width() // 2, y + 440))
@@ -943,14 +1008,11 @@ def build_hunt(pa):
                 return f"GET CLOSE UNTIL THE BRACKETS ARE ON ONE, THEN {b('dash')}"
             cost = rules.lost.most_common(1)
             if len(made) == 1:
-                return "EVERY CATCH WAS THE SAME MOVE: ANOTHER ONE IN BETWEEN MAKES THEM CLEAN"
-            clean = sum(c.clean > 0 for c in rules.catches)
-            if clean * 3 < len(rules.catches):
-                return f"ONLY {clean} OF {len(rules.catches)} WERE CLEAN: ! MEANS ANYTHING BUT A POUNCE, NO ! MEANS POUNCE"
+                return "EVERY CATCH WAS THE SAME MOVE: THE CHAIN CLIMBS WHEN YOU CHANGE IT"
             if cost and cost[0][1] >= 6:            # what took most off the chain
                 why, n = cost[0]
-                return {'wrong': f"THE WRONG MOVE COST THE CHAIN {n} STEPS: ITS COLOUR IS IN THE !",
-                        'miss': f"MISSES COST THE CHAIN {n} STEPS: WAIT FOR THE BRACKETS, AND FOR THE WHITE BOX",
+                return {'ready': f"POUNCES INTO A ! COST THE CHAIN {n} STEPS: USE ANY OTHER MOVE ON IT",
+                        'miss': f"MISSES COST THE CHAIN {n} STEPS: WAIT FOR THE BRACKETS, AND FOR THE BOX TO FILL",
                         'shot': f"GUNFIRE COST THE CHAIN {n} STEPS: JUMP IT, OR VANISH FROM IT",
                         'away': f"RUNNERS WHO ESCAPED COST THE CHAIN {n} STEPS: TAKE THE ONE WITH THE ARROWS FIRST"}[why]
             missing = next((m for m in MOVES if not made.get(WAY_OF[m[0]])), None)
@@ -960,7 +1022,9 @@ def build_hunt(pa):
                 return f"SHOT {rules.staggers} TIMES: VANISH FROM A GUNNER, OR TAKE IT WHILE IT RELOADS"
             best = sum(c.clean == hunt.PERFECT for c in rules.catches)
             if best * 2 < len(rules.catches):
-                return f"{best} OF {len(rules.catches)} WERE PERFECT: THE !'S COLOUR, THE WHITE RING, AND TWO AT ONCE FROM BELOW"
+                done = {c.feat for c in rules.catches}
+                left = next((f for f in (hunt.TWO, hunt.UNSEEN, hunt.NOW, hunt.SIGHTS, hunt.ESCAPE) if f not in done), None)
+                return HOW[left] if left else f"{best} OF {len(rules.catches)} WERE PERFECT: GO WHERE THE WHITE IS"
             return "HALF OF THEM PERFECT: THE STREET IS YOURS"
 
         def _draw_match_over(self, screen):
@@ -981,10 +1045,10 @@ def build_hunt(pa):
             line = (f"BEST {best:,}" + (f"   BEFORE {self.before:,}" if self.new_best and self.before else "")
                     + f"   PACK OF {n}, {self.level.upper()}")
             gfx.blit(screen, text_surface(line, 24, (200, 200, 222)), (x + 302, y + 98))
-            for k, (label, value) in enumerate((("CAUGHT", len(rules.catches)), ("CLEAN", sum(c.clean > 0 for c in rules.catches)),
+            for k, (label, value) in enumerate((("CAUGHT", len(rules.catches)),
                                                 ("PERFECT", sum(c.clean == hunt.PERFECT for c in rules.catches)),
                                                 ("BEST CHAIN", f"x{rules.best_chain}"), ("ESCAPED", rules.away))):
-                xx = x + 302 + k * 134
+                xx = x + 302 + k * 158
                 gfx.blit(screen, text_surface(str(value), 48, (255, 255, 255)), (xx, y + 136))
                 gfx.blit(screen, text_surface(label, 22, (170, 170, 195)), (xx, y + 182))
             made = hunt.ways_made(rules.catches)
@@ -993,10 +1057,15 @@ def build_hunt(pa):
                 way = WAY_OF[move]
                 yy, count = y + 218 + k * 27, made.get(way, 0)
                 gfx.blit(screen, text_surface(WAY_WORD[way], 22, colour), (x + 302, yy))
-                gfx.rect(screen, (30, 30, 50), (x + 452, yy + 3, 380, 13), border_radius=5)
+                gfx.rect(screen, (30, 30, 50), (x + 442, yy + 3, 170, 13), border_radius=5)
                 if count:
-                    gfx.rect(screen, colour, (x + 452, yy + 3, max(8, 380 * count / most), 13), border_radius=5)
-                gfx.blit(screen, text_surface(str(count), 22, (235, 235, 245)), (x + 846, yy))
+                    gfx.rect(screen, colour, (x + 442, yy + 3, max(8, 170 * count / most), 13), border_radius=5)
+                gfx.blit(screen, text_surface(str(count), 22, (235, 235, 245)), (x + 624, yy))
+            for k, feat in enumerate(hunt.FEATS):       # ...and the PERFECT ones, by what was perfect
+                yy, count = y + 218 + k * 27, sum(c.feat == feat for c in rules.catches)
+                ink = WHITE if count else (120, 120, 145)
+                gfx.blit(screen, text_surface(FEAT_WORD[feat], 22, ink), (x + 716, yy))
+                gfx.blit(screen, text_surface(str(count), 22, ink), (x + 896, yy))
             goal = (f"{up[1] - points:,} MORE FOR RANK {up[0]}" if up is not None else "THE TOP RANK.  NOW BEAT YOURSELF")
             word = text_surface(goal, 28, RANK_RGB[up[0]] if up is not None else (255, 235, 130))
             gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, y + 368))

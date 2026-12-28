@@ -49,11 +49,11 @@ except ImportError:                 # the selector itself needs no pytest to rea
 ROOT = Path(__file__).resolve().parents[1]
 MAP_DIR = ROOT / ".testmap"
 MAP_FILE = MAP_DIR / "map.json"
-WORKERS = 8                      # the laptop's limit (never more, never two heavy jobs at once)
+WORKERS = min(8, int(os.environ.get("TEST_WORKERS", 8)))     # 8 is the laptop's limit; fewer while something else runs on it
 EVERYTHING = ("tests/conftest.py", "pytest.ini", "requirements.txt")
 # A changed function this few tests ran is likely cached (built once, reused by every test
 # after): the tests of whatever calls it by name are run as well.
-FEW_TESTS = 2 * WORKERS
+FEW_TESTS = 16
 # A function name more than this many places mention says nothing about who uses it.
 COMMON_NAME = 15
 

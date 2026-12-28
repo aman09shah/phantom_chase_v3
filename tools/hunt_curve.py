@@ -51,9 +51,10 @@ def main():
     ap.add_argument('--pack', type=int, default=5)
     ap.add_argument('--levels', default='normal')
     ap.add_argument('--who', default=','.join(NAMES))
+    ap.add_argument('--workers', type=int, default=6)
     a = ap.parse_args()
     jobs = [(n, lv, a.pack, s) for lv in a.levels.split(',') for n in a.who.split(',') for s in range(1, a.rounds + 1)]
-    with Pool(6) as pool:
+    with Pool(a.workers) as pool:
         out = pool.map(play, jobs, chunksize=1)
     print(f"{'level':7}{'who':10}{'score':>7} {'rank':4}{'min':>6}{'max':>7}{'catch':>6}{'chain':>6}{'away':>5}{'first':>6}{'wait':>6}{'stun':>5}{'night':>6}{'clean':>6}{'perf':>5}{'!':>5}{'miss':>5}{'late':>5}{'end':>5}{'call':>5}{'rally':>6}{'hits':>5}{'3+on':>6}  ways")
     for lv in a.levels.split(','):

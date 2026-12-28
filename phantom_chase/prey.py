@@ -1,19 +1,17 @@
 """The runners a hunt is after (phantom_chase/hunt.py; CHECKLIST #60): what each kind is, what it
 knows, and the bot that runs it.
 
-Four kinds, each with moves that are right for it, one that is the best (hunt.BEST), and some that
-are not:
+Four kinds, each with an answer to a pounce of its own, and more than one way round it:
 
-    runner   a dash, out of a pounce's way or a shot's, if it knows the Phantom is there.  Best: go
-             under it
-    gunner   stands its ground: aims (a line of light), then shoots.  Best: an ambush
-    shield   a pounce bounces off and breaks it.  Best: shoot it, and pounce
-    flyer    hovers over the street, out of a dive's reach, and climbs out of a pounce's.
-             Best: shoot it down
-    mark     the gold one: a runner worth six, and only here a while.  Best: an ambush
+    runner   a dash, out of a pounce's way or a shot's, if it knows the Phantom is there
+    gunner   stands its ground: aims (a line of light), then shoots, or shoots into a pounce
+    shield   a pounce bounces off and breaks it
+    flyer    hovers over the street, out of a dive's reach, and climbs out of a pounce's
+    mark     the gold one: a runner worth six, and only here a while
 
 A dash, a climb or a shot SPENT (being crowded, shot at, or shooting) leaves it open for
-HUNT_NOW_S: a pounce then is the best there is, whoever it is.
+HUNT_NOW_S, and a pounce then is a feat (hunt.FEATS): so are taking one that is aiming at you, one
+that has no idea, one about to get away, and two at once.
 
 And a mood, which is what they do about it: CALM (jogging), ALERT (it knows: a "!" says so),
 FEAR (it saw one of them caught: it runs, or falls over, and does nothing clever) and DOWN
@@ -73,6 +71,7 @@ class Prey:
         self.open = 0               # frames left in which what kept it safe is just spent: the time to pounce
         self.struck = False         # it is down by the Cyber Gun, a bomb, or another shot into it
         self.climb = self.jets = 0  # a flyer: frames of its climb left, and until its jets are back
+        self.sights = False         # it was aiming at the Phantom as that went under, vanished or fired
         self.rallying = False       # turned on the Phantom with the rest: it fires once, whatever it is
         self.mate = None            # who it came in with: (their Prey, their body, px ahead of them)
         self.gone = False           # out of the round
@@ -119,7 +118,7 @@ class Prey:
 
     def frighten(self):
         """It saw one of them caught."""
-        if self.mood == DOWN:
+        if self.mood == DOWN or self.rallying:      # it has made its stand
             return
         self.aiming, self.dodge_in, self.rallying, self.open = 0, None, False, 0
         if self.rng.random() < HUNT_FEAR_DOWN and not self.aloft:
@@ -145,6 +144,7 @@ class Prey:
         remembered (told): the catch that follows is judged by it.  *struck*: by something better
         than a bolt, and that catch is clean whatever it had."""
         self.told = self.told or self.answer(p) or ('air' if self.aloft else None)
+        self.sights = self.sights or self.aiming > 0
         self.struck = self.struck or struck
         self.shield = False
         self.knock()
@@ -163,7 +163,7 @@ class Prey:
         self.open, self.jets, self.climb = max(0, self.open - 1), max(0, self.jets - 1), max(0, self.climb - 1)
         self.reload = max(0, self.reload - 1)
         if not self.tagged:
-            self.told, self.struck = None, False
+            self.told, self.struck, self.sights = None, False, self.sights and self.under is not None
         if self.open < HUNT_NOW_S * FPS - 12 and self.answer(p):       # it has it back
             self.open = 0
         gap = abs(p.world_x - e.world_x)
@@ -208,7 +208,7 @@ class Prey:
         if self.rallying:
             self.aiming -= 1
             if self.aiming <= 0:
-                self.aiming, self.rallying, fired = 0, False, over
+                self.aiming, self.rallying, fired = 0, False, over and self.sees(e, p)
                 if self.kind == GUNNER:
                     self.reload = round(HUNT_GUN_RELOAD_S * FPS)
                     self.spend()

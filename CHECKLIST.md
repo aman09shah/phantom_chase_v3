@@ -55,7 +55,7 @@ Clearing up: #38.
   - **Found:** the detail in #49 is gone from `main`, but GitHub still opens the replaced commits by id, and its public activity feed lists those ids.
   - **To do (you):** delete the GitHub repo and create an empty public one with the same name. Its address stays the same. Then I push the clean history.
 
-- [ ] **#60 HUNT judged and upgraded until it is good**: PAUSED part-way through round 5 (on your word, 26 Dec), asked 25 Dec
+- [ ] **#60 HUNT judged and upgraded until it is good**: IN PROGRESS (round 5, resumed 28 Dec), asked 25 Dec
   - **Asked:** HUNT "is still very flat and bad, does not feel like the full potential or complete use of the phantom". Go back to the version before the rebuild, have an external judge (Opus 5.6) score it on criteria that suit it, keep upgrading on its reviews, and research other games and sources to improve how it plays.
   - **Also asked (25 Dec, later):** "keep working until the judge scores 9/10". So the bar is a mean of 9 or more, both key marks 9 or more, nothing under 8.
   - **Done:** the rebuild (`8bd1f60`, `77da7ee`) is taken out, with its pad buttons (#58). Judged as it was before (round 0): **4.1/10**.
@@ -69,7 +69,7 @@ Clearing up: #38.
     - Runners hunted for too long make a break for the edge of the screen, and one that gets away costs a step. One with a dash ready also dodges shots.
     - Every hunt has a twist part-way through (a convoy, an airlift, a wall of shields, or two gold marks), and the kinds come in a different order each time.
     - The Phantom grows and darkens as the chain builds, and frightened runners look back, scream and drop things.
-  - **Also asked (25 Dec, later still):** "pause the work after this round": it stopped once round 4 was built and scored. 26 Dec: "cont w the rounds", then "lets pause here, will cont later". Round 5 is half built and not in the game: it is kept in `phantom_chase_iterations/23-hunt-judged/round-5-wip`, with notes. The game has round 4, with its crash fixed.
+  - **Also asked (25 Dec, later still):** "pause the work after this round": it stopped once round 4 was built and scored. 26 Dec: "cont w the rounds", then "lets pause here, will cont later". 28 Dec: "cont".
   - **Done, round 4:** built from round 3's review.
     - The colour of a "!" is now always the best move for that runner. The wrong move halves the chain, and a PERFECT one counts even if you just used it.
     - A white ring marked NOW runs out round a runner who has just spent its dash, its shot or its jets: a pounce then is PERFECT. So are two at once from below.
@@ -78,15 +78,24 @@ Clearing up: #38.
     - Fixed: "IT IS OPEN NOW" was untrue after a shield broke, and a pounce then was punished.
   - **Scores so far:** round 0 (the old HUNT) 4.1, round 1 6.6, round 2 7.1, round 3 7.8, round 4 7.3.
     - Round 4 lost its points to a crash I put in: on a new save the game closed within the first two catches. It is fixed, with a test that draws a new player's hunt, and 33 whole rounds from a new save run through. Without the crash the judge's marks come to 7.8, so the round itself moved nothing forward.
-  - **Round 5, in the judge's order:**
-    1. Catching a runner who hasn't noticed you must always be right. Only a pounce into a "!" should be wrong.
-    2. No dead ends: frightened runners take any move, and each kind has two good answers that pay differently.
-    3. A wrong catch scores almost nothing, so reading every "!" backwards falls below a beginner.
-    4. The pack turns on a long chain too, not only on an idle hunter.
-    5. Small bugs: "TIME!" over the Nightmare's words, the Nightmare not holding the chain in LAST CHAIN, and coins behind the intro.
+  - **Done, round 5:** built from round 4's review.
+    - The only wrong move is a pounce into a "!", and it breaks the chain. The "!" is an amber plate that shows what the runner has ready: a dash, a gun, a shield or jets. It turns red as it takes aim at you.
+    - White means a PERFECT is there: two at once from below, one who never saw you, one with its sights on you, one who has just spent its dash, or one about to escape. Ordinary catches take the chain to x4; only a PERFECT goes past it.
+    - Any move works on a frightened runner, and an ambush goes through a shield. The slower moves pay more than a pounce.
+    - The pack also turns on you when your chain grows long, and aims right at you. Catching one no longer calls the rest off.
+    - Runners stay near the street: high ledges are left out. A dodge leaves a trail and a broken chain snaps in two.
+    - Fixed: "TIME!" over other words, the Nightmare not holding the chain in LAST CHAIN, coins behind the intro, and a last chain that could gain time from a catch.
+    - Measured on NORMAL: mashing D, only pouncing C, a beginner C, every "!" read backwards B, good play S.
   - **Pad:** RT or LT pounce, X shot, stick or D-pad down (or Y) dive, B vanish, RB nightmare, A jump, stick left turn back.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
-  - **To check:** play it in PLAY > HUNT, and say whether it is still flat and whether round 5 should follow the judge's list.
+  - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
+
+- [ ] **#63 CLAUDE.md checked, every rule and fact**: NEEDS YOU (read), asked 28 Dec
+  - **Asked:** go through it once, and make sure the rules, facts and conditions are up to date and make sense.
+  - **Done:** every line checked against the project. It lives only on your laptop, so it has no commit.
+    - Corrected: the full test run takes about 2 min 30 s now, not 1 min 45 s. And where the code is: it said `phantom/` was the simulation; that is in `phantoms_assasin.py`, and the modes are in `phantom_chase/`.
+    - Added, all things you had already decided: no screen shake, nothing that pulls the eye off the street, no small-print strips, characters stay as they are, every commit pushed at once, the repo is public so nothing private goes in it, fewer workers while someone is playing.
+  - **Check:** the four new lines under "Design decisions that are settled" say what you meant.
 
 - [ ] **#61 Internet play for this update**: NEEDS YOU (set up Epic, about 15 minutes), asked 25 Dec
   - **Asked:** build it for the update (your answer to #53).

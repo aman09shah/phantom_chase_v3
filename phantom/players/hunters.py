@@ -8,7 +8,7 @@ run as a person reads the screen, a few frames late, and holds the hunt's keys.
     cycler    whichever move is back, never looking at the street
     beginner  one move at a time, slowly, the wrong one a third of the time
     backward  the hunter, taking every "!" for its opposite
-    hunter    the right move for each runner, and not the last one used
+    hunter    what each runner has no answer to, and whatever feat (hunt.FEATS) is there to be done
 """
 
 import random
@@ -17,7 +17,7 @@ from collections import deque, namedtuple
 import pygame
 
 from phantom_chase import prowl
-from phantom_chase.prey import FLYER, GUNNER, MARK, RUNNER, SHIELD
+from phantom_chase.prey import FLYER
 from phantom_chase.tuning import HUNT_ERUPT_HALF
 
 JUMP, BACK, DASH, SHOT, VANISH, SUPER, DIVE = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f,
@@ -95,9 +95,6 @@ class Hunter:
             prey = sim.rules.prey
             on = [(s.player.world_x + s.player.vx * 10 - e.world_x, bool(prey[i].under)) for i, s in sim.rules._running(sim) if not prey[i].aloft]
             close = [x for x, _ in on if abs(x) < half * 0.8]                   # the box turned white
-            deep = [x for x, _ in on if abs(x) < half * 0.65]
-            if self.name == 'hunter' and close and len(deep) < 2 and not any(ready for x, ready in on if x in close):
-                return {DIVE}                                                   # ...over one it is wasted on: under and past
             on = [x for x, _ in on]
             more = self.name == 'hunter' and len(close) == 1 and any(half * 0.8 < x < half * 2.2 for x in on) and close[0] > -half * 0.4
             return set() if close and w.under_for < 70 and not (more and w.under_for > 6) else {DIVE}
@@ -152,53 +149,55 @@ class Hunter:
                 self.tap(DASH)
                 self.quiet = 10
             return None
-        if w.ready(e, prowl.NIGHTMARE) and len(seen) >= 3 and not w.hidden:
+        lock = next((r for r in seen if w.lock is not None and rules.prey_of(sim, w.lock) is rules.prey.get(r.i)), None)
+        if w.hidden:                                    # until it forgets, or is about to run past
+            if lock is not None and w.ready(e, prowl.POUNCE) and (lock.mood == 'calm' or lock.x < 190 or w.hidden < 14):
+                self.tap(DASH)
+                self.quiet = 12
+            return None
+        if w.ready(e, prowl.NIGHTMARE) and len(seen) >= 3:
             self.tap(SUPER)
             return None
-        if any(0 < r.aiming < 14 and abs(r.x) < 520 and abs(r.y) < 60 for r in seen) and e.on_ground:
+        stale = lambda way, r: rules.again(rules.prey[r.i], way)
+        short = rules.chain_left < 100                  # the bar is nearly out: anyone will do
+        near = sorted((r for r in seen if r.x > 0), key=lambda r: r.x)
+        ground = [n for n in near if not n.aloft and 100 < n.x < 460]           # as far as it can get under the street
+        dives = w.ready(e, prowl.DIVE) and bool(ground)
+        aimed = [r for r in seen if 0 < r.aiming and abs(r.x) < 700]
+        if aimed and dives and any(r.aiming < 34 for r in aimed):               # under their fire, and up through it
+            self.quiet = 4
+            return {DIVE}
+        if any(0 < r.aiming < 14 and abs(r.y) < 60 for r in aimed) and e.on_ground:
             self.tap(JUMP)
             self.quiet = 6
             return None
-        lock = next((r for r in seen if w.lock is not None and rules.prey_of(sim, w.lock) is rules.prey.get(r.i)), None)
-        stale = lambda way, r: rules.again(rules.prey[r.i], way)
-        short = rules.chain_left < 100                  # the bar is nearly out: anyone will do
         if lock is not None and w.ready(e, prowl.POUNCE) and (
-                w.hidden or w.ambush or lock.down or lock.now or not lock.ready and not lock.shield and (not stale(prowl.POUNCE, lock) or short)):
+                w.ambush or lock.down or lock.now or not lock.ready and not lock.shield and (not stale(prowl.POUNCE, lock) or short)):
             self.tap(DASH)
             self.quiet = 12
             return None
-        if w.hidden:
-            return None
-        near = sorted((r for r in seen if r.x > 0), key=lambda r: r.x)
         if not near:
             return {BACK} if any(r.x > -280 for r in seen) and w.ready(e, prowl.POUNCE) else None
         level = [r for r in near if r.x < 900 and abs(r.y) < 60]
-        if rules.call == 'gun' and len(level) > 1 or rules.call == 'bomb' and near[0].x < 700:
-            if w.ready(e, prowl.SHOT):
-                self.tap(SHOT)
-                self.quiet = 14
-                return None
+        shoots = w.ready(e, prowl.SHOT)
+        if shoots and (rules.call == 'gun' and len(level) > 1 or rules.call == 'bomb' and near[0].x < 700):
+            self.tap(SHOT)
+            self.quiet = 14
+            return None
         r, x = near[0], near[0].x
         if any(n.now and n.x < 480 for n in near):                              # after one who has just spent it
             return None
-        ground = [n for n in near if not n.aloft and 100 < n.x < 460]          # as far as it can get under the street
-        pair = any(b.x - a.x < 110 and a.mood == b.mood != 'fear' for a, b in zip(ground, ground[1:]))
-        dives = w.ready(e, prowl.DIVE) and ground
-        shoots = w.ready(e, prowl.SHOT) and x < 560
-        vanishes = w.ready(e, prowl.VANISH) and not r.shield and not r.aloft
-        best = {RUNNER: dives and DIVE, GUNNER: vanishes and VANISH, SHIELD: shoots and SHOT, FLYER: shoots and SHOT,
-                MARK: vanishes and VANISH}[r.kind]
-        move = best if (r.ready or r.shield) and best else DIVE if dives and pair else None
-        if move is None and (r.ready or r.shield):
-            move = (DIVE if dives and ground[0] is r and not stale(prowl.DIVE, r) else
-                    SHOT if shoots and (r.kind == RUNNER and x < 420 or not stale(prowl.SHOT, r)) and r.kind != MARK else
-                    VANISH if vanishes and not stale('ambush', r) else None)
-        if move == DIVE:
+        pair = any(b.x - a.x < 110 for a, b in zip(ground, ground[1:]))
+        ready = r.ready or r.shield
+        if dives and (pair or ready and ground[0] is r and not stale(prowl.DIVE, r)):
             self.quiet = 4
             return {DIVE}
-        if move:
-            self.tap(move)
-            self.quiet = 18 if move == VANISH else 14
+        if shoots and x < 560 and not stale(prowl.SHOT, r) and (ready or r.aloft):
+            self.tap(SHOT)
+            self.quiet = 14
+        elif w.ready(e, prowl.VANISH) and not r.aloft and not stale('ambush', r):
+            self.tap(VANISH)
+            self.quiet = 12
         elif r.aloft and x < 200 and e.on_ground and w.ready(e, prowl.POUNCE):  # up at it, and it climbs, and comes down
             self.tap(JUMP)
             self.quiet = 8

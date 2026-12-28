@@ -1,71 +1,65 @@
-"""Does playing the HUNT better pay?  Every scripted hunter (phantom/players/hunters.py) over a few rounds.
+"""Does playing the HUNT better pay, and does it move like the chase?  Every scripted hunter
+(phantom/players/hunters.py) over a few hunts.
 
-    python tools/hunt_curve.py [--rounds 6] [--pack 4] [--levels normal] [--who hunter,mash]
-
-For each: score, rank, catches, best chain, catches by each way, how many got away, seconds to the
-first catch, the longest wait between two, and the share of the round spent staggered."""
+    python tools/hunt_curve.py [--hunts 8] [--levels easy,normal,hard] [--who hunter,mash] [--workers 6]
+"""
 
 import argparse
 import os
-import statistics
+import statistics as st
 import sys
-from multiprocessing import Pool
+from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+LONGEST_S = 600
 
 
 def play(job):
-    name, level, pack, seed = job
+    level, name, seed = job
     from phantom.headless import game
     from phantom.players.hunters import Hunter
     from phantom.runner import make_sim
-    from phantom_chase import bots, hunt
+    from phantom_chase import hunt
+    Seat = game.Seat
     sim = make_sim()
-    sim.rules = rules = hunt.HuntRules(level=level, seed=seed)
-    sim.reset(seed=seed, seats=[game.Seat(game.Seat.PHANTOM)] + [game.Seat(game.Seat.RUNNER, {}) for _ in range(pack)])
-    who, stunned, screen, seen, bang, rally = Hunter(name, seed), 0, [], 0, 0, 0
-    while not rules.over:
-        sim.step(1 / 60, [bots.Held(who(sim))] + [rules.keys(sim, i) or bots.Held() for i in range(1, pack + 1)])
-        rally += sum(ev[0] == 'rally' for ev in rules.events)
-        stunned += sim.enemy.stunned > 0
-        on = [i for i, s in rules._running(sim) if 0 < s.player.world_x - sim.camera.x < 1280]
-        seen += len(on)
-        bang += sum(bool(rules.prey[i].answer(sim.seats[i].player)) for i in on)
-        screen.append(sum(0 < s.player.world_x - sim.camera.x < 1280 for s in sim.runners))
-    at = [c.frame / 60 for c in rules.catches]
-
-    waits = [b - a for a, b in zip([0, *at], [*at, rules.round_frames / 60])]
-    return name, level, dict(score=rules.points, catches=len(at), chain=rules.best_chain, away=rules.away,
-                             first=at[0] if at else 75.0, wait=max(waits), stun=stunned / rules.round_frames,
-                             nightmares=rules.nightmares, clean=sum(c.clean > 0 for c in rules.catches), perfect=sum(c.clean > 1 for c in rules.catches),
-                             bang=bang / max(1, seen), miss=rules.misses, hits=rules.staggers,
-                             late=rules.late, end=sum(c.points for c in rules.catches if c.frame >= rules.round_frames - 15 * 60) / max(1, rules.points),
-                             lost=dict(rules.lost), calls=rules.calls, rally=rally, busy=sum(n >= 3 for n in screen) / len(screen), ways=dict(hunt.ways_made(rules.catches)))
+    sim.rules = rules = hunt.HuntRules(level, seed)
+    sim.reset(seed=seed, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, {})])
+    rules.open(sim)
+    you, how, yours, its, gaps, stuns, was = Hunter(name, seed), Counter(), [], [], [], 0, 0
+    while not rules.over and rules.frames < LONGEST_S * 60:
+        sim.step(1 / 60, [you(sim), rules.keys(sim)])
+        e, p = sim.enemy, sim.seats[1].player
+        how.update(ev[1] for ev in rules.events if ev[0] != hunt.NEXT)
+        yours.append(e.vx); its.append(p.vx); gaps.append(p.world_x - e.world_x)
+        stuns += e.stunned > 0 and not was
+        was = e.stunned
+    jerk = [st.mean(abs(b - a) for a, b in zip(v, v[1:])) for v in (yours, its)]
+    return dict(job=job, droids=rules.droids, hits=rules.hits, s=rules.frames / 60, how=how, pace=(st.mean(yours), st.mean(its)),
+                jerk=jerk, gap=st.median(gaps), near=sum(-300 < g < 800 for g in gaps) / len(gaps), stuns=stuns)
 
 
 def main():
     from phantom.players.hunters import NAMES
-    from phantom_chase import hunt
     ap = argparse.ArgumentParser()
-    ap.add_argument('--rounds', type=int, default=6)
-    ap.add_argument('--pack', type=int, default=5)
-    ap.add_argument('--levels', default='normal')
+    ap.add_argument('--hunts', type=int, default=8)
+    ap.add_argument('--levels', default='easy,normal,hard')
     ap.add_argument('--who', default=','.join(NAMES))
     ap.add_argument('--workers', type=int, default=6)
     a = ap.parse_args()
-    jobs = [(n, lv, a.pack, s) for lv in a.levels.split(',') for n in a.who.split(',') for s in range(1, a.rounds + 1)]
-    with Pool(a.workers) as pool:
-        out = pool.map(play, jobs, chunksize=1)
-    print(f"{'level':7}{'who':10}{'score':>7} {'rank':4}{'min':>6}{'max':>7}{'catch':>6}{'chain':>6}{'away':>5}{'first':>6}{'wait':>6}{'stun':>5}{'night':>6}{'clean':>6}{'perf':>5}{'!':>5}{'miss':>5}{'late':>5}{'end':>5}{'call':>5}{'rally':>6}{'hits':>5}{'3+on':>6}  ways")
-    for lv in a.levels.split(','):
-        for n in a.who.split(','):
-            r = [x for m, l, x in out if m == n and l == lv]
-            mean = lambda k: statistics.fmean(x[k] for x in r)
-            ways = {w: sum(x['ways'].get(w, 0) for x in r) / len(r) for w in hunt.WAYS}
-            print(f"{lv:7}{n:10}{mean('score'):7.0f} {hunt.rank(mean('score'), a.pack, lv):4}{min(x['score'] for x in r):6}"
-                  f"{max(x['score'] for x in r):7}{mean('catches'):6.1f}{mean('chain'):6.1f}{mean('away'):5.1f}{mean('first'):6.1f}"
-                  f"{mean('wait'):6.1f}{mean('stun'):5.0%}{mean('nightmares'):6.1f}{mean('clean'):6.1f}{mean('perfect'):5.1f}{mean('bang'):5.0%}{mean('miss'):5.1f}{mean('late'):5.1f}{mean('end'):5.0%}{mean('calls'):5.1f}{mean('rally'):6.1f}{mean('hits'):5.1f}{mean('busy'):6.0%}  "
-                  + ' '.join(f"{w[:5]}:{k:.1f}" for w, k in ways.items() if k))
+    jobs = [(lv, n, s) for lv in a.levels.split(',') for n in a.who.split(',') for s in range(1, a.hunts + 1)]
+    with ProcessPoolExecutor(min(a.workers, 8)) as pool:
+        done = list(pool.map(play, jobs))
+    for i in range(0, len(done), a.hunts):
+        r = done[i:i + a.hunts]
+        mean = lambda key: st.mean(x[key] for x in r)       # noqa: E731
+        how = sum((x['how'] for x in r), Counter())
+        mins = sum(x['s'] for x in r) / 60
+        print(f"{r[0]['job'][0]:7}{r[0]['job'][1]:7} droids {mean('droids'):4.1f} ({min(x['droids'] for x in r)}-{max(x['droids'] for x in r)})"
+              f"  lasts {mean('s'):4.0f} s  hits/min {sum(x['hits'] for x in r) / mins:4.1f}  staggered/min {sum(x['stuns'] for x in r) / mins:4.1f}"
+              f"  pace {st.mean(x['pace'][0] for x in r):.1f} v {st.mean(x['pace'][1] for x in r):.1f}"
+              f"  jerk {st.mean(x['jerk'][0] for x in r):.2f} v {st.mean(x['jerk'][1] for x in r):.2f}"
+              f"  gap {mean('gap'):4.0f}  seen {mean('near'):.0%}  {dict(how)}")
 
 
 if __name__ == '__main__':

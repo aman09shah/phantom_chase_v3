@@ -50,7 +50,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellip
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
-from phantom_chase import devmode, effects, hud, hunt, prowl, skins, stats_view, unlocks
+from phantom_chase import devmode, effects, hud, hunt, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break
 from phantom_chase import trap as traps
@@ -493,7 +493,7 @@ DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100,
                     'flash_effects': True, 'controls_hint': 'auto', 'sharp_scaling': True,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
                     'character': 'droid', 'player_name': '', 'difficulty': 'normal',
-                    'play_tab': 'run', 'hunt_runners': HUNT_RUNNERS_DEFAULT}   # PLAY's RUN / HUNT, and the hunt's runners
+                    'play_tab': 'run'}   # PLAY's RUN / HUNT
 NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
 NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
 
@@ -3535,6 +3535,7 @@ class ChaserEnemy:
 
     def _cool_pilot(self):
         """A person's Phantom's cooldowns, a frame each."""
+        self.ability_cycle_timer += 1
         if self.pounce_cooldown > 0:
             self.pounce_cooldown -= 1
         if self.blink_cooldown > 0:
@@ -3644,7 +3645,7 @@ class ChaserEnemy:
     def marking(self):
         """Stopped under its mark, about to come up: 0 as the mark appears, 1 as it erupts."""
         left = self.ability_timer - PHASE_ERUPT_FRAMES
-        return 1.0 - left / self.mark_frames if self.buried and left <= self.mark_frames else None
+        return 1.0 - left / PHASE_MARK_FRAMES if self.buried and left <= PHASE_MARK_FRAMES else None
 
     @property
     def erupt_due(self):
@@ -3980,7 +3981,9 @@ class ChaserEnemy:
             # --- decide -------------------------------------------------------
             # One action, chosen by the controller and applied directly.  Every
             # line below this point may read vx but none may reassign it.
-            if self.pilot is not None:
+            if isinstance(self.pilot, hunt.HuntPad):    # the HUNT's: the chase's own pace and tricks, on your keys
+                self.pilot.drive(self, player.scroll_speed)
+            elif self.pilot is not None:
                 self._fly(self.pilot)
             else:
                 if self._decision_timer <= 0:
@@ -4689,8 +4692,6 @@ class ChaserEnemy:
 
     def _palette(self, t):
         """(body, edge) colours for its current state — distinct per mode."""
-        if self.paint is not None:
-            return self.paint
 
         def stepped(speed):
             return round(abs(math.sin(t * speed)) * self.PULSE_STEPS) / self.PULSE_STEPS
@@ -4758,9 +4759,6 @@ class ChaserEnemy:
     banner_span = None              # (left, right) the HUD leaves free across the band; the Game sets it
     rng = random                    # where its shots are rolled: SimCore hands it the run's own stream
     pilot = None                    # a person's PhantomPad when a person plays it (SimCore._build_phantom)
-    paint = None                    # (body, edge) it is drawn in whatever its state: the hunt's nightmare
-    prowl = None                    # a hunting player's body and moves (phantom_chase/prowl.py); no other Phantom's
-    mark_frames = PHASE_MARK_FRAMES     # how long its mark shows before it comes up: the hunt's is shorter
     sprint_fuel = VERSUS_SPRINT_S * 60      # frames of sprint left in a person's Phantom's tank
     sprint_dry = False              # ...run dry with DASH still held
 
@@ -8691,10 +8689,8 @@ class SimCore:
         self.enemy.rng = self.rng
         self.rival = None
         if piloted:
-            self.enemy.pilot = PhantomPad()
+            self.enemy.pilot = getattr(self.rules, 'pad', PhantomPad)()     # the HUNT reads its own (hunt.HuntPad)
             self.enemy.ease_for_newcomer(0.0)
-            if getattr(self.rules, 'prowls', False):        # the HUNT's: a Phantom with moves of its own
-                self.enemy.prowl, self.enemy.pilot = prowl.Prowl(), prowl.ProwlPad()
             if sum(seat.role == Seat.PHANTOM for seat in self.seats) > 1:
                 self.rival = ChaserEnemy(SPAWN_X - 230, GROUND_Y, 0, eid=2, auto_traverse=False)   # in from the edge
                 self.rival.rng = self.rng
@@ -8768,7 +8764,7 @@ class SimCore:
     def _perfect_dash(self):
         """A dash timed as the Phantom closes in, or as it winds up close by: it staggers."""
         p, e = self.player, self.enemy
-        if e is None or not e.active or e.prowl is not None or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
+        if e is None or not e.active or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
             return False
         behind = p.world_x - e.world_x
         level = abs(p.y - e.y) < PERFECT_DASH_DY
@@ -9205,7 +9201,8 @@ class SimCore:
                                         speed=(2, 6), life=(10, 20), size=(2, 4))
                 p.invincible = HIT_INVINCIBLE_FRAMES
             for e in self.phantoms():
-                if (not e.active or e.stunned > 0 or e.buried or e.prowl is not None or e.eid in gate.zapped
+                dashing = e.pouncing and isinstance(e.pilot, hunt.HuntPad)     # through it, as a runner's dash is
+                if (not e.active or e.stunned > 0 or e.buried or dashing or e.eid in gate.zapped
                         or not beam.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                             e.width, e.height))):
                     continue
@@ -9265,7 +9262,7 @@ class SimCore:
             sprang = not bed.live(frame - 1)
             hurts = bed.get_rect().inflate(-10, -8)
             for e in self.phantoms():
-                if (not e.active or e.buried or e.prowl is not None or e.fleeing > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
+                if (not e.active or e.buried or e.fleeing > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
                         or not hurts.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                              e.width, e.height))):
                     continue
@@ -9312,7 +9309,7 @@ class SimCore:
                 continue
             column = v.get_rect()
             for e in self.phantoms():
-                if (not e.active or e.buried or e.prowl is not None or e.fleeing > 0 or e.eid in v.slammed
+                if (not e.active or e.buried or e.fleeing > 0 or e.eid in v.slammed
                         or e.world_x - e.width // 2 < self.camera.x
                         or not column.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                               e.width, e.height))):
@@ -9335,7 +9332,7 @@ class SimCore:
 
     def _trip_on_rubble(self, e):
         """A Phantom running through a field of shards trips and goes down: once per field."""
-        if e is None or not e.active or e.stunned > 0 or e.buried or e.prowl is not None or e.y < GROUND_Y - 6:
+        if e is None or not e.active or e.stunned > 0 or e.buried or e.y < GROUND_Y - 6:
             return
         for field in self.rubble:
             if field.armed and field.covers(e.world_x):
@@ -9808,10 +9805,6 @@ class SimCore:
 
     def _hunt(self, e, events, runners):
         """One Phantom's turn: at the runner nearest it, then each runner checked against it."""
-        if e.prowl is not None:                     # the HUNT's: its body and its catches are the rules'
-            self.seat = self._quarry(e)
-            self.rules.turn(self, e)
-            return
         e.tick_glide()
         if e.fleeing > 0:
             self._flee(e, events, runners)
@@ -9924,8 +9917,6 @@ class SimCore:
         what has run its tell to pass."""
         self.haunt_events = []
         for e in self.pilot_bodies():
-            if e.prowl is not None:
-                continue                    # no Eye and no Dread: its moves are its body's
             pad = e.pilot
             lo, hi = VERSUS_EYE_MARGIN, WIDTH - VERSUS_EYE_MARGIN
             e.eye[0] = max(lo, min(hi, e.eye[0] + pad.eye[0] * VERSUS_EYE_SPEED))
@@ -13078,7 +13069,7 @@ class Game:
         if not self.stats.get('runs', 0) and not self.tutorial_done:
             self._mode_choice = 'tutorial'
         if self.play_tab() == 'hunt':
-            self._mode_choice = self._hunt_above = 'hunt'
+            self._mode_choice = 'hunt'
         self.modes_menu.reset_hover()
         self.state = STATE_MODES
 
@@ -13236,15 +13227,15 @@ class Game:
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
         hunting = self.play_tab() == 'hunt'
-        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "LEVEL, RUN / HUNT"),
-                ("DOWN", "RUNNERS" if hunting else "TUTORIAL / DAILY"),
+        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "LEVEL, RUN / HUNT")] + (
+               [] if hunting else [("DOWN", "TUTORIAL / DAILY")]) + [
                 (pad.label('a', family) if on_pad else "ENTER", "HUNT" if hunting else "RUN"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
     # ---- PLAY's two pages: RUN (who chases you) and HUNT (you are the Phantom) ------------------
     # Aman's list, 15 November: "play as the Phantom as a solo mode in PLAY".  PLAY's four cards
     # filled it, so (Aman, 23 November) a RUN / HUNT switch beside its heading: RUN is the cards as
-    # they were, HUNT the hunt (phantom_chase/hunt.py), LEARN THE PHANTOM and how many runners.
+    # they were, HUNT the hunt (phantom_chase/hunt.py) and LEARN THE PHANTOM.
     PLAY_TABS = ('run', 'hunt')
     TAB_RGB = {'run': NEON_CYAN, 'hunt': (255, 60, 90)}
     HUNT_CARDS = ('hunt', 'learn')                      # the HUNT page's cards, left to right
@@ -13265,7 +13256,6 @@ class Game:
         if getattr(self, '_mode_choice', None) not in ('tabs', 'difficulty'):
             self._mode_choice = 'hunt' if tab == 'hunt' else self.settings['mode']
         self._mode_above = self.settings['mode']
-        self._hunt_above = 'hunt'
 
     def _tab_rects(self):
         """RUN and HUNT, beside PLAY's heading: {tab: its rect}."""
@@ -13299,44 +13289,26 @@ class Game:
             self.sound.play('click')
         return True
 
-    def hunt_runners(self):
-        """How many bot runners a hunt has (HUNT_RUNNERS): the RUNNERS row's choice."""
-        n = self.settings.get('hunt_runners', HUNT_RUNNERS_DEFAULT)
-        return n if n in HUNT_RUNNERS else HUNT_RUNNERS_DEFAULT
-
-    def set_hunt_runners(self, n):
-        if n in HUNT_RUNNERS and n != self.hunt_runners():
-            self.settings['hunt_runners'] = n
-            self._save(bank_coins=False)
-            self.sound.play('click')
-
     def _hunt_cards(self):
         """The HUNT page's two cards, where RUN's top two are."""
         return dict(zip(self.HUNT_CARDS, self._mode_cards().values()))
 
     def _hunt_bar(self):
-        """The RUNNERS row, under the HUNT page's cards across their width."""
+        """How a hunt is played, under the HUNT page's cards across their width."""
         cards = list(self._mode_cards().values())
         return pygame.Rect(cards[0].x, cards[0].bottom + self.MODES_ROW_GAP, cards[-1].right - cards[0].x,
                            cards[0].h)
 
-    def _runner_boxes(self):
-        """A box in the RUNNERS row for each count (HUNT_RUNNERS): {n: its rect}."""
-        bar, w, gap = self._hunt_bar(), 250, 18
-        left = bar.right - 24 - len(HUNT_RUNNERS) * w - (len(HUNT_RUNNERS) - 1) * gap
-        return {n: pygame.Rect(left + i * (w + gap), bar.y + 20, w, bar.h - 40) for i, n in enumerate(HUNT_RUNNERS)}
-
     def start_hunt(self):
-        """The hunt, with the runners and level chosen: the window goes to it (hunt_game)."""
+        """The hunt, at the level chosen: the window goes to it (hunt_game)."""
         self._save(bank_coins=False)
         self.handoff = 'hunt'
 
     def _handle_hunt_event(self, event):
-        """The HUNT page: LEFT / RIGHT between its cards, or on RUNNERS how many; UP to the level
-        row, DOWN to RUNNERS; ENTER hunts (or, on LEARN THE PHANTOM, learns)."""
+        """The HUNT page: LEFT / RIGHT between its cards, UP to the level row; ENTER hunts (or, on LEARN
+        THE PHANTOM, learns)."""
         choice = self._mode_choice
         sideways = (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d)
-        back_up = self._hunt_above if getattr(self, '_hunt_above', None) in self.HUNT_CARDS else 'hunt'
         if event.type == pygame.KEYDOWN:
             step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
             if choice == 'difficulty':
@@ -13344,18 +13316,11 @@ class Game:
                     at = DIFFICULTIES.index(self.settings.get('difficulty', 'normal'))
                     self.set_difficulty(DIFFICULTIES[max(0, min(len(DIFFICULTIES) - 1, at + step))])
                 elif event.key in (pygame.K_DOWN, pygame.K_s, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                    self._mode_choice = back_up
+                    self._mode_choice = 'hunt'
                     self.sound.play('click')
             elif event.key in (pygame.K_UP, pygame.K_w):
-                self._mode_choice = back_up if choice == 'runners' else 'difficulty'
+                self._mode_choice = 'difficulty'
                 self.sound.play('click')
-            elif event.key in (pygame.K_DOWN, pygame.K_s) and choice != 'runners':
-                self._hunt_above = choice if choice in self.HUNT_CARDS else 'hunt'
-                self._mode_choice = 'runners'
-                self.sound.play('click')
-            elif event.key in sideways and choice == 'runners':
-                at = HUNT_RUNNERS.index(self.hunt_runners())
-                self.set_hunt_runners(HUNT_RUNNERS[max(0, min(len(HUNT_RUNNERS) - 1, at + step))])
             elif event.key in sideways:
                 at = self.HUNT_CARDS.index(choice) if choice in self.HUNT_CARDS else 0
                 self._mode_choice = self.HUNT_CARDS[(at + step) % len(self.HUNT_CARDS)]
@@ -13370,18 +13335,11 @@ class Game:
             for card, rect in self._hunt_cards().items():
                 if rect.collidepoint(event.pos):
                     self._mode_choice = card
-            if self._hunt_bar().collidepoint(event.pos):
-                self._mode_choice = 'runners'
             return
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for level, rect in self._difficulty_rects().items():
                 if rect.collidepoint(event.pos):
                     self.set_difficulty(level)
-                    return
-            for n, rect in self._runner_boxes().items():
-                if rect.collidepoint(event.pos):
-                    self._mode_choice = 'runners'
-                    self.set_hunt_runners(n)
                     return
             cards = self._hunt_cards()
             if cards['hunt'].collidepoint(event.pos):
@@ -13414,57 +13372,42 @@ class Game:
     def hunt_level_line(self, level=None):
         """What the level row means on the HUNT page, from DIFFICULTY."""
         level = level or self.settings.get('difficulty', 'normal')
-        return f"How good the bot runners are: a hunt scores x{DIFFICULTY[level]['score']:g}."
+        first = hunt.droid(0, level)
+        carries = f"with {first['new']}" if first['new'] else "with no dash"
+        return f"The first droid you meet: {first['plays'].upper()}, {carries}."
 
     def _draw_hunt_page(self):
-        """The HUNT page: PHANTOM HUNT and LEARN THE PHANTOM as cards, and under them the RUNNERS
-        row, a box for each count with its best at the level chosen."""
-        level, n = self.settings.get('difficulty', 'normal'), self.hunt_runners()
+        """The HUNT page: PHANTOM HUNT and LEARN THE PHANTOM as cards, and under them how a hunt goes."""
+        level = self.settings.get('difficulty', 'normal')
         cards = self._hunt_cards()
         card, chosen = cards['hunt'], self._mode_choice == 'hunt'
         self._card_frame(card, self.HUNT_RGB, chosen)
         title = self.card_title("PHANTOM HUNT", self.HUNT_RGB, card)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-        best = hunt.best(self.stats, n, level)
-        foot = (text_surface(f"Best: {best:,} pts", 30, NEON_YELLOW) if best is not None
+        best = hunt.best(self.stats, level)
+        foot = (text_surface(f"Best: {best[0]} droid{'' if best[0] == 1 else 's'}, rank {hunt.rank(best[0])}", 28, NEON_YELLOW) if best is not None
                 else text_surface("Not hunted yet", 28, (150, 150, 165)))
         self._draw_card_body('hunt', card, self.HUNT_RGB, chosen, "You are the Phantom",
-                             [f"{HUNT_ROUND_S:g} s against a pack: change", "moves to build a chain."], foot)
+                             ["The chase the other way", "round, against the clock."], foot)
         card, chosen = cards['learn'], self._mode_choice == 'learn'
         self._card_frame(card, self.LEARN_RGB, chosen)
         title = self.card_title("LEARN THE PHANTOM", self.LEARN_RGB, card)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
         self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "For VERSUS",
                              ["Its moves against people,", "one at a time, on a bot."], None)
-        bar, chosen = self._hunt_bar(), self._mode_choice == 'runners'
-        colour = NEON_CYAN
-        self._card_frame(bar, colour, chosen)
-        boxes = self._runner_boxes()
-        first = boxes[HUNT_RUNNERS[0]]
-        room = pygame.Rect(bar.x + 24, bar.y, first.x - bar.x - 48, bar.h)
-        title = MenuSystem.row_text("RUNNERS", 52, colour)
-        gfx.blit(screen, title, (room.centerx - title.get_width() // 2, bar.y + 52))
-        for k, line in enumerate(("How many bots", "run from you")):
-            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
-            gfx.blit(screen, surf, (room.centerx - surf.get_width() // 2, bar.y + 118 + k * 28))
-        t = pygame.time.get_ticks() / 1000
-        for count, box in boxes.items():
-            on = count == n
-            gfx.rect(screen, (14, 14, 28), box, border_radius=4)
-            scene = pygame.Rect(box.x + 2, box.y + 2, box.w - 4, box.h - 66)
-            play_cards.draw_pack(self, sys.modules[__name__], scene, t, count, colour)
-            if not on:
-                gfx.blit(screen, alpha_rect(box.w, box.h, (8, 8, 18, 130), 4), box.topleft)
-            else:
-                gfx.blit(screen, edge_glow(box.w, box.h, colour, 30 if chosen else 14), box.topleft)
-            gfx.rect(screen, colour if on else CARD_EDGE, box, 2 if on else 1, border_radius=4)
-            name = text_surface(f"{count} RUNNER{'S' if count > 1 else ''}", 26,
-                                (240, 240, 250) if on else (150, 150, 165))
-            gfx.blit(screen, name, (box.centerx - name.get_width() // 2, box.bottom - 60))
-            mine = hunt.best(self.stats, count, level)
-            sub = text_surface(f"Best {mine:,}   {hunt.rank(mine, count, level)}" if mine is not None else "Not hunted yet", 22,
-                               NEON_YELLOW if on and mine is not None else (140, 140, 160))
-            gfx.blit(screen, sub, (box.centerx - sub.get_width() // 2, box.bottom - 30))
+        bar = self._hunt_bar()
+        self._card_frame(bar, NEON_CYAN, False)
+        steps = (("RUN IT DOWN", self.HUNT_RGB, ("You run by yourself, as it does.", "DASH, SHOOT or a TRICK closes it.")),
+                 (f"{HUNT_PIPS} HITS: TAKEDOWN", NEON_YELLOW, ("Each takedown puts time", "back on the clock.")),
+                 ("THE NEXT IS BETTER", NEON_CYAN, ("It plays better and carries", "one thing more. How many?")))
+        w = bar.w // len(steps)
+        for k, (head, colour, lines) in enumerate(steps):
+            mid = bar.x + w * k + w // 2
+            title = MenuSystem.row_text(head, 38, colour)
+            gfx.blit(screen, title, (mid - title.get_width() // 2, bar.y + 52))
+            for j, line in enumerate(lines):
+                surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
+                gfx.blit(screen, surf, (mid - surf.get_width() // 2, bar.y + 112 + j * 28))
 
     def card_scene_rect(self, card):
         """Where a PLAY card's live scene goes: its left, under the title."""
@@ -13657,7 +13600,8 @@ class Game:
             if on:
                 gfx.blit(screen, edge_glow(rect.w, rect.h, colour, 30 if focused else 14), rect.topleft)
             gfx.rect(screen, colour if on else CARD_EDGE, rect, 2 if on and focused else 1, border_radius=4)
-            tag = text_surface(self.difficulty_tag(level), 22, colour if on else (140, 140, 160))
+            words = level.upper() if self.play_tab() == 'hunt' else self.difficulty_tag(level)      # a hunt counts droids
+            tag = text_surface(words, 22, colour if on else (140, 140, 160))
             gfx.blit(screen, tag, tag.get_rect(center=rect.center))
         if focused:
             words = self.hunt_level_line() if self.play_tab() == 'hunt' else self.difficulty_line()

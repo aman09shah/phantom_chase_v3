@@ -90,11 +90,16 @@ Clearing up: #38.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
 
-- [ ] **#64 HUNT is wrong at its core: make it play like the normal chase**: IN PROGRESS, asked 28 Dec (replaces the judge rounds in #60)
+- [ ] **#64 HUNT is wrong at its core: make it play like the normal chase**: NEEDS YOU (play), asked 28 Dec (replaces the judge rounds in #60)
   - **Asked:** the Phantom and the droid behave completely differently in HUNT from the normal chase. The droid "literally acts like a bot": no uniform movement and none of the rules it has in the chase, so HUNT is random, unplayable, and not ready even for testers. It is a fast chase, and the movement should suit that.
   - **Wanted:** movement, physics and mechanics like the normal chase; uniform with it; appealing, playable, enjoyable, and something players come back to.
   - **How:** an extensive search first (game development articles, the latest games, similar games), learnt properly, then a good design from it.
-  - **Done:** the judge rounds are stopped. Round 6 was half built and is kept outside the game (`round-6-wip`).
+  - **Found:** measured against the chase, HUNT had its own physics. Your Phantom averaged 16 speed (the chase's: 5 to 6) and jerked seven times as hard; its runners changed speed back and forth 109 times a minute (the chase: 3 to 7) and dashed about once a minute.
+  - **Done:** made again from nothing. HUNT is now the chase from the other side: you are the chase's own Phantom, and one droid runs from you with the chase's own body, moves and rules, played by a bot that holds a person's keys and reacts no faster than a person. The pack, the "!" signs, the chain, the mark, the frenzy, the twists and the nightmare are gone.
+  - **How it plays:** you run by yourself and settle just behind it. DASH (the droid's own dash), SHOOT and TRICK (stealth, rage, Phase Shift, in turn, as in the chase) close the rest. 3 hits are a takedown: time back, your moves back, and the next droid plays better and carries one thing more. None runs faster. The hunt ends with the clock; your best is how many droids you took down.
+  - **Measured:** speed see-saws 18 a minute, dashes 9. On NORMAL doing nothing takes 1 droid, pressing at random 5, playing it well 8. (These are scripted players, not people.)
+  - **To check:** play it a few times in PLAY > HUNT. Does it feel like the chase now? Did you know what to do? Do you want another go when the clock runs out? Nothing more is added until you say the core is right.
+  - **Kept outside the game:** the old HUNT and this one's first test, in `Desktop/phantom_chase_iterations/24-hunt-like-the-chase/`.
 
 - [ ] **#63 CLAUDE.md checked, every rule and fact**: NEEDS YOU (read), asked 28 Dec
   - **Asked:** go through it once, and make sure the rules, facts and conditions are up to date and make sense.

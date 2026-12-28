@@ -222,20 +222,6 @@ def _learn(st, p):
         st.gfx.circle(st.screen, st.card, centre, int(14 + 30 * k), max(1, int(5 * (1 - k))))
 
 
-def draw_pack(game, pa, area, t, n, colour):
-    """*n* droids running in *area*: how many will run from you."""
-    gfx, screen = pa.gfx, pa.screen
-    gfx.set_clip(screen, area)
-    st = Stage(game, pa, area, pa.NEON_CYAN, t)
-    st.card = colour
-    st.floor()
-    gap = min(64, (area.w - 40) / n)
-    for i in range(n):
-        st.frame = int(t * 12 + 5 * i) % pa.RUNNER_FRAMES     # out of step with each other
-        st.runner((i - (n - 1) / 2) * gap, 0, 'run', scale=1.15)
-    gfx.set_clip(screen, None)
-
-
 SCENES = {'rookie': _rookie, 'hunter': _hunter, 'tutorial': _tutorial, 'hunt': _hunt, 'learn': _learn}
 
 

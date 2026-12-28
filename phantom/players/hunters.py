@@ -1,204 +1,63 @@
-"""Players of the HUNT, for measuring it (tools/hunt_curve.py) and for its tests: each reads the
-run as a person reads the screen, a few frames late, and holds the hunt's keys.
+"""Players of the HUNT, for measuring it (tools/hunt_curve.py) and for its tests: each reads the run
+and holds a person's keys.
 
-    idle      nothing at all                 mash     every button, at random
-    pouncer   a pounce whenever it is ready  aimed    ...only at a runner it has marked
-    shooter   shots, and a pounce at who they knock down          diver    dives alone
-    vanisher  vanishes, and a pounce at who comes
-    cycler    whichever move is back, never looking at the street
-    beginner  one move at a time, slowly, the wrong one a third of the time
-    backward  the hunter, taking every "!" for its opposite
-    hunter    what each runner has no answer to, and whatever feat (hunt.FEATS) is there to be done
+    idle    holds nothing: what the chase does by itself
+    mash    presses everything, whenever
+    dasher  DASH the moment it is back and the droid is in reach, and nothing else
+    hunter  plays it: draws out the droid's dash with a shot, dashes once it is spent, winds up out of its range
 """
 
 import random
-from collections import deque, namedtuple
 
 import pygame
 
-from phantom_chase import prowl
-from phantom_chase.prey import FLYER
-from phantom_chase.tuning import HUNT_ERUPT_HALF
+from phantom_chase import bots, hunt
 
-JUMP, BACK, DASH, SHOT, VANISH, SUPER, DIVE = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f,
-                                               pygame.K_b, pygame.K_q, prowl.DIVE_KEY)
-NAMES = ('idle', 'mash', 'pouncer', 'aimed', 'shooter', 'diver', 'vanisher', 'cycler', 'beginner', 'backward', 'hunter')
-LATE = {'beginner': 22, 'hunter': 11, 'backward': 11}
-
-
-# One runner as the screen shows it: x and y from the Phantom, *ready* its "!", *now* its ring
-Seen = namedtuple('Seen', 'i kind mood shield aiming ready x y aloft now down')
+NAMES = ('idle', 'mash', 'dasher', 'hunter')
+JUMP, BACK, DASH, SHOOT, TRICK = pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, hunt.SHOOT_KEY, hunt.TRICK_KEY
 
 
 class Hunter:
-    """One of NAMES: called each step with the sim, it answers with the keys it holds."""
-
-    def __init__(self, name, seed=0, late=None):
-        self.name, self.rng = name, random.Random(f"hunter:{name}:{seed}")
-        self.seen = deque(maxlen=(late if late is not None else LATE.get(name, 12)) + 1)
-        self.hold, self.quiet, self.held_down = {}, 0, 0
-
-    def tap(self, key, frames=3):
-        self.hold[key] = frames
-
-    def _look(self, sim):
-        e, rules = sim.enemy, sim.rules
-        return [Seen(i, prey.kind, prey.mood, prey.shield, prey.aiming, bool(prey.answer(p)), p.world_x - e.world_x,
-                     p.y - e.y, prey.aloft, prey.open > 12, prey.tagged > 0)
-                for i, seat in enumerate(sim.seats) if i in rules.prey and not seat.out
-                for prey, p in ((rules.prey[i], seat.player),)]
+    def __init__(self, name='hunter', seed=0):
+        assert name in NAMES
+        self.name, self.rng, self.fingers = name, random.Random(f"{name}:{seed}"), bots._Fingers()
+        self.waited = 0             # frames in reach of a droid that has kept its dash
 
     def __call__(self, sim):
-        e, w = sim.enemy, sim.enemy.prowl
-        self.seen.append(self._look(sim))
-        held = {k for k, n in self.hold.items() if n > 0}
-        self.hold = {k: n - 1 for k, n in self.hold.items() if n > 0}
-        self.quiet = max(0, self.quiet - 1)
+        """The keys held this frame."""
+        tap, rng = self.fingers.tap, self.rng
         if self.name == 'idle':
-            return set()
+            return bots.Held()
         if self.name == 'mash':
-            for key in (JUMP, DASH, SHOT, VANISH, SUPER, DIVE, BACK):
-                if key not in self.hold and self.rng.random() < 0.07:
-                    self.tap(key, self.rng.randint(2, 10))
-            return held
-        if self.name == 'pouncer':
-            if w.ready(e, prowl.POUNCE) and DASH not in self.hold:
-                self.tap(DASH)
-            return held
-        return held | (getattr(self, '_' + self.name)(sim, e, w, self.seen[0]) or set())
-
-    # ---- single moves --------------------------------------------------------------------
-    def _aimed(self, sim, e, w, seen):
-        if w.lock is not None and w.ready(e, prowl.POUNCE) and not self.quiet:
-            self.tap(DASH)
-            self.quiet = 14
-
-    def _shooter(self, sim, e, w, seen):
-        if any(0 < r.x < 600 for r in seen) and w.ready(e, prowl.SHOT):
-            self.tap(SHOT)
-        if any(r.mood == 'down' and abs(r.x) < 330 for r in seen):
-            self._aimed(sim, e, w, seen)
-
-    def _diver(self, sim, e, w, seen):
-        return self._dive(sim, e, w, [r for r in seen if r.kind != FLYER])
-
-    def _vanisher(self, sim, e, w, seen):
-        if w.ready(e, prowl.VANISH) and any(0 < r.x < 900 for r in seen):
-            self.tap(VANISH)
-        if w.hidden:
-            self._aimed(sim, e, w, seen)
-
-    # ---- a dive, begun at someone and let go of under them ---------------------------------
-    def _dive(self, sim, e, w, wanted):
-        if e.phase_shift_active:
-            half = HUNT_ERUPT_HALF[sim.rules.level]
-            prey = sim.rules.prey
-            on = [(s.player.world_x + s.player.vx * 10 - e.world_x, bool(prey[i].under)) for i, s in sim.rules._running(sim) if not prey[i].aloft]
-            close = [x for x, _ in on if abs(x) < half * 0.8]                   # the box turned white
-            on = [x for x, _ in on]
-            more = self.name == 'hunter' and len(close) == 1 and any(half * 0.8 < x < half * 2.2 for x in on) and close[0] > -half * 0.4
-            return set() if close and w.under_for < 70 and not (more and w.under_for > 6) else {DIVE}
-        if w.ready(e, prowl.DIVE) and any(120 < r.x < 620 for r in wanted) and not self.quiet:
-            self.quiet = 6
-            return {DIVE}
-        return None
-
-    # ---- people --------------------------------------------------------------------------
-    def _beginner(self, sim, e, w, seen):
-        if e.phase_shift_active:
-            return self._dive(sim, e, w, seen)
-        if self.quiet or not seen:
-            return None
-        self.quiet = self.rng.randint(25, 60)
-        if w.lock is not None and self.rng.random() < 0.65:
-            self.tap(DASH)
-        else:
-            self.tap(self.rng.choice((DASH, SHOT, JUMP, VANISH, SUPER, DIVE)), 20)
-        return None
-
-    def _cycler(self, sim, e, w, seen):
-        """Whichever tile is lit, never looking at the street."""
-        if self.held_down:
-            self.held_down -= 1
-            return {DIVE}
-        if self.quiet:
-            return None
-        for move, key in ((prowl.POUNCE, DASH), (prowl.SHOT, SHOT), (prowl.VANISH, VANISH), (prowl.DIVE, DIVE),
-                          (prowl.NIGHTMARE, SUPER)):
-            if w.ready(e, move):
-                self.quiet = 7
-                if move == prowl.DIVE:
-                    self.held_down, self.quiet = 30, 4
-                else:
-                    self.tap(key)
-                return None
-        return None
-
-    def _backward(self, sim, e, w, seen):
-        return self._hunter(sim, e, w, [r if r.mood == 'down' else r._replace(shield=False, ready=not r.ready, now=False) for r in seen])
-
-    def _hunter(self, sim, e, w, seen):
-        """The best catch there is to be made; when the chain is running out, any."""
-        rules = sim.rules
-        if e.phase_shift_active:
-            return self._dive(sim, e, w, seen)
-        if e.stunned or self.quiet:
-            return None
-        if w.nightmare:
-            if w.ready(e, prowl.POUNCE) and any(-60 < r.x < 300 for r in seen):
-                self.tap(DASH)
-                self.quiet = 10
-            return None
-        lock = next((r for r in seen if w.lock is not None and rules.prey_of(sim, w.lock) is rules.prey.get(r.i)), None)
-        if w.hidden:                                    # until it forgets, or is about to run past
-            if lock is not None and w.ready(e, prowl.POUNCE) and (lock.mood == 'calm' or lock.x < 190 or w.hidden < 14):
-                self.tap(DASH)
-                self.quiet = 12
-            return None
-        if w.ready(e, prowl.NIGHTMARE) and len(seen) >= 3:
-            self.tap(SUPER)
-            return None
-        stale = lambda way, r: rules.again(rules.prey[r.i], way)
-        short = rules.chain_left < 100                  # the bar is nearly out: anyone will do
-        near = sorted((r for r in seen if r.x > 0), key=lambda r: r.x)
-        ground = [n for n in near if not n.aloft and 100 < n.x < 460]           # as far as it can get under the street
-        dives = w.ready(e, prowl.DIVE) and bool(ground)
-        aimed = [r for r in seen if 0 < r.aiming and abs(r.x) < 700]
-        if aimed and dives and any(r.aiming < 34 for r in aimed):               # under their fire, and up through it
-            self.quiet = 4
-            return {DIVE}
-        if any(0 < r.aiming < 14 and abs(r.y) < 60 for r in aimed) and e.on_ground:
-            self.tap(JUMP)
-            self.quiet = 6
-            return None
-        if lock is not None and w.ready(e, prowl.POUNCE) and (
-                w.ambush or lock.down or lock.now or not lock.ready and not lock.shield and (not stale(prowl.POUNCE, lock) or short)):
-            self.tap(DASH)
-            self.quiet = 12
-            return None
-        if not near:
-            return {BACK} if any(r.x > -280 for r in seen) and w.ready(e, prowl.POUNCE) else None
-        level = [r for r in near if r.x < 900 and abs(r.y) < 60]
-        shoots = w.ready(e, prowl.SHOT)
-        if shoots and (rules.call == 'gun' and len(level) > 1 or rules.call == 'bomb' and near[0].x < 700):
-            self.tap(SHOT)
-            self.quiet = 14
-            return None
-        r, x = near[0], near[0].x
-        if any(n.now and n.x < 480 for n in near):                              # after one who has just spent it
-            return None
-        pair = any(b.x - a.x < 110 for a, b in zip(ground, ground[1:]))
-        ready = r.ready or r.shield
-        if dives and (pair or ready and ground[0] is r and not stale(prowl.DIVE, r)):
-            self.quiet = 4
-            return {DIVE}
-        if shoots and x < 560 and not stale(prowl.SHOT, r) and (ready or r.aloft):
-            self.tap(SHOT)
-            self.quiet = 14
-        elif w.ready(e, prowl.VANISH) and not r.aloft and not stale('ambush', r):
-            self.tap(VANISH)
-            self.quiet = 12
-        elif r.aloft and x < 200 and e.on_ground and w.ready(e, prowl.POUNCE):  # up at it, and it climbs, and comes down
-            self.tap(JUMP)
-            self.quiet = 8
-        return None
+            if rng.random() < 0.12:
+                tap(rng.choice((JUMP, DASH, SHOOT, TRICK)))
+            return bots.Held(self.fingers.held())
+        e, p = sim.enemy, sim.seats[1].player
+        gap, level = p.world_x - e.world_x, abs(p.y - e.y) < 45
+        world = sim.world
+        if e.on_ground and e.vx > 1 and min(bots.gap_ahead(e, world.platforms),
+                                            bots.wall_ahead(e, world.platforms, world.obstacles)) < 80:
+            tap(JUMP, 6)
+        open_ = p.invincible < 10
+        reach = 30 < gap < 200
+        if self.name == 'dasher':
+            if reach:
+                tap(DASH)
+            return bots.Held(self.fingers.held())
+        if p.y < e.y - 60 and 0 < gap < 160 and e.vy > -1 and p.on_ground:
+            tap(JUMP, 6)                                # it is up on a ledge: after it
+        if e.on_ground and any(0 < f.x - e.world_x < 110 and f.vx < 0 and abs(f.y - e.y + 22) < 40 for f in p.fireballs):
+            tap(JUMP, 6)                                # its shot, jumped
+        gate = next((g for g in world.lasers if g.can_open and g.in_zone(e.world_x + e.width / 2)), None)
+        also = {BACK} if gate is not None else set()    # a laser gate: held back on its strip, it powers down
+        armed = p.can_shoot and p.shot_ready
+        no_dash = not p.can_dash or p.dash_cooldown > 20 or e.current_ability == 'stealth'
+        self.waited = 0 if no_dash or not reach else self.waited + 1
+        if open_ and reach and level and (no_dash or self.waited > 90):
+            tap(DASH)
+        bait = not no_dash and reach                    # its dash is ready: a shot from close makes it spend it
+        if open_ and (300 if armed and not bait else 0) < gap < 600 and level and not e.pounce_tell and not e.pouncing:
+            tap(SHOOT)
+        if (240 if armed else 0) < gap < 700:           # wound up where its blaster cannot counter it
+            tap(TRICK)
+        return bots.Held(self.fingers.held(also))

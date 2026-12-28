@@ -95,7 +95,12 @@ Clearing up: #38.
     essentials the chase has that the hunt should have too, and compare the two in words, in pictures, in
     physics and in code, so we always know where each stands. It may help the chase as well. You asked
     for my own thoughts on it first.
-  - Done: noted, and both modes measured for the answer. Nothing built yet.
+  - Done: noted, and both modes measured for the answer. Nothing built yet. You then asked for its flaws
+    (29 Dec). The rules that came out of them: fun is judged by people playing, never by the sheet; every
+    line is Same, Mirrored, Different on purpose or Missing, and closing a gap is never a goal in itself;
+    numbers come from several scripted players and are shown as a range; at most 40 lines, about 10
+    numbers, top three gaps only; a change to the chase is proposed to you, never made to match; if
+    two rounds of using it change nothing you can feel, it is dropped.
   - Check: whether the plan in my reply is what you meant.
 
 - [ ] **#65 HUNT judged again, on new marks**: IN PROGRESS, asked 28 Dec

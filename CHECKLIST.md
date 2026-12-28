@@ -90,6 +90,16 @@ Clearing up: #38.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
 
+- [ ] **#65 HUNT judged again, on new marks**: IN PROGRESS, asked 28 Dec
+  - Asked: start the judge rounds on the new HUNT, with the two changes to the marking: a key mark for
+    "does it play like the normal chase?" (the judge plays both and compares them), and the same bar as
+    before (9 or more on average and on every key mark, nothing under 8). Add marks for the general feel
+    in play and for how it looks: many screenshots, and films looked at frame by frame.
+  - Done: the new marking sheet and tools. Nine marks: Same game, Fantasy and Decisions (the key three),
+    The droid, Mastery, Feel frame by frame, Display, Arc and return, Clarity. The judge must bring at
+    least 12 HUNT screenshots, 4 of the chase, and 5 film strips. Round 1 is starting.
+  - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.
+
 - [ ] **#64 HUNT is wrong at its core: make it play like the normal chase**: NEEDS YOU (play), asked 28 Dec (replaces the judge rounds in #60)
   - **Asked:** the Phantom and the droid behave completely differently in HUNT from the normal chase. The droid "literally acts like a bot": no uniform movement and none of the rules it has in the chase, so HUNT is random, unplayable, and not ready even for testers. It is a fast chase, and the movement should suit that.
   - **Wanted:** movement, physics and mechanics like the normal chase; uniform with it; appealing, playable, enjoyable, and something players come back to.

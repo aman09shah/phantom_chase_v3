@@ -90,6 +90,14 @@ Clearing up: #38.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
 
+- [ ] **#66 The chase and the hunt compared side by side, kept up to date**: NEEDS YOU (say yes or change it), asked 29 Dec
+  - Asked: you said HUNT is now a good foundation, still far from an update. Your idea: write down the
+    essentials the chase has that the hunt should have too, and compare the two in words, in pictures, in
+    physics and in code, so we always know where each stands. It may help the chase as well. You asked
+    for my own thoughts on it first.
+  - Done: noted, and both modes measured for the answer. Nothing built yet.
+  - Check: whether the plan in my reply is what you meant.
+
 - [ ] **#65 HUNT judged again, on new marks**: IN PROGRESS, asked 28 Dec
   - Asked: start the judge rounds on the new HUNT, with the two changes to the marking: a key mark for
     "does it play like the normal chase?" (the judge plays both and compares them), and the same bar as
@@ -97,7 +105,9 @@ Clearing up: #38.
     in play and for how it looks: many screenshots, and films looked at frame by frame.
   - Done: the new marking sheet and tools. Nine marks: Same game, Fantasy and Decisions (the key three),
     The droid, Mastery, Feel frame by frame, Display, Arc and return, Clarity. The judge must bring at
-    least 12 HUNT screenshots, 4 of the chase, and 5 film strips. Round 1 is starting.
+    least 12 HUNT screenshots, 4 of the chase, and 5 film strips.
+  - Round 1: 6.4, a fail. Biggest finding: careful play earned no more than mashing. The fixes for it are
+    being made and are not in the game you have yet.
   - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.
 
 - [ ] **#64 HUNT is wrong at its core: make it play like the normal chase**: NEEDS YOU (play), asked 28 Dec (replaces the judge rounds in #60)

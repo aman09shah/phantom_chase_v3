@@ -55,7 +55,7 @@ Clearing up: #38.
   - **Found:** the detail in #49 is gone from `main`, but GitHub still opens the replaced commits by id, and its public activity feed lists those ids.
   - **To do (you):** delete the GitHub repo and create an empty public one with the same name. Its address stays the same. Then I push the clean history.
 
-- [ ] **#60 HUNT judged and upgraded until it is good**: IN PROGRESS (round 5, resumed 28 Dec), asked 25 Dec
+- [ ] **#60 HUNT judged and upgraded until it is good**: STOPPED after round 5 (7.3): you found the core is wrong, see #64, asked 25 Dec
   - **Asked:** HUNT "is still very flat and bad, does not feel like the full potential or complete use of the phantom". Go back to the version before the rebuild, have an external judge (Opus 5.6) score it on criteria that suit it, keep upgrading on its reviews, and research other games and sources to improve how it plays.
   - **Also asked (25 Dec, later):** "keep working until the judge scores 9/10". So the bar is a mean of 9 or more, both key marks 9 or more, nothing under 8.
   - **Done:** the rebuild (`8bd1f60`, `77da7ee`) is taken out, with its pad buttons (#58). Judged as it was before (round 0): **4.1/10**.
@@ -89,6 +89,12 @@ Clearing up: #38.
   - **Pad:** RT or LT pounce, X shot, stick or D-pad down (or Y) dive, B vanish, RB nightmare, A jump, stick left turn back.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
+
+- [ ] **#64 HUNT is wrong at its core: make it play like the normal chase**: IN PROGRESS, asked 28 Dec (replaces the judge rounds in #60)
+  - **Asked:** the Phantom and the droid behave completely differently in HUNT from the normal chase. The droid "literally acts like a bot": no uniform movement and none of the rules it has in the chase, so HUNT is random, unplayable, and not ready even for testers. It is a fast chase, and the movement should suit that.
+  - **Wanted:** movement, physics and mechanics like the normal chase; uniform with it; appealing, playable, enjoyable, and something players come back to.
+  - **How:** an extensive search first (game development articles, the latest games, similar games), learnt properly, then a good design from it.
+  - **Done:** the judge rounds are stopped. Round 6 was half built and is kept outside the game (`round-6-wip`).
 
 - [ ] **#63 CLAUDE.md checked, every rule and fact**: NEEDS YOU (read), asked 28 Dec
   - **Asked:** go through it once, and make sure the rules, facts and conditions are up to date and make sense.

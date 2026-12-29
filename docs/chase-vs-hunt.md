@@ -14,20 +14,24 @@ It never decides whether either one is fun: only people playing them do.
 
 ## The top three gaps now
 Checked first, and it outranks them: **does thinking pay, and is there more than one good way to play?** No line here asked it, and two
-judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 29 Dec), 16 hunts each:
+judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 29 Dec), 24 hunts each:
 
-| | Random mashing | The buttons in turn, blind | SHOOT then DASH | STEALTH and RAGE | Reading the droid |
+| | Random mashing | The buttons in turn, blind | Any button that is lit | STEALTH then DASH | Reading the droid |
 |---|---|---|---|---|---|
-| EASY | 4.0 | 4.7 | 5.2 | 6.4 | **8.5** |
-| NORMAL | 2.5 | 2.6 | 3.3 | 4.2 | **7.6** |
-| HARD | 3.0 | 2.9 | 2.5 | 4.4 | **6.0** |
+| EASY | 4.0 | 6.0 | 5.0 | 6.9 | **8.0** |
+| NORMAL | 3.0 | 2.8 | 3.1 | 4.7 | **7.5** |
+| HARD | 3.2 | 2.3 | 3.3 | 4.6 | **6.9** |
 
 Does a move work when it is used right? A DASH at a droid with its dash spent lands about 80% of the time. A PHASE SHIFT
-begun then, and not shot out of, lands 76% (45% before the fourth judge asked).
+begun then, and not shot out of, lands 76% (45% before the fourth judge asked). What each is for, against a droid whose dash
+is lit: SHOOT makes it spend it, RAGE goes through it, STEALTH hides from it, and PHASE SHIFT is for when it is spent.
+
+Can you always move? The fifth judge found you could be stuck between two ledges for the rest of a hunt (4 hunts in 40). Now
+not once in 160 hunts: the longest stop was half a second. The chase's Phantom was held for over a second twice in 40 chases.
 
 1. **Things on the street that matter to you** (12, 18). Power-ups do now; coins and the city's guns are still the droid's or nobody's.
 2. **Something new arriving** (11, 18). The droids get better; the city around the hunt does not change with it.
-3. **Close calls** (22). The chase's best moment, getting away by a hair, has no answer in the hunt yet.
+3. **Something to come back for** (28). A hunt earns nothing but a best.
 
 ## Aman's verdict
 | Said | Mode | Where it stands |
@@ -51,7 +55,7 @@ begun then, and not shot out of, lands 76% (45% before the fourth judge asked).
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
 | 8 | What you want | Get as far as you can | Take down as many droids as you can | Mirrored |
-| 9 | What ends it | Your pips run out | The clock runs out | Different: a hunter is not in danger, so time is |
+| 9 | What ends it | Your pips run out | The clock runs out; a droid you have hurt is then one last chance, which a miss ends | Different: a hunter is not in danger, so time is |
 | 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips and time, once its dash is spent, it is tired, or from STEALTH; more time for each in a row and a third pip from the third; a DASH at no one ends the run | Mirrored |
 | 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; from the second on NORMAL each has a habit (ignores shots, hits back sooner, spends its dash on you coming near, keeps hopping), in a different order each hunt; less time back each droid | Mirrored, and thinner |
 
@@ -60,23 +64,23 @@ begun then, and not shot out of, lands 76% (45% before the fourth judge asked).
 |---|---|---|---|---|
 | 12 | Coins | Yours to spend | The droid picks them up; they do nothing | Missing |
 | 13 | Power-ups | A choice of routes | Whoever reaches one first: yours brings every move back | Mirrored |
-| 14 | Walls, pits, spikes, pads | Yours to get past | The same street for both of you | Same |
+| 14 | Walls, pits, spikes, pads | Yours to get past | The same street for both of you; you climb where you are too wide to hop | Same |
 | 15 | Laser gates | HOLDBACK opens them | The same, or DASH through; a third as many | Different: you meet each one after the droid has |
 | 16 | Districts | Five looks, clear street as each begins | The same street and looks | Same |
 
 ## Threats
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running: STEALTH fools each droid once, RAGE is shotproof and good for one hit, PHASE SHIFT comes up from below | Mirrored |
+| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running: STEALTH fools each droid once, RAGE is shotproof, loses nothing to a dodge and is good for one hit, PHASE SHIFT comes up from below | Mirrored |
 | 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | None of them comes | Missing |
 | 19 | The other one hits back | The Phantom catches you | The droid's blaster, trap and perfect dash stagger you, by fixed rules lit over its head | Mirrored. The chase's Phantom picks its moments with some chance in it, but always winds up first |
 
 ## Feel
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 20 | A hit lands | A blast, a blink, thrown back | A short hold, a red flash and a burst on a clean hit, thrown back | Mirrored, and lighter: the chase's hit costs you something |
+| 20 | A hit lands | A blast, a blink, thrown back | A short hold, a red flash and a burst on a clean hit, which throws the droid on; a plain one throws you back | Mirrored |
 | 21 | The end of someone | The run stops on you | The droid breaks apart and the next drops in | Mirrored |
-| 22 | A close call | It misses you by a hair, and you know | You miss by a hair and are told why | Missing: being told is not the same as feeling it |
+| 22 | A close call | It misses you by a hair, and you know | Your DASH lunges at where the droid was, a hair behind it, and you are told what it cost | Mirrored |
 | 23 | Being chased, or chasing | It is behind you, often off the screen | It is always in front of you | Different |
 | 24 | You know why it went wrong | Not always said | A few words over your head, for every move that fails | Different: **the chase is weaker here** |
 
@@ -102,17 +106,17 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 6.5 to 7.5 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 7.2 to 8.1 |
-| Usual gap between them, px | 179 to 240 | 140 to 168 |
+| Droid's speed, px a frame | 5.7 to 7.1 | 6.7 to 7.7 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 6.7 to 7.8 |
+| Usual gap between them, px | 179 to 240 | 126 to 152 |
 | Time both are on the screen | 68% to 79% | 100% |
-| Droid's jumps a minute | 25 to 76 | 47 to 59 |
-| Droid's dashes a minute | 1 to 12 | 7 to 11 |
-| Phantom's hits a minute | 4.2 to 4.7 | 3.1 to 9.1 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 7.3 to 15.8 |
-| Time the one you play cannot act | 0% | 11% to 14% |
-| Fastest camera move, px a frame | 12 to 22 | 20 to 22 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 35 to 41 |
+| Droid's jumps a minute | 25 to 76 | 47 to 63 |
+| Droid's dashes a minute | 1 to 12 | 8 to 10 |
+| Phantom's hits a minute | 4.2 to 4.7 | 4.3 to 8.3 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.9 to 15.9 |
+| Time the one you play cannot act | 0% | 10% to 15% |
+| Fastest camera move, px a frame | 12 to 22 | 22 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 37 to 44 |
 | Longest quiet spell between them, seconds | 8 to 13 | 3 to 5 |
 <!-- /numbers -->
 

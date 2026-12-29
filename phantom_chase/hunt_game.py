@@ -48,12 +48,12 @@ HABITS = {'cool': "IT IGNORES YOUR SHOTS", 'quick': "IT HITS BACK SOONER ON ITS 
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
        'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE),
-       'held': ("IT HELD BACK FROM IT", WHITE), 'clear': ("IT GOT CLEAR", WHITE)}
+       'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'held': ("IT HELD BACK FROM IT", WHITE), 'clear': ("IT GOT CLEAR", WHITE)}
 
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
          ('shoot', "SHOOT", 'shoot', GOLD, "A bolt, after a short charge. A droid close by dashes from it."),
-         ('trick', "TRICK", 'super', VIOLET, "STEALTH fools each droid once, RAGE is shotproof, PHASE SHIFT is from below."))
+         ('trick', "TRICK", 'super', VIOLET, "STEALTH: it cannot see you. RAGE: no dodge stops you. PHASE SHIFT: from below."))
 
 
 def next_words(kind):
@@ -237,6 +237,9 @@ def build_hunt(pa):
                             self.particles.emit(x, y - 28, 10, WHITE, speed=(3, 8), life=(8, 16), size=(2, 4))
                         self._pops = [(self._tick, x, y - 152, self.clean_words() if clean else "HIT",
                                        GOLD if clean else RED)]
+                elif what == hunt.LAST:
+                    self._say("LAST CHANCE", RED, 64, "TAKE THIS ONE DOWN: ONE MISS ENDS IT")
+                    self.sound.play('phantom_tell')
                 elif what == hunt.TIRED:
                     x, y = rest
                     self._pops = [(self._tick, x, y - 152, "IT IS TIRED: NOW", GOLD)]
@@ -260,7 +263,8 @@ def build_hunt(pa):
                     self._rings.append((self._tick, x, y - 24, GOLD, 80))
                     self._wrecks.append((self._tick, x, y, self._pieces(self.sim.rules.fallen)))
                     self.particles.emit(x, y - 24, 12, WHITE, speed=(3, 9), life=(10, 20), size=(2, 4))
-                    self._say("TAKEDOWN", GOLD, 64, f"+{given:g} S     NEXT: {next_words(self.sim.rules.kind)}")
+                    self._say("TAKEDOWN", GOLD, 64, "AT THE LAST" if self.sim.rules.over else
+                              f"+{given:g} S     NEXT: {next_words(self.sim.rules.kind)}")
 
         def clean_words(self):
             n = self.sim.rules.chain
@@ -370,19 +374,18 @@ def build_hunt(pa):
         def _draw_droid(self, screen, p, cam_x):
             """Over the droid's head: its pips and, once it has one, its dash -- lit while it is ready to
             dash out of yours, and refilling while it is not.  Off the screen, an arrow says how far."""
-            x, y = p.world_x - cam_x, p.y - p.height - 34
+            x, y = p.world_x - cam_x, self._strip_y(p)
             if x > WIDTH - 20 or x < 20:
                 right = x > WIDTH - 20
                 at = WIDTH - 34 if right else 34
                 tip = 20 if right else -20
                 gfx.polygon(screen, CYAN, [(at + tip, p.y - 40), (at, p.y - 54), (at, p.y - 26)])
                 return
-            if y < 150 and self.sim.rules.fresh > 0:
-                return                              # dropping in, past the banner
+            if y < 240 and (self._says or self.sim.rules.fresh > 0) and abs(x - WIDTH / 2) < 340 or self.vs == ROUND_OVER:
+                return                              # under the banner, or TIME!
             if p.y < 0:                             # over the top of the screen: where it will come down
                 gfx.polygon(screen, CYAN, [(x, 14), (x - 14, 34), (x + 14, 34)])
                 return
-            y = max(y, 40)
             n, w, colour = p.max_health, 18, pa.SKIN_COLOURS.get(p.skin_color, CYAN)
             e = self.sim.enemy
             left = x - (n * w + (n - 1) * 4) / 2
@@ -415,6 +418,13 @@ def build_hunt(pa):
                     for cy, sy in ((box.top, 1), (box.bottom, -1)):
                         gfx.lines(screen, rgb, False, [(cx + 14 * sx, cy), (cx, cy), (cx, cy + 14 * sy)], thick)
 
+        def _strip_y(self, p):
+            """How far down the screen the droid's pips are: over its head, or over yours if you are in the way."""
+            e, y = self.sim.enemy, p.y - p.height - 34
+            if abs(e.world_x - p.world_x) < 75 and y - 40 < e.y and e.y - e.height - 12 < y + 14:
+                y = e.y - e.height - 34
+            return max(y, 40)
+
         def _draw_marks(self, screen, cam_x):
             self._rings = [r for r in self._rings if self._tick - r[0] < 18]
             for at, x, y, colour, size in self._rings:
@@ -426,7 +436,11 @@ def build_hunt(pa):
             for at, x, y, words, colour in self._pops:
                 k = (self._tick - at) / 34
                 surf = outlined(words, 34, colour, alpha=255 if k < 0.6 else 255 * (1 - k) / 0.4)
-                gfx.blit(screen, surf, (x - cam_x - surf.get_width() / 2, y - 26 * k))
+                p, left, top = self.sim.seats[1].player, x - cam_x - surf.get_width() / 2, y - 26 * k
+                strip = self._strip_y(p) - 38               # clear of the droid's pips and its DASH light
+                if left - 60 < p.world_x - cam_x < left + surf.get_width() + 60 and top + surf.get_height() > strip and top < strip + 60:
+                    top = strip - surf.get_height()
+                gfx.blit(screen, surf, (left, top))
 
         # ---- the HUD ---------------------------------------------------------------------------
         TILE_W, TILE_H, TILE_GAP = 236, 46, 16
@@ -478,9 +492,9 @@ def build_hunt(pa):
             if self.vs == MATCH_OVER:
                 return
             self._draw_moves(screen)
-            left = math.ceil(rules.left / 60)
+            left = math.ceil(rules.clock / 60)
             low = left <= LOW_S
-            grow = 6 * (1 - (rules.left % 60) / 60) if low and self.vs == PLAYING else 0
+            grow = 6 * (1 - (rules.clock % 60) / 60) if low and self.vs == PLAYING else 0
             clock = outlined(f"{left}", int(68 + grow), (255, 90, 100) if low else (245, 245, 255))
             gfx.blit(screen, clock, (WIDTH / 2 - clock.get_width() / 2, 10))
             gfx.blit(screen, outlined(droids_words(rules.droids), 44, GOLD), (24, 14))

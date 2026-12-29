@@ -147,7 +147,13 @@ Clearing up: #38.
     the street was yours. Answered: PHASE SHIFT waits for an open droid to land, comes up through ledges, and says why when
     it fails (76% land, from 45%); habits begin with the second droid on NORMAL, two of them new (one spends its dash when you come
     near, one keeps hopping); a red flash and a burst on a clean hit; a power-up you reach first brings your moves back. Fixed:
-    a DASH called a miss and then landing. Round 5 is next.
+    a DASH called a miss and then landing.
+  - Round 5: 7.7, a fail, the best yet. "Random actions with no order", it says, no longer holds. It found a serious bug: you could
+    be stuck between two ledges until the hunt ended (4 hunts in 40). Fixed: not once in 160 hunts. Also answered: each move now has
+    its own use against a droid whose dash is lit (a dodge no longer stops a RAGE, and only a shot makes it spend its dash);
+    a clean hit throws the droid on and you keep your ground; a dodged DASH is seen to lunge and miss before you stagger;
+    the clock out with a droid hurt gives one LAST CHANCE at it; words no longer run into the droid's lights. Not done: habits
+    shown in how a droid moves as well as said. Round 6 is next.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.
   - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.

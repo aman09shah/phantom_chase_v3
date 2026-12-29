@@ -83,7 +83,8 @@ class Hunter:
         gate = next((g for g in world.lasers if g.can_open and g.in_zone(e.world_x + e.width / 2)), None)
         also = {BACK} if gate is not None else set()    # a laser gate: held back on its strip, it powers down
         blind = hunt.unseen(e, p)
-        if mark == 'now':                               # the marks round it: a DASH lands clean
+        raging = e.rage_active and 20 < gap < 130 and abs(up) < 50 and not blinking     # nothing stops you in one
+        if mark == 'now' or raging:                     # the marks round it: a DASH lands clean
             tap(DASH)
         busy = e.pounce_tell or e.pouncing or blinking or e.telegraph
         if its_dash and not blind and not busy and 60 < gap < 300 and abs(up) < 45 and self.clock % 20 == 0:

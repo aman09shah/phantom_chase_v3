@@ -1026,7 +1026,9 @@ HUNT_CLOCK_S = 40.0             # on the clock as a hunt begins...
 HUNT_CLEAN_S = 4.0              # ...given back for a CLEAN HIT (a plain hit gives none)...
 HUNT_CHAIN_S = 1.0              # ...this much more for each clean hit in a row...
 HUNT_CHAIN_MAX = 5              # ...up to this many...
-HUNT_DODGED_S = 4.0             # ...and lost to a droid that dashes out of your move
+HUNT_CLEAN_STEP_S = 0.5         # ...and this much less for each droid already down...
+HUNT_CLEAN_MIN_S = 1.0          # ...down to this
+HUNT_DODGED_S = 4.0             # ...and lost to a droid that dashes out of your DASH
 HUNT_TAKEDOWN_S = 10.0          # ...and for the first takedown...
 HUNT_TAKEDOWN_STEP_S = 1.0      # ...this much less for each after it...
 HUNT_TAKEDOWN_MIN_S = 3.0       # ...down to this
@@ -1059,20 +1061,21 @@ HUNT_TAIL_FRAMES = 75           # ...for this long
 HUNT_DROUGHT_S = 12.0           # nothing landed for this long and it is TIRED: it answers nothing until it is hit
 HUNT_BLINK_FRAMES = 60          # it cannot be hit again for this long after a hit (HIT_INVINCIBLE_FRAMES)
 HUNT_LASER_GATE_CHANCE = LASER_GATE_CHANCE / 3     # fewer of them: you meet every one the droid does
-HUNT_CAMERA_PX = 22             # the camera moves no faster than this a frame, about the chase's most
-HUNT_DROP_PX = 170              # the next droid drops in from this far up
+HUNT_CAMERA_PX = 22             # the camera moves no faster than this a frame, about the chase's most...
+HUNT_CAMERA_EASE_PX = 3.0       # ...and its pace changes by no more than this from one frame to the next
+HUNT_DROP_PX = 700              # the next droid drops in from this far up: over the top of the screen
 HUNT_PANIC_PX = 60              # ...and dashes whatever you are doing with you this near
 # The droids, in the order they come: what is new about each (shown), how well it is played
 # (bots.RUNNER), what it carries (the shop's levels), its pips and the colour it wears (the shop's
-# skins).  None is faster than the last.
+# skins); a wary one STEALTH fools once.  None is faster than the last.
 HUNT_DROIDS = (
     {'new': None, 'plays': 'easy', 'skin': 'cyan', 'kit': {'double_jump': 1}, 'pips': HUNT_PIPS},
     {'new': 'DASH', 'plays': 'easy', 'skin': 'green', 'kit': {'double_jump': 1, 'dash': 1}, 'pips': HUNT_PIPS + 1},
     {'new': 'BLASTER', 'plays': 'normal', 'skin': 'gold', 'kit': {'double_jump': 1, 'dash': 1, 'shoot': 1}, 'pips': HUNT_PIPS + 1},
     {'new': 'FASTER DASH', 'plays': 'normal', 'skin': 'ice', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 1}, 'pips': HUNT_PIPS + 1},
     {'new': 'TRAP', 'plays': 'normal', 'skin': 'pink', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'EXPERT', 'plays': 'hard', 'skin': 'shadow', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'ARMOUR', 'plays': 'hard', 'skin': 'chrome', 'kit': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}, 'pips': HUNT_PIPS + 2},
+    {'new': 'EXPERT', 'plays': 'hard', 'wary': True, 'skin': 'shadow', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
+    {'new': 'ARMOUR', 'plays': 'hard', 'wary': True, 'skin': 'chrome', 'kit': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}, 'pips': HUNT_PIPS + 2},
 )
 HUNT_FIRST_DROID = {'easy': 0, 'normal': 1, 'hard': 3}      # which of them a hunt at each level begins with
-HUNT_RANKS = ((0, 'D'), (4, 'C'), (7, 'B'), (10, 'A'), (13, 'S'))     # the droids each rank takes
+HUNT_RANKS = ((0, 'D'), (4, 'C'), (6, 'B'), (8, 'A'), (11, 'S'))     # the droids each rank takes

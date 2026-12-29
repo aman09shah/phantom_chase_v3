@@ -9,7 +9,8 @@ from phantom.nulls import NO_KEYS
 from phantom.players.hunters import DASH, SHOOT, TRICK, Hunter
 from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
-from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
+from phantom_chase.render import text_surface
+from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
                                   HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
@@ -132,6 +133,60 @@ def test_holdback_and_trick_pass_on_to_the_next_without_doing_one():
         _step(sim)
         assert e.telegraph is None and e.current_ability is None and hunt.trick_ready(e)
     assert seen == [e.ABILITY_CYCLE[k % len(e.ABILITY_CYCLE)] for k in range(4)]
+
+
+def test_a_trick_is_never_the_one_you_did_last():
+    sim = _hunt()
+    _settle(sim)
+    e, last = sim.enemy, None
+    for passes in (0, 1, 2, 3, 1, 2):
+        for _ in range(passes):
+            _step(sim, pygame.K_LEFT, TRICK)
+            _step(sim)
+            assert hunt.next_trick(e) != last
+        hunt.refill(e)
+        named = hunt.next_trick(e)
+        _step(sim, TRICK)
+        assert e.telegraph == named != last
+        last = named
+        e.interrupt()
+        _step(sim)
+
+
+def test_in_rage_its_blaster_does_nothing_to_you():
+    def shot(rage):
+        sim = _hunt(droids=1)
+        _settle(sim)
+        e, p = _put(sim, 120, dash_ready=False)
+        if rage:
+            e._begin_ability('rage')
+        told = []
+        for f in range(40):
+            _clear(sim)
+            e.attack_cooldown = 9
+            told += [ev[0] for ev in _step(sim, droid=bots.Held({bots.SHOOT} if f < 2 else set()))]
+            if e.stunned:
+                return True, told
+        return False, told
+    assert shot(False)[0]
+    held, told = shot(True)
+    assert not held and hunt.SHRUG in told
+
+
+def test_a_wary_droid_is_fooled_by_stealth_once():
+    sim = _hunt(droids=next(k for k, d in enumerate(HUNT_DROIDS) if d.get('wary')) - 1)
+    _settle(sim)
+    for fooled in (True, False):
+        e, p = _put(sim, 100)
+        e.interrupt()
+        e.stunned = e.pounce_cooldown = 0
+        e._begin_ability('stealth')
+        assert hunt.exposed(e, p) == fooled
+        pips = p.health
+        for f in range(HUNT_COIL_FRAMES + DASH_DURATION + 4):
+            _clear(sim)
+            _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim))
+        assert (p.health < pips) == fooled
 
 
 # ---- the droid is a player ----------------------------------------------------------------------------
@@ -258,6 +313,8 @@ def test_clean_hits_in_a_row_give_more_until_one_of_yours_is_answered():
     assert sim.rules.chain == 3
     sim.rules._missed('dodged', sim.enemy)
     assert sim.rules.chain == 0
+    given = [hunt.clean_s(1, n) for n in range(40)]             # and less as the droids go down, so a hunt ends
+    assert given == sorted(given, reverse=True) and 0 < given[-1] < given[0]
 
 
 def test_a_droid_spooked_by_you_right_behind_it_is_not_when_you_are_in_stealth_or_it_is_tired():
@@ -426,13 +483,62 @@ def test_the_camera_never_moves_faster_than_its_limit_when_the_next_droid_comes(
     sim = _hunt()
     _settle(sim)
     sim.seats[1].player.health = sim.rules.health = 1
+    was = sim.camera.x
     _hit(sim)
     assert sim.rules.droids == 1
+    pace = sim.camera.x - was
     for _ in range(90):
         was = sim.camera.x
         _clear(sim)
         _step(sim)
-        assert abs(sim.camera.x - was) <= HUNT_CAMERA_PX + 0.01
+        moved = sim.camera.x - was
+        assert abs(moved) <= HUNT_CAMERA_PX + 0.01
+        assert abs(moved - pace) <= HUNT_CAMERA_EASE_PX + 0.01
+        pace = moved
+
+
+def test_a_takedown_says_all_the_time_it_gave():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 100, dash_ready=False)
+    p.health = sim.rules.health = 1
+    left = sim.rules.left
+    for f in range(1, 60):
+        _clear(sim)
+        said = [ev[4] for ev in _step(sim, *([DASH] if f < 3 else [])) if ev[0] == hunt.TAKEDOWN]
+        if said:
+            assert said[0] == (sim.rules.left - left + f) / FPS > hunt.takedown_s(1)
+            return
+    raise AssertionError("it never landed")
+
+
+def test_a_dash_spent_on_a_trick_costs_you_nothing_and_the_trick_still_comes():
+    sim = _hunt(droids=1)
+    _settle(sim)
+    e, p = _put(sim, 150)
+    p.charges = 0
+    e.ability_cycle_index = e.ABILITY_CYCLE.index('rage')
+    for f in range(60):
+        _clear(sim)
+        e.attack_cooldown = 9
+        _step(sim, *([TRICK] if f < 2 else []), droid=sim.rules.keys(sim))
+        assert e.stunned == 0
+    assert sim.rules.baited == 1 and sim.rules.dodged == 0
+    assert e.current_ability == 'rage' and HUNT_CLOCK_S * FPS - sim.rules.frames == sim.rules.left
+
+
+def test_a_phase_shift_is_held_back_from_by_a_droid_whose_dash_was_lit_as_it_began_and_by_no_other():
+    def caught(dash_ready):
+        sim = _hunt(droids=1)
+        _settle(sim)
+        e, p = _put(sim, 200, dash_ready)
+        p.charges, pips = 0, p.health
+        e.ability_cycle_index = e.ABILITY_CYCLE.index('phase_shift')
+        for f in range(200):
+            _clear(sim)
+            _step(sim, *([TRICK] if f < 2 else []), droid=sim.rules.keys(sim))
+        return pips - p.health
+    assert caught(False) == HUNT_CLEAN_PIPS and caught(True) == 0
 
 
 def test_a_takedown_gives_less_each_time_so_a_hunt_ends():
@@ -574,6 +680,11 @@ def test_the_keys_the_shell_sends_are_the_ones_the_phantom_reads():
         pad = hunt.HuntPad.read(bots.Held({H.SIM_KEY[action]}))
         assert getattr(pad, want), action
     assert SHOOT == H.SIM_KEY['shoot']
+
+
+def test_what_each_move_does_fits_the_opening_page():
+    for _, _, _, _, does in hunt_game.MOVES:
+        assert text_surface(does, 24, (255, 255, 255)).get_width() <= hunt_game.INTRO_W - 250 - 20, does
 
 
 def test_every_move_fits_on_its_tile_and_the_tiles_on_the_screen():

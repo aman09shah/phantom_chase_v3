@@ -13,6 +13,9 @@ It never decides whether either one is fun: only people playing them do.
 - If two rounds of using it change nothing that can be felt in play, it goes.
 
 ## The top three gaps now
+Checked first, and it outranks them: **is there more than one good way to play?** Round 2's judge found STEALTH then DASH beat everything,
+which no line here asked. Now playing it all takes as many droids as that loop or more, at both NORMAL and HARD.
+
 1. **Things on the street that matter to you** (12, 13, 18). Coins, power-ups and guns are the droid's or nobody's.
 2. **Something new arriving** (11, 18). The droids get better; the city around the hunt does not change with it.
 3. **Close calls** (22). The chase's best moment, getting away by a hair, has no answer in the hunt yet.
@@ -41,7 +44,7 @@ It never decides whether either one is fun: only people playing them do.
 | 8 | What you want | Get as far as you can | Take down as many droids as you can | Mirrored |
 | 9 | What ends it | Your pips run out | The clock runs out | Different: a hunter is not in danger, so time is |
 | 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips and time, once its dash is spent, it is tired, or from STEALTH; more for each in a row | Mirrored |
-| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives | Mirrored, and thinner |
+| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; the last ones STEALTH fools once; less time back each droid | Mirrored, and thinner |
 
 ## The street
 | | Essential | Chase | Hunt | |
@@ -55,7 +58,7 @@ It never decides whether either one is fun: only people playing them do.
 ## Threats
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, and you choose which | Mirrored |
+| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running: STEALTH hides you, RAGE is shotproof, PHASE SHIFT finds one with no dash anywhere | Mirrored |
 | 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | None of them comes | Missing |
 | 19 | The other one hits back | The Phantom catches you | The droid's blaster, trap and perfect dash stagger you, by fixed rules lit over its head | Mirrored. The chase's Phantom picks its moments with some chance in it, but always winds up first |
 
@@ -90,17 +93,17 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 7.4 to 7.7 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 7.4 to 8.4 |
-| Usual gap between them, px | 179 to 240 | 148 to 223 |
-| Time both are on the screen | 68% to 79% | 98% to 100% |
-| Droid's jumps a minute | 25 to 76 | 50 to 55 |
-| Droid's dashes a minute | 1 to 12 | 5 to 10 |
-| Phantom's hits a minute | 4.2 to 4.7 | 5.8 to 10.9 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.0 to 11.9 |
-| Time the one you play cannot act | 0% | 13% to 16% |
+| Droid's speed, px a frame | 5.7 to 7.1 | 7.5 to 7.7 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 7.5 to 8.6 |
+| Usual gap between them, px | 179 to 240 | 145 to 190 |
+| Time both are on the screen | 68% to 79% | 99% to 100% |
+| Droid's jumps a minute | 25 to 76 | 48 to 49 |
+| Droid's dashes a minute | 1 to 12 | 7 to 10 |
+| Phantom's hits a minute | 4.2 to 4.7 | 6.2 to 10.9 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 7.7 to 11.6 |
+| Time the one you play cannot act | 0% | 11% to 15% |
 | Fastest camera move, px a frame | 12 to 22 | 22 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 40 to 45 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 41 to 44 |
 | Longest quiet spell between them, seconds | 8 to 13 | 3 to 5 |
 <!-- /numbers -->
 

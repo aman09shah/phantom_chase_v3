@@ -21,6 +21,7 @@ from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLE
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
                                           versus_game.MATCH_OVER)
+INTRO_W = 940                            # the opening page's width, px
 INTRO_S, INTRO_AGAIN_S = 25.0, 2.0      # the moves, to be read (any move begins the hunt); and once they have been
 TIME_UP_S = 1.4
 SAY_S = 1.7
@@ -36,7 +37,7 @@ TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", BLUE), 'phase_shift':
 # what is new about each droid (HUNT_DROIDS), as the rule to play it by
 NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTER': "IT SHOOTS IF YOU HANG ON ITS TAIL",
        'FASTER DASH': "ITS DASH IS BACK SOONER", 'TRAP': "IT THROWS A TRAP IF YOU HANG ON ITS TAIL",
-       'EXPERT': "IT ANSWERS FASTER", 'ARMOUR': "ONE MORE PIP"}
+       'EXPERT': "STEALTH FOOLS IT ONCE", 'ARMOUR': "ONE MORE PIP"}
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': ("SHOT AS YOU WOUND UP", RED), 'zapped': ("LASER GATE", RED),
@@ -46,7 +47,7 @@ WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': ("SHOT AS 
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
          ('shoot', "SHOOT", 'shoot', GOLD, "A bolt, after a short charge. A droid close by dashes from it."),
-         ('trick', "TRICK", 'super', VIOLET, "STEALTH: it cannot dodge.  RAGE: speed.  PHASE SHIFT: up from under it."))
+         ('trick', "TRICK", 'super', VIOLET, "STEALTH hides you, RAGE is fast and shotproof, PHASE SHIFT is from below."))
 
 
 def level_of(settings):
@@ -109,6 +110,7 @@ def build_hunt(pa):
             self._bots, self.new_best = {}, False
             self._says, self._pops, self._rings, self._wrecks = [], [], [], []
             self._tick = self._hold = self._district = 0
+            self._trick_ran = (None, 0)
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
             self.paused = False
             self.sound.play_music('game')
@@ -212,6 +214,10 @@ def build_hunt(pa):
                 elif what == hunt.TIRED:
                     x, y = rest
                     self._pops = [(self._tick, x, y - 152, "IT IS TIRED: NOW", GOLD)]
+                elif what == hunt.SHRUG:
+                    x, y = rest
+                    self._rings.append((self._tick, x, y - 28, BLUE, 40))
+                    self._pops = [(self._tick, x - 40, y - 150, "SHRUGGED OFF", BLUE)]
                 elif what == hunt.MISS:
                     why, x, y = rest
                     if why != 'short' or not self._pops:
@@ -227,7 +233,7 @@ def build_hunt(pa):
 
         def clean_words(self):
             n = self.sim.rules.chain
-            return f"CLEAN HIT{f' x{n}' if n > 1 else ''}  +{hunt.clean_s(n):g} S"
+            return f"CLEAN HIT{f' x{n}' if n > 1 else ''}  +{hunt.clean_s(n, self.sim.rules.droids):g} S"
 
         def _pieces(self, p):
             """A droid as it was when it was taken down, cut into plates: [(plate, x, y, vx, vy, spin)],
@@ -392,13 +398,22 @@ def build_hunt(pa):
             """A move's name and colour as they are now: TRICK is named by the one it would do."""
             return TRICKS[hunt.next_trick(self.sim.enemy)] if move == 'trick' else (word, colour)
 
+        def _trick_whole(self, e):
+            """How long the trick running lasts, in frames."""
+            if self._trick_ran[0] != e.current_ability or e.ability_timer > self._trick_ran[1]:
+                self._trick_ran = (e.current_ability, e.ability_timer)
+            return self._trick_ran[1]
+
         def _draw_moves(self, screen):
             """Your moves: each fills as it comes back and is lit once it is ready, its button on it."""
             e, back = self.sim.enemy, hunt.charges(self.sim.enemy)
             for (move, word, action, colour, _), rect in zip(MOVES, self.move_tiles().values()):
                 word, colour = self.move_word(move, word, colour)
                 share = back[move]
-                lit = share >= 1 or (move == 'trick' and e.current_ability is not None)
+                on = move == 'trick' and e.current_ability is not None      # running: what is left of it, draining
+                if on:
+                    share = 0.98 * min(1.0, e.ability_timer / max(1, self._trick_whole(e)))
+                lit = share >= 1
                 gfx.blit(screen, alpha_rect(rect.w, rect.h, (10, 10, 24, 215), 8), rect.topleft)
                 if lit:
                     gfx.rect(screen, tuple(int(c * 0.92) for c in colour), rect, border_radius=8)
@@ -440,7 +455,7 @@ def build_hunt(pa):
         # ---- before and after ----------------------------------------------------------------------
         def _draw_intro(self, screen):
             """The whole of it: what you are, what it takes, and three moves."""
-            w, h = 940, 430
+            w, h = INTRO_W, 430
             x, y = WIDTH // 2 - w // 2, 74
             gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 235), 14), (x, y))
 
@@ -476,7 +491,7 @@ def build_hunt(pa):
         def advice(self):
             """The one thing that cost this hunt most, and its answer."""
             rules, sim = self.sim.rules, self.sim
-            cost = {f"IT DASHED OUT OF YOUR MOVES {rules.dodged} TIMES: WAIT UNTIL ITS DASH IS SPENT": rules.dodged,
+            cost = {f"IT DASHED OUT OF YOUR DASH {rules.dodged} TIMES: MAKE IT SPEND ITS OWN FIRST": rules.dodged,
                     f"IT SHOT YOU {sim.counters} TIMES AS YOU WOUND UP: DO IT FROM FURTHER BACK": sim.counters,
                     f"LASER GATES CAUGHT YOU {sim.laser_zaps} TIMES: DASH THROUGH THEM": sim.laser_zaps}
             words = max(cost, key=cost.get)

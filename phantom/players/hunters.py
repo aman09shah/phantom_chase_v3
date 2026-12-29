@@ -5,6 +5,7 @@ and holds a person's keys, seeing what the droid does SEES_LATE frames after it 
     mash    presses everything, whenever
     dasher  DASH the moment it is back and the droid is in reach, and nothing else
     lit     any move that is lit, one every 0.8 s, jumping what is in its way
+    stealth STEALTH whenever it can have it, and DASH from it, and nothing else
     hunter  plays it: draws out the droid's dash, dashes once it is spent or from STEALTH, winds up out
             of its blaster's range and picks the trick for the moment
 """
@@ -16,7 +17,7 @@ import pygame
 
 from phantom_chase import bots, hunt
 
-NAMES = ('idle', 'mash', 'dasher', 'lit', 'hunter')
+NAMES = ('idle', 'mash', 'dasher', 'lit', 'stealth', 'hunter')
 SEES_LATE = 14                  # frames: a person's quarter of a second
 JUMP, BACK, DASH, SHOOT, TRICK = pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, hunt.SHOOT_KEY, hunt.TRICK_KEY
 
@@ -56,13 +57,22 @@ class Hunter:
             if lit and self.clock % 48 == 0:
                 tap(rng.choice(lit))
             return bots.Held(self.fingers.held())
+        if self.name == 'stealth':
+            if e.current_ability == 'stealth':
+                if 20 < gap < 140 and abs(up) < 50:
+                    tap(DASH)
+            elif back['trick'] >= 1 and self.clock % 12 == 0:
+                if hunt.next_trick(e) != 'stealth' and getattr(e, 'last_trick', None) != 'stealth':
+                    return bots.Held({BACK, TRICK})
+                tap(TRICK)
+            return bots.Held(self.fingers.held())
         if up > 60 and 0 < gap < 160 and e.vy > -1 and standing:
             tap(JUMP, 6)                                # it is up on a ledge: after it
         if e.on_ground and any(0 < f.x - e.world_x < 110 and f.vx < 0 and abs(f.y - e.y + 22) < 40 for f in p.fireballs):
             tap(JUMP, 6)                                # its shot, jumped
         gate = next((g for g in world.lasers if g.can_open and g.in_zone(e.world_x + e.width / 2)), None)
         also = {BACK} if gate is not None else set()    # a laser gate: held back on its strip, it powers down
-        blind = e.current_ability == 'stealth'
+        blind = hunt.unseen(e, p)
         if blind or not its_dash:                       # open: from the reach of a dash, on its level
             if 20 < gap < 140 and abs(up) < 50 and not blinking:
                 tap(DASH)
@@ -71,7 +81,9 @@ class Hunter:
             tap(SHOOT)                                  # its dash is ready: a shot makes it spend it
         elif not its_dash and back['dash'] < 0.8 and not busy and 60 < gap < 500 and abs(up) < 45:
             tap(SHOOT)                                  # yours is not: the shot while it cannot dash from it
-        trick = 'rage' if gap > 420 else 'stealth' if its_dash or armed else 'phase_shift'
+        order = (('rage', 'stealth', 'phase_shift') if gap > 420 else ('stealth', 'rage', 'phase_shift') if (its_dash or armed) and not getattr(p, 'wary', False)
+                 else ('rage', 'phase_shift', 'stealth') if its_dash else ('phase_shift', 'rage', 'stealth'))
+        trick = next(k for k in order if k != getattr(e, 'last_trick', None))
         if back['trick'] >= 1 and not busy and self.clock % 12 == 0:
             if hunt.next_trick(e) != trick:
                 return bots.Held({BACK, TRICK})         # on to the one for the moment

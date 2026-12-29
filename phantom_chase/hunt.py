@@ -37,7 +37,7 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
                                   HUNT_QUARRY_EVERY, HUNT_STAGGER_MAX, HUNT_KEPT_FRAMES, HUNT_LET_PAST_PACE, PHANTOM_DEADZONE, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TWO_HABITS_FROM, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
                                   HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
-                                  HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES,
+                                  HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES, HUNT_PINNED_FRAMES,
                                   HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_PAST_PX, HUNT_NEAR_MISS_PX,
                                   HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S,
                                   HUNT_DODGED_S, HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
@@ -548,6 +548,7 @@ class HuntRules:
         self.missed_at = None                       # (x, y) of the droid as the last one came nearest
         self.health = HUNT_PIPS
         self.given, self.paid = 0, False            # what the last clean hit gave, and whether it was a bait's
+        self._pinned = (None, 0.0, 0)               # the droid, where it is, and frames it has hung there
         self._still, self._x = 0, None              # frames you have been stopped, and where
         self._owed = 0                              # a dodged DASH's stagger, served once its lunge has been seen
         self._drew = HUNT_BAIT_PIPS                 # what drawing its dash out is worth
@@ -674,6 +675,7 @@ class HuntRules:
             field.armed = False
         self._unwedge(sim, e)
         self._thrown(sim, p)
+        self._unpin(sim, p)
         self._bolts(e, p)
         self._air = not p.on_ground
         if e.rage_active:                           # nothing its blaster has stops you
@@ -708,6 +710,17 @@ class HuntRules:
                 e.glide_from(*was, HUNT_CLIMB_FRAMES, arc=20.0)
                 self._still = 0
                 return
+
+    def _unpin(self, sim, p):
+        """A droid thrown or shot down in among a flight of walls can end with its feet inside one, and
+        hang there: stopped so, it is put up on the lowest it is in, a step, and runs on."""
+        held = self._pinned[0] is p and abs(p.world_x - self._pinned[1]) < 1 and not p.on_ground
+        self._pinned = (p, p.world_x, self._pinned[2] + 1 if held else 0)
+        if self._pinned[2] >= HUNT_PINNED_FRAMES:
+            body = p.get_rect().inflate(12, 0)
+            tops = [r.top for r in self._solids(sim) if r.colliderect(body)]
+            if tops:
+                p.y, p.vy, p.on_ground = float(max(tops)), 0.0, True
 
     @staticmethod
     def _solids(sim):
@@ -883,6 +896,7 @@ class HuntRules:
             if clean:
                 e.stunned = e.knockback = 0
                 e.world_x = max(e.world_x, self._x)             # you keep your ground, and it is thrown on
+                e.vx = min(e.vx, max(0.0, p.vx))                # ...and your burst goes into it, not after it
                 self._throw = HUNT_THROW_FRAMES
             elif yours:
                 self._throw = HUNT_THROW_FRAMES // 3            # a plain one: it flinches

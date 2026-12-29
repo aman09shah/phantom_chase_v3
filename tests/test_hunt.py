@@ -1095,6 +1095,48 @@ def test_the_wall_keeps_every_droid_ever_taken():
     assert sim.rules.took_down == [skin]
 
 
+def test_a_clean_hit_throws_the_droid_out_ahead_and_never_hides_it():
+    H = _shell('idle', 3)
+    H._hold = 0
+    _settle(H.sim)
+    e, p = _put(H.sim, 40, dash_ready=False)
+    H.sim.rules.fresh, e.stunned = 0, 0
+    H.seat_keys = lambda people_only=False: [bots.Held({DASH}), NO_KEYS]
+    for _ in range(40):
+        _clear(H.sim)
+        H.update(1 / 60)
+        if H._hold:
+            break
+    was, kept = p.world_x - e.world_x, []
+    H.seat_keys = lambda people_only=False: [NO_KEYS, NO_KEYS]
+    for _ in range(hunt_game.HOLD_HIT + 3 + 20):
+        H.draw()
+        x, y = int(p.world_x - H.camera.get_x()), int(p.y - p.height / 2)
+        drawn = game.screen.subsurface((x - 30, y - 40, 60, 70)).copy()
+        p.draw, real = lambda *a, **k: None, p.draw         # the same frame without it
+        H.draw()
+        del p.draw
+        kept.append(pygame.image.tobytes(drawn, 'RGB') != pygame.image.tobytes(game.screen.subsurface((x - 30, y - 40, 60, 70)), 'RGB'))
+        _clear(H.sim)
+        H.update(1 / 60)
+    assert all(kept) and p.world_x - e.world_x > was + 60
+
+
+def test_a_droid_left_hanging_among_walls_climbs_out_and_runs_on():
+    sim = _hunt(droids=1)
+    _settle(sim)
+    p = sim.seats[1].player
+    x = p.world_x
+    walls = [game.Obstacle(x - 30, game.GROUND_Y, 'barrier', height=210), game.Obstacle(x + 40, game.GROUND_Y, 'barrier', height=280)]
+    left, right = (w.get_rect() for w in walls)
+    p.world_x, p.y, p.vy, p.on_ground, p.jumps_left, p.dash_cooldown = x, float(left.top + 9), 0.0, False, 0, 999
+    for _ in range(FPS):
+        _clear(sim)
+        sim.world.obstacles = walls
+        _step(sim, droid=sim.rules.keys(sim))
+    assert p.world_x > right.right
+
+
 def test_the_marks_never_say_now_for_a_droid_high_over_you():
     sim = _hunt()
     _settle(sim)
@@ -1632,7 +1674,7 @@ def test_a_droid_that_lands_does_not_jump_again_at_nothing():
 
 
 def test_a_droid_hops_what_is_low_with_a_tap():
-    sim = _hunt()
+    sim = _hunt(droids=1)
     _settle(sim)
     p = sim.seats[1].player
     street = p.y

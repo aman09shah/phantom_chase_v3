@@ -90,6 +90,12 @@ Clearing up: #38.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
 
+- [ ] **#68 Your notes are an opinion, not the final word**: in use, given 29 Dec
+  - **Asked:** "Random events per se was not my complaint. It was the random behavior." Also: you are not a professional game developer, so your word
+    need not be the last one; take it as a gamer's and tester's opinion.
+  - **Done:** noted for every session. Design choices are now made here and explained, with a plain word when they differ from yours. The city's guns, held
+    out of HUNT because "random" was read as random events, can come in with fixed rules (next piece of #65).
+  - **Check:** nothing, unless a choice made this way feels wrong in play.
 - [ ] **#67 HUNT feels random: make it follow rules you can learn**: NEEDS YOU (play), asked 29 Dec
   - Asked: what felt most unlike the chase was the "non-uniform behavior, the randomness". There were a
     few controls but they "didn't really feel like they mattered for long. It was random actions with
@@ -226,7 +232,12 @@ Clearing up: #38.
     half a second first, with a line you can see, and JUMP goes over the shot; everything that holds you is said. SHOOT then DASH answered nearly every
     droid: a shot now draws each droid's dash out once, then it jumps it. SHOOT at a droid with no dash always keeps it down. The result card
     keeps one of each of the eight droids, taken or still to take. The best scripted player takes 10.2 on EASY, 9.1 on NORMAL, 7.2 on HARD.
-    Not answered, waiting for Aman: one of the city's guns in each district, and a daily hunt. Round 16 is next.
+    Not answered, waiting for Aman: one of the city's guns in each district, and a daily hunt.
+  - Round 16: 8.06, a fail and the best yet; the key marks are 8.5, 8 and 8. It said the largest gap left is reading the screen at speed. Answered: a bright
+    outline round the droid while it can dodge, none when it is yours to strike, in place of the word and bar; how it plays is named for two seconds and is then a sign;
+    one message at a time, what to press first; the opening page is three buttons and one rule; NORMAL's first droid has only its dash.
+    Bugs: a droid hit clean was hidden for the whole freeze (now it goes white and tumbles out ahead of you), and one could hang still between two walls for
+    over a second (once in 30 minutes). The best scripted player takes 10.8 on EASY, 8.6 on NORMAL, 7.1 on HARD. Round 17 is next, with the city's guns.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

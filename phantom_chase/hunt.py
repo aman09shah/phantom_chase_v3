@@ -35,7 +35,8 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S, HUNT_COUNTER_PX,
                                   HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
-                                  HUNT_BOUNTY_FROM, HUNT_BOUNTY_SPAN, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_NOW_FRAMES,
+                                  HUNT_BOUNTY_FROM, HUNT_BOUNTY_SPAN, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX, HUNT_LEDGE_FRAMES,
+                                  HUNT_NOW_FRAMES, HUNT_PHASE_WAIT_FRAMES, HUNT_VERDICT_FRAMES,
                                   HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S,
                                   HUNT_DODGED_S, HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
                                   HUNT_FIRST_DROID, HUNT_LASER_GATE_CHANCE,
@@ -47,10 +48,10 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
 
 FPS = 60
 SHOOT_KEY, TRICK_KEY = pygame.K_f, pygame.K_q
-HIT, TAKEDOWN, NEXT, MISS, TIRED, SHRUG = 'hit', 'takedown', 'next', 'miss', 'tired', 'shrug'
+HIT, TAKEDOWN, NEXT, MISS, TIRED, SHRUG, TOOK = 'hit', 'takedown', 'next', 'miss', 'tired', 'shrug', 'took'
 # the seconds each thing that fails you costs; all of them end a run of clean hits
 COSTS = {'dodged': HUNT_DODGED_S, 'countered': HUNT_COUNTERED_S, 'short': HUNT_WHIFF_S, 'high': HUNT_WHIFF_S,
-         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S}
+         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S, 'wide': 0.0}
 YOURS = ('phantom', 'phantom_shot')         # what hurt it, when it was you
 
 
@@ -250,7 +251,10 @@ class HuntBot(bots.RunnerBot):
                 self._tail = 0
         if e.erupt_due is not None:             # a PHASE SHIFT's mark: seen in time with its dash in hand
             self._reads.setdefault(('mark', round(e.erupt_x), 0), self._dive)
-        self.t['dash_at'] = HUNT_PANIC_PX if can_dash and not dash else 0
+        near = HUNT_JUMPY_PX if self.habit == 'jumpy' else HUNT_PANIC_PX
+        self.t['dash_at'] = near if can_dash and not dash else 0
+        if self.habit == 'hopper' and p.on_ground and not self.tired:
+            self._fingers.tap(bots.JUMP, 10)
         return super().__call__(sim, seat)
 
 
@@ -281,8 +285,9 @@ def takedown_s(n):
 
 
 def clean_s(n, droids=0):
-    """The seconds the *n*th clean hit in a row gives, with *droids* already down."""
-    return max(HUNT_CLEAN_MIN_S, HUNT_CLEAN_S + HUNT_CHAIN_S * (min(n, HUNT_CHAIN_MAX) - 1) - HUNT_CLEAN_STEP_S * droids)
+    """The seconds the *n*th clean hit in a row gives, with *droids* already down: whole ones, as the clock shows."""
+    given = HUNT_CLEAN_S + HUNT_CHAIN_S * (min(n, HUNT_CHAIN_MAX) - 1) - HUNT_CLEAN_STEP_S * droids
+    return max(HUNT_CLEAN_MIN_S, float(int(given + 0.5)))
 
 
 class HuntRules:
@@ -309,6 +314,9 @@ class HuntRules:
         self.fallen = None                          # the last one taken down, as it was
         self._was = {}                              # your body as the frame began
         self._dash = 0                              # frames left in which what you meet, your dash hit
+        self._watch = 0                             # frames until a DASH that has met no one is called that
+        self._ledge = False                         # its mark has been moved up onto a ledge
+        self._waited = 0                            # ...and that a PHASE SHIFT has held under it
         self._near = None                           # the nearest your dash has come: (px off, how far above you)
         self.health = HUNT_PIPS
 
@@ -373,6 +381,8 @@ class HuntRules:
         up = e.y - p.y
         e.dash_up = up if e.pouncing and 6 < up < 2 * HUNT_DASH_REACH_Y and exposed(e, p) else 0.0
         self._dash = HUNT_DASH_AFTER_FRAMES if e.pouncing else max(0, self._dash - 1)
+        self._watch = HUNT_VERDICT_FRAMES if e.pouncing else max(0, self._watch - 1)
+        self._under(sim, e, p)
         if e.rage_active:                           # nothing its blaster has stops you
             for shot in p.fireballs:
                 if shot.active and abs(shot.x - e.world_x) < 60 and abs(shot.y - e.y + e.height / 2) < 50:
@@ -382,6 +392,29 @@ class HuntRules:
                          tell=(e.telegraph, e.telegraph_timer), pounce=bool(e.pouncing or e.pounce_tell), dashing=p.dash_timer > 0,
                          winding=e.shot_charge > 0 or e.telegraph not in (None, 'stealth'),
                          phase=e.phase_shift_active, counters=sim.counters, zaps=sim.laser_zaps)
+
+    def _under(self, sim, e, p):
+        """A PHASE SHIFT about to come up under a droid that cannot answer it waits for it to land."""
+        if e.erupt_due is None:
+            self._waited, self._ledge = 0, False
+        elif (e.erupt_due == 1 and not self.bot._dive and self._waited < HUNT_PHASE_WAIT_FRAMES
+              and (not p.on_ground or p.invincible > 0)):
+            self._waited += 1
+            e.ability_timer += 1
+            e.world_x, e.y = e._street_near(p.world_x + p.vx, sim.world.platforms, sim.world.obstacles)
+            e.erupt_x, e.erupt_y = e.world_x, e.y
+            self._ledge = False
+        elif e.erupt_due == 1 and not self.bot._dive and not self._ledge and e.erupt_y - p.y > 60:
+            ahead = p.world_x + HUNT_LEDGE_FRAMES * p.vx        # up on a ledge: a new mark, through that
+            top = next((r.top for r in (f.get_rect() for f in sim.world.platforms)
+                        if r.left <= ahead <= r.right and abs(r.top - p.y) < 6), None)
+            if top is not None:
+                self._ledge = True
+                e.ability_timer += HUNT_LEDGE_FRAMES
+                e.world_x, e.y = e.erupt_x, e.erupt_y = ahead, float(top)
+            elif self._waited < HUNT_PHASE_WAIT_FRAMES:         # about to come down off it: wait for that
+                self._waited += 1
+                e.ability_timer += 1
 
     def after(self, sim, events):
         self.frames += 1
@@ -398,7 +431,8 @@ class HuntRules:
             if e.current_ability is None:           # and the trick you were winding up still comes
                 e.telegraph, e.telegraph_timer = self._was['tell']
         if not self._answered and not self._was['pounce'] and (
-                perfect or p.dash_timer > 0 and not self._was['dashing'] and self._was['winding']):
+                perfect or p.dash_timer > 0 and not self._was['dashing'] and (
+                    self._was['winding'] or self.bot.habit == 'jumpy')):
             self._answered = True
             self.baited += 1
             self._missed('baited', e)
@@ -409,12 +443,20 @@ class HuntRules:
             self._missed('countered', e)
         elif sim.laser_zaps > self._was['zaps']:
             self._missed('zapped', e)
+        elif self._was['phase'] and not e.phase_shift_active and p.health >= self.health:
+            self._missed('held' if self.bot._dive else 'clear', e)
         elif p.health >= self.health:
             self._whiff(e, p)
+        for power in sim.world.powerups:            # yours if you get to it first: every move back
+            if not power.collected and abs(power.x - e.world_x) < 45 and abs(power.y - e.y + e.height / 2) < 55 and not e.buried:
+                power.collected = True
+                refill(e)
+                self.events.append((TOOK, e.world_x, e.y))
         for bolt in e.fireballs:                    # your shot, gone past it
             if bolt.active and bolt.x - p.world_x > 25 and not getattr(bolt, 'told', False):
                 bolt.told = True
                 if not self._answered:
+                    self.chain = 0
                     self.events.append((MISS, 'wide', e.world_x, e.y))
         if p.health < self.health:
             yours, clean, bonus = p.last_hurt_by in YOURS, False, 0
@@ -433,7 +475,7 @@ class HuntRules:
                     self.left += round(bonus * FPS)
                     if p.can_dash:              # shaken: whatever dash it had, or was getting back, starts over
                         p.dash_cooldown = p.dash_cooldown_now = p.dash_cooldown_max
-                self.since, self._near, self._dash = 0, None, 0
+                self.since, self._near, self._dash, self._watch = 0, None, 0, 0
                 p.invincible = min(p.invincible, HUNT_BLINK_FRAMES)
             elif p.health <= 0:
                 p.health = 1                                    # the street wears it down: only you finish it
@@ -455,7 +497,7 @@ class HuntRules:
             self.left, self.over = 0, 'time'
 
     def _missed(self, why, e):
-        self._near, self._dash = None, 0
+        self._near, self._dash, self._watch = None, 0, 0
         if why in COSTS:
             self.chain = 0
             self.left -= round(COSTS[why] * FPS)
@@ -463,11 +505,11 @@ class HuntRules:
 
     def _whiff(self, e, p):
         """Your dash, followed to its end: what it came nearest to, if it met no one."""
-        if self._dash:
+        if self._watch > HUNT_VERDICT_FRAMES - HUNT_DASH_AFTER_FRAMES:
             off, up = p.world_x - e.world_x, e.y - p.y
             if self._near is None or abs(off) < abs(self._near[0]):
                 self._near = (off, up, p.invincible > 0)
-        if self._dash == 1 and self._near is not None:
+        if self._watch == 1 and self._near is not None:
             off, up, safe = self._near
             why = ('short' if abs(off) >= 40 else 'high' if up >= HUNT_DASH_REACH_Y else 'low' if up <= -HUNT_DASH_REACH_Y
                    else 'blinking' if safe else 'short')

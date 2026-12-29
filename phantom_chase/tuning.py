@@ -1043,6 +1043,7 @@ HUNT_COIL_FRAMES = 13
 HUNT_DASH_COOLDOWN = DASH_COOLDOWN
 HUNT_DASH_REACH_Y = 62          # the dash takes hold this far above or below you: more than a running catch
 HUNT_DASH_REACH_PX = 150        # ...and from this far behind: what it gains, and the catch at its end
+HUNT_VERDICT_FRAMES = 24        # a DASH has met no one only this long after it ends
 HUNT_DASH_AFTER_FRAMES = 10     # ...and what you run into this soon after it, the dash still hit
 HUNT_DASH_LIFT = 9.0            # px a frame it rises after a droid open to it that has hopped
 HUNT_CLEAN_PIPS = 2             # a DASH on a droid that has spent its dash, or that cannot see you, and a PHASE SHIFT
@@ -1084,9 +1085,13 @@ HUNT_DROIDS = (
     {'new': 'EXPERT', 'plays': 'hard', 'skin': 'shadow', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
     {'new': 'ARMOUR', 'plays': 'hard', 'skin': 'chrome', 'kit': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}, 'pips': HUNT_PIPS + 2},
 )
-# After the TRAP droid each has a habit as well, dealt from the hunt's seed: 'cool', which never spends its dash on a shot; 'quick', which hits back this soon on its tail
-HUNT_HABITS = ('cool', 'quick')
-HUNT_HABITS_FROM = 5
+# From this many into the list each has a habit as well, dealt from the hunt's seed: 'cool', which never spends its dash on a shot; 'quick', which hits back this soon on its tail;
+# 'jumpy' and 'hopper', below
+HUNT_HABITS = ('cool', 'quick', 'jumpy', 'hopper')
+HUNT_HABITS_FROM = 3
+HUNT_JUMPY_PX = 200             # a jumpy one spends its dash with you this near, whatever you are doing
+HUNT_LEDGE_FRAMES = 8           # up on a ledge, it is marked again there for this long
+HUNT_PHASE_WAIT_FRAMES = 50     # a PHASE SHIFT's mark follows a droid open to it this long, until it lands
 HUNT_QUICK_TAIL_FRAMES = 40
-HUNT_FIRST_DROID = {'easy': 0, 'normal': 1, 'hard': 3}      # which of them a hunt at each level begins with
+HUNT_FIRST_DROID = {'easy': 0, 'normal': 2, 'hard': 3}      # which of them a hunt at each level begins with
 HUNT_RANKS = ((0, 'D'), (2, 'C'), (4, 'B'), (6, 'A'), (8, 'S'))     # the droids each rank takes

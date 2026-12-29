@@ -100,7 +100,7 @@ Clearing up: #38.
     one it could not 75%; now 1% and 80%. What you do lasts longer: a CLEAN HIT (its dash spent, or from
     STEALTH) takes 2 pips and gives time, and more for each in a row. Gold brackets show when one is on.
     From its fifth droid the trap was still thrown at random; found and fixed the same day.
-  - Measured on NORMAL, by scripted players: pressing at random 2 droids, playing it well 7. The ranks were
+  - Measured on NORMAL, by scripted players: pressing at random 2 to 3 droids, playing it well 7 to 8. The ranks were
     moved to match (S is 8).
   - Check: play three or four hunts. Can you say why each DASH hit or missed? Do the lights over its head tell
     you what to do next? Does anything still feel random?
@@ -141,7 +141,13 @@ Clearing up: #38.
     pressing blindly earned nearly as much as thinking. Answered: a DASH at no one costs 2 s and the run of clean hits;
     the third clean hit in a row on takes 3 pips; STEALTH fools each droid once; a RAGE is good for one hit; later droids
     ignore shots or hit back sooner, in a different order each hunt; one droid a hunt is worth double time. The
-    marks round the droid warn you early and never lie; you no longer blink out while staggered. Round 4 is next.
+    marks round the droid warn you early and never lie; you no longer blink out while staggered.
+  - Round 4: 7.4, a fail. PHASE SHIFT failed more than half the time without saying why, the second and third droids posed the
+    same problem as the first, pressing blindly still did too well on NORMAL, hits were lighter than the chase's, and nothing on
+    the street was yours. Answered: PHASE SHIFT waits for an open droid to land, comes up through ledges, and says why when
+    it fails (76% land, from 45%); habits begin with the second droid on NORMAL, two of them new (one spends its dash when you come
+    near, one keeps hopping); a red flash and a burst on a clean hit; a power-up you reach first brings your moves back. Fixed:
+    a DASH called a miss and then landing. Round 5 is next.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.
   - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.

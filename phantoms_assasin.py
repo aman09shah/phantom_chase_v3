@@ -3939,7 +3939,10 @@ class ChaserEnemy:
         self._activate_ability(difficulty, allow_activation=grace < 0.3, player=player)
         self._update_ability(player, particles)
         if self.phase_shift_active:         # under the street: the rift is all that moves it
-            self._ride_rift(player, platforms, particles, obstacles)
+            if isinstance(self.pilot, hunt.HuntPad):
+                self.pilot.rift(self, player, platforms, obstacles, particles)     # yours to steer
+            else:
+                self._ride_rift(player, platforms, particles, obstacles)
             self._after_move(player)
             return
 

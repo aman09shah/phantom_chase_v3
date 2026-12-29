@@ -12,7 +12,7 @@ you have to close the rest yourself:
     TRICK   the Phantom's tricks, in the order it uses them in the chase: STEALTH, RAGE, PHASE SHIFT;
             HOLDBACK and TRICK together pass on to the next.  Never the same one twice running.
             STEALTH: it cannot see you, until you have hit it from there once.  RAGE: speed until it lands a hit, and its blaster does nothing to you.
-            PHASE SHIFT: up from under it, wherever it is
+            PHASE SHIFT: under the street on your keys, and up when you press TRICK again
     JUMP, HOLDBACK  as the droid has them
 
 A hit takes a pip and throws you back, as in the chase.  The hunt is a duel over the droid's dash: a
@@ -35,16 +35,17 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S, HUNT_COUNTER_PX,
                                   HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
-                                  HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX, HUNT_LEDGE_FRAMES,
+                                  HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
                                   HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
-                                  HUNT_DIVE_CUT_FRAMES, HUNT_HELD_S, HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES,
-                                  HUNT_NOW_FRAMES, HUNT_PHASE_WAIT_FRAMES, HUNT_VERDICT_FRAMES,
+                                  HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES,
+                                  HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES,
                                   HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S,
                                   HUNT_DODGED_S, HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
                                   HUNT_FIRST_DROID, HUNT_LASER_GATE_CHANCE,
                                   HUNT_MISS_FRAMES, HUNT_NEXT_PX, HUNT_PIPS, HUNT_RANKS,
                                   HUNT_REACT_FRAMES, HUNT_READ_PX, HUNT_SPRINT_MULT, HUNT_STUN_SHARE, HUNT_TAKEDOWN_MIN_S, HUNT_TAKEDOWN_S, HUNT_TAKEDOWN_STEP_S,
-                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES, HUNT_YOU_AT, PERFECT_READY_FRAMES, HUNT_SHOT_BAIT_PIPS, HUNT_SHOT_COOLDOWN, HUNT_SHOT_TELL_FRAMES, HUNT_SPOOKED_PX, HUNT_DASH_CLIMB_PX, HUNT_HOP_REST_FRAMES,
+                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES, HUNT_YOU_AT, PERFECT_READY_FRAMES, HUNT_SHOT_BAIT_PIPS, HUNT_SHOT_COOLDOWN, HUNT_SHOT_TELL_FRAMES, HUNT_SPOOKED_PX, HUNT_DASH_CLIMB_PX, HUNT_HOP_RESTS, HUNT_RIFT_BACK, HUNT_RIFT_BOLT_PX, HUNT_RIFT_FRAMES, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_CLEAR_S, HUNT_REFUND, FULL_SPEED_MULT,
+                                  PHASE_ERUPT_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_MARK_FRAMES,
                                   HUNT_JUMP_SHOT_FRAMES, HUNT_LEDGE_DROP_PX, HUNT_PANIC_PX, HUNT_LOW_PX, HUNT_LOW_TAP, HUNT_PASSED_PX, HUNT_STEP_OFF_PX,
                                   PHASE_SHIFT_FROM_LEVEL,
                                   VERSUS_PHANTOM_AIR_JUMPS)
@@ -54,7 +55,7 @@ SHOOT_KEY, TRICK_KEY = pygame.K_f, pygame.K_q
 HIT, TAKEDOWN, NEXT, MISS, TIRED, SHRUG, TOOK, LAST, DOWN = 'hit', 'takedown', 'next', 'miss', 'tired', 'shrug', 'took', 'last', 'down'
 # the seconds each thing that fails you costs; all but a shot that misses end a run of clean hits
 COSTS = {'dodged': HUNT_DODGED_S, 'countered': HUNT_COUNTERED_S, 'short': HUNT_WHIFF_S, 'high': HUNT_WHIFF_S,
-         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S, 'held': HUNT_HELD_S, 'wide': 0.0, 'jumped': 0.0}
+         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S, 'clear': HUNT_CLEAR_S, 'behind': HUNT_CLEAR_S, 'ahead': HUNT_CLEAR_S, 'wide': 0.0, 'jumped': 0.0}
 YOURS = ('phantom', 'phantom_shot')         # what hurt it, when it was you
 
 
@@ -117,6 +118,32 @@ class HuntPad:
             e.telegraph_timer = e.tell_frames
             e.last_trick = e.telegraph
 
+    def rift(self, e, p, platforms, obstacles, particles):
+        """One frame of a PHASE SHIFT (ChaserEnemy.update), under the street on these keys: you run on by
+        yourself, HOLDBACK hangs back, and TRICK or DASH brings you up where you are HUNT_RISE_FRAMES on."""
+        if e._rift_from is None:
+            e._rift_from, e.rift_path, e.rift_left, e.rise = 0.0, [], HUNT_RIFT_FRAMES, None
+        if e.ability_timer <= PHASE_ERUPT_FRAMES:
+            e._ride_rift(p, platforms, particles, obstacles)        # up through the street, as in a chase
+            return
+        e.vy, e.on_ground, e._stood_on, e.facing = 0.0, True, None, 1
+        e.vx = p.scroll_speed * FULL_SPEED_MULT * (HUNT_RIFT_BACK if self.back else HUNT_RIFT_PACE)
+        e.world_x += e.vx
+        e.y = e._street_near(e.world_x, platforms)[1]
+        e.rift_path.append((e.world_x, e.y))
+        particles.emit_trail(e.world_x, e.y - 2, (0, 150, 255), 1, 3)
+        if e.rise is None:
+            e.rift_left -= 1
+            e.ability_timer = PHASE_ERUPT_FRAMES + PHASE_MARK_FRAMES + 2        # not yet: rift_left is its clock
+            if self.trick or self.dash or e.rift_left <= 0:
+                e.rise, e.phase_event = HUNT_RISE_FRAMES, 'mark'
+        else:
+            e.rise -= 1
+            e.ability_timer = PHASE_ERUPT_FRAMES + 1 + round((PHASE_MARK_FRAMES - 1) * e.rise / HUNT_RISE_FRAMES)
+            if e.rise <= 0:
+                e.world_x, e.y = e._street_near(e.world_x, platforms, obstacles)
+        e.erupt_x, e.erupt_y = e.world_x, e.y
+
 
 # ---- your moves: whether each is ready, and how far back it is ----------------------------------
 def dash_ready(e):
@@ -149,7 +176,18 @@ def unseen(e, p):
 
 def exposed(e, p):
     """A DASH that lands on *p* now is a CLEAN HIT: its dash is spent, it is tired, or it cannot see you."""
-    return unseen(e, p) or (p.can_dash and not dash_lit(p) and p.dash_timer <= 0)
+    return unseen(e, p) or (not dash_lit(p) and p.dash_timer <= 0)
+
+
+def rising(e):
+    """You are on your way up out of a PHASE SHIFT: what a droid hears."""
+    return e.erupt_due is not None
+
+
+def under(e, p):
+    """Coming up now would come up under *p*, if you both ran on."""
+    ahead = p.world_x - e.world_x + (p.vx - e.vx) * HUNT_RISE_FRAMES
+    return abs(ahead) < 40 and 0 <= e.y - p.y < PHASE_ERUPT_HEIGHT and p.invincible <= HUNT_RISE_FRAMES
 
 
 def _level(e, p):
@@ -171,11 +209,13 @@ def off_level(e, p):
 
 def opening(e, p):
     """'now' if a DASH begun within HUNT_NOW_FRAMES lands clean, 'soon' if you have only to get nearer, or None."""
+    if e.buried and not rising(e) and exposed(e, p):
+        return 'now' if under(e, p) else 'soon'     # TRICK again
     if not dash_ready(e) or not exposed(e, p) or p.invincible > HUNT_COIL_FRAMES:
         return None
     if unseen(e, p):
         left = e.ability_timer
-    elif getattr(p, 'tired', False):
+    elif getattr(p, 'tired', False) or not p.can_dash:
         left = HUNT_NOW_FRAMES
     else:
         left = p.dash_cooldown + max(0, PERFECT_READY_FRAMES - (p._since_ready if p.dash_cooldown <= 0 else 0))
@@ -224,8 +264,9 @@ class HuntBot(bots.RunnerBot):
     """The droid's player: versus's runner bot, with a person's hands and no dice.  The same move in the
     same place gets the same answer, so it can be learnt, and what it can do is lit over its head:
 
-        its dash is lit         it dashes out of your DASH and from your shot, and holds back from a PHASE
-                                SHIFT, its dash kept.  In RAGE a dodged DASH costs you nothing
+        its dash is lit         it dashes out of your DASH, from your shot and from a PHASE SHIFT coming
+                                up.  In RAGE a dodged DASH costs you nothing
+                                You under the street, right beneath it, it bolts
         its blaster is lit      it shoots you as you wind up a trick or a shot near it, and once you have
                                 hung on its tail for HUNT_TAIL_FRAMES
         its trap is lit         it throws that instead, once you have hung on its tail
@@ -244,8 +285,8 @@ class HuntBot(bots.RunnerBot):
         self.patience = HUNT_QUICK_TAIL_FRAMES if habit == 'quick' else HUNT_TAIL_FRAMES
         self.t = dict(self.t, miss=0.0, kit=1.0, shoot_at=0)
         self._rng = _NoDice()
-        self.tired = self._could = self._dive = False
-        self._stood = 0                 # frames its feet have been on the ground
+        self.tired = self._could = False
+        self._stood = self._hops = 0    # frames its feet have been on the ground, and hops it has made
         self._told = self._tail = 0     # frames since what you are doing began; and spent on its tail
 
     def _look(self, sim, seat):
@@ -279,20 +320,21 @@ class HuntBot(bots.RunnerBot):
         e, p = sim.enemy, seat.player
         gap = p.world_x - e.world_x
         sees = not unseen(e, p) and not self.tired
-        dash, winding = e.pounce_tell > 0 or e.pouncing > 0, e.shot_charge > 0 or e.telegraph not in (None, 'stealth')
+        dash, winding = e.pounce_tell > 0 or e.pouncing > 0 or rising(e), e.shot_charge > 0 or e.telegraph not in (None, 'stealth')
         self._told = self._told + 1 if dash or winding else 0
         if self._told <= 1:                     # as its light was when you began, and could have been seen by you
             self._could = dash_lit(p) and p._since_ready >= PERFECT_READY_FRAMES + HUNT_LATE_FRAMES
-        if e.telegraph == 'phase_shift' and self._told == 1:
-            self._dive = sees and self._could
         self._tail = self._tail + 1 if sees and 0 < gap < HUNT_TAIL_PX and e.stunned <= 0 else 0
         can_dash = sees and dash_lit(p) and self._could
         can_shoot = sees and p.can_shoot and p.shot_ready
-        if self._told >= HUNT_REACT_FRAMES[self.level] and 0 < gap < HUNT_READ_PX:
+        if self._told >= HUNT_REACT_FRAMES[self.level] and (-HUNT_TAIL_PX if rising(e) else 0) < gap < HUNT_READ_PX:
             if winding and not dash and can_shoot and gap < HUNT_COUNTER_PX:
                 self._fingers.tap(bots.SHOOT)
             elif can_dash and (dash or e.shot_charge > 0 and self.habit != 'cool'):
                 self._fingers.tap(bots.DASH)
+        elif (e.buried and not rising(e) and abs(gap) < HUNT_RIFT_BOLT_PX and self.habit != 'cool'
+              and sees and dash_lit(p)):
+            self._fingers.tap(bots.DASH)
         elif self._tail >= (min(self.patience, HUNT_QUICK_TAIL_FRAMES) if panics(p) else self.patience) and not dash:
             if trap_lit(seat):
                 if p.on_ground:
@@ -305,13 +347,14 @@ class HuntBot(bots.RunnerBot):
                 if bolt.active and 0 < p.world_x - bolt.x < (bolt.vx - p.vx) * HUNT_JUMP_SHOT_FRAMES:
                     bolt.read = True            # it passes under, and does not climb after it
                     self._fingers.tap(bots.JUMP, 10)
-        if e.erupt_due is not None:             # a PHASE SHIFT's mark: seen in time with its dash in hand
-            self._reads.setdefault(('mark', round(e.erupt_x), 0), self._dive)
+        if rising(e):
+            self._reads[('mark', round(e.erupt_x), 0)] = False      # it does not brake for one: it dashes, above
         near = HUNT_JUMPY_PX if self.habit == 'jumpy' else HUNT_PANIC_PX if panics(p) else HUNT_SPOOKED_PX if self.spooked else 0
         self.t['dash_at'] = near if can_dash and not dash else 0
         self._stood = self._stood + 1 if p.on_ground else 0
-        if self.habit == 'hopper' and self._stood > HUNT_HOP_REST_FRAMES and not self.tired:
+        if self.habit == 'hopper' and self._stood > HUNT_HOP_RESTS[self._hops % len(HUNT_HOP_RESTS)] and not self.tired:
             self._fingers.tap(bots.JUMP, 10)
+            self._hops, self._stood = self._hops + 1, 0
         late = self._seen[0] if self._seen else None        # as it sees it, a person's moment late
         if late and p.on_ground and late['low'] < self.t['lookahead']:
             self._fingers.tap(bots.JUMP, HUNT_LOW_TAP)
@@ -375,9 +418,7 @@ class HuntRules:
         self._was = {}                              # your body as the frame began
         self._dash = 0                              # frames left in which what you meet, your dash hit
         self._watch = 0                             # frames until a DASH that has met no one is called that
-        self._ledge = False                         # its mark has been moved up onto a ledge
         self._air = False                           # it was in the air as the frame began
-        self._waited = 0                            # ...and that a PHASE SHIFT has held under it
         self._near = None                           # the nearest your dash has come: (px off, how far above you)
         self.health = HUNT_PIPS
         self.given, self.paid = 0, False            # what the last clean hit gave, and whether it was a bait's
@@ -388,6 +429,7 @@ class HuntRules:
         self._drop_at = 0.0
         self._drop_to = None                        # how far down a droid shot off its ledge must come to be clear of it
         self._throw = 0                             # frames a clean hit has yet to throw the droid on
+        self.late = False                           # the last hit was a DASH its dash had come back for
         self.struck = False                         # this droid has been hit by you
         self.last = None                            # frames left to finish it in, the clock out (HUNT_LAST_S)
 
@@ -412,6 +454,7 @@ class HuntRules:
     def kind(self):
         kind, big = droid(self.droids, self.level), quarry(self.droids)
         return dict(kind, habit=habit(self.droids, self.level, self.seed), quarry=big,
+                    unmarked=self.level != 'easy' and self.droids == HUNT_MARKED_DROIDS,
                     pips=kind['pips'] + HUNT_QUARRY_PIPS * big)
 
     def open(self, sim):
@@ -478,10 +521,7 @@ class HuntRules:
         self._unwedge(sim, e)
         self._thrown(sim, p)
         self._bolts(e, p)
-        if e.phase_shift_active and not self._was.get('phase'):
-            e.ability_timer -= HUNT_DIVE_CUT_FRAMES
         self._air = not p.on_ground
-        self._under(sim, e, p)
         if e.rage_active:                           # nothing its blaster has stops you
             for shot in p.fireballs:
                 if shot.active and abs(shot.x - e.world_x) < 60 and abs(shot.y - e.y + e.height / 2) < 50:
@@ -492,32 +532,7 @@ class HuntRules:
                          tell=(e.telegraph, e.telegraph_timer), pounce=bool(e.pouncing or e.pounce_tell), dashing=p.dash_timer > 0,
                          shot=e.shot_charge > 0 or any(b.active for b in e.fireballs),
                          winding=e.shot_charge > 0 or e.telegraph not in (None, 'stealth'),
-                         phase=e.phase_shift_active, counters=sim.counters, zaps=sim.laser_zaps)
-
-    def _under(self, sim, e, p):
-        """A PHASE SHIFT about to come up under a droid that cannot answer it waits for it to land."""
-        if e.erupting and not self.bot._dive:
-            e.world_x = e.erupt_x = p.world_x           # with no dash to be clear by, it is caught wherever it steps
-        if e.erupt_due is None:
-            self._waited, self._ledge = 0, False
-        elif (e.erupt_due == 1 and not self.bot._dive and self._waited < HUNT_PHASE_WAIT_FRAMES
-              and (not p.on_ground or p.invincible > 0)):
-            self._waited += 1
-            e.ability_timer += 1
-            e.world_x, e.y = e._street_near(p.world_x + p.vx, sim.world.platforms, sim.world.obstacles)
-            e.erupt_x, e.erupt_y = e.world_x, e.y
-            self._ledge = False
-        elif e.erupt_due == 1 and not self.bot._dive and not self._ledge and e.erupt_y - p.y > 60:
-            ahead = p.world_x + HUNT_LEDGE_FRAMES * p.vx        # up on a ledge: a new mark, through that
-            top = next((r.top for r in (f.get_rect() for f in sim.world.platforms)
-                        if r.left <= ahead <= r.right and abs(r.top - p.y) < 6), None)
-            if top is not None:
-                self._ledge = True
-                e.ability_timer += HUNT_LEDGE_FRAMES
-                e.world_x, e.y = e.erupt_x, e.erupt_y = ahead, float(top)
-            elif self._waited < HUNT_PHASE_WAIT_FRAMES:         # about to come down off it: wait for that
-                self._waited += 1
-                e.ability_timer += 1
+                         phase=e.phase_shift_active, rising=rising(e) or e.erupting, counters=sim.counters, zaps=sim.laser_zaps)
 
     def _unwedge(self, sim, e):
         """Under the end of one ledge and against the side of the next, there is room to stand and none to
@@ -546,10 +561,10 @@ class HuntRules:
 
     def _bolts(self, e, p):
         """Your shot goes up or down after a droid in the air, or up to one on a ledge."""
-        if p.on_ground and not on_ledge(e, p):
-            return
+        reach = not p.on_ground or on_ledge(e, p)
         for bolt in e.fireballs:
-            if bolt.active and not bolt.read and 0 < p.world_x - bolt.x < HUNT_BOLT_SEEK_PX:
+            bolt.vx = abs(bolt.vx)                  # never back the way you came
+            if reach and bolt.active and not bolt.read and 0 < p.world_x - bolt.x < HUNT_BOLT_SEEK_PX:
                 off, bolt.climbs = p.y - p.height // 2 - bolt.y, True
                 bolt.y += max(-HUNT_BOLT_CLIMB_PX, min(HUNT_BOLT_CLIMB_PX, off))
 
@@ -598,9 +613,9 @@ class HuntRules:
             e.stunned = e.getup = 0                 # it dashed, but not from your DASH: nothing lost by you,
             if e.current_ability is None:           # and the trick you were winding up still comes
                 e.telegraph, e.telegraph_timer = self._was['tell']
-        if not self._answered and not self._was['pounce'] and (
+        if not self._answered and not self._was['pounce'] and not self._was['rising'] and (
                 perfect or p.dash_timer > 0 and not self._was['dashing'] and (
-                    self._was['winding'] or self.bot.habit == 'jumpy')):
+                    self._was['winding'] or self._was['phase'] or self.bot.habit == 'jumpy')):
             self._answered = True
             self.baited += 1
             self._bait, self._drew = HUNT_BAIT_FRAMES, HUNT_SHOT_BAIT_PIPS if self._was['shot'] else HUNT_BAIT_PIPS
@@ -621,7 +636,9 @@ class HuntRules:
         elif sim.laser_zaps > self._was['zaps']:
             self._missed('zapped', e)
         elif self._was['phase'] and not e.phase_shift_active and p.health >= self.health:
-            self._missed('held' if self.bot._dive else 'clear', e)
+            off = p.world_x - e.erupt_x
+            self._missed('clear' if p.dash_timer > 0 or self._was['dashing'] else 'high' if e.erupt_y - p.y >= PHASE_ERUPT_HEIGHT
+                         else 'behind' if off > 0 else 'ahead', e)
         elif p.health >= self.health:
             self._whiff(e, p)
         for power in sim.world.powerups:            # yours if you get to it first: every move back
@@ -648,6 +665,9 @@ class HuntRules:
                 self.clean += clean
                 if e.current_ability == 'stealth':
                     p.wary = True               # fooled once: it listens for you from now on
+                self.late = bool(self._was['dash']) and not clean
+                if clean and self._was['dash']:
+                    e.pounce_cooldown = min(e.pounce_cooldown, round(HUNT_DASH_COOLDOWN * (1 - HUNT_REFUND)))
                 if clean:
                     self.chain += 1
                     self.best_chain = max(self.chain, self.best_chain)

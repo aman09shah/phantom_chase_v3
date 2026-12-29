@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_HELD_S, HUNT_QUARRY_PIPS, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_MARKED_DROIDS, HUNT_RIFT_FRAMES, HUNT_QUARRY_PIPS, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -52,7 +52,8 @@ HABIT_RGB = {None: (255, 200, 90), 'cool': (130, 215, 255), 'quick': (255, 150, 
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
        'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
-       'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'held': (f"ITS DASH WAS LIT: IT HELD BACK  -{HUNT_HELD_S:g} S", RED), 'clear': ("IT WAS TOO HIGH FOR IT", WHITE)}
+       'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'clear': (f"IT DASHED CLEAR  -{HUNT_CLEAR_S:g} S", RED),
+       'behind': (f"YOU CAME UP BEHIND IT  -{HUNT_CLEAR_S:g} S", WHITE), 'ahead': (f"YOU CAME UP AHEAD OF IT  -{HUNT_CLEAR_S:g} S", WHITE)}
 
 # ...and what is worth knowing next, by the rank a hunt came to, when no one thing cost it
 TIPS = {'D': "ITS DASH LIT, IT DODGES YOURS: SHOOT, AND DASH ONCE IT HAS SPENT IT",
@@ -64,14 +65,15 @@ TIPS = {'D': "ITS DASH LIT, IT DODGES YOURS: SHOOT, AND DASH ONCE IT HAS SPENT I
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
          ('shoot', "SHOOT", 'shoot', GOLD, "A droid close by spends its dash on it, or jumps it. It brings one down from above."),
-         ('trick', "TRICK", 'super', VIOLET, "STEALTH hides you, once a droid. RAGE beats a dodge. PHASE SHIFT: from below."))
+         ('trick', "TRICK", 'super', VIOLET, "STEALTH: once a droid. RAGE beats a dodge. PHASE SHIFT: again, to come up."))
 
 
 def next_words(kind):
     """The rule to play a droid (HuntRules.kind) by."""
     habit = [HABITS[kind['habit']]] if kind['habit'] else []
     kit = [NEW[kind['new']]] if kind['new'] in ('BLASTER', 'TRAP') or not habit else []     # a light to be told of
-    return '\n'.join(kit + habit + [f"QUARRY: {HUNT_QUARRY_PIPS} PIP MORE, DOUBLE TIME"] * kind['quarry'])
+    marks = ["NO MORE MARKS: WATCH ITS DASH LIGHT"] * kind.get('unmarked', False)
+    return '\n'.join(marks + kit * (not marks) + habit + [f"QUARRY: {HUNT_QUARRY_PIPS} PIP MORE, DOUBLE TIME"] * kind['quarry'])
 
 
 def level_of(settings):
@@ -248,7 +250,8 @@ def build_hunt(pa):
                             self._wash = WASH_FRAMES
                             self.particles.emit(x, y - 28, 22, GOLD, speed=(4, 11), life=(12, 26), size=(3, 7))
                             self.particles.emit(x, y - 28, 10, WHITE, speed=(3, 8), life=(8, 16), size=(2, 4))
-                        self._pops = [(self._tick, x, y - 152, self.clean_words() if clean else "HIT",
+                        self._pops = [(self._tick, x, y - 152, self.clean_words() if clean
+                                       else "HIT: ITS DASH WAS BACK" if self.sim.rules.late else "HIT",
                                        GOLD if clean else WHITE)]
                 elif what == hunt.LAST:
                     self._pops = []                         # not over whatever it was that ran the clock out
@@ -472,9 +475,9 @@ def build_hunt(pa):
             if abs(e.world_x - p.world_x) < 75 and over - 40 < e.y - p.y < e.height + 26 + over + 14:
                 off = e.y - p.y - e.height - 34
             banner = any(not s[5] for s in self._says) and abs(p.world_x - self.camera.get_x() - WIDTH / 2) < 340
-            self._strip_low = p.y + over < (240 if banner else 90) + (40 if self._strip_low else 0)
+            self._strip_low = banner and p.y + over < 240 + (40 if self._strip_low else 0)
             if self._strip_low:
-                off = 44                            # up by the clock or a banner: under its feet
+                off = 44                            # up by a banner: under its feet
             if self.sim.rules.fresh == hunt.FPS - 1:
                 self._strip_off = off
             self._strip_off += max(-STRIP_PX, min(STRIP_PX, off - self._strip_off))
@@ -493,7 +496,7 @@ def build_hunt(pa):
                 surf = outlined(words, 34, colour, alpha=255 if k < 0.6 else 255 * (1 - k) / 0.4)
                 p, left, top = self.sim.seats[1].player, x - cam_x - surf.get_width() / 2, y - 26 * k
                 strip = self._strip_y(p) - 60               # clear of the droid's pips and its DASH light
-                if left - 60 < p.world_x - cam_x < left + surf.get_width() + 60 and top + surf.get_height() > strip and top < strip + 60:
+                if left - 60 < p.world_x - cam_x < left + surf.get_width() + 60 and top + surf.get_height() > strip and top < max(strip + 60, p.y):
                     top = strip - surf.get_height()
                 top = max(top, 84)                          # never behind the clock, nor off the side
                 left = max(12, min(WIDTH - 12 - surf.get_width(), left))
@@ -510,6 +513,8 @@ def build_hunt(pa):
 
         def move_word(self, move, word, colour):
             """A move's name and colour as they are now: TRICK is named by the one it would do."""
+            if move == 'trick' and self.sim.enemy.buried:
+                return "COME UP", ICE
             return TRICKS[hunt.next_trick(self.sim.enemy)] if move == 'trick' else (word, colour)
 
         def _trick_whole(self, e):
@@ -527,12 +532,16 @@ def build_hunt(pa):
                 on = move == 'trick' and e.current_ability is not None      # running: what is left of it, draining
                 if on:
                     share = 0.98 * min(1.0, e.ability_timer / max(1, self._trick_whole(e)))
+                if on and e.buried:                 # yours to end: lit, and how long you have
+                    share = 0.98 * getattr(e, 'rift_left', 0) / HUNT_RIFT_FRAMES if e.rise is None else 0.0
+                elif e.buried:
+                    share = 0.0                     # of no use down there
                 lit = share >= 1
                 gfx.blit(screen, alpha_rect(rect.w, rect.h, (10, 10, 24, 215), 8), rect.topleft)
                 if lit:
                     gfx.rect(screen, tuple(int(c * 0.92) for c in colour), rect, border_radius=8)
                 elif share > 0:
-                    gfx.rect(screen, tuple(int(c * 0.4) for c in colour),
+                    gfx.rect(screen, tuple(int(c * (0.7 if on and e.buried else 0.4)) for c in colour),
                              (rect.x, rect.y, max(10, int(rect.w * share)), rect.h), border_radius=8)
                 gfx.rect(screen, colour, rect, 2, border_radius=8)
                 key = text_surface(self._button(0, action).replace("LEFT ", "L ").replace("RIGHT ", "R "), 22, WHITE)

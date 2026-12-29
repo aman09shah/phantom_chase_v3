@@ -184,7 +184,14 @@ Clearing up: #38.
     hits are gold and white, red is only for what you lose. Playing it well now takes 8.0 on NORMAL and 7.5 on HARD, pressing the
     moves in turn 4.1 and 4.7. Ranks A and S now take 7 and 10. Fixed: a quarry's double time lost at the 60 s cap, the same tip on
     every result, LAST CHANCE opening under "DODGED", nothing naming the level on the opening page. Its asks for a district threat and for
-    coins wait on the two questions below. Round 10 is next.
+    coins wait on the two questions below.
+  - Round 10: 7.7, a fail; the key marks are 8, 7.5 and 7.5. "It is no longer random: the same move gets the same answer." Its best
+    findings: reading the droid's light paid no better than pressing blindly, and PHASE SHIFT was 1.4 s of watching an empty street.
+    Answered: PHASE SHIFT is played. You run under the street, HOLDBACK hangs you back beneath the droid, one that feels you there
+    bolts and spends its dash, and TRICK again brings you up. A clean DASH gives half of itself back. The hopper goes two quick
+    hops and a rest. Now on NORMAL: mashing 2.0, the moves in turn 3.5, reading its light 7.1, playing it well 9.3. Fixed: EASY's first
+    droid could not be hit clean; a shot could fly backwards; words covered the droid; its lights jumped below it; a DASH that came
+    too late did not say so; doing nothing earned a C on EASY (C now takes 3 droids, B 5). Round 11 is next.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

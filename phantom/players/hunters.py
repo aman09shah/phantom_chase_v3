@@ -20,7 +20,7 @@ from collections import deque
 import pygame
 
 from phantom_chase import bots, hunt
-from phantom_chase.tuning import HUNT_DASH_REACH_Y
+from phantom_chase.tuning import HUNT_DASH_REACH_Y, HUNT_RISE_FRAMES
 
 NAMES = ('idle', 'mash', 'dasher', 'cycle', 'lit', 'marks', 'reader', 'stealth', 'bait', 'hunter')
 SEES_LATE = 14                  # frames: a person's quarter of a second
@@ -47,8 +47,8 @@ class Hunter:
         e, p, world = sim.enemy, sim.seats[1].player, sim.world
         self.clock += 1
         self.seen.append((p.world_x - e.world_x, e.y - p.y, p.can_dash and p.dash_cooldown <= 0, p.invincible > SEES_LATE,
-                          p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p)))
-        gap, up, its_dash, blinking, armed, standing, mark = self.seen[0]
+                          p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p), p.dash_cooldown, e.buried))
+        gap, up, its_dash, blinking, armed, standing, mark, bar, dived = self.seen[0]
         if e.on_ground and e.vx > 1 and min(bots.gap_ahead(e, world.platforms),
                                             bots.wall_ahead(e, world.platforms, world.obstacles)) < 80:
             tap(JUMP, 6)
@@ -56,6 +56,17 @@ class Hunter:
             if self.clock % 40 == 0:
                 tap((DASH, SHOOT, TRICK)[self.clock // 40 % 3])
             return bots.Held(self.fingers.held())
+        if e.buried and self.name in ('marks', 'reader', 'stealth', 'hunter'):      # under the street: up again, under it
+            if e.rise is not None:
+                return bots.Held(self.fingers.held())
+            if self.name != 'hunter':
+                if mark == 'now':
+                    tap(TRICK)
+                return bots.Held(self.fingers.held())
+            if mark == 'now':
+                tap(TRICK)
+            ahead = gap + (p.running_speed() - e.vx) * HUNT_RISE_FRAMES
+            return bots.Held(self.fingers.held({BACK} if ahead < 0 else set()))         # past it: hung back
         reach = 30 < gap < 200
         if self.name == 'dasher':
             if reach:
@@ -104,6 +115,7 @@ class Hunter:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it
         elif not its_dash and up > (HUNT_DASH_REACH_Y if standing else 30) and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
             tap(SHOOT)                                  # it cannot dash, and is up in the air or on a ledge: shot down, it is open
+        spent = not its_dash and bar > 150              # its dash bar is low enough to be under it before it is back
         order = (('rage', 'stealth', 'phase_shift') if gap > 420 else ('stealth', 'rage', 'phase_shift') if (its_dash or armed) and not getattr(p, 'wary', False)
                  else ('rage', 'phase_shift', 'stealth') if its_dash else ('phase_shift', 'rage', 'stealth'))
         trick = next(k for k in order if k != getattr(e, 'last_trick', None))

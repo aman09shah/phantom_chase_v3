@@ -3979,7 +3979,9 @@ class ChaserEnemy:
             self._runner_x = player.world_x
             self._read_shots(player)
             # It turns to face the player only once they are clearly on the other side.
-            if abs(dx) > PHANTOM_DEADZONE:
+            if isinstance(self.pilot, hunt.HuntPad):
+                self.facing = 1                 # in a HUNT you run on, and one you pass draws level again
+            elif abs(dx) > PHANTOM_DEADZONE:
                 self.facing = 1 if dx > 0 else -1
 
             # --- decide -------------------------------------------------------

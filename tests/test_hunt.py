@@ -11,7 +11,7 @@ from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
-                                  HUNT_COIL_FRAMES, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
+                                  HUNT_COIL_FRAMES, HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
@@ -871,6 +871,115 @@ def test_a_hunt_you_pressed_nothing_in_is_no_best_and_says_so():
     H.sim.enemy.asked = 1
     H.end_round()
     assert H.new_best and H.advice() != hunt_game.UNTRIED
+
+
+def test_a_dash_never_turns_round_and_leaves_you_at_a_run():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 60)
+    e.pounce_tell, e.pouncing = 0, DASH_DURATION
+    p.invincible = 99                                       # you go through it, and past
+    for f in range(DASH_DURATION + 30):
+        _clear(sim)
+        p.world_x = min(p.world_x, e.world_x - 30) if f > 4 else p.world_x
+        x = e.world_x
+        _step(sim)
+        assert e.facing == 1 and e.world_x > x
+    assert e.vx < p.scroll_speed                            # and it is let past again
+
+
+def test_no_stagger_is_longer_than_its_most_and_a_move_pressed_near_its_end_is_made():
+    for key, on in ((DASH, lambda e: e.pounce_tell), (SHOOT, lambda e: e.shot_charge), (TRICK, lambda e: e.telegraph)):
+        def made(early):
+            sim = _hunt()
+            _settle(sim)
+            e, p = _put(sim, 250, dash_ready=False)
+            p.can_shoot, e.stunned = False, 500
+            hunt.refill(e)
+            _step(sim)
+            assert e.stunned < HUNT_STAGGER_MAX
+            while e.stunned > early:
+                _step(sim)
+            _step(sim, key)
+            for _ in range(early + 2):
+                _step(sim)
+                if on(e):
+                    return True
+            return False
+        assert made(HUNT_KEPT_FRAMES - 3) and not made(HUNT_KEPT_FRAMES + 8)
+
+
+def test_no_move_is_lit_while_you_are_staggered():
+    H = _shell('idle', 3)
+    hunt.refill(H.sim.enemy)
+    seen = {}
+    for stunned in (0, 20):
+        H.sim.enemy.stunned = stunned
+        H.draw()
+        seen[stunned] = [game.screen.get_at((r.right - 14, r.centery))[:3] for r in H.move_tiles().values()]
+    assert all(sum(a) > sum(b) + 100 for a, b in zip(seen[0], seen[20]))
+
+
+def test_a_phase_shift_comes_up_where_its_marker_said():
+    def wall(sim, x):
+        sim.world.obstacles.append(game.Obstacle(x, game.GROUND_Y, 'barrier'))
+    for walled in (False, True):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 900)
+        e._begin_ability('phase_shift')
+        for _ in range(12):
+            _clear(sim)
+            _step(sim, BACK)
+        if walled:
+            wall(sim, e.world_x + e.vx * HUNT_RISE_FRAMES)
+        obs = list(sim.world.obstacles)
+        _step(sim, BACK, TRICK)
+        said, last, steps = e.world_x + e.vx * HUNT_RISE_FRAMES + e.rift_off, e.world_x, []
+        while e.buried:
+            _step(sim)                                      # HOLDBACK let go: it makes no odds now
+            steps.append(abs(e.world_x - last))
+            last = e.world_x
+        assert abs(last - said) < 25 and max(steps) < 30, (walled, said, last, max(steps))
+
+
+def test_the_marks_never_say_now_for_a_droid_high_over_you():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 100, dash_ready=False)
+    p.on_ground = False
+    p.y = e.y - HUNT_DASH_REACH_Y + 4
+    assert hunt.opening(e, p) == 'now'
+    p.y = e.y - HUNT_DASH_REACH_Y - 4
+    assert hunt.opening(e, p) == 'soon'
+
+
+def test_under_the_street_now_is_said_only_if_its_dash_will_still_be_spent():
+    def said(left):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 0, dash_ready=False)
+        e._begin_ability('phase_shift')
+        e.rise, e.vx, p.dash_cooldown, p._since_ready = None, p.vx, 0, PERFECT_READY_FRAMES - left
+        return hunt.opening(e, p)
+    assert said(HUNT_RISE_FRAMES + HUNT_LATE_FRAMES + 2) == 'now' and said(HUNT_RISE_FRAMES - 10) == 'soon'
+
+
+def test_the_cue_names_the_move_that_answers_what_is_lit():
+    def cue(gap=140, ready=True, habit='', shot=True, trick=None, armed=False):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, gap, dash_ready=ready)
+        hunt.refill(e)
+        p.habit, p.can_shoot = habit, armed
+        if not shot:
+            e.fireball_cooldown = 60
+        while trick and hunt.next_trick(e) != trick:
+            e.ability_cycle_index += 1
+        return hunt.cue(e, p)
+    assert cue() == 'shoot' and cue(ready=False) == 'dash'
+    assert cue(habit='cool', trick='rage') == 'trick' and cue(shot=False, trick='stealth') == 'trick'
+    assert cue(armed=True, trick='rage') is None and cue(gap=HUNT_SOON_PX + 50) is None
 
 
 def test_a_hard_hunts_droids_take_a_pip_more_than_the_same_ones_on_normal():

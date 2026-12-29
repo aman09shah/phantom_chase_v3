@@ -207,7 +207,14 @@ Clearing up: #38.
     a droid went down was wasted; words were hard to read over billboards; doing nothing could be called a new best; EASY's
     opening page explained a light its first droid does not have. Tried and dropped: a droid that keeps to the ledges, which only hopped
     over them. Now the best scripted player takes 10.2 on EASY, 8.5 on NORMAL, 7.4 on HARD. Not solved: that player still does as
-    well without SHOOT. Its ask for coins, missions and a daily hunt waits on your answer below. Round 13 is next.
+    well without SHOOT. Its ask for coins, missions and a daily hunt waits on your answer below.
+  - Round 13: 7.4, a fail, and the most useful round so far; the key marks are 7.5, 7 and 7.5. It found that your own body did not obey you,
+    which may be much of what felt random. Fixed: a DASH that passed its droid turned round and threw you back off the screen;
+    all three buttons looked ready while you were staggered and could not act; a PHASE SHIFT could come up 160 px from its mark; the
+    droid popped up over your head from a hit beside a ledge; its lights covered it at the top of the screen. Also: no stagger is
+    longer than 0.4 s, a move pressed just before one ends is kept, and a cue over the first three droids (five on EASY) says which
+    button to press and when. Following it takes 6.6 droids on NORMAL (3.2 before, no better than pressing blindly). Now the best
+    scripted player takes 10.5 on EASY, 8.5 on NORMAL, 7.2 on HARD. Round 14 is next.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

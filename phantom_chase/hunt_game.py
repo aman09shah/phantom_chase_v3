@@ -66,6 +66,9 @@ TIPS = {'D': "ITS DASH LIT, IT DODGES YOURS: SHOOT, AND DASH ONCE IT HAS SPENT I
         'S+': f"THE STREET IS AS FAST AS IT GETS AFTER {HUNT_PACE_STEPS} QUARRIES: FROM THERE IT IS ALL YOU"}
 UNTRIED = "RUNNING INTO IT IS NOT ENOUGH: DASH, SHOOT AND TRICK ARE YOURS TO PRESS"
 
+# what the cue over the first droids says to do (hunt.cue), after the button it is on; TRICK's is its trick's name
+CUES = {'dash': ("DASH NOW", GOLD), 'shoot': ("SHOOT: DRAW ITS DASH OUT", GOLD)}
+
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
          ('shoot', "SHOOT", 'shoot', GOLD, "Its dash lit, a droid spends it on this. Its dash spent, a hit keeps it down."),
@@ -149,6 +152,8 @@ def build_hunt(pa):
             self._trick_ran, self._trick_on = (None, 0), None
             self._wash = 0
             self._skid = 0                          # the tick a droid last dashed out of your DASH, while you skid from it
+            self._stag = 0                          # the longest left of the stagger you are in
+            self._cue = (-99, 'dash')               # when a cue was last up, and which
             self._claws = []                        # (tick, x, y): where it was, clawed at
             self._met = set()                       # the habits told of this hunt
             self._strip_off, self._strip_low = -80.0, False
@@ -472,8 +477,8 @@ def build_hunt(pa):
             """Under the street: where you would be, against the droid as it runs, if you came up now."""
             if not e.buried or hunt.rising(e) or self.vs != PLAYING:
                 return
-            x = e.world_x + (e.vx - p.vx) * HUNT_RISE_FRAMES - cam_x
-            on, half = hunt.under(e, p), PHASE_ERUPT_STREET_WIDTH // 2
+            x = e.world_x + (e.vx - p.vx) * HUNT_RISE_FRAMES + getattr(e, 'rift_off', 0.0) - cam_x
+            on, half = hunt.opening(e, p) == 'now', PHASE_ERUPT_STREET_WIDTH // 2
             gfx.blit(screen, alpha_rect(2 * half, PHASE_ERUPT_HEIGHT, (*(WHITE if on else ICE), 70 if on else 26), 6), (x - half, e.y - PHASE_ERUPT_HEIGHT))
             for side in (-half, half):
                 gfx.line(screen, WHITE if on else ICE, (x + side, e.y - PHASE_ERUPT_HEIGHT), (x + side, e.y), 4 if on else 2)
@@ -528,6 +533,7 @@ def build_hunt(pa):
                 at, lit = (int(left - 11), int(y + 4)), hunt.trap_lit(self.sim.seats[1])
                 gfx.circle(screen, INK, at, 8)
                 gfx.circle(screen, TRAP_COLOUR if lit else (80, 95, 60), at, 5, 0 if lit else 2)
+            self._draw_cue(screen, x, y, e, p)
             mark = hunt.opening(e, p) if self.vs == PLAYING and self.sim.rules.marked else None
             if mark:
                 box = pygame.Rect(int(x - 34), int(p.y - p.height - 10), 68, p.height + 18)     # bright: now, and it lands clean
@@ -535,6 +541,26 @@ def build_hunt(pa):
                 for cx, sx in ((box.left, 1), (box.right, -1)):
                     for cy, sy in ((box.top, 1), (box.bottom, -1)):
                         gfx.lines(screen, rgb, False, [(cx + 14 * sx, cy), (cx, cy), (cx, cy + 14 * sy)], thick)
+
+        def _draw_cue(self, screen, x, y, e, p):
+            """For the first droids, the button to press now, over its lights: held a moment, so it can be read."""
+            move = hunt.cue(e, p) if self.vs == PLAYING and self.sim.rules.marked else None
+            if e.stunned > 0:
+                return
+            if move:
+                self._cue = (self._tick, move)
+            elif self._tick - self._cue[0] > 14 or self.vs != PLAYING or not hunt.dash_ready(e) and self._cue[1] == 'dash':
+                return
+            move = self._cue[1]
+            word, action, colour = next((w, a, c) for m, w, a, c, _ in MOVES if m == move)
+            said, colour = CUES[move] if move != 'trick' else self.move_word(move, word, colour)
+            key, words = text_surface(self._button(0, action), 24, WHITE), text_surface(said, 26, colour)
+            w = key.get_width() + words.get_width() + 34
+            left, top = max(12, min(WIDTH - 12 - w, x - w / 2)), max(84, y - 98)
+            gfx.blit(screen, alpha_rect(int(w), 34, (8, 8, 20, 220), 8), (left, top))
+            gfx.rect(screen, colour, (left + 4, top + 4, key.get_width() + 12, 26), 2, border_radius=5)
+            gfx.blit(screen, key, (left + 10, top + 17 - key.get_height() / 2))
+            gfx.blit(screen, words, (left + key.get_width() + 26, top + 17 - words.get_height() / 2))
 
         def _strip_y(self, p):
             """How far down the screen the droid's pips are: over its head, or over yours if you are in the way."""
@@ -547,7 +573,8 @@ def build_hunt(pa):
             if abs(e.world_x - p.world_x) < 75 and over - 40 < e.y - p.y < e.height + 26 + over + 14:
                 off = e.y - p.y - e.height - 34
             banner = any(not s[5] for s in self._says) and abs(p.world_x - self.camera.get_x() - WIDTH / 2) < 340
-            self._strip_low = banner and p.y + over < 240 + (40 if self._strip_low else 0)
+            top = p.y < 140 + (30 if self._strip_low else 0)           # so high that its lights would be on it
+            self._strip_low = top or banner and p.y + over < 240 + (40 if self._strip_low else 0)
             if self._strip_low:
                 off = 44                            # up by a banner: under its feet
             if self.sim.rules.fresh == hunt.FPS - 1:
@@ -567,7 +594,7 @@ def build_hunt(pa):
                 k = (self._tick - at) / 34
                 surf = outlined(words, 34, colour, alpha=255 if k < 0.6 else 255 * (1 - k) / 0.4)
                 p, left, top = self.sim.seats[1].player, x - cam_x - surf.get_width() / 2, y - 26 * k
-                strip = self._strip_y(p) - 60               # clear of the droid's pips and its DASH light
+                strip = self._strip_y(p) - 60 - 42 * (self._tick - self._cue[0] <= 14)      # clear of the droid's pips and its DASH light
                 if left - 60 < p.world_x - cam_x < left + surf.get_width() + 60 and top + surf.get_height() > strip and top < max(strip + 60, p.y):
                     top = strip - surf.get_height()
                 top = max(top, 84)                          # never behind the clock, nor off the side
@@ -588,7 +615,7 @@ def build_hunt(pa):
         def move_word(self, move, word, colour):
             """A move's name and colour as they are now: TRICK is named by the one it would do."""
             if move == 'trick' and self.sim.enemy.buried:
-                return "COME UP", ICE
+                return "COME UP" if self.sim.enemy.rise is None else "COMING UP", ICE
             return TRICKS[hunt.next_trick(self.sim.enemy)] if move == 'trick' else (word, colour)
 
         def _trick_whole(self, e):
@@ -599,6 +626,8 @@ def build_hunt(pa):
 
         def _draw_moves(self, screen):
             """Your moves: each fills as it comes back and is lit once it is ready, its button on it."""
+            if self.sim.enemy.stunned <= 0:
+                self._stag = 0
             e, back = self.sim.enemy, hunt.charges(self.sim.enemy)
             for (move, word, action, colour, _), rect in zip(MOVES, self.move_tiles().values()):
                 word, colour = self.move_word(move, word, colour)
@@ -610,6 +639,9 @@ def build_hunt(pa):
                     share = 0.98 * getattr(e, 'rift_left', 0) / HUNT_RIFT_FRAMES if e.rise is None else 0.0
                 elif e.buried:
                     share = 0.0                     # of no use down there
+                if e.stunned > 0:                   # held: none of them answers, and they fill as it lets you go
+                    self._stag = max(self._stag, e.stunned)
+                    share = min(share, 0.95 * (1 - e.stunned / (self._stag + 1)))
                 lit = share >= 1
                 gfx.blit(screen, alpha_rect(rect.w, rect.h, (10, 10, 24, 215), 8), rect.topleft)
                 if lit:

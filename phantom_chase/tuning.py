@@ -1041,6 +1041,8 @@ HUNT_DROID_AT = 700             # px from the screen's left the droid is held...
 HUNT_YOU_AT = 110               # ...unless you would be nearer the edge than this
 # Your DASH is the droid's own (DASH_DURATION, DASH_SPEED_MULT, DASH_COOLDOWN), after a coil it can read
 HUNT_COIL_FRAMES = 13
+HUNT_LET_PAST_PACE = 0.7        # a droid behind you, you ease to this share of the street's pace until it is past
+HUNT_KEPT_FRAMES = 10           # a move pressed this soon before it can be made is made as soon as it can
 HUNT_DASH_COOLDOWN = DASH_COOLDOWN
 HUNT_DASH_REACH_Y = 62          # the dash takes hold this far above or below you: more than a running catch
 HUNT_DASH_REACH_PX = 150        # ...and from this far behind: what it gains, and the catch at its end
@@ -1064,6 +1066,7 @@ HUNT_MISS_FRAMES = 45           # a dash that met no one: this long getting your
 HUNT_SPRINT_MULT = 3.8
 # ...and it is up again sooner: held as long as the chase's, you had no control for a quarter of a hunt
 HUNT_STUN_SHARE = 0.5           # of every stun, as DIFFICULTY's 'stun' is
+HUNT_STAGGER_MAX = 26           # ...and never longer than this: the seconds it costs are the price, not the street you lose
 HUNT_CATCH_STUN_FRAMES = 14     # of your own catch's recoil (CATCH_STUN_FRAMES)
 HUNT_TRICK_FRAMES = PHANTOM_ABILITY_INTERVAL_MIN    # a trick is ready this often: the chase's Phantom at its best
 HUNT_READ_PX = PERFECT_TELL_PX  # a droid answers your coil or your wind-up from this near...
@@ -1115,7 +1118,7 @@ HUNT_WEDGED_FRAMES = 8          # stopped against a ledge's side with no room to
 HUNT_CLIMB_FRAMES = 14          # ...in this long, as it is drawn
 HUNT_THROW_PX = 9.0             # a clean hit throws the droid on this far a frame, easing off (KNOCKBACK_SHARE)...
 HUNT_THROW_FRAMES = 14          # ...for this long, and leaves you where you are
-HUNT_MARKED_DROIDS = 2          # the marks round it show for the first few of a hunt, to learn by: after that, read its lights
+HUNT_MARKED_DROIDS = 3          # the marks round it show for the first few of a hunt, to learn by: after that, read its lights
 HUNT_LATE_FRAMES = 14           # its dash back this little before you press DASH, it is too late for it to use on you
 HUNT_BOLT_CLIMB_PX = 9.0        # your shot climbs or drops this fast a frame after a droid in the air...
 HUNT_BOLT_SEEK_PX = 320         # ...from this near...

@@ -6,8 +6,9 @@ and holds a person's keys, seeing what the droid does SEES_LATE frames after it 
     dasher  DASH the moment it is back and the droid is in reach, and nothing else
     cycle   DASH, SHOOT and TRICK in turn, never looking, jumping what is in its way
     lit     any move that is lit, one every 0.8 s, jumping what is in its way
-    marks   does what the screen says: DASH as the gold marks light, TRICK whenever it is full
-    reader  the same, reading the droid's lights for itself once the marks are gone
+    marks   does what the cue over the first droids says, and what it taught once it is gone: SHOOT at a lit dash,
+            DASH at a spent one near by, TRICK when neither will do
+    reader  DASH whenever one would land clean, TRICK whenever it is full, never SHOOT
     stealth STEALTH whenever it can have it, and DASH from it, and nothing else
     bait    SHOOT while its dash is lit and DASH once it is not, and nothing else
     hunter  plays it: draws out the droid's dash, dashes once it is spent or from STEALTH, winds up out
@@ -47,8 +48,8 @@ class Hunter:
         e, p, world = sim.enemy, sim.seats[1].player, sim.world
         self.clock += 1
         self.seen.append((p.world_x - e.world_x, e.y - p.y, p.can_dash and p.dash_cooldown <= 0, p.invincible > SEES_LATE,
-                          p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p), p.dash_cooldown, e.buried))
-        gap, up, its_dash, blinking, armed, standing, mark, bar, dived = self.seen[0]
+                          p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p), p.dash_cooldown, e.buried, hunt.cue(e, p)))
+        gap, up, its_dash, blinking, armed, standing, mark, bar, dived, cue = self.seen[0]
         if e.on_ground and e.vx > 1 and min(bots.gap_ahead(e, world.platforms),
                                             bots.wall_ahead(e, world.platforms, world.obstacles)) < 80:
             tap(JUMP, 6)
@@ -78,8 +79,19 @@ class Hunter:
             if lit and self.clock % 48 == 0:
                 tap(rng.choice(lit))
             return bots.Held(self.fingers.held())
-        if self.name in ('marks', 'reader'):
-            if mark == 'now' and (sim.rules.marked or self.name == 'reader'):
+        if self.name == 'marks':                        # the cue over the first droids, and then what it taught
+            if sim.rules.marked:
+                if cue:
+                    tap({'dash': DASH, 'shoot': SHOOT, 'trick': TRICK}[cue])
+            elif not its_dash and 30 < gap < 150 and abs(up) < HUNT_DASH_REACH_Y and not blinking:
+                tap(DASH)
+            elif its_dash and 60 < gap < 300 and back['shoot'] >= 1 and back['dash'] > 0.8:
+                tap(SHOOT)
+            elif back['trick'] >= 1 and self.clock % 12 == 0:
+                tap(TRICK)
+            return bots.Held(self.fingers.held())
+        if self.name == 'reader':
+            if mark == 'now':
                 tap(DASH)
             elif back['trick'] >= 1 and self.clock % 12 == 0:
                 tap(TRICK)

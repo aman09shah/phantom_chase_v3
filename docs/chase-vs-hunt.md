@@ -18,15 +18,24 @@ judges found the hunt failed it. Droids taken by scripted players (`python tools
 
 | | Random mashing | Any lit move, at random | DASH, SHOOT, TRICK in turn, never looking | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
 |---|---|---|---|---|---|---|---|
-| EASY | 3.5 | 4.5 | 6.0 | 6.4 | 6.9 | 8.8 | **10.2** |
-| NORMAL | 2.5 | 3.8 | 3.8 | 3.2 | 4.6 | 6.5 | **8.5** |
-| HARD | 2.1 | 3.0 | 4.0 | 2.6 | 3.5 | 5.1 | **7.4** |
+| EASY | 3.8 | 4.8 | 5.5 | 8.2 | 7.3 | 9.5 | **10.5** |
+| NORMAL | 2.7 | 3.8 | 3.0 | 6.6 | 5.4 | 6.4 | **8.5** |
+| HARD | 2.2 | 2.1 | 2.6 | 5.2 | 4.6 | 5.8 | **7.2** |
 
 Is minute two different from minute one? The twelfth judge asked it, and no line here had: a droid took about as long whenever it came.
 Now the street runs 5% faster after each quarry, four times over, and the tenth droid is the ACE. Seconds per droid for the best scripted
 player on NORMAL (32 hunts), quarries in brackets: 6.8, 8.3, (16.8), 8.9, 13.5, (16.0), 10.9, 14.2, (22.1), then the ACE, 18.5.
 
-What does each move add? Measured before the street sped up: the best scripted player on NORMAL, one move taken away: without DASH 2.7 droids, without TRICK 8.0, against
+Does your own body obey you? The thirteenth judge asked it, and it was the largest gap of all: a DASH that passed its droid turned round
+and threw you off the screen, the buttons were lit while you could not act, and a PHASE SHIFT could come up 160 px from its mark. Now a
+DASH never turns, no stagger is longer than 0.4 s, buttons are dark in one, a press just before it ends is kept, and a PHASE SHIFT comes up
+where its marker says: brought up as it goes bright, 55 of 69 landed. The droid is over 800 px ahead 1.6% of the time, from 4.5%.
+
+Does doing what the screen says teach the game? A cue over the first three droids (five on EASY) now names the button for the
+moment, SHOOT and TRICK as well as DASH. Following it, and then doing what it taught, takes 6.6 droids on NORMAL; it was 3.2, below pressing blindly.
+
+What does each move add now? The best scripted player on NORMAL, 32 hunts: 7.7 with everything, 7.2 without SHOOT, 6.6 without TRICK.
+Before the street sped up: the street sped up: without DASH 2.7 droids, without TRICK 8.0, against
 9.6 with everything (48 hunts). SHOOT is the weak one: 10.0 with it and 8.9 without, over 144 hunts. On the faster street it is
 back to nothing for that player (8.1 with, 8.2 without, 32 hunts); the twelfth judge's own player lost 1.8 droids without it. The same player on the same level still takes anything from 5 to 14 (eight hunts in ten).
 
@@ -38,7 +47,7 @@ Does one hunt open like the last? The ninth judge took NORMAL's first droid the 
 No hunt opens with a trick ready now, and NORMAL's first droid has a habit, a different one from hunt to hunt.
 
 The fourth column was missing until the sixth judge tried it: DASH when the gold marks light and TRICK whenever it is full took 10.6
-droids on NORMAL and beat thinking. The marks now show for the first two droids only, to learn by, and the first five of an EASY hunt.
+droids on NORMAL and beat thinking. The marks now show for the first three droids only, to learn by, and the first five of an EASY hunt.
 
 Is the droid where you can reach it? The eighth judge found it in the air 61 to 65% of the time, against 38 to 43% for most chase
 players, and no line here had asked. It jumped at things it had already passed, about 25 times a minute. Now 45%, 69% for the
@@ -128,17 +137,17 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 6.5 to 7.4 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 7.4 to 8.8 |
-| Usual gap between them, px | 179 to 240 | 149 to 184 |
-| Time both are on the screen | 68% to 79% | 100% |
-| Time the droid is in the air | 34% to 67% | 35% to 54% |
-| Droid's dashes a minute | 1 to 12 | 7 to 10 |
-| Phantom's hits a minute | 4.2 to 4.7 | 5.5 to 8.9 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 10.0 to 16.3 |
-| Time the one you play cannot act | 0% | 12% to 15% |
+| Droid's speed, px a frame | 5.7 to 7.1 | 6.7 to 7.9 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 7.6 to 9.2 |
+| Usual gap between them, px | 179 to 240 | 122 to 156 |
+| Time both are on the screen | 68% to 79% | 99% to 100% |
+| Time the droid is in the air | 34% to 67% | 40% to 50% |
+| Droid's dashes a minute | 1 to 12 | 8 to 11 |
+| Phantom's hits a minute | 4.2 to 4.7 | 5.4 to 7.6 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 10.9 to 15.6 |
+| Time the one you play cannot act | 0% | 9% to 11% |
 | Fastest camera move, px a frame | 12 to 22 | 22 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 36 to 43 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 37 to 47 |
 | Longest quiet spell between them, seconds | 8 to 13 | 3 to 5 |
 <!-- /numbers -->
 

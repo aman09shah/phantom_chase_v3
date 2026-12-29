@@ -31,7 +31,7 @@ NUMBERS = (
     ('phantom_pace', "Phantom's speed, px a frame", '{:.1f}'),
     ('gap', "Usual gap between them, px", '{:.0f}'),
     ('together', "Time both are on the screen", '{:.0%}'),
-    ('jumps', "Droid's jumps a minute", '{:.0f}'),
+    ('air', "Time the droid is in the air", '{:.0%}'),
     ('dashes', "Droid's dashes a minute", '{:.0f}'),
     ('hits', "Phantom's hits a minute", '{:.1f}'),
     ('staggers', "Phantom staggered by something else, a minute", '{:.1f}'),
@@ -96,12 +96,13 @@ def play(job):
         sim, p, e = run.g.sim, run.droid, run.phantom
         if p is not body:
             body, was = p, {}
-        now = dict(jumps=not p.on_ground and p.vy < 0, dashes=p.dash_timer > 0, stag=e.stunned > 0,
+        now = dict(dashes=p.dash_timer > 0, stag=e.stunned > 0,
                    act=e.current_ability is not None or e.telegraph is not None or e.shot_charge > 0 or e.pounce_tell > 0)
         hit = bool(was) and p.health < was['health'] and str(p.last_hurt_by).startswith('phantom')
         n['hits'] += hit
         n['staggers'] += now['stag'] and not was.get('stag') and not hit
-        for k in ('jumps', 'dashes'):
+        n['air'] += not p.on_ground
+        for k in ('dashes',):
             n[k] += now[k] and not was.get(k)
         if hit or (now['act'] and not was.get('act')) or (now['stag'] and not was.get('stag')):
             quiet, last = max(quiet, run.frames - last), run.frames
@@ -116,8 +117,8 @@ def play(job):
         its.append(p.vx), yours.append(e.vx), gaps.append(p.world_x - e.world_x), moves.append(abs(sim.camera.x - cam))
     mins = run.frames / 3600
     return dict(droid_pace=st.mean(its), phantom_pace=st.mean(yours), gap=st.median(gaps), camera=max(moves[30:] or moves),
-                together=n['together'] / run.frames, helpless=n['helpless'] / run.frames, things=len(seen) / mins,
-                quiet=max(quiet, run.frames - last) / 60, **{k: n[k] / mins for k in ('jumps', 'dashes', 'hits', 'staggers')})
+                together=n['together'] / run.frames, helpless=n['helpless'] / run.frames, air=n['air'] / run.frames, things=len(seen) / mins,
+                quiet=max(quiet, run.frames - last) / 60, **{k: n[k] / mins for k in ('dashes', 'hits', 'staggers')})
 
 
 def measure(workers):

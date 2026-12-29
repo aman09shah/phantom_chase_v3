@@ -13,7 +13,7 @@ from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_HABITS, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
-                                  HUNT_MARKED_DROIDS, HUNT_DIVE_CUT_FRAMES, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
+                                  HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HOP_REST_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_DIVE_CUT_FRAMES, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, PHASE_DIVE_FRAMES, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
                                   HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
@@ -396,7 +396,9 @@ def test_an_open_droid_off_your_level_is_pointed_to():
     _settle(sim)
     e, p = _put(sim, 120, dash_ready=False)
     assert hunt.off_level(e, p) == 0
-    p.y = e.y - HUNT_DASH_REACH_Y - 5
+    p.y = e.y - HUNT_DASH_CLIMB_PX + 5                      # it climbs that far after one
+    assert hunt.off_level(e, p) == 0
+    p.y = e.y - HUNT_DASH_CLIMB_PX - 5
     assert hunt.off_level(e, p) == 1
     p.y = e.y + HUNT_DASH_REACH_Y + 5
     assert hunt.off_level(e, p) == -1
@@ -556,7 +558,7 @@ def test_a_dash_that_meets_no_one_says_why():
 
 
 def test_every_reason_the_rules_give_has_its_words():
-    assert {'dodged', 'baited', 'raged', 'countered', 'zapped', 'short', 'high', 'low', 'blinking', 'wide', 'held', 'clear'} == set(hunt_game.WHY)
+    assert {'dodged', 'baited', 'raged', 'countered', 'zapped', 'short', 'high', 'low', 'blinking', 'wide', 'jumped', 'held', 'clear'} == set(hunt_game.WHY)
     assert set(HUNT_HABITS) == set(hunt_game.HABITS)
     for why, cost in ((w, c) for w, c in hunt.COSTS.items() if c):
         assert f"-{cost:g} S" in hunt_game.WHY[why][0]
@@ -643,17 +645,18 @@ def test_a_cool_droid_keeps_its_dash_from_your_shot_and_not_from_your_dash():
     assert dashed(None, SHOOT) and not dashed('cool', SHOOT) and dashed('cool', DASH)
 
 
-def test_the_habits_come_round_and_each_hunt_has_one_droid_worth_double():
+def test_the_habits_come_round_and_every_third_droid_is_a_quarry():
     for seed in range(20):
         dealt = [hunt.habit(n, 'hard', seed) for n in range(12)]
         first = dealt.index(next(h for h in dealt if h))
         assert set(dealt[first:first + len(HUNT_HABITS)]) == set(HUNT_HABITS)
         assert all(a != b for a, b in zip(dealt[first:], dealt[first + 1:]))
-        assert sum(hunt.bounty(n, seed) for n in range(40)) == 1
     sim = _hunt()
-    n = next(n for n in range(40) if hunt.bounty(n, sim.rules.seed))
+    n = HUNT_QUARRY_EVERY - 1
+    assert [hunt.quarry(k) for k in range(2 * HUNT_QUARRY_EVERY)] == ([False] * n + [True]) * 2
     sim.rules.droids = n
     sim.rules._bring(sim, sim.enemy.world_x + 300)
+    assert sim.seats[1].player.health == hunt.droid(n, 'normal')['pips'] + HUNT_QUARRY_PIPS
     _settle(sim, 70)
     sim.seats[1].player.health = sim.rules.health = 1
     assert next(ev for ev in _hit(sim) if ev[0] == hunt.TAKEDOWN)[4] == 2 * hunt.takedown_s(n + 1)
@@ -1044,3 +1047,98 @@ def test_every_move_fits_on_its_tile_and_the_tiles_on_the_screen():
     assert all(a.right < b.left for a, b in zip(tiles, tiles[1:]))
     widest = max(hunt_game.text_surface(word, 28, hunt_game.WHITE).get_width() for word, _ in hunt_game.TRICKS.values())
     assert widest < H.TILE_W - 60
+
+
+# ---- it jumps what it must, and no more -----------------------------------------------------------
+
+def _ran(sim, frames, *street, habit=None, tap=None):
+    """The droid runs *frames* over the flat street and what is in *street*, you far behind: [(its feet, on the ground)]."""
+    e, p = sim.enemy, sim.seats[1].player
+    out = []
+    for f in range(frames):
+        _clear(sim)
+        w = sim.world
+        w.platforms += [s for s in street if isinstance(s, game.Platform)]
+        w.obstacles += [s for s in street if isinstance(s, game.Obstacle)]
+        e.world_x, e.y, e.stunned = p.world_x - 600, p.y, 5
+        sim.rules.bot.tired = False
+        _step(sim, droid=sim.rules.keys(sim))
+        out.append((p.y, p.on_ground))
+    return out
+
+
+def test_a_droid_runs_off_the_end_of_a_ledge_and_does_not_jump_off_it():
+    sim = _hunt()
+    _settle(sim)
+    p = sim.seats[1].player
+    street, top = p.y, p.y - 150
+    ledge = game.Platform(p.world_x - 100, top, 500, 20)
+    p.y = float(top)
+    ys = _ran(sim, 120, ledge)
+    assert min(y for y, _ in ys) >= top - 2 and ys[-1] == (street, True)
+
+
+def test_a_droid_that_lands_does_not_jump_again_at_nothing():
+    sim = _hunt()
+    _settle(sim)
+    p = sim.seats[1].player
+    street = p.y
+    p.y, p.vy, p.on_ground = street - 260, 0.0, False       # from here no footing is near: it saw a gap
+    p.jumps_left = 0
+    ys = _ran(sim, 80)
+    down = next(i for i, (_, ground) in enumerate(ys) if ground)
+    assert all(ground for _, ground in ys[down:]) and len(ys) - down > 20
+
+
+def test_a_droid_hops_what_is_low_with_a_tap():
+    sim = _hunt()
+    _settle(sim)
+    p = sim.seats[1].player
+    street = p.y
+    ys = _ran(sim, 130, game.Obstacle(p.world_x + 350, street, 'hazard'))
+    assert p.health == p.max_health and 45 < street - min(y for y, _ in ys) < 110
+    rose = sum(was[1] and not now[1] for was, now in zip(ys, ys[1:]))
+    assert rose == 1
+
+
+def test_a_hopper_rests_between_its_hops():
+    sim = _hunt(habit='hopper')
+    _settle(sim)
+    stood, rests = 0, []
+    for _, ground in _ran(sim, 240):
+        if not ground and stood:
+            rests.append(stood)
+        stood = stood + 1 if ground else 0
+    assert len(rests) >= 3 and all(HUNT_HOP_REST_FRAMES <= n <= HUNT_HOP_REST_FRAMES + 6 for n in rests[1:])
+
+
+def test_a_droid_with_no_dash_jumps_the_shot_it_sees_and_not_one_it_does_not():
+    def told(tired=False, plays='normal'):
+        sim = _hunt(droids=1)
+        _settle(sim)
+        sim.rules.bot = hunt.HuntBot(plays, 5)
+        e, p = _put(sim, 220, dash_ready=False)
+        out = []
+        for f in range(70):
+            _clear(sim)
+            keys = sim.rules.keys(sim) if not tired else NO_KEYS
+            out += [ev[1] for ev in _step(sim, *([SHOOT] if f < 2 else []), droid=keys) if ev[0] in (hunt.HIT, hunt.MISS)]
+        return out
+    assert told() == ['jumped']
+    assert told(tired=True) == ['phantom_shot'] and told(plays='easy') == ['phantom_shot']
+
+
+def test_now_is_said_only_when_a_dash_would_get_there():
+    H = _shell('hunter', 3)
+    while H.vs != hunt_game.PLAYING:
+        H.update(1 / 60)
+    _settle(H.sim)
+    e, p = _put(H.sim, 100, dash_ready=False)
+    e.pounce_cooldown = e.stunned = 0
+    street = p.y
+    assert H._now()
+    p.y = street - HUNT_DASH_CLIMB_PX - 10
+    assert not H._now()
+    p.y = street
+    e._begin_ability('phase_shift')
+    assert e.buried and not H._now()                                     # you are under the street

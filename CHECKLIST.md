@@ -140,7 +140,7 @@ Clearing up: #38.
   - Round 3: 7.5, a fail. It confirms the randomness is gone (a DASH the droid could dodge was dodged 101 times in 101) but
     pressing blindly earned nearly as much as thinking. Answered: a DASH at no one costs 2 s and the run of clean hits;
     the third clean hit in a row on takes 3 pips; STEALTH fools each droid once; a RAGE is good for one hit; later droids
-    ignore shots or hit back sooner, in a different order each hunt; one droid a hunt is worth double time. The
+    ignore shots or hit back sooner, in a different order each hunt; one droid a hunt is worth double time (every third, from round 9). The
     marks round the droid warn you early and never lie; you no longer blink out while staggered.
   - Round 4: 7.4, a fail. PHASE SHIFT failed more than half the time without saying why, the second and third droids posed the
     same problem as the first, pressing blindly still did too well on NORMAL, hits were lighter than the chase's, and nothing on
@@ -166,7 +166,15 @@ Clearing up: #38.
     shooting; now worse); only a jumpy droid wastes its dash when you come near, and any on EASY; PHASE SHIFT is half a second quicker;
     the gold marks stay all through an EASY hunt; a DASH at no one, or being shot as you wind up, costs 3 s. Fixed: the droid's lights
     flitting above and below it, a takedown's words over the next droid, a message cut off at the edge, a dash that came back too
-    late for you to see dodging you. Round 8 is next.
+    late for you to see dodging you.
+  - Round 8: 7.2, a fail; the key marks are 8, 7 and 7. Its best finding: the droid was in the air 61 to 65% of the time, so you trotted
+    under one you could not reach. The cause was a fault: it acted on what it had seen a moment before, and jumped at things already
+    behind it about 25 times a minute. That will have been part of what looked random. Answered: it is in the air 45% of the time
+    now (a chase player: 38 to 43%); it runs off ledges, taps over what is low, and the hopper rests between hops, a rhythm to
+    time; your DASH climbs to an open droid 150 px up; a droid with no dash left jumps your shot, as you jump the Phantom's; a bait
+    must be followed within 1.25 s; every third droid is a QUARRY, a pip tougher and worth double time (it was one at random). On
+    NORMAL, pressing the moves in turn without looking takes 3.2 droids, playing it well 6.6. Fixed: NOW said when a DASH would not
+    get there; a takedown's words lost over ledges. Round 9 is next.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

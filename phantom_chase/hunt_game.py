@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_HELD_S, HUNT_STREAK, HUNT_WHIFF_S)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_HELD_S, HUNT_QUARRY_PIPS, HUNT_STREAK, HUNT_WHIFF_S)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -47,13 +47,13 @@ HABITS = {'cool': "IT IGNORES YOUR SHOTS", 'quick': "IT HITS BACK SOONER ON ITS 
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
-       'baited': ("IT SPENT ITS DASH: NOW", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
-       'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE),
+       'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
+       'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
        'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'held': (f"ITS DASH WAS LIT: IT HELD BACK  -{HUNT_HELD_S:g} S", RED), 'clear': ("IT WAS TOO HIGH FOR IT", WHITE)}
 
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
-         ('shoot', "SHOOT", 'shoot', GOLD, "A droid close by spends its dash on it. In the air, it is shot down."),
+         ('shoot', "SHOOT", 'shoot', GOLD, "A droid close by spends its dash on it, or jumps it. In the air, it is shot down."),
          ('trick', "TRICK", 'super', VIOLET, "STEALTH: it cannot see you. RAGE: no dodge stops you. PHASE SHIFT: from below."))
 
 
@@ -61,7 +61,7 @@ def next_words(kind):
     """The rule to play a droid (HuntRules.kind) by."""
     habit = [HABITS[kind['habit']]] if kind['habit'] else []
     kit = [NEW[kind['new']]] if kind['new'] in ('BLASTER', 'TRAP') or not habit else []     # a light to be told of
-    return '\n'.join(kit + habit + ["WORTH DOUBLE TIME"] * kind['bounty'])
+    return '\n'.join(kit + habit + [f"QUARRY: {HUNT_QUARRY_PIPS} PIP MORE, DOUBLE TIME"] * kind['quarry'])
 
 
 def level_of(settings):
@@ -245,10 +245,10 @@ def build_hunt(pa):
                     self.sound.play('phantom_tell')
                 elif what == hunt.TIRED:
                     x, y = rest
-                    self._pops = [(self._tick, x, y - 152, "IT IS TIRED: NOW", GOLD)]
+                    self._pops = [(self._tick, x, y - 152, "IT IS TIRED" + self._now(), GOLD)]
                 elif what == hunt.DOWN:
                     x, y = rest
-                    self._pops = [(self._tick, x, y - 152, "SHOT DOWN: NOW", GOLD)]
+                    self._pops = [(self._tick, x, y - 152, "SHOT DOWN" + self._now(), GOLD)]
                 elif what == hunt.TOOK:
                     x, y = rest
                     self._rings.append((self._tick, x, y - 28, GOLD, 60))
@@ -260,8 +260,9 @@ def build_hunt(pa):
                     self._pops = [(self._tick, x - 40, y - 150, "SHRUGGED OFF", BLUE)]
                 elif what == hunt.MISS:
                     why, x, y = rest
-                    if why not in ('short', 'wide') or not self._pops:
+                    if why not in ('short', 'wide', 'jumped') or all(self._tick - m[0] >= 34 for m in self._pops):
                         words, colour = WHY[why]
+                        words += self._now() if why == 'baited' else ''
                         if self.sim.rules.last is not None and why in hunt.COSTS:
                             words = words.split('  -')[0]           # it cost the hunt, not seconds
                         self._pops = [(self._tick, None, y - 150, words, colour)]      # it stays over you
@@ -274,6 +275,11 @@ def build_hunt(pa):
                     self.particles.emit(x, y - 24, 12, WHITE, speed=(3, 9), life=(10, 20), size=(2, 4))
                     self._say("TAKEDOWN", GOLD, 64, "AT THE LAST" if self.sim.rules.over else
                               f"{f'+{given:g} S' if given else 'CLOCK FULL'}     NEXT: {next_words(self.sim.rules.kind)}{self.best_words()}", left=True)
+
+        def _now(self):
+            """NOW, only if a DASH pressed now would get there."""
+            e, p = self.sim.enemy, self.sim.seats[1].player
+            return ": NOW" if hunt.dash_ready(e) and hunt.in_reach(e, p) else ""
 
         def best_words(self):
             """Said as a droid goes down, with your best in reach or just beaten."""
@@ -539,6 +545,9 @@ def build_hunt(pa):
                 alpha = 255 if k < 0.75 else 255 * (1 - k) / 0.25
                 surf = outlined(words, size, colour, alpha=alpha)
                 gfx.blit(screen, surf, (24 if left else WIDTH / 2 - surf.get_width() / 2, 104 - (size - px) / 2))
+                if left and under:                  # over the street's own lights: on a plate
+                    wide = max(outlined(line, 30, WHITE).get_width() for line in under.split('\n'))
+                    gfx.blit(screen, alpha_rect(wide + 16, 32 * len(under.split('\n')) + 4, (8, 8, 20, int(alpha * 0.6)), 8), (16, 110 + px))
                 for i, line in enumerate((under or '').split('\n')):
                     small = outlined(line, 30, (240, 240, 250) if not i else GOLD, alpha=alpha)
                     gfx.blit(screen, small, (24 if left else WIDTH / 2 - small.get_width() / 2, 112 + px + 32 * i))

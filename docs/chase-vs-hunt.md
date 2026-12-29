@@ -14,18 +14,23 @@ It never decides whether either one is fun: only people playing them do.
 
 ## The top three gaps now
 Checked first, and it outranks them: **does thinking pay, and is there more than one good way to play?** No line here asked it, and two
-judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 29 Dec), 24 hunts each:
+judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 29 Dec), 24 hunts each, so a figure moves by about half a droid from one batch to the next:
 
-| | Random mashing | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
-|---|---|---|---|---|---|
-| EASY | 4.0 | 7.8 | 6.6 | 7.8 | **9.0** |
-| NORMAL | 2.8 | 2.5 | 3.2 | 4.4 | **8.0** |
-| HARD | 2.9 | 2.3 | 3.8 | 3.6 | **6.2** |
+| | Random mashing | DASH, SHOOT, TRICK in turn, never looking | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
+|---|---|---|---|---|---|---|
+| EASY | 4.0 | 5.5 | **8.3** | 5.8 | **8.3** | 7.8 |
+| NORMAL | 2.5 | 3.2 | 2.2 | 3.0 | 4.3 | **6.6** |
+| HARD | 2.3 | 2.6 | 2.0 | 3.0 | 2.9 | **5.0** |
 
-DASH, SHOOT and TRICK in turn, never looking, takes 6.6, 4.3 and 3.9: the best of the blind ways, and the one to watch.
+On EASY the marks show all through, so following them is meant to be enough. In turn, never looking, was the best blind way
+(4.3 and 3.9) until a droid with no dash left began to jump a shot, as you jump the Phantom's in a chase.
 
-The second column was missing until the sixth judge tried it: DASH when the gold marks light and TRICK whenever it is full took 10.6
+The third column was missing until the sixth judge tried it: DASH when the gold marks light and TRICK whenever it is full took 10.6
 droids on NORMAL and beat thinking. The marks now show for the first two droids only, to learn by, and all through an EASY hunt.
+
+Is the droid where you can reach it? The eighth judge found it in the air 61 to 65% of the time, against 38 to 43% for most chase
+players, and no line here had asked. It jumped at things it had already passed, about 25 times a minute. Now 45%, 69% for the
+one that keeps hopping, and a DASH climbs to an open one up to 150 px above you: seven in ten are within its height.
 
 Does a move work when it is used right? A DASH at a droid with its dash spent lands 93% of the time on its level and 50% off it (the seventh judge's count): an arrow by its lights now says when it is above or below you. A PHASE SHIFT
 begun then, and not shot out of, lands about four times in five (45% before the fourth judge asked). What each is for, against a droid whose dash
@@ -48,7 +53,7 @@ not once in 160 hunts: the longest stop was half a second. The chase's Phantom w
 ## Movement and physics
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 1 | The droid's body | `Player`: run, jump, double jump, dash | The same `Player`, held by a bot through a person's keys | Same |
+| 1 | The droid's body | `Player`: run, jump, double jump, dash | The same `Player`, held by a bot through a person's keys; it runs off ledges, taps over what is low and jumps your shots, as a person does | Same |
 | 2 | The Phantom's body | `ChaserEnemy`, played by the game | The same `ChaserEnemy`, played by you | Same |
 | 3 | You run by yourself | Always; HOLDBACK slows you | Always; HOLDBACK slows you | Same |
 | 4 | The dash | Fast, through danger, on a cooldown | The droid's own dash, after a short coil it can read | Mirrored |
@@ -62,7 +67,7 @@ not once in 160 hunts: the longest stop was half a second. The chase's Phantom w
 | 8 | What you want | Get as far as you can | Take down as many droids as you can | Mirrored |
 | 9 | What ends it | Your pips run out | The clock runs out; a droid you have hurt is then one last chance, which a miss ends | Different: a hunter is not in danger, so time is |
 | 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips and time, once its dash is spent, it is tired, or from STEALTH; more time for each in a row and a third pip from the third, and one more for a droid whose dash you drew out; a DASH at no one ends the run | Mirrored |
-| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; from the second on NORMAL each has a habit (ignores shots, hits back sooner, spends its dash on you coming near, keeps hopping), in a different order each hunt; less time back each droid | Mirrored, and thinner |
+| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; every third a quarry, a pip tougher and worth double time; from the second on NORMAL each has a habit (ignores shots, hits back sooner, spends its dash on you coming near, keeps hopping), in a different order each hunt; less time back each droid | Mirrored, and thinner |
 
 ## The street
 | | Essential | Chase | Hunt | |
@@ -111,18 +116,18 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 6.7 to 7.3 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 6.7 to 7.8 |
-| Usual gap between them, px | 179 to 240 | 120 to 188 |
-| Time both are on the screen | 68% to 79% | 99% to 100% |
-| Droid's jumps a minute | 25 to 76 | 50 to 59 |
-| Droid's dashes a minute | 1 to 12 | 4 to 10 |
-| Phantom's hits a minute | 4.2 to 4.7 | 4.8 to 9.7 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.9 to 18.0 |
-| Time the one you play cannot act | 0% | 12% to 16% |
+| Droid's speed, px a frame | 5.7 to 7.1 | 6.5 to 7.3 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 6.9 to 8.1 |
+| Usual gap between them, px | 179 to 240 | 142 to 172 |
+| Time both are on the screen | 68% to 79% | 100% |
+| Time the droid is in the air | 34% to 67% | 38% to 44% |
+| Droid's dashes a minute | 1 to 12 | 3 to 9 |
+| Phantom's hits a minute | 4.2 to 4.7 | 5.5 to 8.5 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 12.0 to 16.5 |
+| Time the one you play cannot act | 0% | 14% to 16% |
 | Fastest camera move, px a frame | 12 to 22 | 22 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 37 to 41 |
-| Longest quiet spell between them, seconds | 8 to 13 | 3 to 6 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 39 to 42 |
+| Longest quiet spell between them, seconds | 8 to 13 | 3 to 5 |
 <!-- /numbers -->
 
 ## In pictures

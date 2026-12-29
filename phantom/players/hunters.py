@@ -109,7 +109,7 @@ class Hunter:
             tap(DASH)
         busy = e.pounce_tell or e.pouncing or blinking or e.telegraph
         safe = not armed or gap > hunt.HUNT_COUNTER_PX + 20      # out of its blaster's way
-        cool = 'cool' in (sim.rules.kind['habit'] or '')        # said as it arrived: it ignores shots
+        cool = sim.rules.bot.has('cool')        # said as it arrived: it ignores shots
         if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
                 and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it

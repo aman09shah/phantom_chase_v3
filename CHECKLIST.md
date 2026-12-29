@@ -199,7 +199,15 @@ Clearing up: #38.
     never fooled by STEALTH; every hit says what it took and gave ("BAITED: 4 PIPS +2 S"); the next droid is told of in one line;
     EASY's marks stop after five droids. Fixed: a droid shot down jumped again at once, one that dashed clear of PHASE SHIFT was
     still hit, and a DASH pressed as a droid went down was wasted. Now the best scripted player takes 13.2 on EASY, 10.5 on
-    NORMAL, 9.0 on HARD. Still weak: SHOOT adds only about one droid in ten. Round 12 is next.
+    NORMAL, 9.0 on HARD. Still weak: SHOOT adds only about one droid in ten.
+  - Round 12: 7.9, a fail, the best yet; the key marks are 8, 8 and 8. Its best finding: a hunt does not build, minute two is like minute
+    one. Answered: the street runs 5% faster after each quarry (four times), the tenth droid is THE ACE (tougher, double time, a new
+    habit with every hit) and there is a rank above S for 15 droids; coming up out of a PHASE SHIFT you drift to a droid that cannot
+    dodge; a dodge shows your hands cutting the air and your feet skidding; a droid on its last pip sparks. Fixed: SHOOT or TRICK pressed as
+    a droid went down was wasted; words were hard to read over billboards; doing nothing could be called a new best; EASY's
+    opening page explained a light its first droid does not have. Tried and dropped: a droid that keeps to the ledges, which only hopped
+    over them. Now the best scripted player takes 10.2 on EASY, 8.5 on NORMAL, 7.4 on HARD. Not solved: that player still does as
+    well without SHOOT. Its ask for coins, missions and a daily hunt waits on your answer below. Round 13 is next.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

@@ -35,7 +35,7 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S, HUNT_COUNTER_PX,
                                   HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
-                                  HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TWO_HABITS_FROM, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
+                                  HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TWO_HABITS_FROM, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
                                   HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
                                   HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES,
                                   HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES,
@@ -83,7 +83,10 @@ class HuntPad:
         e.current_action = 'pilot'
         if e.on_ground:
             e.air_jumps = VERSUS_PHANTOM_AIR_JUMPS
-        if self.dash and dash_ready(e) and not getattr(e, 'settling', 0):
+        if getattr(e, 'settling', 0):               # pressed for the droid that has just gone down: not spent
+            self.dash = self.shoot = self.trick = False
+        e.asked = getattr(e, 'asked', 0) + (self.dash or self.shoot or self.trick)
+        if self.dash and dash_ready(e):
             e.pounce_tell = HUNT_COIL_FRAMES
             e.pounce_cooldown = HUNT_DASH_COOLDOWN      # from the press: spoiled, it is still spent
         if e.pouncing:
@@ -139,6 +142,9 @@ class HuntPad:
                 e.rise, e.phase_event = HUNT_RISE_FRAMES, 'mark'
         else:
             e.rise -= 1
+            off = p.world_x + (p.vx - e.vx) * e.rise - e.world_x
+            if exposed(e, p) and abs(off) < HUNT_RISE_PULL_FROM_PX:         # read right, it lands
+                e.world_x += max(-HUNT_RISE_PULL_PX, min(HUNT_RISE_PULL_PX, off))
             e.ability_timer = PHASE_ERUPT_FRAMES + 1 + round((PHASE_MARK_FRAMES - 1) * e.rise / HUNT_RISE_FRAMES)
             if e.rise <= 0:
                 e.world_x, e.y = e._street_near(e.world_x, platforms, obstacles)
@@ -282,15 +288,18 @@ class HuntBot(bots.RunnerBot):
 
     def __init__(self, level='normal', seed=0, habit=None):
         super().__init__(level, seed)
-        self.habit = habit              # one of HUNT_HABITS, or two: 'cool+hopper'
+        self.change(habit)              # one of HUNT_HABITS, or two: 'cool+hopper'
         self.spooked = False            # an EASY hunt's: it dashes with you right behind it
-        self.patience = HUNT_QUICK_TAIL_FRAMES if self.has('quick') else HUNT_TAIL_FRAMES
         self.t = dict(self.t, miss=0.0, kit=1.0, shoot_at=0)
         self._rng = _NoDice()
         self.tired = self._could = False
         self.downed = 0                 # frames left of being shot down: it cannot jump
         self._stood = self._hops = 0    # frames its feet have been on the ground, and hops it has made
         self._told = self._tail = 0     # frames since what you are doing began; and spent on its tail
+
+    def change(self, habit):
+        self.habit = habit
+        self.patience = HUNT_QUICK_TAIL_FRAMES if self.has('quick') else HUNT_TAIL_FRAMES
 
     def has(self, habit):
         return habit in (self.habit or '').split('+')
@@ -389,7 +398,17 @@ def habit(n, level, seed):
 
 def quarry(n):
     """The *n*th droid of a hunt (0 the first) is a QUARRY: tougher, and worth double time."""
-    return n % HUNT_QUARRY_EVERY == HUNT_QUARRY_EVERY - 1
+    return n % HUNT_QUARRY_EVERY == HUNT_QUARRY_EVERY - 1 and not ace(n)
+
+
+def ace(n):
+    """The *n*th droid of a hunt (0 the first) is the ACE."""
+    return n % HUNT_ACE_EVERY == HUNT_ACE_EVERY - 1
+
+
+def pace(n):
+    """How much faster than at first the street runs with *n* droids down: a step for each quarry."""
+    return 1.0 + HUNT_PACE_STEP * min(HUNT_PACE_STEPS, n // HUNT_QUARRY_EVERY)
 
 
 def takedown_s(n):
@@ -469,10 +488,10 @@ class HuntRules:
     # ---- the droid in front of you -----------------------------------------------------------
     @property
     def kind(self):
-        kind, big = droid(self.droids, self.level), quarry(self.droids)
-        return dict(kind, habit=habit(self.droids, self.level, self.seed), quarry=big,
+        kind, big, top = droid(self.droids, self.level), quarry(self.droids), ace(self.droids)
+        return dict(kind, habit=habit(self.droids, self.level, self.seed), quarry=big, ace=top, skin=HUNT_ACE_SKIN if top else kind['skin'],
                     unmarked=self.droids == self._to_mark,
-                    pips=kind['pips'] + HUNT_QUARRY_PIPS * big)
+                    pips=kind['pips'] + HUNT_QUARRY_PIPS * big + HUNT_ACE_PIPS * top)
 
     def open(self, sim):
         """The first droid, where a chase begins: just in front of you."""
@@ -503,7 +522,8 @@ class HuntRules:
         sim.seat = was
         self.bot = HuntBot(kind['plays'], f"{self.seed}:{self.droids}", kind['habit'])
         self.bot.spooked = self.level == 'easy'
-        p.wary = kind['quarry']                 # a QUARRY listens for you from the first
+        p.pace = pace(self.droids)
+        p.wary = kind['quarry'] or kind['ace']  # a QUARRY listens for you from the first
         self.since, self.struck = 0, False
         self.events.append((NEXT, self.droids))
 
@@ -683,6 +703,9 @@ class HuntRules:
                     p.health -= HUNT_RAGE_PIPS - 1
                 self.took = self.health - max(0, p.health)      # what is said of it
                 self.hits += 1
+                if ace(self.droids) and p.health > 0:           # another habit with every hit
+                    now = HUNT_HABITS.index(self.bot.habit.split('+')[0]) if self.bot.habit else -1
+                    self.bot.change(HUNT_HABITS[(now + 1) % len(HUNT_HABITS)])
                 self.struck = True
                 self.clean += clean
                 if e.current_ability == 'stealth':
@@ -772,7 +795,7 @@ class HuntRules:
         if self.last is not None:
             self.last = 0
         self._throw, self._owed, self._drop_to = 0, 0, None
-        big = quarry(self.droids - 1)               # all of it, past the most the clock holds
+        big = quarry(self.droids - 1) or ace(self.droids - 1)               # all of it, past the most the clock holds
         given = self._give(takedown_s(self.droids) * (1 + big), whole=big)
         self.events.append((TAKEDOWN, p.last_hurt_by, p.world_x, p.y, given + bonus, clean))      # all it gave: what is said
         self.fallen = p

@@ -11,7 +11,7 @@ from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
-                                  HUNT_COIL_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
+                                  HUNT_COIL_FRAMES, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
@@ -75,7 +75,7 @@ def test_both_bodies_run_at_the_chases_speeds_and_nothing_else_sets_them(level):
     for _ in range(20 * FPS):
         sim.step(1 / 60, [you(sim), sim.rules.keys(sim)])
         e, p = sim.enemy, sim.seats[1].player
-        assert type(e) is game.ChaserEnemy and type(p) is game.Player and p.pace == 1.0
+        assert type(e) is game.ChaserEnemy and type(p) is game.Player and p.pace == hunt.pace(sim.rules.droids)
         assert e.base_speed == pytest.approx(PHANTOM_BASE_SPEED * game.speed_factor(int(sim.difficulty)))
         seen += 1
     assert seen and sim.rules.hits
@@ -449,7 +449,7 @@ def test_a_quarrys_time_is_given_past_the_most_the_clock_holds():
 
 def test_the_result_card_gives_each_rank_something_new_to_learn():
     H = _shell('idle', 3)
-    said = set()
+    H.sim.enemy.asked, said = 1, set()
     for need, _ in HUNT_RANKS:
         H.sim.rules.droids = need
         said.add(H.advice())
@@ -812,6 +812,65 @@ def test_a_cool_droid_keeps_its_dash_from_your_shot_and_not_from_your_dash():
                 return True
         return False
     assert dashed(None, SHOOT) and not dashed('cool', SHOOT) and dashed('cool', DASH)
+
+
+def test_the_street_runs_faster_after_each_quarry_for_a_while():
+    paces = [hunt.pace(n) for n in range(HUNT_QUARRY_EVERY * (HUNT_PACE_STEPS + 2))]
+    assert paces == sorted(paces) and paces[0] == 1.0 and paces[-1] == pytest.approx(1 + HUNT_PACE_STEP * HUNT_PACE_STEPS)
+    assert paces[HUNT_QUARRY_EVERY - 1] < paces[HUNT_QUARRY_EVERY]
+    sim = _hunt(droids=HUNT_QUARRY_EVERY)
+    assert sim.seats[1].player.pace == paces[HUNT_QUARRY_EVERY]
+
+
+def test_the_ace_is_the_tenth_and_changes_its_habit_with_every_hit():
+    n = HUNT_ACE_EVERY - 1
+    assert [k for k in range(25) if hunt.ace(k)] == [n, n + HUNT_ACE_EVERY] and not hunt.quarry(n)
+    sim = _hunt(droids=n)
+    _settle(sim, 70)
+    p, bot = sim.seats[1].player, sim.rules.bot
+    assert p.health == hunt.droid(n, 'normal')['pips'] + HUNT_ACE_PIPS and p.wary
+    had = [bot.habit]
+    for _ in range(3):
+        p.invincible = 0
+        _hit(sim)
+        had.append(bot.habit)
+        assert (bot.patience == HUNT_QUICK_TAIL_FRAMES) == bot.has('quick')
+    assert all(a != b for a, b in zip(had, had[1:])) and set(had[1:]) <= set(HUNT_HABITS)
+
+
+def test_coming_up_you_drift_to_an_open_droid_and_not_to_one_that_can_dodge():
+    def off(ready):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 0, dash_ready=ready)
+        e._begin_ability('phase_shift')
+        e._rift_from, e.rift_path, e.rift_left, e.rise = 0.0, [], 60, HUNT_RISE_FRAMES
+        e.ability_timer = game.PHASE_ERUPT_FRAMES + 20
+        e.world_x = p.world_x - 60 - (p.vx - p.scroll_speed * game.FULL_SPEED_MULT * HUNT_RIFT_PACE) * -HUNT_RISE_FRAMES
+        x = e.world_x
+        hunt.HuntPad().rift(e, p, sim.world.platforms, [], sim.particles)
+        return e.world_x - x - e.vx
+    assert off(False) == pytest.approx(HUNT_RISE_PULL_PX) and off(True) == pytest.approx(0, abs=1e-6)
+
+
+def test_a_shot_or_a_trick_pressed_as_a_droid_goes_down_is_not_spent():
+    for key, move in ((SHOOT, 'shoot'), (TRICK, 'trick')):
+        sim = _hunt()
+        _settle(sim)
+        sim.seats[1].player.health = sim.rules.health = 1
+        _hit(sim)
+        _step(sim, key)
+        assert hunt.charges(sim.enemy)[move] >= 1
+
+
+def test_a_hunt_you_pressed_nothing_in_is_no_best_and_says_so():
+    H = _shell('idle', 3)
+    H.sim.rules.droids = 2
+    H.end_round()
+    assert not H.new_best and H.advice() == hunt_game.UNTRIED
+    H.sim.enemy.asked = 1
+    H.end_round()
+    assert H.new_best and H.advice() != hunt_game.UNTRIED
 
 
 def test_a_hard_hunts_droids_take_a_pip_more_than_the_same_ones_on_normal():

@@ -245,6 +245,11 @@ Clearing up: #38.
     A DASH that misses in a RAGE is free. A dodged DASH now costs 6 s, being shot as you wind up 4 s, and a shot at a droid that knows it 2 s.
     The best scripted player takes 11.7 on EASY, 9.4 on NORMAL, 8.5 on HARD; pressing blindly in turn 5.8, 4.9 and 2.9.
     Not done: the city's guns, which are next. Waits of 9 to 19 s between strikes still happen.
+  - Round 18: 7.7, a fail; the key marks are 8, 7 and 8. It would play again at once, but is less sure about tomorrow. Largest gap: you feel "efficient,
+    not frightening". It asks, in order, for a droid that acts afraid (looks back, stumbles on its last pip) and a screen that shows your power;
+    a droid less often above you (37% of the time); each button to matter more (dropping SHOOT or TRICK cost its player nothing); a stronger look for
+    PHASE SHIFT; and a named goal, coins and a city event. Bugs: the outline is back half a second to a second before the droid really dodges, so a
+    DASH then still lands; and two messages can still show at once. Nothing answered yet: round 19 starts here.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

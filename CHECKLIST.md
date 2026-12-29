@@ -100,8 +100,8 @@ Clearing up: #38.
     one it could not 75%; now 1% and 80%. What you do lasts longer: a CLEAN HIT (its dash spent, or from
     STEALTH) takes 2 pips and gives time, and more for each in a row. Gold brackets show when one is on.
     From its fifth droid the trap was still thrown at random; found and fixed the same day.
-  - Measured on NORMAL, by scripted players: pressing at random 5 droids, playing it well 9. The ranks were
-    moved to match (S is 11).
+  - Measured on NORMAL, by scripted players: pressing at random 2 droids, playing it well 7. The ranks were
+    moved to match (S is 8).
   - Check: play three or four hunts. Can you say why each DASH hit or missed? Do the lights over its head tell
     you what to do next? Does anything still feel random?
 
@@ -136,7 +136,12 @@ Clearing up: #38.
     a dodged DASH costs time; the last droids are fooled by STEALTH once; less time back as the droids go down, so a
     good hunt lasts about 2 min 15 s; the camera eases, and the next droid drops in from off the screen. Fixed: a takedown
     said less time than it gave, a droid's dash from your shot often went unsaid, and the TRICK tile looked ready
-    while a trick ran. Round 3 is next.
+    while a trick ran.
+  - Round 3: 7.5, a fail. It confirms the randomness is gone (a DASH the droid could dodge was dodged 101 times in 101) but
+    pressing blindly earned nearly as much as thinking. Answered: a DASH at no one costs 2 s and the run of clean hits;
+    the third clean hit in a row on takes 3 pips; STEALTH fools each droid once; a RAGE is good for one hit; later droids
+    ignore shots or hit back sooner, in a different order each hunt; one droid a hunt is worth double time. The
+    marks round the droid warn you early and never lie; you no longer blink out while staggered. Round 4 is next.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.
   - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.

@@ -1022,14 +1022,16 @@ VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this muc
 # ---- the HUNT: the chase from the other side (PLAY > HUNT, phantom_chase/hunt.py) ---------------
 # You are the Phantom and one droid runs from you.  How both move, jump, catch, stun and fall is the
 # chase's own, from the constants above: only what the hunt adds is here.
-HUNT_CLOCK_S = 40.0             # on the clock as a hunt begins...
-HUNT_CLEAN_S = 4.0              # ...given back for a CLEAN HIT (a plain hit gives none)...
-HUNT_CHAIN_S = 1.0              # ...this much more for each clean hit in a row...
+HUNT_CLOCK_S = 45.0             # on the clock as a hunt begins...
+HUNT_CLEAN_S = 2.0              # ...given back for a CLEAN HIT (a plain hit gives none)...
+HUNT_CHAIN_S = 2.5              # ...this much more for each clean hit in a row...
 HUNT_CHAIN_MAX = 5              # ...up to this many...
-HUNT_CLEAN_STEP_S = 0.5         # ...and this much less for each droid already down...
+HUNT_CLEAN_STEP_S = 0.25        # ...and this much less for each droid already down...
 HUNT_CLEAN_MIN_S = 1.0          # ...down to this
 HUNT_DODGED_S = 4.0             # ...and lost to a droid that dashes out of your DASH
-HUNT_TAKEDOWN_S = 10.0          # ...and for the first takedown...
+HUNT_COUNTERED_S = 2.0          # ...lost to its blaster as you wind up...
+HUNT_WHIFF_S = 2.0              # ...and to a DASH that meets no one
+HUNT_TAKEDOWN_S = 8.0          # ...and for the first takedown...
 HUNT_TAKEDOWN_STEP_S = 1.0      # ...this much less for each after it...
 HUNT_TAKEDOWN_MIN_S = 3.0       # ...down to this
 HUNT_PIPS = 3                   # what a droid can take
@@ -1044,6 +1046,11 @@ HUNT_DASH_REACH_PX = 150        # ...and from this far behind: what it gains, an
 HUNT_DASH_AFTER_FRAMES = 10     # ...and what you run into this soon after it, the dash still hit
 HUNT_DASH_LIFT = 9.0            # px a frame it rises after a droid open to it that has hopped
 HUNT_CLEAN_PIPS = 2             # a DASH on a droid that has spent its dash, or that cannot see you, and a PHASE SHIFT
+HUNT_STREAK = 3                 # from this many clean hits in a row each takes HUNT_STREAK_PIPS
+HUNT_STREAK_PIPS = 3
+HUNT_NOW_FRAMES = 24            # the marks round it say NOW only with this long left to act on them
+HUNT_SOON_PX = 300              # ...and are dim from this far behind an open one
+HUNT_BOUNTY_FROM, HUNT_BOUNTY_SPAN = 2, 3       # one droid of each hunt, among these after the first few, is worth double time
 HUNT_MISS_FRAMES = 45           # a dash that met no one: this long getting your breath back (PHANTOM_GETUP_SLOW)
 # Its run is the chase's, eased the same way as it closes; only its top is higher, for the ground a hit or
 # a stagger costs.  Measured 28 December: at the chase's 3x it was over 450 px behind for a third of a hunt.
@@ -1067,15 +1074,19 @@ HUNT_DROP_PX = 700              # the next droid drops in from this far up: over
 HUNT_PANIC_PX = 60              # ...and dashes whatever you are doing with you this near
 # The droids, in the order they come: what is new about each (shown), how well it is played
 # (bots.RUNNER), what it carries (the shop's levels), its pips and the colour it wears (the shop's
-# skins); a wary one STEALTH fools once.  None is faster than the last.
+# skins).  None is faster than the last.
 HUNT_DROIDS = (
     {'new': None, 'plays': 'easy', 'skin': 'cyan', 'kit': {'double_jump': 1}, 'pips': HUNT_PIPS},
     {'new': 'DASH', 'plays': 'easy', 'skin': 'green', 'kit': {'double_jump': 1, 'dash': 1}, 'pips': HUNT_PIPS + 1},
     {'new': 'BLASTER', 'plays': 'normal', 'skin': 'gold', 'kit': {'double_jump': 1, 'dash': 1, 'shoot': 1}, 'pips': HUNT_PIPS + 1},
     {'new': 'FASTER DASH', 'plays': 'normal', 'skin': 'ice', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 1}, 'pips': HUNT_PIPS + 1},
     {'new': 'TRAP', 'plays': 'normal', 'skin': 'pink', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'EXPERT', 'plays': 'hard', 'wary': True, 'skin': 'shadow', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'ARMOUR', 'plays': 'hard', 'wary': True, 'skin': 'chrome', 'kit': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}, 'pips': HUNT_PIPS + 2},
+    {'new': 'EXPERT', 'plays': 'hard', 'skin': 'shadow', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
+    {'new': 'ARMOUR', 'plays': 'hard', 'skin': 'chrome', 'kit': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}, 'pips': HUNT_PIPS + 2},
 )
+# After the TRAP droid each has a habit as well, dealt from the hunt's seed: 'cool', which never spends its dash on a shot; 'quick', which hits back this soon on its tail
+HUNT_HABITS = ('cool', 'quick')
+HUNT_HABITS_FROM = 5
+HUNT_QUICK_TAIL_FRAMES = 40
 HUNT_FIRST_DROID = {'easy': 0, 'normal': 1, 'hard': 3}      # which of them a hunt at each level begins with
-HUNT_RANKS = ((0, 'D'), (4, 'C'), (6, 'B'), (8, 'A'), (11, 'S'))     # the droids each rank takes
+HUNT_RANKS = ((0, 'D'), (2, 'C'), (4, 'B'), (6, 'A'), (8, 'S'))     # the droids each rank takes

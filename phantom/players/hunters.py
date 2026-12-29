@@ -4,8 +4,10 @@ and holds a person's keys, seeing what the droid does SEES_LATE frames after it 
     idle    holds nothing: what the chase does by itself
     mash    presses everything, whenever
     dasher  DASH the moment it is back and the droid is in reach, and nothing else
+    cycle   DASH, SHOOT and TRICK in turn, never looking, jumping what is in its way
     lit     any move that is lit, one every 0.8 s, jumping what is in its way
     stealth STEALTH whenever it can have it, and DASH from it, and nothing else
+    bait    SHOOT while its dash is lit and DASH once it is not, and nothing else
     hunter  plays it: draws out the droid's dash, dashes once it is spent or from STEALTH, winds up out
             of its blaster's range and picks the trick for the moment
 """
@@ -17,7 +19,7 @@ import pygame
 
 from phantom_chase import bots, hunt
 
-NAMES = ('idle', 'mash', 'dasher', 'lit', 'stealth', 'hunter')
+NAMES = ('idle', 'mash', 'dasher', 'cycle', 'lit', 'stealth', 'bait', 'hunter')
 SEES_LATE = 14                  # frames: a person's quarter of a second
 JUMP, BACK, DASH, SHOOT, TRICK = pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, hunt.SHOOT_KEY, hunt.TRICK_KEY
 
@@ -41,11 +43,15 @@ class Hunter:
         e, p, world = sim.enemy, sim.seats[1].player, sim.world
         self.clock += 1
         self.seen.append((p.world_x - e.world_x, e.y - p.y, p.can_dash and p.dash_cooldown <= 0, p.invincible > SEES_LATE,
-                          p.can_shoot and p.shot_ready, p.on_ground))
-        gap, up, its_dash, blinking, armed, standing = self.seen[0]
+                          p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p)))
+        gap, up, its_dash, blinking, armed, standing, mark = self.seen[0]
         if e.on_ground and e.vx > 1 and min(bots.gap_ahead(e, world.platforms),
                                             bots.wall_ahead(e, world.platforms, world.obstacles)) < 80:
             tap(JUMP, 6)
+        if self.name == 'cycle':
+            if self.clock % 40 == 0:
+                tap((DASH, SHOOT, TRICK)[self.clock // 40 % 3])
+            return bots.Held(self.fingers.held())
         reach = 30 < gap < 200
         if self.name == 'dasher':
             if reach:
@@ -56,6 +62,10 @@ class Hunter:
             lit = [k for k, share in zip((DASH, SHOOT, TRICK), (back['dash'], back['shoot'], back['trick'])) if share >= 1]
             if lit and self.clock % 48 == 0:
                 tap(rng.choice(lit))
+            return bots.Held(self.fingers.held())
+        if self.name == 'bait':
+            if 20 < gap < 260 and abs(up) < 50 and not blinking:
+                tap(SHOOT if its_dash else DASH) if its_dash or gap < 140 else None
             return bots.Held(self.fingers.held())
         if self.name == 'stealth':
             if e.current_ability == 'stealth':
@@ -73,9 +83,8 @@ class Hunter:
         gate = next((g for g in world.lasers if g.can_open and g.in_zone(e.world_x + e.width / 2)), None)
         also = {BACK} if gate is not None else set()    # a laser gate: held back on its strip, it powers down
         blind = hunt.unseen(e, p)
-        if blind or not its_dash:                       # open: from the reach of a dash, on its level
-            if 20 < gap < 140 and abs(up) < 50 and not blinking:
-                tap(DASH)
+        if mark == 'now':                               # the marks round it: a DASH lands clean
+            tap(DASH)
         busy = e.pounce_tell or e.pouncing or blinking or e.telegraph
         if its_dash and not blind and not busy and 60 < gap < 300 and abs(up) < 45 and self.clock % 20 == 0:
             tap(SHOOT)                                  # its dash is ready: a shot makes it spend it

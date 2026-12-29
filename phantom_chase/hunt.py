@@ -11,19 +11,22 @@ you have to close the rest yourself:
     SHOOT   the Phantom's shot, with its charge
     TRICK   the Phantom's tricks, in the order it uses them in the chase: STEALTH, RAGE, PHASE SHIFT;
             HOLDBACK and TRICK together pass on to the next.  Never the same one twice running.
-            STEALTH: it cannot see you.  RAGE: speed, and its blaster does nothing to you.
+            STEALTH: it cannot see you, until you have hit it from there once.  RAGE: speed until it lands a hit, and its blaster does nothing to you.
             PHASE SHIFT: up from under it, wherever it is
     JUMP, HOLDBACK  as the droid has them
 
 A hit takes a pip and throws you back, as in the chase.  The hunt is a duel over the droid's dash: a
 DASH while it has one is dodged and costs you time, a DASH once it is spent, or from STEALTH, is a CLEAN
-HIT and takes two, as a PHASE SHIFT does.  Only a dodged DASH costs you: a dash it spends on anything
-else of yours is a dash gone.  Only you can take its last pip, and that is a TAKEDOWN: time back on the
+HIT and takes two, as a PHASE SHIFT does.  What it dodges, what its
+blaster stops and a DASH at no one cost you time and your run of clean hits; a dash it spends on anything
+but your DASH is a dash gone.  Only you can take its last pip, and that is a TAKEDOWN: time back on the
 clock, your moves back, and the next droid, which plays better and carries one thing more -- never
 one that runs faster.  The hunt is over when the clock is.
 
 The droid is played by a bot holding a person's keys (HuntBot): it can do nothing a player cannot.
 """
+
+import random
 
 import pygame
 
@@ -32,6 +35,8 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S, HUNT_COUNTER_PX,
                                   HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
+                                  HUNT_BOUNTY_FROM, HUNT_BOUNTY_SPAN, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_NOW_FRAMES,
+                                  HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S,
                                   HUNT_DODGED_S, HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
                                   HUNT_FIRST_DROID, HUNT_LASER_GATE_CHANCE,
                                   HUNT_MISS_FRAMES, HUNT_NEXT_PX, HUNT_PANIC_PX, HUNT_PIPS, HUNT_RANKS,
@@ -43,6 +48,9 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
 FPS = 60
 SHOOT_KEY, TRICK_KEY = pygame.K_f, pygame.K_q
 HIT, TAKEDOWN, NEXT, MISS, TIRED, SHRUG = 'hit', 'takedown', 'next', 'miss', 'tired', 'shrug'
+# the seconds each thing that fails you costs; all of them end a run of clean hits
+COSTS = {'dodged': HUNT_DODGED_S, 'countered': HUNT_COUNTERED_S, 'short': HUNT_WHIFF_S, 'high': HUNT_WHIFF_S,
+         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S}
 YOURS = ('phantom', 'phantom_shot')         # what hurt it, when it was you
 
 
@@ -130,7 +138,7 @@ def trap_lit(seat):
 
 
 def unseen(e, p):
-    """You are in STEALTH, and it has not learnt to listen for you (HUNT_DROIDS' 'wary')."""
+    """You are in STEALTH, and this droid has not been hit from it before: each is fooled once."""
     return e.current_ability == 'stealth' and not getattr(p, 'wary', False)
 
 
@@ -142,6 +150,21 @@ def exposed(e, p):
 def in_reach(e, p):
     """A DASH begun now would get to *p*, if they both ran on."""
     return 0 < p.world_x - e.world_x < HUNT_DASH_REACH_PX and abs(p.y - e.y) < HUNT_DASH_REACH_Y and p.invincible <= HUNT_COIL_FRAMES
+
+
+def opening(e, p):
+    """'now' if a DASH begun within HUNT_NOW_FRAMES lands clean, 'soon' if you have only to get nearer, or None."""
+    if not dash_ready(e) or not exposed(e, p) or p.invincible > HUNT_COIL_FRAMES:
+        return None
+    if unseen(e, p):
+        left = e.ability_timer
+    elif getattr(p, 'tired', False):
+        left = HUNT_NOW_FRAMES
+    else:
+        left = p.dash_cooldown + max(0, PERFECT_READY_FRAMES - (p._since_ready if p.dash_cooldown <= 0 else 0))
+    if left < HUNT_NOW_FRAMES or not 0 < p.world_x - e.world_x < HUNT_SOON_PX:
+        return None
+    return 'now' if in_reach(e, p) else 'soon'
 
 
 def next_trick(e):
@@ -181,12 +204,14 @@ class HuntBot(bots.RunnerBot):
         neither, or TIRED       it can only run
 
     It answers no sooner than a person could (HUNT_REACT_FRAMES), and never to STEALTH: it cannot see
-    you, and vanishing is no threat yet.  A wary one is fooled by it once.  It does not fumble its jumps."""
+    you, and vanishing is no threat yet.  Hit from it, it listens for you: STEALTH fools each droid once.  It does not fumble its jumps."""
     TRAP_CHANCE = 0                     # never by itself: see __call__
     EDGE_DANGER_PX = EDGE_LAST_PX = -9999       # no one's screen to stay on
 
-    def __init__(self, level='normal', seed=0):
+    def __init__(self, level='normal', seed=0, habit=None):
         super().__init__(level, seed)
+        self.habit = habit
+        self.patience = HUNT_QUICK_TAIL_FRAMES if habit == 'quick' else HUNT_TAIL_FRAMES
         self.t = dict(self.t, miss=0.0, kit=1.0, shoot_at=0)
         self._rng = _NoDice()
         self.tired = self._could = self._dive = False
@@ -214,9 +239,9 @@ class HuntBot(bots.RunnerBot):
         if self._told >= HUNT_REACT_FRAMES[self.level] and 0 < gap < HUNT_READ_PX:
             if winding and not dash and can_shoot and gap < HUNT_COUNTER_PX:
                 self._fingers.tap(bots.SHOOT)
-            elif can_dash:
+            elif can_dash and (self.habit != 'cool' or dash or e.telegraph not in (None, 'stealth')):
                 self._fingers.tap(bots.DASH)
-        elif self._tail >= HUNT_TAIL_FRAMES and not dash:
+        elif self._tail >= self.patience and not dash:
             if trap_lit(seat):
                 if p.on_ground:
                     self._trap_frames, self._tail = 6, 0        # held back a moment, and thrown
@@ -232,6 +257,22 @@ class HuntBot(bots.RunnerBot):
 def droid(n, level):
     """The *n*th droid of a hunt at *level* (0 the first): {'new', 'plays', 'kit', 'pips'}."""
     return HUNT_DROIDS[min(len(HUNT_DROIDS) - 1, HUNT_FIRST_DROID[level] + n)]
+
+
+def habit(n, level, seed):
+    """The habit of the *n*th droid of the hunt of this *seed*, or None: each of HUNT_HABITS comes once
+    before any comes again."""
+    k = HUNT_FIRST_DROID[level] + n - HUNT_HABITS_FROM
+    if k < 0:
+        return None
+    order = list(HUNT_HABITS)
+    random.Random(f"habits:{seed}").shuffle(order)
+    return order[k % len(order)]
+
+
+def bounty(n, seed):
+    """The *n*th droid is the one of this hunt worth double time."""
+    return n == HUNT_BOUNTY_FROM + random.Random(f"bounty:{seed}").randrange(HUNT_BOUNTY_SPAN)
 
 
 def takedown_s(n):
@@ -274,7 +315,8 @@ class HuntRules:
     # ---- the droid in front of you -----------------------------------------------------------
     @property
     def kind(self):
-        return droid(self.droids, self.level)
+        return dict(droid(self.droids, self.level), habit=habit(self.droids, self.level, self.seed),
+                    bounty=bounty(self.droids, self.seed))
 
     def open(self, sim):
         """The first droid, where a chase begins: just in front of you."""
@@ -302,7 +344,7 @@ class HuntRules:
         p.health = p.max_health = self.health = kind['pips']
         p.invincible = self.fresh = FPS         # a moment to see it before it can be hit
         sim.seat = was
-        self.bot = HuntBot(kind['plays'], f"{self.seed}:{self.droids}")
+        self.bot = HuntBot(kind['plays'], f"{self.seed}:{self.droids}", kind['habit'])
         self.since = 0
         self.events.append((NEXT, self.droids))
 
@@ -362,7 +404,6 @@ class HuntRules:
             self._missed('baited', e)
         elif perfect and self._was['pounce']:
             self.dodged += 1
-            self.left -= round(HUNT_DODGED_S * FPS)
             self._missed('dodged', e)
         elif sim.counters > self._was['counters']:
             self._missed('countered', e)
@@ -370,15 +411,20 @@ class HuntRules:
             self._missed('zapped', e)
         elif p.health >= self.health:
             self._whiff(e, p)
+        for bolt in e.fireballs:                    # your shot, gone past it
+            if bolt.active and bolt.x - p.world_x > 25 and not getattr(bolt, 'told', False):
+                bolt.told = True
+                if not self._answered:
+                    self.events.append((MISS, 'wide', e.world_x, e.y))
         if p.health < self.health:
             yours, clean, bonus = p.last_hurt_by in YOURS, False, 0
             if yours:
                 clean = p.last_hurt_by == 'phantom' and (self._was['phase'] or bool(self._was['dash'] and self._was['clean']))
                 if clean:
-                    p.health -= HUNT_CLEAN_PIPS - 1
+                    p.health -= (HUNT_STREAK_PIPS if self.chain + 1 >= HUNT_STREAK else HUNT_CLEAN_PIPS) - 1
                 self.hits += 1
                 self.clean += clean
-                if e.current_ability == 'stealth' and self.kind.get('wary'):
+                if e.current_ability == 'stealth':
                     p.wary = True               # fooled once: it listens for you from now on
                 if clean:
                     self.chain += 1
@@ -395,6 +441,8 @@ class HuntRules:
                     was, sim.seat = sim.seat, sim.seats[1]
                     sim.respawn_past_gap()
                     sim.seat = was
+            if p.last_hurt_by == 'phantom' and e.rage_active:
+                e.interrupt()                                   # a RAGE is good for one hit
             if p.last_hurt_by == 'phantom':
                 e.pouncing = e.pounce_tell = e.getup = 0        # the dash found it: no breath lost
             if p.health <= 0:
@@ -408,8 +456,9 @@ class HuntRules:
 
     def _missed(self, why, e):
         self._near, self._dash = None, 0
-        if why in ('dodged', 'countered'):
+        if why in COSTS:
             self.chain = 0
+            self.left -= round(COSTS[why] * FPS)
         self.events.append((MISS, why, e.world_x, e.y))
 
     def _whiff(self, e, p):
@@ -427,7 +476,7 @@ class HuntRules:
     def _takedown(self, sim, e, p, clean, bonus):
         """Its last pip: time back, your moves back, and the next one ahead."""
         self.droids += 1
-        given = takedown_s(self.droids)
+        given = takedown_s(self.droids) * (2 if bounty(self.droids - 1, self.seed) else 1)
         self.left += round(given * FPS)
         self.events.append((TAKEDOWN, p.last_hurt_by, p.world_x, p.y, given + bonus, clean))      # all it gave: what is said
         self.fallen = p

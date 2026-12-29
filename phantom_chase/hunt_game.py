@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_DODGED_S, HUNT_DROIDS)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_STREAK, HUNT_WHIFF_S)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -37,17 +37,25 @@ TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", BLUE), 'phase_shift':
 # what is new about each droid (HUNT_DROIDS), as the rule to play it by
 NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTER': "IT SHOOTS IF YOU HANG ON ITS TAIL",
        'FASTER DASH': "ITS DASH IS BACK SOONER", 'TRAP': "IT THROWS A TRAP IF YOU HANG ON ITS TAIL",
-       'EXPERT': "STEALTH FOOLS IT ONCE", 'ARMOUR': "ONE MORE PIP"}
+       'EXPERT': "IT ANSWERS FASTER", 'ARMOUR': "ONE MORE PIP"}
+
+# ...and what its habit is (HUNT_HABITS), which is said instead
+HABITS = {'cool': "IT IGNORES YOUR SHOTS", 'quick': "IT HITS BACK SOONER ON ITS TAIL"}
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
-WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': ("SHOT AS YOU WOUND UP", RED), 'zapped': ("LASER GATE", RED),
-       'baited': ("IT SPENT ITS DASH", GOLD), 'short': ("TOO FAR", WHITE), 'high': ("IT WAS ABOVE YOU", WHITE),
-       'low': ("IT WAS BELOW YOU", WHITE), 'blinking': ("STILL BLINKING", WHITE)}
+WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
+       'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
+       'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE)}
 
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
          ('shoot', "SHOOT", 'shoot', GOLD, "A bolt, after a short charge. A droid close by dashes from it."),
-         ('trick', "TRICK", 'super', VIOLET, "STEALTH hides you, RAGE is fast and shotproof, PHASE SHIFT is from below."))
+         ('trick', "TRICK", 'super', VIOLET, "STEALTH fools each droid once, RAGE is shotproof, PHASE SHIFT is from below."))
+
+
+def next_words(kind):
+    """The rule to play a droid (HuntRules.kind) by."""
+    return ("WORTH DOUBLE TIME.  " if kind['bounty'] else "") + (HABITS.get(kind['habit']) or NEW[kind['new']])
 
 
 def level_of(settings):
@@ -110,7 +118,7 @@ def build_hunt(pa):
             self._bots, self.new_best = {}, False
             self._says, self._pops, self._rings, self._wrecks = [], [], [], []
             self._tick = self._hold = self._district = 0
-            self._trick_ran = (None, 0)
+            self._trick_ran, self._trick_on = (None, 0), None
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
             self.paused = False
             self.sound.play_music('game')
@@ -186,6 +194,12 @@ def build_hunt(pa):
             if was == INTRO and self.vs == PLAYING:
                 self.read = True
             if was == PLAYING:
+                e = self.sim.enemy
+                if e.current_ability != self._trick_on and e.current_ability == 'stealth' and not hunt.unseen(e, self.sim.seats[1].player):
+                    self._pops = [(self._tick, e.world_x, e.y - 150, "IT HEARS YOU NOW", WHITE)]
+                if e.current_ability not in (self._trick_on, None) and not self._says:
+                    self._say(*TRICKS[e.current_ability], 64)       # named as it begins, as the chase names one
+                self._trick_on = e.current_ability
                 self._news(self.sim.rules.events)
                 if getattr(self.sim, 'district', 0) != self._district:
                     self._enter(self.sim.district)
@@ -220,7 +234,7 @@ def build_hunt(pa):
                     self._pops = [(self._tick, x - 40, y - 150, "SHRUGGED OFF", BLUE)]
                 elif what == hunt.MISS:
                     why, x, y = rest
-                    if why != 'short' or not self._pops:
+                    if why not in ('short', 'wide') or not self._pops:
                         self._pops = [(self._tick, x, y - 150, *WHY[why])]
                 elif what == hunt.TAKEDOWN:
                     by, x, y, given, clean = rest
@@ -229,7 +243,7 @@ def build_hunt(pa):
                     self._rings.append((self._tick, x, y - 24, GOLD, 80))
                     self._wrecks.append((self._tick, x, y, self._pieces(self.sim.rules.fallen)))
                     self.particles.emit(x, y - 24, 12, WHITE, speed=(3, 9), life=(10, 20), size=(2, 4))
-                    self._say("TAKEDOWN", GOLD, 64, f"+{given:g} S     NEXT: {NEW[self.sim.rules.kind['new']]}")
+                    self._say("TAKEDOWN", GOLD, 64, f"+{given:g} S     NEXT: {next_words(self.sim.rules.kind)}")
 
         def clean_words(self):
             n = self.sim.rules.chain
@@ -292,6 +306,8 @@ def build_hunt(pa):
             stunned = e.stunned
             if self._hold or sim.rules.since <= HUNT_CATCH_STUN_FRAMES:
                 e.stunned = 0                       # its own catch's recoil: thrown back, and seen
+            elif e.stunned > 0:
+                e.stunned = e.stunned // 6 * 6 + 3  # held in its stun, not blinked out in it: it is you
             try:
                 e.draw(screen, cam_x, t)
             finally:
@@ -342,6 +358,8 @@ def build_hunt(pa):
                 tip = 20 if right else -20
                 gfx.polygon(screen, CYAN, [(at + tip, p.y - 40), (at, p.y - 54), (at, p.y - 26)])
                 return
+            if y < 150 and self.sim.rules.fresh > 0:
+                return                              # dropping in, past the banner
             n, w, colour = p.max_health, 18, pa.SKIN_COLOURS.get(p.skin_color, CYAN)
             e = self.sim.enemy
             left = x - (n * w + (n - 1) * 4) / 2
@@ -353,11 +371,11 @@ def build_hunt(pa):
                 share = 1.0 - min(1.0, p.dash_cooldown / max(1, p.dash_cooldown_now)) if p.dash_cooldown > 0 else 1.0
                 tired = getattr(p, 'tired', False)
                 share = 0.0 if tired else 1.0 if hunt.dash_lit(p) else min(share, 0.95)
-                word = outlined("TIRED" if tired else "DASH", 20, GOLD if tired else WHITE if share >= 1 else (130, 130, 155))
-                gfx.blit(screen, word, (x - word.get_width() / 2, y - 24))
-                bar = pygame.Rect(int(x - 22), int(y - 6), 44, 4)
+                word = outlined("TIRED" if tired else "DASH", 26, GOLD if tired else WHITE if share >= 1 else (130, 130, 155))
+                gfx.blit(screen, word, (x - word.get_width() / 2, y - 34))
+                bar = pygame.Rect(int(x - 30), int(y - 10), 60, 6)
                 gfx.rect(screen, INK, bar)
-                gfx.rect(screen, WHITE if share >= 1 else (130, 130, 155), (bar.x, bar.y, int(44 * share), 4))
+                gfx.rect(screen, WHITE if share >= 1 else (130, 130, 155), (bar.x, bar.y, int(60 * share), 6))
             if p.can_shoot:                         # its blaster: a gold round, filled while one is loaded
                 at = (int(left + n * (w + 4) + 7), int(y + 4))
                 gfx.circle(screen, INK, at, 8)
@@ -366,11 +384,13 @@ def build_hunt(pa):
                 at, lit = (int(left - 11), int(y + 4)), hunt.trap_lit(self.sim.seats[1])
                 gfx.circle(screen, INK, at, 8)
                 gfx.circle(screen, TRAP_COLOUR if lit else (80, 95, 60), at, 5, 0 if lit else 2)
-            if self.vs == PLAYING and hunt.dash_ready(e) and hunt.exposed(e, p) and hunt.in_reach(e, p):
-                box = pygame.Rect(int(x - 34), int(p.y - p.height - 10), 68, p.height + 18)     # now, and it lands clean
+            mark = hunt.opening(e, p) if self.vs == PLAYING else None
+            if mark:
+                box = pygame.Rect(int(x - 34), int(p.y - p.height - 10), 68, p.height + 18)     # bright: now, and it lands clean
+                rgb, thick = (GOLD, 4) if mark == 'now' else ((150, 132, 70), 2)
                 for cx, sx in ((box.left, 1), (box.right, -1)):
                     for cy, sy in ((box.top, 1), (box.bottom, -1)):
-                        gfx.lines(screen, GOLD, False, [(cx + 14 * sx, cy), (cx, cy), (cx, cy + 14 * sy)], 4)
+                        gfx.lines(screen, rgb, False, [(cx + 14 * sx, cy), (cx, cy), (cx, cy + 14 * sy)], thick)
 
         def _draw_marks(self, screen, cam_x):
             self._rings = [r for r in self._rings if self._tick - r[0] < 18]

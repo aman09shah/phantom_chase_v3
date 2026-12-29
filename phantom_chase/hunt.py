@@ -118,6 +118,11 @@ def dash_lit(p):
     return bool(p.can_dash and p.dash_cooldown <= 0 and p._since_ready >= PERFECT_READY_FRAMES and not getattr(p, 'tired', False))
 
 
+def trap_lit(seat):
+    """It has a trap in hand."""
+    return bool(getattr(seat.player, 'can_trap', False) and seat.trap_charge is not None and seat.trap_charge.ready)
+
+
 def exposed(e, p):
     """A DASH that lands on *p* now is a CLEAN HIT: its dash is spent, it is tired, or it cannot see you."""
     return e.current_ability == 'stealth' or (p.can_dash and not dash_lit(p) and p.dash_timer <= 0)
@@ -147,6 +152,13 @@ def refill(e):
 
 
 # ---- the droid -------------------------------------------------------------------------------------
+class _NoDice:
+    """What the runner bot rolls, in a hunt: whatever it may do, it does."""
+    @staticmethod
+    def random():
+        return 0.0
+
+
 class HuntBot(bots.RunnerBot):
     """The droid's player: versus's runner bot, with a person's hands and no dice.  The same move in the
     same place gets the same answer, so it can be learnt, and what it can do is lit over its head:
@@ -154,14 +166,18 @@ class HuntBot(bots.RunnerBot):
         its dash is lit         it dashes out of your DASH, RAGE or PHASE SHIFT, and from your shot
         its blaster is lit      it shoots you as you wind up a trick or a shot near it, and once you have
                                 hung on its tail for HUNT_TAIL_FRAMES
+        its trap is lit         it throws that instead, once you have hung on its tail
         neither, or TIRED       it can only run
 
     It answers no sooner than a person could (HUNT_REACT_FRAMES), and never to STEALTH: it cannot see
     you, and vanishing is no threat yet.  It does not fumble its jumps."""
+    TRAP_CHANCE = 0                     # never by itself: see __call__
+    EDGE_DANGER_PX = EDGE_LAST_PX = -9999       # no one's screen to stay on
 
     def __init__(self, level='normal', seed=0):
         super().__init__(level, seed)
         self.t = dict(self.t, miss=0.0, kit=1.0, shoot_at=0)
+        self._rng = _NoDice()
         self.tired = self._could = False
         self._told = self._tail = 0     # frames since what you are doing began; and spent on its tail
 
@@ -187,12 +203,16 @@ class HuntBot(bots.RunnerBot):
                 self._fingers.tap(bots.SHOOT)
             elif can_dash:
                 self._fingers.tap(bots.DASH)
-        elif self._tail >= HUNT_TAIL_FRAMES and can_shoot and not dash:
-            self._fingers.tap(bots.SHOOT)
-            self._tail = 0
+        elif self._tail >= HUNT_TAIL_FRAMES and not dash:
+            if trap_lit(seat):
+                if p.on_ground:
+                    self._trap_frames, self._tail = 6, 0        # held back a moment, and thrown
+            elif can_shoot:
+                self._fingers.tap(bots.SHOOT)
+                self._tail = 0
         if e.erupt_due is not None:             # a PHASE SHIFT's mark: seen in time with its dash in hand
             self._reads.setdefault(('mark', round(e.erupt_x), 0), can_dash)
-        self.t['dash_at'] = HUNT_PANIC_PX if sees and not dash else 0
+        self.t['dash_at'] = HUNT_PANIC_PX if can_dash and not dash else 0
         return super().__call__(sim, seat)
 
 
@@ -296,7 +316,7 @@ class HuntRules:
         e.dash_up = up if e.pouncing and 6 < up < 2 * HUNT_DASH_REACH_Y and exposed(e, p) else 0.0
         self._dash = HUNT_DASH_AFTER_FRAMES if e.pouncing else max(0, self._dash - 1)
         self._was = dict(dash=self._dash, clean=exposed(e, p),
-                         feint=e.shot_charge > 0 and not (e.pouncing or e.pounce_tell or e.telegraph),
+                         feint=e.shot_charge > 0 and not (e.pouncing or e.pounce_tell or e.telegraph not in (None, 'stealth')),
                          phase=e.phase_shift_active, counters=sim.counters, zaps=sim.laser_zaps)
 
     def after(self, sim, events):

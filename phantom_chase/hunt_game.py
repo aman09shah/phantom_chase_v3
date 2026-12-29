@@ -2,7 +2,7 @@
 The rules are phantom_chase/hunt.py's; this is versus's shell (versus_game.build) with no lobby, and
 the street is drawn as a chase's is.
 
-What it adds to the street is little: over the droid's head its pips, its dash and its blaster, and a
+What it adds to the street is little: over the droid's head its pips, its dash, its blaster and its trap, and a
 mark round it while a DASH would land clean; a word where something of yours failed, and why; the clock; and your three moves along the bottom, filling as they come back.  It writes one thing to
 the save, the best hunt at this level (hunt.record_best): no coins, no high score, no distance.
 """
@@ -13,6 +13,7 @@ import random
 import pygame
 
 from phantom_chase import districts, hunt, versus, versus_game
+from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_DODGED_S, HUNT_DROIDS)
@@ -34,7 +35,7 @@ TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", BLUE), 'phase_shift':
 
 # what is new about each droid (HUNT_DROIDS), as the rule to play it by
 NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTER': "IT SHOOTS IF YOU HANG ON ITS TAIL",
-       'FASTER DASH': "ITS DASH IS BACK SOONER", 'TRAP': "IT THROWS TRAPS WHEN YOU ARE NEAR",
+       'FASTER DASH': "ITS DASH IS BACK SOONER", 'TRAP': "IT THROWS A TRAP IF YOU HANG ON ITS TAIL",
        'EXPERT': "IT ANSWERS FASTER", 'ARMOUR': "ONE MORE PIP"}
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
@@ -355,6 +356,10 @@ def build_hunt(pa):
                 at = (int(left + n * (w + 4) + 7), int(y + 4))
                 gfx.circle(screen, INK, at, 8)
                 gfx.circle(screen, GOLD if p.shot_ready else (110, 100, 70), at, 5, 0 if p.shot_ready else 2)
+            if p.can_trap:                          # ...and its trap: a lime one, on the other side
+                at, lit = (int(left - 11), int(y + 4)), hunt.trap_lit(self.sim.seats[1])
+                gfx.circle(screen, INK, at, 8)
+                gfx.circle(screen, TRAP_COLOUR if lit else (80, 95, 60), at, 5, 0 if lit else 2)
             if self.vs == PLAYING and hunt.dash_ready(e) and hunt.exposed(e, p) and hunt.in_reach(e, p):
                 box = pygame.Rect(int(x - 34), int(p.y - p.height - 10), 68, p.height + 18)     # now, and it lands clean
                 for cx, sx in ((box.left, 1), (box.right, -1)):

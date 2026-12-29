@@ -1,0 +1,144 @@
+# The chase and the HUNT, side by side
+
+What makes the chase the chase, and where the HUNT stands on each. It picks what is worked on next.
+It never decides whether either one is fun: only people playing them do.
+
+**How it is kept**
+- Every line is **Same**, **Mirrored** (the same idea from the other side), **Different** (on purpose,
+  with the reason) or **Missing**. A gap is closed only when the line says what the player would gain.
+- At most 40 lines and 12 numbers. Only the **top three gaps** are worked on at a time.
+- `python tools/compare_modes.py` writes the numbers; `--pictures` takes the pictures again.
+- A weak spot of the chase is marked as one. The chase is never changed just to match: Aman decides.
+- An outside judge plays both and scores first, and reads this afterwards.
+- If two rounds of using it change nothing that can be felt in play, it goes.
+
+## The top three gaps now
+1. **Things on the street that matter to you** (12, 13, 18). Coins, power-ups and guns are the droid's or nobody's.
+2. **Something new arriving** (11, 18). The droids get better; the city around the hunt does not change with it.
+3. **Close calls** (22). The chase's best moment, getting away by a hair, has no answer in the hunt yet.
+
+## Aman's verdict
+| Said | Mode | Where it stands |
+|---|---|---|
+| 28 Dec: the droid "literally acts like a bot", the hunt is "random stuff happening" | Hunt | Remade on the chase's bodies, speeds and rules |
+| 29 Dec: "a good foundation to work with, still far away from being posted as an update" | Hunt | What the list below is for |
+| 29 Dec, what felt most unlike the chase: "the non-uniform behavior, the randomness", controls that "didn't really feel like they mattered for long", "random actions with no order" | Hunt | The droid's answers have no dice left in them (line 19). A DASH it could dodge landed 49% of the time and one it could not 75%; now 1% and 80%. Clean hits in a row build up. **To be played again** |
+
+## Movement and physics
+| | Essential | Chase | Hunt | |
+|---|---|---|---|---|
+| 1 | The droid's body | `Player`: run, jump, double jump, dash | The same `Player`, held by a bot through a person's keys | Same |
+| 2 | The Phantom's body | `ChaserEnemy`, played by the game | The same `ChaserEnemy`, played by you | Same |
+| 3 | You run by yourself | Always; HOLDBACK slows you | Always; HOLDBACK slows you | Same |
+| 4 | The dash | Fast, through danger, on a cooldown | The droid's own dash, after a short coil it can read | Mirrored |
+| 5 | The Phantom's top speed | 3 times its run when it is behind | 3.8 times | Different: you lose ground with every hit you land, and need it back |
+| 6 | Staggers | Full length | Half as long | Different: here it is you who cannot move |
+| 7 | The camera | On the droid, near the left | On both, the droid further right | Different: you need to see what you are chasing |
+
+## Rules
+| | Essential | Chase | Hunt | |
+|---|---|---|---|---|
+| 8 | What you want | Get as far as you can | Take down as many droids as you can | Mirrored |
+| 9 | What ends it | Your pips run out | The clock runs out | Different: a hunter is not in danger, so time is |
+| 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips and time, once its dash is spent, it is tired, or from STEALTH; more for each in a row | Mirrored |
+| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives | Mirrored, and thinner |
+
+## The street
+| | Essential | Chase | Hunt | |
+|---|---|---|---|---|
+| 12 | Coins | Yours to spend | The droid picks them up; they do nothing | Missing |
+| 13 | Power-ups | A choice of routes | The droid's only | Missing |
+| 14 | Walls, pits, spikes, pads | Yours to get past | The same street for both of you | Same |
+| 15 | Laser gates | HOLDBACK opens them | The same, or DASH through; a third as many | Different: you meet each one after the droid has |
+| 16 | Districts | Five looks, clear street as each begins | The same street and looks | Same |
+
+## Threats
+| | Essential | Chase | Hunt | |
+|---|---|---|---|---|
+| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, and you choose which | Mirrored |
+| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | None of them comes | Missing |
+| 19 | The other one hits back | The Phantom catches you | The droid's blaster, trap and perfect dash stagger you, by fixed rules lit over its head | Mirrored. The chase's Phantom picks its moments with some chance in it, but always winds up first |
+
+## Feel
+| | Essential | Chase | Hunt | |
+|---|---|---|---|---|
+| 20 | A hit lands | A blast, a blink, thrown back | A short hold, a ring, thrown back | Mirrored |
+| 21 | The end of someone | The run stops on you | The droid breaks apart and the next drops in | Mirrored |
+| 22 | A close call | It misses you by a hair, and you know | You miss by a hair and are told why | Missing: being told is not the same as feeling it |
+| 23 | Being chased, or chasing | It is behind you, often off the screen | It is always in front of you | Different |
+| 24 | You know why it went wrong | Not always said | A few words over your head | Different: **the chase is weaker here** |
+
+## Screen and sound
+| | Essential | Chase | Hunt | |
+|---|---|---|---|---|
+| 25 | What you are told | Pips, dash, ammo, distance, score, coins | Clock, droids, three moves, the droid's pips and dash over its head | Different: less to read |
+| 26 | The music | Its own in each district | Its own in each district | Same: missing until 29 Dec, found by this sheet |
+| 27 | Sounds | Its own for each event | The chase's, none of its own | Missing |
+
+## Coming back
+| | Essential | Chase | Hunt | |
+|---|---|---|---|---|
+| 28 | What a run earns | Coins, missions, characters | A best for each level | Missing |
+| 29 | A goal in sight | The next district, your best | Droids to the next rank | Mirrored |
+| 30 | Learning it | A tutorial | One page before the first hunt | Missing |
+
+## In numbers
+Lowest to highest of four scripted players in each mode, on NORMAL. Who is playing moves some of these more than
+the mode does, so read a difference only where the two ranges do not overlap. "Cannot act" counts the
+Phantom's staggers, its own recoil from a hit among them; the droid is never held.
+
+<!-- numbers: written by tools/compare_modes.py -->
+| | Chase | Hunt |
+|---|---|---|
+| Droid's speed, px a frame | 5.7 to 7.1 | 7.4 to 7.7 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 7.4 to 8.4 |
+| Usual gap between them, px | 179 to 240 | 148 to 223 |
+| Time both are on the screen | 68% to 79% | 98% to 100% |
+| Droid's jumps a minute | 25 to 76 | 50 to 55 |
+| Droid's dashes a minute | 1 to 12 | 5 to 10 |
+| Phantom's hits a minute | 4.2 to 4.7 | 5.8 to 10.9 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.0 to 11.9 |
+| Time the one you play cannot act | 0% | 13% to 16% |
+| Fastest camera move, px a frame | 12 to 22 | 22 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 40 to 45 |
+| Longest quiet spell between them, seconds | 8 to 13 | 3 to 5 |
+<!-- /numbers -->
+
+## In pictures
+Each is the first such moment of a scripted run on the same street, the chase on the left. The frames
+under it are 4 apart, about a fifteenth of a second.
+
+### Running
+| Chase | Hunt |
+|---|---|
+| ![Running, chase](chase-vs-hunt/running-chase.jpg) | ![Running, hunt](chase-vs-hunt/running-hunt.jpg) |
+| ![Running, chase, frames](chase-vs-hunt/running-chase-frames.jpg) | ![Running, hunt, frames](chase-vs-hunt/running-hunt-frames.jpg) |
+
+### A jump
+| Chase | Hunt |
+|---|---|
+| ![A jump, chase](chase-vs-hunt/jump-chase.jpg) | ![A jump, hunt](chase-vs-hunt/jump-hunt.jpg) |
+| ![A jump, chase, frames](chase-vs-hunt/jump-chase-frames.jpg) | ![A jump, hunt, frames](chase-vs-hunt/jump-hunt-frames.jpg) |
+
+### A hit
+| Chase | Hunt |
+|---|---|
+| ![A hit, chase](chase-vs-hunt/hit-chase.jpg) | ![A hit, hunt](chase-vs-hunt/hit-hunt.jpg) |
+| ![A hit, chase, frames](chase-vs-hunt/hit-chase-frames.jpg) | ![A hit, hunt, frames](chase-vs-hunt/hit-hunt-frames.jpg) |
+
+### A dodge: the droid's perfect dash
+| Chase | Hunt |
+|---|---|
+| ![A dodge: the droid's perfect dash, chase](chase-vs-hunt/dodge-chase.jpg) | ![A dodge: the droid's perfect dash, hunt](chase-vs-hunt/dodge-hunt.jpg) |
+| ![A dodge: the droid's perfect dash, chase, frames](chase-vs-hunt/dodge-chase-frames.jpg) | ![A dodge: the droid's perfect dash, hunt, frames](chase-vs-hunt/dodge-hunt-frames.jpg) |
+
+### A trick
+| Chase | Hunt |
+|---|---|
+| ![A trick, chase](chase-vs-hunt/trick-chase.jpg) | ![A trick, hunt](chase-vs-hunt/trick-hunt.jpg) |
+| ![A trick, chase, frames](chase-vs-hunt/trick-chase-frames.jpg) | ![A trick, hunt, frames](chase-vs-hunt/trick-hunt-frames.jpg) |
+
+### How it ends
+| Chase | Hunt |
+|---|---|
+| ![How it ends, chase](chase-vs-hunt/end-chase.jpg) | ![How it ends, hunt](chase-vs-hunt/end-hunt.jpg) |

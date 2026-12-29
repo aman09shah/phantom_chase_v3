@@ -1075,4 +1075,4 @@ HUNT_DROIDS = (
     {'new': 'ARMOUR', 'plays': 'hard', 'skin': 'chrome', 'kit': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}, 'pips': HUNT_PIPS + 2},
 )
 HUNT_FIRST_DROID = {'easy': 0, 'normal': 1, 'hard': 3}      # which of them a hunt at each level begins with
-HUNT_RANKS = ((0, 'D'), (3, 'C'), (5, 'B'), (7, 'A'), (10, 'S'))     # the droids each rank takes
+HUNT_RANKS = ((0, 'D'), (4, 'C'), (7, 'B'), (10, 'A'), (13, 'S'))     # the droids each rank takes

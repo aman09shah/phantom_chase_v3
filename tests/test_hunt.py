@@ -11,8 +11,8 @@ from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
-                                  HUNT_TAIL_FRAMES, HUNT_TRICK_FRAMES,
-                                  PHANTOM_BASE_SPEED)
+                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
+                                  PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
 
 Seat = game.Seat
 FPS = 60
@@ -48,6 +48,10 @@ def _put(sim, gap, dash_ready=True):
 def _step(sim, *held, droid=NO_KEYS):
     sim.step(1 / 60, [bots.Held(set(held)), droid])
     return sim.rules.events
+
+
+def _step_with(sim, you):
+    sim.step(1 / 60, [you(sim), sim.rules.keys(sim)])
 
 
 def _settle(sim, n=40):
@@ -132,18 +136,23 @@ def test_holdback_and_trick_pass_on_to_the_next_without_doing_one():
 
 # ---- the droid is a player ----------------------------------------------------------------------------
 
-def _dash_at_it(level, droids, dash_ready, stealth=False):
-    """The share of dashes from right behind it that hit, the droid played by its bot."""
+def _dash_at_it(level, droids, dash_ready, stealth=False, light_in=0, up=0, gap=120):
+    """The share of dashes from *gap* behind it that hit, the droid played by its bot: the light
+    over its head coming on *light_in* frames after you press, or the droid *up* px over you as you go."""
     hits = tries = 0
     for seed in range(12):
         sim = _hunt(level, seed, droids)
         _settle(sim)
-        e, p = _put(sim, 120, dash_ready)
+        e, p = _put(sim, gap, dash_ready)
         if stealth:
             e._begin_ability('stealth')
+        if light_in:
+            p._since_ready = PERFECT_READY_FRAMES - light_in
         tries += 1
         for f in range(HUNT_COIL_FRAMES + DASH_DURATION + 4):
             _clear(sim)
+            if up and f == HUNT_COIL_FRAMES:
+                p.y, p.vy, p.on_ground = e.y - up, -8.0, False
             hits += any(ev[0] in (hunt.HIT, hunt.TAKEDOWN) for ev in _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim)))
     return hits / tries
 
@@ -153,6 +162,15 @@ def test_a_good_droid_dashes_out_of_your_dash_unless_its_own_is_spent_or_it_cann
         assert _dash_at_it('normal', n, dash_ready=True) == 0
         assert _dash_at_it('normal', n, dash_ready=False) == 1
         assert _dash_at_it('normal', n, dash_ready=True, stealth=True) == 1
+
+
+def test_the_light_you_pressed_on_is_the_one_that_counts():
+    assert _dash_at_it('normal', 2, dash_ready=True, light_in=5) == 1
+    assert _dash_at_it('normal', 2, dash_ready=True, light_in=3, gap=50) == 1
+
+
+def test_your_dash_follows_an_open_droid_up_when_it_hops():
+    assert _dash_at_it('normal', 2, dash_ready=False, up=HUNT_DASH_REACH_Y) == 1
 
 
 def test_a_droid_hung_on_shoots_only_while_its_blaster_is_loaded_and_it_sees_you():
@@ -173,6 +191,49 @@ def test_a_droid_hung_on_shoots_only_while_its_blaster_is_loaded_and_it_sees_you
         return None
     assert shot() >= HUNT_TAIL_FRAMES - 1
     assert shot(loaded=False) is None and shot(stealth=True) is None
+
+
+def test_a_droid_with_a_trap_throws_it_once_you_have_hung_on_and_not_before():
+    def thrown(near=True):
+        sim = _hunt(droids=4)
+        _settle(sim)
+        for f in range(4 * HUNT_TAIL_FRAMES):
+            e, p = _put(sim, 120 if near else HUNT_TAIL_PX + 60, dash_ready=False)
+            e.attack_cooldown = 9
+            _clear(sim)
+            _step(sim, droid=sim.rules.keys(sim))
+            if not hunt.trap_lit(sim.seats[1]):
+                return f
+        return None
+    assert HUNT_TAIL_FRAMES <= thrown() < 2 * HUNT_TAIL_FRAMES
+    assert thrown(near=False) is None
+
+
+def test_the_droid_rolls_no_dice():
+    """The same street and the same moves of yours: whatever its seed, it answers them the same."""
+    def run(seed):
+        sim, you, path = _hunt(seed=5, droids=5), Hunter('lit', 1), []
+        sim.rules.bot = hunt.HuntBot('hard', seed)
+        for _ in range(900):
+            _step_with(sim, you)
+            p = sim.seats[1].player
+            path.append((round(p.world_x, 3), round(p.y, 3), p.health, p.dash_timer))
+        return path
+    assert run(1) == run(2)
+
+
+def test_a_droid_that_cannot_see_you_neither_shoots_as_you_wind_up_nor_counts_you_on_its_tail():
+    sim = _hunt(droids=1)
+    _settle(sim)
+    e, p = _put(sim, 120, dash_ready=False)
+    e._begin_ability('stealth')
+    for f in range(HUNT_TAIL_FRAMES):
+        _clear(sim)
+        _put(sim, 120, dash_ready=False)
+        e.attack_cooldown, e.ability_timer = 9, 60
+        e.shot_charge = 9
+        _step(sim, droid=sim.rules.keys(sim))
+        assert not p.fireballs and not sim.rules.bot._tail
 
 
 def test_a_droid_not_hit_for_long_enough_is_tired_and_open_until_it_is():
@@ -199,10 +260,13 @@ def test_clean_hits_in_a_row_give_more_until_one_of_yours_is_answered():
     assert sim.rules.chain == 0
 
 
-def test_a_droid_spooked_by_you_right_behind_it_is_not_when_you_are_in_stealth():
-    def spooked(stealth):
+def test_a_droid_spooked_by_you_right_behind_it_is_not_when_you_are_in_stealth_or_it_is_tired():
+    def spooked(stealth=False, tired=False):
         sim = _hunt(droids=3)
         _settle(sim)
+        if tired:
+            sim.rules.since = round(HUNT_DROUGHT_S * FPS)
+            _step(sim)
         for _ in range(60):
             e, p = _put(sim, 50)
             e.attack_cooldown = 9                       # close, and not catching it
@@ -213,7 +277,7 @@ def test_a_droid_spooked_by_you_right_behind_it_is_not_when_you_are_in_stealth()
             if sim.seats[1].player.dash_timer:
                 return True
         return False
-    assert spooked(False) and not spooked(True)
+    assert spooked() and not spooked(stealth=True) and not spooked(tired=True)
 
 
 def test_each_droid_carries_at_least_what_the_last_did():
@@ -313,6 +377,17 @@ def test_a_dodged_dash_costs_time_and_a_dash_spent_on_your_shot_costs_you_nothin
     sim = run(SHOOT, 'baited')
     assert sim.rules.baited == 1 and sim.rules.dodged == 0 and sim.enemy.stunned == 0
     assert HUNT_CLOCK_S * FPS - sim.rules.frames == sim.rules.left
+
+
+def test_a_dash_spent_on_your_shot_costs_you_nothing_with_stealth_coming_on_either():
+    sim = _hunt(droids=1)
+    _settle(sim)
+    e, p = _put(sim, 150)
+    p.charges = 0
+    for f in range(40):
+        _clear(sim)
+        _step(sim, *([SHOOT] if f < 2 else []), *([TRICK] if f in (1, 2) else []), droid=sim.rules.keys(sim))
+    assert sim.rules.baited == 1 and sim.rules.dodged == 0
 
 
 def test_a_dash_that_meets_no_one_says_why():

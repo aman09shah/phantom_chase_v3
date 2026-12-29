@@ -148,6 +148,7 @@ class RunnerBot:
     CAUGHT_PX = 90                  # the Phantom this close behind: the Reversal, if it is full
     SMASH_PX = 70                   # a bulkhead this near: Breakthrough
     DODGE_BASE, DODGE_KIT = 0.25, 0.6   # a cast it reads is dodged this often, and more with its kit
+    TRAP_CHANCE = 0.03                  # a trap in hand is thrown this often a frame, with all its kit
     VENT_BASE = 0.3                     # a vent that would turn on the Phantom is ridden this often, all of them with all its kit
 
     def __init__(self, level='normal', seed=0):
@@ -314,7 +315,7 @@ class RunnerBot:
             if self._trap_frames == 2:
                 fingers.tap(SHOOT)
         elif (getattr(p, 'can_trap', False) and seat.trap_charge is not None and seat.trap_charge.ready
-              and p.on_ground and 0 < gap < 320 and rng.random() < 0.03 * t['kit']):
+              and p.on_ground and 0 < gap < 320 and rng.random() < self.TRAP_CHANCE * t['kit']):
             self._trap_frames = 6
 
         # rivals: one close behind, with the Phantom further back, gets a shot (it fires backward)

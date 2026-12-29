@@ -90,26 +90,36 @@ Clearing up: #38.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
 
-- [ ] **#67 HUNT feels random: make it follow rules you can learn**: IN PROGRESS, asked 29 Dec
+- [ ] **#67 HUNT feels random: make it follow rules you can learn**: NEEDS YOU (play), asked 29 Dec
   - Asked: what felt most unlike the chase was the "non-uniform behavior, the randomness". There were a
     few controls but they "didn't really feel like they mattered for long. It was random actions with
     no order".
-  - Done: being worked on, ahead of the judge's list. In the build you played, a dash hit 38% of the time
-    when the droid could dodge it and 49% when it could not.
-  - Check: nothing yet.
+  - Done: the droid rolls no dice any more. What it can answer with is lit over its head: DASH lit, it dashes
+    out of yours; the gold light (blaster) or the lime one (trap), it uses it if you hang on its tail; none lit, or
+    TIRED, it can only run. It never answers STEALTH. A DASH it could dodge landed 49% of the time and
+    one it could not 75%; now 1% and 80%. What you do lasts longer: a CLEAN HIT (its dash spent, or from
+    STEALTH) takes 2 pips and gives time, and more for each in a row. Gold brackets show when one is on.
+    From its fifth droid the trap was still thrown at random; found and fixed the same day.
+  - Measured on NORMAL, by scripted players: pressing at random 6 droids, playing it well 14. The ranks were
+    moved up to match (S is 13).
+  - Check: play three or four hunts. Can you say why each DASH hit or missed? Do the lights over its head tell
+    you what to do next? Does anything still feel random?
 
-- [ ] **#66 The chase and the hunt compared side by side, kept up to date**: IN PROGRESS (you said yes, with the guards), asked 29 Dec
+- [ ] **#66 The chase and the hunt compared side by side, kept up to date**: NEEDS YOU (read), asked 29 Dec
   - Asked: you said HUNT is now a good foundation, still far from an update. Your idea: write down the
     essentials the chase has that the hunt should have too, and compare the two in words, in pictures, in
     physics and in code, so we always know where each stands. It may help the chase as well. You asked
-    for my own thoughts on it first.
-  - Done: noted, and both modes measured for the answer. Nothing built yet. You then asked for its flaws
-    (29 Dec). The rules that came out of them: fun is judged by people playing, never by the sheet; every
-    line is Same, Mirrored, Different on purpose or Missing, and closing a gap is never a goal in itself;
-    numbers come from several scripted players and are shown as a range; at most 40 lines, about 10
-    numbers, top three gaps only; a change to the chase is proposed to you, never made to match; if
-    two rounds of using it change nothing you can feel, it is dropped.
-  - Check: nothing yet.
+    for my own thoughts, then its flaws, then said yes to the guards against them.
+  - Done: `docs/chase-vs-hunt.md`: 30 lines, 12 numbers, six pairs of matched pictures with their frames, the top three
+    gaps, and your own verdicts in a table of their own. `python tools/compare_modes.py` measures it again. It has already
+    found one thing: HUNT never changed its music with the district; now it does.
+  - The guards: fun is judged by people playing, never by the sheet; every line is Same, Mirrored, Different on
+    purpose or Missing, and closing a gap is never a goal in itself; numbers are ranges over several scripted players;
+    at most 40 lines, about 12 numbers, top three gaps only; a change to the chase is proposed to you, never
+    made to match; if two rounds of using it change nothing you can feel, it is dropped.
+  - Correction: I told you both of them are on the screen 57% of the time in the chase. That was a newcomer's
+    slowed Phantom. For a player past the first runs it is 68 to 79%.
+  - Check: read the top three gaps. Are they the three you would pick?
 
 - [ ] **#65 HUNT judged again, on new marks**: IN PROGRESS, asked 28 Dec
   - Asked: start the judge rounds on the new HUNT, with the two changes to the marking: a key mark for
@@ -119,8 +129,8 @@ Clearing up: #38.
   - Done: the new marking sheet and tools. Nine marks: Same game, Fantasy and Decisions (the key three),
     The droid, Mastery, Feel frame by frame, Display, Arc and return, Clarity. The judge must bring at
     least 12 HUNT screenshots, 4 of the chase, and 5 film strips.
-  - Round 1: 6.4, a fail. Biggest finding: careful play earned no more than mashing. The fixes for it are
-    being made and are not in the game you have yet.
+  - Round 1: 6.4, a fail. Biggest finding: careful play earned no more than mashing. It is
+    fixed: careful play now takes over twice the droids. Round 2 is next.
   - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.
 
 - [ ] **#64 HUNT is wrong at its core: make it play like the normal chase**: NEEDS YOU (play), asked 28 Dec (replaces the judge rounds in #60)

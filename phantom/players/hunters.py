@@ -48,8 +48,8 @@ class Hunter:
         e, p, world = sim.enemy, sim.seats[1].player, sim.world
         self.clock += 1
         self.seen.append((p.world_x - e.world_x, e.y - p.y, p.can_dash and p.dash_cooldown <= 0, p.invincible > SEES_LATE,
-                          p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p), p.dash_cooldown, e.buried, hunt.cue(e, p)))
-        gap, up, its_dash, blinking, armed, standing, mark, bar, dived, cue = self.seen[0]
+                          p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p), p.dash_cooldown, e.buried, hunt.cue(e, p), hunt.aiming(p)))
+        gap, up, its_dash, blinking, armed, standing, mark, bar, dived, cue, aimed = self.seen[0]
         if e.on_ground and e.vx > 1 and min(bots.gap_ahead(e, world.platforms),
                                             bots.wall_ahead(e, world.platforms, world.obstacles)) < 80:
             tap(JUMP, 6)
@@ -82,7 +82,9 @@ class Hunter:
         if self.name == 'marks':                        # the cue over the first droids, and then what it taught
             if sim.rules.marked:
                 if cue:
-                    tap({'dash': DASH, 'shoot': SHOOT, 'trick': TRICK}[cue])
+                    tap({'dash': DASH, 'shoot': SHOOT, 'trick': TRICK, 'jump': JUMP}[cue])
+            elif aimed and e.on_ground:
+                tap(JUMP, 6)                            # as it was told to
             elif not its_dash and 30 < gap < 150 and abs(up) < HUNT_DASH_REACH_Y and not blinking:
                 tap(DASH)
             elif its_dash and 60 < gap < 300 and back['shoot'] >= 1 and back['dash'] > 0.8:
@@ -121,7 +123,9 @@ class Hunter:
             tap(DASH)
         busy = e.pounce_tell or e.pouncing or blinking or e.telegraph
         safe = not armed or gap > hunt.HUNT_COUNTER_PX + 20      # out of its blaster's way
-        cool = sim.rules.bot.has('cool')        # said as it arrived: it ignores shots
+        cool = hunt.shot_wise(p)                # said as it arrived, or as it learnt it: no shot draws its dash
+        if aimed and e.on_ground and e.pounce_tell == 0 and not e.pouncing:
+            tap(JUMP, 6)                                # it takes aim: over its shot
         if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
                 and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it

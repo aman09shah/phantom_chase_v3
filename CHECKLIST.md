@@ -220,7 +220,13 @@ Clearing up: #38.
     the droid, with an outline left where it was, and one that was close says JUST SHORT; a cue stays up long enough to read; a quarry
     now ignores shots as well as STEALTH, so tricks are needed (and is no longer a pip tougher); a droid with two habits is announced with
     what to do about both; the buttons go dark when the clock is out; a droid over the top of the screen keeps its lights. The best scripted player
-    takes 11.1 on EASY, 8.2 on NORMAL, 6.8 on HARD. Not answered, waiting for Aman: coins and missions in a hunt. Round 15 is next.
+    takes 11.1 on EASY, 8.2 on NORMAL, 6.8 on HARD. Not answered, waiting for Aman: coins and missions in a hunt.
+  - Round 15: 7.6, a fail; the key marks are 8, 8 and 7. Its best finding: you were stopped dead about nine times a minute with no word why, which
+    may be much of what felt random. Answered: the rubble of walls the droid breaks no longer trips you; on its tail the droid takes aim for
+    half a second first, with a line you can see, and JUMP goes over the shot; everything that holds you is said. SHOOT then DASH answered nearly every
+    droid: a shot now draws each droid's dash out once, then it jumps it. SHOOT at a droid with no dash always keeps it down. The result card
+    keeps one of each of the eight droids, taken or still to take. The best scripted player takes 10.2 on EASY, 9.1 on NORMAL, 7.2 on HARD.
+    Not answered, waiting for Aman: one of the city's guns in each district, and a daily hunt. Round 16 is next.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

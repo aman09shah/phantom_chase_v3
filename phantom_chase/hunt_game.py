@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_MARKED_DROIDS, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_MARKED_DROIDS, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -43,7 +43,7 @@ RANK_RGB = {'D': (170, 170, 195), 'C': (120, 220, 160), 'B': CYAN, 'A': GOLD, 'S
 TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", BLUE), 'phase_shift': ("PHASE SHIFT", ICE)}      # each the colour your body turns
 
 # what is new about each droid (HUNT_DROIDS), as the rule to play it by
-NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTER': "IT SHOOTS IF YOU HANG ON ITS TAIL",
+NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTER': "HANG ON ITS TAIL AND IT SHOOTS: JUMP AS IT AIMS",
        'FASTER DASH': "ITS DASH IS BACK SOONER", 'TRAP': "IT THROWS A TRAP IF YOU HANG ON ITS TAIL",
        'EXPERT': "IT ANSWERS FASTER", 'ARMOUR': "ONE MORE PIP"}
 
@@ -59,6 +59,8 @@ HABIT_RGB = {None: (255, 200, 90), 'cool': (130, 215, 255), 'quick': (255, 150, 
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
        'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'close': (f"JUST SHORT  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
+       'wise': ("IT KNOWS YOUR SHOT: JUMPED", WHITE), 'held': ("IT JUMPED: ITS DASH STAYS DOWN", GOLD), 'shot': ("SHOT ON ITS TAIL: JUMP AS IT AIMS", RED),
+       'shotback': ("IT SHOT BACK", RED), 'slammed': ("DOWNDRAFT", RED), 'spiked': ("SPIKES", RED), 'shield': ("ITS SHIELD TOOK IT", RED),
        'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'clear': (f"IT DASHED CLEAR  -{HUNT_CLEAR_S:g} S", RED),
        'behind': (f"YOU CAME UP BEHIND IT  -{HUNT_CLEAR_S:g} S", WHITE), 'ahead': (f"YOU CAME UP AHEAD OF IT  -{HUNT_CLEAR_S:g} S", WHITE)}
 
@@ -72,11 +74,11 @@ TIPS = {'D': "ITS DASH LIT, IT DODGES YOURS: SHOOT, AND DASH ONCE IT HAS SPENT I
 UNTRIED = "RUNNING INTO IT IS NOT ENOUGH: DASH, SHOOT AND TRICK ARE YOURS TO PRESS"
 
 # what the cue over the first droids says to do (hunt.cue), after the button it is on; TRICK's is its trick's name
-CUES = {'dash': ("DASH NOW", GOLD), 'shoot': ("SHOOT: DRAW ITS DASH OUT", GOLD)}
+CUES = {'jump': ("JUMP ITS SHOT", RED), 'dash': ("DASH NOW", GOLD), 'shoot': ("SHOOT: DRAW ITS DASH OUT", GOLD)}
 
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
-         ('shoot', "SHOOT", 'shoot', GOLD, "Its dash lit, a droid spends it on this. Its dash spent, a hit keeps it down."),
+         ('shoot', "SHOOT", 'shoot', GOLD, "Each droid spends its dash on this once. Its dash spent, this keeps it down."),
          ('trick', "TRICK", 'super', VIOLET, "STEALTH: once a droid. RAGE beats a dodge. PHASE SHIFT: again, to come up."))
 
 
@@ -160,6 +162,7 @@ def build_hunt(pa):
             self._stag = 0                          # the longest left of the stagger you are in
             self._cue, self._cue_from = (-99, 'dash'), -99      # when a cue was last up, and which; and since when
             self._dive, self._feet = None, 0.0      # (tick, from how high): on your way under the street
+            self._arts, self.first_taken = {}, set()
             self._ghosts = []                       # (tick, x, y, outline): where a droid your DASH missed was
             self._claws = []                        # (tick, x, y): where it was, clawed at
             self._met = set()                       # the habits told of this hunt
@@ -314,13 +317,15 @@ def build_hunt(pa):
                     self._pops = [(self._tick, x - 40, y - 150, "SHRUGGED OFF", BLUE)]
                 elif what == hunt.MISS:
                     why, x, y = rest
+                    if self.sim.seats[1].player.y < 0 and why == 'baited':
+                        continue                    # over the top of the screen: nothing you saw
                     near = why in ('short', 'close', 'high', 'low', 'blinking') and not self.sim.enemy.phase_shift_active and self.sim.rules.missed_at
                     if near:
                         self._ghosts = [(self._tick, *near, self._outline(self.sim.seats[1].player))]
                     if why == 'dodged':
                         self._skid = self._tick
                         self._claws.append((self._tick + HUNT_DASH_AFTER_FRAMES, y))
-                    if why not in ('short', 'wide', 'jumped') or all(self._tick - m[0] >= 34 for m in self._pops):
+                    if why not in ('short', 'wide', 'jumped', 'wise') or all(self._tick - m[0] >= 34 for m in self._pops):
                         words, colour = WHY[why]
                         words += self._now() if why == 'baited' else ''
                         if self.sim.rules.last is not None and why in hunt.COSTS:
@@ -422,6 +427,7 @@ def build_hunt(pa):
             self.result, self.before = rules.over, hunt.best(self.stats, self.level)
             played = getattr(self.sim.enemy, 'asked', 0) > 0           # a best is played for
             self.new_best = played and hunt.record_best(self.stats, self.level, rules.droids, rules.hits)
+            self.first_taken = hunt.record_taken(self.stats, rules.took_down)
             pa.Game._save(self, bank_coins=False)   # versus never saves; the hunt keeps its best
             self.sim.enemy.stunned = 0
             self._says = []
@@ -543,8 +549,8 @@ def build_hunt(pa):
                 tip = 20 if right else -20
                 gfx.polygon(screen, CYAN, [(at + tip, p.y - 40), (at, p.y - 54), (at, p.y - 26)])
                 return
-            if self.vs == ROUND_OVER:
-                return                              # TIME!
+            if self.vs in (ROUND_OVER, MATCH_OVER):
+                return                              # TIME!, and the card after it
             if p.y < 0:                             # over the top of the screen: where it will come down
                 gfx.polygon(screen, CYAN, [(x, 84), (x - 14, 104), (x + 14, 104)])
             n, w, colour = p.max_health, 18, pa.SKIN_COLOURS.get(p.skin_color, CYAN)
@@ -584,6 +590,8 @@ def build_hunt(pa):
                 gfx.circle(screen, INK, at, 8)
                 gfx.circle(screen, TRAP_COLOUR if lit else (80, 95, 60), at, 5, 0 if lit else 2)
             self._draw_cue(screen, x, y, e, p)
+            if hunt.aiming(p) and self.vs == PLAYING:
+                self._draw_aimed(screen, x, e, p, cam_x)
             mark = hunt.opening(e, p) if self.vs == PLAYING and self.sim.rules.marked else None
             if mark:
                 box = pygame.Rect(int(x - 34), int(p.y - p.height - 10), 68, p.height + 18)     # bright: now, and it lands clean
@@ -591,6 +599,16 @@ def build_hunt(pa):
                 for cx, sx in ((box.left, 1), (box.right, -1)):
                     for cy, sy in ((box.top, 1), (box.bottom, -1)):
                         gfx.lines(screen, rgb, False, [(cx + 14 * sx, cy), (cx, cy), (cx, cy + 14 * sy)], thick)
+
+        def _draw_aimed(self, screen, x, e, p, cam_x):
+            """It has turned to shoot you: a line from its blaster to you, closing up as the shot comes."""
+            k = 1 - hunt.aiming(p) / (HUNT_AIM_FRAMES + 1)
+            gun, you = (x - 22, p.y - p.height // 2), (e.world_x - cam_x + 18, p.y - p.height // 2)
+            for side in (-1, 1):
+                off = side * 22 * (1 - k)
+                gfx.line(screen, RED, gun, (you[0], you[1] + off), 2 + (k > 0.7))
+            gfx.circle(screen, GOLD, gun, int(4 + 7 * k))
+            gfx.circle(screen, WHITE, gun, int(2 + 4 * k))
 
         def _draw_cue(self, screen, x, y, e, p):
             """For the first droids, the button to press now, over its lights: held a moment, so it can be read."""
@@ -604,7 +622,7 @@ def build_hunt(pa):
             if move != shown or self._tick - last > 2:
                 self._cue_from = self._tick
             self._cue = (self._tick, move)
-            word, action, colour = next((w, a, c) for m, w, a, c, _ in MOVES if m == move)
+            word, action, colour = next(((w, a, c) for m, w, a, c, _ in MOVES if m == move), (None, 'jump', RED))
             said, colour = CUES[move] if move != 'trick' else self.move_word(move, word, colour)
             key, words = text_surface(self._button(0, action), 24, WHITE), text_surface(said, 26, colour)
             w = key.get_width() + words.get_width() + 34
@@ -787,11 +805,36 @@ def build_hunt(pa):
             words = max(cost, key=cost.get)
             return words if cost[words] >= 3 else TIPS[hunt.rank(rules.droids)]
 
+        def _droid_art(self, skin, known):
+            """A droid standing, in *skin*'s colours, or only its shape while it has never been taken."""
+            key = (skin, known)
+            if key not in self._arts:
+                p, art = self.sim.seats[1].player, gfx.surface((64, 76), pygame.SRCALPHA)
+                was = p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost
+                p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost = 70, 0, 0, skin, 0, 0.0
+                p.draw(art, p.world_x - 32, 0, blink=False)
+                p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost = was
+                if not known:
+                    art = pygame.mask.from_surface(art).to_surface(setcolor=(52, 50, 78, 255), unsetcolor=(0, 0, 0, 0))
+                self._arts[key] = art
+            return self._arts[key]
+
+        def _draw_wall(self, screen, y):
+            """One of each droid there is, over every hunt played: taken, how often; or still to take."""
+            all_of, n = hunt.taken(self.stats), len(hunt.WALL)
+            for k, skin in enumerate(hunt.WALL):
+                x = WIDTH / 2 + (k - (n - 1) / 2) * 96
+                art = self._droid_art(skin, bool(all_of[skin]))
+                gfx.blit(screen, art, (x - 44, y - 42))
+                new = skin in self.first_taken
+                word = text_surface("NEW" if new else str(all_of[skin]) if all_of[skin] else "?", 26, GOLD if new else (225, 225, 238) if all_of[skin] else (110, 108, 140))
+                gfx.blit(screen, word, (x + 14, y - word.get_height() / 2))
+
         def _draw_match_over(self, screen):
             gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))
             rules = self.sim.rules
-            w, h = 860, 420
-            x, y = WIDTH // 2 - w // 2, 90
+            w, h = 860, 474
+            x, y = WIDTH // 2 - w // 2, 66
             gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 232), 14), (x, y))
             got, up = hunt.rank(rules.droids), hunt.next_rank(rules.droids)
             letter = outlined(got, 220, RANK_RGB[got])
@@ -813,6 +856,7 @@ def build_hunt(pa):
             gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, y + 296))
             word = text_surface(self.advice(), 24, (225, 225, 238))
             gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, y + 352))
+            self._draw_wall(screen, y + 432)
             words = dict(self.RESULT_ITEMS)
             for key, rect, ok in self._result_items():
                 self._draw_button(screen, rect, words[key], key == self.focus, ok)

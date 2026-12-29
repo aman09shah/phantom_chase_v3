@@ -36,7 +36,7 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
                                   HUNT_BOUNTY_FROM, HUNT_BOUNTY_SPAN, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX, HUNT_LEDGE_FRAMES,
-                                  HUNT_CLIMB_FRAMES, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES,
+                                  HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_HELD_S, HUNT_LAST_S, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES,
                                   HUNT_NOW_FRAMES, HUNT_PHASE_WAIT_FRAMES, HUNT_VERDICT_FRAMES,
                                   HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S,
                                   HUNT_DODGED_S, HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
@@ -52,7 +52,7 @@ SHOOT_KEY, TRICK_KEY = pygame.K_f, pygame.K_q
 HIT, TAKEDOWN, NEXT, MISS, TIRED, SHRUG, TOOK, LAST = 'hit', 'takedown', 'next', 'miss', 'tired', 'shrug', 'took', 'last'
 # the seconds each thing that fails you costs; all of them end a run of clean hits
 COSTS = {'dodged': HUNT_DODGED_S, 'countered': HUNT_COUNTERED_S, 'short': HUNT_WHIFF_S, 'high': HUNT_WHIFF_S,
-         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S, 'wide': 0.0}
+         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S, 'held': HUNT_HELD_S, 'wide': 0.0}
 YOURS = ('phantom', 'phantom_shot')         # what hurt it, when it was you
 
 
@@ -321,11 +321,24 @@ class HuntRules:
         self._waited = 0                            # ...and that a PHASE SHIFT has held under it
         self._near = None                           # the nearest your dash has come: (px off, how far above you)
         self.health = HUNT_PIPS
+        self.given, self.paid = 0, False            # what the last clean hit gave, and whether it was a bait's
         self._still, self._x = 0, None              # frames you have been stopped, and where
         self._owed = 0                              # a dodged DASH's stagger, served once its lunge has been seen
+        self._bait = 0                              # frames left in which a clean DASH is paid for the bait
         self._throw = 0                             # frames a clean hit has yet to throw the droid on
         self.struck = False                         # this droid has been hit by you
         self.last = None                            # frames left to finish it in, the clock out (HUNT_LAST_S)
+
+    @property
+    def marked(self):
+        """The marks round the droid are shown: for the first few of a hunt, to learn by."""
+        return self.droids < HUNT_MARKED_DROIDS
+
+    def _give(self, seconds):
+        """Time back, as much as the clock has room for: the whole seconds it took."""
+        given = max(0, min(int(seconds), int(HUNT_CLOCK_MAX_S - self.left / FPS)))
+        self.left += given * FPS
+        return given
 
     @property
     def clock(self):
@@ -412,6 +425,8 @@ class HuntRules:
 
     def _under(self, sim, e, p):
         """A PHASE SHIFT about to come up under a droid that cannot answer it waits for it to land."""
+        if e.erupting and not self.bot._dive:
+            e.world_x = e.erupt_x = p.world_x           # with no dash to be clear by, it is caught wherever it steps
         if e.erupt_due is None:
             self._waited, self._ledge = 0, False
         elif (e.erupt_due == 1 and not self.bot._dive and self._waited < HUNT_PHASE_WAIT_FRAMES
@@ -479,6 +494,7 @@ class HuntRules:
         e, p = sim.enemy, sim.seats[1].player
         e.announce_timer = 0                        # the banner that warns a runner: you know what you did
         self.since += 1
+        self._bait = max(0, self._bait - 1)
         self.fresh = max(0, self.fresh - 1)
         perfect = events[sim.seats[1]]['perfect']
         self._answered = self._answered and p.dash_timer > 0
@@ -491,6 +507,7 @@ class HuntRules:
                     self._was['winding'] or self.bot.habit == 'jumpy')):
             self._answered = True
             self.baited += 1
+            self._bait = HUNT_BAIT_FRAMES
             self._missed('baited', e)
         elif perfect and self._was['pounce'] and e.rage_active:
             e.stunned = e.pounce_tell = e.pouncing = e.pounce_cooldown = 0      # nothing stops a RAGE: again, at once
@@ -527,7 +544,10 @@ class HuntRules:
             if yours:
                 clean = p.last_hurt_by == 'phantom' and (self._was['phase'] or bool(self._was['dash'] and self._was['clean']))
                 if clean:
+                    self.paid = bool(self._bait and self._was['dash'])
                     p.health -= (HUNT_STREAK_PIPS if self.chain + 1 >= HUNT_STREAK else HUNT_CLEAN_PIPS) - 1
+                    p.health -= HUNT_BAIT_PIPS * self.paid
+                    self._bait = 0
                 self.hits += 1
                 self.struck = True
                 self.clean += clean
@@ -536,8 +556,7 @@ class HuntRules:
                 if clean:
                     self.chain += 1
                     self.best_chain = max(self.chain, self.best_chain)
-                    bonus = clean_s(self.chain, self.droids)
-                    self.left += round(bonus * FPS)
+                    bonus = self.given = self._give(clean_s(self.chain, self.droids))
                     if p.can_dash:              # shaken: whatever dash it had, or was getting back, starts over
                         p.dash_cooldown = p.dash_cooldown_now = p.dash_cooldown_max
                 self.since, self._near, self._dash, self._watch = 0, None, 0, 0
@@ -600,8 +619,7 @@ class HuntRules:
         if self.last is not None:
             self.last = 0
         self._throw = self._owed = 0
-        given = takedown_s(self.droids) * (2 if bounty(self.droids - 1, self.seed) else 1)
-        self.left += round(given * FPS)
+        given = self._give(takedown_s(self.droids) * (2 if bounty(self.droids - 1, self.seed) else 1))
         self.events.append((TAKEDOWN, p.last_hurt_by, p.world_x, p.y, given + bonus, clean))      # all it gave: what is said
         self.fallen = p
         sim.sound.play('explosion')

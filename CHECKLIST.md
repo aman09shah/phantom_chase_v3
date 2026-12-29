@@ -153,7 +153,15 @@ Clearing up: #38.
     its own use against a droid whose dash is lit (a dodge no longer stops a RAGE, and only a shot makes it spend its dash);
     a clean hit throws the droid on and you keep your ground; a dodged DASH is seen to lunge and miss before you stagger;
     the clock out with a droid hurt gives one LAST CHANCE at it; words no longer run into the droid's lights. Not done: habits
-    shown in how a droid moves as well as said. Round 6 is next.
+    shown in how a droid moves as well as said.
+  - Round 6: 7.4, a fail. Its best finding: doing what the gold marks say, and TRICK whenever it is full, beat thinking (10.6 droids to
+    7.5 on NORMAL), which none of my measuring had tried. Answered: the marks show for the first two droids only; a PHASE SHIFT into a lit
+    dash costs 2 s; a clean DASH just after you drew its dash out takes a pip more; an open PHASE SHIFT lands about four times in
+    five; the clock holds 60 s at most; "ONE MORE BEATS YOUR BEST" is said when it is so; the camera is smoother. Now on NORMAL: doing
+    what the screen says 3.3, reading and choosing 9.6. Fixed: the droid's lights hidden by a banner, words behind the
+    clock or left behind on the street, TIME! over a last takedown. Round 7 is next.
+  - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
+    coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.
   - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.

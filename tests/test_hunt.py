@@ -12,7 +12,8 @@ from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_HABITS, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
-                                  HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
+                                  HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
+                                  HUNT_MARKED_DROIDS, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
                                   HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
 
@@ -461,7 +462,7 @@ def test_a_dodged_dash_costs_time_and_a_dash_spent_on_your_shot_costs_you_nothin
     assert staggered and sim.enemy.world_x - at > 100 and sim.seats[1].player.health == pips
     assert not _misses(sim, HUNT_VERDICT_FRAMES + 5)        # and it is charged once
     sim = run(SHOOT, 'baited')
-    assert sim.rules.baited == 1 and sim.rules.dodged == 0 and sim.enemy.stunned == 0
+    assert sim.rules.baited == 1 and sim.rules.dodged == 0 and sim.enemy.stunned == 0 and sim.rules._bait
     assert HUNT_CLOCK_S * FPS - sim.rules.frames == sim.rules.left
 
 
@@ -734,11 +735,37 @@ def test_a_phase_shift_is_held_back_from_by_a_droid_whose_dash_was_lit_as_it_beg
             _step(sim, *([TRICK] if f < 2 else []), droid=sim.rules.keys(sim))
         return pips - p.health
     assert caught(False) == HUNT_CLEAN_PIPS and caught(True) == 0
+    assert hunt.COSTS['held'] > 0                           # so a trick pressed blindly is not free
 
 
 def test_a_takedown_gives_less_each_time_so_a_hunt_ends():
     given = [hunt.takedown_s(n) for n in range(1, 30)]
     assert given == sorted(given, reverse=True) and given[-1] < given[0]
+
+
+def test_the_marks_round_the_droid_are_only_for_the_first_few():
+    assert [_hunt(droids=n).rules.marked for n in range(4)] == [n < HUNT_MARKED_DROIDS for n in range(4)]
+
+
+def test_a_clean_dash_soon_after_drawing_its_dash_out_takes_a_pip_more():
+    def pips(after):
+        sim = _hunt()
+        _settle(sim)
+        rules = sim.rules
+        e, p = _put(sim, 100, dash_ready=False)
+        p.health = p.max_health = rules.health = 9
+        rules._bait = HUNT_BAIT_FRAMES - after
+        for f in range(60):
+            _clear(sim)
+            if any(ev[0] == hunt.HIT for ev in _step(sim, *([DASH] if f < 2 else []))):
+                return 9 - p.health
+    assert pips(0) == HUNT_CLEAN_PIPS + HUNT_BAIT_PIPS and pips(HUNT_BAIT_FRAMES) == HUNT_CLEAN_PIPS
+
+
+def test_the_clock_never_holds_more_than_its_most_and_says_what_it_took():
+    rules = _hunt().rules
+    rules.left = round((HUNT_CLOCK_MAX_S - 3) * FPS)
+    assert rules._give(8) == 3 and rules.left == HUNT_CLOCK_MAX_S * FPS and rules._give(8) == 0
 
 
 def test_a_clean_hit_leaves_you_your_ground_and_throws_the_droid_on():

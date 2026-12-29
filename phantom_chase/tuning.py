@@ -1023,6 +1023,7 @@ VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this muc
 # You are the Phantom and one droid runs from you.  How both move, jump, catch, stun and fall is the
 # chase's own, from the constants above: only what the hunt adds is here.
 HUNT_CLOCK_S = 45.0             # on the clock as a hunt begins...
+HUNT_CLOCK_MAX_S = 60.0         # ...and the most it ever holds
 HUNT_CLEAN_S = 2.0              # ...given back for a CLEAN HIT (a plain hit gives none)...
 HUNT_CHAIN_S = 2.5              # ...this much more for each clean hit in a row...
 HUNT_CHAIN_MAX = 5              # ...up to this many...
@@ -1049,7 +1050,7 @@ HUNT_DASH_LIFT = 9.0            # px a frame it rises after a droid open to it t
 HUNT_CLEAN_PIPS = 2             # a DASH on a droid that has spent its dash, or that cannot see you, and a PHASE SHIFT
 HUNT_STREAK = 3                 # from this many clean hits in a row each takes HUNT_STREAK_PIPS
 HUNT_STREAK_PIPS = 3
-HUNT_NOW_FRAMES = 24            # the marks round it say NOW only with this long left to act on them
+HUNT_NOW_FRAMES = 34            # the marks round it say NOW only with this long left to act on them
 HUNT_SOON_PX = 300              # ...and are dim from this far behind an open one
 HUNT_BOUNTY_FROM, HUNT_BOUNTY_SPAN = 2, 3       # one droid of each hunt, among these after the first few, is worth double time
 HUNT_MISS_FRAMES = 45           # a dash that met no one: this long getting your breath back (PHANTOM_GETUP_SLOW)
@@ -1070,7 +1071,7 @@ HUNT_DROUGHT_S = 12.0           # nothing landed for this long and it is TIRED: 
 HUNT_BLINK_FRAMES = 60          # it cannot be hit again for this long after a hit (HIT_INVINCIBLE_FRAMES)
 HUNT_LASER_GATE_CHANCE = LASER_GATE_CHANCE / 3     # fewer of them: you meet every one the droid does
 HUNT_CAMERA_PX = 22             # the camera moves no faster than this a frame, about the chase's most...
-HUNT_CAMERA_EASE_PX = 3.0       # ...and its pace changes by no more than this from one frame to the next
+HUNT_CAMERA_EASE_PX = 1.5       # ...and its pace changes by no more than this from one frame to the next
 HUNT_DROP_PX = 700              # the next droid drops in from this far up: over the top of the screen
 HUNT_PANIC_PX = 60              # ...and dashes whatever you are doing with you this near
 # The droids, in the order they come: what is new about each (shown), how well it is played
@@ -1097,6 +1098,10 @@ HUNT_WEDGED_FRAMES = 8          # stopped against a ledge's side with no room to
 HUNT_CLIMB_FRAMES = 14          # ...in this long, as it is drawn
 HUNT_THROW_PX = 9.0             # a clean hit throws the droid on this far a frame, easing off (KNOCKBACK_SHARE)...
 HUNT_THROW_FRAMES = 14          # ...for this long, and leaves you where you are
+HUNT_MARKED_DROIDS = 2          # the marks round it show for the first few of a hunt, to learn by: after that, read its lights
+HUNT_HELD_S = 2.0               # lost to a droid that holds back from your PHASE SHIFT, its dash lit as it began
+HUNT_BAIT_FRAMES = 120          # a clean DASH this soon after you drew its dash out, with a shot or by coming near...
+HUNT_BAIT_PIPS = 1              # ...takes this many pips more
 HUNT_LAST_S = 8.0               # the clock out with a droid hurt, you have this long, and no miss, to finish it
 HUNT_FIRST_DROID = {'easy': 0, 'normal': 2, 'hard': 3}      # which of them a hunt at each level begins with
 HUNT_RANKS = ((0, 'D'), (2, 'C'), (4, 'B'), (6, 'A'), (8, 'S'))     # the droids each rank takes

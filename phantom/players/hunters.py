@@ -6,6 +6,8 @@ and holds a person's keys, seeing what the droid does SEES_LATE frames after it 
     dasher  DASH the moment it is back and the droid is in reach, and nothing else
     cycle   DASH, SHOOT and TRICK in turn, never looking, jumping what is in its way
     lit     any move that is lit, one every 0.8 s, jumping what is in its way
+    marks   does what the screen says: DASH as the gold marks light, TRICK whenever it is full
+    reader  the same, reading the droid's lights for itself once the marks are gone
     stealth STEALTH whenever it can have it, and DASH from it, and nothing else
     bait    SHOOT while its dash is lit and DASH once it is not, and nothing else
     hunter  plays it: draws out the droid's dash, dashes once it is spent or from STEALTH, winds up out
@@ -19,7 +21,7 @@ import pygame
 
 from phantom_chase import bots, hunt
 
-NAMES = ('idle', 'mash', 'dasher', 'cycle', 'lit', 'stealth', 'bait', 'hunter')
+NAMES = ('idle', 'mash', 'dasher', 'cycle', 'lit', 'marks', 'reader', 'stealth', 'bait', 'hunter')
 SEES_LATE = 14                  # frames: a person's quarter of a second
 JUMP, BACK, DASH, SHOOT, TRICK = pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, hunt.SHOOT_KEY, hunt.TRICK_KEY
 
@@ -63,6 +65,12 @@ class Hunter:
             if lit and self.clock % 48 == 0:
                 tap(rng.choice(lit))
             return bots.Held(self.fingers.held())
+        if self.name in ('marks', 'reader'):
+            if mark == 'now' and (sim.rules.marked or self.name == 'reader'):
+                tap(DASH)
+            elif back['trick'] >= 1 and self.clock % 12 == 0:
+                tap(TRICK)
+            return bots.Held(self.fingers.held())
         if self.name == 'bait':
             if 20 < gap < 260 and abs(up) < 50 and not blinking:
                 tap(SHOOT if its_dash else DASH) if its_dash or gap < 140 else None
@@ -87,14 +95,15 @@ class Hunter:
         if mark == 'now' or raging:                     # the marks round it: a DASH lands clean
             tap(DASH)
         busy = e.pounce_tell or e.pouncing or blinking or e.telegraph
-        if its_dash and not blind and not busy and 60 < gap < 300 and abs(up) < 45 and self.clock % 20 == 0:
-            tap(SHOOT)                                  # its dash is ready: a shot makes it spend it
-        elif not its_dash and back['dash'] < 0.8 and not busy and 60 < gap < 500 and abs(up) < 45:
-            tap(SHOOT)                                  # yours is not: the shot while it cannot dash from it
+        safe = not armed or gap > hunt.HUNT_COUNTER_PX + 20      # out of its blaster's way
+        cool = sim.rules.kind['habit'] == 'cool'        # said as it arrived: it ignores shots
+        if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
+                and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
+            tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it
         order = (('rage', 'stealth', 'phase_shift') if gap > 420 else ('stealth', 'rage', 'phase_shift') if (its_dash or armed) and not getattr(p, 'wary', False)
                  else ('rage', 'phase_shift', 'stealth') if its_dash else ('phase_shift', 'rage', 'stealth'))
         trick = next(k for k in order if k != getattr(e, 'last_trick', None))
-        if back['trick'] >= 1 and not busy and self.clock % 12 == 0:
+        if back['trick'] >= 1 and not busy and self.clock % 12 == 0 and (safe or trick == 'stealth'):
             if hunt.next_trick(e) != trick:
                 return bots.Held({BACK, TRICK})         # on to the one for the moment
             if trick != 'stealth' or back['dash'] > 0.7:

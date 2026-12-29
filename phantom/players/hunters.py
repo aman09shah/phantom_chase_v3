@@ -109,12 +109,15 @@ class Hunter:
             tap(DASH)
         busy = e.pounce_tell or e.pouncing or blinking or e.telegraph
         safe = not armed or gap > hunt.HUNT_COUNTER_PX + 20      # out of its blaster's way
-        cool = sim.rules.kind['habit'] == 'cool'        # said as it arrived: it ignores shots
+        cool = 'cool' in (sim.rules.kind['habit'] or '')        # said as it arrived: it ignores shots
         if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
                 and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it
         elif not its_dash and up > (HUNT_DASH_REACH_Y if standing else 30) and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
             tap(SHOOT)                                  # it cannot dash, and is up in the air or on a ledge: shot down, it is open
+        elif not its_dash and p.can_dash and 25 < bar < 110 and 90 < gap < 420 and safe and not blind and not blinking and not busy \
+                and back['dash'] < 1 and e.current_ability is None and self.shoots:
+            tap(SHOOT)                                  # its dash is coming back before yours is: a shot holds it down
         spent = not its_dash and bar > 150              # its dash bar is low enough to be under it before it is back
         order = (('rage', 'stealth', 'phase_shift') if gap > 420 else ('stealth', 'rage', 'phase_shift') if (its_dash or armed) and not getattr(p, 'wary', False)
                  else ('rage', 'phase_shift', 'stealth') if its_dash else ('phase_shift', 'rage', 'stealth'))

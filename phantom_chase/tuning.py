@@ -1054,7 +1054,10 @@ HUNT_STREAK_PIPS = 3
 HUNT_NOW_FRAMES = 34            # the marks round it say NOW only with this long left to act on them
 HUNT_SOON_PX = 300              # ...and are dim from this far behind an open one
 HUNT_QUARRY_EVERY = 3           # every third droid is a QUARRY: worth double time...
-HUNT_QUARRY_PIPS = 1            # ...and this many pips tougher
+HUNT_QUARRY_PIPS = 1            # ...this many pips tougher, and STEALTH never fools it
+HUNT_RAGE_PIPS = 2              # what a hit in a RAGE takes, whether or not it could have dodged
+HUNT_SETTLE_FRAMES = 15         # a DASH pressed this soon after a takedown was meant for the last one: it is not spent
+HUNT_DOWN_FRAMES = 30           # shot down, it is this long before it can jump again
 HUNT_MISS_FRAMES = 45           # a dash that met no one: this long getting your breath back (PHANTOM_GETUP_SLOW)
 # Its run is the chase's, eased the same way as it closes; only its top is higher, for the ground a hit or
 # a stagger costs.  Measured 28 December: at the chase's 3x it was over 450 px behind for a third of a hunt.
@@ -1091,6 +1094,7 @@ HUNT_DROIDS = (
 # 'jumpy' and 'hopper', below
 HUNT_HABITS = ('cool', 'quick', 'jumpy', 'hopper')
 HUNT_HABITS_FROM = 2
+HUNT_TWO_HABITS_FROM = {'easy': 6, 'normal': 6, 'hard': 4}     # ...and which has two at once: on HARD all but the first
 HUNT_PANIC_PX = 110             # on its last pip a droid PANICS, whatever its habit: it spends its dash on you coming this near, and hits back as soon as a quick one does
 HUNT_LEDGE_DROP_PX = 16         # knocked off a ledge by your shot, it comes down through it this fast
 HUNT_JUMPY_PX = 200             # a jumpy one spends its dash with you this near, whatever you are doing
@@ -1124,5 +1128,7 @@ HUNT_SHOT_COOLDOWN = 170        # your shot is back this soon...
 HUNT_JUMP_SHOT_FRAMES = 10      # with no dash to spend on it, a droid that sees your shot jumps it this long before it lands
 HUNT_SHOT_TELL_FRAMES = 16      # ...and leaves this long after the press: quicker than the chase's
 HUNT_LAST_S = 8.0               # the clock out with a droid hurt, you have this long, and no miss, to finish it
+HUNT_EASY_MARKED_DROIDS = 5     # ...and for this many of an EASY one
+HUNT_HARD_PIPS = 1              # every droid of a HARD hunt can take this many more
 HUNT_FIRST_DROID = {'easy': 0, 'normal': 2, 'hard': 3}      # which of them a hunt at each level begins with
 HUNT_RANKS = ((0, 'D'), (3, 'C'), (5, 'B'), (7, 'A'), (10, 'S'))     # the droids each rank takes

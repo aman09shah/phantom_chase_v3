@@ -4249,6 +4249,7 @@ class ChaserEnemy:
         if self.stunned > 0 or self.attack_cooldown > 0 or self.buried: return False
         if self.erupting:       # what is in its column on any frame it rises: it is past them after that
             if (not self.seized and player.invincible == 0
+                    and not (player.dash_timer > 0 and isinstance(self.pilot, hunt.HuntPad))    # it dashed clear
                     and self.erupt_rect(player).colliderect(player.get_rect())):
                 self.seized = True      # thrown up with the pillar: the hit lands as it tops out
                 player.vy, player.on_ground = min(player.vy, PHASE_THROW_VY), False

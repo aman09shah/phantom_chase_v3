@@ -35,7 +35,7 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S, HUNT_COUNTER_PX,
                                   HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
-                                  HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
+                                  HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TWO_HABITS_FROM, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
                                   HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
                                   HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES,
                                   HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES,
@@ -83,7 +83,7 @@ class HuntPad:
         e.current_action = 'pilot'
         if e.on_ground:
             e.air_jumps = VERSUS_PHANTOM_AIR_JUMPS
-        if self.dash and dash_ready(e):
+        if self.dash and dash_ready(e) and not getattr(e, 'settling', 0):
             e.pounce_tell = HUNT_COIL_FRAMES
             e.pounce_cooldown = HUNT_DASH_COOLDOWN      # from the press: spoiled, it is still spent
         if e.pouncing:
@@ -191,7 +191,9 @@ def under(e, p):
 
 
 def _level(e, p):
-    """A DASH gets to its height: it climbs after a droid that is open, and does not dive after one."""
+    """A DASH gets to its height: it climbs after a droid that is open and in the air, not onto a ledge."""
+    if on_ledge(e, p):
+        return False
     return -HUNT_DASH_REACH_Y < e.y - p.y < (HUNT_DASH_CLIMB_PX if exposed(e, p) else HUNT_DASH_REACH_Y)
 
 
@@ -280,14 +282,18 @@ class HuntBot(bots.RunnerBot):
 
     def __init__(self, level='normal', seed=0, habit=None):
         super().__init__(level, seed)
-        self.habit = habit
+        self.habit = habit              # one of HUNT_HABITS, or two: 'cool+hopper'
         self.spooked = False            # an EASY hunt's: it dashes with you right behind it
-        self.patience = HUNT_QUICK_TAIL_FRAMES if habit == 'quick' else HUNT_TAIL_FRAMES
+        self.patience = HUNT_QUICK_TAIL_FRAMES if self.has('quick') else HUNT_TAIL_FRAMES
         self.t = dict(self.t, miss=0.0, kit=1.0, shoot_at=0)
         self._rng = _NoDice()
         self.tired = self._could = False
+        self.downed = 0                 # frames left of being shot down: it cannot jump
         self._stood = self._hops = 0    # frames its feet have been on the ground, and hops it has made
         self._told = self._tail = 0     # frames since what you are doing began; and spent on its tail
+
+    def has(self, habit):
+        return habit in (self.habit or '').split('+')
 
     def _look(self, sim, seat):
         seen = super()._look(sim, seat)
@@ -330,9 +336,9 @@ class HuntBot(bots.RunnerBot):
         if self._told >= HUNT_REACT_FRAMES[self.level] and (-HUNT_TAIL_PX if rising(e) else 0) < gap < HUNT_READ_PX:
             if winding and not dash and can_shoot and gap < HUNT_COUNTER_PX:
                 self._fingers.tap(bots.SHOOT)
-            elif can_dash and (dash or e.shot_charge > 0 and self.habit != 'cool'):
+            elif can_dash and (dash or e.shot_charge > 0 and not self.has('cool')):
                 self._fingers.tap(bots.DASH)
-        elif (e.buried and not rising(e) and abs(gap) < HUNT_RIFT_BOLT_PX and self.habit != 'cool'
+        elif (e.buried and not rising(e) and abs(gap) < HUNT_RIFT_BOLT_PX and not self.has('cool')
               and sees and dash_lit(p)):
             self._fingers.tap(bots.DASH)
         elif self._tail >= (min(self.patience, HUNT_QUICK_TAIL_FRAMES) if panics(p) else self.patience) and not dash:
@@ -349,32 +355,36 @@ class HuntBot(bots.RunnerBot):
                     self._fingers.tap(bots.JUMP, 10)
         if rising(e):
             self._reads[('mark', round(e.erupt_x), 0)] = False      # it does not brake for one: it dashes, above
-        near = HUNT_JUMPY_PX if self.habit == 'jumpy' else HUNT_PANIC_PX if panics(p) else HUNT_SPOOKED_PX if self.spooked else 0
+        near = HUNT_JUMPY_PX if self.has('jumpy') else HUNT_PANIC_PX if panics(p) else HUNT_SPOOKED_PX if self.spooked else 0
         self.t['dash_at'] = near if can_dash and not dash else 0
         self._stood = self._stood + 1 if p.on_ground else 0
-        if self.habit == 'hopper' and self._stood > HUNT_HOP_RESTS[self._hops % len(HUNT_HOP_RESTS)] and not self.tired:
+        if self.has('hopper') and self._stood > HUNT_HOP_RESTS[self._hops % len(HUNT_HOP_RESTS)] and not self.tired:
             self._fingers.tap(bots.JUMP, 10)
             self._hops, self._stood = self._hops + 1, 0
         late = self._seen[0] if self._seen else None        # as it sees it, a person's moment late
         if late and p.on_ground and late['low'] < self.t['lookahead']:
             self._fingers.tap(bots.JUMP, HUNT_LOW_TAP)
-        return super().__call__(sim, seat)
+        keys = super().__call__(sim, seat)
+        self.downed = max(0, self.downed - 1)
+        return bots.Held({k for k in (bots.DASH, bots.SHOOT, bots.BACK, bots.CALL) if keys[k]}) if self.downed else keys
 
 
 def droid(n, level):
     """The *n*th droid of a hunt at *level* (0 the first): {'new', 'plays', 'kit', 'pips'}."""
-    return HUNT_DROIDS[min(len(HUNT_DROIDS) - 1, HUNT_FIRST_DROID[level] + n)]
+    kind = HUNT_DROIDS[min(len(HUNT_DROIDS) - 1, HUNT_FIRST_DROID[level] + n)]
+    return dict(kind, pips=kind['pips'] + HUNT_HARD_PIPS * (level == 'hard'))
 
 
 def habit(n, level, seed):
     """The habit of the *n*th droid of the hunt of this *seed*, or None: each of HUNT_HABITS comes once
-    before any comes again."""
+    before any comes again, and later droids have the next as well ('cool+hopper')."""
     k = HUNT_FIRST_DROID[level] + n - HUNT_HABITS_FROM
     if k < 0:
         return None
     order = list(HUNT_HABITS)
     random.Random(f"habits:{seed}").shuffle(order)
-    return order[k % len(order)]
+    two = HUNT_FIRST_DROID[level] + n >= HUNT_TWO_HABITS_FROM[level]
+    return '+'.join(order[(k + i) % len(order)] for i in range(1 + two))
 
 
 def quarry(n):
@@ -429,14 +439,21 @@ class HuntRules:
         self._drop_at = 0.0
         self._drop_to = None                        # how far down a droid shot off its ledge must come to be clear of it
         self._throw = 0                             # frames a clean hit has yet to throw the droid on
+        self.held = 0                               # shots that kept a spent dash down...
+        self.kept = False                           # ...and whether the last hit was one
+        self.took = 0                               # the pips the last hit took
         self.late = False                           # the last hit was a DASH its dash had come back for
         self.struck = False                         # this droid has been hit by you
         self.last = None                            # frames left to finish it in, the clock out (HUNT_LAST_S)
 
     @property
     def marked(self):
-        """The marks round the droid are shown: for the first few of a hunt, to learn by, and all of an EASY one."""
-        return self.level == 'easy' or self.droids < HUNT_MARKED_DROIDS
+        """The marks round the droid are shown: for the first few of a hunt, to learn by, more of an EASY one."""
+        return self.droids < self._to_mark
+
+    @property
+    def _to_mark(self):
+        return HUNT_EASY_MARKED_DROIDS if self.level == 'easy' else HUNT_MARKED_DROIDS
 
     def _give(self, seconds, whole=False):
         """Time back, as much as the clock has room for, or the *whole* of it: the whole seconds it took."""
@@ -454,7 +471,7 @@ class HuntRules:
     def kind(self):
         kind, big = droid(self.droids, self.level), quarry(self.droids)
         return dict(kind, habit=habit(self.droids, self.level, self.seed), quarry=big,
-                    unmarked=self.level != 'easy' and self.droids == HUNT_MARKED_DROIDS,
+                    unmarked=self.droids == self._to_mark,
                     pips=kind['pips'] + HUNT_QUARRY_PIPS * big)
 
     def open(self, sim):
@@ -486,6 +503,7 @@ class HuntRules:
         sim.seat = was
         self.bot = HuntBot(kind['plays'], f"{self.seed}:{self.droids}", kind['habit'])
         self.bot.spooked = self.level == 'easy'
+        p.wary = kind['quarry']                 # a QUARRY listens for you from the first
         self.since, self.struck = 0, False
         self.events.append((NEXT, self.droids))
 
@@ -528,7 +546,7 @@ class HuntRules:
                     shot.active = False
                     self.events.append((SHRUG, e.world_x, e.y))
         self._ledged = on_ledge(e, p)
-        self._was = dict(dash=self._dash, clean=exposed(e, p),
+        self._was = dict(dash=self._dash, clean=exposed(e, p), open=p.can_dash and not dash_lit(p),
                          tell=(e.telegraph, e.telegraph_timer), pounce=bool(e.pouncing or e.pounce_tell), dashing=p.dash_timer > 0,
                          shot=e.shot_charge > 0 or any(b.active for b in e.fireballs),
                          winding=e.shot_charge > 0 or e.telegraph not in (None, 'stealth'),
@@ -602,6 +620,7 @@ class HuntRules:
             self.left, self.last = 0, self.last - 1
         sim.camera.x = max(0.0, sim.camera.x)
         e, p = sim.enemy, sim.seats[1].player
+        e.settling = max(0, getattr(e, 'settling', 0) - 1)
         e.announce_timer = 0                        # the banner that warns a runner: you know what you did
         self.since += 1
         self._bait = max(0, self._bait - 1)
@@ -615,7 +634,7 @@ class HuntRules:
                 e.telegraph, e.telegraph_timer = self._was['tell']
         if not self._answered and not self._was['pounce'] and not self._was['rising'] and (
                 perfect or p.dash_timer > 0 and not self._was['dashing'] and (
-                    self._was['winding'] or self._was['phase'] or self.bot.habit == 'jumpy')):
+                    self._was['winding'] or self._was['phase'] or self.bot.has('jumpy'))):
             self._answered = True
             self.baited += 1
             self._bait, self._drew = HUNT_BAIT_FRAMES, HUNT_SHOT_BAIT_PIPS if self._was['shot'] else HUNT_BAIT_PIPS
@@ -660,6 +679,9 @@ class HuntRules:
                     p.health -= (HUNT_STREAK_PIPS if self.chain + 1 >= HUNT_STREAK else HUNT_CLEAN_PIPS) - 1
                     p.health -= self._drew * self.paid
                     self._bait = 0
+                if not clean and e.rage_active and p.last_hurt_by == 'phantom':       # nothing stops a RAGE
+                    p.health -= HUNT_RAGE_PIPS - 1
+                self.took = self.health - max(0, p.health)      # what is said of it
                 self.hits += 1
                 self.struck = True
                 self.clean += clean
@@ -680,7 +702,13 @@ class HuntRules:
                     self._drop_to = self._under_ledge(sim, p) if self._ledged else None
                     self._drop_at = p.y
                     p.vy, p.invincible = HUNT_SHOT_DOWN_VY, HUNT_SHOT_DOWN_BLINK
-                    down, self._bait, self._drew = True, HUNT_BAIT_FRAMES, HUNT_SHOT_BAIT_PIPS
+                    self.bot.downed = HUNT_DOWN_FRAMES
+                    down = True
+                self.kept = p.last_hurt_by == 'phantom_shot' and self._was['open'] and p.health > 0
+                if self.kept:
+                    self.held += 1                  # shot with its dash spent: it stays spent, and pays as a bait does
+                    p.dash_cooldown = p.dash_cooldown_now = p.dash_cooldown_max
+                    self._bait, self._drew = HUNT_BAIT_FRAMES, HUNT_SHOT_BAIT_PIPS
             elif p.health <= 0:
                 p.health = 1                                    # the street wears it down: only you finish it
                 if p.last_hurt_by == 'pit':
@@ -740,6 +768,7 @@ class HuntRules:
     def _takedown(self, sim, e, p, clean, bonus):
         """Its last pip: time back, your moves back, and the next one ahead."""
         self.droids += 1
+        e.settling = HUNT_SETTLE_FRAMES
         if self.last is not None:
             self.last = 0
         self._throw, self._owed, self._drop_to = 0, 0, None

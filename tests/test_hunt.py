@@ -11,7 +11,7 @@ from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
-                                  HUNT_COIL_FRAMES, HUNT_HABITS, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
+                                  HUNT_COIL_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
@@ -179,7 +179,7 @@ def test_in_rage_its_blaster_does_nothing_to_you():
 
 
 def test_stealth_fools_each_droid_once():
-    sim = _hunt(droids=2)
+    sim = _hunt(droids=1)
     _settle(sim)
     for fooled in (True, False):
         e, p = _put(sim, 100)
@@ -221,7 +221,7 @@ def test_a_good_droid_dashes_out_of_your_dash_unless_its_own_is_spent_or_it_cann
     for n in range(len(HUNT_DROIDS) - 1):       # the same answer every time, from every droid with a dash
         assert _dash_at_it('normal', n, dash_ready=True) == 0
         assert _dash_at_it('normal', n, dash_ready=False) == 1
-        assert _dash_at_it('normal', n, dash_ready=True, stealth=True) == 1
+        assert _dash_at_it('normal', n, dash_ready=True, stealth=True) == (not hunt.quarry(n))     # a QUARRY hears you
 
 
 def test_the_light_you_pressed_on_is_the_one_that_counts():
@@ -477,8 +477,10 @@ def test_an_open_droid_off_your_level_is_pointed_to():
     _settle(sim)
     e, p = _put(sim, 120, dash_ready=False)
     assert hunt.off_level(e, p) == 0
-    p.y = e.y - HUNT_DASH_CLIMB_PX + 5                      # it climbs that far after one
-    assert hunt.off_level(e, p) == 0
+    p.y = e.y - HUNT_DASH_CLIMB_PX + 5
+    assert hunt.off_level(e, p) == 1                        # up on a ledge: a SHOOT's to bring down
+    p.on_ground = False
+    assert hunt.off_level(e, p) == 0                        # in the air: it climbs that far after one
     p.y = e.y - HUNT_DASH_CLIMB_PX - 5
     assert hunt.off_level(e, p) == 1
     p.y = e.y + HUNT_DASH_REACH_Y + 5
@@ -624,7 +626,11 @@ def test_the_last_pip_is_a_takedown_time_your_moves_and_the_next_droid():
     assert now.health == hunt.droid(1, 'normal')['pips'] and now.can_shoot      # NORMAL's second has the blaster
     assert now.world_x > at and all(v >= 1 for v in hunt.charges(sim.enemy).values())
     _step(sim, DASH)
-    assert sim.enemy.pounce_tell                            # and nothing holds you from using them
+    assert not sim.enemy.pounce_tell and hunt.dash_ready(sim.enemy)     # the press meant for the last one is not spent
+    for _ in range(HUNT_SETTLE_FRAMES):
+        _step(sim)
+    _step(sim, DASH)
+    assert sim.enemy.pounce_tell                            # and nothing holds you from using them after
 
 
 def _land_a_dash(dash_ready=False, stealth=False, pips=9):
@@ -808,11 +814,20 @@ def test_a_cool_droid_keeps_its_dash_from_your_shot_and_not_from_your_dash():
     assert dashed(None, SHOOT) and not dashed('cool', SHOOT) and dashed('cool', DASH)
 
 
+def test_a_hard_hunts_droids_take_a_pip_more_than_the_same_ones_on_normal():
+    ahead = HUNT_FIRST_DROID['hard'] - HUNT_FIRST_DROID['normal']
+    for n in range(8):
+        assert hunt.droid(n, 'hard')['pips'] == hunt.droid(n + ahead, 'normal')['pips'] + HUNT_HARD_PIPS
+    assert _hunt('hard').seats[1].player.health == hunt.droid(0, 'hard')['pips']
+
+
 def test_the_habits_come_round_and_every_third_droid_is_a_quarry():
     for seed in range(20):
         dealt = [hunt.habit(n, 'hard', seed) for n in range(12)]
         first = dealt.index(next(h for h in dealt if h))
-        assert set(dealt[first:first + len(HUNT_HABITS)]) == set(HUNT_HABITS)
+        assert {h.split('+')[0] for h in dealt[first:first + len(HUNT_HABITS)]} == set(HUNT_HABITS)
+        two = HUNT_TWO_HABITS_FROM['hard'] - HUNT_FIRST_DROID['hard']       # and from there on, two at once
+        assert [len(set(h.split('+'))) for h in dealt[first:]] == [1 + (n >= two) for n in range(first, 12)]
         assert all(a != b for a, b in zip(dealt[first:], dealt[first + 1:]))
     sim = _hunt()
     n = HUNT_QUARRY_EVERY - 1
@@ -919,14 +934,100 @@ def test_a_droid_keeps_its_dash_from_a_rage_winding_up_and_dodging_you_in_one_co
     assert e.rage_active and HUNT_CLOCK_S * FPS - sim.rules.frames == sim.rules.left
 
 
+def test_a_rage_hit_takes_more_than_a_plain_one():
+    def pips(rage):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 100)
+        p.health = p.max_health = sim.rules.health = 9
+        if rage:
+            e._begin_ability('rage')
+        _hit(sim)
+        assert sim.rules.took == 9 - p.health               # what the screen says it took
+        return 9 - p.health
+    assert (pips(False), pips(True)) == (1, HUNT_RAGE_PIPS)
+
+
+def test_a_shot_that_lands_keeps_a_spent_dash_down_and_pays_as_a_bait():
+    def shot(spent):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 120, dash_ready=not spent)
+        if spent:
+            p.dash_cooldown = 30                            # nearly back
+        p.health = p.max_health = sim.rules.health = 9
+        p.take_hit(1, 'phantom_shot')
+        _step(sim)
+        return sim.rules, p
+    rules, p = shot(True)
+    assert rules.kept and rules.held == 1 and p.dash_cooldown > p.dash_cooldown_max - 5
+    assert rules._bait > 0 and rules._drew == HUNT_SHOT_BAIT_PIPS
+    rules, p = shot(False)
+    assert not rules.kept and hunt.dash_lit(p) and rules._bait == 0
+
+
+def test_what_is_said_of_a_hit_is_what_it_took_and_gave():
+    H = hunt_game.build_hunt(game)()
+    rules = H.sim.rules
+    for clean, paid, took, given, chain, late, kept in ((True, False, 2, 3, 1, False, False), (True, True, 4, 2, 2, False, False),
+                                                        (True, False, 3, 0, 3, False, False), (False, False, 1, 0, 0, True, False),
+                                                        (False, False, 1, 0, 0, False, True), (False, False, 2, 0, 0, True, False)):
+        rules.paid, rules.took, rules.given, rules.chain, rules.late, rules.kept = paid, took, given, chain, late, kept
+        said = H.hit_words(clean)
+        assert f"{took} PIP" in said and (f"+{given} S" in said) == (clean and given > 0), said
+        assert text_surface(said, 28, (255, 255, 255)).get_width() < game.WIDTH - 40, said
+
+
+def test_every_droid_to_come_is_told_of_in_one_line_and_a_habit_once():
+    H = hunt_game.build_hunt(game)()
+    for level in ('easy', 'normal', 'hard'):
+        for seed in range(8):
+            H._met, said = set(), []
+            for n in range(14):
+                H.sim.rules = rules = hunt.HuntRules(level, seed)
+                rules.droids = n
+                said.append(H._told())
+                assert said[-1] and '\n' not in said[-1]
+                assert text_surface(f"NEXT: {said[-1]}", 28, (255, 255, 255)).get_width() < game.WIDTH - 40, said[-1]
+            told = [s for s in said if s in hunt_game.HABITS.values()]
+            assert len(told) == len(set(told))
+
+
+def test_a_droid_shot_down_does_not_jump_again_at_once():
+    sim = _hunt()
+    _settle(sim)
+    p, bot = sim.seats[1].player, sim.rules.bot
+    bot.downed = HUNT_DOWN_FRAMES
+    jumps = []
+    for f in range(HUNT_DOWN_FRAMES + 30):
+        bot._fingers.tap(bots.JUMP, 3)
+        jumps.append(bool(bot(sim, sim.seats[1])[bots.JUMP]))
+    assert not any(jumps[:HUNT_DOWN_FRAMES]) and any(jumps[HUNT_DOWN_FRAMES:])
+
+
+def test_a_droid_that_dashes_as_you_come_up_is_not_seized():
+    def seized(dashing):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 0)
+        e._begin_ability('phase_shift')
+        e.ability_timer, e.erupt_x, e.attack_cooldown, e.stunned = game.PHASE_ERUPT_FRAMES, p.world_x, 0, 0
+        p.dash_timer, p.invincible = 5 * dashing, 0
+        e.check_contact(p, sim.sound, sim.particles, sim.camera)
+        return e.seized
+    assert seized(False) and not seized(True)
+
+
 def test_a_takedown_gives_less_each_time_so_a_hunt_ends():
     given = [hunt.takedown_s(n) for n in range(1, 30)]
     assert given == sorted(given, reverse=True) and given[-1] < given[0]
 
 
 def test_the_marks_round_the_droid_are_only_for_the_first_few():
-    assert [_hunt(droids=n).rules.marked for n in range(4)] == [n < HUNT_MARKED_DROIDS for n in range(4)]
-    assert _hunt('easy', droids=9).rules.marked             # EASY is for learning: all of it
+    for level, first in (('normal', HUNT_MARKED_DROIDS), ('easy', HUNT_EASY_MARKED_DROIDS)):
+        for n in range(first + 2):
+            rules = _hunt(level, droids=n).rules
+            assert (rules.marked, rules.kind['unmarked']) == (n < first, n == first)        # and it is said as they go
 
 
 def test_a_clean_dash_soon_after_drawing_its_dash_out_takes_a_pip_more():

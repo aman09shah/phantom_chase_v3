@@ -2,8 +2,8 @@
 The rules are phantom_chase/hunt.py's; this is versus's shell (versus_game.build) with no lobby, and
 the street is drawn as a chase's is.
 
-What it adds to the street is little: the droid's pips and whether its dash is ready, over its head;
-the clock; and your three moves along the bottom, filling as they come back.  It writes one thing to
+What it adds to the street is little: over the droid's head its pips, its dash and its blaster, and a
+mark round it while a DASH would land clean; a word where something of yours failed, and why; the clock; and your three moves along the bottom, filling as they come back.  It writes one thing to
 the save, the best hunt at this level (hunt.record_best): no coins, no high score, no distance.
 """
 
@@ -12,10 +12,10 @@ import random
 
 import pygame
 
-from phantom_chase import hunt, versus, versus_game
+from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.render import alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import DIFFICULTIES, HUNT_COIL_FRAMES, HUNT_PIPS
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_DODGED_S, HUNT_DROIDS)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -24,16 +24,28 @@ INTRO_S, INTRO_AGAIN_S = 25.0, 2.0      # the moves, to be read (any move begins
 TIME_UP_S = 1.4
 SAY_S = 1.7
 HOLD_HIT, HOLD_TAKEDOWN = 4, 12         # frames the world holds as one lands
+SHATTER_FRAMES = 44                     # a droid taken down comes apart over this long
 LOW_S = 10                              # the clock is red from here
 INK, WHITE = (8, 8, 20), (255, 255, 255)
-RED, CYAN, GOLD, VIOLET, BLUE = (255, 60, 90), (90, 235, 255), (255, 225, 110), (190, 110, 255), (80, 150, 255)
+RED, CYAN, GOLD, VIOLET, BLUE, ICE = ((255, 60, 90), (90, 235, 255), (255, 225, 110), (190, 110, 255), (95, 130, 255),
+                                       (150, 215, 255))
 RANK_RGB = {'D': (170, 170, 195), 'C': (120, 220, 160), 'B': CYAN, 'A': GOLD, 'S': (255, 90, 160)}
-TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", RED), 'phase_shift': ("PHASE SHIFT", BLUE)}
+TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", BLUE), 'phase_shift': ("PHASE SHIFT", ICE)}      # each the colour your body turns
+
+# what is new about each droid (HUNT_DROIDS), as the rule to play it by
+NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTER': "IT SHOOTS IF YOU HANG ON ITS TAIL",
+       'FASTER DASH': "ITS DASH IS BACK SOONER", 'TRAP': "IT THROWS TRAPS WHEN YOU ARE NEAR",
+       'EXPERT': "IT ANSWERS FASTER", 'ARMOUR': "ONE MORE PIP"}
+
+# why something of yours failed (hunt.MISS): what is said over your head, and its colour
+WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': ("SHOT AS YOU WOUND UP", RED), 'zapped': ("LASER GATE", RED),
+       'baited': ("IT SPENT ITS DASH", GOLD), 'short': ("TOO FAR", WHITE), 'high': ("IT WAS ABOVE YOU", WHITE),
+       'low': ("IT WAS BELOW YOU", WHITE), 'blinking': ("STILL BLINKING", WHITE)}
 
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
-MOVES = (('dash', "DASH", 'dash', CYAN, "A burst at the droid, after a short coil. It goes through laser gates."),
-         ('shoot', "SHOOT", 'shoot', GOLD, "A bolt at the droid, after a short charge."),
-         ('trick', "TRICK", 'super', VIOLET, "In turn: STEALTH (it can't see you), RAGE (speed), PHASE SHIFT (up under it)."))
+MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
+         ('shoot', "SHOOT", 'shoot', GOLD, "A bolt, after a short charge. A droid close by dashes from it."),
+         ('trick', "TRICK", 'super', VIOLET, "STEALTH: it cannot dodge.  RAGE: speed.  PHASE SHIFT: up from under it."))
 
 
 def level_of(settings):
@@ -94,8 +106,8 @@ def build_hunt(pa):
             self.sim.reset(seed=self.match_seed, seats=[pa.Seat(pa.Seat.PHANTOM), pa.Seat(pa.Seat.RUNNER, {})])
             self.sim.rules.open(self.sim)
             self._bots, self.new_best = {}, False
-            self._says, self._pops, self._rings = [], [], []
-            self._tick = self._hold = 0
+            self._says, self._pops, self._rings, self._wrecks = [], [], [], []
+            self._tick = self._hold = self._district = 0
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
             self.paused = False
             self.sound.play_music('game')
@@ -172,6 +184,16 @@ def build_hunt(pa):
                 self.read = True
             if was == PLAYING:
                 self._news(self.sim.rules.events)
+                if getattr(self.sim, 'district', 0) != self._district:
+                    self._enter(self.sim.district)
+
+        def _enter(self, n):
+            """A new district, as the chase marks one: its own music, and its name unless a takedown is up."""
+            self._district = n
+            d = districts.of_chunk(n * districts.DISTRICT_CHUNKS)
+            self.sound.play_music(d.music, fade_ms=1500)
+            if not self._says:
+                self._say(d.name, d.accent, 54)
 
         def _say(self, words, colour, px=46, under=None):
             self._says = [(self._tick, words, colour, px, under)]
@@ -180,18 +202,50 @@ def build_hunt(pa):
             """What the step landed: held for a beat, and seen where it landed."""
             for what, *rest in events:
                 if what == hunt.HIT:
-                    by, x, y, left = rest
+                    by, x, y, clean = rest
                     if by in hunt.YOURS:
-                        self._hold = max(self._hold, HOLD_HIT)
-                        self._rings.append((self._tick, x, y - 24, RED, 46))
-                        self._pops.append((self._tick, x, y - 88, "HIT", RED))
+                        self._hold = max(self._hold, HOLD_HIT + 3 * clean)
+                        self._rings.append((self._tick, x, y - 24, GOLD if clean else RED, 70 if clean else 46))
+                        self._pops = [(self._tick, x, y - 152, self.clean_words() if clean else "HIT",
+                                       GOLD if clean else RED)]
+                elif what == hunt.TIRED:
+                    x, y = rest
+                    self._pops = [(self._tick, x, y - 152, "IT IS TIRED: NOW", GOLD)]
+                elif what == hunt.MISS:
+                    why, x, y = rest
+                    if why != 'short' or not self._pops:
+                        self._pops = [(self._tick, x, y - 150, *WHY[why])]
                 elif what == hunt.TAKEDOWN:
-                    by, x, y, given = rest
+                    by, x, y, given, clean = rest
                     self._hold = max(self._hold, HOLD_TAKEDOWN)
-                    self._rings += [(self._tick, x, y - 24, GOLD, 120), (self._tick + 4, x, y - 24, WHITE, 90)]
-                    self.particles.emit(x, y - 24, 44, CYAN, speed=(4, 13), life=(16, 36), size=(3, 8))
-                    new = self.sim.rules.kind['new']
-                    self._say("TAKEDOWN", GOLD, 64, f"+{given:g} S" + (f"     NEXT DROID: {new}" if new else ""))
+                    self._pops = []
+                    self._rings.append((self._tick, x, y - 24, GOLD, 80))
+                    self._wrecks.append((self._tick, x, y, self._pieces(self.sim.rules.fallen)))
+                    self.particles.emit(x, y - 24, 12, WHITE, speed=(3, 9), life=(10, 20), size=(2, 4))
+                    self._say("TAKEDOWN", GOLD, 64, f"+{given:g} S     NEXT: {NEW[self.sim.rules.kind['new']]}")
+
+        def clean_words(self):
+            n = self.sim.rules.chain
+            return f"CLEAN HIT{f' x{n}' if n > 1 else ''}  +{hunt.clean_s(n):g} S"
+
+        def _pieces(self, p):
+            """A droid as it was when it was taken down, cut into plates: [(plate, x, y, vx, vy, spin)],
+            each thrown on, the way it was running."""
+            half, tall, n = 28, 64, 4
+            body = gfx.surface((half * 2, tall + 12), pygame.SRCALPHA)
+            was = p.y, p.invincible, p.dash_timer
+            p.y, p.invincible, p.dash_timer = tall, 0, 0
+            p.draw(body, p.world_x - half, 0, blink=False)
+            p.y, p.invincible, p.dash_timer = was
+            rng, w, h, out = random.Random(int(p.world_x)), half * 2 / n, tall / n, []
+            for i in range(n):
+                for j in range(n):
+                    plate = gfx.surface((w, h), pygame.SRCALPHA)
+                    gfx.blit(plate, body, (-i * w, -j * h))
+                    if plate.get_bounding_rect().w:
+                        out.append((plate, (i + 0.5) * w - half, (j + 0.5) * h - tall, rng.uniform(1, 6) + 1.5 * (i - n / 2),
+                                    rng.uniform(-8, -3) + 1.5 * (j - n / 2), rng.uniform(-14, 14)))
+            return out
 
         def end_round(self):
             """The clock ran out: the hunt kept if it is the best at this level, and the save written."""
@@ -228,16 +282,37 @@ def build_hunt(pa):
                 pa.shatter.draw_rubble(screen, cam_x, field)
             self._draw_dash(screen, e, cam_x)
             alpha, e.stealth_alpha = e.stealth_alpha, max(e.stealth_alpha, 110)     # unseen by it, not by you
+            stunned = e.stunned
+            if self._hold or sim.rules.since <= HUNT_CATCH_STUN_FRAMES:
+                e.stunned = 0                       # its own catch's recoil: thrown back, and seen
             try:
                 e.draw(screen, cam_x, t)
             finally:
-                e.stealth_alpha = alpha
-            p.draw(screen, cam_x, t, blink=self.vs == PLAYING)
+                e.stealth_alpha, e.stunned = alpha, stunned
+            # Its blink never falls together with your stagger's, which left neither on the screen; and
+            # one just arrived, or just hit, is solid
+            safe, new = p.invincible, sim.rules.fresh > 0
+            if new:
+                p.invincible = 0
+            p.draw(screen, cam_x, t, blink=self.vs == PLAYING and not new and e.stunned <= 0)
+            p.invincible = safe
+            self._draw_wrecks(screen, cam_x)
             self._draw_kits(cam_x, t)
             self.particles.draw(screen, cam_x)
             self._draw_marks(screen, cam_x)
             self._draw_droid(screen, p, cam_x)
             self._draw_hud(screen)
+
+        def _draw_wrecks(self, screen, cam_x):
+            """The last droid, coming apart: its plates thrown, falling, down on the street and gone."""
+            self._wrecks = [w for w in self._wrecks if self._tick - w[0] < SHATTER_FRAMES]
+            for at, x, y, plates in self._wrecks:
+                f = self._tick - at
+                for plate, dx, dy, vx, vy, spin in plates:
+                    px, py = x + dx + vx * f, min(y + dy + vy * f + 0.3 * f * f, max(y, pa.GROUND_Y) - 5)
+                    turned = gfx.wrap(pygame.transform.rotozoom(plate, spin * f, 1.3))
+                    turned.set_alpha(int(255 * min(1.0, 2.2 * (1 - f / SHATTER_FRAMES))))
+                    gfx.blit(screen, turned, (px - cam_x - turned.get_width() / 2, py - turned.get_height() / 2))
 
         def _draw_dash(self, screen, e, cam_x):
             """Your coil, light gathering under it, and the streaks of the dash."""
@@ -260,19 +335,31 @@ def build_hunt(pa):
                 tip = 20 if right else -20
                 gfx.polygon(screen, CYAN, [(at + tip, p.y - 40), (at, p.y - 54), (at, p.y - 26)])
                 return
-            n, w = p.max_health, 18
+            n, w, colour = p.max_health, 18, pa.SKIN_COLOURS.get(p.skin_color, CYAN)
+            e = self.sim.enemy
             left = x - (n * w + (n - 1) * 4) / 2
             for k in range(n):
                 rect = pygame.Rect(int(left + k * (w + 4)), int(y), w, 9)
                 gfx.rect(screen, INK, rect.inflate(4, 4), border_radius=4)
-                gfx.rect(screen, CYAN if k < p.health else (70, 40, 60), rect, border_radius=3)
+                gfx.rect(screen, colour if k < p.health else (70, 40, 60), rect, border_radius=3)
             if p.can_dash:
                 share = 1.0 - min(1.0, p.dash_cooldown / max(1, p.dash_cooldown_now)) if p.dash_cooldown > 0 else 1.0
-                word = outlined("DASH", 20, WHITE if share >= 1 else (130, 130, 155))
+                tired = getattr(p, 'tired', False)
+                share = 0.0 if tired else 1.0 if hunt.dash_lit(p) else min(share, 0.95)
+                word = outlined("TIRED" if tired else "DASH", 20, GOLD if tired else WHITE if share >= 1 else (130, 130, 155))
                 gfx.blit(screen, word, (x - word.get_width() / 2, y - 24))
                 bar = pygame.Rect(int(x - 22), int(y - 6), 44, 4)
                 gfx.rect(screen, INK, bar)
                 gfx.rect(screen, WHITE if share >= 1 else (130, 130, 155), (bar.x, bar.y, int(44 * share), 4))
+            if p.can_shoot:                         # its blaster: a gold round, filled while one is loaded
+                at = (int(left + n * (w + 4) + 7), int(y + 4))
+                gfx.circle(screen, INK, at, 8)
+                gfx.circle(screen, GOLD if p.shot_ready else (110, 100, 70), at, 5, 0 if p.shot_ready else 2)
+            if self.vs == PLAYING and hunt.dash_ready(e) and hunt.exposed(e, p) and hunt.in_reach(e, p):
+                box = pygame.Rect(int(x - 34), int(p.y - p.height - 10), 68, p.height + 18)     # now, and it lands clean
+                for cx, sx in ((box.left, 1), (box.right, -1)):
+                    for cy, sy in ((box.top, 1), (box.bottom, -1)):
+                        gfx.lines(screen, GOLD, False, [(cx + 14 * sx, cy), (cx, cy), (cx, cy + 14 * sy)], 4)
 
         def _draw_marks(self, screen, cam_x):
             self._rings = [r for r in self._rings if self._tick - r[0] < 18]
@@ -349,7 +436,7 @@ def build_hunt(pa):
         def _draw_intro(self, screen):
             """The whole of it: what you are, what it takes, and three moves."""
             w, h = 940, 430
-            x, y = WIDTH // 2 - w // 2, 110
+            x, y = WIDTH // 2 - w // 2, 74
             gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 235), 14), (x, y))
 
             def centred(words, px, colour, yy):
@@ -357,7 +444,7 @@ def build_hunt(pa):
                 gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, yy))
             centred("YOU ARE THE PHANTOM", 54, (255, 80, 120), y + 22)
             centred("The chase, the other way round: run the droid down before the clock runs out.", 26, (235, 235, 245), y + 80)
-            centred(f"You run by yourself. {HUNT_PIPS} hits take a droid down, and every takedown gives you time.", 26,
+            centred("You run by yourself. Take all its pips and it goes down, and every takedown gives you time.", 26,
                     (235, 235, 245), y + 110)
             for k, (_, word, action, colour, does) in enumerate(MOVES):
                 yy = y + 158 + k * 50
@@ -370,8 +457,10 @@ def build_hunt(pa):
                 gfx.blit(screen, name, (x + 150, yy + 18 - name.get_height() / 2))
                 line = text_surface(does, 24, (225, 225, 238))
                 gfx.blit(screen, line, (x + 250, yy + 18 - line.get_height() / 2))
-            centred("DASH over its head, lit: it can dash out of yours. Make it spend that first.", 26, WHITE, y + 322)
-            centred(f"{self._button(0, 'jump')}: JUMP, AND AGAIN IN THE AIR     {self._button(0, 'holdback')}: HOLDBACK     "
+            centred("DASH lit over its head: it will dodge yours. Once that is spent, or from STEALTH, a DASH is a CLEAN HIT.", 24,
+                    GOLD, y + 322)
+            centred(f"{self._button(0, 'jump')}: JUMP, AND AGAIN IN THE AIR     {self._button(0, 'holdback')}: HOLDBACK, AND WITH "
+                    f"{self._button(0, 'super')}: NEXT TRICK     "
                     f"{self.pause_words()}", 22, (170, 170, 195), y + 366)
             centred(f"PRESS ANY MOVE TO BEGIN   {max(1, int(self.timer) + 1)}", 24, WHITE, y + 394)
 
@@ -423,4 +512,5 @@ def build_hunt(pa):
     return HuntGame
 
 
+assert set(NEW) == {d['new'] for d in HUNT_DROIDS}
 assert set(RANK_RGB) == {hunt.rank(n) for n in range(40)}

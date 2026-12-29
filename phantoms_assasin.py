@@ -4252,7 +4252,9 @@ class ChaserEnemy:
                 return False
             reached, player.invincible = True, 0
         else:
-            reached = self.get_dist(player)[0] < 40
+            d, dx, dy = self.get_dist(player)
+            reached = d < 40 or (self.pouncing > 0 and isinstance(self.pilot, hunt.HuntPad)
+                                 and abs(dx) < 40 and abs(dy) < HUNT_DASH_REACH_Y)
         if reached and player.invincible == 0:
             self.contact_count += 1   # reward signal (env diffs this)
             if self.erupting:           # it came up into them: the Phase Shift is over, and no miss
@@ -5321,6 +5323,7 @@ class InfiniteWorldGenerator:
         self.vents = []                 # updraft vents: the other way up, at your own pace
         self.columns = []               # (left, right) over each: kept clear of ledges
         self.generated_chunks = set()
+        self.laser_gate_chance = LASER_GATE_CHANCE      # the HUNT's is its own
         self.allowed_obstacle_types = []  # What a chunk may hold; the calendar's by chunk when it is on
         self.calendar = False           # Set by SimCore: walls and spikes start by distance (WALLS_FROM_CHUNK)
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
@@ -5484,7 +5487,7 @@ class InfiniteWorldGenerator:
         # fits on what the chunks before have laid down, so a chunk does not give up its rooftops
         # and its pads for a gate that then finds no room.
         gate_due = (districts.number(chunk_id) >= LASER_GATE_FROM_DISTRICT and not breather and not overdue
-                    and self.rng.random() < LASER_GATE_CHANCE and bool(self._laser_gate_spots(chunk_id, True)))
+                    and self.rng.random() < self.laser_gate_chance and bool(self._laser_gate_spots(chunk_id, True)))
         has_full_ground = chunk_id < 3 or breather or overdue or gate_due or self.rng.random() > gap_chance
         gap_span = None
         if not has_full_ground:
@@ -8770,6 +8773,8 @@ class SimCore:
         level = abs(p.y - e.y) < PERFECT_DASH_DY
         lunging = 0 < behind < PERFECT_DASH_PX and level and e.vx > p.running_speed()
         reading = bool(e.telegraph) and 0 < behind < PERFECT_TELL_PX
+        if isinstance(e.pilot, hunt.HuntPad):       # a person's coil is read as a wind-up is
+            reading = reading or (bool(e.pounce_tell or e.pouncing) and 0 < behind < PERFECT_TELL_PX)
         if not (lunging or reading):
             return False
         self._stagger_perfect(e)
@@ -13398,7 +13403,7 @@ class Game:
         bar = self._hunt_bar()
         self._card_frame(bar, NEON_CYAN, False)
         steps = (("RUN IT DOWN", self.HUNT_RGB, ("You run by yourself, as it does.", "DASH, SHOOT or a TRICK closes it.")),
-                 (f"{HUNT_PIPS} HITS: TAKEDOWN", NEON_YELLOW, ("Each takedown puts time", "back on the clock.")),
+                 ("EMPTY ITS PIPS", NEON_YELLOW, ("Each takedown puts time", "back on the clock.")),
                  ("THE NEXT IS BETTER", NEON_CYAN, ("It plays better and carries", "one thing more. How many?")))
         w = bar.w // len(steps)
         for k, (head, colour, lines) in enumerate(steps):

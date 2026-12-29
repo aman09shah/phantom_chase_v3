@@ -90,7 +90,15 @@ Clearing up: #38.
   - **Every round's build, pictures and scorecard:** `Desktop/phantom_chase_iterations/23-hunt-judged/`.
   - **To check:** play it in PLAY > HUNT, and say whether it is still flat.
 
-- [ ] **#66 The chase and the hunt compared side by side, kept up to date**: NEEDS YOU (say yes or change it), asked 29 Dec
+- [ ] **#67 HUNT feels random: make it follow rules you can learn**: IN PROGRESS, asked 29 Dec
+  - Asked: what felt most unlike the chase was the "non-uniform behavior, the randomness". There were a
+    few controls but they "didn't really feel like they mattered for long. It was random actions with
+    no order".
+  - Done: being worked on, ahead of the judge's list. In the build you played, a dash hit 38% of the time
+    when the droid could dodge it and 49% when it could not.
+  - Check: nothing yet.
+
+- [ ] **#66 The chase and the hunt compared side by side, kept up to date**: IN PROGRESS (you said yes, with the guards), asked 29 Dec
   - Asked: you said HUNT is now a good foundation, still far from an update. Your idea: write down the
     essentials the chase has that the hunt should have too, and compare the two in words, in pictures, in
     physics and in code, so we always know where each stands. It may help the chase as well. You asked
@@ -101,7 +109,7 @@ Clearing up: #38.
     numbers come from several scripted players and are shown as a range; at most 40 lines, about 10
     numbers, top three gaps only; a change to the chase is proposed to you, never made to match; if
     two rounds of using it change nothing you can feel, it is dropped.
-  - Check: whether the plan in my reply is what you meant.
+  - Check: nothing yet.
 
 - [ ] **#65 HUNT judged again, on new marks**: IN PROGRESS, asked 28 Dec
   - Asked: start the judge rounds on the new HUNT, with the two changes to the marking: a key mark for

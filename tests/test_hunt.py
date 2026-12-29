@@ -8,8 +8,10 @@ from phantom.headless import game
 from phantom.nulls import NO_KEYS
 from phantom.players.hunters import DASH, SHOOT, TRICK, Hunter
 from phantom.runner import make_sim
-from phantom_chase import bots, hunt, hunt_game
-from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DROIDS, HUNT_HIT_S,
+from phantom_chase import bots, districts, hunt, hunt_game
+from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
+                                  HUNT_COIL_FRAMES, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
+                                  HUNT_TAIL_FRAMES, HUNT_TRICK_FRAMES,
                                   PHANTOM_BASE_SPEED)
 
 Seat = game.Seat
@@ -115,6 +117,19 @@ def test_the_tricks_come_in_the_order_the_chase_uses_them():
     assert done == [cycle[k % len(cycle)] for k in range(4)]
 
 
+def test_holdback_and_trick_pass_on_to_the_next_without_doing_one():
+    sim = _hunt()
+    _settle(sim)
+    e, seen = sim.enemy, []
+    for _ in range(4):
+        e.ability_cycle_timer = HUNT_TRICK_FRAMES
+        seen.append(hunt.next_trick(e))
+        _step(sim, pygame.K_LEFT, TRICK)
+        _step(sim)
+        assert e.telegraph is None and e.current_ability is None and hunt.trick_ready(e)
+    assert seen == [e.ABILITY_CYCLE[k % len(e.ABILITY_CYCLE)] for k in range(4)]
+
+
 # ---- the droid is a player ----------------------------------------------------------------------------
 
 def _dash_at_it(level, droids, dash_ready, stealth=False):
@@ -134,10 +149,54 @@ def _dash_at_it(level, droids, dash_ready, stealth=False):
 
 
 def test_a_good_droid_dashes_out_of_your_dash_unless_its_own_is_spent_or_it_cannot_see_you():
-    last = len(HUNT_DROIDS) - 1
-    assert _dash_at_it('normal', last, dash_ready=True) < 0.35
-    assert _dash_at_it('normal', last, dash_ready=False) > 0.65
-    assert _dash_at_it('normal', last, dash_ready=True, stealth=True) > 0.65
+    for n in range(len(HUNT_DROIDS) - 1):       # the same answer every time, from every droid with a dash
+        assert _dash_at_it('normal', n, dash_ready=True) == 0
+        assert _dash_at_it('normal', n, dash_ready=False) == 1
+        assert _dash_at_it('normal', n, dash_ready=True, stealth=True) == 1
+
+
+def test_a_droid_hung_on_shoots_only_while_its_blaster_is_loaded_and_it_sees_you():
+    def shot(loaded=True, stealth=False):
+        sim = _hunt(droids=1)
+        _settle(sim)
+        for f in range(HUNT_TAIL_FRAMES + 20):
+            e, p = _put(sim, 120, dash_ready=False)
+            e.attack_cooldown = 9
+            if not loaded:
+                p.charges = 0
+            if stealth and e.current_ability is None:
+                e._begin_ability('stealth')
+            _clear(sim)
+            _step(sim, droid=sim.rules.keys(sim))
+            if p.fireballs:
+                return f
+        return None
+    assert shot() >= HUNT_TAIL_FRAMES - 1
+    assert shot(loaded=False) is None and shot(stealth=True) is None
+
+
+def test_a_droid_not_hit_for_long_enough_is_tired_and_open_until_it_is():
+    sim = _hunt(droids=2)
+    _settle(sim)
+    p = sim.seats[1].player
+    assert hunt.dash_lit(p) and not hunt.exposed(sim.enemy, p)
+    sim.rules.since = round(HUNT_DROUGHT_S * FPS) - 1
+    told = [ev[0] for _ in range(3) for ev in _step(sim)]
+    assert told.count(hunt.TIRED) == 1 and hunt.exposed(sim.enemy, p)
+    _hit(sim)
+    _step(sim)
+    assert not p.tired
+
+
+def test_clean_hits_in_a_row_give_more_until_one_of_yours_is_answered():
+    assert [hunt.clean_s(n) for n in (1, 2, 3)] == [HUNT_CLEAN_S + k * HUNT_CHAIN_S for k in range(3)]
+    assert hunt.clean_s(99) == hunt.clean_s(HUNT_CHAIN_MAX)
+    sim = _hunt()
+    sim.rules.chain = 3
+    sim.rules._missed('short', sim.enemy)
+    assert sim.rules.chain == 3
+    sim.rules._missed('dodged', sim.enemy)
+    assert sim.rules.chain == 0
 
 
 def test_a_droid_spooked_by_you_right_behind_it_is_not_when_you_are_in_stealth():
@@ -172,14 +231,14 @@ def _hit(sim):
     return _step(sim)
 
 
-def test_a_hit_takes_a_pip_throws_you_back_and_gives_a_little_time():
+def test_a_plain_hit_takes_a_pip_and_throws_you_back_and_gives_no_time():
     sim = _hunt()
     _settle(sim)
     p, left = sim.seats[1].player, sim.rules.left
     pips = p.health
     assert [ev[0] for ev in _hit(sim)] == [hunt.HIT]
     assert p.health == pips - 1 and sim.rules.hits == 1
-    assert sim.rules.left == left - 1 + HUNT_HIT_S * FPS
+    assert sim.rules.left == left - 1 and sim.rules.clean == 0
     assert sim.enemy.stunned > 0 and p.world_x - sim.enemy.world_x > 20
 
 
@@ -195,11 +254,110 @@ def test_the_last_pip_is_a_takedown_time_your_moves_and_the_next_droid():
     now = sim.seats[1].player
     assert sim.rules.droids == 1 and now is not first
     assert given == hunt.takedown_s(1)
-    assert sim.rules.left == left - 1 + round((HUNT_HIT_S + given) * FPS)
+    assert sim.rules.left == left - 1 + round(given * FPS)
     assert now.health == hunt.droid(1, 'normal')['pips'] and now.can_shoot      # NORMAL's second has the blaster
     assert now.world_x > at and all(v >= 1 for v in hunt.charges(sim.enemy).values())
     _step(sim, DASH)
     assert sim.enemy.pounce_tell                            # and nothing holds you from using them
+
+
+def _land_a_dash(dash_ready=False, stealth=False, pips=9):
+    """A DASH from close on a droid that does nothing: (pips it took, seconds it gave)."""
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 100, dash_ready)
+    p.health = p.max_health = sim.rules.health = pips
+    if stealth:
+        e._begin_ability('stealth')
+    left = sim.rules.left
+    for f in range(1, 60):
+        _clear(sim)
+        if any(ev[0] == hunt.HIT for ev in _step(sim, *([DASH] if f < 3 else []))):
+            return pips - p.health, (sim.rules.left - left + f) / FPS
+    raise AssertionError("it never landed")
+
+
+def test_a_dash_is_a_clean_hit_on_a_droid_with_its_dash_spent_or_that_cannot_see_you():
+    assert _land_a_dash(dash_ready=False) == (HUNT_CLEAN_PIPS, HUNT_CLEAN_S)
+    assert _land_a_dash(dash_ready=True, stealth=True) == (HUNT_CLEAN_PIPS, HUNT_CLEAN_S)
+    assert _land_a_dash(dash_ready=True) == (1, 0)
+
+
+def _misses(sim, frames, *held, droid=NO_KEYS):
+    out = []
+    for f in range(frames):
+        _clear(sim)
+        out += [ev[1] for ev in _step(sim, *(held if f < 2 else ()), droid=droid(sim) if callable(droid) else droid)
+                if ev[0] == hunt.MISS]
+    return out
+
+
+def test_a_dodged_dash_costs_time_and_a_dash_spent_on_your_shot_costs_you_nothing():
+    def run(move, why):
+        for seed in range(12):
+            sim = _hunt('hard', seed, droids=3)
+            _settle(sim)
+            e, p = _put(sim, 120)
+            if move == SHOOT:
+                p.charges = 0                       # its blaster empty, or it would shoot you instead
+            for _ in range(40):
+                got = _misses(sim, 1, move, droid=sim.rules.keys)
+                if got:
+                    break
+            if got == [why]:
+                return sim
+        raise AssertionError(why)
+    sim = run(DASH, 'dodged')
+    assert sim.rules.dodged == 1 and sim.enemy.stunned > 0
+    assert HUNT_CLOCK_S * FPS - sim.rules.frames - sim.rules.left == HUNT_DODGED_S * FPS
+    sim = run(SHOOT, 'baited')
+    assert sim.rules.baited == 1 and sim.rules.dodged == 0 and sim.enemy.stunned == 0
+    assert HUNT_CLOCK_S * FPS - sim.rules.frames == sim.rules.left
+
+
+def test_a_dash_that_meets_no_one_says_why():
+    def why(gap, up=0, blinking=False):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, gap)
+        out = []
+        for f in range(HUNT_COIL_FRAMES + DASH_DURATION + 20):
+            p.y, p.vy = e.y - up, 0.0
+            p.invincible = 99 if blinking else 0
+            _clear(sim)
+            out += [ev[1] for ev in _step(sim, *([DASH] if f < 2 else [])) if ev[0] == hunt.MISS]
+        return out
+    assert why(420) == ['short']
+    assert why(100, up=HUNT_DASH_REACH_Y + 60) == ['high']
+    assert why(100, blinking=True) == ['blinking']
+
+
+def test_every_reason_the_rules_give_has_its_words():
+    assert {'dodged', 'baited', 'countered', 'zapped', 'short', 'high', 'low', 'blinking'} == set(hunt_game.WHY)
+
+
+def test_the_street_wears_a_droid_down_but_only_you_finish_it():
+    for cause in ('spikes', 'pit'):
+        sim = _hunt()
+        _settle(sim)
+        p = sim.seats[1].player
+        p.health = sim.rules.health = 1
+        p.take_hit(1, cause)
+        _step(sim)
+        assert sim.seats[1].player is p and p.health == 1 and sim.rules.droids == 0
+
+
+def test_the_camera_never_moves_faster_than_its_limit_when_the_next_droid_comes():
+    sim = _hunt()
+    _settle(sim)
+    sim.seats[1].player.health = sim.rules.health = 1
+    _hit(sim)
+    assert sim.rules.droids == 1
+    for _ in range(90):
+        was = sim.camera.x
+        _clear(sim)
+        _step(sim)
+        assert abs(sim.camera.x - was) <= HUNT_CAMERA_PX + 0.01
 
 
 def test_a_takedown_gives_less_each_time_so_a_hunt_ends():
@@ -251,6 +409,13 @@ def test_each_level_keeps_its_own_best_by_droids_then_hits():
     assert not hunt.record_best(stats, 'easy', 1, 30)
     assert hunt.record_best(stats, 'easy', 2, 8)
     assert hunt.best(stats, 'easy') == (2, 8) and hunt.best(stats, 'hard') is None
+
+
+@pytest.mark.slow
+def test_reading_the_droid_pays_over_pressing_everything():
+    from tools.hunt_curve import play
+    mean = lambda who: sum(play(('normal', who, s))['droids'] for s in range(1, 7)) / 6     # noqa: E731
+    assert mean('hunter') >= 1.4 * mean('mash')
 
 
 # ---- its screens -----------------------------------------------------------------------------------------
@@ -308,6 +473,17 @@ def test_a_first_hunt_is_drawn_from_its_moves_to_its_result_and_kept(who, seed):
     rules = H.sim.rules
     assert rules.droids and H.new_best
     assert hunt.best(game.Game().stats, H.level) == (rules.droids, rules.hits)      # in the save, for the PLAY page
+
+
+def test_a_new_district_brings_its_own_music_as_the_chases_does(monkeypatch):
+    H, played = _shell(), []
+    monkeypatch.setattr(H.sound, 'play_music', lambda name, **k: played.append(name))
+    second = districts.DISTRICTS[1]
+    H.sim.seats[1].player.world_x = second_x = districts.DISTRICT_CHUNKS * game.CHUNK_WIDTH + 50.0
+    H.sim.enemy.world_x = second_x - 300
+    for _ in range(3):
+        H.update(1 / 60)
+    assert played == [second.music]
 
 
 def test_no_pad_control_does_two_things_in_a_hunt_and_every_move_has_one():

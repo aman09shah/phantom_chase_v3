@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_MARKED_DROIDS, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_QUARRY_PIPS, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_MARKED_DROIDS, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -30,6 +30,9 @@ WASH_RGB = (70, 46, 6)                  # light laid over the city, which it nev
 WASH_FRAMES = 12                        # a clean hit gilds the screen for this long: red is for what you lose
 CLAW_FRAMES = 16                        # your hands go through where it was for this long
 SHATTER_FRAMES = 44                     # a droid taken down comes apart over this long
+GHOST_FRAMES = 26                       # where a droid you missed was stays drawn this long
+PLUNGE_FRAMES = 10                      # going under the street in a PHASE SHIFT
+CUE_FRAMES = 27                         # a cue stays up at least this long, unless what it asks for would fail
 STRIP_PX = 14                           # the droid's lights move at most this far a frame from where they were over it
 EDGE_PX = 90                            # how far in from each side a trick's light comes
 LOW_S = 10                              # the clock is red from here
@@ -47,12 +50,14 @@ NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTE
 # ...and what its habit is (HUNT_HABITS), said under it
 HABITS = {'cool': "COOL: IT IGNORES YOUR SHOTS", 'quick': "QUICK: IT HITS BACK SOONER ON ITS TAIL",
           'jumpy': "JUMPY: GET NEAR AND IT SPENDS ITS DASH", 'hopper': "HOPPER: IT KEEPS HOPPING, DASH AS IT LANDS"}
+# ...and what to do about it, said of a droid that has two you have met
+ANSWERS = {'cool': "TRICKS, NOT SHOTS", 'quick': "STAY OFF ITS TAIL", 'jumpy': "GET NEAR TO DRAW ITS DASH", 'hopper': "DASH AS IT LANDS"}
 PANIC = "PANIC"                          # ...or on its last pip (hunt.panics): what its habit was, no more
 HABIT_RGB = {None: (255, 200, 90), 'cool': (130, 215, 255), 'quick': (255, 150, 90), 'jumpy': (250, 240, 120), 'hopper': (150, 255, 170)}
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
-       'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
+       'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'close': (f"JUST SHORT  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
        'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'clear': (f"IT DASHED CLEAR  -{HUNT_CLEAR_S:g} S", RED),
        'behind': (f"YOU CAME UP BEHIND IT  -{HUNT_CLEAR_S:g} S", WHITE), 'ahead': (f"YOU CAME UP AHEAD OF IT  -{HUNT_CLEAR_S:g} S", WHITE)}
@@ -83,8 +88,8 @@ def next_words(kind, met=()):
     """The one thing to be told of a droid (HuntRules.kind) as it comes, its habits in *met* told of already."""
     new = [HABITS[h] for h in habits(kind) if h not in met]
     kit = [NEW[kind['new']]] * (kind['new'] in ('BLASTER', 'TRAP') or not kind['habit'])        # a light to be told of
-    quarry = ["QUARRY: STEALTH NEVER FOOLS IT, DOUBLE TIME"] * kind['quarry']
-    known = [' + '.join(habits(kind)).upper()] * bool(habits(kind))
+    quarry = ["QUARRY: RAGE OR PHASE SHIFT IT, NO SHOT FOOLS IT. DOUBLE TIME"] * kind['quarry']
+    known = [f"{' + '.join(habits(kind)).upper()}: {', AND '.join(ANSWERS[h] for h in habits(kind))}"] * bool(habits(kind))
     top = ["THE ACE: EVERY HIT CHANGES ITS HABIT"] * kind['ace']
     return (top + ["NO MORE MARKS: WATCH ITS DASH LIGHT"] * kind['unmarked'] + quarry + new + kit + known)[0]
 
@@ -153,7 +158,9 @@ def build_hunt(pa):
             self._wash = 0
             self._skid = 0                          # the tick a droid last dashed out of your DASH, while you skid from it
             self._stag = 0                          # the longest left of the stagger you are in
-            self._cue = (-99, 'dash')               # when a cue was last up, and which
+            self._cue, self._cue_from = (-99, 'dash'), -99      # when a cue was last up, and which; and since when
+            self._dive, self._feet = None, 0.0      # (tick, from how high): on your way under the street
+            self._ghosts = []                       # (tick, x, y, outline): where a droid your DASH missed was
             self._claws = []                        # (tick, x, y): where it was, clawed at
             self._met = set()                       # the habits told of this hunt
             self._strip_off, self._strip_low = -80.0, False
@@ -229,8 +236,10 @@ def build_hunt(pa):
                 self._latch()
                 self.particles.update()
                 return
-            was = self.vs
+            was, self._feet, under = self.vs, self.sim.enemy.y, self.sim.enemy.buried
             super()._advance_round(dt)
+            if self.sim.enemy.buried and not under:
+                self._dive = (self._tick, self._feet)
             if was == INTRO and self.vs == PLAYING:
                 self.read = True
                 self._say("HUNT", RED, 64, self._told())
@@ -305,6 +314,9 @@ def build_hunt(pa):
                     self._pops = [(self._tick, x - 40, y - 150, "SHRUGGED OFF", BLUE)]
                 elif what == hunt.MISS:
                     why, x, y = rest
+                    near = why in ('short', 'close', 'high', 'low', 'blinking') and not self.sim.enemy.phase_shift_active and self.sim.rules.missed_at
+                    if near:
+                        self._ghosts = [(self._tick, *near, self._outline(self.sim.seats[1].player))]
                     if why == 'dodged':
                         self._skid = self._tick
                         self._claws.append((self._tick + HUNT_DASH_AFTER_FRAMES, y))
@@ -313,7 +325,7 @@ def build_hunt(pa):
                         words += self._now() if why == 'baited' else ''
                         if self.sim.rules.last is not None and why in hunt.COSTS:
                             words = words.split('  -')[0]           # it cost the hunt, not seconds
-                        self._pops = [(self._tick, None, y - 150, words, colour)]      # it stays over you
+                        self._pops = [(self._tick, 'droid' if near else None, y - 150, words, colour)]      # it stays over you, or by the one you missed
                 elif what == hunt.TAKEDOWN:
                     by, x, y, given, clean = rest
                     self._hold, self._wash = max(self._hold, HOLD_TAKEDOWN), WASH_FRAMES
@@ -351,6 +363,39 @@ def build_hunt(pa):
             if clean:
                 said += f"  {f'+{rules.given:g} S' if rules.given else 'CLOCK FULL'}" + (f"  {rules.chain} IN A ROW" if rules.chain > 1 else "")
             return said
+
+        def _outline(self, p):
+            """A droid's edge as it is now, as points about its feet."""
+            body = gfx.surface((96, 96), pygame.SRCALPHA)
+            was = p.y, p.invincible
+            p.y, p.invincible = 90, 0
+            p.draw(body, p.world_x - 48, 0, blink=False)
+            p.y, p.invincible = was
+            return [(x - 48, y - 90) for x, y in pygame.mask.from_surface(body).outline(3)]
+
+        def _draw_ghosts(self, screen, cam_x):
+            """Where it was as your DASH came nearest: its outline, left behind and fading."""
+            self._ghosts = [g for g in self._ghosts if self._tick - g[0] < GHOST_FRAMES]
+            for at, x, y, edge in self._ghosts:
+                if len(edge) > 2:
+                    k = 1 - (self._tick - at) / GHOST_FRAMES
+                    gfx.lines(screen, tuple(int(90 + 165 * k) for _ in range(3)), True, [(x - cam_x + dx, y + dy) for dx, dy in edge], 3 if k > 0.5 else 2)
+
+        def _draw_plunge(self, screen, e, cam_x, t):
+            """Going under: down from where you were and into the street, light streaming off you."""
+            at, high = self._dive
+            k = (self._tick - at + 1) / PLUNGE_FRAMES
+            x, y = e.world_x - cam_x, high + (e.y + e.height + 8 - high) * k * k
+            clip = screen.get_clip()
+            screen.set_clip(pygame.Rect(0, 0, WIDTH, int(e.y) + 2))
+            for i in range(5):
+                sx, up = x - 20 + 10 * i, 50 + 22 * (i % 3)
+                gfx.line(screen, ICE if i % 2 else WHITE, (sx, max(high - e.height, y - e.height - up * k)), (sx, y - 12), 3)
+            fill, edge = e._palette(t)
+            e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False))
+            screen.set_clip(clip)
+            w = int(40 + 70 * k)
+            gfx.blit(screen, alpha_ellipse(w // 4 * 4, 18, (*ICE, 150)), (x - w // 8 * 4, e.y - 9))
 
         def _pieces(self, p):
             """A droid as it was when it was taken down, cut into plates: [(plate, x, y, vx, vy, spin)],
@@ -413,8 +458,12 @@ def build_hunt(pa):
                 e.stunned = 0                       # its own catch's recoil: thrown back, and seen
             elif e.stunned > 0:
                 e.stunned = e.stunned // 6 * 6 + 3  # held in its stun, not blinked out in it: it is you
+            diving = self._dive is not None and e.buried and self._tick - self._dive[0] < PLUNGE_FRAMES
             try:
-                e.draw(screen, cam_x, t)
+                if diving:
+                    self._draw_plunge(screen, e, cam_x, t)
+                else:
+                    e.draw(screen, cam_x, t)
             finally:
                 e.stealth_alpha, e.stunned = alpha, stunned
             # Its blink never falls together with your stagger's, which left neither on the screen; and
@@ -425,6 +474,7 @@ def build_hunt(pa):
             p.draw(screen, cam_x, t, blink=self.vs == PLAYING and not new and e.stunned <= 0)
             p.invincible = safe
             self._draw_wrecks(screen, cam_x)
+            self._draw_ghosts(screen, cam_x)
             self._draw_claws(screen, e, cam_x)
             self._draw_kits(cam_x, t)
             self.particles.draw(screen, cam_x)
@@ -496,8 +546,7 @@ def build_hunt(pa):
             if self.vs == ROUND_OVER:
                 return                              # TIME!
             if p.y < 0:                             # over the top of the screen: where it will come down
-                gfx.polygon(screen, CYAN, [(x, 14), (x - 14, 34), (x + 14, 34)])
-                return
+                gfx.polygon(screen, CYAN, [(x, 84), (x - 14, 104), (x + 14, 104)])
             n, w, colour = p.max_health, 18, pa.SKIN_COLOURS.get(p.skin_color, CYAN)
             e = self.sim.enemy
             left = x - (n * w + (n - 1) * 4) / 2
@@ -506,7 +555,8 @@ def build_hunt(pa):
                 gfx.rect(screen, INK, rect.inflate(4, 4), border_radius=4)
                 gfx.rect(screen, colour if k < p.health else (70, 40, 60), rect, border_radius=3)
             habit = self.sim.rules.bot.habit
-            top = "ACE: " * hunt.ace(self.sim.rules.droids)
+            down = self.sim.rules.droids
+            top = "ACE: " * hunt.ace(down) + "QUARRY: " * hunt.quarry(down)
             if self.vs == PLAYING and p.can_dash and (habit or hunt.panics(p)):         # how it plays, for as long as it does
                 scared = hunt.panics(p)
                 tag = outlined(PANIC if scared else top + habit.upper().replace('+', ' + '), 24, HABIT_RGB[None if scared else habit.split('+')[0]])
@@ -545,13 +595,15 @@ def build_hunt(pa):
         def _draw_cue(self, screen, x, y, e, p):
             """For the first droids, the button to press now, over its lights: held a moment, so it can be read."""
             move = hunt.cue(e, p) if self.vs == PLAYING and self.sim.rules.marked else None
-            if e.stunned > 0:
+            last, shown = self._cue
+            kept = self.vs == PLAYING and self._tick - last <= 2 and not hunt.cue_wrong(e, p, 'come up' if e.buried else shown)
+            if kept and (move is None or move != shown) and self._tick - self._cue_from < CUE_FRAMES:
+                move = shown                        # up long enough to be read
+            if not move or e.stunned > 0:
                 return
-            if move:
-                self._cue = (self._tick, move)
-            elif self._tick - self._cue[0] > 14 or self.vs != PLAYING or not hunt.dash_ready(e) and self._cue[1] == 'dash':
-                return
-            move = self._cue[1]
+            if move != shown or self._tick - last > 2:
+                self._cue_from = self._tick
+            self._cue = (self._tick, move)
             word, action, colour = next((w, a, c) for m, w, a, c, _ in MOVES if m == move)
             said, colour = CUES[move] if move != 'trick' else self.move_word(move, word, colour)
             key, words = text_surface(self._button(0, action), 24, WHITE), text_surface(said, 26, colour)
@@ -564,7 +616,7 @@ def build_hunt(pa):
 
         def _strip_y(self, p):
             """How far down the screen the droid's pips are: over its head, or over yours if you are in the way."""
-            return max(p.y + self._strip_off, 62)
+            return 170 if p.y < 0 else max(p.y + self._strip_off, 62 if self._strip_off < 0 else 170)
 
         def _move_strip(self):
             """Where it should be, gone to a few px a frame, and stayed at a while: it does not flit."""
@@ -590,7 +642,7 @@ def build_hunt(pa):
                                max(1, int(7 * (1 - k))))
             self._pops = [m for m in self._pops if self._tick - m[0] < 34]
             for at, x, y, words, colour in self._pops:
-                x = self.sim.enemy.world_x if x is None else x
+                x = self.sim.enemy.world_x if x is None else self.sim.seats[1].player.world_x if x == 'droid' else x
                 k = (self._tick - at) / 34
                 surf = outlined(words, 34, colour, alpha=255 if k < 0.6 else 255 * (1 - k) / 0.4)
                 p, left, top = self.sim.seats[1].player, x - cam_x - surf.get_width() / 2, y - 26 * k
@@ -639,6 +691,8 @@ def build_hunt(pa):
                     share = 0.98 * getattr(e, 'rift_left', 0) / HUNT_RIFT_FRAMES if e.rise is None else 0.0
                 elif e.buried:
                     share = 0.0                     # of no use down there
+                if self.sim.rules.over:
+                    share = min(share, 0.95)        # it is done: none of them answers
                 if e.stunned > 0:                   # held: none of them answers, and they fill as it lets you go
                     self._stag = max(self._stag, e.stunned)
                     share = min(share, 0.95 * (1 - e.stunned / (self._stag + 1)))

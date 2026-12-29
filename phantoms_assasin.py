@@ -3034,6 +3034,7 @@ class ChaserEnemy:
         self.erupt_y = float(GROUND_Y)  # ...and the street's top there
         self._rift_from = None          # how far the rift had to run when it went under, and in how long
         self._rift_frames = 1
+        self.mark_at = None             # a hunt's: where its mark is, when that is not where it is
         self.rift_path = []             # where the rift has run, a point a frame: drawn as its trail
         self.seized = False             # caught as its eruption came up: the hit lands as it tops out
         self._rift_trail = deque()      # where the runner has been, its last frames: their pace sets the mark's lead
@@ -4663,6 +4664,7 @@ class ChaserEnemy:
         if self.buried:
             if mark < 0.4:                              # the line it ran by, fading as the mark fills
                 self._draw_rift_trail(surface, off, 1.0 - mark / 0.4)
+            eyes, x = x, x if self.mark_at is None else int(self.mark_at + off)
             # The mark: where it will come up, how wide and how high, filling as the time runs out
             spread = w // 2 + int(26 * mark)
             self._draw_crack(surface, x, y, -spread, spread)
@@ -4679,7 +4681,7 @@ class ChaserEnemy:
                 tips = [(x - 12, top + 8), (x, top), (x + 12, top + 8)]
                 gfx.lines(surface, self.RIFT_DARK, False, tips, 6)
                 gfx.lines(surface, WHITE if i == 0 else self.RIFT_EYES, False, tips, 3)
-            self._draw_rift_eyes(surface, x, y)
+            self._draw_rift_eyes(surface, eyes, y)
             return
         # Coming up: thrown up a pillar of its own light, the street thrown up with it
         up = 1.0 - (self.ability_timer - 1) / PHASE_ERUPT_FRAMES

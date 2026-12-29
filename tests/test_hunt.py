@@ -13,7 +13,7 @@ from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
-                                  HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
+                                  HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
                                   HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
@@ -727,7 +727,7 @@ def test_a_dash_that_meets_no_one_says_why():
 
 
 def test_every_reason_the_rules_give_has_its_words():
-    assert {'dodged', 'baited', 'raged', 'countered', 'zapped', 'short', 'high', 'low', 'blinking', 'wide', 'jumped', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
+    assert {'dodged', 'baited', 'raged', 'countered', 'zapped', 'short', 'close', 'high', 'low', 'blinking', 'wide', 'jumped', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
     assert set(HUNT_HABITS) == set(hunt_game.HABITS)
     for why, cost in ((w, c) for w, c in hunt.COSTS.items() if c):
         assert f"-{cost:g} S" in hunt_game.WHY[why][0]
@@ -844,12 +844,11 @@ def test_coming_up_you_drift_to_an_open_droid_and_not_to_one_that_can_dodge():
         _settle(sim)
         e, p = _put(sim, 0, dash_ready=ready)
         e._begin_ability('phase_shift')
-        e._rift_from, e.rift_path, e.rift_left, e.rise = 0.0, [], 60, HUNT_RISE_FRAMES
+        e._rift_from, e.rift_path, e.rift_left, e.rise, e.rise_pace = 0.0, [], 60, HUNT_RISE_FRAMES, p.vx
         e.ability_timer = game.PHASE_ERUPT_FRAMES + 20
-        e.world_x = p.world_x - 60 - (p.vx - p.scroll_speed * game.FULL_SPEED_MULT * HUNT_RIFT_PACE) * -HUNT_RISE_FRAMES
-        x = e.world_x
+        x = e.rise_at = p.world_x + p.vx * HUNT_RISE_FRAMES - 60
         hunt.HuntPad().rift(e, p, sim.world.platforms, [], sim.particles)
-        return e.world_x - x - e.vx
+        return e.rise_at - x
     assert off(False) == pytest.approx(HUNT_RISE_PULL_PX) and off(True) == pytest.approx(0, abs=1e-6)
 
 
@@ -943,6 +942,89 @@ def test_a_phase_shift_comes_up_where_its_marker_said():
         assert abs(last - said) < 25 and max(steps) < 30, (walled, said, last, max(steps))
 
 
+def test_the_marker_stays_out_of_a_wall_and_where_it_was_drawn_as_you_began_to_rise():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 0, dash_ready=False)
+    e._begin_ability('phase_shift')
+    for _ in range(4):
+        _clear(sim)
+        _step(sim, BACK)
+    x = p.world_x + p.vx * HUNT_RISE_FRAMES                 # a wall just where it will be: the drift may not go there
+    sim.world.obstacles.append(game.Obstacle(x, game.GROUND_Y, 'barrier'))
+    _step(sim, BACK, TRICK)
+    assert abs(e.mark_at - p.world_x - (e.rise_at - x)) < 25                     # where it was drawn, against the droid
+    while e.buried:
+        _step(sim)
+        assert e._street_near(e.rise_at, sim.world.platforms, sim.world.obstacles)[0] == e.rise_at
+
+
+def test_a_quarry_ignores_shots_and_a_trick_draws_its_dash_out_for_nothing():
+    n = HUNT_QUARRY_EVERY - 1
+    for seed in range(8):
+        for k in (n, n + HUNT_QUARRY_EVERY, n + 3 * HUNT_QUARRY_EVERY):
+            rules = hunt.HuntRules('normal', seed)
+            rules.droids = k
+            assert 'cool' in rules.kind['habit'].split('+') and len(rules.kind['habit'].split('+')) <= 2
+    for habit, said, cost in (('cool', 'baited', 0), (None, 'clear', hunt.COSTS['clear'])):
+        sim = _hunt(droids=1, habit=habit)
+        _settle(sim)
+        e, p = _put(sim, 0)
+        e._begin_ability('phase_shift')
+        e.ability_timer, e.erupt_x, e._rift_from = 1, p.world_x, 0.0
+        p.dash_timer, left = 5, sim.rules.left
+        p.invincible = 20
+        told = [ev[1] for ev in _step(sim) if ev[0] == hunt.MISS]
+        assert told == [said] and left - 1 - sim.rules.left == round(cost * FPS)
+
+
+def test_a_trick_that_a_quarry_never_falls_for_is_passed_on():
+    sim = _hunt()
+    e = sim.enemy
+    for droids, trick in ((1, 'stealth'), (HUNT_QUARRY_EVERY - 1, 'rage')):
+        e.ability_cycle_index, sim.rules.droids = 0, droids
+        sim.rules._bring(sim, e.world_x + 300)
+        assert hunt.next_trick(e) == trick
+
+
+def test_a_miss_is_called_as_soon_as_you_have_passed_what_you_missed():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 10, dash_ready=False)
+    for f in range(HUNT_COIL_FRAMES + DASH_DURATION + 4):
+        _clear(sim)
+        p.y, p.vy = e.y - HUNT_DASH_CLIMB_PX - 40, 0.0
+        nearest = p.world_x
+        if any(ev[:2] == (hunt.MISS, 'high') for ev in _step(sim, *([DASH] if f < 2 else []))):
+            break
+    else:
+        pytest.fail("it was not called")
+    x, y = sim.rules.missed_at
+    assert abs(x - nearest) < 120 and e.y - y >= HUNT_DASH_CLIMB_PX
+    assert not [ev for _ in range(40) for ev in _step(sim) if ev[0] == hunt.MISS]       # and it is said once
+
+
+def test_a_cue_stays_up_to_be_read_unless_it_has_gone_wrong(monkeypatch):
+    H = _shell('idle', 3)
+    e, p = H.sim.enemy, H.sim.seats[1].player
+    said, wrong = [], [False]
+    monkeypatch.setattr(hunt, 'cue', lambda *a: said[-1])
+    monkeypatch.setattr(hunt, 'cue_wrong', lambda *a: wrong[0])
+
+    def up(move, ticks=1):
+        for _ in range(ticks):
+            said.append(move)
+            H._tick += 1
+            H.draw()
+        return H._cue[1] if H._cue[0] == H._tick else None
+    H._tick = 1000
+    e.stunned = 0
+    assert up('shoot') == 'shoot' and up('dash', 5) == 'shoot' and up(None, 5) == 'shoot'
+    assert up('dash', 30) == 'dash'
+    wrong[0] = True
+    assert up(None) is None
+
+
 def test_the_marks_never_say_now_for_a_droid_high_over_you():
     sim = _hunt()
     _settle(sim)
@@ -966,20 +1048,24 @@ def test_under_the_street_now_is_said_only_if_its_dash_will_still_be_spent():
 
 
 def test_the_cue_names_the_move_that_answers_what_is_lit():
-    def cue(gap=140, ready=True, habit='', shot=True, trick=None, armed=False):
+    def cue(gap=140, ready=True, habit='', shot=True, trick=None, armed=False, up=0, reloading=False):
         sim = _hunt()
         _settle(sim)
         e, p = _put(sim, gap, dash_ready=ready)
         hunt.refill(e)
-        p.habit, p.can_shoot = habit, armed
+        p.habit, p.can_shoot = habit, armed or reloading
+        p.y -= up
+        if reloading:
+            p.charges, p.fireball_cooldown = 0, 10
         if not shot:
             e.fireball_cooldown = 60
         while trick and hunt.next_trick(e) != trick:
             e.ability_cycle_index += 1
         return hunt.cue(e, p)
     assert cue() == 'shoot' and cue(ready=False) == 'dash'
+    assert cue(ready=False, up=HUNT_DASH_CLIMB_PX + 20) == 'shoot'
     assert cue(habit='cool', trick='rage') == 'trick' and cue(shot=False, trick='stealth') == 'trick'
-    assert cue(armed=True, trick='rage') is None and cue(gap=HUNT_SOON_PX + 50) is None
+    assert cue(armed=True, trick='rage') is None and cue(ready=False, up=HUNT_DASH_CLIMB_PX + 20, reloading=True) is None and cue(gap=HUNT_SOON_PX + 50) is None
 
 
 def test_a_hard_hunts_droids_take_a_pip_more_than_the_same_ones_on_normal():
@@ -1002,7 +1088,7 @@ def test_the_habits_come_round_and_every_third_droid_is_a_quarry():
     assert [hunt.quarry(k) for k in range(2 * HUNT_QUARRY_EVERY)] == ([False] * n + [True]) * 2
     sim.rules.droids = n
     sim.rules._bring(sim, sim.enemy.world_x + 300)
-    assert sim.seats[1].player.health == hunt.droid(n, 'normal')['pips'] + HUNT_QUARRY_PIPS
+    assert sim.seats[1].player.health == hunt.droid(n, 'normal')['pips']
     _settle(sim, 70)
     sim.seats[1].player.health = sim.rules.health = 1
     assert next(ev for ev in _hit(sim) if ev[0] == hunt.TAKEDOWN)[4] == 2 * hunt.takedown_s(n + 1)

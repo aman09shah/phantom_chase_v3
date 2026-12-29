@@ -237,7 +237,14 @@ Clearing up: #38.
     outline round the droid while it can dodge, none when it is yours to strike, in place of the word and bar; how it plays is named for two seconds and is then a sign;
     one message at a time, what to press first; the opening page is three buttons and one rule; NORMAL's first droid has only its dash.
     Bugs: a droid hit clean was hidden for the whole freeze (now it goes white and tumbles out ahead of you), and one could hang still between two walls for
-    over a second (once in 30 minutes). The best scripted player takes 10.8 on EASY, 8.6 on NORMAL, 7.1 on HARD. Round 17 is next, with the city's guns.
+    over a second (once in 30 minutes). The best scripted player takes 10.8 on EASY, 8.6 on NORMAL, 7.1 on HARD.
+  - Round 17: 7.6, a fail; the key marks are 8, 7.5 and 7.5. Its best finding: the game's loudest instruction was wrong. Press DASH a moment after
+    "NOW" and it missed, since the droid was still dashing away. Answered: NOW is said only if a DASH pressed a third of a second later still
+    lands (a clean hit 80% of the time, from 53%). Close on the droid's tail your DASH comes back twice as fast. A wall no longer moves the PHASE SHIFT
+    marker: you break it as you come up. DASH from a jump gets a droid on a ledge. The outline goes while STEALTH hides you and is blue in a RAGE.
+    A DASH that misses in a RAGE is free. A dodged DASH now costs 6 s, being shot as you wind up 4 s, and a shot at a droid that knows it 2 s.
+    The best scripted player takes 11.7 on EASY, 9.4 on NORMAL, 8.5 on HARD; pressing blindly in turn 5.8, 4.9 and 2.9.
+    Not done: the city's guns, which are next. Waits of 9 to 19 s between strikes still happen.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

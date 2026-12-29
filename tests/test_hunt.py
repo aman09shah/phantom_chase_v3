@@ -10,7 +10,7 @@ from phantom.players.hunters import BACK, DASH, SHOOT, TRICK, Hunter
 from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
-from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
+from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_AIM_FRAMES,
@@ -943,7 +943,7 @@ def test_a_phase_shift_comes_up_where_its_marker_said():
         assert abs(last - said) < 25 and max(steps) < 30, (walled, said, last, max(steps))
 
 
-def test_the_marker_stays_out_of_a_wall_and_where_it_was_drawn_as_you_began_to_rise():
+def test_coming_up_breaks_the_wall_that_stands_there_and_a_wall_does_not_move_the_marker():
     sim = _hunt()
     _settle(sim)
     e, p = _put(sim, 0, dash_ready=False)
@@ -951,13 +951,118 @@ def test_the_marker_stays_out_of_a_wall_and_where_it_was_drawn_as_you_began_to_r
     for _ in range(4):
         _clear(sim)
         _step(sim, BACK)
-    x = p.world_x + p.vx * HUNT_RISE_FRAMES                 # a wall just where it will be: the drift may not go there
+    x = p.world_x + p.vx * HUNT_RISE_FRAMES                 # a wall just where it will be
     sim.world.obstacles.append(game.Obstacle(x, game.GROUND_Y, 'barrier'))
     _step(sim, BACK, TRICK)
     assert abs(e.mark_at - p.world_x - (e.rise_at - x)) < 25                     # where it was drawn, against the droid
     while e.buried:
         _step(sim)
-        assert e._street_near(e.rise_at, sim.world.platforms, sim.world.obstacles)[0] == e.rise_at
+    assert not any(o.active and o.get_rect().colliderect(e.erupt_rect()) for o in sim.world.obstacles)
+
+
+def test_the_marker_stays_out_of_a_pit():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 0, dash_ready=False)
+    e._begin_ability('phase_shift')
+    for f in [f for f in sim.world.platforms if f.x <= e.world_x <= f.x + f.width]:
+        f.width = e.world_x + 400 - f.x                     # the street ends ahead
+        sim.world.platforms = [f]
+    for _ in range(60):
+        _step(sim)
+        if not e.buried or e.rise is not None:
+            break
+        assert e._street_near(e.rise_at, sim.world.platforms)[0] == e.rise_at
+
+
+# ---- what the screen tells you, obeyed as a person would --------------------------------------------
+
+def test_a_dash_pressed_a_moment_after_now_is_read_still_lands_clean():
+    """From the frame it says NOW, on a flat street, at every pace of reading up to HUNT_PRESS_FRAMES."""
+    told = 0
+    for gap in range(40, 200, 20):
+        for spent in (True, False):                         # drawn out by your shot: it is still dashing away
+            for late in (0, 12, HUNT_PRESS_FRAMES):
+                sim = _hunt()
+                _settle(sim)
+                e, p = _put(sim, gap)
+                if spent:
+                    _step(sim, SHOOT, droid=bots.Held({bots.DASH}))
+                else:
+                    p.dash_cooldown = 200
+                now, clean = None, sim.rules.clean
+                for k in range(150):
+                    if now is None and hunt.opening(e, p) == 'now':
+                        now = k
+                    _clear(sim)
+                    _step(sim, *[DASH] * (now is not None and k == now + late))
+                    if sim.rules.clean > clean or now is not None and k > now + late + 45:
+                        break
+                told += now is not None
+                assert now is None or sim.rules.clean > clean, (gap, spent, late)
+    assert told > 20
+
+
+def test_now_is_not_said_of_a_droid_that_will_be_out_of_reach_by_the_time_you_press():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 140, dash_ready=False)
+    assert hunt.opening(e, p) == 'now'
+    e.vx = p.vx - 2
+    assert hunt.opening(e, p) == 'soon'                     # drawing away: 36 px more, once you have read it
+
+
+def test_close_on_its_tail_your_dash_comes_back_faster_and_from_stealth_or_further_off_it_does_not():
+    def back(gap, stealth=False):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, gap)
+        if stealth:
+            e._begin_ability('stealth')
+        e.pounce_cooldown = 200
+        _step(sim)
+        return 200 - e.pounce_cooldown
+    assert back(80) == HUNT_CLOSE_REFILL and back(HUNT_CLOSE_PX + 30) == 1 and back(80, stealth=True) == 1
+
+
+def test_a_shot_at_a_droid_that_knows_it_costs_you_and_ends_your_run():
+    for habit, wise, cost in (('cool', False, HUNT_WISE_S), (None, True, HUNT_WISE_S)):
+        sim = _hunt(droids=1, habit=habit)
+        _settle(sim)
+        e, p = _put(sim, 160)
+        p.wise, p._since_ready, p.can_shoot, sim.rules.chain, told = wise, 999, False, 2, []
+        for k in range(90):
+            _clear(sim)
+            was = sim.rules.left
+            sim.step(1 / 60, [bots.Held({SHOOT} if k == 0 else set()), sim.rules.keys(sim)])
+            if any(ev[0] == hunt.MISS and ev[1] == 'wise' for ev in sim.rules.events):
+                told.append(was - 1 - sim.rules.left)
+                break
+        assert told == [pytest.approx(cost * FPS, abs=1)] and sim.rules.chain == 0
+
+
+def test_a_dash_that_misses_in_a_rage_costs_nothing_and_is_ready_again():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 60)
+    p.y -= 300                                              # well over you
+    e._begin_ability('rage')
+    left, said = sim.rules.left, []
+    for k in range(60):
+        p.y, p.vy = min(p.y, game.GROUND_Y - 300), 0.0
+        _clear(sim)
+        said += [ev[1] for ev in _step(sim, *[DASH] * (k == 0)) if ev[0] == hunt.MISS]
+    assert not said and left - sim.rules.left == 60 and hunt.dash_ready(e)
+
+
+def test_a_dash_from_a_jump_gets_to_a_droid_on_a_ledge_and_one_from_the_street_does_not():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 90, dash_ready=False)
+    p.y = e.y - HUNT_DASH_REACH_Y - 30
+    assert not hunt.in_reach(e, p)
+    e.on_ground = False
+    assert hunt.in_reach(e, p)
 
 
 def test_a_quarry_ignores_shots_and_a_trick_draws_its_dash_out_for_nothing():
@@ -1137,15 +1242,15 @@ def test_a_droid_left_hanging_among_walls_climbs_out_and_runs_on():
     assert p.world_x > right.right
 
 
-def test_the_marks_never_say_now_for_a_droid_high_over_you():
+def test_the_marks_never_say_now_for_a_droid_in_the_air():
     sim = _hunt()
     _settle(sim)
     e, p = _put(sim, 100, dash_ready=False)
-    p.on_ground = False
-    p.y = e.y - HUNT_DASH_REACH_Y + 4
     assert hunt.opening(e, p) == 'now'
-    p.y = e.y - HUNT_DASH_REACH_Y - 4
-    assert hunt.opening(e, p) == 'soon'
+    p.on_ground = False                                     # where you would meet it is anyone's guess
+    for up in (HUNT_DASH_REACH_Y - 4, HUNT_DASH_REACH_Y + 4):
+        p.y = e.y - up
+        assert hunt.opening(e, p) == 'soon'
 
 
 def test_under_the_street_now_is_said_only_if_its_dash_will_still_be_spent():

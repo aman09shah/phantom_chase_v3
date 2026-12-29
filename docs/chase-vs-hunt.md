@@ -14,13 +14,21 @@ It never decides whether either one is fun: only people playing them do.
 
 ## The top three gaps now
 Checked first, and it outranks them: **does thinking pay, and is there more than one good way to play?** No line here asked it, and two
-judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 29 Dec), 24 hunts each, so a figure moves by about half a droid from one batch to the next:
+judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 30 Dec), 40 hunts each, so a figure moves by about half a droid from one batch to the next:
 
 | | Random mashing | Any lit move, at random | DASH, SHOOT, TRICK in turn, never looking | SHOOT then DASH, no tricks | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
 |---|---|---|---|---|---|---|---|---|
-| EASY | 4.3 | 5.2 | 5.8 | 7.0 | 9.1 | 8.4 | 10.1 | **10.8** |
-| NORMAL | 2.7 | 4.4 | 5.2 | 5.2 | 7.0 | 7.4 | 7.3 | **8.6** |
-| HARD | 1.8 | 2.8 | 3.6 | 4.0 | 4.7 | 4.5 | 4.9 | **7.1** |
+| EASY | 4.3 | 5.0 | 5.8 | 7.2 | 9.8 | 8.2 | 10.0 | **11.7** |
+| NORMAL | 3.0 | 4.3 | 4.9 | 5.0 | 6.8 | 7.3 | 7.3 | **9.4** |
+| HARD | 2.2 | 2.8 | 2.9 | 3.1 | 5.1 | 5.4 | 5.5 | **8.5** |
+
+Do the words work when a person obeys them? The seventeenth judge asked, and it was the largest gap: NOW was said while the droid was still
+dashing away, and a DASH pressed 0.2 to 0.3 s after it missed 20 times of 20. NOW is said now only if a DASH pressed that much later
+would still land. In real hunts one pressed 0.3 s after it is a clean hit 80% of the time, from 53%.
+
+Is there something to do between strikes? The same judge timed waits of 9 to 20 s spent trailing. Close behind the droid, on its level and where it sees you, DASH
+now comes back twice as fast: worth holding on for, against the shot it takes at who does. The longest wait in a hunt is still 9 to 19 s for the
+best scripted player, so this is not closed. Pressing blindly in turn still takes over half of what the best player does on NORMAL.
 
 What stops you, and are you told? The fifteenth judge asked, and it was the largest gap left: apart from your own hits you were staggered
 12 to 13 times a minute on NORMAL and nine of those had no word: the droid's shot at you on its tail (3.8), and the rubble of
@@ -71,7 +79,7 @@ Is the droid where you can reach it? The eighth judge found it in the air 61 to 
 players, and no line here had asked. It jumped at things it had already passed, about 25 times a minute. Now 45%, 69% for the
 one that keeps hopping, and a DASH climbs to an open one in the air up to 150 px above you. One on a ledge is out of its reach: SHOOT knocks it off, or PHASE SHIFT comes up through.
 
-Does a move work when it is used right? A DASH at a droid with its dash spent pressed while the marks say NOW lands 83% of the time (550 of them), and 62% from 60 to 140 px on its level without them: an arrow by its lights now says when it is above or below you. A PHASE SHIFT
+Does a move work when it is used right? A DASH at a droid with its dash spent pressed while the marks say NOW lands about 85% of the time, and 62% from 60 to 140 px on its level without them: an arrow by its lights now says when it is above or below you. A PHASE SHIFT
 is played, not watched: you run under the street, a droid that feels you beneath it bolts, and TRICK again brings you up. What each is for, against a droid whose dash
 is lit: SHOOT makes it spend it (and brings one down out of the air), RAGE goes through it, STEALTH hides from it, and PHASE SHIFT scares it out from beneath and comes up once it is spent. SHOOT knocks one off a ledge too.
 

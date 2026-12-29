@@ -1090,7 +1090,9 @@ HUNT_DROIDS = (
 # From this many into the list each has a habit as well, dealt from the hunt's seed: 'cool', which never spends its dash on a shot; 'quick', which hits back this soon on its tail;
 # 'jumpy' and 'hopper', below
 HUNT_HABITS = ('cool', 'quick', 'jumpy', 'hopper')
-HUNT_HABITS_FROM = 3
+HUNT_HABITS_FROM = 2
+HUNT_PANIC_PX = 110             # on its last pip a droid PANICS, whatever its habit: it spends its dash on you coming this near, and hits back as soon as a quick one does
+HUNT_LEDGE_DROP_PX = 16         # knocked off a ledge by your shot, it comes down through it this fast
 HUNT_JUMPY_PX = 200             # a jumpy one spends its dash with you this near, whatever you are doing
 HUNT_SPOOKED_PX = 60            # ...as any in an EASY hunt does with you this near
 HUNT_HOP_REST_FRAMES = 22       # a hopper's feet are on the ground this long between hops: a rhythm to time
@@ -1112,7 +1114,7 @@ HUNT_BOLT_SEEK_PX = 320         # ...from this near...
 HUNT_SHOT_DOWN_VY = 16.0        # ...and knocks it down to the street...
 HUNT_SHOT_DOWN_BLINK = 18       # ...open to a DASH this soon after
 HUNT_HELD_S = 2.0               # lost to a droid that holds back from your PHASE SHIFT, its dash lit as it began
-HUNT_BAIT_FRAMES = 75           # a clean DASH this soon after you drew its dash out, with a shot or by coming near...
+HUNT_BAIT_FRAMES = 120          # a clean DASH this soon after you drew its dash out, or shot it down, ...
 HUNT_BAIT_PIPS = 1              # ...takes this many pips more...
 HUNT_SHOT_BAIT_PIPS = 2         # ...or this many, when it was a shot that drew it
 HUNT_SHOT_COOLDOWN = 170        # your shot is back this soon...
@@ -1120,4 +1122,4 @@ HUNT_JUMP_SHOT_FRAMES = 10      # with no dash to spend on it, a droid that sees
 HUNT_SHOT_TELL_FRAMES = 16      # ...and leaves this long after the press: quicker than the chase's
 HUNT_LAST_S = 8.0               # the clock out with a droid hurt, you have this long, and no miss, to finish it
 HUNT_FIRST_DROID = {'easy': 0, 'normal': 2, 'hard': 3}      # which of them a hunt at each level begins with
-HUNT_RANKS = ((0, 'D'), (2, 'C'), (4, 'B'), (6, 'A'), (8, 'S'))     # the droids each rank takes
+HUNT_RANKS = ((0, 'D'), (2, 'C'), (4, 'B'), (7, 'A'), (10, 'S'))     # the droids each rank takes

@@ -1394,6 +1394,7 @@ class Fireball:
         self.stun = FIREBALL_STUN   # how long a player's fireball stuns the Phantom
         self.read = False           # a Phantom has seen it coming (ChaserEnemy._read_shots)...
         self.dodged = False         # ...and hopped it: it passes under
+        self.climbs = False         # in a HUNT, on its way up to a droid on a ledge: through the ledge
         self.owner = None           # the runner who fired it: how near they are when it lands is what it does
         self.trail = deque(maxlen=8)
 
@@ -9591,7 +9592,7 @@ class SimCore:
             # Check solid platforms
             for plat in self.world.platforms:
                 plat_r = pygame.Rect(plat.x, plat.y, plat.width, plat.height)
-                if fb_r.colliderect(plat_r):
+                if fb_r.colliderect(plat_r) and not (fb.climbs and not plat.is_ground):
                     fb.active = False
                     col = NEON_ORANGE if fb.is_player else NEON_RED
                     self.particles.emit(fb.x, fb.y, 4, col,

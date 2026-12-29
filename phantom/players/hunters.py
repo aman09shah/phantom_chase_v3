@@ -20,6 +20,7 @@ from collections import deque
 import pygame
 
 from phantom_chase import bots, hunt
+from phantom_chase.tuning import HUNT_DASH_REACH_Y
 
 NAMES = ('idle', 'mash', 'dasher', 'cycle', 'lit', 'marks', 'reader', 'stealth', 'bait', 'hunter')
 SEES_LATE = 14                  # frames: a person's quarter of a second
@@ -101,8 +102,8 @@ class Hunter:
         if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
                 and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it
-        elif not its_dash and not standing and up > 30 and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
-            tap(SHOOT)                                  # it cannot dash, and is up in the air: shot down, it is open
+        elif not its_dash and up > (HUNT_DASH_REACH_Y if standing else 30) and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
+            tap(SHOOT)                                  # it cannot dash, and is up in the air or on a ledge: shot down, it is open
         order = (('rage', 'stealth', 'phase_shift') if gap > 420 else ('stealth', 'rage', 'phase_shift') if (its_dash or armed) and not getattr(p, 'wary', False)
                  else ('rage', 'phase_shift', 'stealth') if its_dash else ('phase_shift', 'rage', 'stealth'))
         trick = next(k for k in order if k != getattr(e, 'last_trick', None))

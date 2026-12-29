@@ -174,7 +174,17 @@ Clearing up: #38.
     time; your DASH climbs to an open droid 150 px up; a droid with no dash left jumps your shot, as you jump the Phantom's; a bait
     must be followed within 1.25 s; every third droid is a QUARRY, a pip tougher and worth double time (it was one at random). On
     NORMAL, pressing the moves in turn without looking takes 3.2 droids, playing it well 6.6. Fixed: NOW said when a DASH would not
-    get there; a takedown's words lost over ledges. Round 9 is next.
+    get there; a takedown's words lost over ledges.
+  - Round 9: 7.6, a fail; the key marks are 8, 7.5 and 7.5. It found the droid very consistent (235 of 247 DASHes into a lit dash were
+    dodged). Its best findings: a droid that ignores shots shows the same lights as one that does not, "where random creeps back
+    in"; NORMAL's first droid fell to the same opening every time; SHOOT was worth almost nothing. Answered: the habit is named over
+    the droid for its whole life (COOL, QUICK, JUMPY, HOPPER); no hunt opens with a trick ready and NORMAL's first droid has a habit;
+    on its last pip a droid PANICS and spends its dash on you coming near; SHOOT knocks one off a ledge, a DASH on a droid you shot
+    down is paid as a bait, you have 2 s to follow a bait up, and a shot that misses no longer ends your run of clean hits; your
+    hits are gold and white, red is only for what you lose. Playing it well now takes 8.0 on NORMAL and 7.5 on HARD, pressing the
+    moves in turn 4.1 and 4.7. Ranks A and S now take 7 and 10. Fixed: a quarry's double time lost at the 60 s cap, the same tip on
+    every result, LAST CHANCE opening under "DODGED", nothing naming the level on the opening page. Its asks for a district threat and for
+    coins wait on the two questions below. Round 10 is next.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

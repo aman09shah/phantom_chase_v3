@@ -13,7 +13,7 @@ from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_HABITS, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
-                                  HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HOP_REST_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_DIVE_CUT_FRAMES, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
+                                  HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_QUARRY_PIPS, HUNT_HOP_REST_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_DIVE_CUT_FRAMES, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, PHASE_DIVE_FRAMES, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
                                   HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
@@ -30,6 +30,7 @@ def _hunt(level='normal', seed=5, droids=0, habit=None):
     rules.droids = droids
     rules.open(sim)
     rules.bot = hunt.HuntBot(rules.kind['plays'], seed, habit)
+    hunt.refill(sim.enemy)
     _clear(sim)
     return sim
 
@@ -375,6 +376,86 @@ def test_your_shot_climbs_to_a_droid_in_the_air_and_knocks_it_down():
     told, vy, blink = shot(False)
     assert told == [hunt.HIT, hunt.DOWN] and vy == HUNT_SHOT_DOWN_VY and blink == HUNT_SHOT_DOWN_BLINK
     assert shot(True)[0] == [hunt.HIT]
+
+
+def test_your_shot_knocks_a_droid_off_its_ledge_and_a_dash_on_it_then_is_paid_as_a_bait():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 180, dash_ready=False)
+    p.health = p.max_health = sim.rules.health = 9
+    ledge = game.Platform(p.world_x - 300, e.y - 110, 2000, 20)
+    p.y, told, ys = float(ledge.y), [], []
+    for f in range(200):
+        _clear(sim)
+        sim.world.platforms.append(ledge)
+        p.dash_cooldown, p.can_shoot = 999, False
+        down = any(ev[0] == hunt.DOWN for ev in told)
+        told += _step(sim, *([SHOOT] if f < 2 else [DASH] if down and hunt.in_reach(e, p) else []),
+                      droid=sim.rules.keys(sim) if not down else NO_KEYS)
+        ys.append(p.y)
+        if sum(ev[0] == hunt.HIT for ev in told) == 2:
+            break
+    assert [ev[0] for ev in told if ev[0] in (hunt.HIT, hunt.DOWN)] == [hunt.HIT, hunt.DOWN, hunt.HIT]
+    assert ys[-1] > ledge.y + 60 and max(b - a for a, b in zip(ys, ys[1:])) < 40        # down through it, not snapped
+    assert 9 - p.health == 1 + HUNT_CLEAN_PIPS + HUNT_SHOT_BAIT_PIPS
+
+
+def test_a_shot_that_misses_does_not_end_a_run_of_clean_hits():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 150, dash_ready=False)
+    sim.rules.chain, told = 2, []
+    for f in range(90):
+        _clear(sim)
+        p.y, p.vy = e.y - 150, 0.0
+        told += [ev[1] for ev in _step(sim, *([SHOOT] if f < 2 else [])) if ev[0] == hunt.MISS]
+    assert told == ['wide'] and sim.rules.chain == 2
+
+
+def test_no_hunt_opens_with_a_trick_ready_and_each_droid_after_brings_it_back():
+    sim = make_sim()
+    sim.rules = rules = hunt.HuntRules('normal', 5)
+    sim.reset(seed=5, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, {})])
+    rules.open(sim)
+    assert hunt.charges(sim.enemy) == {'dash': 1, 'shoot': 1, 'trick': 0}
+    _settle(sim, 70)
+    sim.seats[1].player.health = rules.health = 1
+    _hit(sim)
+    assert rules.droids == 1 and hunt.charges(sim.enemy)['trick'] == 1
+
+
+def test_on_its_last_pip_any_droid_spends_its_dash_on_you_coming_near():
+    def dashed(health, habit=None):
+        sim = _hunt(droids=1, habit=habit)
+        _settle(sim)
+        e, p = _put(sim, HUNT_PANIC_PX - 30)
+        p.health = sim.rules.health = health
+        for f in range(40):
+            _clear(sim)
+            _step(sim, droid=sim.rules.keys(sim))
+            if p.dash_timer:
+                return True
+        return False
+    assert dashed(1) and dashed(1, 'cool') and not dashed(2) and not dashed(2, 'cool')
+
+
+def test_a_quarrys_time_is_given_past_the_most_the_clock_holds():
+    sim = _hunt(droids=HUNT_QUARRY_EVERY - 1)
+    _settle(sim, 70)
+    sim.seats[1].player.health = sim.rules.health = 1
+    sim.rules.left = round(HUNT_CLOCK_MAX_S * FPS)
+    assert next(ev for ev in _hit(sim) if ev[0] == hunt.TAKEDOWN)[4] == 2 * hunt.takedown_s(HUNT_QUARRY_EVERY)
+
+
+def test_the_result_card_gives_each_rank_something_new_to_learn():
+    H = _shell('idle', 3)
+    said = set()
+    for need, _ in HUNT_RANKS:
+        H.sim.rules.droids = need
+        said.add(H.advice())
+    assert len(said) == len(HUNT_RANKS)
+    H.sim.rules.dodged = 5
+    assert H.advice() not in said
 
 
 def test_a_dash_that_came_back_too_late_for_you_to_see_does_not_dodge_you():

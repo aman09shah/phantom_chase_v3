@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_HELD_S, HUNT_QUARRY_PIPS, HUNT_STREAK, HUNT_WHIFF_S)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_CATCH_STUN_FRAMES, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_HELD_S, HUNT_QUARRY_PIPS, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -26,7 +26,8 @@ INTRO_S, INTRO_AGAIN_S = 25.0, 2.0      # the moves, to be read (any move begins
 TIME_UP_S = 1.4
 SAY_S = 1.7
 HOLD_HIT, HOLD_TAKEDOWN = 4, 12         # frames the world holds as one lands
-WASH_FRAMES = 12                        # a clean hit reddens the screen for this long, as a hit in the chase does
+WASH_RGB = (70, 46, 6)                  # light laid over the city, which it never dulls
+WASH_FRAMES = 12                        # a clean hit gilds the screen for this long: red is for what you lose
 SHATTER_FRAMES = 44                     # a droid taken down comes apart over this long
 STRIP_PX = 14                           # the droid's lights move at most this far a frame from where they were over it
 LOW_S = 10                              # the clock is red from here
@@ -42,8 +43,10 @@ NEW = {None: "IT CAN ONLY RUN", 'DASH': "IT DASHES OUT OF WHAT IT SEES", 'BLASTE
        'EXPERT': "IT ANSWERS FASTER", 'ARMOUR': "ONE MORE PIP"}
 
 # ...and what its habit is (HUNT_HABITS), said under it
-HABITS = {'cool': "IT IGNORES YOUR SHOTS", 'quick': "IT HITS BACK SOONER ON ITS TAIL",
-          'jumpy': "GET NEAR AND IT SPENDS ITS DASH", 'hopper': "IT KEEPS HOPPING: DASH AS IT LANDS"}
+HABITS = {'cool': "COOL: IT IGNORES YOUR SHOTS", 'quick': "QUICK: IT HITS BACK SOONER ON ITS TAIL",
+          'jumpy': "JUMPY: GET NEAR AND IT SPENDS ITS DASH", 'hopper': "HOPPER: IT KEEPS HOPPING, DASH AS IT LANDS"}
+PANIC = "PANIC"                          # ...or on its last pip (hunt.panics): what its habit was, no more
+HABIT_RGB = {None: (255, 200, 90), 'cool': (130, 215, 255), 'quick': (255, 150, 90), 'jumpy': (250, 240, 120), 'hopper': (150, 255, 170)}
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
@@ -51,10 +54,17 @@ WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
        'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'held': (f"ITS DASH WAS LIT: IT HELD BACK  -{HUNT_HELD_S:g} S", RED), 'clear': ("IT WAS TOO HIGH FOR IT", WHITE)}
 
+# ...and what is worth knowing next, by the rank a hunt came to, when no one thing cost it
+TIPS = {'D': "ITS DASH LIT, IT DODGES YOURS: SHOOT, AND DASH ONCE IT HAS SPENT IT",
+        'C': "STEALTH FOOLS EACH DROID ONCE: SAVE IT FOR ONE WHOSE DASH IS LIT",
+        'B': f"FROM {HUNT_STREAK} CLEAN HITS IN A ROW ON, EACH TAKES {HUNT_STREAK_PIPS} PIPS",
+        'A': "ITS HABIT IS OVER ITS HEAD: EACH HAS A QUICKER WAY TO DRAW ITS DASH OUT",
+        'S': "ON ITS LAST PIP IT PANICS: GET NEAR AND IT SPENDS ITS DASH"}
+
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
-         ('shoot', "SHOOT", 'shoot', GOLD, "A droid close by spends its dash on it, or jumps it. In the air, it is shot down."),
-         ('trick', "TRICK", 'super', VIOLET, "STEALTH: it cannot see you. RAGE: no dodge stops you. PHASE SHIFT: from below."))
+         ('shoot', "SHOOT", 'shoot', GOLD, "A droid close by spends its dash on it, or jumps it. It brings one down from above."),
+         ('trick', "TRICK", 'super', VIOLET, "STEALTH hides you, once a droid. RAGE beats a dodge. PHASE SHIFT: from below."))
 
 
 def next_words(kind):
@@ -233,14 +243,15 @@ def build_hunt(pa):
                     by, x, y, clean = rest
                     if by in hunt.YOURS:
                         self._hold = max(self._hold, HOLD_HIT + 3 * clean)
-                        self._rings.append((self._tick, x, y - 24, GOLD if clean else RED, 70 if clean else 46))
+                        self._rings.append((self._tick, x, y - 24, GOLD if clean else WHITE, 70 if clean else 46))
                         if clean:                   # as hard as the chase's own hit lands
                             self._wash = WASH_FRAMES
-                            self.particles.emit(x, y - 28, 22, RED, speed=(4, 11), life=(12, 26), size=(3, 7))
+                            self.particles.emit(x, y - 28, 22, GOLD, speed=(4, 11), life=(12, 26), size=(3, 7))
                             self.particles.emit(x, y - 28, 10, WHITE, speed=(3, 8), life=(8, 16), size=(2, 4))
                         self._pops = [(self._tick, x, y - 152, self.clean_words() if clean else "HIT",
-                                       GOLD if clean else RED)]
+                                       GOLD if clean else WHITE)]
                 elif what == hunt.LAST:
+                    self._pops = []                         # not over whatever it was that ran the clock out
                     self._say("LAST CHANCE", RED, 64, "TAKE THIS ONE DOWN: ONE MISS ENDS IT")
                     self.sound.play('phantom_tell')
                 elif what == hunt.TIRED:
@@ -365,7 +376,8 @@ def build_hunt(pa):
             self._draw_kits(cam_x, t)
             self.particles.draw(screen, cam_x)
             if self._wash:
-                gfx.blit(screen, self._flash((255, 0, 0), self._wash * 5), (0, 0))
+                k = math.ceil(4 * self._wash / WASH_FRAMES) / 4      # in four steps: a sheet is kept for each
+                gfx.blit(screen, self._flash(tuple(int(c * k) for c in WASH_RGB), 255), (0, 0), special_flags=pygame.BLEND_RGB_ADD)
             self._draw_marks(screen, cam_x)
             self._draw_droid(screen, p, cam_x)
             self._draw_hud(screen)
@@ -414,6 +426,11 @@ def build_hunt(pa):
                 rect = pygame.Rect(int(left + k * (w + 4)), int(y), w, 9)
                 gfx.rect(screen, INK, rect.inflate(4, 4), border_radius=4)
                 gfx.rect(screen, colour if k < p.health else (70, 40, 60), rect, border_radius=3)
+            habit = self.sim.rules.bot.habit
+            if self.vs == PLAYING and p.can_dash and (habit or hunt.panics(p)):         # how it plays, for as long as it does
+                scared = hunt.panics(p)
+                tag = outlined(PANIC if scared else habit.upper(), 24, HABIT_RGB[None if scared else habit])
+                gfx.blit(screen, tag, (x - tag.get_width() / 2, y - 56))
             if p.can_dash:
                 share = 1.0 - min(1.0, p.dash_cooldown / max(1, p.dash_cooldown_now)) if p.dash_cooldown > 0 else 1.0
                 tired = getattr(p, 'tired', False)
@@ -446,7 +463,7 @@ def build_hunt(pa):
 
         def _strip_y(self, p):
             """How far down the screen the droid's pips are: over its head, or over yours if you are in the way."""
-            return max(p.y + self._strip_off, 40)
+            return max(p.y + self._strip_off, 62)
 
         def _move_strip(self):
             """Where it should be, gone to a few px a frame, and stayed at a while: it does not flit."""
@@ -475,7 +492,7 @@ def build_hunt(pa):
                 k = (self._tick - at) / 34
                 surf = outlined(words, 34, colour, alpha=255 if k < 0.6 else 255 * (1 - k) / 0.4)
                 p, left, top = self.sim.seats[1].player, x - cam_x - surf.get_width() / 2, y - 26 * k
-                strip = self._strip_y(p) - 38               # clear of the droid's pips and its DASH light
+                strip = self._strip_y(p) - 60               # clear of the droid's pips and its DASH light
                 if left - 60 < p.world_x - cam_x < left + surf.get_width() + 60 and top + surf.get_height() > strip and top < strip + 60:
                     top = strip - surf.get_height()
                 top = max(top, 84)                          # never behind the clock, nor off the side
@@ -562,10 +579,9 @@ def build_hunt(pa):
             def centred(words, px, colour, yy):
                 s = text_surface(words, px, colour)
                 gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, yy))
-            centred("YOU ARE THE PHANTOM", 54, (255, 80, 120), y + 22)
-            centred("The chase, the other way round: run the droid down before the clock runs out.", 26, (235, 235, 245), y + 80)
-            centred("You run by yourself. Take all its pips and it goes down, and every takedown gives you time.", 26,
-                    (235, 235, 245), y + 110)
+            centred(f"YOU ARE THE PHANTOM: {self.level.upper()}", 54, (255, 80, 120), y + 22)
+            centred("You run by yourself. Run the droid down before the clock runs out: a takedown gives you time.", 26,
+                    (235, 235, 245), y + 92)
             for k, (_, word, action, colour, does) in enumerate(MOVES):
                 yy = y + 158 + k * 50
                 key = text_surface(self._button(0, action), 24, WHITE)
@@ -577,7 +593,7 @@ def build_hunt(pa):
                 gfx.blit(screen, name, (x + 150, yy + 18 - name.get_height() / 2))
                 line = text_surface(does, 24, (225, 225, 238))
                 gfx.blit(screen, line, (x + 250, yy + 18 - line.get_height() / 2))
-            centred("DASH lit over its head: it will dodge yours. Once that is spent, or from STEALTH, a DASH is a CLEAN HIT.", 24,
+            centred(f"DASH lit over its head: it dodges yours, and you lose {HUNT_DODGED_S:g} seconds. Spent, or from STEALTH: a CLEAN HIT.", 24,
                     GOLD, y + 322)
             centred(f"{self._button(0, 'jump')}: JUMP, AND AGAIN IN THE AIR     {self._button(0, 'holdback')}: HOLDBACK, AND WITH "
                     f"{self._button(0, 'super')}: NEXT TRICK     "
@@ -597,7 +613,7 @@ def build_hunt(pa):
                     f"IT SHOT YOU {sim.counters} TIMES AS YOU WOUND UP: DO IT FROM FURTHER BACK": sim.counters,
                     f"LASER GATES CAUGHT YOU {sim.laser_zaps} TIMES: DASH THROUGH THEM": sim.laser_zaps}
             words = max(cost, key=cost.get)
-            return words if cost[words] >= 3 else "STEALTH HIDES YOU: IT CANNOT DASH FROM WHAT IT CANNOT SEE"
+            return words if cost[words] >= 3 else TIPS[hunt.rank(rules.droids)]
 
         def _draw_match_over(self, screen):
             gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))

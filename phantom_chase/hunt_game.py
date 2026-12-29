@@ -28,6 +28,7 @@ SAY_S = 1.7
 HOLD_HIT, HOLD_TAKEDOWN = 4, 12         # frames the world holds as one lands
 WASH_FRAMES = 12                        # a clean hit reddens the screen for this long, as a hit in the chase does
 SHATTER_FRAMES = 44                     # a droid taken down comes apart over this long
+STRIP_PX = 14                           # the droid's lights move at most this far a frame from where they were over it
 LOW_S = 10                              # the clock is red from here
 INK, WHITE = (8, 8, 20), (255, 255, 255)
 RED, CYAN, GOLD, VIOLET, BLUE, ICE = ((255, 60, 90), (90, 235, 255), (255, 225, 110), (190, 110, 255), (95, 130, 255),
@@ -52,7 +53,7 @@ WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS
 
 # (what charges() calls it, its name, the control it is on, its colour, what it does)
 MOVES = (('dash', "DASH", 'dash', RED, f"A burst, after a short coil. A CLEAN HIT takes {HUNT_CLEAN_PIPS} pips and gives {HUNT_CLEAN_S:g} seconds."),
-         ('shoot', "SHOOT", 'shoot', GOLD, "A bolt, after a short charge. A droid close by dashes from it."),
+         ('shoot', "SHOOT", 'shoot', GOLD, "A droid close by spends its dash on it. In the air, it is shot down."),
          ('trick', "TRICK", 'super', VIOLET, "STEALTH: it cannot see you. RAGE: no dodge stops you. PHASE SHIFT: from below."))
 
 
@@ -125,6 +126,7 @@ def build_hunt(pa):
             self._tick = self._hold = self._district = 0
             self._trick_ran, self._trick_on = (None, 0), None
             self._wash = 0
+            self._strip_off, self._strip_low = -80.0, False
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
             self.paused = False
             self.sound.play_music('game')
@@ -181,6 +183,7 @@ def build_hunt(pa):
             self._tick += 1
             self._wash = max(0, self._wash - 1)
             super().update(dt)
+            self._move_strip()
 
         def _advance_round(self, dt):
             if self.vs == ROUND_OVER:               # TIME!, then the result
@@ -220,8 +223,8 @@ def build_hunt(pa):
             if not self._says:
                 self._say(d.name, d.accent, 54)
 
-        def _say(self, words, colour, px=46, under=None):
-            self._says = [(self._tick, words, colour, px, under)]
+        def _say(self, words, colour, px=46, under=None, left=False):
+            self._says = [(self._tick, words, colour, px, under, left)]
 
         def _news(self, events):
             """What the step landed: held for a beat, and seen where it landed."""
@@ -243,6 +246,9 @@ def build_hunt(pa):
                 elif what == hunt.TIRED:
                     x, y = rest
                     self._pops = [(self._tick, x, y - 152, "IT IS TIRED: NOW", GOLD)]
+                elif what == hunt.DOWN:
+                    x, y = rest
+                    self._pops = [(self._tick, x, y - 152, "SHOT DOWN: NOW", GOLD)]
                 elif what == hunt.TOOK:
                     x, y = rest
                     self._rings.append((self._tick, x, y - 28, GOLD, 60))
@@ -255,7 +261,10 @@ def build_hunt(pa):
                 elif what == hunt.MISS:
                     why, x, y = rest
                     if why not in ('short', 'wide') or not self._pops:
-                        self._pops = [(self._tick, None, y - 150, *WHY[why])]      # it stays over you
+                        words, colour = WHY[why]
+                        if self.sim.rules.last is not None and why in hunt.COSTS:
+                            words = words.split('  -')[0]           # it cost the hunt, not seconds
+                        self._pops = [(self._tick, None, y - 150, words, colour)]      # it stays over you
                 elif what == hunt.TAKEDOWN:
                     by, x, y, given, clean = rest
                     self._hold, self._wash = max(self._hold, HOLD_TAKEDOWN), WASH_FRAMES
@@ -264,7 +273,7 @@ def build_hunt(pa):
                     self._wrecks.append((self._tick, x, y, self._pieces(self.sim.rules.fallen)))
                     self.particles.emit(x, y - 24, 12, WHITE, speed=(3, 9), life=(10, 20), size=(2, 4))
                     self._say("TAKEDOWN", GOLD, 64, "AT THE LAST" if self.sim.rules.over else
-                              f"{f'+{given:g} S' if given else 'CLOCK FULL'}     NEXT: {next_words(self.sim.rules.kind)}{self.best_words()}")
+                              f"{f'+{given:g} S' if given else 'CLOCK FULL'}     NEXT: {next_words(self.sim.rules.kind)}{self.best_words()}", left=True)
 
         def best_words(self):
             """Said as a droid goes down, with your best in reach or just beaten."""
@@ -408,6 +417,11 @@ def build_hunt(pa):
                 bar = pygame.Rect(int(x - 30), int(y - 10), 60, 6)
                 gfx.rect(screen, INK, bar)
                 gfx.rect(screen, WHITE if share >= 1 else (130, 130, 155), (bar.x, bar.y, int(60 * share), 6))
+                way = hunt.off_level(e, p)
+                if way and self.vs == PLAYING:      # open, but a DASH from here goes under it, or over
+                    cx, cy, d = int(x + 48), int(y - 10), 8 * way
+                    gfx.polygon(screen, INK, [(cx - 13, cy + d + 2 * way), (cx + 13, cy + d + 2 * way), (cx, cy - d - 6 * way)])
+                    gfx.polygon(screen, GOLD, [(cx - 9, cy + d), (cx + 9, cy + d), (cx, cy - d)])
             if p.can_shoot:                         # its blaster: a gold round, filled while one is loaded
                 at = (int(left + n * (w + 4) + 7), int(y + 4))
                 gfx.circle(screen, INK, at, 8)
@@ -426,12 +440,21 @@ def build_hunt(pa):
 
         def _strip_y(self, p):
             """How far down the screen the droid's pips are: over its head, or over yours if you are in the way."""
-            e, y = self.sim.enemy, p.y - p.height - 34
-            if abs(e.world_x - p.world_x) < 75 and y - 40 < e.y and e.y - e.height - 12 < y + 14:
-                y = e.y - e.height - 34
-            if y < 90 or self._says and y < 240 and abs(p.world_x - self.camera.get_x() - WIDTH / 2) < 340:
-                y = p.y + 44                        # up by the clock or the banner: under its feet
-            return max(y, 40)
+            return max(p.y + self._strip_off, 40)
+
+        def _move_strip(self):
+            """Where it should be, gone to a few px a frame, and stayed at a while: it does not flit."""
+            e, p = self.sim.enemy, self.sim.seats[1].player
+            over, off = -p.height - 34, -p.height - 34
+            if abs(e.world_x - p.world_x) < 75 and over - 40 < e.y - p.y < e.height + 26 + over + 14:
+                off = e.y - p.y - e.height - 34
+            banner = any(not s[5] for s in self._says) and abs(p.world_x - self.camera.get_x() - WIDTH / 2) < 340
+            self._strip_low = p.y + over < (240 if banner else 90) + (40 if self._strip_low else 0)
+            if self._strip_low:
+                off = 44                            # up by the clock or a banner: under its feet
+            if self.sim.rules.fresh == hunt.FPS - 1:
+                self._strip_off = off
+            self._strip_off += max(-STRIP_PX, min(STRIP_PX, off - self._strip_off))
 
         def _draw_marks(self, screen, cam_x):
             self._rings = [r for r in self._rings if self._tick - r[0] < 18]
@@ -449,7 +472,8 @@ def build_hunt(pa):
                 strip = self._strip_y(p) - 38               # clear of the droid's pips and its DASH light
                 if left - 60 < p.world_x - cam_x < left + surf.get_width() + 60 and top + surf.get_height() > strip and top < strip + 60:
                     top = strip - surf.get_height()
-                top = max(top, 84)                          # never behind the clock
+                top = max(top, 84)                          # never behind the clock, nor off the side
+                left = max(12, min(WIDTH - 12 - surf.get_width(), left))
                 gfx.blit(screen, surf, (left, top))
 
         # ---- the HUD ---------------------------------------------------------------------------
@@ -509,15 +533,15 @@ def build_hunt(pa):
             gfx.blit(screen, clock, (WIDTH / 2 - clock.get_width() / 2, 10))
             gfx.blit(screen, outlined(droids_words(rules.droids), 44, GOLD), (24, 14))
             self._says = [s for s in self._says if self._tick - s[0] < SAY_S * 60]
-            for at, words, colour, px, under in self._says:
+            for at, words, colour, px, under, left in self._says:
                 k = (self._tick - at) / (SAY_S * 60)
                 size = int(px * (1 + 0.6 * max(0.0, 1 - k * 9)))
                 alpha = 255 if k < 0.75 else 255 * (1 - k) / 0.25
                 surf = outlined(words, size, colour, alpha=alpha)
-                gfx.blit(screen, surf, (WIDTH / 2 - surf.get_width() / 2, 104 - (size - px) / 2))
+                gfx.blit(screen, surf, (24 if left else WIDTH / 2 - surf.get_width() / 2, 104 - (size - px) / 2))
                 for i, line in enumerate((under or '').split('\n')):
                     small = outlined(line, 30, (240, 240, 250) if not i else GOLD, alpha=alpha)
-                    gfx.blit(screen, small, (WIDTH / 2 - small.get_width() / 2, 112 + px + 32 * i))
+                    gfx.blit(screen, small, (24 if left else WIDTH / 2 - small.get_width() / 2, 112 + px + 32 * i))
 
         # ---- before and after ----------------------------------------------------------------------
         def _draw_intro(self, screen):

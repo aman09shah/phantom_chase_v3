@@ -29,6 +29,7 @@ JUMP, BACK, DASH, SHOOT, TRICK = pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT,
 class Hunter:
     def __init__(self, name='hunter', seed=0):
         assert name in NAMES
+        self.shoots = True
         self.name, self.rng, self.fingers = name, random.Random(f"{name}:{seed}"), bots._Fingers()
         self.seen = deque(maxlen=SEES_LATE + 1)
         self.clock = 0
@@ -100,6 +101,8 @@ class Hunter:
         if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
                 and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it
+        elif not its_dash and not standing and up > 30 and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
+            tap(SHOOT)                                  # it cannot dash, and is up in the air: shot down, it is open
         order = (('rage', 'stealth', 'phase_shift') if gap > 420 else ('stealth', 'rage', 'phase_shift') if (its_dash or armed) and not getattr(p, 'wary', False)
                  else ('rage', 'phase_shift', 'stealth') if its_dash else ('phase_shift', 'rage', 'stealth'))
         trick = next(k for k in order if k != getattr(e, 'last_trick', None))

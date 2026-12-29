@@ -18,16 +18,18 @@ judges found the hunt failed it. Droids taken by scripted players (`python tools
 
 | | Random mashing | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
 |---|---|---|---|---|---|
-| EASY | 4.2 | 3.8 | 6.5 | 7.8 | **9.0** |
-| NORMAL | 2.8 | 3.3 | 4.9 | 7.7 | **9.6** |
-| HARD | 3.1 | 2.6 | 4.6 | 5.5 | **8.3** |
+| EASY | 4.0 | 7.8 | 6.6 | 7.8 | **9.0** |
+| NORMAL | 2.8 | 2.5 | 3.2 | 4.4 | **8.0** |
+| HARD | 2.9 | 2.3 | 3.8 | 3.6 | **6.2** |
+
+DASH, SHOOT and TRICK in turn, never looking, takes 6.6, 4.3 and 3.9: the best of the blind ways, and the one to watch.
 
 The second column was missing until the sixth judge tried it: DASH when the gold marks light and TRICK whenever it is full took 10.6
-droids on NORMAL and beat thinking. The marks now show for the first two droids only, to learn by.
+droids on NORMAL and beat thinking. The marks now show for the first two droids only, to learn by, and all through an EASY hunt.
 
-Does a move work when it is used right? A DASH at a droid with its dash spent lands about 80% of the time. A PHASE SHIFT
+Does a move work when it is used right? A DASH at a droid with its dash spent lands 93% of the time on its level and 50% off it (the seventh judge's count): an arrow by its lights now says when it is above or below you. A PHASE SHIFT
 begun then, and not shot out of, lands about four times in five (45% before the fourth judge asked). What each is for, against a droid whose dash
-is lit: SHOOT makes it spend it, RAGE goes through it, STEALTH hides from it, and PHASE SHIFT is for when it is spent.
+is lit: SHOOT makes it spend it (and brings one down out of the air), RAGE goes through it, STEALTH hides from it, and PHASE SHIFT is for when it is spent.
 
 Can you always move? The fifth judge found you could be stuck between two ledges for the rest of a hunt (4 hunts in 40). Now
 not once in 160 hunts: the longest stop was half a second. The chase's Phantom was held for over a second twice in 40 chases.
@@ -109,18 +111,18 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 6.7 to 7.6 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 6.8 to 8.2 |
-| Usual gap between them, px | 179 to 240 | 126 to 142 |
-| Time both are on the screen | 68% to 79% | 100% |
-| Droid's jumps a minute | 25 to 76 | 47 to 63 |
-| Droid's dashes a minute | 1 to 12 | 8 to 11 |
-| Phantom's hits a minute | 4.2 to 4.7 | 4.3 to 8.6 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.9 to 15.9 |
-| Time the one you play cannot act | 0% | 11% to 14% |
+| Droid's speed, px a frame | 5.7 to 7.1 | 6.7 to 7.3 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 6.7 to 7.8 |
+| Usual gap between them, px | 179 to 240 | 120 to 188 |
+| Time both are on the screen | 68% to 79% | 99% to 100% |
+| Droid's jumps a minute | 25 to 76 | 50 to 59 |
+| Droid's dashes a minute | 1 to 12 | 4 to 10 |
+| Phantom's hits a minute | 4.2 to 4.7 | 4.8 to 9.7 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.9 to 18.0 |
+| Time the one you play cannot act | 0% | 12% to 16% |
 | Fastest camera move, px a frame | 12 to 22 | 22 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 37 to 44 |
-| Longest quiet spell between them, seconds | 8 to 13 | 3 to 7 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 37 to 41 |
+| Longest quiet spell between them, seconds | 8 to 13 | 3 to 6 |
 <!-- /numbers -->
 
 ## In pictures

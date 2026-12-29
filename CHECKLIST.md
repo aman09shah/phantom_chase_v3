@@ -159,7 +159,14 @@ Clearing up: #38.
     dash costs 2 s; a clean DASH just after you drew its dash out takes a pip more; an open PHASE SHIFT lands about four times in
     five; the clock holds 60 s at most; "ONE MORE BEATS YOUR BEST" is said when it is so; the camera is smoother. Now on NORMAL: doing
     what the screen says 3.3, reading and choosing 9.6. Fixed: the droid's lights hidden by a banner, words behind the
-    clock or left behind on the street, TIME! over a last takedown. Round 7 is next.
+    clock or left behind on the street, TIME! over a last takedown.
+  - Round 7: 7.7, a fail; the three key marks are 8, 8 and 7. Its best finding: height. A DASH at an open droid hit 37 times in 40 on its level
+    and half the time off it, and nothing said so. Answered: an arrow by the droid's lights when it is above or below your DASH;
+    SHOOT brings a droid down out of the air, and baiting with it pays most (the best scripted player used to do better never
+    shooting; now worse); only a jumpy droid wastes its dash when you come near, and any on EASY; PHASE SHIFT is half a second quicker;
+    the gold marks stay all through an EASY hunt; a DASH at no one, or being shot as you wind up, costs 3 s. Fixed: the droid's lights
+    flitting above and below it, a takedown's words over the next droid, a message cut off at the edge, a dash that came back too
+    late for you to see dodging you. Round 8 is next.
   - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
     coins touch the shop's prices (#16), and the guns are more things happening at once.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`

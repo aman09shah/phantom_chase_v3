@@ -13,7 +13,8 @@ from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_HABITS, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
-                                  HUNT_MARKED_DROIDS, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
+                                  HUNT_MARKED_DROIDS, HUNT_DIVE_CUT_FRAMES, HUNT_LATE_FRAMES, HUNT_SHOT_BAIT_PIPS,
+                                  HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, PHASE_DIVE_FRAMES, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S,
                                   HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
 
@@ -337,9 +338,9 @@ def test_clean_hits_in_a_row_give_more_until_one_of_yours_is_answered():
     assert given == sorted(given, reverse=True) and 0 < given[-1] < given[0]
 
 
-def test_a_droid_spooked_by_you_right_behind_it_is_not_when_you_are_in_stealth_or_it_is_tired():
-    def spooked(stealth=False, tired=False):
-        sim = _hunt(droids=3)
+def test_only_a_jumpy_droid_is_spooked_by_you_right_behind_it_and_not_when_you_are_in_stealth_or_it_is_tired():
+    def spooked(stealth=False, tired=False, habit='jumpy'):
+        sim = _hunt(droids=3, habit=habit)
         _settle(sim)
         if tired:
             sim.rules.since = round(HUNT_DROUGHT_S * FPS)
@@ -354,7 +355,66 @@ def test_a_droid_spooked_by_you_right_behind_it_is_not_when_you_are_in_stealth_o
             if sim.seats[1].player.dash_timer:
                 return True
         return False
-    assert spooked() and not spooked(stealth=True) and not spooked(tired=True)
+    assert spooked() and not spooked(stealth=True) and not spooked(tired=True) and not spooked(habit='quick')
+
+
+def test_your_shot_climbs_to_a_droid_in_the_air_and_knocks_it_down():
+    def shot(on_ground):
+        sim = _hunt(droids=1)
+        _settle(sim)
+        e, p = _put(sim, 180, dash_ready=False)
+        told = []
+        for f in range(60):
+            _clear(sim)
+            if not on_ground and not any(ev[0] == hunt.DOWN for ev in told):
+                p.y, p.vy, p.on_ground = e.y - 110, 0.0, False
+            told += list(_step(sim, *([SHOOT] if f < 2 else [])))
+            if any(ev[0] == hunt.HIT for ev in told):       # said last, so that it is what is read
+                return [ev[0] for ev in told if ev[0] in (hunt.HIT, hunt.DOWN)], p.vy, p.invincible
+        return [], 0, 0
+    told, vy, blink = shot(False)
+    assert told == [hunt.HIT, hunt.DOWN] and vy == HUNT_SHOT_DOWN_VY and blink == HUNT_SHOT_DOWN_BLINK
+    assert shot(True)[0] == [hunt.HIT]
+
+
+def test_a_dash_that_came_back_too_late_for_you_to_see_does_not_dodge_you():
+    def told(lit_for):
+        sim = _hunt(droids=1)
+        _settle(sim)
+        e, p = _put(sim, 120)
+        p._since_ready = PERFECT_READY_FRAMES + lit_for
+        out = []
+        for f in range(40):
+            _clear(sim)
+            out += [ev[0] for ev in _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim)) if ev[0] in (hunt.HIT, hunt.MISS)]
+        return out[0]
+    assert told(2) == hunt.HIT and told(HUNT_LATE_FRAMES + 5) == hunt.MISS
+
+
+def test_an_open_droid_off_your_level_is_pointed_to():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 120, dash_ready=False)
+    assert hunt.off_level(e, p) == 0
+    p.y = e.y - HUNT_DASH_REACH_Y - 5
+    assert hunt.off_level(e, p) == 1
+    p.y = e.y + HUNT_DASH_REACH_Y + 5
+    assert hunt.off_level(e, p) == -1
+    p.dash_cooldown = 0
+    assert hunt.off_level(e, p) == 0
+
+
+def test_a_phase_shift_is_under_the_street_for_less_time_than_the_chases():
+    sim = _hunt()
+    _settle(sim)
+    _put(sim, 300, dash_ready=False)
+    sim.enemy._begin_ability('phase_shift')
+    n = 0
+    while sim.enemy.erupt_due is None:
+        _clear(sim)
+        _step(sim)
+        n += 1
+    assert n <= PHASE_DIVE_FRAMES - HUNT_DIVE_CUT_FRAMES + 1
 
 
 def test_each_droid_carries_at_least_what_the_last_did():
@@ -463,6 +523,7 @@ def test_a_dodged_dash_costs_time_and_a_dash_spent_on_your_shot_costs_you_nothin
     assert not _misses(sim, HUNT_VERDICT_FRAMES + 5)        # and it is charged once
     sim = run(SHOOT, 'baited')
     assert sim.rules.baited == 1 and sim.rules.dodged == 0 and sim.enemy.stunned == 0 and sim.rules._bait
+    assert sim.rules._drew == HUNT_SHOT_BAIT_PIPS
     assert HUNT_CLOCK_S * FPS - sim.rules.frames == sim.rules.left
 
 
@@ -745,21 +806,23 @@ def test_a_takedown_gives_less_each_time_so_a_hunt_ends():
 
 def test_the_marks_round_the_droid_are_only_for_the_first_few():
     assert [_hunt(droids=n).rules.marked for n in range(4)] == [n < HUNT_MARKED_DROIDS for n in range(4)]
+    assert _hunt('easy', droids=9).rules.marked             # EASY is for learning: all of it
 
 
 def test_a_clean_dash_soon_after_drawing_its_dash_out_takes_a_pip_more():
-    def pips(after):
+    def pips(after, drew=HUNT_BAIT_PIPS):
         sim = _hunt()
         _settle(sim)
         rules = sim.rules
         e, p = _put(sim, 100, dash_ready=False)
         p.health = p.max_health = rules.health = 9
-        rules._bait = HUNT_BAIT_FRAMES - after
+        rules._bait, rules._drew = HUNT_BAIT_FRAMES - after, drew
         for f in range(60):
             _clear(sim)
             if any(ev[0] == hunt.HIT for ev in _step(sim, *([DASH] if f < 2 else []))):
                 return 9 - p.health
     assert pips(0) == HUNT_CLEAN_PIPS + HUNT_BAIT_PIPS and pips(HUNT_BAIT_FRAMES) == HUNT_CLEAN_PIPS
+    assert pips(0, HUNT_SHOT_BAIT_PIPS) > pips(0)           # a shot, which costs you one, more than coming near
 
 
 def test_the_clock_never_holds_more_than_its_most_and_says_what_it_took():

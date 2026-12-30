@@ -50,9 +50,24 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#75 HUNT: shot out of a RAGE, and no Heli Bomber or Cyber Gun**: being worked on, said 30 Dec
+- [ ] **#75 HUNT: shot out of a RAGE, and no Heli Bomber or Cyber Gun**: built, to be played, said 30 Dec
   - Asked: "why do I get shot out of rage? That's not how it works in chase." There is no Heli Bomber and no Cyber Gun. Basic things that should not
     need pointing out.
+  - Found: both were mistakes of mine.
+    - The guns came in at the chase's distances, from about 300 m and 600 m, and a good hunt is over in about 250 m. Counted over whole runs: a chase
+      met 10.8 Cyber Gun shots and 10.6 bombs, a good hunt 0.1 and 0. Laser gates were missing too (7.8 against 0.1 to 0.4). The comparison sheet said
+      "Same" because the code was there; nobody had counted what a hunt meets.
+    - The droid only ever shot from right behind it, the one range where a shot is a full stun and ends a trick, and it did so in your RAGE.
+  - Done (this commit):
+    - Cyber Gun from about 50 m, laser gates from 80 m, spikes from 100 m, Heli Bomber from 110 m, each gun named as it comes. A good hunt now meets
+      2 to 3 shots, 3 bombs and about 1 gate.
+    - The droid jumps the Cyber Gun's shot, and the shot flies on at you: jump it too. It holds back from a bomb's ring. It dashes a laser gate if you
+      are on its tail, and then its dash is spent.
+    - It never shoots or traps you in a RAGE: it answers one with its dash. A shot already in the air when you press can still land.
+    - A shot from too far to stun was called a stun: it is the chase's flinch again, and is not counted.
+    - CATCH IT no longer covers the Heli Bomber.
+  - Still in a chase and not in a hunt: the droid's Reversal, the ambush and the split. Not added without asking.
+  - Check: do the guns make it better or just busier? Does a RAGE feel like yours now?
 
 - [ ] **#73 PLAY on a pad: LB / RB between RUN and HUNT, LT / RT for the difficulty**: built, to be tried, said 30 Dec
   - Asked: as the menus of big games do it; the idea came from playing Black Myth, where it is convenient.
@@ -61,10 +76,20 @@ Clearing up: #38.
     only with a pad in hand. The D-pad still does all of it.
   - Check: on your controller, that each does what it says, and that one pull of a trigger is one step.
 
-- [ ] **#74 Research features and gameplay ideas the game could use**: being worked on, said 30 Dec
+- [ ] **#74 Research features and gameplay ideas the game could use**: NEEDS YOU (pick one or two), said 30 Dec
   - Asked: look at what other games do and bring back ideas for features, gameplay and the rest.
+  - Found, best first. None is built.
+    1. **Pick a road at each district** (Hades): as a district ends, two ways on, each with an upgrade that lasts for that run only. Every run turns out
+       different, which is the reason to go past the first lap that #33 is missing. The biggest of these to build.
+    2. **Daily Run with one counted try** (Spelunky, OlliOlli): the same street for everyone, practise it as often as you like, then one try counts.
+       Most of it exists, so it is small, and it settles #7.
+    3. **Short fixed streets with medals** (Neon White): under a minute each, bronze to gold, made to be replayed. Medium.
+    4. **A quiet moment before each new threat** (Outlast 2): a few safe seconds, then the new thing. Small, and mostly pacing.
+    5. **The ambush as a move of yours in HUNT**: vanish from behind it and come from ahead, as the Phantom does in a chase. Small to medium.
+  - Left out, as the game has them or you turned them down: Black Myth's focus (the Reversal's meter is that), three goals at a time (missions), shake.
+  - Sources: gamedeveloper.com on Spelunky's daily challenge, on daily runs and on Outlast 2's chases; gamesradar.com on Neon White; gamespot.com on Hades.
 
-- [ ] **#72 In HUNT you cannot tell what is happening, why, or why it ends**: built, to be played, said 30 Dec
+- [ ] **#72 In HUNT you cannot tell what is happening, why, or why it ends**: built, played once (#75), said 30 Dec
   - Asked: after playing #70: there is enough time now and the droid behaves a little better, but "I don't understand anything that's going on". What
     does shooting the droid do? Why does it end? In the chase you know what being caught, a laser gate or a burst bulkhead does; here the rules are not
     the same ones, so it feels random. Someone new would have no chance.

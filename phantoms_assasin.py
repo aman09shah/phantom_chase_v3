@@ -5348,7 +5348,8 @@ class InfiniteWorldGenerator:
         self.vents = []                 # updraft vents: the other way up, at your own pace
         self.columns = []               # (left, right) over each: kept clear of ledges
         self.generated_chunks = set()
-        self.laser_gate_chance = LASER_GATE_CHANCE      # the HUNT's is its own
+        self.laser_gate_chance = LASER_GATE_CHANCE
+        self.spikes_from, self.gates_from = SPIKES_FROM_CHUNK, LASER_GATE_FROM_DISTRICT * districts.DISTRICT_CHUNKS    # chunks: a HUNT's come sooner
         self.allowed_obstacle_types = []  # What a chunk may hold; the calendar's by chunk when it is on
         self.calendar = False           # Set by SimCore: walls and spikes start by distance (WALLS_FROM_CHUNK)
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
@@ -5481,7 +5482,7 @@ class InfiniteWorldGenerator:
         if chunk_id in self.generated_chunks: return
         if self.calendar or self.fixed is not None:
             self.allowed_obstacle_types = (['barrier'] * (chunk_id >= WALLS_FROM_CHUNK)
-                                           + ['hazard'] * (chunk_id >= SPIKES_FROM_CHUNK))
+                                           + ['hazard'] * (chunk_id >= self.spikes_from))
         if self.fixed is None:
             return self._generate_chunk(chunk_id)
         outer, self.rng = self.rng, self.fixed
@@ -5511,7 +5512,7 @@ class InfiniteWorldGenerator:
         # district on, so the first district is built exactly as it was; and only where its run-up
         # fits on what the chunks before have laid down, so a chunk does not give up its rooftops
         # and its pads for a gate that then finds no room.
-        gate_due = (districts.number(chunk_id) >= LASER_GATE_FROM_DISTRICT and not breather and not overdue
+        gate_due = (chunk_id >= self.gates_from and not breather and not overdue
                     and self.rng.random() < self.laser_gate_chance and bool(self._laser_gate_spots(chunk_id, True)))
         has_full_ground = chunk_id < 3 or breather or overdue or gate_due or self.rng.random() > gap_chance
         gap_span = None
@@ -8645,6 +8646,8 @@ class SimCore:
         """The street a run is built on: generated, for every run but the tutorial's."""
         world = InfiniteWorldGenerator(self.rng)
         world.calendar = self.calendar
+        for what, value in getattr(self.rules, 'street', {}).items():       # a HUNT's: what a chase's holds, sooner
+            setattr(world, what, value)
         return world
 
     def _bring_threats(self):

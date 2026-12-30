@@ -1,6 +1,8 @@
 """The HUNT: the chase from the other side (phantom_chase/hunt.py).  You are the Phantom, one droid
 runs from you, and every rule is the chase's own."""
 
+from collections import Counter
+
 import pygame
 import pytest
 
@@ -12,7 +14,7 @@ from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_COINS, HUNT_CUED, HUNT_CUE_PX, HUNT_KEPT_FRAMES,
                                   HUNT_RANKS, HUNT_RIFT_FRAMES, HUNT_RIFT_PAST_PX, HUNT_RISE_FRAMES,
-                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES, PHANTOM_BASE_SPEED,
+                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES, PHANTOM_BASE_SPEED, RAGE_FRAMES,
                                   PLAYER_PIPS, PX_PER_M)
 
 Seat = game.Seat
@@ -170,12 +172,20 @@ def _downdraft(sim):
     return [(set(), set())] * 4
 
 
-def _city(sim):
+def _gun(sim):
     e, _ = _put(sim, 700)
     gun = sim.cyber_gun
     gun.active, gun.appear_anim, gun.last_damage_time = True, 1.0, sim.game_time
     gun.projectiles.append(gun.shot(e.world_x + 40, e.y - e.height / 2, -9.0))
     return [(set(), set())] * 20
+
+
+def _bomb(sim):
+    e, _ = _put(sim, 700)
+    bomb = game.HeliBomb(e.world_x + 40, e.y - 30, e.world_x + 40, e.y)
+    bomb.frame = bomb.FALL_FRAMES - 3
+    sim.heli_bomber.bombs.append(bomb)
+    return [(set(), set())] * 8
 
 
 def _shield(sim):
@@ -186,7 +196,7 @@ def _shield(sim):
 
 @pytest.mark.parametrize('why, scene', (
     ('perfect', _perfect), ('shot', _shot), ('trap', _trap), ('gate', _gate), ('rubble', _rubble),
-    ('spikes', _spikes), ('downdraft', _downdraft), ('city', _city), ('shield', _shield)))
+    ('spikes', _spikes), ('downdraft', _downdraft), ('gun', _gun), ('bomb', _bomb), ('shield', _shield)))
 def test_whatever_stuns_the_phantom_in_a_chase_stuns_you_and_is_named(why, scene):
     H = _shell('idle', 3)
     H._advance_round(1 / 60)
@@ -616,6 +626,139 @@ def test_a_droid_takes_aim_before_it_shoots_you_off_its_tail_and_a_jump_goes_ove
     assert aimed >= HUNT_AIM_FRAMES - 1 and sim.rules.stuns == ({} if jumps else {'shot': 1})
 
 
+@pytest.mark.parametrize('aimed', (False, True))
+def test_a_rage_is_not_shot_or_trapped_off_you(aimed):
+    """In a chase what answers a RAGE is the dash.  The droid shot you out of every one begun on its tail."""
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 110)
+    if aimed:                                               # begun as it takes aim: it thinks better of it
+        p.can_trap = False
+        while not hunt.aiming(p):
+            _clear(sim)
+            p.dash_cooldown, e.attack_cooldown = 999, 9
+            _step(sim, droid=sim.rules.keys(sim))
+    e._begin_ability('rage')
+    frames = 0
+    while e.rage_active and frames < RAGE_FRAMES + 5:
+        _clear(sim)
+        e.world_x, p.dash_cooldown, e.attack_cooldown = p.world_x - 110, 999, 9
+        _step(sim, droid=sim.rules.keys(sim))
+        assert not p.fireballs and sim.seats[1].trap is None and not sim.rules.stuns
+        frames += 1
+    assert frames >= RAGE_FRAMES - 1                        # all of it was yours
+
+
+def test_a_shot_from_too_far_to_stun_is_a_flinch_and_is_not_called_a_stun():
+    sim = _hunt()
+    _settle(sim)
+    e, _p = _put(sim, 330)
+    e._begin_ability('rage')
+    e.attack_cooldown = 99
+    bolt = game.Fireball(e.world_x + 60, e.y - e.height / 2, -1, True, 1.0)
+    bolt.owner = sim.seats[1].player
+    sim.seats[1].player.fireballs.append(bolt)
+    for _ in range(12):
+        _clear(sim)
+        _step(sim)
+    assert not bolt.active and e.rage_active and not sim.rules.stuns
+
+
+# ---- the city: all of it is met inside a hunt, however good you are ----------------------------------------
+def test_every_hunt_meets_the_whole_of_what_the_city_brings():
+    """It came in where a chase's does, from 300 m on, and a good hunt is over by then: no gate, gun or bomb."""
+    met = Counter()
+    for seed in range(1, 6):
+        sim = make_sim()
+        sim.rules = hunt.HuntRules('normal', seed)
+        sim.reset(seed=seed, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, {})])
+        sim.rules.open(sim)
+        you, shots, bombs, gates = Hunter('cued', seed), set(), set(), set()
+        while not sim.rules.over:
+            _step_with(sim, you)
+            shots |= {id(s) for s in sim.cyber_gun.projectiles}
+            bombs |= {id(b) for b in sim.heli_bomber.bombs}
+            gates |= {g.x for g in sim.world.lasers if g.x < sim.seats[1].player.world_x}
+        if sim.rules.frames > 25 * FPS:
+            assert shots and bombs, (seed, sim.rules.frames / FPS)
+        met['gate'] += bool(gates)
+        met['spikes'] += any(o.otype == 'hazard' for o in sim.world.obstacles)
+        met['long'] += sim.rules.frames > 25 * FPS
+    assert met['long'] >= 2 and met['gate'] >= 3 and met['spikes'] >= 3, met
+
+
+def _shot_at_the_droid(sim, gap):
+    e, p = _put(sim, gap)
+    gun = sim.cyber_gun
+    gun.active, gun.appear_anim, gun.last_damage_time = True, 1.0, sim.game_time
+    gun.projectiles.append(gun.shot(p.world_x + 420, p.y - p.height / 2, -4.0))
+    return e, p
+
+
+@pytest.mark.parametrize('jumps', (False, True))
+def test_the_droid_jumps_the_cyber_guns_shot_and_what_it_jumps_is_yours_to_jump(jumps):
+    sim = _hunt()
+    _settle(sim)
+    e, p = _shot_at_the_droid(sim, 220)
+    p.can_shoot = p.can_trap = False
+    for _ in range(80):
+        _clear(sim)
+        e.attack_cooldown = 9
+        near = any(0 < s['wx'] - e.world_x < 130 for s in sim.cyber_gun.projectiles)
+        _step(sim, *([JUMP] if jumps and near else []), droid=sim.rules.keys(sim))
+    assert p.health == PLAYER_PIPS and sim.rules.stuns == ({} if jumps else {'gun': 1})
+
+
+def test_the_droid_holds_back_from_the_heli_bombers_ring():
+    sim = _hunt()
+    _settle(sim)
+    _e, p = _put(sim, 500)
+    held = 0
+    sim.heli_bomber._drop_bomb(p, sim.camera.x, sim.sound, sim.particles, sim.world.platforms)
+    bomb = sim.heli_bomber.bombs[-1]
+    while not bomb.exploded:
+        _clear(sim)
+        keys = sim.rules.keys(sim)
+        held += bool(keys[bots.BACK])
+        _step(sim, droid=keys)
+        bomb.update(p, sim.particles, sim.sound, 0) if not sim.heli_bomber.active and bomb not in sim.heli_bomber.bombs else None
+    assert held and p.health == PLAYER_PIPS
+
+
+@pytest.mark.parametrize('near, ready, dashes', ((True, True, True), (True, False, False), (False, True, False)))
+def test_the_droid_dashes_a_laser_gate_with_you_on_its_tail_and_holds_back_on_its_strip_otherwise(near, ready, dashes):
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 200 if near else 900, dash_ready=ready)
+    p.can_shoot = p.can_trap = False
+    gate, dashed, held = game.LaserGate(p.world_x + 500), False, False
+    for _ in range(110):
+        _clear(sim)
+        sim.world.lasers = [gate]
+        e.world_x, e.attack_cooldown, e.stunned = p.world_x - (200 if near else 900), 9, 0
+        keys = sim.rules.keys(sim)
+        held |= keys[bots.BACK]
+        _step(sim, droid=keys)
+        dashed |= p.dash_timer > 0
+    assert (dashed, held) == (dashes, not dashes) and p.world_x > gate.x and p.health == PLAYER_PIPS
+
+
+def test_a_pip_you_take_does_not_put_the_cyber_gun_off_for_good():
+    """In a chase a hit holds its fire, and there it is a hit every fifteen seconds: here it never fired."""
+    sim = _hunt()
+    _settle(sim)
+    gun, fired = sim.cyber_gun, 0
+    for f in range(30 * FPS):
+        _clear(sim)
+        if f % (6 * FPS) == 0:
+            _touch(sim, pips=PLAYER_PIPS)
+        was = len(gun.projectiles)
+        _step(sim)
+        sim.seats[1].player.health = sim.rules.health = PLAYER_PIPS
+        fired += len(gun.projectiles) > was
+    assert fired >= 2
+
+
 # ---- your hands -------------------------------------------------------------------------------------
 @pytest.mark.parametrize('seed', range(3))
 def test_you_never_leave_the_ground_by_yourself(seed):
@@ -907,6 +1050,13 @@ def test_a_pip_gone_is_said_with_what_took_it_and_how_many_are_left(by):
     H.sim.seats[1].player.health = 4
     H._news([(hunt.HIT, by, 500.0, 600.0)])
     assert [q[3] for q in H._pops] == [f"{hunt_game.TOOK[by][0]}: 4 LEFT"]
+
+
+def test_what_you_are_after_never_covers_the_heli_bomber():
+    H = _shell('idle', 3)
+    H._advance_round(1 / 60)
+    H._draw_goal(game.screen)
+    assert 0 <= H.goal_at.left and H.goal_at.right <= game.HELI_SCREEN_X - game.HELI_DRIFT_PX - 60
 
 
 def test_the_page_before_a_hunt_gives_the_number_of_pips_and_every_line_fits():

@@ -18,16 +18,16 @@ and the person playing it could not say what was happening, why, or why it ended
 chase's rule, not by adding one.** The findings of those rounds are in this file's history.
 
 Checked first, and it outranks them: **does thinking pay?** How far the droid ran before its last pip went, by scripted player
-(`python tools/hunt_curve.py`, 30 Dec, middle of 7 hunts, less is better):
+(`python tools/hunt_curve.py`, 30 Dec with the city's guns in, middle of 9 hunts, less is better):
 
 | | Runs and jumps only | Random mashing | DASH only | SHOOT only | Any button that is lit | Does what the cue says | Reads the droid |
 |---|---|---|---|---|---|---|---|
-| EASY | | | 567 m | | | 193 m | 198 m |
-| NORMAL | 1,455 m | 560 m | 805 m | 798 m | 286 m | 248 m | 309 m |
-| HARD | | | 1,506 m | | | 315 m | 456 m |
+| EASY | 846 m | 186 m | 381 m | 216 m | 210 m | 129 m | 172 m |
+| NORMAL | 2,030 m | 594 m | 824 m | 491 m | 258 m | 208 m | 296 m |
+| HARD | 2,815 m | 1,226 m | 1,332 m | 1,329 m | 318 m | 298 m | 356 m |
 
-1. **How often you are stunned**: 10 to 17 times a minute, against 4 to 10 for the Phantom in a chase. Nobody has yet said whether it is too much.
-2. **It is short once you are good**: about 40 s for the best scripted players on NORMAL, 80 to 130 s for the rest.
+1. **How often you are stunned**: 9 to 15 times a minute, against 4 to 10 for the Phantom in a chase. Nobody has yet said whether it is too much.
+2. **It is short once you are good**: 30 to 40 s for the best scripted players on NORMAL, one to three minutes for the rest.
 3. **Pressing whatever is lit is as good as reading the droid.**
 
 ## Aman's verdict
@@ -36,6 +36,7 @@ Checked first, and it outranks them: **does thinking pay?** How far the droid ra
 | 28 Dec: the droid "literally acts like a bot", the hunt is "random stuff happening" | Hunt | Remade on the chase's bodies, speeds and rules |
 | 29 Dec: "a good foundation to work with, still far away from being posted as an update" | Hunt | What the list below is for |
 | 29 Dec, what felt most unlike the chase: "the non-uniform behavior, the randomness", controls that "didn't really feel like they mattered for long", "random actions with no order" | Hunt | The droid's answers have no dice left in them (line 19) |
+| 30 Dec: "why do I get shot out of rage?", "there's no Heli Bomber and Cyber Gun" | Hunt | Lines 15, 18 and 19 said Same because the code was there. **A line is Same only once it has been counted in play**: the numbers below now count it |
 | 30 Dec: "I don't understand anything that's going on", "no uniformity in the rules", no telling why it ends | Hunt | Its own rulebook taken out; every pip, stun and ending is named. **To be played again** |
 
 ## Movement and physics
@@ -63,15 +64,15 @@ Checked first, and it outranks them: **does thinking pay?** How far the droid ra
 | 12 | Coins | Yours to spend | Yours: the droid leaves them, and a hunt pays some more | Same |
 | 13 | Power-ups | A choice of routes | The droid's, as in a chase | Same |
 | 14 | Walls, pits, spikes, pads | Yours to get past | The same street for both of you, its pads and vents too, and the rubble of a bulkhead it breaks trips you | Same |
-| 15 | Laser gates | HOLDBACK on the strip opens them; the Phantom behind is zapped | HOLDBACK on the strip opens them for you as well, or DASH through; else you are zapped | Same |
+| 15 | Laser gates | HOLDBACK on the strip opens them; the Phantom behind is zapped | The same, from about 80 m on; the droid dashes one if you are on its tail | Same, and sooner: a hunt is over before the chase's 300 m |
 | 16 | Districts | Five looks, clear street as each begins | The same street and looks | Same |
 
 ## Threats
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
 | 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running; PHASE SHIFT is yours to steer | Mirrored |
-| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The two guns, from the same districts, at the droid; they stun you if you are in the way. No ambush | Same, but for the ambush |
-| 19 | The other one hits back | The droid's blaster, trap, shield and perfect dash stun the Phantom | They stun you, by fixed rules, its shot aimed first where you can see it | Same |
+| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The two guns, from about 50 and 110 m, at the droid; a shot it jumps flies on at you. No ambush or split | Same, and sooner, but for the ambush and the split |
+| 19 | The other one hits back | The droid's blaster, trap, shield and perfect dash stun the Phantom | They stun you, by fixed rules, its shot aimed first where you can see it, and never in your RAGE, which it answers with its dash. It has no Reversal | Same, but for the Reversal |
 
 ## Feel
 | | Essential | Chase | Hunt | |
@@ -104,18 +105,18 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 6.4 to 7.5 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 7.1 to 9.0 |
-| Usual gap between them, px | 179 to 240 | 185 to 529 |
-| Time both are on the screen | 68% to 79% | 87% to 100% |
-| Time the droid is in the air | 34% to 67% | 29% to 33% |
-| Droid's dashes a minute | 1 to 12 | 7 to 9 |
-| Phantom's hits a minute | 4.2 to 4.7 | 0.6 to 9.7 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 9.2 to 15.7 |
-| Time the one you play cannot act | 0% | 16% to 19% |
-| Fastest camera move, px a frame | 12 to 22 | 18 to 21 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 32 to 41 |
-| Longest quiet spell between them, seconds | 8 to 13 | 6 to 7 |
+| Droid's speed, px a frame | 5.7 to 7.1 | 6.5 to 7.2 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 6.9 to 7.5 |
+| Usual gap between them, px | 179 to 240 | 197 to 642 |
+| Time both are on the screen | 68% to 79% | 76% to 100% |
+| Time the droid is in the air | 34% to 67% | 29% to 32% |
+| Droid's dashes a minute | 1 to 12 | 5 to 11 |
+| Phantom's hits a minute | 4.2 to 4.7 | 2.3 to 12.2 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.5 to 15.1 |
+| Time the one you play cannot act | 0% | 17% to 20% |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 32 to 40 |
+| Laser gates, Cyber Gun shots and bombs met, a minute | 1.4 to 2.9 | 11.6 to 16.1 |
+| Longest quiet spell between them, seconds | 8 to 13 | 5 to 7 |
 <!-- /numbers -->
 
 ## In pictures

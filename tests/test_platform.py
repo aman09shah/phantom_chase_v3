@@ -28,6 +28,7 @@ def g(shell):
     shell._apply_settings()
     shell.state = game.STATE_MENU
     shell._menu_enter_time -= 99
+    shell.sim.owned_abilities = shell.owned_abilities      # as a new game has it, whichever test here started a run before
     return shell
 
 

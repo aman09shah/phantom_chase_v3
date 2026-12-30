@@ -36,8 +36,8 @@ NUMBERS = (
     ('hits', "Phantom's hits a minute", '{:.1f}'),
     ('staggers', "Phantom staggered by something else, a minute", '{:.1f}'),
     ('helpless', "Time the one you play cannot act", '{:.0%}'),
-    ('camera', "Fastest camera move, px a frame", '{:.0f}'),
     ('things', "Walls, spikes, gates and pads a minute", '{:.0f}'),
+    ('city', "Laser gates, Cyber Gun shots and bombs met, a minute", '{:.1f}'),
     ('quiet', "Longest quiet spell between them, seconds", '{:.0f}'),
 )
 
@@ -89,9 +89,8 @@ class Played:
 def play(job):
     mode, who, seed = job
     run, n, seen, was, last, body = Played(mode, who, seed), Counter(), {}, {}, 0, None
-    its, yours, gaps, moves, quiet = [], [], [], [], 0
+    its, yours, gaps, quiet, city = [], [], [], 0, {}
     while run.playing() and run.frames < SECONDS * 60:
-        cam = run.g.sim.camera.x
         run.step()
         sim, p, e = run.g.sim, run.droid, run.phantom
         if p is not body:
@@ -111,12 +110,14 @@ def play(job):
         for thing in (*w.obstacles, *w.lasers, *w.pads):
             if id(thing) not in seen and abs(thing.x - p.world_x) < 640:
                 seen[id(thing)] = thing                 # held, or a new one could be given its id
+        for thing in (*(g for g in w.lasers if abs(g.x - p.world_x) < 640), *sim.cyber_gun.projectiles, *sim.heli_bomber.bombs):
+            city[id(thing)] = thing                     # all of it that is met: in the HUNT there was none until 30 Dec
         both = all(0 < b.world_x - sim.camera.x < run.pa.WIDTH for b in (p, e))
         n['together'] += both
         n['helpless'] += mode == 'hunt' and e.stunned > 0
-        its.append(p.vx), yours.append(e.vx), gaps.append(p.world_x - e.world_x), moves.append(abs(sim.camera.x - cam))
+        its.append(p.vx), yours.append(e.vx), gaps.append(p.world_x - e.world_x)
     mins = run.frames / 3600
-    return dict(droid_pace=st.mean(its), phantom_pace=st.mean(yours), gap=st.median(gaps), camera=max(moves[30:] or moves),
+    return dict(droid_pace=st.mean(its), phantom_pace=st.mean(yours), gap=st.median(gaps), city=len(city) / mins,
                 together=n['together'] / run.frames, helpless=n['helpless'] / run.frames, air=n['air'] / run.frames, things=len(seen) / mins,
                 quiet=max(quiet, run.frames - last) / 60, **{k: n[k] / mins for k in ('dashes', 'hits', 'staggers')})
 

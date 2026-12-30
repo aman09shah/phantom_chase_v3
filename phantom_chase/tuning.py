@@ -1057,7 +1057,18 @@ HUNT_AIM_FRAMES = 28            # it takes aim this long, seen, before it shoots
 HUNT_LOW_PX, HUNT_LOW_TAP = 64, 7       # what stands this high it hops with a tap this long, not a whole jump
 HUNT_STEP_OFF_PX = 160          # off a ledge with street this far on below, it runs: it jumps only what it must
 HUNT_PASSED_PX = 40             # what it saw ahead that is this much farther off now is behind it: not jumped at
-HUNT_HELI_FROM_DISTRICT = 2     # the Heli Bomber comes in from this one, the Cyber Gun where a chase's does
+# The city comes in sooner than in a chase (CYBER_GUN_FROM_DISTRICT and on, 300 to 900 m): a good hunt is over
+# in 250 m, and until 30 Dec met no gate, gun or bomb at all.  By the chunk the droid is in (CHUNK_WIDTH, 16 m):
+HUNT_GUN_FROM_CHUNK = 3         # the Cyber Gun...
+HUNT_GATES_FROM_CHUNK = 5       # ...laser gates...
+HUNT_GATE_CHANCE = 0.3          # ...in this share of the chunks with room for one (LASER_GATE_CHANCE): one or two a hunt...
+HUNT_SPIKES_FROM_CHUNK = 6      # ...spikes, with the walls...
+HUNT_HELI_FROM_CHUNK = 7        # ...and the Heli Bomber
+HUNT_GUNS_FIRST_S = 2.0         # each fires this long after it comes, and then as often as late in a chase
+HUNT_GUN_AFTER_HIT_S = 3.0      # a pip lost holds the Cyber Gun's fire this long: a chase's hold, and it never fired here
+HUNT_JUMP_GUN_FRAMES = 12       # the droid jumps the Cyber Gun's shot this long before it lands...
+HUNT_GATE_DASH_PX = 60          # with you on its tail and its dash ready, it dashes a laser gate from this near the beam
+HUNT_BOMB_SEEN_FRAMES = 14      # ...and has seen a bomb's ring this long after it is drawn
 # The body and the camera
 HUNT_COIN_PX = 48               # a coin this near you is yours: the droid leaves them
 HUNT_PINNED_FRAMES = 10         # a droid hung in the air against a wall this long is put up on it

@@ -6,10 +6,11 @@ and every rule is the chase's own, so whoever has played it knows them:
     its shot, its trap                   stun you, as yours do the Phantom
     a laser gate, spikes, a downdraft,
     the rubble of a bulkhead it broke,
-    the city's guns                      stagger you
+    the Cyber Gun, a bomb                stagger you
     its pips are gone                    the hunt is over: you caught it
 
-Nothing else is counted, and nothing here changes what a hit is worth.  How far it got is what a hunt is
+Nothing else is counted, and nothing here changes what a hit is worth.  The city brings all it brings in a
+chase, only sooner, for a hunt is shorter.  How far it got is what a hunt is
 measured by: the less, the better.
 
 What this module holds is your hands and its head.  HuntPad is your keys: the droid's own run, jump, dash
@@ -25,17 +26,18 @@ import pygame
 
 from phantom_chase import bots, districts
 from phantom_chase.screen import WIDTH
-from phantom_chase.tuning import (COYOTE_FRAMES, CYBER_GUN_FROM_DISTRICT, DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY,
-                                  DOUBLE_JUMP_MULT, FULL_SPEED_MULT, HUNT_AIM_FRAMES, HUNT_CAMERA_EASE_PX,
+from phantom_chase.tuning import (BOMB_BLAST_RADIUS, COYOTE_FRAMES, CYBER_GUN_THRESHOLD_MIN_S, DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY,
+                                  DOUBLE_JUMP_MULT, FULL_SPEED_MULT, HELI_DROP_INTERVAL_MIN_S, HUNT_AIM_FRAMES, HUNT_BOMB_SEEN_FRAMES, HUNT_CAMERA_EASE_PX,
                                   HUNT_CAMERA_PX, HUNT_CLIMB_FRAMES, HUNT_COIN_PX,
                                   HUNT_CUED, HUNT_CUE_BLINK, HUNT_CUE_PX, HUNT_DASH_AT, HUNT_DASH_COOLDOWN,
-                                  HUNT_DASH_REACH_PX, HUNT_DROID_AT, HUNT_HELI_FROM_DISTRICT,
+                                  HUNT_DASH_REACH_PX, HUNT_DROID_AT, HUNT_GATES_FROM_CHUNK, HUNT_GATE_CHANCE, HUNT_GATE_DASH_PX, HUNT_GUNS_FIRST_S,
+                                  HUNT_GUN_AFTER_HIT_S, HUNT_GUN_FROM_CHUNK, HUNT_HELI_FROM_CHUNK, HUNT_JUMP_GUN_FRAMES,
                                   HUNT_JUMP_SHOT_FRAMES, HUNT_KEPT_FRAMES, HUNT_KIT, HUNT_LET_PAST_PACE,
                                   HUNT_LOW_PX, HUNT_LOW_TAP, HUNT_PASSED_PX, HUNT_PINNED_FRAMES, HUNT_RANKS,
                                   HUNT_REACT_FRAMES, HUNT_RIFT_BACK, HUNT_RIFT_FRAMES, HUNT_RIFT_PACE,
                                   HUNT_RIFT_PAST_PX, HUNT_RISE_FRAMES, HUNT_RISE_PULL_FROM_PX,
                                   HUNT_RISE_PULL_PX, HUNT_SHOT_COOLDOWN, HUNT_SHOT_CUE_PX,
-                                  HUNT_SHOT_REACT_FRAMES, HUNT_START_PX, HUNT_STEP_OFF_PX,
+                                  HUNT_SHOT_REACT_FRAMES, HUNT_SPIKES_FROM_CHUNK, HUNT_START_PX, HUNT_STEP_OFF_PX,
                                   HUNT_STUN_SHARE, HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   HUNT_TRICK_TELL_FRAMES, HUNT_WEDGED_FRAMES, HUNT_YOU_AT,
                                   JUMP_BUFFER_FRAMES, LAUNCH_LOCK_FRAMES, LAUNCH_POWER, PERFECT_TELL_PX,
@@ -47,10 +49,10 @@ from phantom_chase.tuning import (COYOTE_FRAMES, CYBER_GUN_FROM_DISTRICT, DASH_D
 FPS = 60
 SHOOT_KEY, TRICK_KEY = pygame.K_f, pygame.K_q
 # what a step had to tell: (HIT, what took the pip, x, y), (HEAL, x, y), (SHIELD, x, y), (STUN, why, x, y),
-# (CLEAR, x, y): it dashed clear of you, and (COIN, x, y)
-HIT, HEAL, SHIELD, STUN, CLEAR, COIN = 'hit', 'heal', 'shield', 'stun', 'clear', 'coin'
+# (CLEAR, x, y): it dashed clear of you, (COIN, x, y), and (CAME, 'gun' or 'bomb', x, y): one of the city's guns is in
+HIT, HEAL, SHIELD, STUN, CLEAR, COIN, CAME = 'hit', 'heal', 'shield', 'stun', 'clear', 'coin', 'came'
 YOURS = ('phantom', 'phantom_shot')         # what took a pip, when it was you: caught, and shot
-STUNS = ('perfect', 'shot', 'trap', 'gate', 'rubble', 'spikes', 'downdraft', 'city', 'shield')     # what stuns you
+STUNS = ('perfect', 'shot', 'trap', 'gate', 'rubble', 'spikes', 'downdraft', 'gun', 'bomb', 'shield')     # what stuns you
 
 
 class HuntPad:
@@ -281,7 +283,11 @@ class HuntBot(bots.RunnerBot):
         you DASH, or come up    ...and from those too, HUNT_REACT_FRAMES after it sees them begin: from right
         out of a PHASE SHIFT    behind it, that is too late
         you SHOOT               it jumps the shot, if it has the time to see it
-        you hang on its tail    it takes aim and shoots you, or holds back and throws its trap
+        you hang on its tail    it takes aim and shoots you, or holds back and throws its trap -- never in your
+                                RAGE: what answers that is its dash, as in a chase
+        the Cyber Gun's shot    it jumps it, and the shot flies on at you
+        a bomb's ring           it holds back, short of it
+        a laser gate            it holds back on the strip, or with you behind it dashes through, if it can
         a bulkhead              it breaks it, and the rubble is in your way
 
     In STEALTH you are not there, to it."""
@@ -330,14 +336,15 @@ class HuntBot(bots.RunnerBot):
         if (sees and self._told >= HUNT_REACT_FRAMES[self.level] and dash_lit(p)
                 and (-HUNT_TAIL_PX if rising(e) else 0) < gap < PERFECT_TELL_PX):
             self._fingers.tap(bots.DASH)
-        self._tail = self._tail + 1 if sees and 0 < gap < HUNT_TAIL_PX and e.stunned <= 0 and not e.buried else 0
+        self._tail = (self._tail + 1 if sees and 0 < gap < HUNT_TAIL_PX and e.stunned <= 0 and not e.buried
+                      and not e.rage_active else 0)
         if self._tail >= HUNT_TAIL_FRAMES and not coming and p.on_ground:
             if trap_lit(seat):
                 self._trap_frames, self._tail = 6, 0        # held back a moment, and thrown
             elif p.can_shoot and p.shot_ready and not self._aim:
                 self._aim, self._tail = HUNT_AIM_FRAMES + 1, 0
         if self._aim:                               # seen to aim, and then it shoots, from the street
-            if not sees or not p.shot_ready or e.stunned > 0:
+            if not sees or not p.shot_ready or e.stunned > 0 or e.rage_active:
                 self._aim = 0
             elif self._aim > 1:
                 self._aim -= 1
@@ -352,18 +359,39 @@ class HuntBot(bots.RunnerBot):
             if (bolt.seen >= HUNT_SHOT_REACT_FRAMES[self.level] and p.on_ground
                     and 0 < p.world_x - bolt.x < (bolt.vx - p.vx) * HUNT_JUMP_SHOT_FRAMES):
                 self._fingers.tap(bots.JUMP, 10)
+        held = {bots.BACK} if self._bombed(sim, p) else set()
+        mid = p.y - p.height / 2
+        if p.on_ground and any(0 < s['wx'] - p.world_x < (p.vx - s['vx']) * HUNT_JUMP_GUN_FRAMES and abs(s['y'] - mid) < p.height
+                               for s in (sim.cyber_gun.projectiles if sim.cyber_gun is not None else ())):
+            self._fingers.tap(bots.JUMP, 10)
         if rising(e):
             self._reads[('mark', round(e.erupt_x), 0)] = False      # it does not brake for one: it dashes, above
         late = self._seen[0] if self._seen else None        # as it sees it, a person's moment late
         if late and p.on_ground and late['low'] < self.t['lookahead']:
             self._fingers.tap(bots.JUMP, HUNT_LOW_TAP)
-        return super().__call__(sim, seat)
+        gates = [g for g in sim.world.lasers if g.can_open and g.x > p.world_x]
+        if dash_lit(p) and any(g.x - p.world_x < HUNT_GATE_DASH_PX for g in gates):
+            self._fingers.tap(bots.DASH)            # not held back for, and here: through it
+        through = sees and dash_lit(p) and 0 < gap < HUNT_TAIL_PX * 2
+        keys = super().__call__(sim, seat)
+        if through and not held and not self._trap_frames and any(g.in_zone(p.world_x + p.width / 2) for g in gates):
+            return bots.Held(keys._held - {bots.BACK})
+        return bots.Held(keys._held | held) if held else keys
+
+    @staticmethod
+    def _bombed(sim, p):
+        """Running on, it would be in a bomb's blast as it lands: seen by its ring, a person's moment late."""
+        return any(b.falling and b.frame >= HUNT_BOMB_SEEN_FRAMES
+                   and -BOMB_BLAST_RADIUS < b.target_x - p.world_x
+                   and p.world_x + p.running_speed() * (b.FALL_FRAMES - b.frame) > b.target_x - BOMB_BLAST_RADIUS - p.width
+                   for b in (sim.heli_bomber.bombs if sim.heli_bomber is not None else ()))
 
 
 class HuntRules:
     """A hunt, stepped inside SimCore (sim.rules) as versus's rounds are.  It makes no rule: it puts the droid on
     the street, lets the sim's own rules run, and tells what they did."""
     pad = HuntPad
+    street = {'spikes_from': HUNT_SPIKES_FROM_CHUNK, 'gates_from': HUNT_GATES_FROM_CHUNK, 'laser_gate_chance': HUNT_GATE_CHANCE}     # SimCore._new_world
 
     def __init__(self, level='normal', seed=0, skin='cyan'):
         self.level, self.seed, self.skin = level, seed, skin
@@ -439,27 +467,47 @@ class HuntRules:
             for move in ('dash', 'shoot', 'trick'):
                 if getattr(pad, move) and not (move == 'trick' and pad.back):
                     kept[move] = HUNT_KEPT_FRAMES
-        self._bring_city(sim, p)
+        came = self._bring_city(sim, p)
         self._unwedge(sim, e)
         self._street(sim, e)
         self._unpin(sim, p)
-        self._was = dict(stunned=e.stunned, jammed=e.jammed, dashing=p.dash_timer > 0, shield=p.shield_timer,
+        self._was = dict(stunned=e.stunned, jammed=e.jammed, dashing=p.dash_timer > 0, shield=p.shield_timer, came=came,
+                         gun_clock=sim.cyber_gun.last_damage_time if sim.cyber_gun is not None else 0,
                          counts=self._counts(sim), buried=e.buried)
 
     @staticmethod
     def _counts(sim):
         """What the sim counts of what has stunned the Phantom, by its name in STUNS."""
-        return {'gate': sim.laser_zaps, 'spikes': sim.spike_staggers, 'downdraft': sim.downdrafts, 'city': sim.crossfires,
+        return {'gate': sim.laser_zaps, 'spikes': sim.spike_staggers, 'downdraft': sim.downdrafts, 'city': sim.crossfires,        # 'gun' or 'bomb'
                 'rubble': sum(not field.armed for field in sim.rubble)}
 
     @staticmethod
     def _bring_city(sim, p):
-        """The city's guns come in where a chase's do, and fire at the droid, as they do there at the runner:
-        whoever is in the way of a shot or a bomb is hit by it."""
-        for gun, district in ((sim.cyber_gun, CYBER_GUN_FROM_DISTRICT), (sim.heli_bomber, HUNT_HELI_FROM_DISTRICT)):
-            if gun is not None and gun.appear_time == float('inf') and (
-                    districts.chunk_at(p.world_x) >= district * districts.DISTRICT_CHUNKS + districts.BREATHER_CHUNKS):
-                gun.appear_time = sim.game_time
+        """The city's guns fire at the droid, as they do in a chase at the runner, and whoever is in the way of a
+        shot or a bomb is hit by it.  Which of them came in this step, or None."""
+        came, chunk = None, districts.chunk_at(p.world_x)
+        for what, gun, first in (('gun', sim.cyber_gun, HUNT_GUN_FROM_CHUNK), ('bomb', sim.heli_bomber, HUNT_HELI_FROM_CHUNK)):
+            if gun is not None and gun.appear_time == float('inf') and chunk >= first:
+                gun.appear_time, came = sim.game_time, what
+                if what == 'gun':
+                    gun.base_threshold = CYBER_GUN_THRESHOLD_MIN_S
+                else:
+                    gun.base_drop_interval = HELI_DROP_INTERVAL_MIN_S
+        return came
+
+    @staticmethod
+    def _set_guns(sim, p, came, hurt, clock):
+        """The guns' clocks, once they have had their step: the first shot soon after each comes, and a pip lost
+        holds the Cyber Gun's fire a moment, not all over again.  *clock* is where its own stood as the step began."""
+        now, gun = sim.game_time, sim.cyber_gun
+        if came == 'gun':
+            gun.last_damage_time = now - CYBER_GUN_THRESHOLD_MIN_S + HUNT_GUNS_FIRST_S
+        elif came == 'bomb':
+            sim.heli_bomber.drop_timer = now - HELI_DROP_INTERVAL_MIN_S + HUNT_GUNS_FIRST_S
+        if hurt and gun is not None and gun.active:
+            left = max(HUNT_GUN_AFTER_HIT_S, min(CYBER_GUN_THRESHOLD_MIN_S, clock + CYBER_GUN_THRESHOLD_MIN_S - now))
+            gun.last_damage_time, gun.last_player_health = now - CYBER_GUN_THRESHOLD_MIN_S + left, p.health
+            gun.charge_timer, gun.volley_left, gun.lock_y = 0, 0, None
 
     def _street(self, sim, e):
         """The street is yours as it is the droid's: its pads throw you, its vents lift you, and its coins are
@@ -530,6 +578,9 @@ class HuntRules:
             told.append((CLEAR, p.world_x, p.y))
         if was['shield'] > 0 and p.shield_timer <= 0 and events[seat]['shield'] and not why:
             told.append((SHIELD, p.world_x, p.y))
+        if was['came']:
+            told.append((CAME, was['came'], p.world_x, p.y))
+        self._set_guns(sim, p, was['came'], p.health < self.health, was['gun_clock'])
         if p.health < self.health:
             self.took[p.last_hurt_by] += self.health - p.health
             if p.last_hurt_by in YOURS:
@@ -558,10 +609,10 @@ class HuntRules:
         now = self._counts(sim)
         for why, n in was['counts'].items():
             if now[why] > n:
-                return why
+                return why if why != 'city' else news['crossfire']
         if news['shield'] == 'blast':
             return 'shield'
-        if news['blaster']:
+        if news['blaster'] and news['blaster'] != 'flinch':
             return 'shot'
         return None
 

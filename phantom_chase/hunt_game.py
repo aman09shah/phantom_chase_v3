@@ -16,7 +16,8 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import NEON_YELLOW, pip as hud_pip, pip_colour, socket as hud_socket
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (CATCH_STUN_FRAMES, COIN_CHAIN_FRAMES, DIFFICULTIES, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, HUNT_AIM_FRAMES,
+from phantom_chase.tuning import (CATCH_STUN_FRAMES, COIN_CHAIN_FRAMES, DIFFICULTIES, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, HELI_DRIFT_PX,
+                                  HELI_SCREEN_X, HUD_HELI_MARGIN_PX, HUNT_AIM_FRAMES,
                                   HUNT_COINS, HUNT_RANKS, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES,
                                   PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, PROXIMITY_CLOSE_PX,
                                   PROXIMITY_GLOW_ALPHA, PROXIMITY_NEAR_PX, TENSION_FALL, TENSION_RISE)
@@ -60,9 +61,14 @@ STUNNED = {'perfect': ("ITS PERFECT DASH", "PERFECT DASH", "ITS DASH WAS READY. 
            'rubble': ("BULKHEAD RUBBLE", "RUBBLE", "DOUBLE JUMP THE RUBBLE WHERE IT BREAKS A BULKHEAD"),
            'spikes': ("SPIKES", "SPIKES", "JUMP THE SPIKES"),
            'downdraft': ("DOWNDRAFT", "DOWNDRAFT", "KEEP OUT OF A VENT IT HAS JUST RIDDEN"),
-           'city': ("THE CITY'S GUNS", "CITY'S GUNS", "KEEP OUT OF THE LINE OF THE CITY'S GUNS"),
+           'gun': ("THE CYBER GUN", "CYBER GUN", "THE DROID JUMPS THE CYBER GUN'S SHOT: JUMP IT TOO"),
+           'bomb': ("A BOMB", "BOMB", "KEEP OUT OF A BOMB'S RING ON THE STREET"),
            'shield': ("ITS SHIELD", "SHIELD", "SHOOT ITS SHIELD OFF: CATCHING IT SETS IT OFF")}
 UNTRIED = "RUNNING INTO IT IS NOT ENOUGH: DASH, SHOOT AND TRICK ARE YOURS TO PRESS"
+
+# one of the city's guns comes in: its name, and what that is to you
+CAME = {'gun': ("THE CYBER GUN", "IT SHOOTS AT THE DROID. JUMP WHAT MISSES"),
+        'bomb': ("THE HELI BOMBER", "IT BOMBS THE DROID. KEEP OUT OF THE RINGS")}
 
 # what the cue over the droid says to do (hunt.cue), after the button it is on; TRICK's is its trick's name
 CUES = {'jump': ("JUMP ITS SHOT", RED), 'dash': ("DASH: CATCH IT", GOLD), 'shoot': ("SHOOT IT", GOLD)}
@@ -307,6 +313,9 @@ def build_hunt(pa):
                 elif what == hunt.CLEAR and self._cleared < CLEAR_SAID:
                     self._cleared += 1
                     self._pop('droid', y - 130, "IT DASHED CLEAR", CYAN)
+                elif what == hunt.CAME:             # named as it comes, as a chase names what a district brings
+                    self._say(CAME[rest[0]][0], VIOLET, 48, None if rest[0] in self.shown else CAME[rest[0]][1])
+                    self.shown.add(rest[0])
                 elif what == hunt.COIN:             # heard climbing, as in the chase
                     self._coin_step = self._coin_step + 1 if self._tick - self._coin_at <= COIN_CHAIN_FRAMES else 0
                     self._coin_at = self._tick
@@ -699,7 +708,8 @@ def build_hunt(pa):
             far = text_surface(f"RAN {self.sim.rules.got(self.sim):,} m", 32, WHITE)
             pips = n * (w + self.PIP_GAP) - self.PIP_GAP
             wide = head.get_width() + pips + 160 + 48
-            left = (WIDTH - wide) / 2
+            left = min((WIDTH - wide) / 2, HELI_SCREEN_X - HELI_DRIFT_PX - HUD_HELI_MARGIN_PX - wide)      # never over the Heli Bomber
+            self.goal_at = pygame.Rect(left, 10, wide, self.PIP_H + 24)
             gfx.blit(screen, alpha_rect(int(wide), self.PIP_H + 24, (8, 8, 20, 190), 10), (left, 10))
             mid = 10 + (self.PIP_H + 24) / 2
             gfx.blit(screen, head, (left + 14, mid - head.get_height() / 2))
@@ -733,11 +743,11 @@ def build_hunt(pa):
         def rules_page(self):
             """The rules, in the chase's words: (heading, its colour, its lines)."""
             return ((f"CATCH IT {self.sim.rules.health} TIMES", GOLD,
-                     ("Run or dash into it: it loses a pip.", "Shoot it: it loses a pip.", "Spikes, gates and pits take its pips too.",
+                     ("Run or dash into it: it loses a pip.", "Shoot it: it loses a pip.", "Spikes, gates, pits, guns and bombs do too.",
                       "No pips left ends the hunt: be quick.")),
                     ("WHAT STUNS YOU", RED,
                      ("Its dash, ready while it is outlined.", "Its shot, and its trap.",
-                      "Laser gates and spikes.", "The rubble of a bulkhead it breaks.")))
+                      "Laser gates, spikes and rubble.", "The Cyber Gun and the Heli Bomber.")))
 
         def _draw_intro(self, screen):
             """The whole of it: it is the chase you know, and you are the other one."""

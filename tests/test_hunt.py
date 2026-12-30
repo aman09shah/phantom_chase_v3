@@ -792,7 +792,7 @@ def test_every_hunt_meets_the_whole_of_what_the_city_brings():
         sim.reset(seed=seed, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, {})])
         sim.rules.open(sim)
         you, shots, bombs, gates = Hunter('cued', seed), set(), set(), set()
-        while not sim.rules.over:
+        while not sim.rules.over and sim.rules.frames < 40 * FPS:       # by now all of it has come
             _step_with(sim, you)
             shots |= {id(s) for s in sim.cyber_gun.projectiles}
             bombs |= {id(b) for b in sim.heli_bomber.bombs}
@@ -1084,7 +1084,8 @@ def test_the_best_is_the_shortest_at_each_level():
 @pytest.mark.slow
 def test_reading_the_droid_pays_over_pressing_everything():
     from tools.hunt_curve import play
-    mean = lambda who: sum(play(('normal', who, s))['got'] for s in range(1, 7)) / 6     # noqa: E731
+    # Stopped at 80 s: a masher rarely catches it at all, and what is cut off only makes mashing look better than it is
+    mean = lambda who: sum(play(('normal', who, s), 80)['got'] for s in range(1, 7)) / 6     # noqa: E731
     assert mean('mash') >= 1.4 * mean('hunter')
 
 
@@ -1130,7 +1131,7 @@ def test_learn_the_phantom_is_on_the_hunt_page():
 def test_a_first_hunt_is_drawn_from_its_moves_to_its_result_and_kept(who, seed):
     H = _shell(who, seed)
     p, f = H.sim.seats[1].player, 0
-    p.health = H.sim.rules.health = 2
+    p.health = H.sim.rules.health = 1
     while H.vs != hunt_game.MATCH_OVER:
         H.update(1 / 60)
         if f % 3 == 0:

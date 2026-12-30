@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LONGEST_S = 240
 
 
-def play(job):
+def play(job, longest_s=LONGEST_S):
     level, name, seed = job
     from phantom.headless import game
     from phantom.players.hunters import Hunter
@@ -27,7 +27,7 @@ def play(job):
     sim.reset(seed=seed, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, {})])
     rules.open(sim)
     you, how, yours, its, gaps, stuns, was = Hunter(name, seed), Counter(), [], [], [], 0, 0
-    while not rules.over and rules.frames < LONGEST_S * 60:
+    while not rules.over and rules.frames < longest_s * 60:
         sim.step(1 / 60, [you(sim), rules.keys(sim)])
         e, p = sim.enemy, sim.seats[1].player
         how.update(f'{ev[0]} {ev[1]}' if isinstance(ev[1], str) else ev[0] for ev in rules.events if ev[0] != hunt.COIN)

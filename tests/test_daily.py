@@ -149,3 +149,121 @@ def test_a_streak_grows_day_after_day_and_resets_after_a_gap(g, monkeypatch):
 def test_the_opening_card_draws(g):
     g.start_daily()
     g.draw()
+
+
+# ---- the one try that counts ---------------------------------------------------------------------------
+def _ran(g, metres):
+    g.player.world_x = game.SPAWN_X + metres * game.PX_PER_M
+    g.update(1 / 60)
+
+
+def _die(g):
+    g.player.health = 0
+    g.update(1 / 60)
+    assert g.state == game.STATE_GAME_OVER
+
+
+def _today(g):
+    return g.daily_today()["try_m"]
+
+
+def _saved(g):
+    return game.Game().daily_today()["try_m"]
+
+
+def test_the_one_try_is_kept_as_it_was_run_and_practice_never_touches_it(g):
+    _finish(g, 900)
+    assert _today(g) is None
+    g.start_daily(counted=True)
+    _ran(g, 400)
+    _die(g)
+    assert 400 <= _today(g) < 410 and _saved(g) == _today(g)
+    kept = _today(g)
+    _finish(g, 1500)                                            # practice, before and after, further than it
+    assert _today(g) == kept and g.daily_today()["best_m"] >= 1500
+    g.draw()
+
+
+def test_there_is_one_try_a_day_and_running_again_after_it_is_practice(g, monkeypatch):
+    monkeypatch.setattr(game, "daily_date", lambda: "2026-09-18")
+    g.start_daily(counted=True)
+    _ran(g, 200)
+    _die(g)
+    kept = _today(g)
+    g.start_game()                                              # AGAIN, on the card
+    assert g.ranked and not g.counted
+    g.start_daily(counted=True)                                 # asked for a second time
+    assert not g.counted
+    _ran(g, 800)
+    _die(g)
+    assert _today(g) == kept
+    monkeypatch.setattr(game, "daily_date", lambda: "2026-09-19")
+    assert _today(g) is None
+    g.start_daily(counted=True)
+    assert g.counted and g.sim.world_seed == game.daily_seed("2026-09-19")
+
+
+@pytest.mark.parametrize("leave", ("menu", "restart", "crash", "tutorial"))
+def test_leaving_the_one_try_does_not_give_it_back(g, leave):
+    g.start_daily(counted=True)
+    if leave == "crash":                                        # nothing said goodbye: it is spent all the same
+        assert _saved(g) == 0
+        return
+    _ran(g, 300)
+    {"menu": g.to_menu, "restart": g.start_game, "tutorial": g.start_tutorial}[leave]()
+    assert not (leave != "menu" and g.counted)
+    assert 300 <= _today(g) < 310
+    _ran(g, 700)
+    assert 300 <= _today(g) < 310 or leave == "menu"
+
+
+def test_the_try_leaves_the_streak_and_the_ghost_as_a_run_does(g, monkeypatch):
+    monkeypatch.setattr(game, "daily_date", lambda: "2026-09-18")
+    _finish(g, 100)
+    monkeypatch.setattr(game, "daily_date", lambda: "2026-09-19")
+    g.start_daily(counted=True)
+    assert g.daily_today()["streak"] == 1 and g._ghost() is None        # yesterday's ghost ran another street
+    _ran(g, 100)
+    _die(g)
+    assert g.daily_today()["streak"] == 2
+
+
+def _card(g):
+    g.set_play_tab("run")
+    g.open_modes()
+    g._choose_mode("daily")
+
+
+def _press(g, key):
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=key, mod=0, unicode=""))
+
+
+def test_the_card_asks_which_and_starts_on_practice(g):
+    _card(g)
+    _press(g, pg.K_RETURN)
+    assert g.state == game.STATE_MODES and g.daily_ask() == "practice"
+    g.draw()
+    _press(g, pg.K_ESCAPE)                                      # back to the cards, not out of PLAY
+    assert g.state == game.STATE_MODES and g.daily_ask() is None
+    for keys, counted in (((pg.K_RETURN, pg.K_RETURN), False), ((pg.K_RETURN, pg.K_RIGHT, pg.K_RETURN), True)):
+        _card(g)
+        for key in keys:
+            _press(g, key)
+        assert g.state == game.STATE_PLAYING and g.ranked and g.counted is counted
+        g.to_menu()
+    _card(g)                                                    # spent: nothing left to ask
+    _press(g, pg.K_RETURN)
+    assert g.state == game.STATE_PLAYING and not g.counted
+
+
+def test_the_cards_two_buttons_answer_the_mouse(g):
+    for which, counted in (("practice", False), ("try", True)):
+        _card(g)
+        click = lambda at: g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=at))      # noqa: E731
+        click(g._daily_tile().center)
+        assert g.daily_ask()
+        rects = g.daily_ask_rects()
+        assert not rects["practice"].colliderect(rects["try"]) and all(g._daily_tile().contains(r) for r in rects.values())
+        click(rects[which].center)
+        assert g.state == game.STATE_PLAYING and g.counted is counted
+        g.to_menu()

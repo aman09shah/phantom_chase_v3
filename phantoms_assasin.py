@@ -11095,7 +11095,9 @@ class Game:
                                        {m: 1 for m in Player.MOVE_FLAGS if self.owned_abilities.get(m)})
         self.daily = dict(self.save_data.get('daily') or {})
         self.daily_history = dict(self.save_data.get('daily_history') or {})
-        self.ranked = False             # a Daily Run is under way (or was the last run)
+        self.ranked = False             # a Daily Run is under way (or was the last run)...
+        self.counted = False            # ...and it is the day's one try
+        self._daily_ask = None          # which of the two is under the cursor, while the Daily's card asks
         self.challenge = None           # a friend challenge under way (challenges.Run), or None
         self.handoff = None             # 'versus': the window goes to local versus (main)
         self._friends_choice, self._friends_note = 'new', None
@@ -11391,18 +11393,20 @@ class Game:
         if self._runin == 0:
             self.sound.play('beep_go')      # and now it is yours
 
-    def start_game(self, ranked=None, intro=False, challenge=None):
+    def start_game(self, ranked=None, intro=False, challenge=None, counted=False):
         """Straight into a new run: the same kind as the last unless *ranked* or *challenge* says.
 
         Retrying is the loop a runner lives on, so a new run has no countdown: the
         Phantom's grace period already makes its first seconds safe.  A short
         CHASE! cue plays over the running game instead.
         """
+        self._note_try()                        # the day's one try, left for another run: as far as it got
         if ranked is not None:
             self.ranked = ranked
             self.challenge = None               # a mode or the Daily Run chosen: not a challenge
         if challenge is not None:
             self.ranked, self.challenge = False, challenge
+        self.counted = bool(counted and self.ranked and self.daily_today()['try_m'] is None)
         spent = ()
         if self._rules_run():
             # Ranked rules: today's level (or the challenge's), the same moves for everyone, the
@@ -11434,6 +11438,8 @@ class Game:
             self._mission_news.append((self.shelf_note(*item), NEON_GREEN, self.game_time))
         if getattr(self, 'ranked', False):
             self._district_card = ('daily', None, 0.0)
+        if self.counted:
+            self._spend_try()
         self._tip = None; self._holdback_frames = 0; self._holdback_why = None
         self._holdback_asked = set()     # what the Holdback tip has asked about this run
         self.state = STATE_PLAYING
@@ -11450,6 +11456,8 @@ class Game:
     # stats and the run history.  All it ever saves is that you finished it.
 
     def start_tutorial(self):
+        self._note_try()
+        self.counted = False
         if not self.tutorial:
             self._run_sim = self.sim
         self.sim = TutorialSim(self.particles, self.sound, self.camera, skin=self.owned_abilities.get('skin'))
@@ -13113,6 +13121,7 @@ class Game:
         if self.play_tab() == 'hunt':
             self._mode_choice = 'hunt'
         self.modes_menu.reset_hover()
+        self._daily_ask = None
         self.state = STATE_MODES
 
     def play_mode(self, mode):
@@ -13149,7 +13158,55 @@ class Game:
     BAR = ('tutorial', 'daily')                         # the row under the mode cards, left to right
     BAR_UNDER = {'rookie': 'tutorial', 'hunter': 'daily'}
 
+    # The Daily's card asks which run it is to be: practice, or the day's one try
+    DAILY_ASKS = (('practice', "PRACTISE", "As often as you like"), ('try', "THE ONE TRY", "Once a day, and it counts"))
+
+    def daily_ask(self):
+        """Which of DAILY_ASKS the cursor is on, while the Daily's card asks; None: it does not."""
+        return self._daily_ask if self.state == STATE_MODES and self._mode_choice == 'daily' else None
+
+    def daily_ask_rects(self):
+        """Its two buttons, beside the card's scene: {'practice' or 'try': rect}."""
+        words = self.card_words_rect(self._daily_tile())
+        return {key: pygame.Rect(words.x + 6, words.y + 36 + i * 44, words.w - 12, 38) for i, (key, *_) in enumerate(self.DAILY_ASKS)}
+
+    def _pick_daily(self):
+        """The Daily's card, pressed: it asks which, for as long as today's try is left."""
+        if self.daily_today()['try_m'] is None:
+            self._daily_ask = 'practice'
+        else:
+            self.start_daily()
+
+    def _daily_ask_event(self, event):
+        """While it asks: either way steps between the two, ENTER runs it, UP or another card is a no.  True: it was
+        the card's."""
+        keys = [key for key, *_ in self.DAILY_ASKS]
+        if event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d, pygame.K_DOWN, pygame.K_s, pygame.K_UP, pygame.K_w):
+                self._daily_ask = keys[1 - keys.index(self._daily_ask)]
+                self.sound.play('click')
+                return True
+            if event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
+                self.start_daily(counted=self._daily_ask == 'try')
+                return True
+            self._daily_ask = None
+        elif event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
+            on = next((key for key, rect in self.daily_ask_rects().items() if rect.collidepoint(event.pos)), None)
+            if on is not None:
+                self._daily_ask = on
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    self.sound.play('click')
+                    self.start_daily(counted=on == 'try')
+                return True
+            if self._daily_tile().collidepoint(event.pos):
+                return True
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                self._daily_ask = None
+        return False
+
     def _choose_mode(self, choice):
+        if choice != 'daily':
+            self._daily_ask = None
         if choice not in self.BAR:
             self._mode_above = choice
         self._mode_choice = choice
@@ -13199,6 +13256,8 @@ class Game:
         if self.play_tab() == 'hunt':
             self._handle_hunt_event(event)
             return
+        if self.daily_ask() and self._daily_ask_event(event):
+            return
         on_bar = self._mode_choice in self.BAR
         if self._mode_choice == 'difficulty':
             if event.type == pygame.KEYDOWN:
@@ -13238,7 +13297,7 @@ class Game:
                 if self._mode_choice == 'tutorial':
                     self.start_tutorial()
                 elif self._mode_choice == 'daily':
-                    self.start_daily()
+                    self._pick_daily()
                 else:
                     self.play_mode(self._mode_choice)
             return
@@ -13262,7 +13321,8 @@ class Game:
                 return
             if self._daily_tile().collidepoint(event.pos):
                 self.sound.play('click')
-                self.start_daily()
+                self._choose_mode('daily')
+                self._pick_daily()
                 return
 
     def modes_keys(self):
@@ -13550,11 +13610,21 @@ class Game:
         gfx.rect(screen, colour if chosen else tuple(c // 2 for c in colour), (card.x, card.y + 8, 3, card.h - 16))
         title = MenuSystem.row_text("DAILY RUN", 52, colour)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-        d = self.daily_today()
+        d, ask = self.daily_today(), self.daily_ask()
+        if ask:
+            self._draw_card_body('daily', card, colour, chosen, dict((key, says) for key, _, says in self.DAILY_ASKS)[ask], [], None)
+            words = {key: name for key, name, _ in self.DAILY_ASKS}
+            for key, rect in self.daily_ask_rects().items():
+                gfx.rect(screen, colour if key == ask else (30, 28, 44), rect, border_radius=6)
+                gfx.rect(screen, colour, rect, 2, border_radius=6)
+                word = text_surface(words[key], 28, (16, 12, 20) if key == ask else (235, 235, 245))
+                gfx.blit(screen, word, (rect.centerx - word.get_width() // 2, rect.centery - word.get_height() // 2))
+            return
         lines = [f"Today's best: {d['best_m']:,} m" if d['attempts'] else "Not run today yet.",
-                 f"Streak: {self.streak_days()} days"]
-        foot = text_surface("In development", 26, (150, 150, 165))
-        self._draw_card_body('daily', card, colour, chosen, "One level a day", lines, foot)
+                 f"Streak: {self.streak_days()} day{'' if self.streak_days() == 1 else 's'}"]
+        foot = (text_surface("One try left today", 28, colour) if d['try_m'] is None
+                else text_surface(f"Your one try: {d['try_m']:,} m", 28, NEON_YELLOW))
+        self._draw_card_body('daily', card, colour, chosen, "One street a day", lines, foot)
 
     # ---- CHALLENGES: the missions, the daily streak and the feats, each with its reward ------------
 
@@ -14136,8 +14206,21 @@ class Game:
             tag = text_surface(f"BEST {best:,} m", 24, colour)
             gfx.blit(screen, tag, (sx - tag.get_width() // 2, GROUND_Y - 248))
 
-    def start_daily(self):
-        self.start_game(ranked=True, intro=True)
+    def start_daily(self, counted=False):
+        """Today's street: practice, or (*counted*) the day's one try, if it is still left."""
+        self.start_game(ranked=True, intro=True, counted=counted)
+
+    def _spend_try(self):
+        """Today's one try begins, and is spent from here: closing the game does not give it back."""
+        d = self.daily_today()
+        today = self.daily if self.daily.get('date') == d['date'] else {k: d[k] for k in ('date', 'streak', 'last_day')}
+        self.daily = {**today, 'try_m': 0}
+        self._save(bank_coins=False)
+
+    def _note_try(self):
+        """How far the day's one try has got, kept wherever it is left."""
+        if getattr(self, 'counted', False) and 'try_m' in self.daily:
+            self.daily['try_m'] = max(self.daily['try_m'], int(self.player.distance / PX_PER_M))
 
     # ---- friends ------------------------------------------------------------------------
     # FRIENDS: a challenge for a friend (a new street, its code on the clipboard at the end),
@@ -14381,11 +14464,12 @@ class Game:
         today = daily_date()
         d = self.daily if self.daily.get('date') == today else {}
         return {'date': today, 'best_m': d.get('best_m', 0), 'best_score': d.get('best_score', 0),
-                'attempts': d.get('attempts', 0), 'streak': self.daily.get('streak', 0),
+                'attempts': d.get('attempts', 0), 'try_m': d.get('try_m'), 'streak': self.daily.get('streak', 0),
                 'last_day': self.daily.get('last_day')}
 
     def _record_daily(self):
         """Fold a finished Daily Run into today's record and the streak."""
+        self._note_try()
         today = daily_date()
         d = self.daily_today()
         metres = int(self.player.distance / PX_PER_M)
@@ -14403,7 +14487,7 @@ class Game:
         self.total_coins += self._daily_streak_reward
         self.daily = {'date': today, 'best_m': max(d['best_m'], metres), 'best_score': max(d['best_score'], self.score),
                       'attempts': d['attempts'] + 1, 'streak': streak, 'last_day': today, 'ghost': ghost,
-                      'movement': MOVEMENT_VERSION}
+                      'movement': MOVEMENT_VERSION, **({} if d['try_m'] is None else {'try_m': d['try_m']})}
         history = dict(self.daily_history)
         history[today] = self.daily['best_m']
         self.daily_history = dict(sorted(history.items())[-DAILY_HISTORY_DAYS:])
@@ -14723,6 +14807,7 @@ class Game:
         ``bank_coins=False`` saves settings mid-run without moving the run's
         coins into the bank, which would zero that run's end-of-run coin bonus.
         """
+        self._note_try()
         try:
             # The tutorial's coins and score are practice: closing the window mid-course
             # used to bank them like a run's.
@@ -15253,7 +15338,7 @@ class Game:
         if self.tutorial:
             return "TUTORIAL", NEON_GREEN
         if getattr(self, 'ranked', False):
-            return "DAILY", NEON_YELLOW
+            return ("THE ONE TRY", NEON_ORANGE) if self.counted else ("DAILY", NEON_YELLOW)
         name, colour, *_ = MODE_INFO[self.settings['mode']]
         return name, colour
 
@@ -15910,7 +15995,9 @@ class Game:
                 "  hold back, let go, or jump before it lands.  One that goes off on the Phantom stuns it too.",
             ]),
             ("DAILY RUN, MISSIONS AND REVIVES", NEON_YELLOW, [
-                "DAILY RUN (main menu): one level a day, the same on every attempt.",
+                "DAILY RUN (on PLAY): one level a day, the same on every attempt.",
+                "  Practise it as often as you like. Then take THE ONE TRY: once a day, and how far it",
+                "  gets is your distance for the day. Leaving it, or starting again, does not give it back.",
                 "  Everyone runs with the same moves: no armor, no upgrades, one life.",
                 "  Your best attempt today runs beside you as a ghost marked BEST.",
                 "  Play on consecutive days to build a streak: the first run of each day pays",
@@ -17839,8 +17926,9 @@ class Game:
         if n == 'daily':
             best = self.daily_today()['best_m']
             lines = ((datetime.date.fromisoformat(daily_date()).strftime("%d %B").upper(), 30, (200, 200, 220), 0),
-                     ("DAILY RUN", 84, NEON_YELLOW, 30),
-                     ("Same level all day. Same moves for everyone. One life."
+                     ("THE ONE TRY", 84, NEON_ORANGE, 30) if self.counted else ("DAILY RUN", 84, NEON_YELLOW, 30),
+                     (("This one counts. One life, once a day." if self.counted
+                       else "Same level all day. Same moves for everyone. One life.")
                       + (f"  Today's best: {best:,} m" if best else ""), 30, WHITE, 100))
             emblem = None
         else:
@@ -17960,7 +18048,8 @@ class Game:
             tag = text_surface(line, 24, NEON_YELLOW)
         elif getattr(self, 'ranked', False):
             d = self.daily_today()
-            tag = text_surface("NEW BEST TODAY" if getattr(self, '_daily_new_best', False)
+            tag = text_surface(f"YOUR ONE TRY TODAY  {d['try_m']:,} m" if self.counted and d['try_m'] is not None
+                               else "NEW BEST TODAY" if getattr(self, '_daily_new_best', False)
                                else f"TODAY'S BEST  {d['best_m']:,} m", 24, NEON_ORANGE)
         elif getattr(self, '_new_high_score', False):
             tag = text_surface(f"NEW BEST ON {level.upper()}", 24, self.DIFFICULTY_RGB.get(level, NEON_YELLOW))
@@ -18199,7 +18288,9 @@ class Game:
                 if self.state == STATE_PLAYING: self._pause_run()
                 elif self.state == STATE_PAUSED: self.resume_game()
                 elif event.key == pygame.K_ESCAPE:
-                    if self.state in (STATE_SHOP, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_CHALLENGES):
+                    if self.daily_ask():
+                        self._daily_ask = None
+                    elif self.state in (STATE_SHOP, STATE_STATS, STATE_MODES, STATE_FRIENDS, STATE_CHALLENGES):
                         self.to_menu()
                     elif self.state == STATE_GUIDE: self.close_guide()
                     elif self.state == STATE_MOVES: self.close_moves()

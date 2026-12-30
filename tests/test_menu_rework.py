@@ -69,9 +69,7 @@ def test_play_has_the_daily_run_under_hunter_and_the_tutorial_under_rookie(g):
     assert daily.bottom <= game.HEIGHT - 56
 
 
-def test_down_from_hunter_reaches_the_daily_run_and_enter_starts_it(g, monkeypatch):
-    started = []
-    monkeypatch.setattr(g, 'start_daily', lambda: started.append(True))
+def test_down_from_hunter_reaches_the_daily_run_and_enter_asks_which(g):
     g.open_modes()
     g._choose_mode('hunter')
     g.handle_event(key(pg.K_DOWN))
@@ -80,7 +78,7 @@ def test_down_from_hunter_reaches_the_daily_run_and_enter_starts_it(g, monkeypat
     assert g._mode_choice == 'tutorial'
     g.handle_event(key(pg.K_RIGHT))
     g.handle_event(key(pg.K_RETURN))
-    assert started
+    assert g.daily_ask() == 'practice'
 
 
 def test_up_from_the_daily_run_goes_back_to_hunter(g):
@@ -88,14 +86,6 @@ def test_up_from_the_daily_run_goes_back_to_hunter(g):
     g._choose_mode('daily')
     g.handle_event(key(pg.K_UP))
     assert g._mode_choice == 'hunter'
-
-
-def test_a_click_on_the_daily_tile_starts_it(g, monkeypatch):
-    started = []
-    monkeypatch.setattr(g, 'start_daily', lambda: started.append(True))
-    g.open_modes()
-    g.handle_event(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=g._daily_tile().center))
-    assert started
 
 
 def test_play_shows_the_daily_run_and_no_longer_the_missions(g, monkeypatch):

@@ -32,7 +32,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 6 | #60 HUNT, judged and upgraded (with #42, #6, #8, #32) | Me | The weakest part, and new in this update |
 | 7 | #61 Internet play (with #53, #5) | You (Epic setup), then me | A button that can't do what it says |
 | 8 | #54 A new player's first minutes (with #21, #23) | You (check) | Tips, PLAY and the HUD in parts are done |
-| 9 | #7 Daily Run says "In development" | You (decide) | Can't ship saying that |
+| 9 | #7 Daily Run has one counted try now (#78) | You (play it) | It no longer says "In development" |
 | 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
 | 11 | #44 Characters | Decided: they stay | |
 | 12 | #28 The laser gate's power-down looked "on" | You (look) | Fixed 25 Dec |
@@ -75,8 +75,16 @@ Clearing up: #38.
     A new move pressed in the short hold after a hit would have been lost; it is kept.
   - Check: can you tell the seven apart at speed? Is anything on a button your hand does not find? Is the Reversal fair?
 
-- [ ] **#78 Try all five ideas of #74 and see what works**: queued after #76 and #77, said 30 Dec
+- [ ] **#78 Try all five ideas of #74 and see what works**: two of five built, to be played, said 30 Dec
   - Asked: try them all, keep what works.
+  - Done:
+    1. The ambush as your move in HUNT: with #77.
+    2. **Daily Run with one counted try** (this commit; settles #7). Pressing DAILY RUN asks: PRACTISE, as often as you like, or THE ONE TRY, once a day.
+       How far the try gets is your distance for the day, on the card and on the result. It is spent as it starts: quitting, restarting or closing the
+       game keeps what it got and does not give it back. Practice runs still race today's best. "In development" is gone from the card.
+  - Queued, one at a time: a quiet moment before each new threat (small), short fixed streets with medals (medium), a road to pick at each district (big).
+  - Found on the way, not changed: a Daily Run's distance also counts as ROOKIE's best on PLAY, though it is run with a better kit.
+  - Check: does having one try make you practise first? Would you come back tomorrow for it?
 
 - [ ] **#75 HUNT: shot out of a RAGE, and no Heli Bomber or Cyber Gun**: built, to be played, said 30 Dec
   - Asked: "why do I get shot out of rage? That's not how it works in chase." There is no Heli Bomber and no Cyber Gun. Basic things that should not
@@ -724,7 +732,7 @@ Clearing up: #38.
     - Should the hunt pay coins?
     - Is the scoring right?
 
-- [ ] **#7 Daily Run: keep or remove?**: NEEDS YOU (decide), asked 16 Nov; on 25 Dec you had no idea yet
+- [ ] **#7 Daily Run: keep or remove?**: kept, with one counted try (#78), to be played, asked 16 Nov
   - **Done:** a review.
     - **Use:** you played it 6 times in about 150 runs, and the streak never passed 1.
     - **The problem:** with no server, "the same level for everyone" can't be compared, and friend challenges already do the same.

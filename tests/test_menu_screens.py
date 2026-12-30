@@ -267,12 +267,15 @@ def test_the_shops_page_is_a_lit_gradient_not_black():
                for colour in (game.SHOP_BG_TOP, game.SHOP_BG_BOTTOM))
 
 
-def test_the_daily_run_says_it_is_in_development(g, monkeypatch):
+def test_the_dailys_card_shows_how_far_the_one_try_got_once_it_is_spent(g, monkeypatch):
     seen, real = [], game.text_surface
     monkeypatch.setattr(game, 'text_surface', lambda text, *a, **k: seen.append(str(text)) or real(text, *a, **k))
     g.open_modes()
     g.draw()
-    assert "In development" in seen
+    assert not any("one try:" in words for words in seen)
+    g.daily = {'date': game.daily_date(), 'try_m': 1234}
+    g.draw()
+    assert any("1,234 m" in words for words in seen)
 
 
 def test_every_shop_row_has_an_edge_of_its_own(g, monkeypatch):

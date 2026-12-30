@@ -1059,6 +1059,7 @@ HUNT_PRESS_FRAMES = 18          # a person reads NOW and presses this long after
 HUNT_STUMBLE_FRAMES = 26        # on its last pip a droid stumbles as it lands: held back this long
 HUNT_GUN_S = 10.0               # from the district it comes in, the Cyber Gun fires at a droid you have not touched for this long
 HUNT_GUN_DODGE_FRAMES = 14      # ...and the droid dashes through the shot this long before it lands, if its dash is back
+HUNT_HELI_FROM_DISTRICT = 2     # the Heli Bomber comes in from this one: its bombs are for the droid, and catch you too
 HUNT_COINS = 15                 # paid for each droid, and as many times over as...
 HUNT_COINS_QUARRY = 2
 HUNT_COINS_ACE = 4

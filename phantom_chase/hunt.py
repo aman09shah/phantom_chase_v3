@@ -26,6 +26,7 @@ one that runs faster.  The hunt is over when the clock is.
 The droid is played by a bot holding a person's keys (HuntBot): it can do nothing a player cannot.
 """
 
+import math
 import random
 
 import pygame
@@ -38,7 +39,7 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
                                   HUNT_QUARRY_EVERY, HUNT_STAGGER_MAX, HUNT_KEPT_FRAMES, HUNT_LET_PAST_PACE, PHANTOM_DEADZONE, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TWO_HABITS_FROM, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
                                   HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
                                   HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES, HUNT_PINNED_FRAMES,
-                                  HUNT_NOW_FRAMES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_STUMBLE_FRAMES, HUNT_GUN_S, HUNT_GUN_DODGE_FRAMES, HUNT_COINS, HUNT_COINS_QUARRY, HUNT_COINS_ACE, CYBER_GUN_FROM_DISTRICT, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_VERDICT_FRAMES, HUNT_PAST_PX, HUNT_NEAR_MISS_PX,
+                                  HUNT_NOW_FRAMES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_STUMBLE_FRAMES, HUNT_GUN_S, HUNT_GUN_DODGE_FRAMES, HUNT_HELI_FROM_DISTRICT, HUNT_COINS, HUNT_COINS_QUARRY, HUNT_COINS_ACE, CYBER_GUN_FROM_DISTRICT, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_VERDICT_FRAMES, HUNT_PAST_PX, HUNT_NEAR_MISS_PX,
                                   HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S,
                                   HUNT_DODGED_S, HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
                                   HUNT_FIRST_DROID, HUNT_LASER_GATE_CHANCE,
@@ -477,6 +478,9 @@ class HuntBot(bots.RunnerBot):
         gun = sim.cyber_gun
         coming = gun is not None and any(
             0 < s['wx'] - p.world_x < (p.vx - s['vx']) * HUNT_GUN_DODGE_FRAMES and abs(s['y'] - p.y + p.height / 2) < p.height for s in gun.projectiles)
+        heli = sim.heli_bomber
+        coming = coming or heli is not None and any(
+            b.falling and b.FALL_FRAMES - b.frame == HUNT_GUN_DODGE_FRAMES // 2 and abs(b.target_x - p.world_x) < b.blast_radius + 60 for b in heli.bombs)
         self.gunned = coming and dash_lit(p) or self.gunned and p.dash_timer > 0
         if coming and dash_lit(p):
             self._fingers.tap(bots.DASH)
@@ -703,6 +707,8 @@ class HuntRules:
         for field in sim.rubble:                    # its walls break as it goes by: you could not see one coming
             field.armed = False
         self._bring_gun(sim, p)
+        if e.rage_active and not e.buried:          # nothing stops you: what stands in your way comes down
+            self._break_out(sim, pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height + 4, e.width + 40, e.height - 8))
         self._unwedge(sim, e)
         self._thrown(sim, p)
         self._unpin(sim, p)
@@ -719,12 +725,25 @@ class HuntRules:
                          shot=e.shot_charge > 0 or any(b.active for b in e.fireballs),
                          winding=e.shot_charge > 0 or e.telegraph not in (None, 'stealth'),
                          phase=e.phase_shift_active, rising=rising(e) or e.erupting, counters=sim.counters, zaps=sim.laser_zaps,
-                         buried=e.buried, stunned=e.stunned, blast=e.blast_fx[1], slams=sim.downdrafts, spikes=sim.spike_staggers, cooldown=e.attack_cooldown)
+                         shield=p.shield_timer, buried=e.buried, stunned=e.stunned, blast=e.blast_fx[1], slams=sim.downdrafts, spikes=sim.spike_staggers, cooldown=e.attack_cooldown)
+
+    def _city(self, sim, e, p):
+        """A bomb that goes off by you staggers you, unless you are in a RAGE or under the street."""
+        for b in sim.heli_bomber.bombs if sim.heli_bomber is not None else ():
+            if b.exploded and b.explosion_timer <= 1 and not getattr(b, 'seen', False):
+                b.seen = True
+                if math.hypot(e.world_x - b.world_x, e.y - e.height / 2 - b.y) < b.blast_radius and not e.buried and not e.rage_active:
+                    e.stunned = max(e.stunned, HUNT_STAGGER_MAX)
+                    self.events.append((MISS, 'bombed', e.world_x, e.y))
 
     @staticmethod
     def _bring_gun(sim, p):
-        """The city's gun comes in where a chase's does.  It fires at the droid, never at you."""
-        gun = sim.cyber_gun
+        """The city's gun comes in where a chase's does.  It fires at the droid, never at you.  The bomber
+        comes a district after: at the droid too, but a blast takes whoever is in it."""
+        gun, heli = sim.cyber_gun, sim.heli_bomber
+        if heli is not None and heli.appear_time == float('inf') and (
+                districts.chunk_at(p.world_x) >= HUNT_HELI_FROM_DISTRICT * districts.DISTRICT_CHUNKS + districts.BREATHER_CHUNKS):
+            heli.appear_time = sim.game_time
         if gun is not None and gun.appear_time == float('inf') and (
                 districts.chunk_at(p.world_x) >= CYBER_GUN_FROM_DISTRICT * districts.DISTRICT_CHUNKS + districts.BREATHER_CHUNKS):
             gun.appear_time, gun.base_threshold = sim.game_time, HUNT_GUN_S
@@ -868,7 +887,7 @@ class HuntRules:
                 refill(e)
                 self.events.append((TOOK, e.world_x, e.y))
         if e.erupting and self._was['buried']:
-            self._break_out(sim, e)
+            self._break_out(sim, e.erupt_rect().inflate(e.width, 0))
         if self._drawn and not e.shot_charge:       # ...or will have, once it has left
             self._drawn = False
             for bolt in e.fireballs:
@@ -884,6 +903,15 @@ class HuntRules:
                         self._missed('wise', e)
                         continue
                     self.events.append((MISS, 'held' if held else 'jumped' if bolt.read else 'wide', e.world_x, e.y))
+        self._city(sim, e, p)
+        if self._was['shield'] > 1 and p.shield_timer <= 0 and (self._was['dash'] or e.rage_active) and p.health >= self.health:
+            # your DASH broke its shield: nothing missed, and it is shaken out of its dash, yours to strike
+            self._near, self._watch, self._dash, self._called = None, 0, 0, True
+            p.invincible = min(p.invincible, HUNT_COIL_FRAMES)
+            if p.can_dash:
+                p.dash_cooldown = p.dash_cooldown_now = p.dash_cooldown_max
+            e.pouncing = e.pounce_cooldown = 0      # and at once, as it is told to you
+            self.events = [ev for ev in self.events if ev[0] != MISS] + [(MISS, 'shield', e.world_x, e.y)]
         if e.stunned > self._was['stunned'] + 1 and p.health >= self.health and not any(ev[0] == MISS for ev in self.events):
             why = (('shot' if self.bot.tailed else 'shotback') if e.blast_fx[1] > self._was['blast'] else 'slammed' if sim.downdrafts > self._was['slams']
                    else 'spiked' if sim.spike_staggers > self._was['spikes'] else 'shield' if e.attack_cooldown > self._was['cooldown'] else None)
@@ -931,7 +959,7 @@ class HuntRules:
                     self.held += 1                  # shot with its dash spent: it stays spent, and pays as a bait does
                     p.dash_cooldown = p.dash_cooldown_now = p.dash_cooldown_max
                     self._bait, self._drew = HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS
-            if p.last_hurt_by == 'cyber_gun':
+            if p.last_hurt_by in ('cyber_gun', 'bomb'):
                 p.invincible = min(p.invincible, HUNT_COIL_FRAMES)          # no shield against a DASH
             if not yours and p.health <= 0:
                 p.health = 1                                    # the street wears it down: only you finish it
@@ -980,9 +1008,8 @@ class HuntRules:
         self.events.append((MISS, why, e.world_x, e.y))
 
     @staticmethod
-    def _break_out(sim, e):
-        """Up through the street, and through whatever stands on it there."""
-        column = e.erupt_rect().inflate(e.width, 0)
+    def _break_out(sim, column):
+        """You, up through the street or in a RAGE, through whatever stands in *column*."""
         for o in list(sim.world.obstacles):
             if o.active and column.colliderect(o.get_rect()):
                 if o.group is not None:

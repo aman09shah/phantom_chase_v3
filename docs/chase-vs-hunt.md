@@ -90,10 +90,15 @@ Do you feel like the Phantom? The eighteenth judge asked, and no line here had: 
 heartbeat quickens and the screen's edge burns red as you close in, more with every pip it has lost, and on its last pip it stumbles as it lands. Under
 the street your claws cut along the top and your eyes show through. Nobody has yet said whether that frightens anyone.
 
+Is a droid you read right ever refused you? The nineteenth judge asked, and it was the gap no line here had: with the marks gone after the first droids,
+its DASHes at a droid with no outline missed 27 times of 70, and one that broke a shield was called a miss and cost 3 s. Now the gold brackets light round every droid when a
+DASH pressed a moment later lands, a DASH that breaks a shield is free, ready again and leaves the droid open, and a blinking droid is faded and never gone.
+Reading the lights now takes 9.2 droids on NORMAL (24 hunts), from 7.7; pressing in turn without looking is still at 5.5.
+
 Is every button worth having? The best scripted player on NORMAL (32 hunts) takes 11.0 droids with everything, 9.6 without SHOOT and 7.8 without TRICK.
 
 1. **The wait between strikes** (10). The longest in a hunt is still 9 to 22 s for scripted players.
-2. **Something new arriving** (11, 18). The Cyber Gun comes in now; the Heli Bomber and the ambushes do not.
+2. **Something new arriving** (11, 18). The Cyber Gun and the Heli Bomber come in now; the ambushes do not.
 3. **Sounds of its own** (27). The hunt uses the chase's.
 
 ## Aman's verdict
@@ -135,7 +140,7 @@ Is every button worth having? The best scripted player on NORMAL (32 hunts) take
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
 | 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running: STEALTH fools each droid once, RAGE is shotproof, loses nothing to a dodge and is good for one hit of two pips, PHASE SHIFT is yours to steer and to end, with where you would come up marked on the street; the screen's edges take the trick's colour, as the chase's go red when it is close | Mirrored |
-| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The Cyber Gun, from the same district, by one rule: a droid you have not touched for ten seconds is fired at. It dashes through the shot, or loses a pip, never its last. It never hits you | Mirrored: here the city is on your side |
+| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The Cyber Gun, from the same district, by one rule: a droid you have not touched for ten seconds is fired at. It dashes through the shot, or loses a pip, never its last. It never hits you. The Heli Bomber from the third district: its bombs are for the droid, and stagger you if you stand in the ring. No ambush | Mirrored: here the city is mostly on your side |
 | 19 | The other one hits back | The Phantom catches you | The droid's blaster, trap and perfect dash stagger you, by fixed rules, its tail shot aimed first where you can see it, what it has lit and the habit that changes them named over its head | Mirrored. The chase's Phantom picks its moments with some chance in it, but always winds up first |
 
 ## Feel

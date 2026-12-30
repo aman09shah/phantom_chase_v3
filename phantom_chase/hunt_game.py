@@ -59,11 +59,11 @@ HABIT_RGB = {None: (255, 200, 90), 'cool': (130, 215, 255), 'quick': (255, 150, 
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
-       'gunned': ("IT SPENT ITS DASH ON THE GUN", GOLD),
+       'gunned': ("THE CITY DREW ITS DASH OUT", GOLD),
        'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'close': (f"JUST SHORT  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
        'wise': (f"IT KNOWS YOUR SHOT  -{HUNT_WISE_S:g} S", RED), 'held': ("IT JUMPED: ITS DASH STAYS DOWN", GOLD), 'shot': ("SHOT ON ITS TAIL: JUMP AS IT AIMS", RED),
-       'shotback': ("IT SHOT BACK", RED), 'slammed': ("DOWNDRAFT", RED), 'spiked': ("SPIKES", RED), 'shield': ("ITS SHIELD TOOK IT", RED),
+       'shotback': ("IT SHOT BACK", RED), 'slammed': ("DOWNDRAFT", RED), 'spiked': ("SPIKES", RED), 'shield': ("SHIELD BROKEN: STRIKE", GOLD), 'bombed': ("THE BOMB CAUGHT YOU: HOLD BACK FROM ITS RING", RED),
        'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'clear': (f"IT DASHED CLEAR  -{HUNT_CLEAR_S:g} S", RED),
        'behind': (f"YOU CAME UP BEHIND IT  -{HUNT_CLEAR_S:g} S", WHITE), 'ahead': (f"YOU CAME UP AHEAD OF IT  -{HUNT_CLEAR_S:g} S", WHITE)}
 
@@ -97,10 +97,10 @@ def next_words(kind, met=()):
     """The one thing to be told of a droid (HuntRules.kind) as it comes, its habits in *met* told of already."""
     new = [HABITS[h] for h in habits(kind) if h not in met]
     kit = [NEW[kind['new']]] * (kind['new'] in ('BLASTER', 'TRAP') or not kind['habit'])        # a light to be told of
-    quarry = ["QUARRY: RAGE IT. DOUBLE TIME"] * kind['quarry']
+    quarry = ["QUARRY: NO SHOT FOOLS IT. DOUBLE TIME"] * kind['quarry']
     known = [f"{' + '.join(habits(kind)).upper()}: {', AND '.join(ANSWERS[h] for h in habits(kind))}"] * bool(habits(kind))
     top = ["THE ACE: EVERY HIT CHANGES ITS HABIT"] * kind['ace']
-    return (top + ["NO MORE MARKS: WATCH ITS OUTLINE"] * kind['unmarked'] + quarry + new + kit + known)[0]
+    return (top + ["NO MORE HINTS: WATCH ITS OUTLINE"] * kind['unmarked'] + quarry + new + kit + known)[0]
 
 
 def level_of(settings):
@@ -176,7 +176,7 @@ def build_hunt(pa):
             self._ghosts = []                       # (tick, x, y, outline): where a droid your DASH missed was
             self._claws = []                        # (tick, x, y): where it was, clawed at
             self._beat = -99                        # the tick its heart last beat, in your ears
-            self._gun_told = False
+            self._gun_told = self._heli_told = False
             self._met = set()                       # the habits told of this hunt
             self._strip_off, self._strip_low = -80.0, False
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
@@ -276,6 +276,10 @@ def build_hunt(pa):
                 if gun is not None and gun.active and not self._gun_told and not self._says:
                     self._gun_told = True
                     self._say("THE CYBER GUN", GOLD, 54, "IT FIRES AT THE DROID, NOT AT YOU: STRIKE AS IT DODGES")
+                heli = self.sim.heli_bomber
+                if heli is not None and heli.active and not self._heli_told and not self._says:
+                    self._heli_told = True
+                    self._say("THE HELI BOMBER", RED, 54, "IT BOMBS THE DROID: KEEP OUT OF THE RING")
                 if self.sim.rules.fresh == 1 and self.sim.rules.kind['ace']:       # down on the street, and itself
                     self._say("THE ACE", RED, 72, "EVERY HIT CHANGES ITS HABIT")
                     self.sound.play('phantom_tell')
@@ -326,9 +330,9 @@ def build_hunt(pa):
             for what, *rest in events:
                 if what == hunt.HIT:
                     by, x, y, clean = rest
-                    if by == 'cyber_gun':
+                    if by in ('cyber_gun', 'bomb'):
                         self._rings.append((self._tick, x, y - 24, VIOLET, 46))
-                        self._pops = [(self._tick, 'droid', y - 152, "THE GUN HIT IT: 1 PIP", GOLD)]
+                        self._pops = [(self._tick, 'droid', y - 152, f"THE {'GUN' if by == 'cyber_gun' else 'BOMB'} HIT IT: 1 PIP", GOLD)]
                     if by in hunt.YOURS:
                         self._says = []             # whatever was up is over
                         self._hold = max(self._hold, HOLD_HIT + 3 * clean)
@@ -424,11 +428,11 @@ def build_hunt(pa):
             p.y, p.invincible = was
             return [(x - 48, y - 90) for x, y in pygame.mask.from_surface(body).outline(3)]
 
-        def _body(self, p, t=0.0):
+        def _body(self, p, t=0.0, standing=False):
             """A droid as it stands, on a surface of its own: its feet at (64, 100)."""
             body = gfx.surface((128, 128), pygame.SRCALPHA)
             was = p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle
-            p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle = 100, 0, False, [], 0
+            p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle = 100, 0, standing and p.on_ground, [], 0
             try:
                 p.draw(body, p.world_x - 64, t, blink=False)
             finally:
@@ -540,7 +544,7 @@ def build_hunt(pa):
                 pa.shatter.draw_rubble(screen, cam_x, field)
             self._draw_dash(screen, e, cam_x)
             self._draw_aim(screen, e, p, cam_x)
-            alpha, e.stealth_alpha = e.stealth_alpha, max(e.stealth_alpha, 110)     # unseen by it, not by you
+            alpha, e.stealth_alpha = e.stealth_alpha, max(e.stealth_alpha, 80)     # unseen by it, not by you
             stunned = e.stunned
             if self._hold or sim.rules.since <= HUNT_CATCH_STUN_FRAMES:
                 e.stunned = 0                       # its own catch's recoil: thrown back, and seen
@@ -563,7 +567,12 @@ def build_hunt(pa):
             if tumbling:
                 self._draw_tumble(screen, p, cam_x, t)
             else:
-                p.draw(screen, cam_x, t, blink=self.vs == PLAYING and not new and e.stunned <= 0 and sim.rules.since > TUMBLE_FRAMES)
+                blinks = self.vs == PLAYING and not new and e.stunned <= 0 and sim.rules.since > TUMBLE_FRAMES
+                if blinks and p.invincible % 4 < 2 and p.invincible > 0 and p.dash_timer <= 0:
+                    body = self._body(p, t, standing=True)       # faded, never gone: it is what you are looking at
+                    body.set_alpha(120)
+                    gfx.blit(screen, body, (p.world_x - cam_x - 64, p.y - 100))
+                p.draw(screen, cam_x, t, blink=blinks)
             p.invincible = safe
             if self.vs == PLAYING and p.can_dash and hunt.dash_lit(p) and not hunt.unseen(e, p) and not tumbling:
                 self._draw_edge(screen, p, cam_x, BLUE if e.rage_active else CYAN)
@@ -586,6 +595,8 @@ def build_hunt(pa):
                     gfx.blit(screen, edge_glow(EDGE_PX, HEIGHT, RED, alpha), (0, 0))
             if sim.cyber_gun is not None:
                 sim.cyber_gun.draw(screen, cam_x, t)
+            if sim.heli_bomber is not None:
+                sim.heli_bomber.draw(screen, cam_x, t)
             self._draw_marks(screen, cam_x)
             self._draw_droid(screen, p, cam_x)
             self._draw_hud(screen)
@@ -689,7 +700,10 @@ def build_hunt(pa):
                     self._tag = ((down, *kinds), self._tick)
                 if self.sim.rules.fresh:
                     self._tag = (self._tag[0], self._tick)
-                if kinds and self._tick - self._tag[1] < TAG_FRAMES:
+                if hunt.unseen(e, p):               # it has lost you
+                    word = outlined("?", 46 + int(5 * math.sin(self._tick / 5)), VIOLET)
+                    gfx.blit(screen, word, (x - word.get_width() / 2, y - 14 - word.get_height()))
+                elif kinds and self._tick - self._tag[1] < TAG_FRAMES:
                     words = PANIC if scared else top + (habit or '').upper().replace('+', ' + ')
                     tag = outlined(words.strip(' :'), 26, HABIT_RGB[None if scared or not habit else habit.split('+')[0]])
                     gfx.blit(screen, tag, (x - tag.get_width() / 2, y - 38))
@@ -723,8 +737,8 @@ def build_hunt(pa):
             self._draw_cue(screen, x, y, e, p)
             if hunt.aiming(p) and self.vs == PLAYING:
                 self._draw_aimed(screen, x, e, p, cam_x)
-            mark = hunt.opening(e, p) if self.vs == PLAYING and self.sim.rules.marked else None
-            if mark:
+            mark = hunt.opening(e, p) if self.vs == PLAYING else None
+            if mark == 'now' or mark and self.sim.rules.marked:
                 box = pygame.Rect(int(x - 34), int(p.y - p.height - 10), 68, p.height + 18)     # bright: now, and it lands clean
                 rgb, thick = (GOLD, 4) if mark == 'now' else ((150, 132, 70), 2)
                 for cx, sx in ((box.left, 1), (box.right, -1)):
@@ -965,10 +979,10 @@ def build_hunt(pa):
             key = (skin, known)
             if key not in self._arts:
                 p, art = self.sim.seats[1].player, gfx.surface((64, 76), pygame.SRCALPHA)
-                was = p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost
-                p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost = 70, 0, 0, skin, 0, 0.0
+                was = p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost, p.fireballs, p.muzzle
+                p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost, p.fireballs, p.muzzle = 70, 0, 0, skin, 0, 0.0, [], 0
                 p.draw(art, p.world_x - 32, 0, blink=False)
-                p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost = was
+                p.y, p.invincible, p.dash_timer, p.skin_color, p.shield_timer, p.boost, p.fireballs, p.muzzle = was
                 if not known:
                     art = pygame.mask.from_surface(art).to_surface(setcolor=(52, 50, 78, 255), unsetcolor=(0, 0, 0, 0))
                 self._arts[key] = art

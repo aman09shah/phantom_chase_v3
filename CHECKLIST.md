@@ -256,7 +256,12 @@ Clearing up: #38.
     can really dodge; a hit clears whatever banner was up. The best scripted player takes 12.4 on EASY, 10.4 on NORMAL and 8.6 on HARD.
     My call, tell me if it is wrong: a hunt now pays coins, 15 a droid, a quarry double, the ACE four times (11 droids pay 255 for two and a half minutes;
     a chase pays about 134 a minute).
-    Not done: a named goal for each hunt, the Heli Bomber, and the waits of 9 to 22 s between strikes.
+    It scored 7.9, a fail; the key marks are 8, 8 and 8 and only Clarity (7) is under 8.
+  - Round 20's build answers round 19: a DASH that broke the droid's shield was called a miss and cost 3 s (a bug), and now costs nothing, is ready again
+    and leaves the droid open; the gold brackets light round every droid, not only the first few, when a DASH will land; a droid that blinks is faded, never
+    gone; a RAGE runs through walls; in STEALTH the droid shows it has lost you; the quarry's line no longer gives the answer; the Heli Bomber comes in at the
+    third district, and its bombs catch you too.
+    Not done: a named goal for each hunt, and the waits of 9 to 22 s between strikes.
   - Decided by me under #68, for Aman to overrule: a hunt pays coins, and the Cyber Gun joins in by one fixed rule.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.

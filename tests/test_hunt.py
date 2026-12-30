@@ -728,7 +728,7 @@ def test_a_dash_that_meets_no_one_says_why():
 
 
 def test_every_reason_the_rules_give_has_its_words():
-    assert {'dodged', 'baited', 'gunned', 'raged', 'countered', 'zapped', 'short', 'close', 'high', 'low', 'blinking', 'wide', 'jumped', 'wise', 'held', 'shot', 'shotback', 'slammed', 'spiked', 'shield', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
+    assert {'dodged', 'baited', 'gunned', 'raged', 'countered', 'zapped', 'short', 'close', 'high', 'low', 'blinking', 'wide', 'jumped', 'wise', 'held', 'shot', 'shotback', 'slammed', 'spiked', 'shield', 'bombed', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
     assert set(HUNT_HABITS) == set(hunt_game.HABITS)
     for why, cost in ((w, c) for w, c in hunt.COSTS.items() if c):
         assert f"-{cost:g} S" in hunt_game.WHY[why][0]
@@ -1078,6 +1078,54 @@ def test_the_citys_gun_goes_by_you_and_fires_only_at_a_droid_left_alone():
     p.world_x += districts.CHUNK_WIDTH * (districts.DISTRICT_CHUNKS + districts.BREATHER_CHUNKS)
     hunt.HuntRules._bring_gun(sim, p)
     assert gun.appear_time <= sim.game_time and gun.base_threshold == HUNT_GUN_S
+
+
+def test_a_dash_that_breaks_a_shield_costs_nothing_and_leaves_the_droid_open():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 100, dash_ready=False)
+    p.dash_cooldown, p.shield_timer, sim.rules.chain = 200, 400, 2
+    left, told = sim.rules.left, []
+    for f in range(90):
+        _clear(sim)
+        told += [ev[1] for ev in _step(sim, *[DASH] * (f == 0)) if ev[0] == hunt.MISS]
+        assert not told or e.pounce_cooldown == 0           # STRIKE, it says
+    assert told == ['shield'] and p.shield_timer == 0 and not hunt.dash_lit(p)
+    assert left - sim.rules.left == 90 and sim.rules.chain == 2
+
+
+def test_a_rage_runs_through_the_walls_in_its_way():
+    for trick, stands in (('rage', False), ('stealth', True)):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 300)
+        e._begin_ability(trick)
+        wall = game.Obstacle(e.world_x + 90, game.GROUND_Y, 'barrier')
+        sim.world.obstacles.append(wall)
+        for _ in range(12):
+            _step(sim)
+        assert wall.active == stands
+
+
+def test_a_bomb_takes_a_pip_or_a_dash_and_staggers_you_if_you_stand_in_it():
+    for near, ready, raging in ((0, False, False), (0, True, False), (0, False, True), (400, False, False)):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, near)
+        e.attack_cooldown = 99
+        p.can_shoot, p.health = False, 3
+        p.dash_cooldown, p._since_ready = 0 if ready else 999, 999
+        if raging:
+            e._begin_ability('rage')
+        bomb = game.HeliBomb(p.world_x, 100, p.world_x + p.vx * 20, game.GROUND_Y)
+        bomb.frame = bomb.FALL_FRAMES - 20
+        sim.heli_bomber.bombs.append(bomb)
+        told = []
+        for _ in range(26):
+            _clear(sim)
+            told += [ev[1] for ev in _step(sim, droid=sim.rules.keys(sim)) if ev[0] == hunt.MISS]
+        assert p.health == (3 if ready else 2) and ('gunned' in told) == ready, (near, ready)
+        assert ('bombed' in told) == (near == 0 and not raging)
 
 
 def test_a_hunt_pays_for_each_droid_and_the_card_shows_what_the_save_keeps():

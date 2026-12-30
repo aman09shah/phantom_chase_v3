@@ -4173,7 +4173,7 @@ class ChaserEnemy:
         # player pinned against the near face of a low ledge is right here; a
         # hop puts the chaser on the ledge directly overhead, 60px up and out
         # of contact range, where it stays for the rest of the run.
-        if ledge_top is not None and self.on_ground:
+        if ledge_top is not None and self.on_ground and not isinstance(self.pilot, hunt.HuntPad):     # a HUNT's leaps are yours
             player_beyond = (player.world_x > ledge_edge if ledge_edge >= self.world_x
                              else player.world_x < ledge_edge)
             if player_beyond:

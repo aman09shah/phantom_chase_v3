@@ -14,17 +14,20 @@ It never decides whether either one is fun: only people playing them do.
 
 ## The top three gaps now
 Checked first, and it outranks them: **does thinking pay, and is there more than one good way to play?** No line here asked it, and two
-judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 30 Dec, after round 20's answers), 24 hunts each on NORMAL and 14 on the others, so a figure moves by about a droid from one batch to the next:
+judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 30 Dec, once the controls were made the droid's own), 14 hunts each, so a figure moves by a droid or two from one batch to the next:
 
 | | Random mashing | Any lit move, at random | DASH, SHOOT, TRICK in turn, never looking | SHOOT then DASH, no tricks | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
 |---|---|---|---|---|---|---|---|---|
-| EASY | 5.9 | 6.3 | 8.7 | 9.2 | 10.1 | 8.4 | 12.0 | **15.4** |
-| NORMAL | 4.9 | 5.5 | 6.5 | 9.1 | 9.0 | 7.8 | 8.3 | **13.9** |
-| HARD | 5.0 | 4.4 | 4.9 | 8.6 | 7.4 | 5.2 | 6.9 | **11.8** |
+| EASY | 4.4 | 7.1 | 8.8 | 18.6 | 18.2 | 11.4 | 15.1 | **21.2** |
+| NORMAL | 3.9 | 5.9 | 7.6 | 19.5 | 13.1 | 9.8 | 9.7 | **19.6** |
+| HARD | 2.3 | 5.6 | 5.1 | 16.3 | 11.2 | 7.1 | 7.1 | **17.0** |
+
+**SHOOT then DASH is now as good as everything the best player knows** (19.5 against 19.6 on NORMAL): with moves that answer the press, one combination
+is enough, and the tricks add nothing. That is the first thing to put right once the controls feel good.
 
 How does someone do who knows the rule and is a little late? The twentieth judge asked, and this table had no such player: it is most people. Pressing DASH at a droid
-with no outline, SHOOT at one with, and TRICK whenever it is full, all on what was there a quarter of a second before, takes 8.9 droids on NORMAL (28 hunts), from 7.5; two
-presses of DASH in three land, and one in sixty is dodged. What was wrong: a DASH went up after an open droid and never down, and ledges stopped it. It now does both, through the ledges.
+with no outline, SHOOT at one with, and TRICK whenever it is full, all on what was there a quarter of a second before, takes 10.3 droids on NORMAL (28 hunts); two
+presses of DASH in three land, and one in ninety is dodged. What was wrong: a DASH went up after an open droid and never down, and ledges stopped it. It now does both, through the ledges.
 
 Do the words work when a person obeys them? The seventeenth judge asked, and it was the largest gap: NOW was said while the droid was still
 dashing away, and a DASH pressed 0.2 to 0.3 s after it missed 20 times of 20. NOW is said now only if a DASH pressed that much later
@@ -126,8 +129,8 @@ waiting for trips and nothing else took 13.4 droids.
 |---|---|---|---|---|
 | 1 | The droid's body | `Player`: run, jump, double jump, dash | The same `Player`, held by a bot through a person's keys; it runs off ledges, taps over what is low and jumps your shots, as a person does | Same |
 | 2 | The Phantom's body | `ChaserEnemy`, played by the game | The same `ChaserEnemy`, played by you | Same |
-| 3 | You run by yourself | Always; HOLDBACK slows you | Always; HOLDBACK slows you | Same |
-| 4 | The dash | Fast, through danger, on a cooldown | The droid's own dash, after a short coil it can read | Mirrored |
+| 3 | You run by yourself | Always; HOLDBACK slows you, and it leaps only when you press | The same: jump held for height, once more in the air, forgiven a moment early or late | Same (30 Dec: until then the Phantom leapt walls by itself, about 16 times a minute) |
+| 4 | The dash | Fast, through danger, on a cooldown | The droid's own dash, from the press; a droid that still has its own dodges it, unless you are right behind it | Mirrored |
 | 5 | The Phantom's top speed | 3 times its run when it is behind | 3.8 times | Different: you lose ground with every hit you land, and need it back |
 | 6 | Staggers | Full length | Half as long | Different: here it is you who cannot move |
 | 7 | The camera | On the droid, near the left | On both, the droid further right, changing pace half as sharply as it did | Different: you need to see what you are chasing |

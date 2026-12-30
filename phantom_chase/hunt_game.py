@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_CATCH_STUN_FRAMES, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S, HUNT_WISE_S, HUNT_AGAIN, HUNT_CLOSE_REFILL, PROXIMITY_NEAR_PX, PROXIMITY_CLOSE_PX, PROXIMITY_GLOW_ALPHA, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, TENSION_RISE, TENSION_FALL)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_CATCH_STUN_FRAMES, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S, HUNT_WISE_S, HUNT_AGAIN, HUNT_CLOSE_REFILL, PROXIMITY_NEAR_PX, PROXIMITY_CLOSE_PX, PROXIMITY_GLOW_ALPHA, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, TENSION_RISE, TENSION_FALL)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -59,12 +59,12 @@ PANIC = "PANIC"                          # ...or on its last pip (hunt.panics): 
 HABIT_RGB = {None: (255, 200, 90), 'cool': (130, 215, 255), 'quick': (255, 150, 90), 'jumpy': (250, 240, 120), 'hopper': (150, 255, 170)}
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
-WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
+WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
        'gunned': ("THE CITY DREW ITS DASH OUT", GOLD),
        'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'close': (f"JUST SHORT  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
        'wise': (f"IT KNOWS YOUR SHOT  -{HUNT_WISE_S:g} S", RED), 'held': ("IT JUMPED: ITS DASH STAYS DOWN", GOLD), 'shot': ("SHOT ON ITS TAIL: JUMP AS IT AIMS", RED),
-       'shotback': ("IT SHOT BACK", RED), 'slammed': ("DOWNDRAFT", RED), 'spiked': ("SPIKES", RED), 'shield': ("SHIELD BROKEN: STRIKE", GOLD), 'bombed': ("THE BOMB CAUGHT YOU: HOLD BACK FROM ITS RING", RED),
+       'slammed': ("DOWNDRAFT", RED), 'spiked': ("SPIKES", RED), 'shield': ("SHIELD BROKEN: STRIKE", GOLD), 'bombed': ("THE BOMB CAUGHT YOU: HOLD BACK FROM ITS RING", RED),
        'raged': ("NOTHING STOPS A RAGE: AGAIN", BLUE), 'clear': (f"IT DASHED CLEAR  -{HUNT_CLEAR_S:g} S", RED),
        'behind': (f"YOU CAME UP BEHIND IT  -{HUNT_CLEAR_S:g} S", WHITE), 'ahead': (f"YOU CAME UP AHEAD OF IT  -{HUNT_CLEAR_S:g} S", WHITE)}
 
@@ -646,12 +646,9 @@ def build_hunt(pa):
                     gfx.lines(screen, WHITE if k < 0.35 else RED, False, arc, max(1, round(5 * (1 - k))))
 
         def _draw_dash(self, screen, e, cam_x):
-            """Your coil, light gathering under it, and the streaks of the dash."""
+            """The streaks of your dash."""
             x, feet = e.world_x - cam_x, e.y
-            if e.pounce_tell:
-                w = int(50 + 60 * (1 - e.pounce_tell / HUNT_COIL_FRAMES))
-                gfx.blit(screen, alpha_ellipse(w, 16, (*RED, 170)), (x - w // 2, feet - 8))
-            elif e.pouncing:
+            if e.pouncing:
                 for k in range(5):
                     y = feet - 42 + 9 * k
                     gfx.line(screen, RED, (x - e.facing * (22 + 6 * (k % 2)), y), (x - e.facing * (70 + 16 * (k % 3)), y), 3)
@@ -992,7 +989,6 @@ def build_hunt(pa):
             """The one thing that cost this hunt most, and its answer."""
             rules, sim = self.sim.rules, self.sim
             cost = {f"IT DASHED OUT OF YOUR DASH {rules.dodged} TIMES: MAKE IT SPEND ITS OWN FIRST": rules.dodged,
-                    f"IT SHOT YOU {sim.counters} TIMES AS YOU WOUND UP: DO IT FROM FURTHER BACK": sim.counters,
                     f"LASER GATES CAUGHT YOU {sim.laser_zaps} TIMES: DASH THROUGH THEM": sim.laser_zaps}
             if not getattr(sim.enemy, 'asked', 0):
                 return UNTRIED

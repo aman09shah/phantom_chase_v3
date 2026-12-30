@@ -50,15 +50,24 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: NEEDS YOU (say yes to the new direction), said 30 Dec
+- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, is built: NEEDS YOU (play it), said 30 Dec
   - Asked: after playing it: "still quite bad". The Phantom seems to jump by itself; it is not as responsive or interactive as the chase, and
     has nowhere near as many options as the droid has there; perhaps a step down from the version before, and not improved. There is no one thing to
     fix: "the complete mode is unbuilt", "not even on a foundation", "a whole load of work", like the very early days of the chase.
   - Found: played on 30 Dec at 19:07 in the project folder, which holds round 17's build. Both things named are true there and in
     round 22's: with nothing pressed the Phantom leaps about 16 times a minute by itself, at walls and ledges; DASH starts 13 frames after the
     press (0.22 s), SHOOT leaves after 17 (0.28 s) and a TRICK begins after 31 (0.52 s). Rounds 18 to 22 never touched either.
-  - Done: no new judge rounds are started (#65): they raised the rules around the controls and not the controls.
-  - Check: whether the new direction in the report is the one you want.
+  - Done: the last judge round (22) gave 7.6 and no more are started (#65): they changed the rules around the controls, not the controls.
+  - Done, step 1, the controls:
+    - The Phantom never leaves the ground unless you press. It jumps as the droid does: held for height, once more in the air, and forgiven if
+      you press a moment early or late. With nothing pressed it now leaps 0 times a minute, and you have to jump the walls yourself.
+    - DASH and SHOOT act on the frame you press, a TRICK one frame after.
+    - A droid with its dash still dodges yours, but not if you are right behind it (75 px, 65 on HARD).
+    - A droid no longer shoots you for winding up, as there is no wind-up left.
+    - The droids went down too easily after that, so a run of clean hits gives less time back.
+  - Known: SHOOT then DASH is now enough by itself (19.5 droids for a scripted player, 19.6 for the best one). The cue can cover the Phantom in a jump.
+  - Check: play it. Only two questions: does the Phantom do what you press, when you press it? Is running and jumping after the droid any fun by itself?
+  - Next, only if step 1 feels right: more to do between hits, and fewer words on the screen.
 
 - [ ] **#59 The repo is public, and old commits still show a private detail**: NEEDS YOU NOW, found 25 Dec
   - **You said:** the repo is public, because the copyright office will need it.

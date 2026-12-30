@@ -11,8 +11,7 @@ and holds a person's keys, seeing what the droid does SEES_LATE frames after it 
     reader  DASH whenever one would land clean, TRICK whenever it is full, never SHOOT
     stealth STEALTH whenever it can have it, and DASH from it, and nothing else
     bait    SHOOT while its dash is lit and DASH once it is not, and nothing else
-    hunter  plays it: draws out the droid's dash, dashes once it is spent or from STEALTH, winds up out
-            of its blaster's range and picks the trick for the moment
+    hunter  plays it: draws out the droid's dash, dashes once it is spent or from STEALTH, and picks the trick for the moment
 """
 
 import random
@@ -50,9 +49,10 @@ class Hunter:
         self.seen.append((p.world_x - e.world_x, e.y - p.y, p.can_dash and p.dash_cooldown <= 0, p.invincible > SEES_LATE,
                           p.can_shoot and p.shot_ready, p.on_ground, hunt.opening(e, p), p.dash_cooldown, e.buried, hunt.cue(e, p), hunt.aiming(p)))
         gap, up, its_dash, blinking, armed, standing, mark, bar, dived, cue, aimed = self.seen[0]
-        if e.on_ground and e.vx > 1 and min(bots.gap_ahead(e, world.platforms),
-                                            bots.wall_ahead(e, world.platforms, world.obstacles)) < 80:
-            tap(JUMP, 6)
+        if e.on_ground and bots.wall_ahead(e, world.platforms, world.obstacles) < 80:
+            tap(JUMP, 14)                               # held, for the height of it
+        elif e.vy > 0 and e.air_jumps and bots.wall_ahead(e, world.platforms, world.obstacles) < 40:
+            tap(JUMP, 14)                               # short of the top: once more, in the air
         if self.name == 'cycle':
             if self.clock % 40 == 0:
                 tap((DASH, SHOOT, TRICK)[self.clock // 40 % 3])
@@ -122,25 +122,24 @@ class Hunter:
         if mark == 'now' or raging:                     # the marks round it: a DASH lands clean
             tap(DASH)
         busy = e.pounce_tell or e.pouncing or blinking or e.telegraph
-        safe = not armed or gap > hunt.HUNT_COUNTER_PX + 20      # out of its blaster's way
         cool = hunt.shot_wise(p)                # said as it arrived, or as it learnt it: no shot draws its dash
         if aimed and e.on_ground and e.pounce_tell == 0 and not e.pouncing:
             tap(JUMP, 6)                                # it takes aim: over its shot
-        if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
+        if its_dash and not blind and not busy and not cool and back['dash'] > 0.85 and 60 < gap < 300 \
                 and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it
-        elif cool and its_dash and not standing and safe and not blinking and not busy and 40 < gap < 260 and self.shoots:
+        elif cool and its_dash and not standing and not blinking and not busy and 40 < gap < 260 and self.shoots:
             tap(SHOOT)                                  # it knows your shot, but not in the air: down it comes, its dash gone
-        elif not its_dash and up > HUNT_DASH_CLIMB_PX and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
+        elif not its_dash and up > HUNT_DASH_CLIMB_PX and not blinking and not busy and 40 < gap < 300 and self.shoots:
             tap(SHOOT)                                  # it cannot dash, and is too high for yours: shot down, it is in reach
-        elif not its_dash and p.can_dash and 25 < bar < 110 and 90 < gap < 420 and safe and not blind and not blinking and not busy \
+        elif not its_dash and p.can_dash and 25 < bar < 110 and 90 < gap < 420 and not blind and not blinking and not busy \
                 and back['dash'] < 1 and e.current_ability is None and self.shoots:
             tap(SHOOT)                                  # its dash is coming back before yours is: a shot holds it down
         spent = not its_dash and bar > 150              # its dash bar is low enough to be under it before it is back
         order = (('rage', 'stealth', 'phase_shift') if gap > 420 else ('stealth', 'rage', 'phase_shift') if (its_dash or armed) and not getattr(p, 'wary', False)
                  else ('rage', 'phase_shift', 'stealth') if its_dash else ('phase_shift', 'rage', 'stealth'))
         trick = next(k for k in order if k != getattr(e, 'last_trick', None))
-        if back['trick'] >= 1 and not busy and self.clock % 12 == 0 and (safe or trick == 'stealth'):
+        if back['trick'] >= 1 and not busy and self.clock % 12 == 0:
             if hunt.next_trick(e) != trick:
                 return bots.Held({BACK, TRICK})         # on to the one for the moment
             if trick != 'stealth' or back['dash'] > 0.7:

@@ -11,7 +11,7 @@ from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_COINS, HUNT_COINS_ACE, HUNT_COINS_QUARRY, HUNT_GUN_S, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
-                                  HUNT_COIL_FRAMES, HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
+                                  HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_AIM_FRAMES,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_AGAIN, HUNT_RIFT_PAST_PX, HUNT_WHIFF_S,
@@ -101,7 +101,7 @@ def test_your_dash_gains_as_much_as_the_droids_does():
         _settle(sim)
         e, p = _put(sim, 700)
         ran, body = [], e if yours else p
-        for f in range(HUNT_COIL_FRAMES + DASH_DURATION):
+        for f in range(DASH_DURATION):
             _clear(sim)
             x = body.world_x
             on = f < 2
@@ -189,7 +189,7 @@ def test_stealth_fools_each_droid_once():
         e._begin_ability('stealth')
         assert hunt.exposed(e, p) == fooled
         pips = p.health
-        for f in range(HUNT_COIL_FRAMES + DASH_DURATION + 4):
+        for f in range(DASH_DURATION + 4):
             _clear(sim)
             _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim))
         assert (p.health < pips) == fooled
@@ -210,9 +210,9 @@ def _dash_at_it(level, droids, dash_ready, stealth=False, light_in=0, up=0, gap=
         if light_in:
             p._since_ready = PERFECT_READY_FRAMES - light_in
         tries += 1
-        for f in range(HUNT_COIL_FRAMES + DASH_DURATION + 4):
+        for f in range(DASH_DURATION + 4):
             _clear(sim)
-            if up and f == HUNT_COIL_FRAMES:
+            if up and f == 0:
                 p.y, p.vy, p.on_ground = e.y - up, -8.0, False
             hits += any(ev[0] in (hunt.HIT, hunt.TAKEDOWN) for ev in _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim)))
     return hits / tries
@@ -297,7 +297,7 @@ def test_the_droid_rolls_no_dice():
     assert run(1) == run(2)
 
 
-def test_a_droid_that_cannot_see_you_neither_shoots_as_you_wind_up_nor_counts_you_on_its_tail():
+def test_a_droid_that_cannot_see_you_does_not_count_you_on_its_tail():
     sim = _hunt(droids=1)
     _settle(sim)
     e, p = _put(sim, 120, dash_ready=False)
@@ -306,7 +306,6 @@ def test_a_droid_that_cannot_see_you_neither_shoots_as_you_wind_up_nor_counts_yo
         _clear(sim)
         _put(sim, 120, dash_ready=False)
         e.attack_cooldown, e.ability_timer = 9, 60
-        e.shot_charge = 9
         _step(sim, droid=sim.rules.keys(sim))
         assert not p.fireballs and not sim.rules.bot._tail
 
@@ -758,11 +757,11 @@ def test_the_last_pip_is_a_takedown_time_your_moves_and_the_next_droid():
     assert now.health == hunt.droid(1, 'normal')['pips'] and now.can_shoot      # NORMAL's second has the blaster
     assert now.world_x > at and all(v >= 1 for v in hunt.charges(sim.enemy).values())
     _step(sim, DASH)
-    assert not sim.enemy.pounce_tell and hunt.dash_ready(sim.enemy)     # the press meant for the last one is not spent
+    assert not sim.enemy.pouncing and hunt.dash_ready(sim.enemy)     # the press meant for the last one is not spent
     for _ in range(HUNT_SETTLE_FRAMES):
         _step(sim)
     _step(sim, DASH)
-    assert sim.enemy.pounce_tell                            # and nothing holds you from using them after
+    assert sim.enemy.pouncing                            # and nothing holds you from using them after
 
 
 def _land_a_dash(dash_ready=False, stealth=False, pips=9):
@@ -847,7 +846,7 @@ def test_a_dash_that_meets_no_one_says_why():
         _settle(sim)
         e, p = _put(sim, gap)
         out = []
-        for f in range(HUNT_COIL_FRAMES + DASH_DURATION + HUNT_VERDICT_FRAMES + 5):
+        for f in range(DASH_DURATION + HUNT_VERDICT_FRAMES + 5):
             p.y, p.vy = e.y - up, 0.0
             p.invincible = 99 if blinking else 0
             _clear(sim)
@@ -859,7 +858,7 @@ def test_a_dash_that_meets_no_one_says_why():
 
 
 def test_every_reason_the_rules_give_has_its_words():
-    assert {'dodged', 'baited', 'gunned', 'raged', 'countered', 'zapped', 'short', 'close', 'high', 'low', 'blinking', 'wide', 'jumped', 'wise', 'held', 'shot', 'shotback', 'slammed', 'spiked', 'shield', 'bombed', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
+    assert {'dodged', 'baited', 'gunned', 'raged', 'zapped', 'short', 'close', 'high', 'low', 'blinking', 'wide', 'jumped', 'wise', 'held', 'shot', 'slammed', 'spiked', 'shield', 'bombed', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
     assert set(HUNT_HABITS) == set(hunt_game.HABITS)
     for why, cost in ((w, c) for w, c in hunt.COSTS.items() if c):
         assert f"-{cost:g} S" in hunt_game.WHY[why][0]
@@ -1020,7 +1019,7 @@ def test_a_dash_never_turns_round_and_leaves_you_at_a_run():
 
 
 def test_no_stagger_is_longer_than_its_most_and_a_move_pressed_near_its_end_is_made():
-    for key, on in ((DASH, lambda e: e.pounce_tell), (SHOOT, lambda e: e.shot_charge), (TRICK, lambda e: e.telegraph)):
+    for key, on in ((DASH, lambda e: e.pouncing), (SHOOT, lambda e: e.fireballs), (TRICK, lambda e: e.telegraph)):
         def made(early):
             sim = _hunt()
             _settle(sim)
@@ -1345,7 +1344,7 @@ def test_a_miss_is_called_as_soon_as_you_have_passed_what_you_missed():
     sim = _hunt()
     _settle(sim)
     e, p = _put(sim, 10, dash_ready=False)
-    for f in range(HUNT_COIL_FRAMES + DASH_DURATION + 4):
+    for f in range(DASH_DURATION + 4):
         _clear(sim)
         p.y, p.vy = e.y - HUNT_DASH_CLIMB_PX - 40, 0.0
         nearest = p.world_x
@@ -1513,15 +1512,13 @@ def test_under_the_street_now_is_said_only_if_its_dash_will_still_be_spent():
 
 
 def test_the_cue_names_the_move_that_answers_what_is_lit():
-    def cue(gap=140, ready=True, habit='', shot=True, trick=None, armed=False, up=0, reloading=False):
+    def cue(gap=140, ready=True, habit='', shot=True, trick=None, up=0):
         sim = _hunt()
         _settle(sim)
         e, p = _put(sim, gap, dash_ready=ready)
         hunt.refill(e)
-        p.habit, p.can_shoot = habit, armed or reloading
+        p.habit = habit
         p.y -= up
-        if reloading:
-            p.charges, p.fireball_cooldown = 0, 10
         if not shot:
             e.fireball_cooldown = 60
         while trick and hunt.next_trick(e) != trick:
@@ -1530,7 +1527,7 @@ def test_the_cue_names_the_move_that_answers_what_is_lit():
     assert cue() == 'shoot' and cue(ready=False) == 'dash'
     assert cue(ready=False, up=HUNT_DASH_CLIMB_PX + 20) == 'shoot'
     assert cue(habit='cool', trick='rage') == 'trick' and cue(shot=False, trick='stealth') == 'trick'
-    assert cue(armed=True, trick='rage') is None and cue(ready=False, up=HUNT_DASH_CLIMB_PX + 20, reloading=True) is None and cue(gap=HUNT_SOON_PX + 50) is None
+    assert cue(gap=HUNT_SOON_PX + 50) is None
 
 
 def test_a_hard_hunts_droids_take_a_pip_more_than_the_same_ones_on_normal():
@@ -1574,12 +1571,12 @@ def test_a_shot_that_goes_past_it_is_said():
 def test_a_dash_that_ends_in_a_hit_is_never_first_charged_as_a_miss():
     sim = _hunt()
     _settle(sim)
-    e, p = _put(sim, 100, dash_ready=False)
+    e, p = _put(sim, 130, dash_ready=False)
     told = []
-    for f in range(HUNT_COIL_FRAMES + DASH_DURATION + HUNT_VERDICT_FRAMES + 20):
+    for f in range(DASH_DURATION + HUNT_VERDICT_FRAMES + 20):
         _clear(sim)
-        after = f - HUNT_COIL_FRAMES - DASH_DURATION
-        if after < HUNT_VERDICT_FRAMES - 6:
+        after = f - DASH_DURATION
+        if after < 6:
             p.y, p.vy, p.on_ground = e.y - HUNT_DASH_REACH_Y - 60, 0.0, False       # over your dash...
         elif not any(t[0] == hunt.HIT for t in told):
             _put(sim, 20, dash_ready=False)                                         # ...and down onto you
@@ -1859,7 +1856,7 @@ def test_you_are_never_stuck_between_two_ledges(gap):
     for _ in range(150):
         _clear(sim)
         w.platforms += [over, step]
-        _step(sim)
+        _step(sim, JUMP)
     assert e.world_x > step.x + step.width
 
 
@@ -2154,3 +2151,78 @@ def test_now_is_said_only_when_a_dash_would_get_there():
     p.y = street
     e._begin_ability('phase_shift')
     assert e.buried and not H._now()                                     # you are under the street
+
+
+# ---- the controls: the droid's own, and yours alone ---------------------------------------------------
+
+@pytest.mark.parametrize('seed', range(3))
+def test_you_never_leave_the_ground_by_yourself(seed):
+    """Over whole streets of walls and ledges, with nothing pressed."""
+    sim, leapt = _hunt(seed=seed), 0
+    for _ in range(40 * FPS):
+        stood = sim.enemy.on_ground
+        sim.step(1 / 60, [NO_KEYS, sim.rules.keys(sim)])
+        leapt += stood and not sim.enemy.on_ground and sim.enemy.vy < -3
+    assert leapt == 0
+
+
+@pytest.mark.parametrize('key, acts', ((JUMP, lambda e: e.vy < -5), (DASH, lambda e: e.pouncing),
+                                       (SHOOT, lambda e: e.fireballs), (TRICK, lambda e: e.current_ability)))
+def test_every_move_answers_the_press(key, acts):
+    sim = _hunt()
+    _settle(sim)
+    e, _ = _put(sim, 300, dash_ready=False)
+    hunt.refill(e)
+    _step(sim, key)
+    _step(sim, key)
+    assert acts(e)
+
+
+@pytest.mark.parametrize('held, again', ((3, None), (30, None), (30, 20), (30, 34)))
+def test_you_jump_exactly_as_the_droid_does(held, again):
+    """A tap, a full jump, and a second one on the way up or down: the same height at every frame."""
+    def arc(yours):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 300, dash_ready=False)
+        p.can_double_jump, body, ys = True, e if yours else p, []
+        ground = body.y
+        for f in range(60):
+            _clear(sim)
+            on = f < held and (again is None or f < again - 3) or again is not None and again <= f < again + 20
+            _step(sim, *([JUMP] if yours and on else []), droid=bots.Held({JUMP} if on and not yours else ()))
+            ys.append(ground - body.y)
+        return ys
+    yours, its = arc(True), arc(False)
+    assert max(its) > 20 and yours == pytest.approx(its, abs=1.5)
+
+
+def test_a_jump_pressed_a_moment_late_or_early_is_still_made():
+    sim = _hunt()
+    _settle(sim)
+    e, _ = _put(sim, 300, dash_ready=False)
+    e.y, e.vy, e.on_ground, e.air_jumps = e.y - 200, 0.0, False, 0          # just run off a ledge
+    _step(sim, JUMP)
+    assert e.vy < -5
+    e.y, e.vy, e.on_ground, e.air_jumps, e.coyote = game.GROUND_Y - 30, 10.0, False, 0, 0     # just short of landing
+    _step(sim)
+    for _ in range(5):
+        _step(sim, JUMP)
+        if e.vy < -5:
+            break
+    assert e.vy < -5
+
+
+@pytest.mark.parametrize('level', DIFFICULTIES)
+def test_a_droid_with_its_dash_dodges_yours_unless_you_are_right_behind_it(level):
+    def met(gap):
+        sim = _hunt(level, droids=2)
+        _settle(sim)
+        _, p = _put(sim, gap)
+        p._since_ready, p.can_shoot, hits = 999, False, sim.rules.hits
+        for f in range(40):
+            _clear(sim)
+            _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim))
+        return sim.rules.hits - hits, sim.rules.dodged
+    assert met(60) == (1, 0)
+    assert all(met(gap) == (0, 1) for gap in (95, 125, 155))

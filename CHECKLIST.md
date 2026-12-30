@@ -50,14 +50,22 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#70 HUNT without a timer: it ends on health, as the chase does**: being built, said 30 Dec
+- [ ] **#70 HUNT without a timer: it ends on health, as the chase does**: built 30 Dec
   - Asked: after playing step 2: "there just doesn't seem to be enough time to try all the features out". Take the timer out; let a hunt end the way
     the chase does, when health runs out.
+  - Taken to mean: in the chase you are the droid and it ends when yours is gone, so here you are the Phantom and it ends when yours is.
+  - Done (this commit): no clock, and nothing left that costs or gives seconds. You have the droid's own six pips. A droid that dodges your DASH, its
+    shot, a laser gate, spikes, a downdraft or a bomb takes one, and then nothing can for a second and a half. A move that only misses costs nothing.
+    Nothing can hurt you for the first three droids (five on EASY), so every move can be tried for as long as you like; your health comes up on the
+    screen after them, and it is said. The ACE gives two back, and a heal one. A scripted player as late as a person now lasts about 3 minutes and
+    takes 18 droids on NORMAL, from about 90 s and 10. SHOOT then DASH is no longer as good as knowing the game: 9 droids against 22. The ranks ask
+    for more droids to match (S from 10 to 19). A best kept from before was made on the clock, so it is easier to beat now.
+  - Check: play NORMAL. Is there time to try everything? Is losing health fair, and do you see why you lost it? Is it too long, or too easy?
 
 - [ ] **#71 An idea for a separate, long-term project**: to discuss, said 30 Dec
   - Asked: what I think of it, whether it exists already, how it could be built, and its pros and cons. Not part of this game.
 
-- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2, the street, played: too little time to try things (#70), said 30 Dec
+- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2, the street, played: too little time to try things; step 3, no timer (#70), to be played, said 30 Dec
   - Asked: after playing it: "still quite bad". The Phantom seems to jump by itself; it is not as responsive or interactive as the chase, and
     has nowhere near as many options as the droid has there; perhaps a step down from the version before, and not improved. There is no one thing to
     fix: "the complete mode is unbuilt", "not even on a foundation", "a whole load of work", like the very early days of the chase.

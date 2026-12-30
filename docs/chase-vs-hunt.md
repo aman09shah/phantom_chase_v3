@@ -14,16 +14,17 @@ It never decides whether either one is fun: only people playing them do.
 
 ## The top three gaps now
 Checked first, and it outranks them: **does thinking pay, and is there more than one good way to play?** No line here asked it, and two
-judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 30 Dec, once the controls were made the droid's own), 14 hunts each, so a figure moves by a droid or two from one batch to the next:
+judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 30 Dec, once a hunt ended on your health and not on a clock), 6 hunts each, so a figure can move by several droids from one batch to the next:
 
-| | Random mashing | Any lit move, at random | DASH, SHOOT, TRICK in turn, never looking | SHOOT then DASH, no tricks | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
-|---|---|---|---|---|---|---|---|---|
-| EASY | 4.4 | 7.1 | 8.8 | 18.6 | 18.2 | 11.4 | 15.1 | **21.2** |
-| NORMAL | 3.9 | 5.9 | 7.6 | 19.5 | 13.1 | 9.8 | 9.7 | **19.6** |
-| HARD | 2.3 | 5.6 | 5.1 | 16.3 | 11.2 | 7.1 | 7.1 | **17.0** |
+| | Random mashing | DASH, whatever it wears | SHOOT then DASH, no tricks | The three in turn, never looking | STEALTH then DASH | Reading, baiting and choosing the trick | DASH only when it would land, timed to the frame |
+|---|---|---|---|---|---|---|---|
+| EASY | 11.5 | 10.0 | | | | **28.5** | |
+| NORMAL | 10.2 | 6.8 | 8.8 | 10.5 | 13.5 | 22.3 | **39.0** |
+| HARD | 6.7 | 6.5 | | | | **17.7** | |
 
-**SHOOT then DASH is now as good as everything the best player knows** (19.5 against 19.6 on NORMAL): with moves that answer the press, one combination
-is enough, and the tricks add nothing. That is the first thing to put right once the controls feel good.
+A NORMAL hunt lasts them 53 s to over 5 minutes, by how well they play; on the clock it was about 90 s for nearly everyone. **SHOOT then DASH is no longer enough**: it was as good
+as everything the best player knows (19.5 against 19.6) while a dodged DASH cost only seconds, and is now well under half of it. The first three droids (five on EASY) cannot
+hurt you, so nobody's hunt is over before every move has been tried. The answers further down were measured on the clock, and are kept as they were written.
 
 How does someone do who knows the rule and is a little late? The twentieth judge asked, and this table had no such player: it is most people. Pressing DASH at a droid
 with no outline, SHOOT at one with, and TRICK whenever it is full, all on what was there a quarter of a second before, takes 10.3 droids on NORMAL (28 hunts); two
@@ -139,9 +140,9 @@ waiting for trips and nothing else took 13.4 droids.
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
 | 8 | What you want | Get as far as you can | Take down as many droids as you can | Mirrored |
-| 9 | What ends it | Your pips run out | The clock runs out; a droid you have hurt is then one last chance, which a miss ends | Different: a hunter is not in danger, so time is |
-| 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips and time, once its dash is spent, or from STEALTH; more time for each in a row and a third pip from the third, one more for a droid whose dash you drew out, which a shot does once a droid; a shot at a spent one keeps its dash down, whether it lands or is jumped; a DASH at no one ends the run | Mirrored |
-| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; every third a quarry, never fooled by STEALTH, nor by a shot unless it is in the air, and worth double time; later ones have two habits at once; the tenth the ACE, whose habit changes with every hit; the street 5% faster after each quarry; HARD's all take a pip more; from the second on NORMAL each has a habit (ignores shots, hits back sooner, spends its dash on you coming near, keeps hopping), named as it comes and then a sign over its head, in a different order each hunt; on its last pip any of them panics and spends its dash on you coming near; less time back each droid | Mirrored, and thinner: no new threat arrives, only better droids and a faster street |
+| 9 | What ends it | Your pips run out | Your pips run out, as many as the droid has in a chase: a DASH it dodges, its shot, a gate, spikes, a downdraft or a bomb takes one, and nothing does for the first few droids. The ACE and a heal give some back | Same (30 Dec: until then a clock ended it, and there was too little time to try things) |
+| 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips, once its dash is spent, or from STEALTH; a third pip from the third, one more for a droid whose dash you drew out, which a shot does once a droid; a shot at a spent one keeps its dash down, whether it lands or is jumped; a DASH at no one ends the run | Mirrored |
+| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; every third a quarry, never fooled by STEALTH, nor by a shot unless it is in the air, and worth double coins; later ones have two habits at once; the tenth the ACE, whose habit changes with every hit; the street 5% faster after each quarry; HARD's all take a pip more; from the second on NORMAL each has a habit (ignores shots, hits back sooner, spends its dash on you coming near, keeps hopping), named as it comes and then a sign over its head, in a different order each hunt; on its last pip any of them panics and spends its dash on you coming near | Mirrored, and thinner: no new threat arrives, only better droids and a faster street |
 
 ## The street
 | | Essential | Chase | Hunt | |
@@ -164,14 +165,14 @@ waiting for trips and nothing else took 13.4 droids.
 |---|---|---|---|---|
 | 20 | A hit lands | A blast, a blink, thrown back | A short hold, a gold flash and a burst on a clean hit, which throws the droid on; a plain one is white, and throws you back | Mirrored: red is for what you lose, in both |
 | 21 | The end of someone | The run stops on you | The droid breaks apart and the next drops in | Mirrored |
-| 22 | A close call | It misses you by a hair, and you know | Your DASH lunges at where the droid was, your hands cut the air, you skid in sparks and are told what it cost | Mirrored |
+| 22 | A close call | It misses you by a hair, and you know | Your DASH lunges at where the droid was, your hands cut the air, you skid in sparks and the pip it cost flashes | Mirrored |
 | 23 | Being chased, or chasing | It is behind you, often off the screen | It is in front of you nine tenths of the time or more; once past it you ease off until it is ahead again | Different |
-| 24 | You know why it went wrong | Not always said | A few words for every move that fails, and what each hit took and gave; a DASH that met no one is called as it passes, by the droid, with its outline left where you passed it | Different: **the chase is weaker here** |
+| 24 | You know why it went wrong | Not always said | A few words for every move that fails, and what each hit took, twice each and then no more; a DASH that met no one is called as it passes, by the droid, with its outline left where you passed it | Different: **the chase is weaker here** |
 
 ## Screen and sound
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 25 | What you are told | Pips, dash, ammo, distance, score, coins | Clock, droids, three moves; on the droid, an outline while it can dodge, its pips, and signs for how it plays | Different: fewer kinds, but beside the action and not in a corner |
+| 25 | What you are told | Pips, dash, ammo, distance, score, coins | Pips, droids, three moves; on the droid, an outline while it can dodge, its pips, and signs for how it plays | Different: fewer kinds, but beside the action and not in a corner |
 | 26 | The music | Its own in each district | Its own in each district | Same: missing until 29 Dec, found by this sheet |
 | 27 | Sounds | Its own for each event | The chase's, none of its own | Missing |
 

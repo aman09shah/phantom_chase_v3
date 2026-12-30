@@ -13407,7 +13407,7 @@ class Game:
         foot = (text_surface(f"Best: {best[0]} droid{'' if best[0] == 1 else 's'}, rank {hunt.rank(best[0])}", 28, NEON_YELLOW) if best is not None
                 else text_surface("Not hunted yet", 28, (150, 150, 165)))
         self._draw_card_body('hunt', card, self.HUNT_RGB, chosen, "You are the Phantom",
-                             ["The chase the other way", "round, against the clock."], foot)
+                             ["The chase the other way", "round. How many can you take?"], foot)
         card, chosen = cards['learn'], self._mode_choice == 'learn'
         self._card_frame(card, self.LEARN_RGB, chosen)
         title = self.card_title("LEARN THE PHANTOM", self.LEARN_RGB, card)
@@ -13417,7 +13417,7 @@ class Game:
         bar = self._hunt_bar()
         self._card_frame(bar, NEON_CYAN, False)
         steps = (("RUN IT DOWN", self.HUNT_RGB, ("You run by yourself, as it does.", "DASH, SHOOT or a TRICK closes it.")),
-                 ("EMPTY ITS PIPS", NEON_YELLOW, ("Each takedown puts time", "back on the clock.")),
+                 ("EMPTY ITS PIPS", NEON_YELLOW, ("DASH once its own dash", "is spent, and it hurts.")),
                  ("THE NEXT IS BETTER", NEON_CYAN, ("It plays better and carries", "one thing more. How many?")))
         w = bar.w // len(steps)
         for k, (head, colour, lines) in enumerate(steps):

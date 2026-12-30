@@ -786,7 +786,7 @@ def pip_colour(left, total, t):
 
 
 @cached(64)
-def _pip(w, h, col):
+def pip(w, h, col):
     """A whole pip: its face, the shade along its foot and the glint along its top."""
     surf = gfx.surface((w, h), pygame.SRCALPHA)
     gfx.rect(surf, col, (0, 0, w, h), border_radius=3)
@@ -797,7 +797,7 @@ def _pip(w, h, col):
 
 
 @cached(8)
-def _socket(w, h):
+def socket(w, h):
     """Where a pip was."""
     surf = gfx.surface((w, h), pygame.SRCALPHA)
     gfx.rect(surf, (44, 14, 24), (0, 0, w, h), border_radius=3)
@@ -828,9 +828,9 @@ def _pips(surf, st, mo, t, box, out):
         r = pygame.Rect(x, y0, round(x0 + (i + 1) * (bw + PIP_GAP) - PIP_GAP) - x, PIPS_H)
         out.pip_rects.append(r)
         if i < st.pips:
-            gfx.blit(surf, _pip(r.w, r.h, pip_colour(st.pips, n, t)), r.topleft)
+            gfx.blit(surf, pip(r.w, r.h, pip_colour(st.pips, n, t)), r.topleft)
         else:
-            gfx.blit(surf, _socket(r.w, r.h), r.topleft)
+            gfx.blit(surf, socket(r.w, r.h), r.topleft)
         if breaking and i in mo.lost:              # one white flash, then it breaks off its socket
             a = mo.lost_age
             if a < PIP_FLASH_S:

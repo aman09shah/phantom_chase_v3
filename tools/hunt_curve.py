@@ -30,7 +30,7 @@ def play(job):
     while not rules.over and rules.frames < LONGEST_S * 60:
         sim.step(1 / 60, [you(sim), rules.keys(sim)])
         e, p = sim.enemy, sim.seats[1].player
-        how.update(ev[1] for ev in rules.events if ev[0] != hunt.NEXT)
+        how.update(ev[1] for ev in rules.events if isinstance(ev[1], str))
         yours.append(e.vx); its.append(p.vx); gaps.append(p.world_x - e.world_x)
         stuns += e.stunned > 0 and not was
         was = e.stunned

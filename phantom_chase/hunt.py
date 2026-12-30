@@ -17,12 +17,13 @@ you have to close the rest yourself:
     HOLDBACK        as the droid has it
 
 A hit takes a pip and throws you back, as in the chase.  The hunt is a duel over the droid's dash: a
-DASH while it has one is dodged and costs you time, a DASH once it is spent, or from STEALTH, is a CLEAN
-HIT and takes two, as a PHASE SHIFT does.  What it dodges, what its
-blaster stops and a DASH at no one cost you time and your run of clean hits; a dash it spends on anything
-but your DASH is a dash gone.  Only you can take its last pip, and that is a TAKEDOWN: time back on the
-clock, your moves back, and the next droid, which plays better and carries one thing more -- never
-one that runs faster.  The hunt is over when the clock is.
+DASH while it has one is dodged and costs you a pip, a DASH once it is spent, or from STEALTH, is a CLEAN
+HIT and takes two, as a PHASE SHIFT does; a dash it spends on anything but your DASH is a dash gone.  Only
+you can take its last pip, and that is a TAKEDOWN: your moves back, and the next droid, which plays better
+and carries one thing more -- never one that runs faster.  There is no clock: you have as many pips as the
+droid has in a chase, what the droid and the city land on you takes them (HURTS), and the hunt is over when
+they are gone.  Nothing takes one while the first few droids are there to learn on.  A move that only misses
+costs you nothing but the move.
 
 The droid is played by a bot holding a person's keys (HuntBot): it can do nothing a player cannot.
 """
@@ -34,20 +35,19 @@ import pygame
 
 from phantom_chase import bots, districts
 from phantom_chase.screen import WIDTH
-from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HUNT_BLINK_FRAMES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CATCH_STUN_FRAMES,
-                                  HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S,
-                                  HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_BLINK_LEFT, HUNT_COIN_PX, HUNT_COIN_FRAMES, LAUNCH_LOCK_FRAMES, LAUNCH_POWER, UPDRAFT_DRAG, UPDRAFT_MAX_RISE, UPDRAFT_THRUST, HUNT_RISE_REACT_FRAMES, HUNT_TRICK_TELL_FRAMES, HUNT_SHOT_DODGE_FRAMES, COYOTE_FRAMES, JUMP_BUFFER_FRAMES, PLAYER_JUMP_POWER, DOUBLE_JUMP_MULT, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
+from phantom_chase.tuning import (HEAL_PIPS, HUNT_ACE_HEAL, HUNT_SAFE_FRAMES, HUNT_YOUR_PIPS, DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HUNT_BLINK_FRAMES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CATCH_STUN_FRAMES,
+                                  HUNT_CLEAN_PIPS, HUNT_BLINK_LEFT, HUNT_COIN_PX, HUNT_COIN_FRAMES, LAUNCH_LOCK_FRAMES, LAUNCH_POWER, UPDRAFT_DRAG, UPDRAFT_MAX_RISE, UPDRAFT_THRUST, HUNT_RISE_REACT_FRAMES, HUNT_TRICK_TELL_FRAMES, HUNT_SHOT_DODGE_FRAMES, COYOTE_FRAMES, JUMP_BUFFER_FRAMES, PLAYER_JUMP_POWER, DOUBLE_JUMP_MULT, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
-                                  HUNT_QUARRY_EVERY, HUNT_STAGGER_MAX, HUNT_KEPT_FRAMES, HUNT_LET_PAST_PACE, PHANTOM_DEADZONE, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_RIFT_PAST_PX, HUNT_AGAIN, HUNT_PIT_DROP_PX, HUNT_TWO_HABITS_FROM, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
-                                  HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
-                                  HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES, HUNT_PINNED_FRAMES,
-                                  HUNT_NOW_FRAMES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_STUMBLE_FRAMES, HUNT_GUN_S, HUNT_GUN_DODGE_FRAMES, HUNT_HELI_FROM_DISTRICT, HUNT_COINS, HUNT_COINS_QUARRY, HUNT_COINS_ACE, CYBER_GUN_FROM_DISTRICT, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_VERDICT_FRAMES, HUNT_PAST_PX, HUNT_NEAR_MISS_PX,
-                                  HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S,
-                                  HUNT_DODGED_S, HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
+                                  HUNT_QUARRY_EVERY, HUNT_STAGGER_MAX, HUNT_KEPT_FRAMES, HUNT_LET_PAST_PACE, PHANTOM_DEADZONE, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_RIFT_PAST_PX, HUNT_PIT_DROP_PX, HUNT_TWO_HABITS_FROM, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
+                                  HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
+                                  HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES, HUNT_PINNED_FRAMES,
+                                  HUNT_NOW_FRAMES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_STUMBLE_FRAMES, HUNT_GUN_S, HUNT_GUN_DODGE_FRAMES, HUNT_HELI_FROM_DISTRICT, HUNT_COINS, HUNT_COINS_QUARRY, HUNT_COINS_ACE, CYBER_GUN_FROM_DISTRICT, HUNT_PRESS_FRAMES, HUNT_VERDICT_FRAMES, HUNT_PAST_PX, HUNT_NEAR_MISS_PX,
+                                  HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX, HUNT_STREAK, HUNT_STREAK_PIPS,
+                                  HUNT_DROID_AT, HUNT_DROIDS, HUNT_DROP_PX, HUNT_DROUGHT_S,
                                   HUNT_FIRST_DROID, HUNT_LASER_GATE_CHANCE,
                                   HUNT_MISS_FRAMES, HUNT_NEXT_PX, HUNT_PIPS, HUNT_RANKS,
-                                  HUNT_REACT_FRAMES, HUNT_READ_PX, HUNT_SPRINT_MULT, HUNT_STUN_SHARE, HUNT_TAKEDOWN_MIN_S, HUNT_TAKEDOWN_S, HUNT_TAKEDOWN_STEP_S,
-                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES, HUNT_YOU_AT, PERFECT_READY_FRAMES, HUNT_AIM_FRAMES, HUNT_SHOT_COOLDOWN, HUNT_SPOOKED_PX, HUNT_DASH_CLIMB_PX, HUNT_HOP_RESTS, HUNT_RIFT_BACK, HUNT_RIFT_BOLT_PX, HUNT_RIFT_FRAMES, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_CLEAR_S, HUNT_REFUND, FULL_SPEED_MULT,
+                                  HUNT_REACT_FRAMES, HUNT_READ_PX, HUNT_SPRINT_MULT, HUNT_STUN_SHARE,
+                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES, HUNT_YOU_AT, PERFECT_READY_FRAMES, HUNT_AIM_FRAMES, HUNT_SHOT_COOLDOWN, HUNT_SPOOKED_PX, HUNT_DASH_CLIMB_PX, HUNT_HOP_RESTS, HUNT_RIFT_BACK, HUNT_RIFT_BOLT_PX, HUNT_RIFT_FRAMES, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_REFUND, FULL_SPEED_MULT,
                                   PHASE_ERUPT_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_MARK_FRAMES,
                                   HUNT_JUMP_SHOT_FRAMES, HUNT_LEDGE_DROP_PX, HUNT_PANIC_PX, HUNT_LOW_PX, HUNT_LOW_TAP, HUNT_PASSED_PX, HUNT_STEP_OFF_PX,
                                   PHASE_SHIFT_FROM_LEVEL,
@@ -55,11 +55,11 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
 
 FPS = 60
 SHOOT_KEY, TRICK_KEY = pygame.K_f, pygame.K_q
-HIT, TAKEDOWN, NEXT, MISS, TRIP, SHRUG, TOOK, LAST, DOWN = 'hit', 'takedown', 'next', 'miss', 'trip', 'shrug', 'took', 'last', 'down'
+HIT, TAKEDOWN, NEXT, MISS, TRIP, SHRUG, TOOK, HURT, DOWN = 'hit', 'takedown', 'next', 'miss', 'trip', 'shrug', 'took', 'hurt', 'down'
 COIN = 'coin'
-# the seconds each thing that fails you costs; all but a shot that misses end a run of clean hits
-COSTS = {'dodged': HUNT_DODGED_S, 'short': HUNT_WHIFF_S, 'close': HUNT_WHIFF_S, 'high': HUNT_WHIFF_S,
-         'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S, 'clear': HUNT_CLEAR_S, 'behind': HUNT_CLEAR_S, 'ahead': HUNT_CLEAR_S, 'wise': HUNT_WISE_S, 'wide': 0.0, 'jumped': 0.0}
+# your moves that failed: each ends a run of clean hits
+FAILS = ('dodged', 'short', 'close', 'high', 'low', 'blinking', 'clear', 'behind', 'ahead', 'wise', 'wide', 'jumped')
+HURTS = ('dodged', 'shot', 'zapped', 'slammed', 'spiked', 'bombed')     # ...and what takes a pip of yours
 YOURS = ('phantom', 'phantom_shot')         # what hurt it, when it was you
 
 
@@ -547,7 +547,7 @@ def habit(n, level, seed):
 
 
 def quarry(n):
-    """The *n*th droid of a hunt (0 the first) is a QUARRY: tougher, and worth double time."""
+    """The *n*th droid of a hunt (0 the first) is a QUARRY: tougher, and worth double coins."""
     return n % HUNT_QUARRY_EVERY == HUNT_QUARRY_EVERY - 1 and not ace(n)
 
 
@@ -561,24 +561,13 @@ def pace(n):
     return 1.0 + HUNT_PACE_STEP * min(HUNT_PACE_STEPS, n // HUNT_QUARRY_EVERY)
 
 
-def takedown_s(n):
-    """The seconds the *n*th takedown (1 the first) gives back: a little less each time, so a hunt ends."""
-    return max(HUNT_TAKEDOWN_MIN_S, HUNT_TAKEDOWN_S - HUNT_TAKEDOWN_STEP_S * (n - 1))
-
-
-def clean_s(n, droids=0):
-    """The seconds the *n*th clean hit in a row gives, with *droids* already down: whole ones, as the clock shows."""
-    given = HUNT_CLEAN_S + HUNT_CHAIN_S * (min(n, HUNT_CHAIN_MAX) - 1) - HUNT_CLEAN_STEP_S * droids
-    return max(HUNT_CLEAN_MIN_S, float(int(given + 0.5)))
-
-
 class HuntRules:
     """A hunt's rules, stepped inside SimCore (sim.rules) as versus's are."""
     pad = HuntPad
 
     def __init__(self, level='normal', seed=0):
         self.level, self.seed = level, seed
-        self.left = round(HUNT_CLOCK_S * FPS)       # frames on the clock
+        self.pips, self.safe = HUNT_YOUR_PIPS, 0    # yours, and frames in which nothing takes another
         self.frames = 0
         self.droids = 0                             # taken down
         self.hits = 0                               # landed by you...
@@ -604,10 +593,8 @@ class HuntRules:
         self.missed_at = None                       # (x, y) of the droid as the last one came nearest
         self.health = HUNT_PIPS
         self.met = set()                            # the habits of the droids already down
-        self.erred = set()                          # what you have got wrong with this droid...
-        self.again = False                          # ...and whether the last of it was for a second time
-        self.gave = True                            # the last clean hit was earned, and paid time
-        self.given, self.paid = 0, False            # what the last clean hit gave, and whether it was a bait's
+        self.gave = True                            # the last clean hit was earned
+        self.paid = False                           # ...and whether it was a bait's
         self._pinned = (None, 0.0, 0)               # the droid, where it is, and frames it has hung there
         self._still, self._x = 0, None              # frames you have been stopped, and where
         self._owed = 0                              # a dodged DASH's stagger, served once its lunge has been seen
@@ -615,7 +602,7 @@ class HuntRules:
         self._bait = 0                              # frames left in which a clean DASH is paid for the bait
         self._drop_at = 0.0
         self._drop_to = None                        # how far down a droid shot off its ledge must come to be clear of it
-        self.gift = False                           # its dash is spent by a trip of its own: a hit then pays no time
+        self.gift = False                           # its dash is spent by a trip of its own: a hit then is no run of yours
         self._trips = False                         # it is about to, at the next clear stretch of street
         self._caught = False                        # a shot of yours on its way caught it off its feet...
         self._throw = 0                             # frames a clean hit has yet to throw the droid on
@@ -625,12 +612,16 @@ class HuntRules:
         self.took = 0                               # the pips the last hit took
         self.late = False                           # the last hit was a DASH its dash had come back for
         self.struck = False                         # this droid has been hit by you
-        self.last = None                            # frames left to finish it in, the clock out (HUNT_LAST_S)
 
     @property
     def marked(self):
         """The marks round the droid are shown: for the first few of a hunt, to learn by, more of an EASY one."""
-        return self.droids < self._to_mark or self.new_habit
+        return self.learning or self.new_habit
+
+    @property
+    def learning(self):
+        """The first few droids: every move to be tried for as long as you like, and nothing takes a pip of yours."""
+        return self.droids < self.to_mark
 
     @property
     def new_habit(self):
@@ -638,19 +629,8 @@ class HuntRules:
         return not self.struck and bool(set(filter(None, (self.kind['habit'] or '').split('+'))) - self.met)
 
     @property
-    def _to_mark(self):
+    def to_mark(self):
         return HUNT_EASY_MARKED_DROIDS if self.level == 'easy' else HUNT_MARKED_DROIDS
-
-    def _give(self, seconds, whole=False):
-        """Time back, as much as the clock has room for, or the *whole* of it: the whole seconds it took."""
-        given = int(seconds) if whole else max(0, min(int(seconds), int(HUNT_CLOCK_MAX_S - self.left / FPS)))
-        self.left += given * FPS
-        return given
-
-    @property
-    def clock(self):
-        """Frames left, as the clock shows them."""
-        return self.left if self.last is None else self.last
 
     # ---- the droid in front of you -----------------------------------------------------------
     @property
@@ -660,7 +640,7 @@ class HuntRules:
         if big and 'cool' not in (plays or '').split('+'):     # no shot draws a QUARRY's dash out: your tricks have to
             plays = '+'.join(['cool'] + (plays or '').split('+')[:1]).strip('+')
         return dict(kind, habit=plays, quarry=big, ace=top, skin=HUNT_ACE_SKIN if top else kind['skin'],
-                    unmarked=self.droids == self._to_mark,
+                    unmarked=self.droids == self.to_mark,
                     pips=kind['pips'] + HUNT_ACE_PIPS * top)
 
     def open(self, sim):
@@ -891,9 +871,7 @@ class HuntRules:
 
     def after(self, sim, events):
         self.frames += 1
-        self.left -= 1
-        if self.last is not None:
-            self.left, self.last = 0, self.last - 1
+        self.safe = max(0, self.safe - 1)
         sim.camera.x = max(0.0, sim.camera.x)
         e, p = sim.enemy, sim.seats[1].player
         e.settling = max(0, getattr(e, 'settling', 0) - 1)
@@ -956,6 +934,8 @@ class HuntRules:
             if not power.collected and abs(power.x - e.world_x) < 45 and abs(power.y - e.y + e.height / 2) < 55 and not e.buried:
                 power.collected = True
                 refill(e)
+                if power.ptype == 'heal':
+                    self._heal(HEAL_PIPS)
                 self.events.append((TOOK, e.world_x, e.y))
         if e.erupting and self._was['buried']:
             self._break_out(sim, e.erupt_rect().inflate(e.width, 0))
@@ -984,7 +964,7 @@ class HuntRules:
             if why:                                 # nothing holds you that is not said
                 self.events.append((MISS, why, e.world_x, e.y))
         if p.health < self.health:
-            yours, clean, bonus, down = p.last_hurt_by in YOURS, False, 0, None
+            yours, clean, down = p.last_hurt_by in YOURS, False, None
             if p.last_hurt_by == 'phantom_shot' and (self._air or self._ledged or self._caught):
                 p.health += 1                       # brought down and opened, not worn down: that is for a DASH
             if yours:
@@ -1011,7 +991,6 @@ class HuntRules:
                 if clean:
                     self.chain += not self.gift
                     self.best_chain = max(self.chain, self.best_chain)
-                    bonus = self.given = 0 if self.gift else self._give(clean_s(self.chain, self.droids))
                     self.gave = not self.gift
                     if self.gave:
                         self._shake(p)
@@ -1056,26 +1035,29 @@ class HuntRules:
             elif yours:
                 self._throw = HUNT_THROW_FRAMES // 3            # a plain one: it flinches
             if p.health <= 0:
-                self._takedown(sim, e, p, clean, bonus)
+                self._takedown(sim, e, p, clean)
             else:
                 self.events.append((HIT, p.last_hurt_by, p.world_x, p.y, clean))
                 if down:
                     self.events.append((down, p.world_x, p.y))      # said last, so that it is what is read
         if self.fallen is not p:
             self.health = sim.seats[1].player.health
-        if self.last is not None:
-            self.left = 0
-            if self.last <= 0:
-                self.last, self.over = 0, 'time'
-        elif self.left <= 0:
-            self.left = 0
-            if self.struck:
-                self.last = round(HUNT_LAST_S * FPS)            # one more chance, at this one, and nothing holding you from it
-                self._owed = e.stunned = e.knockback = e.getup = 0
-                refill(e)
-                self.events.append((LAST, self.droids))
-            else:
-                self.over = 'time'
+        self._hurt(e)
+
+    def _hurt(self, e):
+        """What landed on you this frame takes one pip, whatever it was, and the last one ends the hunt."""
+        if self.safe or self.learning or not any(ev[0] == MISS and ev[1] in HURTS for ev in self.events):
+            return
+        self.pips, self.safe = self.pips - 1, HUNT_SAFE_FRAMES
+        self.events.append((HURT, e.world_x, e.y))
+        if self.pips <= 0:
+            self.over = 'down'
+
+    def _heal(self, pips):
+        """Pips back, as many as there is room for: how many."""
+        given = min(pips, HUNT_YOUR_PIPS - self.pips)
+        self.pips += given
+        return given
 
     @staticmethod
     def _shake(p):
@@ -1085,12 +1067,8 @@ class HuntRules:
 
     def _missed(self, why, e):
         self._near, self._dash, self._watch = None, 0, 0
-        if why in COSTS:
-            self.chain, self.again = 0, why in self.erred
-            self.erred.add(why)
-            self.left -= round(COSTS[why] * (HUNT_AGAIN if self.again else 1) * FPS)
-            if self.last is not None:
-                self.last = 0                       # the last chance is one chance
+        if why in FAILS:
+            self.chain = 0
         self.events.append((MISS, why, e.world_x, e.y))
 
     @staticmethod
@@ -1124,19 +1102,15 @@ class HuntRules:
                    else 'blinking' if safe else 'close')
             self._missed(why, e)
 
-    def _takedown(self, sim, e, p, clean, bonus):
-        """Its last pip: time back, your moves back, and the next one ahead."""
+    def _takedown(self, sim, e, p, clean):
+        """Its last pip: your moves back, and the next one ahead."""
         self.took_down.append(self.kind['skin'])
         self.met |= set(filter(None, (self.kind['habit'] or '').split('+')))
-        self.erred = set()
         self.droids += 1
         e.settling = HUNT_SETTLE_FRAMES
-        if self.last is not None:
-            self.last = 0
         self._throw, self._owed, self._drop_to = 0, 0, None
-        big = quarry(self.droids - 1) or ace(self.droids - 1)               # all of it, past the most the clock holds
-        given = self._give(takedown_s(self.droids) * (1 + big), whole=big)
-        self.events.append((TAKEDOWN, p.last_hurt_by, p.world_x, p.y, given + bonus, clean))      # all it gave: what is said
+        given = self._heal(HUNT_ACE_HEAL * ace(self.droids - 1))
+        self.events.append((TAKEDOWN, p.last_hurt_by, p.world_x, p.y, given, clean))
         self.fallen = p
         sim.sound.play('explosion')
         e.interrupt()

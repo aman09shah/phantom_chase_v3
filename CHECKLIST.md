@@ -50,6 +50,16 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
+- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: NEEDS YOU (say yes to the new direction), said 30 Dec
+  - Asked: after playing it: "still quite bad". The Phantom seems to jump by itself; it is not as responsive or interactive as the chase, and
+    has nowhere near as many options as the droid has there; perhaps a step down from the version before, and not improved. There is no one thing to
+    fix: "the complete mode is unbuilt", "not even on a foundation", "a whole load of work", like the very early days of the chase.
+  - Found: played on 30 Dec at 19:07 in the project folder, which holds round 17's build. Both things named are true there and in
+    round 22's: with nothing pressed the Phantom leaps about 16 times a minute by itself, at walls and ledges; DASH starts 13 frames after the
+    press (0.22 s), SHOOT leaves after 17 (0.28 s) and a TRICK begins after 31 (0.52 s). Rounds 18 to 22 never touched either.
+  - Done: no new judge rounds are started (#65): they raised the rules around the controls and not the controls.
+  - Check: whether the new direction in the report is the one you want.
+
 - [ ] **#59 The repo is public, and old commits still show a private detail**: NEEDS YOU NOW, found 25 Dec
   - **You said:** the repo is public, because the copyright office will need it.
   - **Found:** the detail in #49 is gone from `main`, but GitHub still opens the replaced commits by id, and its public activity feed lists those ids.

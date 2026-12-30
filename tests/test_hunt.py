@@ -11,7 +11,7 @@ from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_COINS, HUNT_COINS_ACE, HUNT_COINS_QUARRY, HUNT_GUN_S, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
-                                  HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
+                                  HUNT_KEPT_FRAMES, HUNT_COIN_FRAMES, HUNT_SAID_TIMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_AIM_FRAMES,
                                   HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_AGAIN, HUNT_RIFT_PAST_PX, HUNT_WHIFF_S,
@@ -2157,10 +2157,10 @@ def test_now_is_said_only_when_a_dash_would_get_there():
 
 @pytest.mark.parametrize('seed', range(3))
 def test_you_never_leave_the_ground_by_yourself(seed):
-    """Over whole streets of walls and ledges, with nothing pressed."""
+    """Over whole streets of walls and ledges, with nothing pressed: only a pad throws you."""
     sim, leapt = _hunt(seed=seed), 0
     for _ in range(40 * FPS):
-        stood = sim.enemy.on_ground
+        stood, sim.world.pads = sim.enemy.on_ground, []
         sim.step(1 / 60, [NO_KEYS, sim.rules.keys(sim)])
         leapt += stood and not sim.enemy.on_ground and sim.enemy.vy < -3
     assert leapt == 0
@@ -2226,3 +2226,74 @@ def test_a_droid_with_its_dash_dodges_yours_unless_you_are_right_behind_it(level
         return sim.rules.hits - hits, sim.rules.dodged
     assert met(60) == (1, 0)
     assert all(met(gap) == (0, 1) for gap in (95, 125, 155))
+
+
+# ---- the street is yours too ---------------------------------------------------------------------------
+
+def test_a_pad_throws_you_as_high_as_it_throws_the_droid():
+    def top(yours):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 300, dash_ready=False)
+        body = e if yours else p
+        ground, high, pad = body.y, 0.0, game.LaunchPad(body.world_x + 40, body.y)
+        for _ in range(60):
+            _clear(sim)
+            sim.world.pads = [pad]
+            _step(sim)
+            high = max(high, ground - body.y)
+        return high
+    assert top(True) == pytest.approx(top(False), abs=20) and top(True) > 300
+
+
+def test_a_vent_lifts_you_while_you_hold_jump_and_not_otherwise():
+    def top(*held):
+        sim = _hunt()
+        _settle(sim)
+        e, _ = _put(sim, 300, dash_ready=False)
+        ground, high = e.y, 0.0
+        for _ in range(50):
+            _clear(sim)
+            vent = game.Updraft(e.world_x, 200)
+            sim.world.vents = [vent]
+            _step(sim, *held)
+            high = max(high, ground - e.y)
+        return high
+    assert top() < 5 and top(JUMP) > 200
+
+
+def test_a_coin_is_yours_and_brings_every_move_back_sooner():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 300, dash_ready=False)
+    e.pounce_cooldown = e.fireball_cooldown = 100
+    e.ability_cycle_timer, took = 0, p.coins_collected
+    near_it, near_you = (game.Coin(b.world_x + b.vx, b.y - b.height / 2) for b in (p, e))
+    sim.world.coins = [near_it, near_you]
+    events = _step(sim)
+    assert near_you.collected and not near_it.collected and p.coins_collected == took
+    assert [ev[0] for ev in events] == [hunt.COIN] and sim.rules.coins == 1
+    assert e.pounce_cooldown <= 100 - HUNT_COIN_FRAMES and e.fireball_cooldown <= 100 - HUNT_COIN_FRAMES
+    assert e.ability_cycle_timer >= HUNT_COIN_FRAMES
+
+
+def test_what_a_miss_was_is_said_in_words_a_few_times_and_then_only_its_price():
+    H = _shell('idle', 3)
+    said = []
+    for _ in range(HUNT_SAID_TIMES + 1):
+        H._pops = []
+        H._news([(hunt.MISS, 'dodged', 500, 600)])
+        said.append(H._pops[0][3])
+    assert said[:-1] == [hunt_game.WHY['dodged'][0]] * HUNT_SAID_TIMES and said[-1] == f"-{hunt.COSTS['dodged']:g} S"
+    for _ in range(HUNT_SAID_TIMES + 1):
+        H._news([(hunt.MISS, 'baited', 500, 600)])
+    assert H._pops == []                                    # nothing lost or won: its outline has gone, and that is seen
+
+
+def test_the_cue_never_covers_you():
+    plate = pygame.Rect(400, 300, 260, 34)
+    for y in range(60, 620, 20):
+        for x in range(320, 700, 20):
+            you = pygame.Rect(x, y, 80, 90)
+            put = plate.move(0, hunt_game.clear_of(you, plate) - plate.top)
+            assert not you.colliderect(put) and put.top >= 84

@@ -146,9 +146,9 @@ waiting for trips and nothing else took 13.4 droids.
 ## The street
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 12 | Coins | Yours to spend | The droid picks up the street's; you are paid for each droid at the end | Mirrored |
+| 12 | Coins | Yours to spend | The street's are yours and bring your moves back sooner; you are paid for each droid at the end | Mirrored |
 | 13 | Power-ups | A choice of routes | Whoever reaches one first: yours brings every move back | Mirrored |
-| 14 | Walls, pits, spikes, pads | Yours to get past | The same street for both of you; you climb where you are too wide to hop, and the rubble of a wall the droid breaks does not trip you | Same, but for the rubble: you could not see it coming |
+| 14 | Walls, pits, spikes, pads | Yours to get past | The same street for both of you, its pads and vents too; you climb where you are too wide to hop, and the rubble of a wall the droid breaks does not trip you | Same, but for the rubble: you could not see it coming |
 | 15 | Laser gates | HOLDBACK opens them | The same, or DASH through; a third as many | Different: you meet each one after the droid has |
 | 16 | Districts | Five looks, clear street as each begins | The same street and looks | Same |
 

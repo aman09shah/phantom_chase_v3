@@ -9634,7 +9634,7 @@ class SimCore:
         base_collect = COIN_PICKUP_RADIUS_UPGRADED if self.owned_abilities.get('magnet_upgrade') else COIN_PICKUP_RADIUS
         ran = max(0.0, self.player.world_x - self.seat.ran_from)
         for coin in self.world.coins:
-            if not coin.collected:
+            if not coin.collected and not isinstance(self.rules, hunt.HuntRules):       # a HUNT's are the Phantom's
                 dx = coin.x - self.player.world_x
                 dy = coin.y - (self.player.y - self.player.height//2)
                 collect_range = base_collect * 2 if self.player.magnet_timer > 0 else base_collect

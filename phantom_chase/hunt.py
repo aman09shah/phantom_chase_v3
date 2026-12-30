@@ -36,7 +36,7 @@ from phantom_chase import bots, districts
 from phantom_chase.screen import WIDTH
 from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HUNT_BLINK_FRAMES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CATCH_STUN_FRAMES,
                                   HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S,
-                                  HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_BLINK_LEFT, HUNT_RISE_REACT_FRAMES, HUNT_TRICK_TELL_FRAMES, HUNT_SHOT_DODGE_FRAMES, COYOTE_FRAMES, JUMP_BUFFER_FRAMES, PLAYER_JUMP_POWER, DOUBLE_JUMP_MULT, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
+                                  HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_BLINK_LEFT, HUNT_COIN_PX, HUNT_COIN_FRAMES, LAUNCH_LOCK_FRAMES, LAUNCH_POWER, UPDRAFT_DRAG, UPDRAFT_MAX_RISE, UPDRAFT_THRUST, HUNT_RISE_REACT_FRAMES, HUNT_TRICK_TELL_FRAMES, HUNT_SHOT_DODGE_FRAMES, COYOTE_FRAMES, JUMP_BUFFER_FRAMES, PLAYER_JUMP_POWER, DOUBLE_JUMP_MULT, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
                                   HUNT_QUARRY_EVERY, HUNT_STAGGER_MAX, HUNT_KEPT_FRAMES, HUNT_LET_PAST_PACE, PHANTOM_DEADZONE, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_RIFT_PAST_PX, HUNT_AGAIN, HUNT_PIT_DROP_PX, HUNT_TWO_HABITS_FROM, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
                                   HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
@@ -56,6 +56,7 @@ from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HU
 FPS = 60
 SHOOT_KEY, TRICK_KEY = pygame.K_f, pygame.K_q
 HIT, TAKEDOWN, NEXT, MISS, TRIP, SHRUG, TOOK, LAST, DOWN = 'hit', 'takedown', 'next', 'miss', 'trip', 'shrug', 'took', 'last', 'down'
+COIN = 'coin'
 # the seconds each thing that fails you costs; all but a shot that misses end a run of clean hits
 COSTS = {'dodged': HUNT_DODGED_S, 'short': HUNT_WHIFF_S, 'close': HUNT_WHIFF_S, 'high': HUNT_WHIFF_S,
          'low': HUNT_WHIFF_S, 'blinking': HUNT_WHIFF_S, 'clear': HUNT_CLEAR_S, 'behind': HUNT_CLEAR_S, 'ahead': HUNT_CLEAR_S, 'wise': HUNT_WISE_S, 'wide': 0.0, 'jumped': 0.0}
@@ -137,12 +138,19 @@ class HuntPad:
         e.coyote = COYOTE_FRAMES if e.on_ground else max(0, getattr(e, 'coyote', 0) - 1)
         e.leapt = getattr(e, 'leapt', False) and not e.on_ground
         e.jump_kept = JUMP_BUFFER_FRAMES if self.jump else max(0, getattr(e, 'jump_kept', 0) - 1)
+        lift, e.launch_lock = getattr(e, 'lift', 0.0), max(0, getattr(e, 'launch_lock', 0) - 1)
+        if lift and self.rising:                    # in a vent the key is the vent's, as it is for a droid
+            e.vy, e.on_ground, e.leapt = max(e.vy - UPDRAFT_THRUST * lift, -UPDRAFT_MAX_RISE * lift), False, False
+            e.air_jumps, e.jump_kept = VERSUS_PHANTOM_AIR_JUMPS, 0
+            return
+        if lift and e.vy > 0:
+            e.vy *= UPDRAFT_DRAG
         if e.jump_kept and e.coyote:
             e.vy, e.on_ground, e.leapt, e.coyote, e.jump_kept = PLAYER_JUMP_POWER, False, True, 0, 0
         elif e.jump_kept and e.air_jumps > 0 and e.vy > PLAYER_JUMP_POWER * DOUBLE_JUMP_MULT:
             e.vy, e.leapt, e.jump_kept = PLAYER_JUMP_POWER * DOUBLE_JUMP_MULT, True, 0
             e.air_jumps -= 1
-        elif e.leapt and not self.rising and e.vy < -5 and not e.pouncing:
+        elif e.leapt and not self.rising and not e.launch_lock and e.vy < -5 and not e.pouncing:
             e.vy *= 0.7
 
     def rift(self, e, p, platforms, obstacles, particles):
@@ -611,6 +619,7 @@ class HuntRules:
         self._trips = False                         # it is about to, at the next clear stretch of street
         self._caught = False                        # a shot of yours on its way caught it off its feet...
         self._throw = 0                             # frames a clean hit has yet to throw the droid on
+        self.coins = 0                              # picked up by you
         self.held = 0                               # shots that kept a spent dash down...
         self.kept = False                           # ...and whether the last hit was one
         self.took = 0                               # the pips the last hit took
@@ -743,6 +752,7 @@ class HuntRules:
         if e.rage_active and not e.buried:          # nothing stops you: what stands in your way comes down
             self._break_out(sim, pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height + 4, e.width + 40, e.height - 8))
         self._unwedge(sim, e)
+        self._street(sim, e)
         self._thrown(sim, p)
         self._unpin(sim, p)
         self._bolts(e, p)
@@ -780,6 +790,27 @@ class HuntRules:
         if gun is not None and gun.appear_time == float('inf') and (
                 districts.chunk_at(p.world_x) >= CYBER_GUN_FROM_DISTRICT * districts.DISTRICT_CHUNKS + districts.BREATHER_CHUNKS):
             gun.appear_time, gun.base_threshold = sim.game_time, HUNT_GUN_S
+
+    def _street(self, sim, e):
+        """The street is yours as it is the droid's: its pads throw you, its vents lift you, and its coins are
+        yours alone, each bringing your moves back sooner."""
+        body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+        up = e.stunned <= 0 and not e.buried
+        e.lift = max((v.lift_for(body) for v in sim.world.vents), default=0.0) if up else 0.0
+        pad = next((q for q in sim.world.pads if up and not e.pouncing and q.catches(body, e.vy)), None)
+        if pad is not None:
+            pad.fire()
+            e.vy, e.on_ground, e.leapt, e.coyote, e.launch_lock = LAUNCH_POWER, False, True, 0, LAUNCH_LOCK_FRAMES
+            e.air_jumps, e.pad_fired = VERSUS_PHANTOM_AIR_JUMPS, pad
+        for coin in sim.world.coins:
+            if up and not coin.collected and math.hypot(coin.x - e.world_x, coin.y - e.y + e.height / 2) < HUNT_COIN_PX:
+                coin.collected = True
+                e.pounce_cooldown = max(0, e.pounce_cooldown - HUNT_COIN_FRAMES)
+                e.fireball_cooldown = max(0, e.fireball_cooldown - HUNT_COIN_FRAMES)
+                e.ability_cooldown = max(0, e.ability_cooldown - HUNT_COIN_FRAMES)
+                e.ability_cycle_timer += HUNT_COIN_FRAMES
+                self.coins += 1
+                self.events.append((COIN, coin.x, coin.y))
 
     def _unwedge(self, sim, e):
         """Under the end of one ledge and against the side of the next, there is room to stand and none to

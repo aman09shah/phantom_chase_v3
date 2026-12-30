@@ -50,7 +50,7 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2 being built, said 30 Dec
+- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2, the street, is built: NEEDS YOU (play it), said 30 Dec
   - Asked: after playing it: "still quite bad". The Phantom seems to jump by itself; it is not as responsive or interactive as the chase, and
     has nowhere near as many options as the droid has there; perhaps a step down from the version before, and not improved. There is no one thing to
     fix: "the complete mode is unbuilt", "not even on a foundation", "a whole load of work", like the very early days of the chase.
@@ -65,11 +65,18 @@ Clearing up: #38.
     - A droid with its dash still dodges yours, but not if you are right behind it (75 px, 65 on HARD).
     - A droid no longer shoots you for winding up, as there is no wind-up left.
     - The droids went down too easily after that, so a run of clean hits gives less time back.
-  - Known: SHOOT then DASH is now enough by itself (19.5 droids for a scripted player, 19.6 for the best one). The cue can cover the Phantom in a jump.
+  - Known: SHOOT then DASH is nearly enough by itself (15.4 droids for a scripted player after step 2, 19.4 for the best one).
   - Check: play it. Only two questions: does the Phantom do what you press, when you press it? Is running and jumping after the droid any fun by itself?
   - You said (30 Dec, after playing step 1): "a little better now, a little more responsive"; "we've got something to work on, unlike before";
     still needs quite a bit of work before it can be published.
-  - Step 2: more to do between hits, and fewer words on the screen.
+  - Found: launch pads threw the droid up about 5 times a minute and did nothing for you, coins did nothing, and the droid was far above you a quarter of the time.
+  - Done, step 2, the street is yours too:
+    - A launch pad throws you as it throws the droid, so you can follow it to the rooftops. A vent lifts you while you hold jump.
+    - Coins are yours: the droid leaves them, and each brings all your moves back a little sooner, with the chase's climbing sound.
+    - Each message (why you missed, what a hit was) is said in words twice, and after that only its seconds: about a quarter fewer words in the first minute.
+    - The cue no longer covers the Phantom.
+  - Check step 2: is following it up onto the roofs fun? Do you go for the coins? Is it still too much to read?
+  - Next: a move or two more for you, and SHOOT then DASH made less of an answer to everything.
 
 - [ ] **#59 The repo is public, and old commits still show a private detail**: NEEDS YOU NOW, found 25 Dec
   - **You said:** the repo is public, because the copyright office will need it.

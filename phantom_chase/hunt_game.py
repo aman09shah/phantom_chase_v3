@@ -7,16 +7,18 @@ mark round it while a DASH would land clean; a word where something of yours fai
 the save, the best hunt at this level (hunt.record_best) and its coins (hunt.coins): no high score, no distance.
 """
 
+import collections
 import math
+import re
 import random
 
 import pygame
 
 from phantom_chase import districts, hunt, versus, versus_game
-from phantom_chase.hud import TRAP_COLOUR
+from phantom_chase.hud import NEON_YELLOW, TRAP_COLOUR
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_CATCH_STUN_FRAMES, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S, HUNT_WISE_S, HUNT_AGAIN, HUNT_CLOSE_REFILL, PROXIMITY_NEAR_PX, PROXIMITY_CLOSE_PX, PROXIMITY_GLOW_ALPHA, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, TENSION_RISE, TENSION_FALL)
+from phantom_chase.tuning import (COIN_CHAIN_FRAMES, HUNT_SAID_TIMES, DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_CATCH_STUN_FRAMES, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S, HUNT_WISE_S, HUNT_AGAIN, HUNT_CLOSE_REFILL, PROXIMITY_NEAR_PX, PROXIMITY_CLOSE_PX, PROXIMITY_GLOW_ALPHA, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, TENSION_RISE, TENSION_FALL)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -91,6 +93,19 @@ MOVES = (('dash', "DASH", 'dash', RED, "Your strike. Lands clean in gold bracket
          ('trick', "TRICK", 'super', VIOLET, "A different one each time, told as you use it."))
 
 
+def seconds_of(words):
+    """Only what *words* say the clock lost or won, or None: said of what you have been told of before."""
+    found = re.search(r"[-+][\d.]+ S\b", words)
+    return found and found.group()
+
+
+def clear_of(you, plate):
+    """How far down the screen *plate* goes so as not to cover *you*: over your head, or under your feet."""
+    if not you.colliderect(plate):
+        return plate.top
+    return you.top - plate.h - 4 if you.top - plate.h - 4 >= 84 else you.bottom + 4
+
+
 def habits(kind):
     return kind['habit'].split('+') if kind['habit'] else []
 
@@ -147,6 +162,8 @@ def build_hunt(pa):
         def __init__(self):
             self._stale = None                      # keys down since a menu: not moves until let go
             self.shown = set()                      # the tricks told of this sitting
+            self._said = collections.Counter()      # ...and how often each hit and miss has been, in words
+            self._coin_at, self._coin_step = -99, 0
             self.read = False                       # the moves have been read once this sitting
             super().__init__()
             self.level = level_of(self.settings)
@@ -336,7 +353,7 @@ def build_hunt(pa):
                     by, x, y, clean = rest
                     if by in ('cyber_gun', 'bomb'):
                         self._rings.append((self._tick, x, y - 24, VIOLET, 46))
-                        self._pops = [(self._tick, 'droid', y - 152, f"THE {'GUN' if by == 'cyber_gun' else 'BOMB'} HIT IT: 1 PIP", GOLD)]
+                        self._pop(by, 'droid', y - 152, f"THE {'GUN' if by == 'cyber_gun' else 'BOMB'} HIT IT: 1 PIP", GOLD)
                     if by in hunt.YOURS:
                         self._says = []             # whatever was up is over
                         self._hold = max(self._hold, HOLD_HIT + 3 * clean)
@@ -348,8 +365,8 @@ def build_hunt(pa):
                             self._wash = WASH_FRAMES
                             self.particles.emit(x, y - 28, 22, GOLD, speed=(4, 11), life=(12, 26), size=(3, 7))
                             self.particles.emit(x, y - 28, 10, WHITE, speed=(3, 8), life=(8, 16), size=(2, 4))
-                        self._pops = [(self._tick, x, y - 152, self.hit_words(clean),
-                                       GOLD if clean else WHITE)]
+                        words = self.hit_words(clean)
+                        self._pop(words.split(':')[0], x, y - 152, words, GOLD if clean else WHITE)
                 elif what == hunt.LAST:
                     self._pops = []                         # not over whatever it was that ran the clock out
                     self._say("LAST CHANCE", RED, 64, "TAKE THIS ONE DOWN: ONE MISS ENDS IT", left=True)
@@ -358,19 +375,25 @@ def build_hunt(pa):
                     x, y = rest
                     self._hurt = self._tick - HOLD_HIT - 6
                     self.particles.emit(x + 10, y - 4, 14, (255, 200, 120), speed=(2, 6), life=(10, 20), size=(2, 4), angles=(-170, -100))
-                    self._pops = [(self._tick, 'droid', y - 152, "IT TRIPPED" + self._now(), GOLD)]
+                    self._pop(what, 'droid', y - 152, "IT TRIPPED" + self._now(), GOLD)
                 elif what == hunt.DOWN:
                     x, y = rest
-                    self._pops = [(self._tick, x, y - 152, "SHOT DOWN" + self._now(), GOLD)]
+                    self._pop(what, x, y - 152, "SHOT DOWN" + self._now(), GOLD)
                 elif what == hunt.TOOK:
                     x, y = rest
                     self._rings.append((self._tick, x, y - 28, GOLD, 60))
-                    self._pops = [(self._tick, x, y - 150, "YOURS: EVERY MOVE BACK", GOLD)]
+                    self._pop(what, x, y - 150, "YOURS: EVERY MOVE BACK", GOLD)
                     self.sound.play('powerup')
+                elif what == hunt.COIN:             # heard climbing, as in the chase
+                    x, y = rest
+                    self._coin_step = self._coin_step + 1 if self._tick - self._coin_at <= COIN_CHAIN_FRAMES else 0
+                    self._coin_at = self._tick
+                    self.sound.play('coin', self._coin_step)
+                    self.particles.emit(x, y, 6, NEON_YELLOW, speed=(2, 5), life=(10, 20), size=(2, 5))
                 elif what == hunt.SHRUG:
                     x, y = rest
                     self._rings.append((self._tick, x, y - 28, BLUE, 40))
-                    self._pops = [(self._tick, x - 40, y - 150, "SHRUGGED OFF", BLUE)]
+                    self._pop(what, x - 40, y - 150, "SHRUGGED OFF", BLUE)
                 elif what == hunt.MISS:
                     why, x, y = rest
                     if self.sim.seats[1].player.y < 0 and why == 'baited':
@@ -388,7 +411,7 @@ def build_hunt(pa):
                             words = words.split('  -')[0]           # it cost the hunt, not seconds
                         elif self.sim.rules.again and why in hunt.COSTS:
                             words = f"{words.split('  -')[0]} AGAIN  -{hunt.COSTS[why] * HUNT_AGAIN:g} S"
-                        self._pops = [(self._tick, 'droid' if near else None, y - 150, words, colour)]      # it stays over you, or by the one you missed
+                        self._pop(why, 'droid' if near else None, y - 150, words, colour)      # it stays over you, or by the one you missed
                 elif what == hunt.TAKEDOWN:
                     by, x, y, given, clean = rest
                     self._hold, self._wash = max(self._hold, HOLD_TAKEDOWN), WASH_FRAMES
@@ -399,6 +422,13 @@ def build_hunt(pa):
                     down = self.sim.rules.droids - 1
                     self._say("ACE DOWN" if hunt.ace(down) else "QUARRY DOWN" if hunt.quarry(down) else "TAKEDOWN", GOLD, 64, "AT THE LAST" if self.sim.rules.over else
                               f"{f'+{given:g} S' if given else 'CLOCK FULL'}     NEXT\n{self._told()}{self.best_words()}", left=True)
+
+        def _pop(self, what, x, y, words, colour):
+            """*words* over the street where it happened: in full HUNT_SAID_TIMES a sitting, and then only its seconds."""
+            self._said[what] += 1
+            if self._said[what] > HUNT_SAID_TIMES:
+                words = seconds_of(words)
+            self._pops = [(self._tick, x, y, words, colour)] if words else []
 
         def _now(self):
             """NOW, only if a DASH pressed now would get there."""
@@ -812,7 +842,9 @@ def build_hunt(pa):
                 said = AIR_CUE
             key, words = text_surface(self._button(0, action), 24, WHITE), text_surface(said, 26, colour)
             w = key.get_width() + words.get_width() + 34
-            left, top = max(12, min(WIDTH - 12 - w, x - w / 2)), max(84, y - 84)
+            left, top = max(12, min(WIDTH - 12 - w, x - w / 2)), max(84, y - 84 - 16 * hunt.panics(p))
+            you = pygame.Rect(int(e.world_x - self.camera.get_x()) - 40, int(e.y) - e.height - 26, 80, e.height + 30)
+            top = clear_of(you, pygame.Rect(left, top, w, 34))
             gfx.blit(screen, alpha_rect(int(w), 34, (8, 8, 20, 220), 8), (left, top))
             gfx.rect(screen, colour, (left + 4, top + 4, key.get_width() + 12, 26), 2, border_radius=5)
             gfx.blit(screen, key, (left + 10, top + 17 - key.get_height() / 2))
@@ -956,7 +988,7 @@ def build_hunt(pa):
                 s = text_surface(words, px, colour)
                 gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, yy))
             centred(f"YOU ARE THE PHANTOM: {self.level.upper()}", 54, (255, 80, 120), y + 22)
-            centred("Run the droid down before the clock runs out.", 30, (235, 235, 245), y + 86)
+            centred("Run the droid down before the clock runs out. Coins bring your moves back.", 30, (235, 235, 245), y + 86)
             for k, (_, word, action, colour, does) in enumerate(MOVES):
                 yy = y + 134 + k * 48
                 key = text_surface(self._button(0, action), 24, WHITE)

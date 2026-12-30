@@ -4,7 +4,7 @@ the street is drawn as a chase's is.
 
 What it adds to the street is little: over the droid's head its pips, its dash, its blaster and its trap, and a
 mark round it while a DASH would land clean; a word where something of yours failed, and why; the clock; and your three moves along the bottom, filling as they come back.  It writes one thing to
-the save, the best hunt at this level (hunt.record_best): no coins, no high score, no distance.
+the save, the best hunt at this level (hunt.record_best) and its coins (hunt.coins): no high score, no distance.
 """
 
 import math
@@ -16,7 +16,7 @@ from phantom_chase import districts, hunt, versus, versus_game
 from phantom_chase.hud import TRAP_COLOUR
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_CATCH_STUN_FRAMES, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S, HUNT_WISE_S, HUNT_CLOSE_REFILL)
+from phantom_chase.tuning import (DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_CATCH_STUN_FRAMES, HUNT_COIL_FRAMES, HUNT_COUNTERED_S, HUNT_DODGED_S, HUNT_DROIDS, HUNT_CLEAR_S, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, HUNT_PACE_STEPS, HUNT_DASH_AFTER_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_WHIFF_S, HUNT_WISE_S, HUNT_CLOSE_REFILL, PROXIMITY_NEAR_PX, PROXIMITY_CLOSE_PX, PROXIMITY_GLOW_ALPHA, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, TENSION_RISE, TENSION_FALL)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
@@ -59,6 +59,7 @@ HABIT_RGB = {None: (255, 200, 90), 'cool': (130, 215, 255), 'quick': (255, 150, 
 
 # why something of yours failed (hunt.MISS): what is said over your head, and its colour
 WHY = {'dodged': (f"DODGED  -{HUNT_DODGED_S:g} S", RED), 'countered': (f"SHOT AS YOU WOUND UP  -{HUNT_COUNTERED_S:g} S", RED), 'zapped': ("LASER GATE", RED),
+       'gunned': ("IT SPENT ITS DASH ON THE GUN", GOLD),
        'baited': ("IT SPENT ITS DASH", GOLD), 'short': (f"TOO FAR  -{HUNT_WHIFF_S:g} S", WHITE), 'close': (f"JUST SHORT  -{HUNT_WHIFF_S:g} S", WHITE), 'high': (f"IT WAS ABOVE YOU  -{HUNT_WHIFF_S:g} S", WHITE),
        'low': (f"IT WAS BELOW YOU  -{HUNT_WHIFF_S:g} S", WHITE), 'blinking': (f"STILL BLINKING  -{HUNT_WHIFF_S:g} S", WHITE), 'wide': ("SHOT MISSED", WHITE), 'jumped': ("IT JUMPED YOUR SHOT", WHITE),
        'wise': (f"IT KNOWS YOUR SHOT  -{HUNT_WISE_S:g} S", RED), 'held': ("IT JUMPED: ITS DASH STAYS DOWN", GOLD), 'shot': ("SHOT ON ITS TAIL: JUMP AS IT AIMS", RED),
@@ -174,6 +175,8 @@ def build_hunt(pa):
             self._arts, self.first_taken = {}, set()
             self._ghosts = []                       # (tick, x, y, outline): where a droid your DASH missed was
             self._claws = []                        # (tick, x, y): where it was, clawed at
+            self._beat = -99                        # the tick its heart last beat, in your ears
+            self._gun_told = False
             self._met = set()                       # the habits told of this hunt
             self._strip_off, self._strip_low = -80.0, False
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
@@ -268,12 +271,34 @@ def build_hunt(pa):
                     self._say(CLOSE_HOW, RED, 34)
                     self.shown.add('close')
                 self._news(self.sim.rules.events)
+                self._hear()
+                gun = self.sim.cyber_gun
+                if gun is not None and gun.active and not self._gun_told and not self._says:
+                    self._gun_told = True
+                    self._say("THE CYBER GUN", GOLD, 54, "IT FIRES AT THE DROID, NOT AT YOU: STRIKE AS IT DODGES")
                 if self.sim.rules.fresh == 1 and self.sim.rules.kind['ace']:       # down on the street, and itself
                     self._say("THE ACE", RED, 72, "EVERY HIT CHANGES ITS HABIT")
                     self.sound.play('phantom_tell')
                 self._shaken()
                 if getattr(self.sim, 'district', 0) != self._district:
                     self._enter(self.sim.district)
+
+        def fear(self):
+            """How frightened the droid is, 0 to 1: by how near you are, and how much of it is left."""
+            e, p = self.sim.enemy, self.sim.seats[1].player
+            near = (PROXIMITY_NEAR_PX - abs(p.world_x - e.world_x)) / (PROXIMITY_NEAR_PX - PROXIMITY_CLOSE_PX)
+            if self.sim.rules.fresh or self.vs != PLAYING or hunt.unseen(e, p):
+                return 0.0
+            return max(0.0, min(1.0, near)) * (0.3 + 0.7 * (1 - (p.health - 1) / max(1, p.max_health - 1)))
+
+        def _hear(self):
+            """The chase's heartbeat and the strain in its music, from the other side: it is the droid's heart."""
+            fear, now = self.fear(), getattr(self.sound, 'tension', 0.0)
+            if hasattr(self.sound, 'set_tension'):
+                self.sound.set_tension(min(fear, now + TENSION_RISE) if fear > now else max(fear, now - TENSION_FALL))
+            if fear > 0 and self._tick - self._beat >= 60 * (HEARTBEAT_SLOW_S + (HEARTBEAT_FAST_S - HEARTBEAT_SLOW_S) * fear):
+                self._beat = self._tick
+                self.sound.play('heartbeat')
 
         def _shaken(self):
             """What a dodge does to you and the last pip to a droid, in sparks: your feet skid, and it smokes."""
@@ -301,7 +326,11 @@ def build_hunt(pa):
             for what, *rest in events:
                 if what == hunt.HIT:
                     by, x, y, clean = rest
+                    if by == 'cyber_gun':
+                        self._rings.append((self._tick, x, y - 24, VIOLET, 46))
+                        self._pops = [(self._tick, 'droid', y - 152, "THE GUN HIT IT: 1 PIP", GOLD)]
                     if by in hunt.YOURS:
+                        self._says = []             # whatever was up is over
                         self._hold = max(self._hold, HOLD_HIT + 3 * clean)
                         self._rings.append((self._tick, x, y - 24, GOLD if clean else WHITE, 70 if clean else 46))
                         if clean:
@@ -340,6 +369,7 @@ def build_hunt(pa):
                     if near:
                         self._ghosts = [(self._tick, *near, self._outline(self.sim.seats[1].player))]
                     if why == 'dodged':
+                        self._says = []
                         self._skid = self._tick
                         self._claws.append((self._tick + HUNT_DASH_AFTER_FRAMES, y))
                     if why not in ('short', 'wide', 'jumped', 'wise') or all(self._tick - m[0] >= 34 for m in self._pops):
@@ -478,6 +508,8 @@ def build_hunt(pa):
             played = getattr(self.sim.enemy, 'asked', 0) > 0           # a best is played for
             self.new_best = played and hunt.record_best(self.stats, self.level, rules.droids, rules.hits)
             self.first_taken = hunt.record_taken(self.stats, rules.took_down)
+            self.paid = hunt.coins(rules.droids)
+            self.total_coins += self.paid
             pa.Game._save(self, bank_coins=False)   # versus never saves; the hunt keeps its best
             self.sim.enemy.stunned = 0
             self._says = []
@@ -547,6 +579,13 @@ def build_hunt(pa):
                 glow = edge_glow(EDGE_PX, HEIGHT, TRICKS[e.current_ability][1], 90)
                 gfx.blit(screen, glow, (0, 0))
                 gfx.blit(screen, gfx.wrap(pygame.transform.flip(glow, True, False)), (WIDTH - EDGE_PX, 0))
+            else:                                   # the chase's red edge, with its heart: you are what is closing in
+                beat = math.exp(-(self._tick - self._beat) / 10)
+                alpha = int(PROXIMITY_GLOW_ALPHA * self.fear() * (0.55 + 0.45 * beat)) // 16 * 16
+                if alpha > 0:
+                    gfx.blit(screen, edge_glow(EDGE_PX, HEIGHT, RED, alpha), (0, 0))
+            if sim.cyber_gun is not None:
+                sim.cyber_gun.draw(screen, cam_x, t)
             self._draw_marks(screen, cam_x)
             self._draw_droid(screen, p, cam_x)
             self._draw_hud(screen)
@@ -585,13 +624,33 @@ def build_hunt(pa):
                     y = feet - 42 + 9 * k
                     gfx.line(screen, RED, (x - e.facing * (22 + 6 * (k % 2)), y), (x - e.facing * (70 + 16 * (k % 3)), y), 3)
 
+        def _draw_under(self, screen, e, cam_x):
+            """You, under the street: your shadow and your eyes through it, and your claws cutting along the top."""
+            x, y, t = e.world_x - cam_x, e.y, self._tick
+            for w, h, a in ((190, 40, 90), (130, 30, 150)):
+                gfx.blit(screen, alpha_ellipse(w, h, (70, 20, 130, a)), (x - w / 2, y + 4))
+            for side in (-1, 1):
+                gfx.circle(screen, WHITE, (int(x + 12 + 9 * side), int(y + 17)), 4)
+            for k in range(4):                      # four talons, one behind the other, never all up together
+                up = 16 + 9 * math.sin(t / 4 + k * 1.7)
+                cx = x + 44 - 17 * k
+                gfx.polygon(screen, INK, [(cx - 12, y + 1), (cx + 4, y - up - 5), (cx + 9, y + 1)])
+                gfx.polygon(screen, ICE, [(cx - 8, y), (cx + 3, y - up), (cx + 6, y)])
+            for k in range(6):                      # the street torn open behind you
+                far = 40 + 26 * k + t * 5 % 26
+                gfx.line(screen, ICE, (x - far, y - 2), (x - far - 12, y - 2 - (14 - 2 * k) * abs(math.sin(k * 2.1 + t / 7))), 3)
+
         def _draw_aim(self, screen, e, p, cam_x):
             """Under the street: where you would be, against the droid as it runs, if you came up now."""
-            if not e.buried or hunt.rising(e) or self.vs != PLAYING:
+            if not e.buried or self.vs != PLAYING:
+                return
+            if self._dive is None or self._tick - self._dive[0] >= PLUNGE_FRAMES:
+                self._draw_under(screen, e, cam_x)
+            if hunt.rising(e):
                 return
             x = e.world_x + (e.vx - p.vx) * HUNT_RISE_FRAMES + getattr(e, 'rift_off', 0.0) - cam_x
             on, half = hunt.opening(e, p) == 'now', PHASE_ERUPT_STREET_WIDTH // 2
-            gfx.blit(screen, alpha_rect(2 * half, PHASE_ERUPT_HEIGHT, (*(WHITE if on else ICE), 70 if on else 26), 6), (x - half, e.y - PHASE_ERUPT_HEIGHT))
+            gfx.blit(screen, alpha_rect(2 * half, PHASE_ERUPT_HEIGHT, (*(WHITE if on else ICE), 70 if on else 40), 6), (x - half, e.y - PHASE_ERUPT_HEIGHT))
             for side in (-half, half):
                 gfx.line(screen, WHITE if on else ICE, (x + side, e.y - PHASE_ERUPT_HEIGHT), (x + side, e.y), 4 if on else 2)
 
@@ -938,8 +997,8 @@ def build_hunt(pa):
             word = text_surface("NEW BEST" if self.new_best else "RANK", 28, GOLD if self.new_best else (190, 190, 215))
             gfx.blit(screen, word, (x + 150 - word.get_width() / 2, y + 30))
             gfx.blit(screen, text_surface(droids_words(rules.droids), 78, GOLD), (x + 300, y + 36))
-            for k, (label, value) in enumerate((("HITS", rules.hits), ("SECONDS", rules.frames // 60))):
-                gfx.blit(screen, text_surface(str(value), 52, WHITE), (x + 302 + k * 160, y + 130))
+            for k, (label, value) in enumerate((("HITS", rules.hits), ("SECONDS", rules.frames // 60), ("COINS", f"+{self.paid}"))):
+                gfx.blit(screen, text_surface(str(value), 52, GOLD if label == 'COINS' else WHITE), (x + 302 + k * 160, y + 130))
                 gfx.blit(screen, text_surface(label, 24, (170, 170, 195)), (x + 302 + k * 160, y + 178))
             best = hunt.best(self.stats, self.level)
             if best:

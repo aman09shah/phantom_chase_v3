@@ -10,7 +10,7 @@ from phantom.players.hunters import BACK, DASH, SHOOT, TRICK, Hunter
 from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
-from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
+from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_COINS, HUNT_COINS_ACE, HUNT_COINS_QUARRY, HUNT_GUN_S, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S,
                                   HUNT_COIL_FRAMES, HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_AIM_FRAMES,
@@ -728,7 +728,7 @@ def test_a_dash_that_meets_no_one_says_why():
 
 
 def test_every_reason_the_rules_give_has_its_words():
-    assert {'dodged', 'baited', 'raged', 'countered', 'zapped', 'short', 'close', 'high', 'low', 'blinking', 'wide', 'jumped', 'wise', 'held', 'shot', 'shotback', 'slammed', 'spiked', 'shield', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
+    assert {'dodged', 'baited', 'gunned', 'raged', 'countered', 'zapped', 'short', 'close', 'high', 'low', 'blinking', 'wide', 'jumped', 'wise', 'held', 'shot', 'shotback', 'slammed', 'spiked', 'shield', 'clear', 'behind', 'ahead'} == set(hunt_game.WHY)
     assert set(HUNT_HABITS) == set(hunt_game.HABITS)
     for why, cost in ((w, c) for w, c in hunt.COSTS.items() if c):
         assert f"-{cost:g} S" in hunt_game.WHY[why][0]
@@ -1012,6 +1012,85 @@ def test_now_is_not_said_of_a_droid_that_will_be_out_of_reach_by_the_time_you_pr
     assert hunt.opening(e, p) == 'soon'                     # drawing away: 36 px more, once you have read it
 
 
+def test_a_droid_wearing_its_outline_dodges_every_dash_from_the_first_frame_it_is_drawn():
+    for level in DIFFICULTIES:
+        for late in (0, 1, 5, 20, 60):
+            sim = _hunt(level, droids=3)
+            sim.rules.bot = hunt.HuntBot(level)
+            _settle(sim)
+            e, p = _put(sim, 110)
+            p.can_shoot, p.health, p._since_ready = False, 3, PERFECT_READY_FRAMES + HUNT_LATE_FRAMES - 1 + late
+            while not hunt.dash_lit(p):
+                _clear(sim)
+                _step(sim, droid=sim.rules.keys(sim))
+            hits, told = sim.rules.hits, []
+            for f in range(50):
+                _clear(sim)
+                told += [ev[1] for ev in _step(sim, *[DASH] * (f == 0), droid=sim.rules.keys(sim)) if ev[0] == hunt.MISS]
+            assert told == ['dodged'] and sim.rules.hits == hits, (level, late)
+
+
+def test_on_its_last_pip_a_droid_stumbles_as_it_lands_and_you_gain_on_it():
+    def gained(pips):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 300, dash_ready=False)
+        p.health, p.y, p.on_ground, p.vy = pips, p.y - 40, False, 0.0
+        for _ in range(45):
+            _clear(sim)
+            _step(sim, droid=sim.rules.keys(sim))
+        return 300 - (p.world_x - e.world_x)
+    assert gained(1) > gained(3) + 20
+
+
+def _gun_shot(sim, p, away=300):
+    gun = sim.cyber_gun
+    gun.active, gun.last_damage_time = True, sim.game_time
+    gun.projectiles = [gun.shot(p.world_x + away, p.y - p.height // 2, p.vx - 9)]
+
+
+def test_the_citys_gun_makes_a_droid_spend_its_dash_or_takes_a_pip_and_never_the_last():
+    for ready, pips, left, said in ((True, 3, 3, 'gunned'), (False, 3, 2, None), (False, 1, 1, None)):
+        sim = _hunt()
+        _settle(sim)
+        e, p = _put(sim, 400, dash_ready=ready)
+        p._since_ready, p.health = 999, pips
+        _gun_shot(sim, p)
+        told, down = [], sim.rules.droids
+        for _ in range(60):
+            _clear(sim)
+            events = _step(sim, droid=sim.rules.keys(sim))
+            told += [ev[1] for ev in events if ev[0] == hunt.MISS]
+        assert p.health == left and sim.rules.droids == down and told == [said] * bool(said), (ready, pips)
+        assert not hunt.dash_lit(p)                         # yours to strike
+
+
+def test_the_citys_gun_goes_by_you_and_fires_only_at_a_droid_left_alone():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 300)
+    gun = sim.cyber_gun
+    gun.projectiles = [gun.shot(e.world_x + 60, e.y - 25, p.vx - 9)]
+    for _ in range(30):
+        _clear(sim)
+        _step(sim)
+        assert e.stunned <= 0
+    p.world_x += districts.CHUNK_WIDTH * (districts.DISTRICT_CHUNKS + districts.BREATHER_CHUNKS)
+    hunt.HuntRules._bring_gun(sim, p)
+    assert gun.appear_time <= sim.game_time and gun.base_threshold == HUNT_GUN_S
+
+
+def test_a_hunt_pays_for_each_droid_and_the_card_shows_what_the_save_keeps():
+    assert hunt.coins(0) == 0 and hunt.coins(1) == HUNT_COINS
+    assert hunt.coins(HUNT_ACE_EVERY) == HUNT_COINS * (HUNT_ACE_EVERY + sum(
+        HUNT_COINS_ACE - 1 if hunt.ace(n) else HUNT_COINS_QUARRY - 1 if hunt.quarry(n) else 0 for n in range(HUNT_ACE_EVERY)))
+    H = _shell()
+    had, H.sim.rules.droids = H.total_coins, 4
+    H.end_round()
+    assert H.paid == hunt.coins(4) and H.total_coins == had + H.paid
+    assert hunt_game.build_hunt(game)().total_coins == had + H.paid
+
+
 def test_close_on_its_tail_your_dash_comes_back_faster_and_from_stealth_or_further_off_it_does_not():
     def back(gap, stealth=False):
         sim = _hunt()
@@ -1161,7 +1240,7 @@ def test_a_shot_draws_each_droids_dash_out_once():
     told = []
     for _ in range(2):
         e, p = _put(sim, 200)
-        p.can_shoot = False
+        p.can_shoot, p._since_ready = False, PERFECT_READY_FRAMES + HUNT_LATE_FRAMES
         hunt.refill(e)
         e.stunned = e.getup = 0
         for f in range(70):

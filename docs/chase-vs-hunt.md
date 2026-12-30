@@ -18,9 +18,9 @@ judges found the hunt failed it. Droids taken by scripted players (`python tools
 
 | | Random mashing | Any lit move, at random | DASH, SHOOT, TRICK in turn, never looking | SHOOT then DASH, no tricks | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
 |---|---|---|---|---|---|---|---|---|
-| EASY | 4.3 | 5.0 | 5.8 | 7.2 | 9.8 | 8.2 | 10.0 | **11.7** |
-| NORMAL | 3.0 | 4.3 | 4.9 | 5.0 | 6.8 | 7.3 | 7.3 | **9.4** |
-| HARD | 2.2 | 2.8 | 2.9 | 3.1 | 5.1 | 5.4 | 5.5 | **8.5** |
+| EASY | 4.2 | 5.5 | 6.5 | 7.4 | 10.1 | 9.1 | 11.1 | **12.4** |
+| NORMAL | 3.3 | 4.2 | 5.6 | 5.1 | 7.0 | 7.5 | 7.7 | **10.4** |
+| HARD | 2.2 | 2.6 | 2.8 | 3.4 | 5.5 | 5.2 | 5.9 | **8.6** |
 
 Do the words work when a person obeys them? The seventeenth judge asked, and it was the largest gap: NOW was said while the droid was still
 dashing away, and a DASH pressed 0.2 to 0.3 s after it missed 20 times of 20. NOW is said now only if a DASH pressed that much later
@@ -86,9 +86,15 @@ is lit: SHOOT makes it spend it (and brings one down out of the air), RAGE goes 
 Can you always move? The fifth judge found you could be stuck between two ledges for the rest of a hunt (4 hunts in 40). Now
 not once in 160 hunts: the longest stop was half a second. The chase's Phantom was held for over a second twice in 40 chases.
 
-1. **Things on the street that matter to you** (12, 18). Power-ups do now; coins and the city's guns are still the droid's or nobody's. The guns are left out on purpose for now: Aman's complaint was random things happening.
-2. **Something new arriving** (11, 18). The droids get better; the city around the hunt does not change with it.
-3. **Something to come back for** (28). A best, and a wall of the droids ever taken; nothing to spend.
+Do you feel like the Phantom? The eighteenth judge asked, and no line here had: "efficient, not frightening". The chase's own fear is now the droid's: its
+heartbeat quickens and the screen's edge burns red as you close in, more with every pip it has lost, and on its last pip it stumbles as it lands. Under
+the street your claws cut along the top and your eyes show through. Nobody has yet said whether that frightens anyone.
+
+Is every button worth having? The best scripted player on NORMAL (32 hunts) takes 11.0 droids with everything, 9.6 without SHOOT and 7.8 without TRICK.
+
+1. **The wait between strikes** (10). The longest in a hunt is still 9 to 22 s for scripted players.
+2. **Something new arriving** (11, 18). The Cyber Gun comes in now; the Heli Bomber and the ambushes do not.
+3. **Sounds of its own** (27). The hunt uses the chase's.
 
 ## Aman's verdict
 | Said | Mode | Where it stands |
@@ -119,7 +125,7 @@ not once in 160 hunts: the longest stop was half a second. The chase's Phantom w
 ## The street
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 12 | Coins | Yours to spend | The droid picks them up; they do nothing | Missing |
+| 12 | Coins | Yours to spend | The droid picks up the street's; you are paid for each droid at the end | Mirrored |
 | 13 | Power-ups | A choice of routes | Whoever reaches one first: yours brings every move back | Mirrored |
 | 14 | Walls, pits, spikes, pads | Yours to get past | The same street for both of you; you climb where you are too wide to hop, and the rubble of a wall the droid breaks does not trip you | Same, but for the rubble: you could not see it coming |
 | 15 | Laser gates | HOLDBACK opens them | The same, or DASH through; a third as many | Different: you meet each one after the droid has |
@@ -129,7 +135,7 @@ not once in 160 hunts: the longest stop was half a second. The chase's Phantom w
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
 | 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running: STEALTH fools each droid once, RAGE is shotproof, loses nothing to a dodge and is good for one hit of two pips, PHASE SHIFT is yours to steer and to end, with where you would come up marked on the street; the screen's edges take the trick's colour, as the chase's go red when it is close | Mirrored |
-| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | None of them comes | Missing |
+| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The Cyber Gun, from the same district, by one rule: a droid you have not touched for ten seconds is fired at. It dashes through the shot, or loses a pip, never its last. It never hits you | Mirrored: here the city is on your side |
 | 19 | The other one hits back | The Phantom catches you | The droid's blaster, trap and perfect dash stagger you, by fixed rules, its tail shot aimed first where you can see it, what it has lit and the habit that changes them named over its head | Mirrored. The chase's Phantom picks its moments with some chance in it, but always winds up first |
 
 ## Feel
@@ -151,7 +157,7 @@ not once in 160 hunts: the longest stop was half a second. The chase's Phantom w
 ## Coming back
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 28 | What a run earns | Coins, missions, characters | A best for each level, and one of each droid to take, kept on the result card | Mirrored, and thinner: nothing to spend |
+| 28 | What a run earns | Coins, missions, characters | Coins for each droid (a quarry double, the ACE four times), a best for each level, and one of each droid to take | Mirrored: no missions |
 | 29 | A goal in sight | The next district, your best | Droids to the next rank | Mirrored |
 | 30 | Learning it | A tutorial | One page before the first hunt | Missing |
 

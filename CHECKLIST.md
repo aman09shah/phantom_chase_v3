@@ -249,9 +249,15 @@ Clearing up: #38.
     not frightening". It asks, in order, for a droid that acts afraid (looks back, stumbles on its last pip) and a screen that shows your power;
     a droid less often above you (37% of the time); each button to matter more (dropping SHOOT or TRICK cost its player nothing); a stronger look for
     PHASE SHIFT; and a named goal, coins and a city event. Bugs: the outline is back half a second to a second before the droid really dodges, so a
-    DASH then still lands; and two messages can still show at once. Nothing answered yet: round 19 starts here.
-  - For Aman to decide: should a hunt pay coins, as a run does? And should the Cyber Gun and Heli Bomber join in? I left both out:
-    coins touch the shop's prices (#16), and the guns are more things happening at once.
+    DASH then still lands; and two messages can still show at once. Answered for round 19: the
+    chase's heartbeat and red edge are now the droid's fear, stronger as you close in and as it loses pips; on its last pip it stumbles as it lands; in a
+    PHASE SHIFT your claws cut along the street and your eyes show under it; the Cyber Gun comes in at the second district and fires at a droid you have
+    not touched for ten seconds (it spends its dash on it, or loses a pip; it never fires at you); a DASH climbs higher; the outline is up only when the droid
+    can really dodge; a hit clears whatever banner was up. The best scripted player takes 12.4 on EASY, 10.4 on NORMAL and 8.6 on HARD.
+    My call, tell me if it is wrong: a hunt now pays coins, 15 a droid, a quarry double, the ACE four times (11 droids pay 255 for two and a half minutes;
+    a chase pays about 134 a minute).
+    Not done: a named goal for each hunt, the Heli Bomber, and the waits of 9 to 22 s between strikes.
+  - Decided by me under #68, for Aman to overrule: a hunt pays coins, and the Cyber Gun joins in by one fixed rule.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.
   - Check: nothing yet. Your own verdict from playing (#64) still outranks the judge's.

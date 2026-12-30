@@ -753,6 +753,7 @@ DEFAULT_BINDINGS = {'jump': pygame.K_SPACE, 'holdback': pygame.K_LEFT,
 # what names it reads this, so nothing types its key in
 BREAKTHROUGH_KEY = pygame.K_b
 SUPER_KEY = pygame.K_q          # the Reversal, as fixed as Breakthrough's for now
+PAD_MENU_KEYS = pad.MENU_KEYS    # the pad's shoulders and triggers, in a menu
 SUPER_PAD = pad.SUPER           # ...and RB on a pad, unless the player has given RB to a move
 ALTERNATE_KEYS = {'jump': (pygame.K_w, pygame.K_UP), 'holdback': (pygame.K_a,),
                   'dash': (pygame.K_RSHIFT,), 'shoot': ()}
@@ -1080,7 +1081,7 @@ class InputState:
     # comes again within TWIN_S by another way is that same press.
     TWIN_S = 0.12
     NAV_KEYS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT, pygame.K_RETURN,
-                pygame.K_KP_ENTER, pygame.K_ESCAPE, pygame.K_SPACE)
+                pygame.K_KP_ENTER, pygame.K_ESCAPE, pygame.K_SPACE, *PAD_MENU_KEYS.values())
     now = staticmethod(time.perf_counter)
 
     def twin(self, key, way):
@@ -1121,7 +1122,10 @@ class InputState:
                 return pygame.K_ESCAPE            # pause and resume
             if playing:
                 return None                       # in play, buttons are held actions
-            return {0: pygame.K_RETURN, self.PAD_BACK: pygame.K_ESCAPE}.get(event.button)
+            return {0: pygame.K_RETURN, self.PAD_BACK: pygame.K_ESCAPE, pad.RAW_BUTTONS['lb']: pad.MENU_KEYS['lb'],
+                    pad.RAW_BUTTONS['rb']: pad.MENU_KEYS['rb']}.get(event.button)
+        if event.type == pygame.JOYAXISMOTION and event.axis in (pad.RAW_AXES['lt'], pad.RAW_AXES['rt']):
+            return self._trigger_step(event, 'lt' if event.axis == pad.RAW_AXES['lt'] else 'rt', event.value, playing)
         if playing:
             return None
         if event.type == pygame.JOYHATMOTION:
@@ -1144,6 +1148,13 @@ class InputState:
             return pygame.K_RIGHT if side > 0 else pygame.K_LEFT
         return pygame.K_DOWN if side > 0 else pygame.K_UP
 
+    def _trigger_step(self, event, which, value, playing):
+        """One menu step per pull of a trigger.  A pull begun in a run, where it dashes, is not one."""
+        slot = (getattr(event, 'instance_id', 0), event.type, which)
+        was = self._axis_side.get(slot, 0)
+        self._axis_side[slot] = now = int(value > (0.3 if was else 0.6))
+        return pad.MENU_KEYS[which] if now and not was and not playing else None
+
     def _controller_menu_key(self, event, playing):
         if event.type == pygame.CONTROLLERBUTTONDOWN:
             if event.button == pygame.CONTROLLER_BUTTON_START:
@@ -1153,7 +1164,12 @@ class InputState:
             return {pygame.CONTROLLER_BUTTON_A: pygame.K_RETURN, pygame.CONTROLLER_BUTTON_B: pygame.K_ESCAPE,
                     pygame.CONTROLLER_BUTTON_DPAD_UP: pygame.K_UP, pygame.CONTROLLER_BUTTON_DPAD_DOWN: pygame.K_DOWN,
                     pygame.CONTROLLER_BUTTON_DPAD_LEFT: pygame.K_LEFT,
-                    pygame.CONTROLLER_BUTTON_DPAD_RIGHT: pygame.K_RIGHT}.get(event.button)
+                    pygame.CONTROLLER_BUTTON_DPAD_RIGHT: pygame.K_RIGHT,
+                    pygame.CONTROLLER_BUTTON_LEFTSHOULDER: pad.MENU_KEYS['lb'],
+                    pygame.CONTROLLER_BUTTON_RIGHTSHOULDER: pad.MENU_KEYS['rb']}.get(event.button)
+        if event.axis in (pygame.CONTROLLER_AXIS_TRIGGERLEFT, pygame.CONTROLLER_AXIS_TRIGGERRIGHT):
+            return self._trigger_step(event, 'lt' if event.axis == pygame.CONTROLLER_AXIS_TRIGGERLEFT else 'rt',
+                                      event.value / 32767, playing)
         if playing or event.axis not in (pygame.CONTROLLER_AXIS_LEFTX, pygame.CONTROLLER_AXIS_LEFTY):
             return None
         return self._stick_step((getattr(event, 'instance_id', 0), 'c', event.axis),
@@ -13250,7 +13266,7 @@ class Game:
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
         hunting = self.play_tab() == 'hunt'
-        return [("LEFT / RIGHT", "CHOOSE"), ("UP", "LEVEL, RUN / HUNT")] + (
+        return [("LEFT / RIGHT", "CHOOSE")] + ([] if on_pad else [("UP", "LEVEL, RUN / HUNT")]) + (      # a pad's are drawn beside them
                [] if hunting else [("DOWN", "TUTORIAL / DAILY")]) + [
                 (pad.label('a', family) if on_pad else "ENTER", "HUNT" if hunting else "RUN"),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
@@ -13283,6 +13299,7 @@ class Game:
     def _tab_rects(self):
         """RUN and HUNT, beside PLAY's heading: {tab: its rect}."""
         x, y, w, h, gap = MenuSystem.MENU_LEFT + 160, MenuSystem.COL_HEAD_Y + 6, 124, 42, 10
+        x += 40 if self.input.last_device == 'pad' else 0       # room for LB, which steps through them (_flank)
         return {tab: pygame.Rect(x + i * (w + gap), y, w, h) for i, tab in enumerate(self.PLAY_TABS)}
 
     def _play_tabs_event(self, event):
@@ -13291,6 +13308,13 @@ class Game:
         other = next(t for t in self.PLAY_TABS if t != self.play_tab())
         if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
             self.set_play_tab(other)
+            return True
+        if event.type == pygame.KEYDOWN and event.key in (pad.MENU_KEYS['lb'], pad.MENU_KEYS['rb']):
+            self.set_play_tab(self.PLAY_TABS[0 if event.key == pad.MENU_KEYS['lb'] else -1])
+            return True
+        if event.type == pygame.KEYDOWN and event.key in (pad.MENU_KEYS['lt'], pad.MENU_KEYS['rt']):
+            at = DIFFICULTIES.index(self.settings.get('difficulty', 'normal')) + (1 if event.key == pad.MENU_KEYS['rt'] else -1)
+            self.set_difficulty(DIFFICULTIES[max(0, min(len(DIFFICULTIES) - 1, at))])
             return True
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for tab, rect in self._tab_rects().items():
@@ -13391,6 +13415,17 @@ class Game:
             gfx.rect(screen, colour if on else CARD_EDGE, rect, 2 if on else 1, border_radius=4)
             word = MenuSystem.row_text(tab.upper(), 28, colour if on else (140, 140, 160))
             gfx.blit(screen, word, word.get_rect(center=rect.center))
+        first, *_, last = self._tab_rects().values()
+        self._flank('lb', 'rb', first, last)
+
+    def _flank(self, left, right, first, last, h=36, before=0):
+        """The pad's two buttons either side of what they step through, *first* to *last*: only with a pad in hand."""
+        if self.input.last_device != 'pad':
+            return
+        family, me = self.input.pad_family(), sys.modules[__name__]
+        a, b = ('pad', left, family), ('pad', right, family)
+        glyphs.draw(me, screen, a, first.left - before - 8 - glyphs.width_of(me, a, h), first.centery - h // 2, h)
+        glyphs.draw(me, screen, b, last.right + 8, last.centery - h // 2, h)
 
     def hunt_level_line(self, level=None):
         """What the level row means on the HUNT page, from DIFFICULTY."""
@@ -13616,6 +13651,7 @@ class Game:
         rects = self._difficulty_rects()
         first = rects[DIFFICULTIES[0]]
         word = text_surface("DIFFICULTY", 22, (230, 230, 240) if focused else (160, 160, 180))
+        self._flank('lt', 'rt', first, rects[DIFFICULTIES[-1]], h=34, before=word.get_width() + 16)
         gfx.blit(screen, word, (first.x - word.get_width() - 16, first.centery - word.get_height() // 2))
         for level, rect in rects.items():
             colour = self.DIFFICULTY_RGB[level]
@@ -16295,7 +16331,8 @@ class Game:
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
         does = "WEAR / BUY" if getattr(self, '_shop_place', 'shop') == 'locker' else "BUY"
-        return [("LEFT / RIGHT", "TABS"), ("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
+        tabs = f"{pad.label('lb', family)} / {pad.label('rb', family)}" if on_pad else "LEFT / RIGHT"
+        return [(tabs, "TABS"), ("D-PAD" if on_pad else "UP / DOWN", "CHOOSE"),
                 (pad.label('a', family) if on_pad else "ENTER", does),
                 (pad.label('b', family) if on_pad else "ESC", "BACK")]
 
@@ -17029,10 +17066,11 @@ class Game:
         """UP / DOWN choose a row, scrolling it into view; ENTER buys or equips it."""
         rows = self._shop_rows()
         selected = getattr(self, '_shop_selected', None)
-        if key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+        lb, rb = pad.MENU_KEYS['lb'], pad.MENU_KEYS['rb']
+        if key in (pygame.K_LEFT, pygame.K_a, lb, pygame.K_RIGHT, pygame.K_d, rb):
             tabs = [t for t, _ in self._shop_tabs()]
             at = tabs.index(getattr(self, '_shop_tab', tabs[0]))
-            step = -1 if key in (pygame.K_LEFT, pygame.K_a) else 1
+            step = -1 if key in (pygame.K_LEFT, pygame.K_a, lb) else 1
             if 0 <= at + step < len(tabs):
                 self._open_shop_tab(tabs[at + step])
                 self.sound.play('click')

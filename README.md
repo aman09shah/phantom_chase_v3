@@ -75,7 +75,7 @@ scanners. The version number lives in `phantom_chase/__init__.py` and nowhere el
    python phantoms_assasin.py
    ```
 2. Watch the intro (the first time through it plays whole; after that `Enter` or `Space` skips it, `A` on a controller) and the main menu.
-3. **PLAY** asks who is chasing you: Rookie or Hunter. Its **HUNT** page (`Tab`, or `Up` to the switch beside the heading) turns it round: you are the Phantom.
+3. **PLAY** asks who is chasing you: Rookie or Hunter. Its **HUNT** page (`Tab`, `LB` / `RB` on a pad, or `Up` to the switch beside the heading) turns it round: you are the Phantom.
 4. Master your jumps, dashes and attacks to outrun and outsmart the Phantom.
 5. Collect coins to purchase upgrades in the shop and push for new high scores!
 

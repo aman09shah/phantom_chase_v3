@@ -43,6 +43,8 @@ BINDINGS_VERSION = 3
 # extras to other actions: one of these is always free, with only three others to take them
 SPARE_CONTROLS = ('ls_down', 'dpad_down', 'rb', 'y')     # LB was one, until it held back
 AIM_STICK = 'r'                 # the trap is aimed with the right stick
+# What the shoulders and triggers stand for in a menu, as keys: LB / RB a page's tabs, LT / RT its level
+MENU_KEYS = {'lb': pygame.K_PAGEUP, 'rb': pygame.K_PAGEDOWN, 'lt': pygame.K_HOME, 'rt': pygame.K_END}
 SUPER = 'rb'                    # the Reversal's button, while no move is bound to it
 
 # ---- names, by the family of pad -----------------------------------------------------

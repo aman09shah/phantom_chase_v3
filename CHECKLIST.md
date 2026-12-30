@@ -50,6 +50,20 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
+- [ ] **#75 HUNT: shot out of a RAGE, and no Heli Bomber or Cyber Gun**: being worked on, said 30 Dec
+  - Asked: "why do I get shot out of rage? That's not how it works in chase." There is no Heli Bomber and no Cyber Gun. Basic things that should not
+    need pointing out.
+
+- [ ] **#73 PLAY on a pad: LB / RB between RUN and HUNT, LT / RT for the difficulty**: built, to be tried, said 30 Dec
+  - Asked: as the menus of big games do it; the idea came from playing Black Myth, where it is convenient.
+  - Done (this commit): on PLAY, LB / RB step between RUN and HUNT and LT / RT change the difficulty, wherever the cursor is. LB / RB also step
+    through the tabs of the SHOP and the LOCKER. The buttons are drawn beside what they change, with a PlayStation pad's own names on one, and
+    only with a pad in hand. The D-pad still does all of it.
+  - Check: on your controller, that each does what it says, and that one pull of a trigger is one step.
+
+- [ ] **#74 Research features and gameplay ideas the game could use**: being worked on, said 30 Dec
+  - Asked: look at what other games do and bring back ideas for features, gameplay and the rest.
+
 - [ ] **#72 In HUNT you cannot tell what is happening, why, or why it ends**: built, to be played, said 30 Dec
   - Asked: after playing #70: there is enough time now and the droid behaves a little better, but "I don't understand anything that's going on". What
     does shooting the droid do? Why does it end? In the chase you know what being caught, a laser gate or a burst bulkhead does; here the rules are not

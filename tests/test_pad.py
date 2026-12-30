@@ -470,3 +470,58 @@ def test_the_controls_pages_name_the_fixed_keys_and_the_trap(g, monkeypatch):
     g.draw()
     said = " | ".join(drawn)
     assert "RB the Reversal" in said and "trap" in said
+
+
+# ---- the shoulders and triggers in a menu (#73) ----------------------------------------------------
+
+def _pull(which, value, **who):
+    axis = {'lt': pg.CONTROLLER_AXIS_TRIGGERLEFT, 'rt': pg.CONTROLLER_AXIS_TRIGGERRIGHT}[which]
+    return pg.event.Event(pg.CONTROLLERAXISMOTION, axis=axis, value=round(value * 32767), instance_id=0)
+
+
+def _shoulder(which, raw):
+    if raw:
+        return pg.event.Event(pg.JOYBUTTONDOWN, button=pad.RAW_BUTTONS[which], instance_id=1, joy=1)
+    return pg.event.Event(pg.CONTROLLERBUTTONDOWN, button={'lb': pg.CONTROLLER_BUTTON_LEFTSHOULDER,
+                                                           'rb': pg.CONTROLLER_BUTTON_RIGHTSHOULDER}[which], instance_id=0)
+
+
+@pytest.mark.parametrize('raw', (False, True))
+def test_on_play_the_shoulders_step_between_run_and_hunt_and_stop_at_each_end(menu, raw):
+    menu.open_modes()
+    seen = []
+    for which in ('rb', 'rb', 'lb', 'lb'):
+        menu.clock[0] += 1.0
+        menu.handle_event(_shoulder(which, raw))
+        seen.append(menu.play_tab())
+    assert seen == ['hunt', 'hunt', 'run', 'run']
+
+
+@pytest.mark.parametrize('tab', ('run', 'hunt'))
+def test_on_play_each_pull_of_a_trigger_is_one_level_wherever_the_cursor_is(menu, tab):
+    menu.set_play_tab(tab)
+    menu.open_modes()
+    cursor, seen = menu._mode_choice, []
+    for which in ('rt', 'rt', 'lt', 'lt', 'lt'):
+        menu.clock[0] += 1.0
+        for value in (0.2, 0.7, 0.9, 1.0, 0.5, 0.0):        # one pull, as it is read
+            menu.handle_event(_pull(which, value))
+        seen.append(menu.settings['difficulty'])
+    assert seen == ['hard', 'hard', 'normal', 'easy', 'easy'] and menu._mode_choice == cursor
+
+
+def test_a_trigger_still_held_from_a_run_does_not_change_the_level(menu):
+    menu.open_modes()
+    menu.input.menu_key(_pull('rt', 1.0), playing=True)     # a dash, as the run ends
+    menu.handle_event(_pull('rt', 0.95))
+    assert menu.settings['difficulty'] == 'normal'
+
+
+def test_the_shoulders_step_through_the_lockers_tabs(menu):
+    menu.open_locker()
+    seen = []
+    for which in ('rb', 'rb', 'rb', 'lb'):
+        menu.clock[0] += 1.0
+        menu.handle_event(_shoulder(which, False))
+        seen.append(menu._shop_tab)
+    assert seen == ['skins', 'blasters', 'blasters', 'skins']

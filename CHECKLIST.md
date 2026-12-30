@@ -50,7 +50,14 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2, the street, is built: NEEDS YOU (play it), said 30 Dec
+- [ ] **#70 HUNT without a timer: it ends on health, as the chase does**: being built, said 30 Dec
+  - Asked: after playing step 2: "there just doesn't seem to be enough time to try all the features out". Take the timer out; let a hunt end the way
+    the chase does, when health runs out.
+
+- [ ] **#71 An idea for a separate, long-term project**: to discuss, said 30 Dec
+  - Asked: what I think of it, whether it exists already, how it could be built, and its pros and cons. Not part of this game.
+
+- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2, the street, played: too little time to try things (#70), said 30 Dec
   - Asked: after playing it: "still quite bad". The Phantom seems to jump by itself; it is not as responsive or interactive as the chase, and
     has nowhere near as many options as the droid has there; perhaps a step down from the version before, and not improved. There is no one thing to
     fix: "the complete mode is unbuilt", "not even on a foundation", "a whole load of work", like the very early days of the chase.

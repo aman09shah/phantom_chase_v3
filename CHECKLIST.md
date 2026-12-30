@@ -50,7 +50,7 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, is built: NEEDS YOU (play it), said 30 Dec
+- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2 being built, said 30 Dec
   - Asked: after playing it: "still quite bad". The Phantom seems to jump by itself; it is not as responsive or interactive as the chase, and
     has nowhere near as many options as the droid has there; perhaps a step down from the version before, and not improved. There is no one thing to
     fix: "the complete mode is unbuilt", "not even on a foundation", "a whole load of work", like the very early days of the chase.
@@ -67,7 +67,9 @@ Clearing up: #38.
     - The droids went down too easily after that, so a run of clean hits gives less time back.
   - Known: SHOOT then DASH is now enough by itself (19.5 droids for a scripted player, 19.6 for the best one). The cue can cover the Phantom in a jump.
   - Check: play it. Only two questions: does the Phantom do what you press, when you press it? Is running and jumping after the droid any fun by itself?
-  - Next, only if step 1 feels right: more to do between hits, and fewer words on the screen.
+  - You said (30 Dec, after playing step 1): "a little better now, a little more responsive"; "we've got something to work on, unlike before";
+    still needs quite a bit of work before it can be published.
+  - Step 2: more to do between hits, and fewer words on the screen.
 
 - [ ] **#59 The repo is public, and old commits still show a private detail**: NEEDS YOU NOW, found 25 Dec
   - **You said:** the repo is public, because the copyright office will need it.

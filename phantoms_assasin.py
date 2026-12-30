@@ -1394,7 +1394,6 @@ class Fireball:
         self.stun = FIREBALL_STUN   # how long a player's fireball stuns the Phantom
         self.read = False           # a Phantom has seen it coming (ChaserEnemy._read_shots)...
         self.dodged = False         # ...and hopped it: it passes under
-        self.climbs = False         # in a HUNT, on its way up to a droid on a ledge: through the ledge
         self.owner = None           # the runner who fired it: how near they are when it lands is what it does
         self.trail = deque(maxlen=8)
 
@@ -2013,6 +2012,7 @@ class LaserGate:
         self.rearmed_at = None      # ...and the frame it re-armed behind the runner
         self.passed = False         # the runner is past it, opened or not
         self.runner_in_zone = False
+        self.again = False          # a HUNT's, waiting afresh once the droid is past: for the player behind it
         self.zapped = set()         # the Phantoms it has zapped: each once
 
     @property
@@ -3132,7 +3132,6 @@ class ChaserEnemy:
         self.target_vx = 0.0            # the speed it wants; vx is steered toward it
         self.facing = 1                 # which way it looks: turns only once the player is clear
         self._stood_on = None           # the top it landed on last frame, if it is standing on one
-        self.dash_up = 0.0              # in a HUNT: how far over it (or under, -) a droid its DASH is after is
         self._pending_action = self.ACTIONS.index('advance')
         self._decision_timer = 0
         self._last_dx = 0.0
@@ -4025,8 +4024,6 @@ class ChaserEnemy:
             if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
 
         # Physics — sub-step collision to prevent tunneling at high speed
-        if self.pouncing and self.dash_up:      # a HUNT's DASH, after a droid over or under it: through the ledges
-            platforms = [p for p in platforms if p.is_ground]
         self.vy += GRAVITY
         total_dx = self.vx
         total_dy = self.vy
@@ -4273,8 +4270,6 @@ class ChaserEnemy:
                 self._end_ability()
                 self.phase_event = 'caught'
             shielded = player.absorb()
-            if self.rage_active and isinstance(self.pilot, hunt.HuntPad):
-                shielded = False        # a person's RAGE: through it, and into them
             if not shielded:
                 player.take_hit(PHANTOM_CONTACT_DAMAGE, 'phantom')
                 sound.play('damage')
@@ -4282,7 +4277,7 @@ class ChaserEnemy:
                               speed=(2,5), life=(10,20), size=(2,5))
             player.invincible = HIT_INVINCIBLE_FRAMES
             self.attack_cooldown = PHANTOM_ATTACK_COOLDOWN
-            if shielded and self.pilot is None and not self.is_echo:
+            if shielded and (self.pilot is None or isinstance(self.pilot, hunt.HuntPad)) and not self.is_echo:
                 # Caught on a shield, it goes off in its face: thrown back and down like a
                 # trap's blast.  (A person's Phantom, and an echo, take the catch's own stagger.)
                 self.shield_blasted = True
@@ -9112,7 +9107,7 @@ class SimCore:
         self.blasts.append(Blast(x, y))
         if e.is_echo:
             e.life = 0                              # it bursts: gone on its next turn
-        elif e.pilot is None:
+        elif e.pilot is None or isinstance(e.pilot, hunt.HuntPad):      # a HUNT's is thrown as a chase's is
             e.stun(TRAP_BLAST_STUN, weaken=False)
             e.stun_count += 1
             e.knockback = max(e.knockback, TRAP_BLAST_PX)
@@ -9194,22 +9189,30 @@ class SimCore:
         p, frame = self.player, self.frame
         front, back = p.world_x + p.width / 2, p.world_x - p.width / 2
         pr = p.get_rect()
+        you = self.enemy if self.enemy is not None and isinstance(self.enemy.pilot, hunt.HuntPad) else None
         for gate in self.world.lasers:
             gate.now = frame
             beam = gate.beam_rect()
             gate.runner_in_zone = gate.can_open and gate.in_zone(front)
-            if gate.runner_in_zone and p.holdback >= LASER_GATE_TRIGGER:
+            opens = gate.runner_in_zone and p.holdback >= LASER_GATE_TRIGGER
+            if you is not None and gate.can_open and not you.buried and gate.in_zone(you.world_x + you.width / 2):
+                gate.runner_in_zone, opens = True, opens or you.pilot.back      # in a HUNT it opens for you as it does for the droid
+            if opens:
                 gate.power_down(frame)
                 self.sound.play('static_click')
                 self.particles.emit(gate.x, GROUND_Y - LASER_GATE_HEIGHT // 2, 14, (255, 200, 210),
                                     speed=(1, 4), life=(8, 18), size=(1, 3))
-            if not gate.passed and back > beam.right + gate.rearm_px:
+            if gate.again:
+                gate.passed = gate.passed or you is None or you.world_x - you.width / 2 > beam.right
+            elif not gate.passed and back > beam.right + gate.rearm_px:
                 if gate.opened_at is None:
                     gate.passed = True          # went through it armed: nothing to re-arm
                 else:
                     gate.rearm(frame)           # past: armed again, for the Phantom behind
                     self.sound.play('static_click')
                     self._feed_combo(COMBO_STYLE_GATE, events)  # got through by holding back
+                if you is not None and you.world_x < gate.x:
+                    gate.again, gate.passed, gate.opened_at, gate.rearmed_at = True, False, None, None      # and its strip lit again, for you
             if not gate.live(frame):
                 continue
             if pr.colliderect(beam) and p.invincible == 0:
@@ -9241,7 +9244,8 @@ class SimCore:
         gun, heli = self.cyber_gun, self.heli_bomber
         blasts = [b for b in (heli.bombs if heli is not None else ()) if b.exploded and not b.crossed]
         for e in self.phantoms():
-            if not e.active or e.pilot is not None or e.fleeing > 0 or e.stunned > 0 or e.buried:
+            piloted = e.pilot is not None and not isinstance(e.pilot, hunt.HuntPad)     # a HUNT's is hit as a chase's is
+            if not e.active or piloted or e.fleeing > 0 or e.stunned > 0 or e.buried:
                 continue
             body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
             shot = next((s for s in (gun.projectiles if gun is not None else ())
@@ -9605,7 +9609,7 @@ class SimCore:
             # Check solid platforms
             for plat in self.world.platforms:
                 plat_r = pygame.Rect(plat.x, plat.y, plat.width, plat.height)
-                if fb_r.colliderect(plat_r) and not (fb.climbs and not plat.is_ground):
+                if fb_r.colliderect(plat_r):
                     fb.active = False
                     col = NEON_ORANGE if fb.is_player else NEON_RED
                     self.particles.emit(fb.x, fb.y, 4, col,
@@ -13391,9 +13395,9 @@ class Game:
     def hunt_level_line(self, level=None):
         """What the level row means on the HUNT page, from DIFFICULTY."""
         level = level or self.settings.get('difficulty', 'normal')
-        first = hunt.droid(0, level)
-        carries = f"with {first['new']}" if first['new'] else "with no dash"
-        return f"The first droid you meet: {first['plays'].upper()}, {carries}."
+        kit = hunt.HUNT_KIT[level]
+        has = ", ".join(f"{word} level {kit[key]}" for key, word in (('dash', "dash"), ('shoot', "blaster"), ('trap', "trap")))
+        return f"The droid you hunt plays {level.upper()}, with {has}."
 
     def _draw_hunt_page(self):
         """The HUNT page: PHANTOM HUNT and LEARN THE PHANTOM as cards, and under them how a hunt goes."""
@@ -13404,10 +13408,10 @@ class Game:
         title = self.card_title("PHANTOM HUNT", self.HUNT_RGB, card)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
         best = hunt.best(self.stats, level)
-        foot = (text_surface(f"Best: {best[0]} droid{'' if best[0] == 1 else 's'}, rank {hunt.rank(best[0])}", 28, NEON_YELLOW) if best is not None
-                else text_surface("Not hunted yet", 28, (150, 150, 165)))
+        foot = (text_surface(f"Best: {best:,} m, rank {hunt.rank(best)}", 28, NEON_YELLOW) if best is not None
+                else text_surface("Not caught yet", 28, (150, 150, 165)))
         self._draw_card_body('hunt', card, self.HUNT_RGB, chosen, "You are the Phantom",
-                             ["The chase the other way", "round. How many can you take?"], foot)
+                             ["The chase you know, with the", "same rules, the other way round."], foot)
         card, chosen = cards['learn'], self._mode_choice == 'learn'
         self._card_frame(card, self.LEARN_RGB, chosen)
         title = self.card_title("LEARN THE PHANTOM", self.LEARN_RGB, card)
@@ -13416,9 +13420,9 @@ class Game:
                              ["Its moves against people,", "one at a time, on a bot."], None)
         bar = self._hunt_bar()
         self._card_frame(bar, NEON_CYAN, False)
-        steps = (("RUN IT DOWN", self.HUNT_RGB, ("You run by yourself, as it does.", "DASH, SHOOT or a TRICK closes it.")),
-                 ("EMPTY ITS PIPS", NEON_YELLOW, ("DASH once its own dash", "is spent, and it hurts.")),
-                 ("THE NEXT IS BETTER", NEON_CYAN, ("It plays better and carries", "one thing more. How many?")))
+        steps = ((f"CATCH IT {hunt.PLAYER_PIPS} TIMES", NEON_YELLOW, ("Run into it, or shoot it:", "each takes one of its pips.")),
+                 ("WHAT STUNS YOU", self.HUNT_RGB, ("Its perfect dash, shots, traps,", "laser gates and rubble.")),
+                 ("BE QUICK", NEON_CYAN, ("Its last pip ends the hunt. The", "less far it ran, the better.")))
         w = bar.w // len(steps)
         for k, (head, colour, lines) in enumerate(steps):
             mid = bar.x + w * k + w // 2

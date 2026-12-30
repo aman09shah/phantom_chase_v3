@@ -1020,132 +1020,57 @@ VERSUS_JAM_DREAD = 25
 VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this much Dread from a person's Phantom
 
 # ---- the HUNT: the chase from the other side (PLAY > HUNT, phantom_chase/hunt.py) ---------------
-# You are the Phantom and one droid runs from you.  How both move, jump, catch, stun and fall is the
-# chase's own, from the constants above: only what the hunt adds is here.
-HUNT_YOUR_PIPS = PLAYER_PIPS    # what you can take, as much as the droid can in a chase: a hunt ends when it is gone
-HUNT_SAFE_FRAMES = HIT_INVINCIBLE_FRAMES        # after losing one nothing takes another for this long, as in a chase
-HUNT_ACE_HEAL = 2               # the ACE taken down gives this many back
-HUNT_PIPS = 3                   # what a droid can take
-HUNT_NEXT_PX = 420              # the next droid is this far ahead of you
-HUNT_DROID_AT = 700             # px from the screen's left the droid is held...
-HUNT_YOU_AT = 110               # ...unless you would be nearer the edge than this
-# Your DASH is the droid's own (DASH_DURATION, DASH_SPEED_MULT, DASH_COOLDOWN), and starts as you press it
-HUNT_BLINK_LEFT = 5             # a droid still blinking from a hit this much longer is hit by a DASH begun now, as it gets there
+# You are the Phantom and a droid runs from you.  How both move, jump, catch, shoot, stun and fall is the
+# chase's own, from the constants above.  What is here is your hands, the droid's head and the camera: nothing
+# here says what a hit is worth, and nothing here should.
+HUNT_START_PX = 420             # the droid starts this far ahead of you
+# What it carries: a person's droid, a few runs in on NORMAL (the shop's levels)
+HUNT_KIT = {'easy': {'double_jump': 1, 'dash': 1, 'shoot': 1, 'trap': 1},
+            'normal': {'double_jump': 1, 'dash': 2, 'shoot': 1, 'trap': 1},
+            'hard': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}}
+# Your moves.  Your DASH is the droid's own (DASH_DURATION, DASH_SPEED_MULT), and starts as you press it
+HUNT_DASH_COOLDOWN = DASH_COOLDOWN_STARTER
+HUNT_DASH_REACH_PX = 150        # it catches from this far behind: what it gains, and the catch at its end...
+HUNT_DASH_REACH_Y = 62          # ...and at this much over or under you
+HUNT_SHOT_COOLDOWN = 240        # 4 s
+HUNT_TRICK_FRAMES = 360         # 6 s: between the chase's Phantom as a run begins and at its best
 HUNT_TRICK_TELL_FRAMES = 1      # a trick begins this long after the press
-HUNT_LET_PAST_PACE = 0.7        # a droid behind you, you ease to this share of the street's pace until it is past
 HUNT_KEPT_FRAMES = 10           # a move pressed this soon before it can be made is made as soon as it can
-HUNT_DASH_COOLDOWN = DASH_COOLDOWN
-HUNT_DASH_REACH_Y = 62          # the dash takes hold this far above or below you: more than a running catch
-HUNT_DASH_REACH_PX = 150        # ...and from this far behind: what it gains, and the catch at its end
-HUNT_VERDICT_FRAMES = 24        # a DASH has met no one at the latest this long after it ends...
-HUNT_PAST_PX = 12               # ...or as soon as what it came nearest to is this much further off again
-HUNT_NEAR_MISS_PX = 90          # ...and nearer than this it was only just short
-HUNT_DASH_AFTER_FRAMES = 10     # ...and what you run into this soon after it, the dash still hit
-HUNT_DASH_LIFT = 18.0           # px a frame it rises or drops after a droid open to it...
-HUNT_DASH_CLIMB_PX = 200        # ...from up to this far below or above it
-HUNT_CLEAN_PIPS = 2             # a DASH on a droid that has spent its dash, or that cannot see you, and a PHASE SHIFT
-HUNT_STREAK = 3                 # from this many clean hits in a row each takes HUNT_STREAK_PIPS
-HUNT_STREAK_PIPS = 3
-HUNT_PRESS_FRAMES = 18          # a person reads NOW and presses this long after: it is said only if that lands
-HUNT_STUMBLE_FRAMES = 26        # on its last pip a droid stumbles as it lands: held back this long
-HUNT_GUN_S = 10.0               # from the district it comes in, the Cyber Gun fires at a droid you have not touched for this long
-HUNT_GUN_DODGE_FRAMES = 14      # ...and the droid dashes through the shot this long before it lands, if its dash is back
-HUNT_HELI_FROM_DISTRICT = 2     # the Heli Bomber comes in from this one: its bombs are for the droid, and catch you too
-HUNT_COINS = 15                 # paid for each droid, and as many times over as...
-HUNT_COINS_QUARRY = 2
-HUNT_COINS_ACE = 4
-HUNT_CLOSE_PX = 120             # this near behind it, on its level and seen by it, your DASH comes back...
-HUNT_CLOSE_REFILL = 2           # ...this many times as fast: nerve, against the shot it takes at who hangs on its tail
-HUNT_NOW_FRAMES = 44            # the marks round it say NOW only with this long left to act on them
-HUNT_SOON_PX = 300              # ...and are dim from this far behind an open one
-HUNT_QUARRY_EVERY = 3           # every third droid is a QUARRY: worth double coins, and neither STEALTH nor a shot fools it
-HUNT_RAGE_PIPS = 2              # what a hit in a RAGE takes, whether or not it could have dodged
-HUNT_SETTLE_FRAMES = 15         # a DASH pressed this soon after a takedown was meant for the last one: it is not spent
-HUNT_DOWN_FRAMES = 30           # shot down, it is this long before it can jump again
-HUNT_MISS_FRAMES = 45           # a dash that met no one: this long getting your breath back (PHANTOM_GETUP_SLOW)
-# Its run is the chase's, eased the same way as it closes; only its top is higher, for the ground a hit or
-# a stagger costs.  Measured 28 December: at the chase's 3x it was over 450 px behind for a third of a hunt.
-HUNT_SPRINT_MULT = 3.8
-# ...and it is up again sooner: held as long as the chase's, you had no control for a quarter of a hunt
-HUNT_STUN_SHARE = 0.5           # of every stun, as DIFFICULTY's 'stun' is
-HUNT_STAGGER_MAX = 26           # ...and never longer than this: the seconds it costs are the price, not the street you lose
-HUNT_CATCH_STUN_FRAMES = 14     # of your own catch's recoil (CATCH_STUN_FRAMES)
-HUNT_TRICK_FRAMES = PHANTOM_ABILITY_INTERVAL_MIN    # a trick is ready this often: the chase's Phantom at its best
-HUNT_READ_PX = PERFECT_TELL_PX  # a droid answers your coil or your wind-up from this near...
-HUNT_REACT_FRAMES = {'easy': 6, 'normal': 4, 'hard': 3}         # ...this long after it begins: from right behind it, too late
-HUNT_RISE_REACT_FRAMES = {'easy': 12, 'normal': 11, 'hard': 10}        # ...and this long after you start up out of a PHASE SHIFT
-HUNT_SHOT_DODGE_FRAMES = 12     # it dashes from your shot this long before it lands
-HUNT_TAIL_PX = 170              # ...or once you have hung this near behind it...
-HUNT_TAIL_FRAMES = 75           # ...for this long
-HUNT_DROUGHT_S = 8.0            # each time nothing has landed for this long it TRIPS: its dash is spent...
-HUNT_TRIP_FRAMES = 40           # ...and it is held back this long...
-HUNT_TRIP_PX = 450              # ...once you are this near behind it and could get to its height
-HUNT_BLINK_FRAMES = 60          # it cannot be hit again for this long after a hit (HIT_INVINCIBLE_FRAMES)
-HUNT_LASER_GATE_CHANCE = LASER_GATE_CHANCE / 3     # fewer of them: you meet every one the droid does
-HUNT_CAMERA_PX = 22             # the camera moves no faster than this a frame, about the chase's most...
-HUNT_CAMERA_EASE_PX = 1.5       # ...and its pace changes by no more than this from one frame to the next
-HUNT_PIT_DROP_PX = 260          # ...and one that fell in a pit, from this far
-HUNT_DROP_PX = 700              # the next droid drops in from this far up: over the top of the screen
-# The droids, in the order they come: what is new about each (shown), how well it is played
-# (bots.RUNNER), what it carries (the shop's levels), its pips and the colour it wears (the shop's
-# skins).  None is faster than the last.
-HUNT_DROIDS = (
-    {'new': None, 'plays': 'easy', 'skin': 'cyan', 'kit': {'double_jump': 1}, 'pips': HUNT_PIPS},
-    {'new': 'DASH', 'plays': 'easy', 'skin': 'green', 'kit': {'double_jump': 1, 'dash': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'BLASTER', 'plays': 'normal', 'skin': 'gold', 'kit': {'double_jump': 1, 'dash': 1, 'shoot': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'FASTER DASH', 'plays': 'normal', 'skin': 'ice', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'TRAP', 'plays': 'normal', 'skin': 'pink', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'EXPERT', 'plays': 'hard', 'skin': 'shadow', 'kit': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1}, 'pips': HUNT_PIPS + 1},
-    {'new': 'ARMOUR', 'plays': 'hard', 'skin': 'chrome', 'kit': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}, 'pips': HUNT_PIPS + 2},
-)
-# From this many into the list each has a habit as well, dealt from the hunt's seed: 'cool', which never spends its dash on a shot; 'quick', which hits back this soon on its tail;
-# 'jumpy' and 'hopper', below
-HUNT_HABITS = ('cool', 'quick', 'jumpy', 'hopper')
-HUNT_HABITS_FROM = 2
-HUNT_TWO_HABITS_FROM = {'easy': 6, 'normal': 6, 'hard': 4}     # ...and which has two at once: on HARD all but the first
-HUNT_PANIC_PX = 110             # on its last pip a droid PANICS, whatever its habit: it spends its dash on you coming this near, and hits back as soon as a quick one does
-HUNT_LEDGE_DROP_PX = 16         # knocked off a ledge by your shot, it comes down through it this fast
-HUNT_JUMPY_PX = 200             # a jumpy one spends its dash with you this near, whatever you are doing
-HUNT_SPOOKED_PX = 60            # ...as any in an EASY hunt does with you this near
-HUNT_HOP_RESTS = (8, 8, 44)     # frames a hopper's feet are down between hops, round and round: two quick, and a rest to time
-HUNT_RIFT_PACE = 1.55           # under the street in a PHASE SHIFT you run at this many times a droid's full pace...
+HUNT_LET_PAST_PACE = 0.7        # a droid behind you, you ease to this share of the street's pace until it is past
+HUNT_STUN_SHARE = 0.7           # of every stun, as DIFFICULTY's 'stun' is: here it is you who cannot move
+# A PHASE SHIFT is yours to steer
+HUNT_RIFT_PACE = 1.55           # under the street you run at this many times a droid's full pace...
 HUNT_RIFT_PAST_PX = 180         # ...never more than this far past the droid: from there you keep its pace...
 HUNT_RIFT_BACK = 0.9            # ...or this many with HOLDBACK held, to hang beneath it...
-HUNT_RIFT_BOLT_PX = 60          # a droid that feels you run this near under it, its dash lit, bolts and spends it (not a cool one)
 HUNT_RIFT_FRAMES = 150          # ...for this long at most, or until TRICK again...
-HUNT_RISE_FRAMES = 16           # ...and it hears you coming up this long before you do, as it sees a DASH's coil
-HUNT_COIN_PX = 48               # a coin this near you is yours: the droid leaves them...
-HUNT_COIN_FRAMES = 10           # ...and each brings every move back this much sooner
-HUNT_SAID_TIMES = 2             # what a hit or a miss was is said in words this many times, and then no more
-HUNT_REFUND = 0.5               # a clean hit with a DASH gives this share of it back
+HUNT_RISE_FRAMES = 16           # ...and it hears you coming up this long before you do
+HUNT_RISE_PULL_PX = 6.0         # coming up you drift this fast a frame towards the droid...
+HUNT_RISE_PULL_FROM_PX = 110    # ...if it would be this near
+# The droid's head: it sees and answers as a person does, and never by a roll of the dice
+HUNT_DASH_AT = {'easy': 80, 'normal': 100, 'hard': 120}         # you this near behind it, it dashes clear
+HUNT_REACT_FRAMES = {'easy': 6, 'normal': 4, 'hard': 3}         # your DASH begun this long, it answers: from right behind it, too late
+HUNT_SHOT_REACT_FRAMES = {'easy': 14, 'normal': 11, 'hard': 8}  # your shot flying this long, it has seen it...
+HUNT_JUMP_SHOT_FRAMES = 10      # ...and it jumps it this long before it lands
+HUNT_TAIL_PX = 170              # once you have hung this near behind it...
+HUNT_TAIL_FRAMES = 75           # ...for this long, it hits back
+HUNT_AIM_FRAMES = 28            # it takes aim this long, seen, before it shoots: time to jump it
 HUNT_LOW_PX, HUNT_LOW_TAP = 64, 7       # what stands this high it hops with a tap this long, not a whole jump
 HUNT_STEP_OFF_PX = 160          # off a ledge with street this far on below, it runs: it jumps only what it must
 HUNT_PASSED_PX = 40             # what it saw ahead that is this much farther off now is behind it: not jumped at
-HUNT_QUICK_TAIL_FRAMES = 40
-HUNT_AIM_FRAMES = 28             # hung on, it turns and takes aim this long, seen, before it shoots: time to jump it
+HUNT_HELI_FROM_DISTRICT = 2     # the Heli Bomber comes in from this one, the Cyber Gun where a chase's does
+# The body and the camera
+HUNT_COIN_PX = 48               # a coin this near you is yours: the droid leaves them
 HUNT_PINNED_FRAMES = 10         # a droid hung in the air against a wall this long is put up on it
 HUNT_WEDGED_FRAMES = 8          # stopped against a ledge's side with no room to hop, you climb onto it after this long...
 HUNT_CLIMB_FRAMES = 14          # ...in this long, as it is drawn
-HUNT_THROW_PX = 12.0            # a clean hit throws the droid on this far a frame, easing off (KNOCKBACK_SHARE)...
-HUNT_THROW_FRAMES = 14          # ...for this long, and leaves you where you are
-HUNT_MARKED_DROIDS = 3          # the marks round it show for the first few of a hunt, to learn by: after that, read its lights
-HUNT_LATE_FRAMES = 14           # its dash back this little before you press DASH, it is too late for it to use on you
-HUNT_BOLT_CLIMB_PX = 9.0        # your shot climbs or drops this fast a frame after a droid in the air, or as fast as meets it...
-HUNT_BOLT_SEEK_PX = 320         # ...from this near...
-HUNT_SHOT_DOWN_VY = 16.0        # ...and knocks it down to the street...
-HUNT_SHOT_DOWN_BLINK = 18       # ...open to a DASH this soon after
-HUNT_BAIT_FRAMES = 120          # a clean DASH this soon after you drew its dash out, or shot it down, ...
-HUNT_BAIT_PIPS = 1              # ...takes this many pips more
-HUNT_SHOT_COOLDOWN = 170        # your shot is back this soon...
-HUNT_JUMP_SHOT_FRAMES = 10      # with no dash to spend on it, a droid that sees your shot jumps it this long before it lands
-HUNT_EASY_MARKED_DROIDS = 5     # ...and for this many of an EASY one
-HUNT_HARD_PIPS = 1              # every droid of a HARD hunt can take this many more
-HUNT_ACE_EVERY = 10             # every tenth droid is the ACE: a new habit with each hit you land, worth double coins...
-HUNT_ACE_PIPS = 3               # ...and this many pips tougher
-HUNT_ACE_SKIN = 'acid'          # the colour no other droid wears
-HUNT_PACE_STEP = 0.05           # each quarry down, the street runs this much faster for you both...
-HUNT_PACE_STEPS = 4             # ...this many times
-HUNT_RISE_PULL_PX = 6.0         # coming up out of a PHASE SHIFT you drift this fast a frame towards an open droid...
-HUNT_RISE_PULL_FROM_PX = 110    # ...that would be this near
-HUNT_FIRST_DROID = {'easy': 0, 'normal': 1, 'hard': 3}      # which of them a hunt at each level begins with
-HUNT_RANKS = ((0, 'D'), (4, 'C'), (8, 'B'), (13, 'A'), (19, 'S'), (28, 'S+'))     # the droids each rank takes
+HUNT_DROID_AT = 700             # px from the screen's left the droid is held...
+HUNT_YOU_AT = 110               # ...unless you would be nearer the edge than this
+HUNT_CAMERA_PX = 22             # the camera moves no faster than this a frame, about the chase's most...
+HUNT_CAMERA_EASE_PX = 1.5       # ...and its pace changes by no more than this from one frame to the next
+# Learning it, and what it pays
+HUNT_CUED = 2                   # until this many are caught, the button for the moment is shown over the droid...
+HUNT_CUE_PX = 300               # ...from this near behind it...
+HUNT_CUE_BLINK = 12             # ...once its blink is this nearly over...
+HUNT_SHOT_CUE_PX = 120          # ...and SHOOT only from here: too near for it to see the shot in time
+HUNT_COINS = 60                 # a droid caught pays this, and the coins you took on the way
+HUNT_RANKS = ((150, 'S+'), (250, 'S'), (400, 'A'), (700, 'B'), (1200, 'C'), (float('inf'), 'D'))      # how far it ran, at most

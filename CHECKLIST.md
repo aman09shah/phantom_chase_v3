@@ -50,7 +50,26 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#70 HUNT without a timer: it ends on health, as the chase does**: built 30 Dec
+- [ ] **#72 In HUNT you cannot tell what is happening, why, or why it ends**: built, to be played, said 30 Dec
+  - Asked: after playing #70: there is enough time now and the droid behaves a little better, but "I don't understand anything that's going on". What
+    does shooting the droid do? Why does it end? In the chase you know what being caught, a laser gate or a burst bulkhead does; here the rules are not
+    the same ones, so it feels random. Someone new would have no chance.
+  - Found: HUNT had grown a rulebook of its own over about twenty rounds of additions (clean hits, baits, rows, habits, quarries, an ACE, droid after
+    droid, your own pips). None of it is in the chase. And #70 was read wrongly: the chase ends when the *droid's* pips run out, so a hunt should too.
+  - Done (this commit): all of that is out. HUNT is one chase from the other side:
+    - One droid, with its six pips. You catch it, or shoot it: one pip. Spikes, gates, pits and the city's guns take them as they do in a chase.
+    - What stuns the Phantom in a chase stuns you: its perfect dash, shot, trap and shield, a laser gate, spikes, a downdraft, bulkhead rubble, the
+      city's guns. Nothing can hurt you.
+    - It ends when its last pip goes, whatever took it. The less far it ran, the better: that is the best kept, and the rank.
+    - HOLD BACK on a laser gate's strip now opens it for you too, as it does for the droid.
+    - Always on the screen: CATCH IT, its pips, how far it has run. Every pip is said ("CAUGHT IT: 5 LEFT"); what stuns you is named over your head
+      for as long as it lasts ("STUNNED: LASER GATE"); the end says why; the card adds up what took its pips, what stunned you, and one thing to try.
+    - One page of rules before a hunt, and in your first two a cue over the droid with the button for the moment.
+    - Old bests counted droids, so they are not shown any more: the first hunt at each level sets a new one.
+  - Known: a good player is done in about 40 s on NORMAL, others in 80 to 130 s. You are stunned 10 to 17 times a minute, which may be too often.
+  - Check: play NORMAL three times. Each time something happens, can you say what and why? Do you know why it ended? Are you stunned too often?
+
+- [ ] **#70 HUNT without a timer: it ends on health, as the chase does**: built 30 Dec, played; no timer stays, whose health it is was put right in #72
   - Asked: after playing step 2: "there just doesn't seem to be enough time to try all the features out". Take the timer out; let a hunt end the way
     the chase does, when health runs out.
   - Taken to mean: in the chase you are the droid and it ends when yours is gone, so here you are the Phantom and it ends when yours is.
@@ -65,7 +84,7 @@ Clearing up: #38.
 - [ ] **#71 An idea for a separate, long-term project**: to discuss, said 30 Dec
   - Asked: what I think of it, whether it exists already, how it could be built, and its pros and cons. Not part of this game.
 
-- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2, the street, played: too little time to try things; step 3, no timer (#70), to be played, said 30 Dec
+- [ ] **#69 HUNT has no foundation yet: it plays like work, not like the chase**: step 1, the controls, played and a little better; step 2, the street, played: too little time to try things; step 3, no timer (#70), played: enough time, but no telling what is going on; step 4, the chase's own rules (#72), to be played, said 30 Dec
   - Asked: after playing it: "still quite bad". The Phantom seems to jump by itself; it is not as responsive or interactive as the chase, and
     has nowhere near as many options as the droid has there; perhaps a step down from the version before, and not improved. There is no one thing to
     fix: "the complete mode is unbuilt", "not even on a foundation", "a whole load of work", like the very early days of the chase.

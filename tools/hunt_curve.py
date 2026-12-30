@@ -12,7 +12,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-LONGEST_S = 600
+LONGEST_S = 240
 
 
 def play(job):
@@ -30,12 +30,12 @@ def play(job):
     while not rules.over and rules.frames < LONGEST_S * 60:
         sim.step(1 / 60, [you(sim), rules.keys(sim)])
         e, p = sim.enemy, sim.seats[1].player
-        how.update(ev[1] for ev in rules.events if isinstance(ev[1], str))
+        how.update(f'{ev[0]} {ev[1]}' if isinstance(ev[1], str) else ev[0] for ev in rules.events if ev[0] != hunt.COIN)
         yours.append(e.vx); its.append(p.vx); gaps.append(p.world_x - e.world_x)
         stuns += e.stunned > 0 and not was
         was = e.stunned
     jerk = [st.mean(abs(b - a) for a, b in zip(v, v[1:])) for v in (yours, its)]
-    return dict(job=job, droids=rules.droids, hits=rules.hits, s=rules.frames / 60, how=how, pace=(st.mean(yours), st.mean(its)),
+    return dict(job=job, got=rules.got(sim), caught=bool(rules.over), hits=rules.hits, s=rules.frames / 60, how=how, pace=(st.mean(yours), st.mean(its)),
                 jerk=jerk, gap=st.median(gaps), near=sum(-300 < g < 800 for g in gaps) / len(gaps), stuns=stuns)
 
 
@@ -55,7 +55,7 @@ def main():
         mean = lambda key: st.mean(x[key] for x in r)       # noqa: E731
         how = sum((x['how'] for x in r), Counter())
         mins = sum(x['s'] for x in r) / 60
-        print(f"{r[0]['job'][0]:7}{r[0]['job'][1]:7} droids {mean('droids'):4.1f} ({min(x['droids'] for x in r)}-{max(x['droids'] for x in r)})"
+        print(f"{r[0]['job'][0]:7}{r[0]['job'][1]:7} it got {st.median(x['got'] for x in r):5.0f} m ({min(x['got'] for x in r)}-{max(x['got'] for x in r)})  caught {sum(x['caught'] for x in r)}/{len(r)}"
               f"  lasts {mean('s'):4.0f} s  hits/min {sum(x['hits'] for x in r) / mins:4.1f}  staggered/min {sum(x['stuns'] for x in r) / mins:4.1f}"
               f"  pace {st.mean(x['pace'][0] for x in r):.1f} v {st.mean(x['pace'][1] for x in r):.1f}"
               f"  jerk {st.mean(x['jerk'][0] for x in r):.2f} v {st.mean(x['jerk'][1] for x in r):.2f}"

@@ -18,17 +18,20 @@ and the person playing it could not say what was happening, why, or why it ended
 chase's rule, not by adding one.** The findings of those rounds are in this file's history.
 
 Checked first, and it outranks them: **does thinking pay?** How far the droid ran before its last pip went, by scripted player
-(`python tools/hunt_curve.py`, 30 Dec with the city's guns in, middle of 9 hunts, less is better):
+(`python tools/hunt_curve.py`, 30 Dec with the armour, the Reversal and the seven moves in, middle of 9 hunts, less is better):
 
 | | Runs and jumps only | Random mashing | DASH only | SHOOT only | Any button that is lit | Does what the cue says | Reads the droid |
 |---|---|---|---|---|---|---|---|
-| EASY | 846 m | 186 m | 381 m | 216 m | 210 m | 129 m | 172 m |
-| NORMAL | 2,030 m | 594 m | 824 m | 491 m | 258 m | 208 m | 296 m |
-| HARD | 2,815 m | 1,226 m | 1,332 m | 1,329 m | 318 m | 298 m | 356 m |
+| EASY | 2,121 m | 870 m | 818 m | 808 m | 305 m | 268 m | 289 m |
+| NORMAL | 0 of 9 caught | 1 of 9 caught | 1,862 m | 1,117 m | 555 m | 595 m | 424 m |
+| HARD | 0 of 9 caught | 0 of 9 caught | 0 of 9 caught | 0 of 9 caught | 778 m | 692 m | 647 m |
 
-1. **How often you are stunned**: 9 to 15 times a minute, against 4 to 10 for the Phantom in a chase. Nobody has yet said whether it is too much.
-2. **It is short once you are good**: 30 to 40 s for the best scripted players on NORMAL, one to three minutes for the rest.
-3. **Pressing whatever is lit is as good as reading the droid.**
+Where fewer than five of nine were caught, a hunt was stopped at four minutes.
+
+1. **How often you are stunned**: 12 to 17 times a minute, against 4 to 10 for the Phantom in a chase. Nobody has yet said whether it is too much.
+2. **It may never end for someone who uses one move**: on NORMAL, DASH alone caught it in 5 hunts of 9 inside four minutes, mashing in 1.
+   The three who use all seven took 55 to 75 s.
+3. **Pressing whatever is lit is nearly as good as reading the droid**: 555 m against 424 m on NORMAL.
 
 ## Aman's verdict
 | Said | Mode | Where it stands |
@@ -37,6 +40,7 @@ Checked first, and it outranks them: **does thinking pay?** How far the droid ra
 | 29 Dec: "a good foundation to work with, still far away from being posted as an update" | Hunt | What the list below is for |
 | 29 Dec, what felt most unlike the chase: "the non-uniform behavior, the randomness", controls that "didn't really feel like they mattered for long", "random actions with no order" | Hunt | The droid's answers have no dice left in them (line 19) |
 | 30 Dec: "why do I get shot out of rage?", "there's no Heli Bomber and Cyber Gun" | Hunt | Lines 15, 18 and 19 said Same because the code was there. **A line is Same only once it has been counted in play**: the numbers below now count it |
+| 30 Dec: runs are short, NORMAL "felt like easy", three controls are "boring, repetitive, flat" | Hunt | More armour, a Reversal, and seven moves. **To be played** |
 | 30 Dec: "I don't understand anything that's going on", "no uniformity in the rules", no telling why it ends | Hunt | Its own rulebook taken out; every pip, stun and ending is named. **To be played again** |
 
 ## Movement and physics
@@ -54,7 +58,7 @@ Checked first, and it outranks them: **does thinking pay?** How far the droid ra
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
 | 8 | What you want | Get as far as you can | Catch it before it gets far | Mirrored |
-| 9 | What ends it | The droid's pips run out | The droid's pips run out | Same |
+| 9 | What ends it | The droid's pips run out: six, and what armour is bought | The droid's pips run out: six, and one, two or three of armour on EASY, NORMAL and HARD | Same |
 | 10 | Risk that pays | The perfect dash, leaving it late | Going for it while its dash is ready, or waiting for it to be spent | Mirrored, and thinner |
 | 11 | It gets harder | New threats, faster street | The same ones, in the same places, for you both | Same |
 
@@ -70,9 +74,9 @@ Checked first, and it outranks them: **does thinking pay?** How far the droid ra
 ## Threats
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running; PHASE SHIFT is yours to steer | Mirrored |
-| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The two guns, from about 50 and 110 m, at the droid; a shot it jumps flies on at you. No ambush or split | Same, and sooner, but for the ambush and the split |
-| 19 | The other one hits back | The droid's blaster, trap, shield and perfect dash stun the Phantom | They stun you, by fixed rules, its shot aimed first where you can see it, and never in your RAGE, which it answers with its dash. It has no Reversal | Same, but for the Reversal |
+| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, each on a button and a clock of its own; PHASE SHIFT is yours to steer | Mirrored |
+| 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The two guns, from about 50 and 110 m, at the droid; a shot it jumps flies on at you. The ambush and the split are yours, for a meter that pips and coins fill | Same, and sooner; the set pieces are mirrored |
+| 19 | The other one hits back | The droid's blaster, trap, shield and perfect dash stun the Phantom | They stun you, by fixed rules, its shot aimed first where you can see it, and never in your RAGE, which it answers with its dash. Its Reversal fills with time and turns on you when it sees you near; it gains on you half as fast as on the chase's Phantom, which slips ahead when passed | Same |
 
 ## Feel
 | | Essential | Chase | Hunt | |
@@ -86,7 +90,7 @@ Checked first, and it outranks them: **does thinking pay?** How far the droid ra
 ## Screen and sound
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 25 | What you are told | Pips, dash, ammo, distance, score, coins | CATCH IT, the droid's pips, how far it has run, your three moves | Mirrored |
+| 25 | What you are told | Pips, dash, ammo, distance, score, coins | CATCH IT, the droid's pips, its Reversal, how far it has run, your seven moves | Mirrored |
 | 26 | The music | Its own in each district | Its own in each district | Same: missing until 29 Dec, found by this sheet |
 | 27 | Sounds | Its own for each event | The chase's, none of its own | Missing |
 
@@ -105,18 +109,18 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 6.5 to 7.2 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 6.9 to 7.5 |
-| Usual gap between them, px | 179 to 240 | 197 to 642 |
-| Time both are on the screen | 68% to 79% | 76% to 100% |
-| Time the droid is in the air | 34% to 67% | 29% to 32% |
-| Droid's dashes a minute | 1 to 12 | 5 to 11 |
-| Phantom's hits a minute | 4.2 to 4.7 | 2.3 to 12.2 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 8.5 to 15.1 |
-| Time the one you play cannot act | 0% | 17% to 20% |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 32 to 40 |
-| Laser gates, Cyber Gun shots and bombs met, a minute | 1.4 to 2.9 | 11.6 to 16.1 |
-| Longest quiet spell between them, seconds | 8 to 13 | 5 to 7 |
+| Droid's speed, px a frame | 5.7 to 7.1 | 6.6 to 7.6 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 6.8 to 7.7 |
+| Usual gap between them, px | 179 to 240 | 157 to 2300 |
+| Time both are on the screen | 68% to 79% | 49% to 99% |
+| Time the droid is in the air | 34% to 67% | 30% to 33% |
+| Droid's dashes a minute | 1 to 12 | 3 to 15 |
+| Phantom's hits a minute | 4.2 to 4.7 | 0.6 to 13.6 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 5.3 to 16.9 |
+| Time the one you play cannot act | 0% | 19% to 22% |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 31 to 43 |
+| Laser gates, Cyber Gun shots and bombs met, a minute | 1.4 to 2.9 | 11.5 to 16.0 |
+| Longest quiet spell between them, seconds | 8 to 13 | 8 |
 <!-- /numbers -->
 
 ## In pictures

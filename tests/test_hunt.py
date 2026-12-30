@@ -8,17 +8,19 @@ import pytest
 
 from phantom.headless import game
 from phantom.nulls import NO_KEYS
-from phantom.players.hunters import BACK, DASH, JUMP, SHOOT, TRICK, Hunter
+from phantom.players.hunters import BACK, DASH, JUMP, KEY, SHOOT, Hunter
 from phantom.runner import make_sim
 from phantom_chase import bots, districts, hunt, hunt_game
 from phantom_chase.render import text_surface
-from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_COINS, HUNT_CUED, HUNT_CUE_PX, HUNT_KEPT_FRAMES,
-                                  HUNT_RANKS, HUNT_RIFT_FRAMES, HUNT_RIFT_PAST_PX, HUNT_RISE_FRAMES,
-                                  HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES, PHANTOM_BASE_SPEED, RAGE_FRAMES,
-                                  PLAYER_PIPS, PX_PER_M)
+from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, DASH_DURATION, DIFFICULTIES, HUNT_AIM_FRAMES, HUNT_AMBUSH_AHEAD_PX,
+                                  HUNT_AMBUSH_GONE_FRAMES, HUNT_COINS, HUNT_CUED, HUNT_CUE_PX, HUNT_KEPT_FRAMES, HUNT_KIT,
+                                  HUNT_POWER, HUNT_POWER_COIN, HUNT_POWER_PIP, HUNT_RANKS, HUNT_REVERSAL_PX, HUNT_REVERSAL_S,
+                                  HUNT_RIFT_FRAMES, HUNT_RIFT_PAST_PX, HUNT_RISE_FRAMES, HUNT_TAIL_FRAMES, HUNT_TAIL_PX,
+                                  PHANTOM_BASE_SPEED, PLAYER_PIPS, PX_PER_M, RAGE_FRAMES, REVERSAL_FRAMES, REVERSAL_STRIKES,
+                                  SPLIT_FRAMES, SUPER_CHARGE)
 
 Seat = game.Seat
-FPS = 60
+FPS, PIPS = 60, hunt.pips('normal')
 
 
 def _hunt(level='normal', seed=5):
@@ -35,7 +37,7 @@ def _hunt(level='normal', seed=5):
 def _ready(e):
     """Every move of yours, ready."""
     e.pounce_cooldown = e.fireball_cooldown = e.ability_cooldown = e.shot_charge = 0
-    e.ability_cycle_timer = HUNT_TRICK_FRAMES
+    e.cool, e.power = dict.fromkeys(hunt.TRICKS, 0), HUNT_POWER
 
 
 def _clear(sim):
@@ -89,7 +91,7 @@ def test_a_touch_takes_one_pip_and_throws_you_back():
     p = sim.seats[1].player
     told = _touch(sim)
     assert [ev[:2] for ev in told] == [(hunt.HIT, 'phantom')]
-    assert p.health == PLAYER_PIPS - 1 == sim.rules.health and p.invincible > 0
+    assert p.health == PIPS - 1 == sim.rules.health and p.invincible > 0
     assert sim.enemy.stunned > 0 and not sim.rules.stuns        # the recoil of your own catch: not something it did
 
 
@@ -102,7 +104,7 @@ def test_a_dash_catches_it_when_its_own_is_spent_and_not_when_it_dashes_clear(up
     for f in range(40):
         _clear(sim)
         told += [ev[0] for ev in _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim))]
-    assert (told.count(hunt.HIT), PLAYER_PIPS - p.health) == ((0, 0) if up else (1, 1))
+    assert (told.count(hunt.HIT), PIPS - p.health) == ((0, 0) if up else (1, 1))
     assert not up or hunt.CLEAR in told or hunt.STUN in told    # and it is told why
 
 
@@ -117,7 +119,7 @@ def test_your_shot_takes_a_pip_if_it_does_not_see_it_in_time():
             e.attack_cooldown = 9
             out += [ev[1] for ev in _step(sim, *([SHOOT] if f < 2 else []),
                                           droid=NO_KEYS if still else sim.rules.keys(sim)) if ev[0] == hunt.HIT]
-        assert p.health == PLAYER_PIPS - len(out)
+        assert p.health == PIPS - len(out)
         return out
     assert told(90) == ['phantom_shot'] == told(260, still=True)
     assert told(260) == []                                      # from here it jumps it
@@ -188,6 +190,12 @@ def _bomb(sim):
     return [(set(), set())] * 8
 
 
+def _reversal(sim):
+    _put(sim, 120)
+    sim.seats[1].super_charge = SUPER_CHARGE
+    return [(set(), {bots.BOMB})] * 2 + [(set(), set())] * 30 + [(set(), set())] * REVERSAL_FRAMES
+
+
 def _shield(sim):
     _, p = _put(sim, 30, dash_ready=False)
     p.shield_timer = 300
@@ -196,7 +204,8 @@ def _shield(sim):
 
 @pytest.mark.parametrize('why, scene', (
     ('perfect', _perfect), ('shot', _shot), ('trap', _trap), ('gate', _gate), ('rubble', _rubble),
-    ('spikes', _spikes), ('downdraft', _downdraft), ('gun', _gun), ('bomb', _bomb), ('shield', _shield)))
+    ('spikes', _spikes), ('downdraft', _downdraft), ('gun', _gun), ('bomb', _bomb),
+    ('reversal', _reversal), ('shield', _shield)))
 def test_whatever_stuns_the_phantom_in_a_chase_stuns_you_and_is_named(why, scene):
     H = _shell('idle', 3)
     H._advance_round(1 / 60)
@@ -263,11 +272,11 @@ def test_the_street_takes_its_pips_and_can_finish_it():
 def test_a_hunt_is_over_when_its_last_pip_goes_and_not_before():
     sim = _hunt()
     _settle(sim)
-    for left in range(PLAYER_PIPS - 1, -1, -1):
+    for left in range(PIPS - 1, -1, -1):
         assert sim.rules.over is None
         _touch(sim)
         assert sim.rules.health == left
-    assert sim.rules.over == 'caught' and sim.rules.took == {'phantom': PLAYER_PIPS}
+    assert sim.rules.over == 'caught' and sim.rules.took == {'phantom': PIPS}
 
 
 def test_no_clock_ends_a_hunt_and_nothing_done_to_you_does():
@@ -290,7 +299,7 @@ def test_a_heal_gives_the_droid_pips_back_and_is_told():
     _touch(sim)
     p.health += 1
     assert hunt.HEAL in [ev[0] for ev in _step(sim)]
-    assert sim.rules.health == PLAYER_PIPS
+    assert sim.rules.health == PIPS
 
 
 # ---- it is the chase ------------------------------------------------------------------------------
@@ -338,52 +347,161 @@ def test_your_dash_gains_as_much_as_the_droids_does():
     assert gain(True) == pytest.approx(gain(False), rel=0.06)
 
 
-def test_the_tricks_come_in_the_order_the_chase_uses_them():
-    sim = _hunt()
-    done = []
-    for _ in range(4):
-        _ready(sim.enemy)
-        sim.enemy.current_ability = None
-        named = hunt.next_trick(sim.enemy)
-        sim.enemy.stunned = 0
-        _step(sim, TRICK)
-        assert sim.enemy.telegraph == named                 # what the HUD called it is what it does
-        done.append(named)
-        sim.enemy.interrupt()
-        _step(sim)
-    cycle = game.ChaserEnemy.ABILITY_CYCLE
-    assert done == [cycle[k % len(cycle)] for k in range(4)]
-
-
-def test_holdback_and_trick_pass_on_to_the_next_without_doing_one():
+def _power(move, gap=250, droid=False, dash_ready=False, frames=0):
+    """AMBUSH or SPLIT, asked for *gap* px behind the droid with the meter full."""
     sim = _hunt()
     _settle(sim)
-    e, seen = sim.enemy, []
-    for _ in range(4):
-        e.ability_cycle_timer = HUNT_TRICK_FRAMES
-        seen.append(hunt.next_trick(e))
-        _step(sim, pygame.K_LEFT, TRICK)
+    e, p = _put(sim, gap, dash_ready=dash_ready)
+    e.power, p.can_shoot, p.can_trap = HUNT_POWER, False, False
+    told = _step(sim, KEY[move])
+    for _ in range(frames):
+        _clear(sim)
+        told += _step(sim, droid=sim.rules.keys(sim) if droid else NO_KEYS)
+    return sim, e, p, told
+
+
+def test_an_ambush_puts_you_ahead_of_the_droid_running_at_it_and_catches_one_that_does_nothing():
+    sim, e, p, told = _power('ambush', frames=HUNT_AMBUSH_GONE_FRAMES)
+    assert (hunt.POWER, 'ambush') in [ev[:2] for ev in told] and e.power < HUNT_POWER
+    assert e.active and e.ambushing and e.facing == -1 and abs(e.world_x - p.world_x - HUNT_AMBUSH_AHEAD_PX) < 60
+    for _ in range(60):
+        _clear(sim)
+        told += _step(sim)
+    assert [ev[1] for ev in told if ev[0] == hunt.HIT] == ['phantom'] and not sim.rules.stuns
+    for _ in range(120):                                    # and then it is a chase again
+        _clear(sim)
         _step(sim)
-        assert e.telegraph is None and e.current_ability is None and hunt.trick_ready(e)
-    assert seen == [e.ABILITY_CYCLE[k % len(e.ABILITY_CYCLE)] for k in range(4)]
+    assert not e.ambushing and e.facing == 1 and e.world_x < p.world_x
 
 
-def test_a_trick_is_never_the_one_you_did_last():
+@pytest.mark.parametrize('ready', (False, True))
+def test_the_droid_dashes_through_an_ambush_or_with_that_spent_jumps_it(ready):
+    sim, e, p, told = _power('ambush', droid=True, dash_ready=ready, frames=HUNT_AMBUSH_GONE_FRAMES)
+    dashed, high, street = False, 0.0, p.y
+    for _ in range(70):
+        _clear(sim)
+        told += _step(sim, droid=sim.rules.keys(sim))
+        dashed |= p.dash_timer > 0
+        high = max(high, street - p.y)
+    assert dashed is ready and (high > 60) is not ready and p.health == PIPS
+    assert e.world_x < p.world_x
+
+
+def test_a_split_hunts_the_droid_beside_you_for_as_long_as_the_chases_does():
+    sim, e, p, told = _power('split')
+    assert (hunt.POWER, 'split') in [ev[:2] for ev in told] and sim.echo is not None and e.power < HUNT_POWER
+    took, frames = 0, 0
+    while sim.echo is not None:
+        _clear(sim)
+        e.world_x = p.world_x - 900                         # you, out of it: what is caught, it caught
+        p.invincible, was = 0, sim.rules.health
+        _step(sim)
+        took += was - sim.rules.health
+        p.health = sim.rules.health = PIPS
+        frames += 1
+        assert frames < 2 * SPLIT_FRAMES
+    assert took >= 1 and frames > SPLIT_FRAMES / 2
+
+
+def test_the_meter_is_filled_by_the_pips_you_take_and_the_coins_and_not_by_the_citys():
     sim = _hunt()
     _settle(sim)
-    e, last = sim.enemy, None
-    for passes in (0, 1, 2, 3, 1, 2):
-        for _ in range(passes):
-            _step(sim, pygame.K_LEFT, TRICK)
-            _step(sim)
-            assert hunt.next_trick(e) != last
-        _ready(e)
-        named = hunt.next_trick(e)
-        _step(sim, TRICK)
-        assert e.telegraph == named != last
-        last = named
+    e, p = sim.enemy, sim.seats[1].player
+    e.power = 0
+    assert not any(hunt.ready(e, move) for move in hunt.POWERS)
+    _touch(sim)
+    assert e.power == HUNT_POWER_PIP
+    e, p = _put(sim, 300)
+    e.stunned = 0
+    sim.world.coins = [game.Coin(e.world_x + e.vx, e.y - e.height / 2)]
+    _step(sim)
+    assert e.power == HUNT_POWER_PIP + HUNT_POWER_COIN
+    _put(sim, 700, dash_ready=False)
+    sim.world.lasers = [game.LaserGate(p.world_x + 40)]
+    for _ in range(10):
+        _step(sim)
+    assert sim.rules.took['laser_gate'] == 1 and e.power == HUNT_POWER_PIP + HUNT_POWER_COIN
+
+
+def test_each_trick_has_a_clock_of_its_own():
+    sim = _hunt()
+    _settle(sim)
+    e, _ = _put(sim, 600)
+    _ready(e)
+    for trick in hunt.TRICKS:
+        _step(sim, KEY[trick])
+        assert e.cool[trick] > 0 and not hunt.ready(e, trick)
         e.interrupt()
+        e.world_x, e.phase_shift_active = sim.seats[1].player.world_x - 600, False
         _step(sim)
+
+
+# ---- the droid's Reversal -----------------------------------------------------------------------------
+def _turned(near=True, hidden=False, frames=20):
+    sim = _hunt()
+    _settle(sim)
+    seat, told = sim.seats[1], []
+    seat.super_charge = SUPER_CHARGE
+    for _ in range(frames):
+        if seat.hunt <= 0:
+            e, p = _put(sim, HUNT_REVERSAL_PX - 60 if near else HUNT_REVERSAL_PX + 120, dash_ready=False)
+            p.can_shoot = p.can_trap = False
+            e.attack_cooldown = 9
+            if hidden:
+                e.current_ability, e.stealth_active, e.ability_timer = 'stealth', True, 60
+        _clear(sim)
+        told += _step(sim, droid=sim.rules.keys(sim))
+    return sim, told
+
+
+def test_the_droids_reversal_turns_on_you_once_you_are_near_and_it_sees_you():
+    sim, told = _turned()
+    assert hunt.TURNED in [ev[0] for ev in told] and sim.enemy.fleeing > 0 and sim.enemy.world_x > sim.seats[1].player.world_x
+    for held in ({'near': False}, {'hidden': True}):
+        sim, told = _turned(**held)
+        assert hunt.TURNED not in [ev[0] for ev in told] and sim.enemy.fleeing <= 0, held
+
+
+def test_a_reversal_you_do_nothing_about_strikes_you_and_ends_with_you_behind_it_again():
+    sim, told = _turned()
+    e, p, health = sim.enemy, sim.seats[1].player, sim.rules.health
+    for _ in range(REVERSAL_FRAMES + 10):
+        _clear(sim)
+        e.pounce_cooldown = 99
+        told += _step(sim, BACK, droid=sim.rules.keys(sim))
+        if e.fleeing <= 0:
+            break
+    assert [ev[1] for ev in told if ev[0] == hunt.STRUCK] == list(range(1, REVERSAL_STRIKES + 1))
+    assert sim.rules.stuns == {'reversal': 1} and e.world_x < p.world_x and sim.rules.health == health
+    assert sim.seats[1].super_charge < SUPER_CHARGE
+
+
+def test_dashing_away_as_it_comes_gets_you_out_of_a_reversal_and_running_on_does_not():
+    def strikes(dashes):
+        sim, told = _turned()
+        e = sim.enemy
+        e.pounce_cooldown = 0
+        for _ in range(REVERSAL_FRAMES + 10):
+            _clear(sim)
+            near = e.world_x - sim.seats[1].player.world_x < 130
+            told += _step(sim, *([DASH] if dashes and near else []), droid=sim.rules.keys(sim))
+            if e.fleeing <= 0:
+                break
+        return sum(ev[0] == hunt.STRUCK for ev in told)
+    assert strikes(True) < strikes(False) == REVERSAL_STRIKES
+
+
+@pytest.mark.parametrize('level', DIFFICULTIES)
+def test_the_reversal_fills_in_the_time_it_says_and_the_droid_has_the_pips_its_armour_gives(level):
+    sim = _hunt(level)
+    p, seat = sim.seats[1].player, sim.seats[1]
+    assert p.health == p.max_health == hunt.pips(level) == PLAYER_PIPS + ARMOR_PIPS_PER_LEVEL * HUNT_KIT[level].get('armor_level', 0)
+    seat.super_charge = 0.0
+    for _ in range(FPS):
+        _put(sim, 900)
+        _clear(sim)
+        _step(sim)
+    assert seat.super_charge == pytest.approx(SUPER_CHARGE / HUNT_REVERSAL_S[level], rel=0.05)
 
 
 def test_a_droid_with_a_trap_throws_it_once_you_have_hung_on_and_not_before():
@@ -429,7 +547,7 @@ def test_a_droid_that_cannot_see_you_does_not_count_you_on_its_tail():
 
 
 def _dived(droid_dash, up_at, high=0):
-    """You dive 200 px behind a droid and come up with TRICK once it is *up_at* px ahead: the pips it lost."""
+    """You dive 200 px behind a droid and come up with PHASE SHIFT once it is *up_at* px ahead: the pips it lost."""
     sim = _hunt()
     _settle(sim)
     e, p = _put(sim, 200, droid_dash)
@@ -444,7 +562,7 @@ def _dived(droid_dash, up_at, high=0):
         p.dash_cooldown = 0 if droid_dash and not p.dash_timer else 999
         now = up_at is not None and not pressed and p.world_x - e.world_x <= up_at
         pressed = pressed or now
-        _step(sim, *([TRICK] if now else []), droid=sim.rules.keys(sim))
+        _step(sim, *([KEY['phase_shift']] if now else []), droid=sim.rules.keys(sim))
         if not e.phase_shift_active:
             break
     return pips - p.health
@@ -484,7 +602,7 @@ def test_a_phase_shift_comes_up_where_its_marker_said():
             _step(sim, BACK)
         if walled:
             wall(sim, e.world_x + e.vx * HUNT_RISE_FRAMES)
-        _step(sim, BACK, TRICK)
+        _step(sim, BACK, KEY['phase_shift'])
         said, last, steps = e.world_x + e.vx * HUNT_RISE_FRAMES + e.rift_off, e.world_x, []
         while e.buried:
             _step(sim)                                      # HOLDBACK let go: it makes no odds now
@@ -503,7 +621,7 @@ def test_coming_up_breaks_the_wall_that_stands_there_and_a_wall_does_not_move_th
         _step(sim, BACK)
     x = p.world_x + p.vx * HUNT_RISE_FRAMES                 # a wall just where it will be
     sim.world.obstacles.append(game.Obstacle(x, game.GROUND_Y, 'barrier'))
-    _step(sim, BACK, TRICK)
+    _step(sim, BACK, KEY['phase_shift'])
     assert abs(e.mark_at - p.world_x - (e.rise_at - x)) < 25                     # where it was drawn, against the droid
     while e.buried:
         _step(sim)
@@ -706,7 +824,7 @@ def test_the_droid_jumps_the_cyber_guns_shot_and_what_it_jumps_is_yours_to_jump(
         e.attack_cooldown = 9
         near = any(0 < s['wx'] - e.world_x < 130 for s in sim.cyber_gun.projectiles)
         _step(sim, *([JUMP] if jumps and near else []), droid=sim.rules.keys(sim))
-    assert p.health == PLAYER_PIPS and sim.rules.stuns == ({} if jumps else {'gun': 1})
+    assert p.health == PIPS and sim.rules.stuns == ({} if jumps else {'gun': 1})
 
 
 def test_the_droid_holds_back_from_the_heli_bombers_ring():
@@ -722,7 +840,7 @@ def test_the_droid_holds_back_from_the_heli_bombers_ring():
         held += bool(keys[bots.BACK])
         _step(sim, droid=keys)
         bomb.update(p, sim.particles, sim.sound, 0) if not sim.heli_bomber.active and bomb not in sim.heli_bomber.bombs else None
-    assert held and p.health == PLAYER_PIPS
+    assert held and p.health == PIPS
 
 
 @pytest.mark.parametrize('near, ready, dashes', ((True, True, True), (True, False, False), (False, True, False)))
@@ -740,7 +858,7 @@ def test_the_droid_dashes_a_laser_gate_with_you_on_its_tail_and_holds_back_on_it
         held |= keys[bots.BACK]
         _step(sim, droid=keys)
         dashed |= p.dash_timer > 0
-    assert (dashed, held) == (dashes, not dashes) and p.world_x > gate.x and p.health == PLAYER_PIPS
+    assert (dashed, held) == (dashes, not dashes) and p.world_x > gate.x and p.health == PIPS
 
 
 def test_a_pip_you_take_does_not_put_the_cyber_gun_off_for_good():
@@ -751,10 +869,10 @@ def test_a_pip_you_take_does_not_put_the_cyber_gun_off_for_good():
     for f in range(30 * FPS):
         _clear(sim)
         if f % (6 * FPS) == 0:
-            _touch(sim, pips=PLAYER_PIPS)
+            _touch(sim, pips=PIPS)
         was = len(gun.projectiles)
         _step(sim)
-        sim.seats[1].player.health = sim.rules.health = PLAYER_PIPS
+        sim.seats[1].player.health = sim.rules.health = PIPS
         fired += len(gun.projectiles) > was
     assert fired >= 2
 
@@ -772,7 +890,8 @@ def test_you_never_leave_the_ground_by_yourself(seed):
 
 
 @pytest.mark.parametrize('key, acts', ((JUMP, lambda e: e.vy < -5), (DASH, lambda e: e.pouncing),
-                                       (SHOOT, lambda e: e.fireballs), (TRICK, lambda e: e.current_ability)))
+                                       (SHOOT, lambda e: e.fireballs),
+                                       *((KEY[trick], lambda e, trick=trick: e.current_ability == trick) for trick in hunt.TRICKS)))
 def test_every_move_answers_the_press(key, acts):
     sim = _hunt()
     _settle(sim)
@@ -862,20 +981,21 @@ def test_a_coin_is_yours():
     assert [ev[0] for ev in events] == [hunt.COIN] and sim.rules.coins == 1
 
 
-@pytest.mark.parametrize('move, ready, key', (('dash', hunt.dash_ready, DASH), ('trick', hunt.trick_ready, TRICK)))
-def test_a_move_pressed_as_a_stun_ends_is_made(move, ready, key):
+@pytest.mark.parametrize('move', hunt.MOVES)
+def test_a_move_pressed_as_a_stun_ends_is_made(move):
     sim = _hunt()
     _settle(sim)
     e, _ = _put(sim, 400)
     _ready(e)
     e.stunned = HUNT_KEPT_FRAMES - 3
-    assert not ready(e)
-    _step(sim, key)
-    done = False
+    assert not hunt.ready(e, move)
+    _step(sim, KEY[move])
+    done = {'dash': lambda: e.pouncing, 'shoot': lambda: e.fireballs, 'ambush': lambda: e.gone, 'split': lambda: sim.echo}
+    made = False
     for _ in range(HUNT_KEPT_FRAMES):
         _step(sim)
-        done = done or bool(e.pouncing if move == 'dash' else e.telegraph or e.current_ability)
-    assert done
+        made = made or bool(done.get(move, lambda: e.current_ability == move)())
+    assert made
 
 
 @pytest.mark.parametrize('level', DIFFICULTIES)
@@ -888,7 +1008,7 @@ def test_a_droid_with_its_dash_dodges_yours_unless_you_are_right_behind_it(level
         for f in range(40):
             _clear(sim)
             _step(sim, *([DASH] if f < 2 else []), droid=sim.rules.keys(sim))
-        return PLAYER_PIPS - p.health
+        return hunt.pips(level) - p.health
     assert all(met(gap) == 0 for gap in (95, 125, 155))
 
 
@@ -1031,11 +1151,11 @@ def test_the_pips_on_the_screen_are_the_ones_it_has_and_the_distance_the_one_it_
     monkeypatch.setattr(hunt_game, 'text_surface', lambda s, *a: words.append(s) or text_surface(s, *a))
     p = H.sim.seats[1].player
     p.world_x = H.sim.rules.start + 321 * PX_PER_M + 1
-    for pips in range(PLAYER_PIPS + 1):
+    for pips in range(PIPS + 1):
         p.health = pips
         drawn.clear()
         H._draw_goal(game.screen)
-        assert (drawn.count('pip'), drawn.count('gone')) == (pips, PLAYER_PIPS - pips)
+        assert (drawn.count('pip'), drawn.count('gone')) == (pips, PIPS - pips)
     assert H.sim.rules.got(H.sim) == 321 and any('321 m' in w for w in words)
 
 
@@ -1062,11 +1182,11 @@ def test_what_you_are_after_never_covers_the_heli_bomber():
 def test_the_page_before_a_hunt_gives_the_number_of_pips_and_every_line_fits():
     H = _shell('idle', 3)
     page = H.rules_page()
-    assert str(PLAYER_PIPS) in page[0][0]
+    assert str(PIPS) in page[0][0]
     for _, _, lines in page:
         assert all(text_surface(line, 25, (255, 255, 255)).get_width() <= (hunt_game.INTRO_W - 60) // 2 - 60 for line in lines)
-    wide = (hunt_game.INTRO_W - 60) // len(hunt_game.MOVES)
-    assert all(text_surface(does, 23, (255, 255, 255)).get_width() <= wide - 16 for *_, does in hunt_game.MOVES)
+    wide = (hunt_game.INTRO_W - 60) // hunt_game.INTRO_ROW
+    assert all(text_surface(does, 22, (255, 255, 255)).get_width() <= wide - 8 for *_, does in hunt_game.MOVES)
 
 
 def test_the_card_holds_the_longest_it_can_be_asked_to_say():
@@ -1089,19 +1209,36 @@ def test_a_new_district_brings_its_own_music_as_the_chases_does(monkeypatch):
     assert played == [second.music]
 
 
-def test_no_pad_control_does_two_things_in_a_hunt_and_every_move_has_one():
+@pytest.mark.parametrize('bound', ({}, {'dash': 'lb'}, {'jump': 'y', 'shoot': 'b'}, {'holdback': 'lt', 'dash': 'rb'}))
+def test_no_pad_control_does_two_things_in_a_hunt_and_every_move_has_one(bound):
     H = _shell()
+    H.input.pad_bindings = {**game.pad.PAD_DEFAULTS, **bound}
     controls = [c for cs in H.pad_controls().values() for c in cs]
-    assert len(controls) == len(set(controls))
-    assert all(H.pad_controls()[action] for _, _, action, _, _ in hunt_game.MOVES)
+    assert len(controls) == len(set(controls)) and 'start' not in controls
+    assert all(H.pad_controls()[move] for move in hunt.MOVES)
+    assert all(H.pad_controls()[action][0] == control for action, control in bound.items())
 
 
-def test_the_keys_the_shell_sends_are_the_ones_the_phantom_reads():
-    H = hunt_game.build_hunt(game)()
-    for action, want in (('jump', 'jump'), ('dash', 'dash'), ('shoot', 'shoot'), ('super', 'trick'), ('holdback', 'back')):
-        pad = hunt.HuntPad.read(bots.Held({H.SIM_KEY[action]}))
-        assert getattr(pad, want), action
-    assert SHOOT == H.SIM_KEY['shoot']
+@pytest.mark.parametrize('bound', ({}, {'dash': pygame.K_e}, {'shoot': pygame.K_q, 'jump': pygame.K_c}))
+def test_no_key_does_two_things_in_a_hunt_whatever_the_player_has_bound(bound, monkeypatch):
+    H = _shell()
+    H.input.bindings = {**game.DEFAULT_BINDINGS, **bound}
+    keys = {**H.key_controls(), **{action: H.input.bindings[action] for action in game.ACTIONS}}
+    assert set(keys) == {*hunt.MOVES, 'jump', 'holdback'} and len(set(keys.values())) == len(keys)
+    for move, key in keys.items():                          # pressed, it is that move and no other
+        monkeypatch.setattr(pygame.key, 'get_pressed', lambda key=key: game.ActionKeys({key}))
+        read = hunt.HuntPad.read(game.ActionKeys(H.held_keys()))
+        got = {*read.asked, *(['jump'] if read.jump else []), *(['holdback'] if read.back else [])}
+        assert got == {move}
+
+
+@pytest.mark.parametrize('move', hunt.MOVES)
+def test_a_move_pressed_while_the_world_holds_a_beat_is_not_lost(move):
+    H = _shell('idle', 3)
+    H.seat_keys = lambda people_only=False: [game.ActionKeys({H.SIM_KEY[move]} if people_only else ()), None]
+    H._latch()
+    H._latch()
+    assert H._take_latched(H.seat_keys())[0][H.SIM_KEY[move]]
 
 
 def test_no_move_is_lit_while_you_are_staggered():
@@ -1135,23 +1272,29 @@ def test_every_move_fits_on_its_tile_and_the_tiles_on_the_screen():
     tiles = list(H.move_tiles().values())
     assert tiles[0].left >= 0 and tiles[-1].right <= game.WIDTH and tiles[-1].bottom <= game.HEIGHT
     assert all(a.right < b.left for a, b in zip(tiles, tiles[1:]))
-    widest = max(hunt_game.text_surface(word, 28, hunt_game.WHITE).get_width() for word, _ in hunt_game.TRICKS.values())
-    assert widest < H.TILE_W - 60
+    for device in (hunt_game.KEYBOARD, 'xbox', 'playstation', 'nintendo'):
+        if device != hunt_game.KEYBOARD:
+            H._button = lambda i, move, family=device: game.pad.label(H.pad_controls()[move][0], family)
+        for move, word, *_ in hunt_game.MOVES:
+            for said in {word, 'COMING UP'} if move == 'phase_shift' else {word}:
+                key, kw, px = H.tile_words(move, said)
+                assert px >= 17 and key.get_width() < kw and text_surface(said, px, hunt_game.WHITE).get_width() + kw + 14 <= H.TILE_W, (device, move)
 
 
 def test_the_cue_names_the_move_that_answers_what_is_there():
-    def cue(gap=100, ready=True, shot=True, trick=True, aim=0, up=0):
+    def cue(gap=100, ready=True, shot=True, moves=hunt.MOVES, aim=0, up=0):
         sim = _hunt()
         _settle(sim)
         e, p = _put(sim, gap, dash_ready=ready)
         _ready(e)
         p.y, p.aiming = p.y - up, aim
         e.fireball_cooldown = 0 if shot else 60
-        e.ability_cycle_timer = HUNT_TRICK_FRAMES if trick else 0
+        e.cool = {trick: 0 if trick in moves else 99 for trick in hunt.TRICKS}
+        e.power = HUNT_POWER if set(moves) & set(hunt.POWERS) else 0
         return hunt.cue(e, p)
-    assert cue(ready=False) == 'dash' and cue() == 'shoot' and cue(shot=False) == 'trick'
-    assert cue(shot=False, trick=False) is None and cue(aim=20) == 'jump'
-    assert cue(ready=False, up=120, shot=False, trick=False) is None and cue(gap=HUNT_CUE_PX + 50) is None
+    assert cue(ready=False) == 'dash' and cue() == 'shoot' and cue(shot=False) == 'stealth'
+    assert cue(shot=False, moves=('split',)) == 'split' and cue(shot=False, moves=()) is None and cue(aim=20) == 'jump'
+    assert cue(ready=False, up=120, shot=False, moves=('ambush',)) == 'ambush' and cue(ready=False, up=120, shot=False, moves=()) is None and cue(gap=HUNT_CUE_PX + 50) is None
 
 
 def test_under_the_street_the_cue_says_come_up_only_if_it_cannot_dash_clear():
@@ -1166,7 +1309,7 @@ def test_under_the_street_the_cue_says_come_up_only_if_it_cannot_dash_clear():
             p.dash_cooldown = 0 if lit else 999
             _step(sim)
             said.add(hunt.cue(e, p))
-        assert ('trick' in said) is not lit
+        assert ('phase_shift' in said) is not lit
 
 
 def test_the_cues_are_for_your_first_hunts(monkeypatch):

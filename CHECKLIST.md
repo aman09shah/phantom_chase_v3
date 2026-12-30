@@ -50,6 +50,34 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
+- [ ] **#76 HUNT is too short and NORMAL feels like EASY**: built, to be played, said 30 Dec
+  - Asked: runs are a little short; NORMAL felt like easy; put the difficulty up a bit.
+  - Done (this commit), with what a person buys in the chase's own shop, and no rule of HUNT's own:
+    - The droid wears armour: 7 pips on EASY, 8 on NORMAL, 9 on HARD (it had 6 on all three). Its blaster holds two shots on NORMAL now.
+    - Its Reversal (#77) costs you time as well.
+    - A good scripted player now takes about 35 s on EASY, 55 to 75 s on NORMAL and 75 to 110 s on HARD. It was about 30 to 40 s on NORMAL.
+    - Ranks moved with it: S+ within 200 m, S 350, A 550, B 900, C 1,500. Your bests start again, as they were set against a droid with six pips.
+  - Known: whoever leans on one move, or mashes, now rarely catches it on NORMAL at all. EASY is for them, and it can still be caught there.
+  - Check: is NORMAL a fight now? Is EASY still easy? Say if a hunt starts to drag.
+
+- [ ] **#77 More controls in HUNT, the ambush and the split as yours, and the droid's Reversal**: built, to be played, said 30 Dec
+  - Asked: three controls feel boring, repetitive and flat. Add the Reversal, and the ambush and the split as the Phantom's abilities, as the droid has its own.
+  - Done (this commit):
+    - **Seven moves, each on a button of its own.** The one TRICK button that went round three tricks is gone; each trick has its own clock.
+      Keyboard: Shift DASH, F SHOOT, Q STEALTH, E RAGE, R PHASE SHIFT, C AMBUSH, V SPLIT. Pad: RT, X, LB, RB, Y, B, LT, with A to jump and the
+      stick or D-pad left to hold back. A button you have bound to something else is stepped round.
+    - **AMBUSH**: you vanish, and come at the droid from ahead. It dashes through you if it can, or jumps you: jump with it.
+    - **SPLIT**: a second you hunts it beside you for 8 seconds.
+    - Those two share one meter, filled by the pips you take and the coins you pick up. Using either takes all of it.
+    - **The droid's Reversal**: the yellow line under its pips. Full, it turns on you once you are near and it can see you. Run on and it strikes you
+      three times and throws you far back; DASH as it closes and you get away. STEALTH keeps it from starting.
+  - Found on the way: at the chase's own pace the Reversal always landed all three strikes, whatever you did, so it now gains on you half as fast.
+    A new move pressed in the short hold after a hit would have been lost; it is kept.
+  - Check: can you tell the seven apart at speed? Is anything on a button your hand does not find? Is the Reversal fair?
+
+- [ ] **#78 Try all five ideas of #74 and see what works**: queued after #76 and #77, said 30 Dec
+  - Asked: try them all, keep what works.
+
 - [ ] **#75 HUNT: shot out of a RAGE, and no Heli Bomber or Cyber Gun**: built, to be played, said 30 Dec
   - Asked: "why do I get shot out of rage? That's not how it works in chase." There is no Heli Bomber and no Cyber Gun. Basic things that should not
     need pointing out.
@@ -67,9 +95,10 @@ Clearing up: #38.
     - A shot from too far to stun was called a stun: it is the chase's flinch again, and is not counted.
     - CATCH IT no longer covers the Heli Bomber.
   - Still in a chase and not in a hunt: the droid's Reversal, the ambush and the split. Not added without asking.
-  - Check: do the guns make it better or just busier? Does a RAGE feel like yours now?
+  - Said 30 Dec: RAGE feels better. The missing three are #77.
+  - Check: do the guns make it better or just busier?
 
-- [ ] **#73 PLAY on a pad: LB / RB between RUN and HUNT, LT / RT for the difficulty**: built, to be tried, said 30 Dec
+- [x] **#73 PLAY on a pad: LB / RB between RUN and HUNT, LT / RT for the difficulty**: works, said 30 Dec
   - Asked: as the menus of big games do it; the idea came from playing Black Myth, where it is convenient.
   - Done (this commit): on PLAY, LB / RB step between RUN and HUNT and LT / RT change the difficulty, wherever the cursor is. LB / RB also step
     through the tabs of the SHOP and the LOCKER. The buttons are drawn beside what they change, with a PlayStation pad's own names on one, and

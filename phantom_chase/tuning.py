@@ -1024,16 +1024,32 @@ VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this muc
 # chase's own, from the constants above.  What is here is your hands, the droid's head and the camera: nothing
 # here says what a hit is worth, and nothing here should.
 HUNT_START_PX = 420             # the droid starts this far ahead of you
-# What it carries: a person's droid, a few runs in on NORMAL (the shop's levels)
-HUNT_KIT = {'easy': {'double_jump': 1, 'dash': 1, 'shoot': 1, 'trap': 1},
-            'normal': {'double_jump': 1, 'dash': 2, 'shoot': 1, 'trap': 1},
-            'hard': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2}}
+# What it carries: a person's droid, further on in the shop at each level.  Its armour is what makes a hunt longer
+HUNT_KIT = {'easy': {'double_jump': 1, 'dash': 2, 'shoot': 1, 'trap': 1, 'super': 1, 'armor_level': 1},
+            'normal': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1, 'super': 1, 'armor_level': 2},
+            'hard': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2, 'super': 1, 'armor_level': 3}}
 # Your moves.  Your DASH is the droid's own (DASH_DURATION, DASH_SPEED_MULT), and starts as you press it
 HUNT_DASH_COOLDOWN = DASH_COOLDOWN_STARTER
 HUNT_DASH_REACH_PX = 150        # it catches from this far behind: what it gains, and the catch at its end...
 HUNT_DASH_REACH_Y = 62          # ...and at this much over or under you
 HUNT_SHOT_COOLDOWN = 240        # 4 s
-HUNT_TRICK_FRAMES = 360         # 6 s: between the chase's Phantom as a run begins and at its best
+# Each trick has a button and a clock of its own, from the press (one trick at a time)
+HUNT_TRICK_COOLDOWN = {'stealth': 660, 'rage': 780, 'phase_shift': 660}
+# The ambush and the split (the chase's set pieces) are yours as the Reversal is the droid's: one meter, filled by
+# what you do, and either of them takes all of it
+HUNT_POWER = 100
+HUNT_POWER_PIP, HUNT_POWER_COIN = 25, 2
+HUNT_AMBUSH_GONE_FRAMES = 24    # vanished this long...
+HUNT_AMBUSH_AHEAD_PX = 460      # ...and there, this far ahead of it, running at it: nearer than a chase's, to be on the screen
+HUNT_AMBUSH_FRAMES = 120        # until it has passed you, or this long
+HUNT_AMBUSH_SEEN_FRAMES = {'easy': 28, 'normal': 18, 'hard': 10}    # the droid has seen you this long after you are there...
+HUNT_AMBUSH_DASH_PX = 150       # ...and dashes through you from this near, if it can...
+HUNT_AMBUSH_JUMP_FRAMES = 16    # ...or jumps you, this long before you meet: jump with it
+# The droid's Reversal fills with the time it has run, and it turns on you once it is full and you are this near
+HUNT_REVERSAL_S = {'easy': 28, 'normal': 26, 'hard': 24}
+HUNT_REVERSAL_PX = 220
+HUNT_REVERSAL_GAIN_PX = 0.65    # it gains this on you a frame, half what it gains on the chase's Phantom, which slips ahead again
+                                # when it is passed and you do not: a dash of yours is what gets you away
 HUNT_TRICK_TELL_FRAMES = 1      # a trick begins this long after the press
 HUNT_KEPT_FRAMES = 10           # a move pressed this soon before it can be made is made as soon as it can
 HUNT_LET_PAST_PACE = 0.7        # a droid behind you, you ease to this share of the street's pace until it is past
@@ -1084,4 +1100,4 @@ HUNT_CUE_PX = 300               # ...from this near behind it...
 HUNT_CUE_BLINK = 12             # ...once its blink is this nearly over...
 HUNT_SHOT_CUE_PX = 120          # ...and SHOOT only from here: too near for it to see the shot in time
 HUNT_COINS = 60                 # a droid caught pays this, and the coins you took on the way
-HUNT_RANKS = ((150, 'S+'), (250, 'S'), (400, 'A'), (700, 'B'), (1200, 'C'), (float('inf'), 'D'))      # how far it ran, at most
+HUNT_RANKS = ((200, 'S+'), (350, 'S'), (550, 'A'), (900, 'B'), (1500, 'C'), (float('inf'), 'D'))      # how far it ran, at most

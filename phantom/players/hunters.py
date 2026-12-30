@@ -22,7 +22,9 @@ from phantom_chase.tuning import HUNT_DASH_REACH_PX, HUNT_RISE_FRAMES, HUNT_SHOT
 
 NAMES = ('idle', 'runner', 'mash', 'dasher', 'shooter', 'lit', 'cued', 'hunter')
 SEES_LATE = 14                  # frames: a person's quarter of a second
-JUMP, BACK, DASH, SHOOT, TRICK = pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, hunt.SHOOT_KEY, hunt.TRICK_KEY
+JUMP, BACK = pygame.K_SPACE, pygame.K_LEFT
+KEY = {move: codes[0] for move, codes in hunt.KEYS.items()}
+DASH, SHOOT = KEY['dash'], KEY['shoot']
 
 
 class Hunter:
@@ -39,7 +41,7 @@ class Hunter:
             return bots.Held()
         if self.name == 'mash':
             if rng.random() < 0.12:
-                tap(rng.choice((JUMP, DASH, SHOOT, TRICK)))
+                tap(rng.choice((JUMP, *KEY.values())))
             return bots.Held(self.fingers.held())
         e, p, world = sim.enemy, sim.seats[1].player, sim.world
         self.clock += 1
@@ -57,7 +59,6 @@ class Hunter:
         also = {BACK} if gate is not None else set()    # a laser gate: held back on its strip, it powers down
         if self.name == 'runner':
             return bots.Held(self.fingers.held(also))
-        back = hunt.charges(e)
         near = 30 < gap < HUNT_DASH_REACH_PX and abs(up) < 50 and not blinking
         if self.name == 'dasher':
             if near:
@@ -66,32 +67,37 @@ class Hunter:
             if near:
                 tap(SHOOT)
         elif self.name == 'lit':
-            lit = [k for k, share in zip((DASH, SHOOT, TRICK), back.values()) if share >= 1]
+            lit = [KEY[move] for move in hunt.MOVES if hunt.ready(e, move)]
             if lit and self.clock % 48 == 0:
                 tap(rng.choice(lit))
         elif self.name == 'cued':
             if cue:
-                tap({'dash': DASH, 'shoot': SHOOT, 'trick': TRICK, 'jump': JUMP}[cue])
+                tap({**KEY, 'jump': JUMP}[cue])
         elif e.buried:
             if e.rise is None:
                 ahead = p.world_x - e.world_x + (p.running_speed() - e.vx) * HUNT_RISE_FRAMES
                 if beneath and not blinking:
-                    tap(TRICK)
+                    tap(KEY['phase_shift'])
                 elif ahead < 0:
                     also = {BACK}                       # past it: hung back
         else:
             busy = e.pouncing or e.telegraph or blinking
             if aimed and e.on_ground:
                 tap(JUMP, 6)                            # it takes aim: over its shot
+            elif e.fleeing > 0:
+                if gap > -130:
+                    tap(DASH)                           # its Reversal: away from it
+            elif e.ambushing:
+                if up > 20 and -170 < gap < 0 and e.on_ground:
+                    tap(JUMP, 10)                       # it jumps you: up with it
             elif not busy and near and (not its_dash or hunt.unseen(e)):
                 tap(DASH)
             elif not busy and near and gap < HUNT_SHOT_CUE_PX:
                 tap(SHOOT)
-            if back['trick'] >= 1 and not busy and self.clock % 12 == 0:
-                order = ('rage', 'phase_shift', 'stealth') if gap > 300 else ('stealth', 'phase_shift', 'rage')
-                trick = next(k for k in order if k != getattr(e, 'last_trick', None))
-                if hunt.next_trick(e) != trick:
-                    return bots.Held({BACK, TRICK})     # on to the one for the moment
-                if its_dash or trick != 'stealth':
-                    tap(TRICK)
+            if not busy and gap > 0 and self.clock % 12 == 0:
+                order = (('rage', 'split', 'phase_shift', 'stealth') if gap > 300 else ('stealth', 'split', 'rage')
+                         if its_dash else ('ambush', 'phase_shift', 'rage'))
+                move = next((m for m in order if hunt.ready(e, m)), None)
+                if move:
+                    tap(KEY[move])
         return bots.Held(self.fingers.held(also))

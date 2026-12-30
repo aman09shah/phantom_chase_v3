@@ -9109,7 +9109,7 @@ class SimCore:
         """Out of time.  One the game plays slips back behind its hunter; a person's stays where
         its player has taken it, and can catch again after a moment."""
         seat = next((s for s in runners if s.player is e.hunter), None)
-        if e.pilot is not None or seat is None:
+        if (e.pilot is not None and not isinstance(e.pilot, hunt.HuntPad)) or seat is None:
             e.fleeing, e.hunter, e.flee_push = 0, None, 0.0
             e.attack_cooldown = max(e.attack_cooldown, VERSUS_BLINK_ARRIVE_FRAMES)
             return
@@ -13458,8 +13458,8 @@ class Game:
                              ["Its moves against people,", "one at a time, on a bot."], None)
         bar = self._hunt_bar()
         self._card_frame(bar, NEON_CYAN, False)
-        steps = ((f"CATCH IT {hunt.PLAYER_PIPS} TIMES", NEON_YELLOW, ("Run into it, or shoot it:", "each takes one of its pips.")),
-                 ("WHAT STUNS YOU", self.HUNT_RGB, ("Its perfect dash, shots, traps,", "laser gates and rubble.")),
+        steps = ((f"CATCH IT {hunt.pips(level)} TIMES", NEON_YELLOW, ("Run into it, or shoot it:", "each takes one of its pips.")),
+                 ("WHAT STUNS YOU", self.HUNT_RGB, ("Its dash, its shot, its trap, its", "Reversal, and the city.")),
                  ("BE QUICK", NEON_CYAN, ("Its last pip ends the hunt. The", "less far it ran, the better.")))
         w = bar.w // len(steps)
         for k, (head, colour, lines) in enumerate(steps):

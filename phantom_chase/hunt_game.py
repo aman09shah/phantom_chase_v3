@@ -18,14 +18,15 @@ from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surf
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import (CATCH_STUN_FRAMES, COIN_CHAIN_FRAMES, DIFFICULTIES, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, HELI_DRIFT_PX,
                                   HELI_SCREEN_X, HUD_HELI_MARGIN_PX, HUNT_AIM_FRAMES,
-                                  HUNT_COINS, HUNT_RANKS, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES,
+                                  HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_GONE_FRAMES, HUNT_COINS, HUNT_RANKS, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES,
                                   PHASE_ERUPT_HEIGHT, PHASE_ERUPT_STREET_WIDTH, PROXIMITY_CLOSE_PX,
-                                  PROXIMITY_GLOW_ALPHA, PROXIMITY_NEAR_PX, TENSION_FALL, TENSION_RISE)
+                                  PROXIMITY_GLOW_ALPHA, PROXIMITY_NEAR_PX, REVERSAL_FRAMES, REVERSAL_STRIKES, SUPER_CHARGE,
+                                  TENSION_FALL, TENSION_RISE)
 
 KEYBOARD, Bot = versus_game.KEYBOARD, versus_game.Bot
 INTRO, PLAYING, ROUND_OVER, MATCH_OVER = (versus_game.INTRO, versus_game.PLAYING, versus_game.ROUND_OVER,
                                           versus_game.MATCH_OVER)
-INTRO_W = 1000                          # the opening page's width, px
+INTRO_W, INTRO_ROW = 1000, 4            # the opening page's width, px, and how many moves it has in a row
 INTRO_S, INTRO_AGAIN_S = 40.0, 2.0      # the rules, to be read (any move begins the hunt); and once they have been
 CAUGHT_S = 2.0                          # YOU CAUGHT IT, and then the result
 SAY_S = 1.7
@@ -44,17 +45,20 @@ EDGE_PX = 90                            # how far in from each side a trick's li
 INK, WHITE = (8, 8, 20), (255, 255, 255)
 RED, CYAN, GOLD, VIOLET, BLUE, ICE = ((255, 60, 90), (90, 235, 255), (255, 225, 110), (190, 110, 255), (95, 130, 255),
                                        (150, 215, 255))
+ORANGE, PINK, REVERSAL_RGB = (255, 150, 60), (255, 120, 205), (255, 220, 60)      # the last is the Reversal's own, as in a chase
 RANK_RGB = {'D': (170, 170, 195), 'C': (120, 220, 160), 'B': CYAN, 'A': GOLD, 'S': (255, 90, 160), 'S+': (255, 255, 255)}
 TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", BLUE), 'phase_shift': ("PHASE SHIFT", ICE)}      # each the colour your body turns
-# what each trick does, said the first times you do it
-TRICK_HOW = {'stealth': "IT CANNOT SEE YOU: RUN INTO IT", 'rage': "YOU RUN FASTER", 'phase_shift': "GET UNDER IT, THEN {} TO COME UP"}
+POWERS = {'ambush': ("AMBUSH", ORANGE), 'split': ("SPLIT", PINK)}
+# what each does, said the first time you do it; {} is the button it is on
+MOVE_HOW = {'stealth': "IT CANNOT SEE YOU: RUN INTO IT", 'rage': "YOU RUN FASTER", 'phase_shift': "GET UNDER IT, THEN {} TO COME UP",
+            'ambush': "RUN AT IT. IF IT JUMPS YOU, JUMP WITH IT", 'split': "A SECOND YOU, HUNTING IT WITH YOU"}
 
 # what took one of the droid's pips: as it is said, and on the card
 TOOK = {'phantom': ("CAUGHT IT", "CAUGHT"), 'phantom_shot': ("SHOT IT", "SHOT"), 'spikes': ("SPIKES GOT IT", "SPIKES"),
         'cyber_gun': ("THE CYBER GUN GOT IT", "CYBER GUN"), 'bomb': ("A BOMB GOT IT", "BOMB"),
         'laser_gate': ("A LASER GATE GOT IT", "LASER GATE"), 'pit': ("IT FELL", "FALL")}
 # what stunned you (hunt.STUNS): as it is said while it holds you, on the card, and what to do about it
-STUNNED = {'perfect': ("ITS PERFECT DASH", "PERFECT DASH", "ITS DASH WAS READY. SHOOT FROM CLOSE BEHIND, OR USE A TRICK"),
+STUNNED = {'perfect': ("ITS PERFECT DASH", "PERFECT DASH", "ITS DASH WAS READY. SHOOT FROM CLOSE BEHIND, OR USE STEALTH"),
            'shot': ("IT SHOT YOU", "ITS SHOT", "JUMP AS IT TAKES AIM"),
            'trap': ("ITS TRAP", "ITS TRAP", "JUMP OVER THE TRAP IT DROPS"),
            'gate': ("LASER GATE", "LASER GATE", "HOLD BACK ON A LASER GATE'S STRIP, OR DASH THROUGH IT"),
@@ -63,20 +67,29 @@ STUNNED = {'perfect': ("ITS PERFECT DASH", "PERFECT DASH", "ITS DASH WAS READY. 
            'downdraft': ("DOWNDRAFT", "DOWNDRAFT", "KEEP OUT OF A VENT IT HAS JUST RIDDEN"),
            'gun': ("THE CYBER GUN", "CYBER GUN", "THE DROID JUMPS THE CYBER GUN'S SHOT: JUMP IT TOO"),
            'bomb': ("A BOMB", "BOMB", "KEEP OUT OF A BOMB'S RING ON THE STREET"),
+           'reversal': ("ITS REVERSAL", "REVERSAL", "IT TURNS ON YOU ONLY IF IT SEES YOU NEAR: USE STEALTH, OR RUN AND DASH"),
            'shield': ("ITS SHIELD", "SHIELD", "SHOOT ITS SHIELD OFF: CATCHING IT SETS IT OFF")}
-UNTRIED = "RUNNING INTO IT IS NOT ENOUGH: DASH, SHOOT AND TRICK ARE YOURS TO PRESS"
+UNTRIED = "RUNNING INTO IT IS NOT ENOUGH: THE MOVES ALONG THE BOTTOM ARE YOURS TO PRESS"
 
 # one of the city's guns comes in: its name, and what that is to you
 CAME = {'gun': ("THE CYBER GUN", "IT SHOOTS AT THE DROID. JUMP WHAT MISSES"),
         'bomb': ("THE HELI BOMBER", "IT BOMBS THE DROID. KEEP OUT OF THE RINGS")}
 
-# what the cue over the droid says to do (hunt.cue), after the button it is on; TRICK's is its trick's name
-CUES = {'jump': ("JUMP ITS SHOT", RED), 'dash': ("DASH: CATCH IT", GOLD), 'shoot': ("SHOOT IT", GOLD)}
+# what the cue over the droid says to do (hunt.cue), after the button it is on
+CUES = {'jump': ("JUMP ITS SHOT", RED), 'dash': ("DASH: CATCH IT", GOLD), 'shoot': ("SHOOT IT", GOLD), **TRICKS, **POWERS}
 
-# (what charges() calls it, its name, the control it is on, its colour, what it does)
-MOVES = (('dash', "DASH", 'dash', RED, "Lunge, and catch it"),
-         ('shoot', "SHOOT", 'shoot', GOLD, "Best from close: it can jump it"),
-         ('trick', "TRICK", 'super', VIOLET, "Stealth, rage, phase shift"))
+# (a move of hunt.MOVES, its name, its colour, what it does)
+MOVES = (('dash', "DASH", RED, "Lunge, and catch it"),
+         ('shoot', "SHOOT", GOLD, "From close: it can jump it"),
+         ('stealth', *TRICKS['stealth'], "It cannot see you"),
+         ('rage', *TRICKS['rage'], "You run faster"),
+         ('phase_shift', *TRICKS['phase_shift'], "Under the street, and up"),
+         ('ambush', *POWERS['ambush'], "Come at it from ahead"),
+         ('split', *POWERS['split'], "A second you hunts it too"))
+# The keys and the pad's controls a move takes when its own is the player's for something else
+SPARE_KEYS = (pygame.K_q, pygame.K_e, pygame.K_r, pygame.K_c, pygame.K_v, pygame.K_z, pygame.K_x, pygame.K_t, pygame.K_g)
+PAD_OWN = {'stealth': 'lb', 'rage': 'rb', 'phase_shift': 'y', 'ambush': 'b', 'split': 'lt'}
+PAD_SPARE = ('lb', 'rb', 'y', 'b', 'lt', 'rt', 'x', 'a', 'rs', 'ls', 'back')
 
 
 def clear_of(you, plate):
@@ -124,11 +137,11 @@ def build_hunt(pa):
     class HuntGame(VersusGame):
         PAUSE_ITEMS = (('resume', "RESUME"), ('again', "HUNT AGAIN"), ('menu', "QUIT TO THE MENU"))
         RESULT_ITEMS = (('again', "HUNT AGAIN"), ('menu', "MENU"))
-        SIM_KEY = {**pa.DEFAULT_BINDINGS, 'super': hunt.TRICK_KEY}
+        SIM_KEY = {**{move: codes[0] for move, codes in hunt.KEYS.items()}, **pa.DEFAULT_BINDINGS}
 
         def __init__(self):
             self._stale = None                      # keys down since a menu: not moves until let go
-            self.shown = set()                      # the tricks told of this sitting
+            self.shown = set()                      # the moves and the guns told of this sitting
             self._coin_at, self._coin_step = -99, 0
             self.read = False                       # the rules have been read once this sitting
             super().__init__()
@@ -158,7 +171,7 @@ def build_hunt(pa):
             self._dive, self._feet = None, 0.0      # (tick, from how high): on your way under the street
             self._claws = []                        # (tick, y): where it was, clawed at
             self._beat = -99                        # the tick its heart last beat, in your ears
-            self._past_best = False
+            self._past_best = self._full = False    # _full: its Reversal has been told of as ready
             self.before, self.paid = hunt.best(self.stats, self.level), 0
             self.learning = hunt.learning(self.stats)
             self.vs, self.timer = INTRO, INTRO_AGAIN_S if self.read else INTRO_S
@@ -167,20 +180,35 @@ def build_hunt(pa):
 
         # ---- your keys -----------------------------------------------------------------------
         def pad_controls(self):
-            """What each move is on, on a pad: {action: its controls, the one it is named by first}.  The
-            four a player can bind stay where they put them; TRICK is RB, or the next one free."""
+            """What each move is on, on a pad: {move: its controls, the one it is named by first}.  The four a
+            player can bind stay where they put them; the others are on PAD_OWN, or the next one free.  (B is
+            the chase's Breakthrough: there is none here.)"""
             bound = self.input.pad_bindings
-            taken = {*bound.values(), *pa.pad.RESERVED}
-            own = {'super': (next(c for c in ('rb', 'lb', 'rs', 'ls', 'back') if c not in taken),)}
-            taken.add(own['super'][0])
-            for action in pa.ACTIONS:
-                own[action] = (bound[action],) + tuple(c for c in pa.pad.PAD_EXTRAS[action] if c not in taken)
-            return own
+            own = self._dealt(PAD_OWN, PAD_SPARE, set(bound.values()))
+            taken = {*bound.values(), *own.values(), 'start'}
+            return {**{move: (c,) for move, c in own.items()},
+                    **{action: (bound[action],) + tuple(c for c in pa.pad.PAD_EXTRAS[action] if c not in taken) for action in pa.ACTIONS}}
+
+        def key_controls(self):
+            """The keys the moves a player cannot bind are on: their own, or the next one free: {move: key}."""
+            return self._dealt({move: hunt.KEYS[move][0] for move in PAD_OWN}, SPARE_KEYS,
+                               {k for action in pa.ACTIONS for k in self.input.keys_for(action)})
+
+        @staticmethod
+        def _dealt(own, spare, taken):
+            """*own*, {move: control}, with each that is *taken* given the first of *spare* nothing else is on."""
+            out = {move: c for move, c in own.items() if c not in taken}
+            for move in own:
+                if move not in out:
+                    out[move] = next(c for c in spare if c not in taken and c not in out.values())
+            return out
 
         def held_keys(self):
             """The sim's keys you hold, on the keyboard and every pad; the prompts follow the one used."""
-            typed = self.input.device_keys(pygame.key.get_pressed(), KEYBOARD)
-            on_keys = {k for k in self.SIM_KEY.values() if typed[k]}
+            pressed = pygame.key.get_pressed()
+            typed = self.input.device_keys(pressed, KEYBOARD)
+            on_keys = ({self.SIM_KEY[a] for a in pa.ACTIONS if typed[pa.DEFAULT_BINDINGS[a]]}
+                       | {self.SIM_KEY[move] for move, k in self.key_controls().items() if pressed[k]})
             on_pad = {self.SIM_KEY[action] for action, controls in self.pad_controls().items()
                       if any(self.input._pad_any(c) for c in controls)}
             if on_pad or on_keys:
@@ -194,9 +222,23 @@ def build_hunt(pa):
             self._stale = (self._stale or set()) & held
             return [pa.ActionKeys(held - self._stale), None if people_only else self.sim.rules.keys(self.sim)]
 
+        def _latch(self):
+            """A move pressed while the world holds a beat waits for its next step: every one of a HUNT's keys,
+            where versus keeps only a chase's (merged_keys)."""
+            now, was = self.seat_keys(people_only=True)[0], (self._latched or [None])[0]
+            self._latched = [self._both(was, now), None]
+
+        def _take_latched(self, keys):
+            was, self._latched = self._latched, None
+            return [self._both(was[0], keys[0]), keys[1]] if was else keys
+
+        def _both(self, a, b):
+            return b if a is None else pa.ActionKeys(k for k in self.SIM_KEY.values() if a[k] or b[k])
+
         def _button(self, i, action):
             if self.lobby.devices[0] == KEYBOARD:
-                return super()._button(i, action)
+                key = self.key_controls().get(action)
+                return super()._button(i, action) if key is None else pa.key_label(key).upper()
             return pa.pad.label(self.pad_controls()[action][0], self.input.pad(self.lobby.devices[0]).family)
 
         def pause_words(self):
@@ -242,14 +284,16 @@ def build_hunt(pa):
             if was == PLAYING:
                 e = self.sim.enemy
                 if e.current_ability not in (self._trick_on, None):
-                    self._say(*TRICKS[e.current_ability], 48, None if e.current_ability in self.shown else
-                              TRICK_HOW[e.current_ability].format(self._button(0, 'super')))        # named as it begins, as the chase names one
-                    self.shown.add(e.current_ability)
+                    self._name(e.current_ability)       # named as it begins, as the chase names one
                 self._trick_on = e.current_ability
                 if e.stunned <= 0:
                     self._why = None
                 self._news(self.sim.rules.events)
                 self._hear()
+                full = self.sim.seats[1].super_charge >= SUPER_CHARGE
+                if full and not self._full:
+                    self._pop('droid', self.sim.seats[1].player.y - 130, "ITS REVERSAL IS READY", REVERSAL_RGB)
+                self._full = full
                 got = self.sim.rules.got(self.sim)
                 if self.before is not None and got > self.before and not self._past_best and not self._says:
                     self._past_best = True
@@ -282,6 +326,11 @@ def build_hunt(pa):
             if not self._says:
                 self._say(d.name, d.accent, 54)
 
+        def _name(self, move):
+            """A move of yours, named as it is made, and what it does the first time."""
+            self._say(*{**TRICKS, **POWERS}[move], 48, None if move in self.shown else MOVE_HOW[move].format(self._button(0, move)))
+            self.shown.add(move)
+
         def _say(self, words, colour, px=46, under=None, left=False):
             self._says = [(self._tick, words, colour, px, under, left)]
 
@@ -309,10 +358,20 @@ def build_hunt(pa):
                 elif what == hunt.STUN:
                     self._why, self._stag = rest[0], self.sim.enemy.stunned
                     self._pops = [q for q in self._pops if q[1] != 'you']
+                    if self._why == 'reversal' and self.sim.seats[1].strikes < REVERSAL_STRIKES:
+                        self._pop('droid', self.sim.seats[1].player.y - 130, "YOU GOT AWAY FROM IT", GOLD)
                     self._rings.append((self._tick, x, y - 28, RED, 60))
                 elif what == hunt.CLEAR and self._cleared < CLEAR_SAID:
                     self._cleared += 1
                     self._pop('droid', y - 130, "IT DASHED CLEAR", CYAN)
+                elif what == hunt.POWER:
+                    self._name(rest[0])
+                elif what == hunt.TURNED:           # it has turned on you
+                    self._say("REVERSAL", REVERSAL_RGB, 64, "IT HUNTS YOU NOW: RUN, AND DASH AWAY")
+                    self._wash = 0
+                elif what == hunt.STRUCK and rest[0] < REVERSAL_STRIKES:
+                    self._pop('you', y - 130, f"IT STRUCK YOU: {rest[0]} OF {REVERSAL_STRIKES}", RED)
+                    self._rings.append((self._tick, x, y - 28, RED, 60))
                 elif what == hunt.CAME:             # named as it comes, as a chase names what a district brings
                     self._say(CAME[rest[0]][0], VIOLET, 48, None if rest[0] in self.shown else CAME[rest[0]][1])
                     self.shown.add(rest[0])
@@ -442,6 +501,9 @@ def build_hunt(pa):
                 e.stunned = 0                       # its own catch's recoil: thrown back, and seen
             elif e.stunned > 0:
                 e.stunned = e.stunned // 6 * 6 + 3  # held in its stun, not blinked out in it: it is you
+            if sim.echo is not None:
+                sim.echo.draw(screen, cam_x, t)     # the second you
+            self._draw_ambush(screen, e, p, cam_x)
             diving = self._dive is not None and e.buried and self._tick - self._dive[0] < PLUNGE_FRAMES
             try:
                 if diving:
@@ -498,6 +560,17 @@ def build_hunt(pa):
                     turned = gfx.wrap(pygame.transform.rotozoom(plate, spin * f, 1.3))
                     turned.set_alpha(int(255 * min(1.0, 2.2 * (1 - f / SHATTER_FRAMES))))
                     gfx.blit(screen, turned, (px - cam_x - turned.get_width() / 2, py - turned.get_height() / 2))
+
+        def _draw_ambush(self, screen, e, p, cam_x):
+            """Vanished for an AMBUSH: where you will be, drawing in on itself."""
+            if not e.gone:
+                return
+            k = e.gone / HUNT_AMBUSH_GONE_FRAMES
+            x, top = e._street_near(p.world_x + HUNT_AMBUSH_AHEAD_PX + p.vx * e.gone, self.sim.world.platforms)
+            x -= p.vx * e.gone                      # as it stands to the droid: the street goes by under it
+            for size in (30, 74):
+                gfx.circle(screen, ORANGE, (int(x - cam_x), int(top - e.height / 2)), int(22 + size * k), 4)
+            gfx.line(screen, ORANGE, (x - cam_x - 40, top), (x - cam_x + 40, top), 4)
 
         def _draw_claws(self, screen, e, cam_x):
             """Your hands through where it was: three cuts in the air in front of you, opening and gone."""
@@ -602,8 +675,8 @@ def build_hunt(pa):
             if move != shown or self._tick - last > 2:
                 self._cue_from = self._tick
             self._cue = (self._tick, move)
-            action = {'jump': 'jump', 'dash': 'dash', 'shoot': 'shoot'}.get(move, 'super')
-            said, colour = CUES[move] if move in CUES else self.move_word('trick', None, None)
+            action = 'phase_shift' if move == 'come up' else move
+            said, colour = CUES[move] if move in CUES else ("COME UP", ICE)
             key, words = text_surface(self._button(0, action), 24, WHITE), text_surface(said, 26, colour)
             w = key.get_width() + words.get_width() + 34
             left, top = max(12, min(WIDTH - 12 - w, x - w / 2)), max(130, y - 34)
@@ -616,19 +689,24 @@ def build_hunt(pa):
 
         def _draw_marks(self, screen, cam_x):
             e, p = self.sim.enemy, self.sim.seats[1].player
+            you = (e.drawn_at() if e.glide is not None else (e.world_x, e.y))[0] - cam_x      # thrown, it is drawn on its way
             self._rings = [r for r in self._rings if self._tick - r[0] < 18]
             for at, x, y, colour, size in self._rings:
                 k = (self._tick - at) / 18
                 gfx.circle(screen, colour, (int(x - cam_x), int(y)), int(14 + size * (1 - (1 - k) ** 3)),
                            max(1, int(7 * (1 - k))))
             self._pops = [q for q in self._pops if self._tick - q[0] < POP_FRAMES]
-            for at, _, y, words, colour in self._pops:
-                k = (self._tick - at) / POP_FRAMES
-                self._plate(screen, p.world_x - cam_x, max(150, min(y, self._over(p) - 30) - 18 * min(1.0, k * 4)), words, 34, colour,
+            for at, over, y, words, colour in self._pops:
+                k, who = (self._tick - at) / POP_FRAMES, e if over == 'you' else p
+                self._plate(screen, you if who is e else p.world_x - cam_x, max(150, min(y, self._over(who) - 30) - 18 * min(1.0, k * 4)), words, 34, colour,
                             1.0 if k < 0.75 else (1 - k) / 0.25)
+            if e.fleeing > 0 and self.vs == PLAYING and not any(q[1] == 'you' for q in self._pops):     # how long it hunts you
+                box = self._plate(screen, you, max(150, e.y - e.height - 74), "RUN", 34, REVERSAL_RGB, 1.0)
+                box = pygame.Rect(box.centerx - 50, box.bottom + 2, 100, 9)
+                gfx.rect(screen, INK, box, border_radius=4)
+                gfx.rect(screen, REVERSAL_RGB, (box.x + 2, box.y + 2, int(96 * min(1.0, e.fleeing / REVERSAL_FRAMES)), 5), border_radius=3)
             if self._why and e.stunned > 0 and self.vs == PLAYING:      # what holds you, and for how long
-                x, top = e.world_x - cam_x, max(150, e.y - e.height - 74)
-                box = self._plate(screen, x, top, f"STUNNED: {STUNNED[self._why][0]}", 32, RED, 1.0)
+                box = self._plate(screen, you, max(150, e.y - e.height - 74), f"STUNNED: {STUNNED[self._why][0]}", 32, RED, 1.0)
                 self._stag = max(self._stag, e.stunned)
                 gfx.rect(screen, INK, (box.x, box.bottom + 2, box.w, 9), border_radius=4)
                 gfx.rect(screen, RED, (box.x + 2, box.bottom + 4, int((box.w - 4) * e.stunned / self._stag), 5), border_radius=3)
@@ -642,7 +720,7 @@ def build_hunt(pa):
             return pygame.Rect(left - 7, top + 1, surf.get_width() + 14, surf.get_height() - 2)
 
         # ---- the HUD ---------------------------------------------------------------------------
-        TILE_W, TILE_H, TILE_GAP = 236, 46, 16
+        TILE_W, TILE_H, TILE_GAP, NAME_PX = 170, 46, 8, 26
 
         def move_tiles(self):
             """Where each move's tile is, along the bottom, under the street: {move: rect}."""
@@ -650,11 +728,26 @@ def build_hunt(pa):
             return {m[0]: pygame.Rect(left + i * (self.TILE_W + self.TILE_GAP), HEIGHT - self.TILE_H - 14,
                                       self.TILE_W, self.TILE_H) for i, m in enumerate(MOVES)}
 
-        def move_word(self, move, word, colour):
-            """A move's name and colour as they are now: TRICK is named by the one it would do."""
-            if move == 'trick' and self.sim.enemy.buried:
-                return "COME UP" if self.sim.enemy.rise is None else "COMING UP", ICE
-            return TRICKS[hunt.next_trick(self.sim.enemy)] if move == 'trick' else (word, colour)
+        def move_word(self, move, word):
+            """A move's name as it is now: under the street, PHASE SHIFT is what brings you up."""
+            if move == 'phase_shift' and self.sim.enemy.buried:
+                return "COME UP" if self.sim.enemy.rise is None else "COMING UP"
+            return word
+
+        def key_word(self, move):
+            """The button a move is on, short enough for its tile."""
+            word = self._button(0, move)
+            for long, short in (("LEFT ", "L "), ("RIGHT ", "R "), ("TRIANGLE", "TRI"), ("SQUARE", "SQR"), ("CIRCLE", "CIR")):
+                word = word.replace(long, short)
+            return word
+
+        def tile_words(self, move, word):
+            """(its button, how wide the button's box is, its name), rendered to fit the tile."""
+            key = text_surface(self.key_word(move), 20, WHITE)
+            kw = max(28, key.get_width() + 12)
+            px = next((n for n in range(self.NAME_PX, 15, -1)
+                       if text_surface(self.move_word(move, word), n, WHITE).get_width() <= self.TILE_W - kw - 18), 15)
+            return key, kw, px
 
         def _trick_whole(self, e):
             """How long the trick running lasts, in frames."""
@@ -667,16 +760,22 @@ def build_hunt(pa):
             if self.sim.enemy.stunned <= 0:
                 self._stag = 0
             e, back = self.sim.enemy, hunt.charges(self.sim.enemy)
-            for (move, word, action, colour, _), rect in zip(MOVES, self.move_tiles().values()):
-                word, colour = self.move_word(move, word, colour)
+            tiles = self.move_tiles()
+            a, b = tiles['ambush'], tiles['split']      # one meter, and either takes all of it: tied together
+            gfx.rect(screen, (235, 235, 245), (a.centerx, a.y - 5, b.centerx - a.centerx, 3))
+            for x in (a.centerx, b.centerx):
+                gfx.rect(screen, (235, 235, 245), (x - 1, a.y - 5, 3, 5))
+            for (move, word, colour, _), rect in zip(MOVES, tiles.values()):
                 share = back[move]
-                on = move == 'trick' and e.current_ability is not None      # running: what is left of it, draining
+                on = move == e.current_ability      # running: what is left of it, draining
                 if on:
                     share = 0.98 * min(1.0, e.ability_timer / max(1, self._trick_whole(e)))
                 if on and e.buried:                 # yours to end: lit, and how long you have
                     share = 0.98 * getattr(e, 'rift_left', 0) / HUNT_RIFT_FRAMES if e.rise is None else 0.0
                 elif e.buried or e.phase_shift_active:
                     share = 0.0                     # of no use down there, nor on the way up
+                elif share >= 1 and e.stunned <= 0 and not hunt.ready(e, move):
+                    share = 0.95                    # not now: another is running, or its Reversal is
                 if self.sim.rules.over:
                     share = min(share, 0.95)        # it is done: none of them answers
                 if e.stunned > 0:                   # held: none of them answers, and they fill as it lets you go
@@ -690,20 +789,20 @@ def build_hunt(pa):
                     gfx.rect(screen, tuple(int(c * (0.7 if on and e.buried else 0.4)) for c in colour),
                              (rect.x, rect.y, max(10, int(rect.w * share)), rect.h), border_radius=8)
                 gfx.rect(screen, colour, rect, 2, border_radius=8)
-                key = text_surface(self._button(0, action).replace("LEFT ", "L ").replace("RIGHT ", "R "), 22, WHITE)
-                kw = max(30, key.get_width() + 14)
-                gfx.rect(screen, INK, (rect.x + 8, rect.centery - 15, kw, 30), border_radius=6)
-                gfx.blit(screen, key, (rect.x + 8 + (kw - key.get_width()) / 2, rect.centery - key.get_height() / 2))
-                room = rect.w - kw - 22
-                name = text_surface(word, 28, INK if lit else (225, 225, 238))
-                gfx.blit(screen, name, (rect.x + kw + 14 + (room - name.get_width()) / 2,
+                key, kw, px = self.tile_words(move, word)
+                gfx.rect(screen, INK, (rect.x + 6, rect.centery - 15, kw, 30), border_radius=6)
+                gfx.blit(screen, key, (rect.x + 6 + (kw - key.get_width()) / 2, rect.centery - key.get_height() / 2))
+                room = rect.w - kw - 14
+                name = text_surface(self.move_word(move, word), px, INK if lit else (225, 225, 238))
+                gfx.blit(screen, name, (rect.x + kw + 9 + (room - name.get_width()) / 2,
                                         rect.centery - name.get_height() / 2))
 
-        PIP_W, PIP_H, PIP_GAP = 44, 22, 6
+        PIP_W, PIP_H, PIP_GAP, PIPS_W = 44, 22, 6, 300      # PIPS_W: all of them together, at most
 
         def _draw_goal(self, screen):
             """What you are after, always up: CATCH IT, the pips it has left, and how far it has got."""
-            p, w, n = self.sim.seats[1].player, self.PIP_W, self.sim.seats[1].player.max_health
+            seat, p, n = self.sim.seats[1], self.sim.seats[1].player, self.sim.seats[1].player.max_health
+            w = min(self.PIP_W, (self.PIPS_W + self.PIP_GAP) // n - self.PIP_GAP)
             head = text_surface("CATCH IT", 32, RED)
             far = text_surface(f"RAN {self.sim.rules.got(self.sim):,} m", 32, WHITE)
             pips = n * (w + self.PIP_GAP) - self.PIP_GAP
@@ -721,6 +820,12 @@ def build_hunt(pa):
                 if i == p.health and self._tick - self._lost < 14:
                     gfx.rect(screen, WHITE, box.inflate(6, 6), border_radius=4)
             gfx.blit(screen, far, (left + wide - 14 - far.get_width(), mid - far.get_height() / 2))
+            # its Reversal, filling under its pips; full, it is lit, and it turns on you when it sees you near
+            k = min(1.0, seat.super_charge / SUPER_CHARGE)
+            bar = pygame.Rect(left + 14 + head.get_width() + 14, mid + self.PIP_H / 2 + 3, pips, 5)
+            gfx.rect(screen, (40, 38, 20), bar, border_radius=2)
+            if k > 0:
+                gfx.rect(screen, WHITE if k >= 1 and self._tick // 10 % 2 else REVERSAL_RGB, (bar.x, bar.y, max(3, int(bar.w * k)), 5), border_radius=2)
 
         def _draw_hud(self, screen):
             if self.vs == MATCH_OVER:
@@ -746,13 +851,13 @@ def build_hunt(pa):
                      ("Run or dash into it: it loses a pip.", "Shoot it: it loses a pip.", "Spikes, gates, pits, guns and bombs do too.",
                       "No pips left ends the hunt: be quick.")),
                     ("WHAT STUNS YOU", RED,
-                     ("Its dash, ready while it is outlined.", "Its shot, and its trap.",
+                     ("Its dash, ready while it is outlined.", "Its shot, its trap, and its Reversal.",
                       "Laser gates, spikes and rubble.", "The Cyber Gun and the Heli Bomber.")))
 
         def _draw_intro(self, screen):
             """The whole of it: it is the chase you know, and you are the other one."""
-            w, h = INTRO_W, 470
-            x, y = WIDTH // 2 - w // 2, 70
+            w, h = INTRO_W, 540
+            x, y = WIDTH // 2 - w // 2, 10
             gfx.blit(screen, alpha_rect(w, h, (8, 8, 20, 238), 14), (x, y))
 
             def centred(words, px, colour, yy, mid=WIDTH // 2):
@@ -768,19 +873,22 @@ def build_hunt(pa):
                 for j, line in enumerate(lines):
                     gfx.circle(screen, colour, (left + 30, y + 186 + j * 29), 4)
                     gfx.blit(screen, text_surface(line, 25, (228, 228, 240)), (left + 44, y + 174 + j * 29))
-            wide = (w - 60) // len(MOVES)
-            for k, (_, word, action, colour, does) in enumerate(MOVES):
-                mid = x + 30 + k * wide + wide // 2
-                key, name = text_surface(self._button(0, action), 24, WHITE), text_surface(word, 32, colour)
-                kw = max(40, key.get_width() + 18)
-                left = mid - (kw + 12 + name.get_width()) // 2
-                gfx.rect(screen, (34, 32, 56), (left, y + 322, kw, 34), border_radius=6)
-                gfx.rect(screen, colour, (left, y + 322, kw, 34), 2, border_radius=6)
-                gfx.blit(screen, key, (left + (kw - key.get_width()) / 2, y + 339 - key.get_height() / 2))
-                gfx.blit(screen, name, (left + kw + 12, y + 339 - name.get_height() / 2))
-                centred(does, 23, (215, 215, 230), y + 364, mid)
-            centred(f"You run by yourself.     {self._button(0, 'jump')}: JUMP     {self._button(0, 'holdback')}: HOLD BACK", 24, (215, 215, 230), y + 402)
-            centred(f"PRESS ANY MOVE TO BEGIN   {max(1, math.ceil(self.timer))}          {self.pause_words()}", 22, (190, 190, 212), y + 436)
+            wide = (w - 60) // INTRO_ROW
+            for k, (move, word, colour, does) in enumerate(MOVES):
+                row, at = divmod(k, INTRO_ROW)
+                many = min(INTRO_ROW, len(MOVES) - row * INTRO_ROW)
+                mid, top = WIDTH // 2 + int((at - (many - 1) / 2) * wide), y + 318 + row * 68
+                key, name = text_surface(self.key_word(move), 22, WHITE), text_surface(word, 29, colour)
+                kw = max(36, key.get_width() + 14)
+                left = mid - (kw + 10 + name.get_width()) // 2
+                gfx.rect(screen, (34, 32, 56), (left, top, kw, 32), border_radius=6)
+                gfx.rect(screen, colour, (left, top, kw, 32), 2, border_radius=6)
+                gfx.blit(screen, key, (left + (kw - key.get_width()) / 2, top + 16 - key.get_height() / 2))
+                gfx.blit(screen, name, (left + kw + 10, top + 16 - name.get_height() / 2))
+                centred(does, 22, (215, 215, 230), top + 36, mid)
+            centred("AMBUSH and SPLIT share a meter: the pips you take and the coins you pick up fill it.", 23, (235, 235, 245), y + 456)
+            centred(f"You run by yourself.     {self._button(0, 'jump')}: JUMP     {self._button(0, 'holdback')}: HOLD BACK", 24, (215, 215, 230), y + 484)
+            centred(f"PRESS ANY MOVE TO BEGIN   {max(1, math.ceil(self.timer))}          {self.pause_words()}", 22, (190, 190, 212), y + 514)
 
         def _draw_round_over(self, screen):
             word = outlined("YOU CAUGHT IT" if self.last in hunt.YOURS else TOOK.get(self.last, TOOK['phantom'])[0], 110, GOLD)

@@ -262,6 +262,15 @@ Clearing up: #38.
     gone; a RAGE runs through walls; in STEALTH the droid shows it has lost you; the quarry's line no longer gives the answer; the Heli Bomber comes in at the
     third district, and its bombs catch you too.
     Not done: a named goal for each hunt, and the waits of 9 to 22 s between strikes.
+    It scored 7.9, a fail; the key marks are 8, 8 and 8, and again only Clarity (7) is under 8.
+  - Round 21's build answers round 20. No outline now means yours to hit: a DASH goes up or down after an open droid, through the ledges, and the
+    opening page shows the gold brackets. SHOOT has a job of its own: a droid off its feet cannot jump it, even a quarry, and comes down with its dash
+    gone (it takes no pip there: SHOOT opens a droid, DASH wears it down). A RAGE goes through a shield and lands. A droid you have not touched for
+    8 s trips where you can see it, in place of the old TIRED, which switched it off after 12. LAST CHANCE starts with every move ready and nothing
+    holding you. A PHASE SHIFT that draws its dash out no longer freezes you. The words about the next droid no longer cover it as it drops in.
+    Measured on NORMAL: a player who knows the rule but reacts late takes 8.9 droids, from 7.5; the best scripted player 13.9, and pressing blindly 6.5.
+    That best player takes 14.4 with every button in the same test, 11.4 without SHOOT, 11.6 without TRICK, 7.1 with neither.
+    Not done: ambushes in each district, a named goal for each hunt, sounds of its own.
   - Decided by me under #68, for Aman to overrule: a hunt pays coins, and the Cyber Gun joins in by one fixed rule.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.

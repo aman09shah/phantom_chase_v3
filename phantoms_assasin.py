@@ -3132,6 +3132,7 @@ class ChaserEnemy:
         self.target_vx = 0.0            # the speed it wants; vx is steered toward it
         self.facing = 1                 # which way it looks: turns only once the player is clear
         self._stood_on = None           # the top it landed on last frame, if it is standing on one
+        self.dash_up = 0.0              # in a HUNT: how far over it (or under, -) a droid its DASH is after is
         self._pending_action = self.ACTIONS.index('advance')
         self._decision_timer = 0
         self._last_dx = 0.0
@@ -4024,6 +4025,8 @@ class ChaserEnemy:
             if self.fireball_cooldown > 0: self.fireball_cooldown -= 1
 
         # Physics — sub-step collision to prevent tunneling at high speed
+        if self.pouncing and self.dash_up:      # a HUNT's DASH, after a droid over or under it: through the ledges
+            platforms = [p for p in platforms if p.is_ground]
         self.vy += GRAVITY
         total_dx = self.vx
         total_dy = self.vy
@@ -4270,6 +4273,8 @@ class ChaserEnemy:
                 self._end_ability()
                 self.phase_event = 'caught'
             shielded = player.absorb()
+            if self.rage_active and isinstance(self.pilot, hunt.HuntPad):
+                shielded = False        # a person's RAGE: through it, and into them
             if not shielded:
                 player.take_hit(PHANTOM_CONTACT_DAMAGE, 'phantom')
                 sound.play('damage')

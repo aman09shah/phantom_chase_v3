@@ -21,7 +21,7 @@ from collections import deque
 import pygame
 
 from phantom_chase import bots, hunt
-from phantom_chase.tuning import HUNT_DASH_REACH_Y, HUNT_RISE_FRAMES
+from phantom_chase.tuning import HUNT_DASH_CLIMB_PX, HUNT_DASH_REACH_Y, HUNT_RISE_FRAMES
 
 NAMES = ('idle', 'mash', 'dasher', 'cycle', 'lit', 'marks', 'reader', 'stealth', 'bait', 'hunter')
 SEES_LATE = 14                  # frames: a person's quarter of a second
@@ -129,8 +129,10 @@ class Hunter:
         if its_dash and not blind and not busy and not cool and safe and back['dash'] > 0.85 and 60 < gap < 300 \
                 and abs(up) < 45 and e.current_ability is None and self.clock % 10 == 0:
             tap(SHOOT)                                  # yours is back and its is lit: a shot makes it spend it
-        elif not its_dash and up > (HUNT_DASH_REACH_Y if standing else 30) and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
-            tap(SHOOT)                                  # it cannot dash, and is up in the air or on a ledge: shot down, it is open
+        elif cool and its_dash and not standing and safe and not blinking and not busy and 40 < gap < 260 and self.shoots:
+            tap(SHOOT)                                  # it knows your shot, but not in the air: down it comes, its dash gone
+        elif not its_dash and up > HUNT_DASH_CLIMB_PX and safe and not blinking and not busy and 40 < gap < 300 and self.shoots:
+            tap(SHOOT)                                  # it cannot dash, and is too high for yours: shot down, it is in reach
         elif not its_dash and p.can_dash and 25 < bar < 110 and 90 < gap < 420 and safe and not blind and not blinking and not busy \
                 and back['dash'] < 1 and e.current_ability is None and self.shoots:
             tap(SHOOT)                                  # its dash is coming back before yours is: a shot holds it down

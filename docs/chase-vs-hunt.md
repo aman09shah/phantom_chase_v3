@@ -14,13 +14,17 @@ It never decides whether either one is fun: only people playing them do.
 
 ## The top three gaps now
 Checked first, and it outranks them: **does thinking pay, and is there more than one good way to play?** No line here asked it, and two
-judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 30 Dec), 40 hunts each, so a figure moves by about half a droid from one batch to the next:
+judges found the hunt failed it. Droids taken by scripted players (`python tools/hunt_curve.py`, 30 Dec, after round 20's answers), 24 hunts each on NORMAL and 14 on the others, so a figure moves by about a droid from one batch to the next:
 
 | | Random mashing | Any lit move, at random | DASH, SHOOT, TRICK in turn, never looking | SHOOT then DASH, no tricks | Doing what the screen says | STEALTH then DASH | Reading its lights, TRICK pressed blindly | Reading, baiting and choosing the trick |
 |---|---|---|---|---|---|---|---|---|
-| EASY | 4.2 | 5.5 | 6.5 | 7.4 | 10.1 | 9.1 | 11.1 | **12.4** |
-| NORMAL | 3.3 | 4.2 | 5.6 | 5.1 | 7.0 | 7.5 | 7.7 | **10.4** |
-| HARD | 2.2 | 2.6 | 2.8 | 3.4 | 5.5 | 5.2 | 5.9 | **8.6** |
+| EASY | 5.9 | 6.3 | 8.7 | 9.2 | 10.1 | 8.4 | 12.0 | **15.4** |
+| NORMAL | 4.9 | 5.5 | 6.5 | 9.1 | 9.0 | 7.8 | 8.3 | **13.9** |
+| HARD | 5.0 | 4.4 | 4.9 | 8.6 | 7.4 | 5.2 | 6.9 | **11.8** |
+
+How does someone do who knows the rule and is a little late? The twentieth judge asked, and this table had no such player: it is most people. Pressing DASH at a droid
+with no outline, SHOOT at one with, and TRICK whenever it is full, all on what was there a quarter of a second before, takes 8.9 droids on NORMAL (28 hunts), from 7.5; two
+presses of DASH in three land, and one in sixty is dodged. What was wrong: a DASH went up after an open droid and never down, and ledges stopped it. It now does both, through the ledges.
 
 Do the words work when a person obeys them? The seventeenth judge asked, and it was the largest gap: NOW was said while the droid was still
 dashing away, and a DASH pressed 0.2 to 0.3 s after it missed 20 times of 20. NOW is said now only if a DASH pressed that much later
@@ -32,7 +36,7 @@ best scripted player, so this is not closed. Pressing blindly in turn still take
 
 What stops you, and are you told? The fifteenth judge asked, and it was the largest gap left: apart from your own hits you were staggered
 12 to 13 times a minute on NORMAL and nine of those had no word: the droid's shot at you on its tail (3.8), and the rubble of
-walls it broke, which you could not see coming (3.3). Now it is six to seven, all said. The rubble no longer trips you, and on its tail the droid takes
+walls it broke, which you could not see coming (3.3). Then it was six to seven, all said; the twentieth judge counted 10 to 14 for players who press more, which are mostly their own missed moves. The rubble no longer trips you, and on its tail the droid takes
 aim for about half a second first: JUMP and the shot goes under you, its blaster spent. (54 minutes, two scripted players.)
 
 Can you read it at speed? The sixteenth judge asked, and no line here had. The droid carried a stack of small words. Now its dash is an outline round
@@ -77,7 +81,7 @@ droids on NORMAL and beat thinking. The marks now show for the first three droid
 
 Is the droid where you can reach it? The eighth judge found it in the air 61 to 65% of the time, against 38 to 43% for most chase
 players, and no line here had asked. It jumped at things it had already passed, about 25 times a minute. Now 45%, 69% for the
-one that keeps hopping, and a DASH climbs to an open one in the air up to 150 px above you. One on a ledge is out of its reach: SHOOT knocks it off, or PHASE SHIFT comes up through.
+one that keeps hopping, and a DASH climbs to an open one in the air up to 150 px above you. One on a ledge is out of its reach: That was then: a DASH now goes up or down 200 px, through ledges, and SHOOT is for one higher still.
 
 Does a move work when it is used right? A DASH at a droid with its dash spent pressed while the marks say NOW lands about 85% of the time, and 62% from 60 to 140 px on its level without them: an arrow by its lights now says when it is above or below you. A PHASE SHIFT
 is played, not watched: you run under the street, a droid that feels you beneath it bolts, and TRICK again brings you up. What each is for, against a droid whose dash
@@ -95,7 +99,11 @@ its DASHes at a droid with no outline missed 27 times of 70, and one that broke 
 DASH pressed a moment later lands, a DASH that breaks a shield is free, ready again and leaves the droid open, and a blinking droid is faded and never gone.
 Reading the lights now takes 9.2 droids on NORMAL (24 hunts), from 7.7; pressing in turn without looking is still at 5.5.
 
-Is every button worth having? The best scripted player on NORMAL (32 hunts) takes 11.0 droids with everything, 9.6 without SHOOT and 7.8 without TRICK.
+Is every button worth having? The best scripted player on NORMAL (18 hunts) takes 14.4 droids with everything, 11.4 without SHOOT, 11.6 without TRICK and 7.1 with neither. SHOOT now has a job
+of its own: a droid off its feet cannot jump it, whatever it knows, and comes down with its dash gone. It takes no pip there: SHOOT opens a droid and DASH wears it down.
+
+Does a long wait end? A droid you have not touched for 8 s trips, over it goes, its dash spent, once you are near enough to use it. It is one hit and pays no time: when it did,
+waiting for trips and nothing else took 13.4 droids.
 
 1. **The wait between strikes** (10). The longest in a hunt is still 9 to 22 s for scripted players.
 2. **Something new arriving** (11, 18). The Cyber Gun and the Heli Bomber come in now; the ambushes do not.
@@ -124,8 +132,8 @@ Is every button worth having? The best scripted player on NORMAL (32 hunts) take
 |---|---|---|---|---|
 | 8 | What you want | Get as far as you can | Take down as many droids as you can | Mirrored |
 | 9 | What ends it | Your pips run out | The clock runs out; a droid you have hurt is then one last chance, which a miss ends | Different: a hunter is not in danger, so time is |
-| 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips and time, once its dash is spent, it is tired, or from STEALTH; more time for each in a row and a third pip from the third, one more for a droid whose dash you drew out, which a shot does once a droid; a shot at a spent one keeps its dash down, whether it lands or is jumped; a DASH at no one ends the run | Mirrored |
-| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; every third a quarry, never fooled by STEALTH or a shot and worth double time; later ones have two habits at once; the tenth the ACE, whose habit changes with every hit; the street 5% faster after each quarry; HARD's all take a pip more; from the second on NORMAL each has a habit (ignores shots, hits back sooner, spends its dash on you coming near, keeps hopping), named as it comes and then a sign over its head, in a different order each hunt; on its last pip any of them panics and spends its dash on you coming near; less time back each droid | Mirrored, and thinner: no new threat arrives, only better droids and a faster street |
+| 10 | Risk that pays | The perfect dash, leaving it late | The clean hit: two pips and time, once its dash is spent, or from STEALTH; more time for each in a row and a third pip from the third, one more for a droid whose dash you drew out, which a shot does once a droid; a shot at a spent one keeps its dash down, whether it lands or is jumped; a DASH at no one ends the run | Mirrored |
+| 11 | It gets harder | New threats, faster street | Better droids with more kit, each with its rule said as it arrives; every third a quarry, never fooled by STEALTH, nor by a shot unless it is in the air, and worth double time; later ones have two habits at once; the tenth the ACE, whose habit changes with every hit; the street 5% faster after each quarry; HARD's all take a pip more; from the second on NORMAL each has a habit (ignores shots, hits back sooner, spends its dash on you coming near, keeps hopping), named as it comes and then a sign over its head, in a different order each hunt; on its last pip any of them panics and spends its dash on you coming near; less time back each droid | Mirrored, and thinner: no new threat arrives, only better droids and a faster street |
 
 ## The street
 | | Essential | Chase | Hunt | |
@@ -139,7 +147,7 @@ Is every button worth having? The best scripted player on NORMAL (32 hunts) take
 ## Threats
 | | Essential | Chase | Hunt | |
 |---|---|---|---|---|
-| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running: STEALTH fools each droid once, RAGE is shotproof, loses nothing to a dodge and is good for one hit of two pips, PHASE SHIFT is yours to steer and to end, with where you would come up marked on the street; the screen's edges take the trick's colour, as the chase's go red when it is close | Mirrored |
+| 17 | The other one's tricks | STEALTH, RAGE, PHASE SHIFT and shots, against you | The same four, yours, never the same one twice running: STEALTH fools each droid once, RAGE is shotproof, goes through a shield, loses nothing to a dodge and is good for one hit of two pips, PHASE SHIFT is yours to steer and to end, with where you would come up marked on the street; the screen's edges take the trick's colour, as the chase's go red when it is close | Mirrored |
 | 18 | The city's guns | The Cyber Gun, the Heli Bomber and an ambush in each district | The Cyber Gun, from the same district, by one rule: a droid you have not touched for ten seconds is fired at. It dashes through the shot, or loses a pip, never its last. It never hits you. The Heli Bomber from the third district: its bombs are for the droid, and stagger you if you stand in the ring. No ambush | Mirrored: here the city is mostly on your side |
 | 19 | The other one hits back | The Phantom catches you | The droid's blaster, trap and perfect dash stagger you, by fixed rules, its tail shot aimed first where you can see it, what it has lit and the habit that changes them named over its head | Mirrored. The chase's Phantom picks its moments with some chance in it, but always winds up first |
 
@@ -149,7 +157,7 @@ Is every button worth having? The best scripted player on NORMAL (32 hunts) take
 | 20 | A hit lands | A blast, a blink, thrown back | A short hold, a gold flash and a burst on a clean hit, which throws the droid on; a plain one is white, and throws you back | Mirrored: red is for what you lose, in both |
 | 21 | The end of someone | The run stops on you | The droid breaks apart and the next drops in | Mirrored |
 | 22 | A close call | It misses you by a hair, and you know | Your DASH lunges at where the droid was, your hands cut the air, you skid in sparks and are told what it cost | Mirrored |
-| 23 | Being chased, or chasing | It is behind you, often off the screen | It is always in front of you | Different |
+| 23 | Being chased, or chasing | It is behind you, often off the screen | It is in front of you nine tenths of the time or more; once past it you ease off until it is ahead again | Different |
 | 24 | You know why it went wrong | Not always said | A few words for every move that fails, and what each hit took and gave; a DASH that met no one is called as it passes, by the droid, with its outline left where you passed it | Different: **the chase is weaker here** |
 
 ## Screen and sound
@@ -164,7 +172,7 @@ Is every button worth having? The best scripted player on NORMAL (32 hunts) take
 |---|---|---|---|---|
 | 28 | What a run earns | Coins, missions, characters | Coins for each droid (a quarry double, the ACE four times), a best for each level, and one of each droid to take | Mirrored: no missions |
 | 29 | A goal in sight | The next district, your best | Droids to the next rank | Mirrored |
-| 30 | Learning it | A tutorial | One page before the first hunt | Missing |
+| 30 | Learning it | A tutorial | One page before the first hunt, and a cue on the first three droids naming the button for the moment: DASH NOW, obeyed 0.3 s late, lands 84% of the time | Different: taught as you play; no tutorial |
 
 ## In numbers
 Lowest to highest of four scripted players in each mode, on NORMAL. Who is playing moves some of these more than
@@ -174,18 +182,18 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 <!-- numbers: written by tools/compare_modes.py -->
 | | Chase | Hunt |
 |---|---|---|
-| Droid's speed, px a frame | 5.7 to 7.1 | 6.4 to 7.8 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 7.3 to 9.0 |
-| Usual gap between them, px | 179 to 240 | 107 to 175 |
+| Droid's speed, px a frame | 5.7 to 7.1 | 6.6 to 7.6 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 7.7 to 8.7 |
+| Usual gap between them, px | 179 to 240 | 120 to 187 |
 | Time both are on the screen | 68% to 79% | 100% |
-| Time the droid is in the air | 34% to 67% | 37% to 48% |
-| Droid's dashes a minute | 1 to 12 | 5 to 11 |
-| Phantom's hits a minute | 4.2 to 4.7 | 5.2 to 10.4 |
-| Phantom staggered by something else, a minute | 4.2 to 10.3 | 6.6 to 11.9 |
-| Time the one you play cannot act | 0% | 5% to 9% |
+| Time the droid is in the air | 34% to 67% | 43% to 49% |
+| Droid's dashes a minute | 1 to 12 | 6 to 11 |
+| Phantom's hits a minute | 4.2 to 4.7 | 6.0 to 8.5 |
+| Phantom staggered by something else, a minute | 4.2 to 10.3 | 5.4 to 14.1 |
+| Time the one you play cannot act | 0% | 4% to 9% |
 | Fastest camera move, px a frame | 12 to 22 | 22 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 34 to 46 |
-| Longest quiet spell between them, seconds | 8 to 13 | 3 to 8 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 37 to 44 |
+| Longest quiet spell between them, seconds | 8 to 13 | 3 to 9 |
 <!-- /numbers -->
 
 ## In pictures

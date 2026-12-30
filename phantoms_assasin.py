@@ -3100,6 +3100,7 @@ class ChaserEnemy:
         self.chained = False            # the trick running is the second of a chain: none follows it
         self.chains = 0
         self.stun_scale = 1.0           # ...and the share of a stun it serves
+        self.steady = 0                 # frames nothing can stun it: in a HUNT, after a stun (HuntRules._rest)
         self.dodge_chance = 0.0         # ...and the chance it hops a bolt fired at it
         self.dodge_bolt = None          # the bolt it means to hop
         self.dodge_cooldown = 0         # frames until it can dodge again
@@ -3816,6 +3817,8 @@ class ChaserEnemy:
         it.  *weaken* False for the stuns set up on purpose -- the trap's blast, a perfect dash -- which
         are never cut but open the window all the same.  Its difficulty's 'stun' share of it, first.
         Returns the frames it was given."""
+        if self.steady > 0:
+            return 0
         frames = max(1, round(frames * self.stun_scale))
         if weaken and self.fatigue > 0:
             frames = max(1, round(frames * STUN_FATIGUE_MULT))
@@ -8663,7 +8666,7 @@ class SimCore:
 
     def _distance_difficulty(self):
         """How hard the level and the player's speed are from distance alone."""
-        return self.player.distance / DIFFICULTY_STEP_PX
+        return self.player.distance / DIFFICULTY_STEP_PX * getattr(self.rules, 'ramp', 1.0)     # a HUNT's rises slower
 
     def init_world(self):
         """Build the opening chunks, the player and the chaser."""
@@ -8797,6 +8800,8 @@ class SimCore:
         p, e = self.player, self.enemy
         if e is None or not e.active or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
             return False
+        if e.buried and isinstance(e.pilot, hunt.HuntPad):
+            return False                            # under the street nothing reaches a person; a chase's can be caught diving
         behind = p.world_x - e.world_x
         level = abs(p.y - e.y) < PERFECT_DASH_DY
         lunging = 0 < behind < PERFECT_DASH_PX and level and e.vx > p.running_speed()
@@ -9304,7 +9309,7 @@ class SimCore:
             sprang = not bed.live(frame - 1)
             hurts = bed.get_rect().inflate(-10, -8)
             for e in self.phantoms():
-                if (not e.active or e.buried or e.fleeing > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
+                if (not e.active or e.buried or e.fleeing > 0 or e.steady > 0 or e.eid in bed.spiked or not (sprang or e.stunned > 0)
                         or not hurts.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                              e.width, e.height))):
                     continue
@@ -9351,7 +9356,7 @@ class SimCore:
                 continue
             column = v.get_rect()
             for e in self.phantoms():
-                if (not e.active or e.buried or e.fleeing > 0 or e.eid in v.slammed
+                if (not e.active or e.buried or e.fleeing > 0 or e.steady > 0 or e.eid in v.slammed
                         or e.world_x - e.width // 2 < self.camera.x
                         or not column.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height,
                                                               e.width, e.height))):
@@ -15555,7 +15560,11 @@ class Game:
         if jammed:                                  # a trap sprung: how long the Phantom stays jammed
             left = max(e.jammed for e in jammed)
             out.append(hud.Effect('jam', left // 60 + 1, min(1.0, left / self.sim.trap_jam_frames)))
-        gun = self.cyber_gun
+        return out + self._hud_threats()
+
+    def _hud_threats(self):
+        """A hud.Effect for each of the city's guns about to fire: a HUNT's as well as a run's."""
+        out, gun = [], self.cyber_gun
         if gun and gun.active:
             since = self.game_time - gun.last_damage_time
             threshold = gun.no_damage_threshold

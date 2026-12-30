@@ -1026,8 +1026,8 @@ VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this muc
 HUNT_START_PX = 420             # the droid starts this far ahead of you
 # What it carries: a person's droid, further on in the shop at each level.  Its armour is what makes a hunt longer
 HUNT_KIT = {'easy': {'double_jump': 1, 'dash': 2, 'shoot': 1, 'trap': 1, 'super': 1, 'armor_level': 1},
-            'normal': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1, 'super': 1, 'armor_level': 2},
-            'hard': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2, 'super': 1, 'armor_level': 3}}
+            'normal': {'double_jump': 1, 'dash': 2, 'shoot': 2, 'trap': 1, 'super': 1, 'armor_level': 3},
+            'hard': {'double_jump': 1, 'dash': 3, 'shoot': 3, 'trap': 2, 'super': 1, 'armor_level': 4}}
 # Your moves.  Your DASH is the droid's own (DASH_DURATION, DASH_SPEED_MULT), and starts as you press it
 HUNT_DASH_COOLDOWN = DASH_COOLDOWN_STARTER
 HUNT_DASH_REACH_PX = 150        # it catches from this far behind: what it gains, and the catch at its end...
@@ -1038,7 +1038,10 @@ HUNT_TRICK_COOLDOWN = {'stealth': 660, 'rage': 780, 'phase_shift': 660}
 # The ambush and the split (the chase's set pieces) are yours as the Reversal is the droid's: one meter, filled by
 # what you do, and either of them takes all of it
 HUNT_POWER = 100
-HUNT_POWER_PIP, HUNT_POWER_COIN = 25, 2
+HUNT_SPLIT_PX = 120              # a SPLIT's second you begins this near behind the droid, or beside you if you are nearer...
+HUNT_SPLIT_FIRST_FRAMES = 40    # ...and lunges at it from this long after, as often as you can: answered as yours is
+HUNT_SPLIT_JUMP_PX, HUNT_SPLIT_HOP_FRAMES = 90, 14      # it leaps what is this near, holding the leap this long
+HUNT_POWER_PIP, HUNT_POWER_COIN = 20, 1
 HUNT_AMBUSH_GONE_FRAMES = 24    # vanished this long...
 HUNT_AMBUSH_AHEAD_PX = 460      # ...and there, this far ahead of it, running at it: nearer than a chase's, to be on the screen
 HUNT_AMBUSH_FRAMES = 120        # until it has passed you, or this long
@@ -1048,12 +1051,16 @@ HUNT_AMBUSH_JUMP_FRAMES = 16    # ...or jumps you, this long before you meet: ju
 # The droid's Reversal fills with the time it has run, and it turns on you once it is full and you are this near
 HUNT_REVERSAL_S = {'easy': 28, 'normal': 26, 'hard': 24}
 HUNT_REVERSAL_PX = 220
+HUNT_REVERSAL_TELL_FRAMES = 36  # it is seen to gather itself this long before it turns: STEALTH, or getting clear of it, calls it off
+HUNT_REVERSAL_HOLD_FRAMES = 24  # it turns: the world holds this long, for it to be seen...
+HUNT_REVERSAL_SLOW_FRAMES = 60  # ...and comes back to speed over this many more
 HUNT_REVERSAL_GAIN_PX = 0.65    # it gains this on you a frame, half what it gains on the chase's Phantom, which slips ahead again
                                 # when it is passed and you do not: a dash of yours is what gets you away
 HUNT_TRICK_TELL_FRAMES = 1      # a trick begins this long after the press
 HUNT_KEPT_FRAMES = 10           # a move pressed this soon before it can be made is made as soon as it can
 HUNT_LET_PAST_PACE = 0.7        # a droid behind you, you ease to this share of the street's pace until it is past
-HUNT_STUN_SHARE = 0.7           # of every stun, as DIFFICULTY's 'stun' is: here it is you who cannot move
+HUNT_STUN_SHARE = 0.6           # of every stun, as DIFFICULTY's 'stun' is: here it is you who cannot move...
+HUNT_STEADY_FRAMES = HIT_INVINCIBLE_FRAMES      # ...and nothing stuns you again for this long after, as nothing hits a droid that blinks
 # A PHASE SHIFT is yours to steer
 HUNT_RIFT_PACE = 1.55           # under the street you run at this many times a droid's full pace...
 HUNT_RIFT_PAST_PX = 180         # ...never more than this far past the droid: from there you keep its pace...
@@ -1064,6 +1071,7 @@ HUNT_RISE_PULL_PX = 6.0         # coming up you drift this fast a frame towards 
 HUNT_RISE_PULL_FROM_PX = 110    # ...if it would be this near
 # The droid's head: it sees and answers as a person does, and never by a roll of the dice
 HUNT_DASH_AT = {'easy': 80, 'normal': 100, 'hard': 120}         # you this near behind it, it dashes clear
+HUNT_HIT_READIES_DASH = ('normal', 'hard')      # a pip you take readies its dash: that has to be spent before the next
 HUNT_REACT_FRAMES = {'easy': 6, 'normal': 4, 'hard': 3}         # your DASH begun this long, it answers: from right behind it, too late
 HUNT_SHOT_REACT_FRAMES = {'easy': 14, 'normal': 11, 'hard': 8}  # your shot flying this long, it has seen it...
 HUNT_JUMP_SHOT_FRAMES = 10      # ...and it jumps it this long before it lands
@@ -1073,15 +1081,20 @@ HUNT_AIM_FRAMES = 28            # it takes aim this long, seen, before it shoots
 HUNT_LOW_PX, HUNT_LOW_TAP = 64, 7       # what stands this high it hops with a tap this long, not a whole jump
 HUNT_STEP_OFF_PX = 160          # off a ledge with street this far on below, it runs: it jumps only what it must
 HUNT_PASSED_PX = 40             # what it saw ahead that is this much farther off now is behind it: not jumped at
+# The pace.  Armour made hunts longer than a droid of six pips did, and by the end of one the street ran at twice
+# the pace it began at, with something to answer every 2.5 s and no rest between (31 Dec)
+HUNT_RAMP = {'easy': 0.25, 'normal': 0.35, 'hard': 0.5}         # the street gets harder and faster at this share of a chase's rate
+HUNT_CALM_FRAMES = {'easy': 240, 'normal': 180, 'hard': 120}    # a pip you take, or a stun as it ends, is followed by this
+                                # long in which the droid does not hit back and the city's guns hold their fire
 # The city comes in sooner than in a chase (CYBER_GUN_FROM_DISTRICT and on, 300 to 900 m): a good hunt is over
-# in 250 m, and until 30 Dec met no gate, gun or bomb at all.  By the chunk the droid is in (CHUNK_WIDTH, 16 m):
+# in 250 m, and until 30 Dec met no gate, gun or bomb at all.  One at a time, each with room before the next: all
+# four came within 60 m of each other until 31 Dec.  By the chunk the droid is in (CHUNK_WIDTH, 16 m):
 HUNT_GUN_FROM_CHUNK = 3         # the Cyber Gun...
-HUNT_GATES_FROM_CHUNK = 5       # ...laser gates...
+HUNT_GATES_FROM_CHUNK = 6       # ...laser gates...
 HUNT_GATE_CHANCE = 0.3          # ...in this share of the chunks with room for one (LASER_GATE_CHANCE): one or two a hunt...
-HUNT_SPIKES_FROM_CHUNK = 6      # ...spikes, with the walls...
-HUNT_HELI_FROM_CHUNK = 7        # ...and the Heli Bomber
-HUNT_GUNS_FIRST_S = 2.0         # each fires this long after it comes, and then as often as late in a chase
-HUNT_GUN_AFTER_HIT_S = 3.0      # a pip lost holds the Cyber Gun's fire this long: a chase's hold, and it never fired here
+HUNT_HELI_FROM_CHUNK = 9        # ...the Heli Bomber...
+HUNT_SPIKES_FROM_CHUNK = 10     # ...and spikes, with the walls
+HUNT_GUNS_FIRST_S = 1.0         # each fires this long after the rest that its coming brings, and then as often as late in a chase
 HUNT_JUMP_GUN_FRAMES = 12       # the droid jumps the Cyber Gun's shot this long before it lands...
 HUNT_GATE_DASH_PX = 60          # with you on its tail and its dash ready, it dashes a laser gate from this near the beam
 HUNT_BOMB_SEEN_FRAMES = 14      # ...and has seen a bomb's ring this long after it is drawn

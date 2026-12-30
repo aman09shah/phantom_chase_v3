@@ -60,6 +60,7 @@ NEON_BLUE = (0, 120, 255)
 DASH_COLOUR, DASH_LIT = NEON_CYAN, (170, 255, 255)
 BT_COLOUR, BT_LIT = (255, 150, 40), (255, 215, 130)     # the bulkhead amber Breakthrough smashes
 FATIGUE = NEON_ORANGE
+REVERSAL_COLOUR = (255, 220, 60)
 TRAP_COLOUR = trap_colour      # the trap's lime
 # Jet Boots' fuel: the droid's own thrust pink, amber once it runs low, red when the tank is dry
 JET_COLOUR, JET_LOW_COLOUR, JET_EMPTY = (255, 90, 200), (255, 170, 40), (255, 70, 80)
@@ -643,6 +644,67 @@ def _reversal_mark(c, s, S):
     pygame.draw.polygon(s, c, [(tip, cy + r), (S * 0.42, cy + r - S * 0.22), (S * 0.42, cy + r + S * 0.22)])
 
 
+# The Phantom's, for a HUNT: its moves are on the plate where a chase has the droid's
+def _ghost(c, s, S, cx, k=1.0, hollow=False):
+    """The Phantom's hood and torn hem, its eyes cut out, *cx* across and *k* of the mark's size."""
+    top, w, foot = S * (0.5 - 0.42 * k), S * 0.3 * k, S * (0.5 + 0.44 * k)
+    x = S * cx
+    hood = [(x + w * math.cos(a), top + w - w * math.sin(a)) for a in (i * math.pi / 10 for i in range(11))]
+    hem = [(x - w, foot), (x - w / 2, foot - S * 0.13 * k), (x, foot), (x + w / 2, foot - S * 0.13 * k), (x + w, foot)]
+    body = hood + hem
+    if hollow:
+        pygame.draw.polygon(s, c, body, max(2, round(S * 0.07)))
+    else:
+        pygame.draw.polygon(s, c, body)
+    for side in (-1, 1):
+        pygame.draw.circle(s, c if hollow else (0, 0, 0, 0), (x + side * w * 0.42, top + w * 1.15), S * 0.065 * k)
+
+
+def _shoot_mark(c, s, S):
+    """Shoot: a bolt, its trail behind it."""
+    pygame.draw.circle(s, c, (S * 0.7, S * 0.5), S * 0.22)
+    for y, x0 in ((0.32, 0.2), (0.5, 0.04), (0.68, 0.2)):
+        pygame.draw.line(s, c, (S * x0, S * y), (S * 0.5, S * y), max(2, round(S * 0.1)))
+
+
+def _stealth_mark(c, s, S):
+    """Stealth: an outline of it and no more."""
+    _ghost(c, s, S, 0.5, hollow=True)
+
+
+def _rage_mark(c, s, S):
+    """Rage: a flame."""
+    pygame.draw.polygon(s, c, [(S * x, S * y) for x, y in (
+        (0.52, 0.02), (0.6, 0.28), (0.76, 0.18), (0.88, 0.56), (0.74, 0.88), (0.5, 0.98), (0.26, 0.88), (0.12, 0.6),
+        (0.26, 0.34), (0.36, 0.46))])
+    pygame.draw.polygon(s, (0, 0, 0, 0), [(S * x, S * y) for x, y in ((0.52, 0.52), (0.66, 0.74), (0.5, 0.88), (0.36, 0.74))])
+
+
+def _phase_mark(c, s, S):
+    """Phase Shift: down through the street."""
+    w = max(2, round(S * 0.12))
+    for a, b in ((0.02, 0.3), (0.7, 0.98)):
+        pygame.draw.line(s, c, (S * a, S * 0.42), (S * b, S * 0.42), w)
+    pygame.draw.line(s, c, (S * 0.5, S * 0.04), (S * 0.5, S * 0.66), w)
+    pygame.draw.polygon(s, c, [(S * 0.5, S * 0.98), (S * 0.24, S * 0.6), (S * 0.76, S * 0.6)])
+
+
+def _ambush_mark(c, s, S):
+    """Ambush: over it, and back at it from ahead."""
+    w = max(2, round(S * 0.12))
+    arc = [(S * (0.5 - 0.36 * math.cos(a)), S * (0.56 - 0.44 * math.sin(a))) for a in (i * math.pi / 12 for i in range(13))]
+    pygame.draw.lines(s, c, False, arc, w)
+    pygame.draw.line(s, c, (S * 0.86, S * 0.54), (S * 0.86, S * 0.78), w)
+    pygame.draw.line(s, c, (S * 0.9, S * 0.78), (S * 0.5, S * 0.78), w)
+    pygame.draw.polygon(s, c, [(S * 0.28, S * 0.78), (S * 0.56, S * 0.58), (S * 0.56, S * 0.98)])
+
+
+def _split_mark(c, s, S):
+    """Split: two of it."""
+    _ghost(c, s, S, 0.28, 0.82)
+    _ghost(c, s, S, 0.74, 0.82, hollow=True)
+
+
 def _medal(colour, s, S, kind):
     """A mission's medal: a hexagon in its colour, ringed in dark, with a check for a mission done
     or chevrons for a rank gained, in dark."""
@@ -752,7 +814,8 @@ def cause_badge(kind, size):
     return _canvas(size, size, both)
 
 
-MARKS = {'dash': _dash_mark, 'breakthrough': _breakthrough_mark, 'reversal': _reversal_mark}
+MARKS = {'dash': _dash_mark, 'breakthrough': _breakthrough_mark, 'reversal': _reversal_mark, 'shoot': _shoot_mark,
+         'stealth': _stealth_mark, 'rage': _rage_mark, 'phase_shift': _phase_mark, 'ambush': _ambush_mark, 'split': _split_mark}
 
 
 @cached(32)
@@ -1386,6 +1449,128 @@ def draw_right(surf, st, mo, t, out):
         x -= chip_width(e)
         _chip(surf, x, CHIP_TOP, e, t, out)
         x -= CHIP_GAP
+
+
+# ---- a HUNT's: the Phantom's moves where a chase has the droid's, and the droid where it has the loot ----------
+@dataclass
+class Move:
+    """One of the Phantom's moves, on a slot like the trap's."""
+    move: str                   # its mark (MARKS)
+    name: str
+    colour: tuple
+    frac: float                 # back, 0..1; while it runs, what is left of it
+    ready: bool
+    running: bool = False
+    secs: float = 0.0           # until it is back; 0 for what no clock brings back
+    ready_age: float | None = None          # seconds since it came back
+    tied: bool = False          # to the move after it: one meter fills both
+
+
+HUNT_SLOT_W, HUNT_SLOT_H, HUNT_SLOT_GAP, HUNT_KEY_H = 56, 60, 6, 22
+HUNT_NAME_SIZES = (12, 11, 10, 9)
+HUNT_ICON = 28
+
+
+def hunt_moves_rect(n):
+    return pygame.Rect(LEFT_X, TOP, 2 * PAD + n * HUNT_SLOT_W + (n - 1) * HUNT_SLOT_GAP, 10 + HUNT_SLOT_H + 4 + HUNT_KEY_H + 8)
+
+
+def draw_hunt_moves(surf, moves, spine, held, out):
+    """The Phantom's moves.  *held*: stunned, none of them answers, and the plate says so as it says a hit.
+    Where each one's button goes is left in *out* ('key_dash'...), for whoever knows the controls."""
+    box = hunt_moves_rect(len(moves))
+    out.rects['left'] = box
+    plate(surf, box, PLATE, 10, (*NEON_RED, 255) if held else EDGE, 3 if held else 2)
+    gfx.rect(surf, spine, (box.x + 2, box.y + 8, 3, box.h - 16), border_radius=2)
+    for i, m in enumerate(moves):
+        r = pygame.Rect(box.x + PAD + i * (HUNT_SLOT_W + HUNT_SLOT_GAP), box.y + 10, HUNT_SLOT_W, HUNT_SLOT_H)
+        out.rects[f'move_{m.move}'] = r
+        out.rects[f'key_{m.move}'] = pygame.Rect(r.x, r.bottom + 4, r.w, HUNT_KEY_H)
+        if m.ready and m.ready_age is not None and m.ready_age < READY_GLOW_S:
+            u = m.ready_age / READY_GLOW_S
+            glow(surf, r, mix(m.colour, WHITE, 0.55), 220 * (1 - u), 6 + int(10 * u), 5)
+        if m.tied:                                  # one meter fills them both: a bar joins them
+            gfx.rect(surf, mix(m.colour, WHITE, 0.3), (r.right - 1, r.centery - 2, HUNT_SLOT_GAP + 2, 4))
+        _hunt_slot(surf, r, m, out)
+
+
+def _hunt_slot(surf, r, m, out):
+    lit = m.ready or m.running
+    if m.running:
+        glow(surf, r, mix(m.colour, WHITE, 0.55), 170, 8, 5)
+    gfx.rect(surf, (16, 16, 30), r, border_radius=5)
+    name_h = 16
+    well = pygame.Rect(r.x + 3, r.y + 3, r.w - 6, r.h - name_h - 8)
+    fill = round(well.h * clamp(m.frac))
+    if fill > 0:
+        gfx.rect(surf, mix(m.colour, VOID, 0.25 if lit else 0.68), (well.x, well.bottom - fill, well.w, fill), border_radius=3)
+        if not m.ready and fill < well.h:           # the filling edge, white-hot
+            gfx.rect(surf, WHITE, (well.x, well.bottom - fill, well.w, 2))
+    gfx.rect(surf, mix(m.colour, WHITE, 0.55) if m.running else m.colour if m.ready else (62, 62, 92), r, 2, border_radius=5)
+    img = mark(m.move, HUNT_ICON, WHITE)
+    if not lit:
+        img = img.copy()
+        img.set_alpha(80 if m.secs >= 1 else 130)
+    blit_centred(surf, img, well.center)
+    if not lit and m.secs >= 1:                     # how long, over it
+        text_ink(surf, f"{math.ceil(m.secs)}", 26, WHITE, well.centerx, well.centery, anchor='centre', shadow=200)
+    cap = pygame.Rect(r.x + 3, r.bottom - name_h - 3, r.w - 6, name_h)
+    size = fit(m.name, HUNT_NAME_SIZES, cap.w - 4)
+    if m.ready:
+        plate(surf, cap, (*m.colour, 255), 4)
+    words = text_ink(surf, m.name, size, VOID if m.ready else WHITE if m.running else (150, 150, 178), cap.centerx, cap.centery,
+                     anchor='centre', shadow=0)
+    out.texts.append((f'move_{m.move}', m.name, words, cap))
+
+
+def draw_hunt_prey(surf, pips, most, charge, t, lost_age, face, out):
+    """The droid, where a chase has its coins: its face, the pips it has left, and its Reversal filling."""
+    box = RIGHT
+    out.rects['prey'] = box
+    plate(surf, box, PLATE, 10, EDGE, 2)
+    gfx.rect(surf, NEON_CYAN, (box.right - 5, box.y + 8, 3, box.h - 16), border_radius=2)
+    if face is not None:
+        blit_centred(surf, face, (box.x + 26, box.centery))
+    x0, room = box.x + 50, box.w - 50 - 14
+    bw = (room - 3 * (most - 1)) / most
+    for i in range(most):
+        x = round(x0 + i * (bw + 3))
+        r = pygame.Rect(x, box.y + 9, round(x0 + (i + 1) * (bw + 3) - 3) - x, 24)
+        out.pip_rects.append(r)
+        if i < pips:
+            gfx.blit(surf, pip(r.w, r.h, pip_colour(pips, most, t)), r.topleft)
+        else:
+            gfx.blit(surf, socket(r.w, r.h), r.topleft)
+            if i == pips and lost_age is not None and lost_age < PIP_FLASH_S:
+                gfx.rect(surf, WHITE, r.inflate(4, 4), border_radius=4)
+    full = charge >= 1
+    blit_centred(surf, mark('reversal', MARK, REVERSAL_COLOUR), (x0 + MARK / 2, box.y + 47))
+    bar = pygame.Rect(x0 + MARK + 6, box.y + 42, room - MARK - 6, 11)
+    if full:                                        # it turns on you as soon as it can: said before it does
+        glow(surf, bar, REVERSAL_COLOUR, 110 + 90 * abs(math.sin(t * 5)), 8, 4)
+    gfx.rect(surf, (38, 36, 22), bar, border_radius=3)
+    if charge > 0:
+        gfx.rect(surf, mix(REVERSAL_COLOUR, WHITE, 0.6) if full else REVERSAL_COLOUR,
+                 (bar.x, bar.y, max(4, round(bar.w * clamp(charge))), bar.h), border_radius=3)
+    out.rects['prey_reversal'] = bar
+
+
+def draw_hunt(surf, moves, held, prey, words, tags, effects, spine, t):
+    """A HUNT's whole HUD.  *prey* is draw_hunt_prey's (pips, most, charge, lost_age, face); *words* the
+    centre's (big, small)."""
+    out = Layout(t=t)
+    draw_hunt_moves(surf, moves, spine, held, out)
+    st = State(pips=0, max_pips=0, dash=None, bt=None, tags=tags, big=words[0], small=words[1], effects=effects)
+    _strip(surf, st, out.rects['left'], out)
+    draw_centre(surf, st, out)
+    pips, most, charge, lost_age, face = prey
+    draw_hunt_prey(surf, pips, most, charge, t, lost_age, face, out)
+    x = RIGHT.right
+    for e in sorted(effects, key=lambda e: not e.threat):
+        x -= chip_width(e)
+        _chip(surf, x, CHIP_TOP, e, t, out)
+        x -= CHIP_GAP
+    return out
 
 
 def draw(surf, st, mo, t):

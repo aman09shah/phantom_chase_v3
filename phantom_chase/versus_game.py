@@ -176,6 +176,7 @@ def build(pa):
             self._slot_col = 0                      # the slot it was last on, to come back up to
             self._nav = KEYBOARD                    # the device that last moved it: the prompts name its buttons
             self.paused = False                     # START or ESC in a round: its menu over it
+            self._pause_column = pa.MenuSystem()
             self._strip_back = None
             self._bots = {}                         # slot -> its bot this round
             self.vs = LOBBY
@@ -472,7 +473,7 @@ def build(pa):
                 self.toggle_pause()
 
         # ---- pause ------------------------------------------------------------------------
-        PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "BACK TO THE LOBBY"), ('menu', "QUIT TO THE MENU"))
+        PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "LOBBY"), ('menu', "MAIN MENU"))
         PAUSE_TITLE = "PAUSED"
 
         def toggle_pause(self):
@@ -482,10 +483,11 @@ def build(pa):
             self.sound.play('click')
 
         def _pause_items(self):
-            w, h, gap = 440, 54, 14
-            top = HEIGHT // 2 - (len(self.PAUSE_ITEMS) * (h + gap)) // 2 + 30
-            return [(key, pygame.Rect(WIDTH // 2 - w // 2, top + k * (h + gap), w, h), True)
-                    for k, (key, _) in enumerate(self.PAUSE_ITEMS)]
+            return [(key, pa.MenuSystem.column_row(k), True) for k, (key, _) in enumerate(self.PAUSE_ITEMS)]
+
+        def pause_caption(self):
+            """The small print under PAUSED: how the match stands."""
+            return f"ROUND {self.match.round + 1} OF {self.match.rounds()}" if self.match is not None else ""
 
         def _pause_pick(self, what):
             self.paused = False
@@ -495,16 +497,17 @@ def build(pa):
                 self.handoff = 'menu'
 
         def _draw_pause(self, screen):
-            pa.gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))
-            items = self._pause_items()
-            top = items[0][1].top
-            title = pa.MenuSystem.row_text(self.PAUSE_TITLE, 64, (255, 255, 255))
-            pa.gfx.blit(screen, title, (WIDTH // 2 - title.get_width() // 2, top - 100))
-            words = dict(self.PAUSE_ITEMS)
-            for key, rect, ok in items:
-                self._draw_button(screen, rect, words[key], key == self.focus, ok)
+            """The run's own pause menu (MenuSystem.draw_column), with this mode's rows on it."""
+            pa.gfx.blit(screen, pa.dim_overlay(pa.Game.PAUSE_DIM), (0, 0))
+            column, words = self._pause_column, dict(self.PAUSE_ITEMS)
+            column.buttons = {}
+            for key, rect, _ in self._pause_items():
+                column.add_button(key, words[key], rect, None)
+            column.select(self.focus)
+            column.draw_column(screen, self.PAUSE_TITLE, self.pause_caption())
             n = self.nav_words()
-            self._draw_strip([(n['move'], "CHOOSE"), (n['select'], "SELECT"), (n['back'], "RESUME")])
+            self._draw_strip([("UP / DOWN" if self._nav == KEYBOARD else n['move'], "CHOOSE"), (n['select'], "SELECT"),
+                              (n['back'], "RESUME")])
 
         # ---- the match -------------------------------------------------------------------
         def phantoms_wanted(self, players):
@@ -579,6 +582,8 @@ def build(pa):
             pa.frame_surface()
             screen = pa.screen
             pa.gfx.set_clip(screen, None)
+            found = None if self._nav == KEYBOARD else self.input.pad(self._nav)
+            pa.MenuSystem.strip_pad = found.family if found is not None else None       # the strips' glyphs, as Game.draw's
             if self.vs == LOBBY:
                 self._draw_lobby(screen)
             else:
@@ -1300,17 +1305,14 @@ def build(pa):
                 for tip, back in ((vx - 16, vx - 8), (rect.right - 18, rect.right - 26)):
                     pa.gfx.polygon(screen, self.ROW_ACCENT, ((tip, cy), (back, cy - 6), (back, cy + 6)))
 
-        BUTTON_RGB = (57, 255, 20)
-
         def _draw_button(self, screen, rect, label, focused, enabled=True):
-            pa.gfx.blit(screen, alpha_rect(rect.w, rect.h, (12, 14, 30, 230), 10), rect.topleft)
-            edge = self.BUTTON_RGB if enabled else (85, 85, 105)
-            if focused and enabled:
-                pa.gfx.blit(screen, pa.edge_glow(rect.w, rect.h, self.BUTTON_RGB, 60), rect.topleft)
-            pa.gfx.rect(screen, edge, rect, 3 if focused else 2, border_radius=10)
-            rgb = (255, 255, 255) if focused and enabled else edge if enabled else (125, 125, 145)
-            words = text_surface(label, 28, rgb)
-            pa.gfx.blit(screen, words, (rect.centerx - words.get_width() // 2, rect.centery - words.get_height() // 2))
+            """A button in the menus' language, as the run's end card has it (Game._draw_card_action)."""
+            if enabled:
+                self._draw_card_action(rect, label, "", self.ROW_ACCENT, focused)
+                return
+            pa.gfx.rect(screen, pa.MenuSystem.ROW_BAR, (rect.x, rect.y + 4, 2, rect.h - 8))
+            words = text_surface(label, 36, (95, 100, 125))
+            pa.gfx.blit(screen, words, (rect.x + 22, rect.centery - words.get_height() // 2))
 
     return VersusGame
 
@@ -1905,7 +1907,7 @@ def build_practice(pa):
         SHOW_CLOCK = False                          # the hunt draws its own: there are no rounds
         SHOW_POINTS = False
         CARD_H = 86                                 # no points line to make room for
-        PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "LEAVE THE LESSON"))
+        PAUSE_ITEMS = (('resume', "RESUME"), ('lobby', "MAIN MENU"))
         RESULT_ITEMS = (('versus', "PLAY VERSUS"), ('again', "HUNT AGAIN"), ('menu', "MENU"))
         STEPS = ('goal', 'sprint', 'pounce', 'air_jump', 'eye', 'wall', 'strike', 'combo', 'blink', 'turn', 'meet', 'trap',
                  'reversal', 'catch')
@@ -1939,6 +1941,9 @@ def build_practice(pa):
                 bot.DODGE_BASE = 0.0                    # a trick being learned is not dodged; in the hunt it is
             self.sim.rules.round_frames = 10 ** 9
             self.vs = PLAYING
+
+        def pause_caption(self):
+            return "LEARN THE PHANTOM"                  # it has no rounds
 
         def player_name(self, i):
             return "YOU" if i == 0 else "BOT"
@@ -2580,7 +2585,9 @@ def build_practice(pa):
             pa.gfx.set_clip(screen, None)
             self._draw_round(screen)
             step = self.practice_step()
-            if self.vs == MATCH_OVER:
+            if self.paused:                             # the lesson's words would be read through the menu's
+                self._draw_pause(screen)
+            elif self.vs == MATCH_OVER:
                 self._draw_match_over(screen)
             elif step == 'goal':
                 self._draw_goal(screen)
@@ -2595,8 +2602,6 @@ def build_practice(pa):
                         n = math.ceil(self._countdown / (PRACTICE_COUNTDOWN_S / 3))
                         word = text_surface(f"{n}", 120, (255, 255, 255))
                         pa.gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, 220))
-            if self.paused:
-                self._draw_pause(screen)
             pa.present()
 
         def _draw_card_kit(self, screen, i, seat, x, y, t, room):

@@ -978,8 +978,8 @@ def test_nothing_on_the_lobby_or_over_a_round_is_too_small_to_read(g, monkeypatc
         assert min(_sizes(g, monkeypatch, g._draw_lobby))[0] >= versus_game.TEXT_MIN_PX
     g.start_match()
     assert min(_sizes(g, monkeypatch, g._draw_intro))[0] >= versus_game.TEXT_MIN_PX
-    g.toggle_pause()
-    assert min(_sizes(g, monkeypatch, g._draw_pause))[0] >= versus_game.TEXT_MIN_PX
+    g.toggle_pause()                                        # the run's own pause menu, at its sizes
+    assert [r for _, r, _ in g._pause_items()] == [game.MenuSystem.column_row(k) for k in range(len(g.PAUSE_ITEMS))]
     g.match.round = g.match.players
     assert min(_sizes(g, monkeypatch, g._draw_match_over))[0] >= versus_game.TEXT_MIN_PX
 

@@ -50,7 +50,68 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#76 HUNT is too short and NORMAL feels like EASY**: built, to be played, said 30 Dec
+- [ ] **#79 HUNT is too fast all of a sudden, and its pacing is bad**: built, to be played, said 31 Dec
+  - Asked: it feels a little too fast paced suddenly; the overall pacing is really bad. (Of the build with seven moves: "quite an improvement".)
+  - Found, measured over whole hunts: the armour made hunts longer, so they reached street speeds they never had before. The street ran nearly twice as
+    fast after 75 s as at the start; something hit or stunned one of you every 2.5 s, with no rest; new words came up every 2 s; and all four of the
+    city's threats arrived within 60 m of each other.
+  - Done (this commit):
+    - The street gets faster at a quarter (EASY), a third (NORMAL) or half (HARD) of the chase's rate. On NORMAL it now goes up by about a quarter.
+    - **A rest after every pip you take, every stun and every new threat**: 4 s on EASY, 3 on NORMAL, 2 on HARD. The droid only runs, and no gun fires.
+    - Stuns are shorter, and nothing stuns you again for 1.5 s after one: you blink, as the droid does.
+    - The threats come one at a time: Cyber Gun at 50 m, laser gates 100, Heli Bomber 145, spikes 160.
+    - A move is named the first time you use it, not every time.
+    - On NORMAL and HARD a pip you take readies the droid's dash, so you have to get it to spend that again: no two free hits in a row.
+    - One more pip of armour on NORMAL (9) and HARD (10), as the changes above made hunts shorter. Good scripted players now take 26 to 43 s on EASY,
+      44 to 60 s on NORMAL and 68 to 84 s on HARD.
+  - Found on the way, both mine:
+    - **SPLIT did nothing.** Its second Phantom started far behind and never reached the droid: no pips in 25 splits. Its test passed on a Cyber Gun
+      hit. It now starts at the droid's heels and lunges as you do while the droid watches you: 16 pips in 28 splits.
+    - The droid's perfect dash could stun you while you were under the street in a PHASE SHIFT. Fixed in HUNT only. **In the chase a perfect
+      dash still stuns the Phantom under the street**, the only thing that does. I left it, as the chase was not to change: close it there too?
+  - Check: does it build now instead of rushing? Are the rests long enough, or do they feel empty? Is SPLIT worth its meter?
+
+- [ ] **#80 A pause or a slow-down as the droid's Reversal hits**: built, to be played, said 31 Dec
+  - Asked: the change is very abrupt; a light pause, a slow-down or something like it.
+  - Done (this commit): you see it coming, and then you get time to take it in.
+    1. The droid gathers itself for 0.6 s: gold rings draw in on it, IT IS TURNING ON YOU, and a sound. STEALTH, or getting away from it, calls it off.
+    2. It turns: the world stops for 0.4 s, with REVERSAL and what to do.
+    3. Everything comes back from slow motion to full speed over about a second. A button pressed meanwhile is kept.
+  - Check: is that enough, or too much? Can you use the warning?
+
+- [ ] **#81 HUNT's cooldowns shown as the chase shows the droid's**: built, to be played, said 31 Dec
+  - Asked: there is no proper skill cooldown like the droid's. The row of rectangles with text at the bottom takes your eyes off the game to read it:
+    a HUD or a better visual, as in the chase.
+  - Done (this commit): the row at the bottom is gone. The HUD is the chase's, in the chase's places:
+    - Top left, where the droid's pips and dash are: your seven moves, a picture each. A slot fills from the foot as its move comes back, counts the
+      seconds, and flashes when it is ready. The button is under it, drawn as it is on your pad.
+    - Top right, where the coins are: the droid's face, its pips and its Reversal.
+    - Middle: how far it has run, and the rank that would be.
+  - Check: can you tell what is ready without stopping to look?
+
+- [ ] **#82 One look for every screen**: HUNT built, to be looked at; two VERSUS screens left, said 31 Dec
+  - Asked: HUNT's pause menu and end screen are different from the chase's. Every screen in the game must look alike or go together, not like random
+    pieces put together.
+  - Done (this commit):
+    - HUNT's pause is the chase's: the same column, with RESTART and SETTINGS, which HUNT did not have, and MOVE LIST.
+    - HUNT's end is the chase's: the screen breaks, then the distance, your best, the figures in a row, what stunned you most and what to do about it,
+      and the coins pour in.
+    - The page before a first hunt and MOVE LIST are in the menus' style.
+    - VERSUS and LEARN THE PHANTOM have the same pause menu, and VERSUS's buttons are the menus' own.
+  - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
+  - Check: does any HUNT screen still look out of place?
+
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: queued, said 31 Dec
+  - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
+
+- [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, your choice next, said 31 Dec
+  - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.
+  - Done: `docs/research/2026-12-31-better-visuals.md` (this commit), with what was found, the licences, and a picture of the menu's city behind a real run.
+  - What I would do for #83: paint a city like the menu's for each of the five districts, as bright as the run is now; make the Cyber Gun and the Heli
+    Bomber as 3D models in Blender and render them to images. No bought art packs: nearly all are pixel art, and many may not be put in a public repo.
+  - Check: look at the picture in it. Is that the direction for #83?
+
+- [ ] **#76 HUNT is too short and NORMAL feels like EASY**: built, to be played, said 30 Dec (with #77 in: "quite an improvement", 31 Dec; lengths and pips changed again in #79)
   - Asked: runs are a little short; NORMAL felt like easy; put the difficulty up a bit.
   - Done (this commit), with what a person buys in the chase's own shop, and no rule of HUNT's own:
     - The droid wears armour: 7 pips on EASY, 8 on NORMAL, 9 on HARD (it had 6 on all three). Its blaster holds two shots on NORMAL now.

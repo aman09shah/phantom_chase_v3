@@ -31,16 +31,16 @@ from phantom_chase.screen import WIDTH
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BOMB_BLAST_RADIUS, COYOTE_FRAMES, CYBER_GUN_THRESHOLD_MIN_S, DASH_DURATION,
                                   DASH_SPEED_MULT, DIFFICULTY, DOUBLE_JUMP_MULT, FULL_SPEED_MULT, HELI_DROP_INTERVAL_MIN_S, HUNT_AIM_FRAMES,
                                   HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_DASH_PX, HUNT_AMBUSH_FRAMES, HUNT_AMBUSH_GONE_FRAMES,
-                                  HUNT_AMBUSH_JUMP_FRAMES, HUNT_AMBUSH_SEEN_FRAMES, HUNT_BOMB_SEEN_FRAMES, HUNT_CAMERA_EASE_PX,
+                                  HUNT_AMBUSH_JUMP_FRAMES, HUNT_AMBUSH_SEEN_FRAMES, HUNT_BOMB_SEEN_FRAMES, HUNT_CALM_FRAMES, HUNT_CAMERA_EASE_PX,
                                   HUNT_CAMERA_PX, HUNT_CLIMB_FRAMES, HUNT_COIN_PX, HUNT_CUE_BLINK, HUNT_CUE_PX, HUNT_CUED, HUNT_DASH_AT,
                                   HUNT_DASH_COOLDOWN, HUNT_DASH_REACH_PX, HUNT_DROID_AT, HUNT_GATE_CHANCE, HUNT_GATE_DASH_PX,
-                                  HUNT_GATES_FROM_CHUNK, HUNT_GUN_AFTER_HIT_S, HUNT_GUN_FROM_CHUNK, HUNT_GUNS_FIRST_S, HUNT_HELI_FROM_CHUNK,
+                                  HUNT_GATES_FROM_CHUNK, HUNT_GUN_FROM_CHUNK, HUNT_GUNS_FIRST_S, HUNT_SPLIT_FIRST_FRAMES, HUNT_SPLIT_HOP_FRAMES, HUNT_SPLIT_JUMP_PX, HUNT_SPLIT_PX, HUNT_HELI_FROM_CHUNK, HUNT_HIT_READIES_DASH,
                                   HUNT_JUMP_GUN_FRAMES, HUNT_JUMP_SHOT_FRAMES, HUNT_KEPT_FRAMES, HUNT_KIT, HUNT_LET_PAST_PACE, HUNT_LOW_PX,
-                                  HUNT_LOW_TAP, HUNT_PASSED_PX, HUNT_PINNED_FRAMES, HUNT_POWER, HUNT_POWER_COIN, HUNT_POWER_PIP, HUNT_RANKS,
-                                  HUNT_REACT_FRAMES, HUNT_REVERSAL_GAIN_PX, HUNT_REVERSAL_PX, HUNT_REVERSAL_S, HUNT_RIFT_BACK, HUNT_RIFT_FRAMES, HUNT_RIFT_PACE,
+                                  HUNT_LOW_TAP, HUNT_PASSED_PX, HUNT_PINNED_FRAMES, HUNT_POWER, HUNT_POWER_COIN, HUNT_POWER_PIP, HUNT_RAMP, HUNT_RANKS,
+                                  HUNT_REACT_FRAMES, HUNT_REVERSAL_GAIN_PX, HUNT_REVERSAL_PX, HUNT_REVERSAL_S, HUNT_REVERSAL_TELL_FRAMES, HUNT_RIFT_BACK, HUNT_RIFT_FRAMES, HUNT_RIFT_PACE,
                                   HUNT_RIFT_PAST_PX, HUNT_RISE_FRAMES, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_SHOT_COOLDOWN,
                                   HUNT_SHOT_CUE_PX, HUNT_SHOT_REACT_FRAMES, HUNT_SPIKES_FROM_CHUNK, HUNT_START_PX, HUNT_STEP_OFF_PX,
-                                  HUNT_STUN_SHARE, HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_COOLDOWN, HUNT_TRICK_TELL_FRAMES,
+                                  HUNT_STEADY_FRAMES, HUNT_STUN_SHARE, HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_COOLDOWN, HUNT_TRICK_TELL_FRAMES,
                                   HUNT_WEDGED_FRAMES, HUNT_YOU_AT, JUMP_BUFFER_FRAMES, LAUNCH_LOCK_FRAMES, LAUNCH_POWER, PERFECT_TELL_PX,
                                   PHANTOM_DEADZONE, PHASE_ERUPT_FRAMES, PHASE_ERUPT_HEIGHT, PHASE_MARK_FRAMES, PLAYER_JUMP_POWER, PLAYER_PIPS,
                                   PX_PER_M, SUPER_CHARGE, UPDRAFT_DRAG, UPDRAFT_MAX_RISE, UPDRAFT_THRUST,
@@ -223,6 +223,12 @@ def charges(e):
             **dict.fromkeys(POWERS, min(1.0, e.power / HUNT_POWER))}
 
 
+def clocks(e):
+    """Frames until each move is back; 0 for what no clock brings back."""
+    return {'dash': max(0, e.pounce_cooldown), 'shoot': max(0, e.fireball_cooldown), **{k: e.cool[k] for k in HUNT_TRICK_COOLDOWN},
+            **dict.fromkeys(POWERS, 0)}
+
+
 # ---- what the two of you can see --------------------------------------------------------------------
 def dash_lit(p):
     """Its dash is ready: what its outline says."""
@@ -237,6 +243,11 @@ def trap_lit(seat):
 def aiming(p):
     """Frames until it shoots you for hanging on its tail, while it takes aim; else 0."""
     return getattr(p, 'aiming', 0)
+
+
+def turning(p):
+    """Frames until it turns on you with its Reversal, while it gathers itself; else 0."""
+    return getattr(p, 'turning', 0)
 
 
 def unseen(e):
@@ -296,8 +307,9 @@ class HuntBot(bots.RunnerBot):
                                 RAGE: what answers that is its dash, as in a chase
         the Cyber Gun's shot    it jumps it, and the shot flies on at you
         a bomb's ring           it holds back, short of it
+        a pip gone, or a stun   it only runs, for a moment (HuntRules._rest)
         your AMBUSH             it dashes through you, or with that spent jumps you
-        its Reversal is full    it turns on you once you are near and it sees you
+        its Reversal is full    once you are near and it sees you, it gathers itself (HUNT_REVERSAL_TELL_FRAMES) and turns
         a laser gate            it holds back on the strip, or with you behind it dashes through, if it can
         a bulkhead              it breaks it, and the rubble is in your way
 
@@ -310,6 +322,7 @@ class HuntBot(bots.RunnerBot):
         self.t = dict(self.t, miss=0.0, kit=1.0, shoot_at=0, dash_at=HUNT_DASH_AT[level])
         self._rng = _NoDice()
         self._aim = 0                   # frames left of taking aim at you on its tail
+        self._turn = 0                  # frames left of gathering itself for its Reversal
         self._ambushed = 0              # frames you have been coming at it from ahead
         self._told = self._tail = 0     # frames since what you are doing began; and spent on its tail
 
@@ -317,6 +330,8 @@ class HuntBot(bots.RunnerBot):
         seen = super()._look(sim, seat)
         if unseen(sim.enemy):
             seen['chaser'] = 9999.0
+        elif sim.echo is not None:                  # a SPLIT: it watches you, and cannot watch the second you as well
+            seen['chaser'] = gap if (gap := seat.player.world_x - sim.enemy.world_x) > -60 and sim.enemy.active else 9999.0
         p, solid = seat.player, sim.world.platforms
         seen['low'] = bots.HORIZON
         if p.on_ground and seen['gap'] < seen['wall'] and self._street_below(p, seen['gap'], solid):
@@ -342,14 +357,14 @@ class HuntBot(bots.RunnerBot):
 
     def __call__(self, sim, seat):
         e, p = sim.enemy, seat.player
-        gap, sees = p.world_x - e.world_x, e.active and not unseen(e)
+        gap, sees, rest = p.world_x - e.world_x, e.active and not unseen(e), sim.rules.calm > 0
         coming = e.pouncing > 0 or rising(e)
         self._told = self._told + 1 if coming else 0
         if (sees and self._told >= HUNT_REACT_FRAMES[self.level] and dash_lit(p)
                 and (-HUNT_TAIL_PX if rising(e) else 0) < gap < PERFECT_TELL_PX):
             self._fingers.tap(bots.DASH)
         self._tail = (self._tail + 1 if sees and 0 < gap < HUNT_TAIL_PX and e.stunned <= 0 and not e.buried
-                      and not e.rage_active else 0)
+                      and not e.rage_active and not rest else 0)
         if self._tail >= HUNT_TAIL_FRAMES and not coming and p.on_ground:
             if trap_lit(seat):
                 self._trap_frames, self._tail = 6, 0        # held back a moment, and thrown
@@ -396,7 +411,11 @@ class HuntBot(bots.RunnerBot):
             self._fingers.tap(bots.DASH)            # not held back for, and here: through it
         through = sees and dash_lit(p) and 0 < gap < HUNT_TAIL_PX * 2
         keys = super().__call__(sim, seat)
-        drop = set() if 0 < gap < HUNT_REVERSAL_PX else {bots.BOMB}      # its Reversal: once you are near (and seen: _look)
+        # its Reversal: once you are near, and seen (_look), and never without a sign of it first
+        due = (sees and not rest and 0 < gap < HUNT_REVERSAL_PX and seat.super_charge >= SUPER_CHARGE and seat.hunt <= 0 and e.stunned <= 0)
+        self._turn = 0 if not due else self._turn - 1 if self._turn > 1 else self._turn or HUNT_REVERSAL_TELL_FRAMES
+        p.turning = self._turn
+        drop = set() if self._turn == 1 else {bots.BOMB}
         if through and not held and not self._trap_frames and any(g.in_zone(p.world_x + p.width / 2) for g in gates):
             drop.add(bots.BACK)
         return bots.Held(keys._held - drop | held)
@@ -428,6 +447,8 @@ class HuntRules:
         self.since = 0                              # frames since you last took a pip
         self.start = 0.0                            # where it began
         self.health = pips(level)
+        self.ramp = HUNT_RAMP[level]                # SimCore._distance_difficulty
+        self.calm = 0                               # frames left of the rest after a pip or a stun
         self._pan = 0.0                             # px the camera is moving a frame
         self._pinned = (None, 0.0, 0)               # the droid, where it is, and frames it has hung there
         self._still, self._x = 0, None              # frames you have been stopped, and where
@@ -495,9 +516,47 @@ class HuntRules:
         self._unwedge(sim, e)
         self._street(sim, e)
         self._unpin(sim, p)
+        self._rest(sim, e, came)
+        self._second(sim, p)
         self._was = dict(stunned=e.stunned, jammed=e.jammed, dashing=p.dash_timer > 0, shield=p.shield_timer, came=came, strikes=sim.seats[1].strikes,
                          gun_clock=sim.cyber_gun.last_damage_time if sim.cyber_gun is not None else 0,
                          counts=self._counts(sim), buried=e.buried)
+
+    def _rest(self, sim, e, came):
+        """After a pip you took, a stun or something new in the street, a rest: the droid does not hit back
+        (HuntBot) and a shot or a bomb due in it waits for its end.  After a stun nothing stuns you, too, while you blink."""
+        e.steady = HUNT_STEADY_FRAMES if e.stunned > 0 else max(0, e.steady - 1)
+        if e.stunned > 0 or came:
+            self.calm = HUNT_CALM_FRAMES[self.level]
+            return
+        if self.calm <= 0:
+            return
+        self.calm -= 1
+        gun, heli = sim.cyber_gun, sim.heli_bomber
+        if gun is not None and gun.active and not gun.charge_timer and not gun.volley_left:     # one begun is seen through
+            gun.last_damage_time = max(gun.last_damage_time, sim.game_time - CYBER_GUN_THRESHOLD_MIN_S + 0.1)
+        if heli is not None and heli.active:
+            heli.drop_timer = max(heli.drop_timer, sim.game_time - HELI_DROP_INTERVAL_MIN_S + 0.1)
+
+    @staticmethod
+    def _second(sim, p):
+        """A SPLIT's second you, on a pad of its own: your pace, your lunge and your leap, and a runner bot's eyes
+        for what to leap.  (A chase's only runs, and waits for a runner to slip, which this one does not: over 25
+        splits it never took a pip, 31 Dec.)"""
+        e = sim.echo
+        if e is None:
+            return
+        gap, solid = p.world_x - e.world_x, sim.world.platforms
+        wall, edge = bots.wall_ahead(e, solid, sim.world.obstacles), bots.gap_ahead(e, solid)
+        e.hop = max(0, e.hop - 1)
+        jump = (wall < HUNT_SPLIT_JUMP_PX or edge < HUNT_SPLIT_JUMP_PX / 2) and (e.on_ground or e.vy > 2) and not e.hop
+        if jump:
+            e.hop = HUNT_SPLIT_HOP_FRAMES
+        lunge = (30 < gap < HUNT_DASH_REACH_PX and wall > gap and edge > gap and abs(p.y - e.y) < 40
+                 and p.invincible <= DASH_DURATION // 2)
+        e.pilot = HuntPad(jump=jump, rising=e.hop > 0, asked=('dash',) if lunge else ())
+        if e.pouncing:
+            sim.particles.emit_trail(e.world_x, e.y - e.height // 2, (255, 120, 205), 2, 4)
 
     @staticmethod
     def _counts(sim):
@@ -511,7 +570,7 @@ class HuntRules:
         shot or a bomb is hit by it.  Which of them came in this step, or None."""
         came, chunk = None, districts.chunk_at(p.world_x)
         for what, gun, first in (('gun', sim.cyber_gun, HUNT_GUN_FROM_CHUNK), ('bomb', sim.heli_bomber, HUNT_HELI_FROM_CHUNK)):
-            if gun is not None and gun.appear_time == float('inf') and chunk >= first:
+            if gun is not None and gun.appear_time == float('inf') and chunk >= first and not turning(p):     # one thing at a time
                 gun.appear_time, came = sim.game_time, what
                 if what == 'gun':
                     gun.base_threshold = CYBER_GUN_THRESHOLD_MIN_S
@@ -522,14 +581,14 @@ class HuntRules:
     @staticmethod
     def _set_guns(sim, p, came, hurt, clock):
         """The guns' clocks, once they have had their step: the first shot soon after each comes, and a pip lost
-        holds the Cyber Gun's fire a moment, not all over again.  *clock* is where its own stood as the step began."""
+        does not put the Cyber Gun's off all over again: the rest after it is enough (_rest).  *clock* is where its own stood as the step began."""
         now, gun = sim.game_time, sim.cyber_gun
         if came == 'gun':
             gun.last_damage_time = now - CYBER_GUN_THRESHOLD_MIN_S + HUNT_GUNS_FIRST_S
         elif came == 'bomb':
             sim.heli_bomber.drop_timer = now - HELI_DROP_INTERVAL_MIN_S + HUNT_GUNS_FIRST_S
         if hurt and gun is not None and gun.active:
-            left = max(HUNT_GUN_AFTER_HIT_S, min(CYBER_GUN_THRESHOLD_MIN_S, clock + CYBER_GUN_THRESHOLD_MIN_S - now))
+            left = max(0.0, min(CYBER_GUN_THRESHOLD_MIN_S, clock + CYBER_GUN_THRESHOLD_MIN_S - now))
             gun.last_damage_time, gun.last_player_health = now - CYBER_GUN_THRESHOLD_MIN_S + left, p.health
             gun.charge_timer, gun.volley_left, gun.lock_y = 0, 0, None
 
@@ -614,6 +673,8 @@ class HuntRules:
             self.took[p.last_hurt_by] += self.health - p.health
             if p.last_hurt_by in YOURS:
                 self.since = 0
+                if self.level in HUNT_HIT_READIES_DASH and p.health > 0:
+                    p.ready_dash()
             told.append((HIT, p.last_hurt_by, p.world_x, p.y))
         elif p.health > self.health:
             told.append((HEAL, p.world_x, p.y))
@@ -630,13 +691,19 @@ class HuntRules:
         if e.wants:
             self._power(sim, e, told)
 
-    @staticmethod
-    def _power(sim, e, told):
+    def _power(self, sim, e, told):
         """AMBUSH or SPLIT, asked for: the chase's own set pieces, on your word."""
         which, e.wants = e.wants, None
         told.append((POWER, which, e.world_x, e.y))
-        if which == 'split':
-            sim._split()
+        if which == 'split':                        # the second you is out in front, at the droid's heels: in a chase it
+            sim._split()                            # starts behind the Phantom, and in a hunt it never got there
+            echo, p = sim.echo, sim.seats[1].player
+            x, top = echo._street_near(max(e.world_x, p.world_x - HUNT_SPLIT_PX), sim.world.platforms)
+            echo.world_x, echo.y, echo.vx, echo.on_ground, echo.stunned = x, top, p.vx, True, 0
+            outfit(echo)
+            echo.pounce_cooldown, echo.hop = HUNT_SPLIT_FIRST_FRAMES, 0
+            self._break_out(sim, echo, pygame.Rect(int(x) - echo.width, int(top) - echo.height, 2 * echo.width, echo.height - 1))
+            sim.particles.emit(x, top - echo.height // 2, 22, (255, 120, 205), speed=(2, 7), life=(12, 26), size=(2, 5))
             return
         e.interrupt()
         e.gone, e.active = HUNT_AMBUSH_GONE_FRAMES, False
@@ -673,6 +740,8 @@ class HuntRules:
         e, was = sim.enemy, self._was
         if news['super'] in ('banished', 'escaped'):
             return 'reversal'
+        if e.stunned <= was['stunned'] and e.jammed <= was['jammed']:
+            return None                             # nothing took: you were steady
         if news['perfect']:
             return 'perfect'
         if e.jammed > was['jammed']:

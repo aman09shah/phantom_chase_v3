@@ -1065,6 +1065,7 @@ HUNT_COINS_QUARRY = 2
 HUNT_COINS_ACE = 4
 HUNT_CLOSE_PX = 120             # this near behind it, on its level and seen by it, your DASH comes back...
 HUNT_CLOSE_REFILL = 2           # ...this many times as fast: nerve, against the shot it takes at who hangs on its tail
+HUNT_AGAIN = 2                  # the same mistake on the same droid costs this many times as much
 HUNT_WISE_S = 2.0               # lost to a SHOOT at a droid that knows your shot
 HUNT_NOW_FRAMES = 44            # the marks round it say NOW only with this long left to act on them
 HUNT_SOON_PX = 300              # ...and are dim from this far behind an open one
@@ -1094,6 +1095,7 @@ HUNT_BLINK_FRAMES = 60          # it cannot be hit again for this long after a h
 HUNT_LASER_GATE_CHANCE = LASER_GATE_CHANCE / 3     # fewer of them: you meet every one the droid does
 HUNT_CAMERA_PX = 22             # the camera moves no faster than this a frame, about the chase's most...
 HUNT_CAMERA_EASE_PX = 1.5       # ...and its pace changes by no more than this from one frame to the next
+HUNT_PIT_DROP_PX = 260          # ...and one that fell in a pit, from this far
 HUNT_DROP_PX = 700              # the next droid drops in from this far up: over the top of the screen
 # The droids, in the order they come: what is new about each (shown), how well it is played
 # (bots.RUNNER), what it carries (the shop's levels), its pips and the colour it wears (the shop's
@@ -1118,6 +1120,7 @@ HUNT_JUMPY_PX = 200             # a jumpy one spends its dash with you this near
 HUNT_SPOOKED_PX = 60            # ...as any in an EASY hunt does with you this near
 HUNT_HOP_RESTS = (8, 8, 44)     # frames a hopper's feet are down between hops, round and round: two quick, and a rest to time
 HUNT_RIFT_PACE = 1.55           # under the street in a PHASE SHIFT you run at this many times a droid's full pace...
+HUNT_RIFT_PAST_PX = 180         # ...never more than this far past the droid: from there you keep its pace...
 HUNT_RIFT_BACK = 0.9            # ...or this many with HOLDBACK held, to hang beneath it...
 HUNT_RIFT_BOLT_PX = 60          # a droid that feels you run this near under it, its dash lit, bolts and spends it (not a cool one)
 HUNT_RIFT_FRAMES = 150          # ...for this long at most, or until TRICK again...

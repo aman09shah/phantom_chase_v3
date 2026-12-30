@@ -14,7 +14,7 @@ from phantom_chase.tuning import (DASH_DURATION, DIFFICULTIES, HUNT_CLOSE_PX, HU
                                   HUNT_COIL_FRAMES, HUNT_KEPT_FRAMES, HUNT_STAGGER_MAX, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RIFT_PACE, HUNT_RISE_FRAMES, HUNT_RISE_PULL_PX, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_FIRST_DROID, HUNT_HARD_PIPS, HUNT_HABITS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_TWO_HABITS_FROM, HUNT_JUMPY_PX, HUNT_NOW_FRAMES, HUNT_VERDICT_FRAMES, HUNT_QUICK_TAIL_FRAMES, HUNT_SOON_PX,
                                   HUNT_STREAK, HUNT_STREAK_PIPS, HUNT_LAST_S, HUNT_THROW_FRAMES, HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLOCK_MAX_S,
                                   HUNT_PANIC_PX, HUNT_RANKS, HUNT_MARKED_DROIDS, HUNT_QUARRY_EVERY, HUNT_HOP_RESTS, HUNT_REFUND, HUNT_RIFT_FRAMES, HUNT_LOW_PX, HUNT_DASH_CLIMB_PX, HUNT_LATE_FRAMES, HUNT_AIM_FRAMES,
-                                  HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S, HUNT_TRIP_FRAMES, HUNT_TRIP_PX,
+                                  HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_DASH_REACH_Y, HUNT_DODGED_S, HUNT_DROIDS, HUNT_DROUGHT_S, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_AGAIN, HUNT_RIFT_PAST_PX, HUNT_WHIFF_S,
                                   HUNT_TAIL_FRAMES, HUNT_TAIL_PX, HUNT_TRICK_FRAMES,
                                   PERFECT_READY_FRAMES, PHANTOM_BASE_SPEED)
 
@@ -1742,10 +1742,69 @@ def test_a_takedown_gives_less_each_time_so_a_hunt_ends():
     assert given == sorted(given, reverse=True) and given[-1] < given[0]
 
 
+def test_the_hints_come_back_for_each_habit_not_met_until_that_droid_is_hit():
+    sim = _hunt(droids=HUNT_MARKED_DROIDS + 1)
+    r = sim.rules
+    assert r.new_habit and r.marked                         # none met: it is told
+    r.struck = True
+    assert not r.marked
+    r.struck, r.met = False, set(HUNT_HABITS)
+    assert not r.marked
+
+
+def test_the_same_mistake_on_the_same_droid_costs_more_and_a_new_droid_forgives_it():
+    sim = _hunt()
+    r, e = sim.rules, sim.enemy
+    def cost(why):
+        left = r.left
+        r._missed(why, e)
+        return (left - r.left) / FPS
+    assert [cost('dodged'), cost('high'), cost('dodged')] == [HUNT_DODGED_S, HUNT_WHIFF_S, HUNT_AGAIN * HUNT_DODGED_S] and r.again
+    _settle(sim)
+    sim.seats[1].player.health = r.health = 1
+    assert hunt.TAKEDOWN in [ev[0] for ev in _hit(sim)]
+    assert cost('dodged') == HUNT_DODGED_S and not r.again
+
+
+def test_a_phase_shift_never_carries_you_far_past_the_droid_or_off_the_screen():
+    sim = _hunt()
+    _settle(sim)
+    e, p = _put(sim, 60)
+    e._begin_ability('phase_shift')
+    far = 0
+    for f in range(HUNT_RIFT_FRAMES + 60):
+        _clear(sim)
+        _step(sim)
+        far = max(far, e.world_x - p.world_x)
+        assert -10 < e.world_x - sim.camera.get_x() < game.WIDTH + 10
+    assert HUNT_RIFT_PAST_PX - 20 < far < HUNT_RIFT_PAST_PX + 60
+
+
+def test_past_the_droid_the_camera_keeps_you_on_the_screen():
+    sim = _hunt()
+    _settle(sim)
+    e, p = sim.enemy, sim.seats[1].player
+    for _ in range(90):
+        _clear(sim)
+        e.world_x, e.stunned = p.world_x + 700, 5
+        _step(sim)
+    assert e.world_x - sim.camera.get_x() < game.WIDTH
+
+
+def test_a_droid_that_falls_in_a_pit_drops_back_in():
+    sim = _hunt()
+    _settle(sim)
+    p = sim.seats[1].player
+    p.health, p.last_hurt_by, sim.rules.health = 0, 'pit', 2
+    sim.rules.after(sim, {seat: sim._events() for seat in sim.seats})
+    assert p.health == 1 and p.y < game.GROUND_Y - 100 and not p.on_ground
+
+
 def test_the_marks_round_the_droid_are_only_for_the_first_few():
     for level, first in (('normal', HUNT_MARKED_DROIDS), ('easy', HUNT_EASY_MARKED_DROIDS)):
         for n in range(first + 2):
             rules = _hunt(level, droids=n).rules
+            rules.met = set(HUNT_HABITS)
             assert (rules.marked, rules.kind['unmarked']) == (n < first, n == first)        # and it is said as they go
 
 
@@ -1974,6 +2033,21 @@ def test_the_keys_the_shell_sends_are_the_ones_the_phantom_reads():
 def test_what_each_move_does_fits_the_opening_page():
     for _, _, _, _, does in hunt_game.MOVES:
         assert text_surface(does, 24, (255, 255, 255)).get_width() <= hunt_game.INTRO_W - 250 - 20, does
+
+
+def test_no_move_is_lit_on_your_way_up_out_of_a_phase_shift():
+    H = _shell('hunter', 3)
+    while H.vs != hunt_game.PLAYING:
+        H.update(1 / 60)
+    e, tile = H.sim.enemy, H.move_tiles()['dash']
+    hunt.refill(e)
+    e.stunned = 0
+    def lit():
+        H.draw()
+        return game.screen.get_at((tile.right - 12, tile.centery))[0] > 150
+    assert lit()
+    e.phase_shift_active, e.current_ability = True, 'phase_shift'       # bursting up: above the street, not yet yours
+    assert not lit()
 
 
 def test_every_move_fits_on_its_tile_and_the_tiles_on_the_screen():

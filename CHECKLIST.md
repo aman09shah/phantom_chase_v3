@@ -271,6 +271,13 @@ Clearing up: #38.
     Measured on NORMAL: a player who knows the rule but reacts late takes 8.9 droids, from 7.5; the best scripted player 13.9, and pressing blindly 6.5.
     That best player takes 14.4 with every button in the same test, 11.4 without SHOOT, 11.6 without TRICK, 7.1 with neither.
     Not done: ambushes in each district, a named goal for each hunt, sounds of its own.
+    It scored 7.7, a fail; the key marks are 8, 7.5 and 8. Fantasy, Mastery and Feel are 7.5 and Clarity 7.
+  - Round 22's build answers round 21. A PHASE SHIFT could carry you up to 979 px past the droid and off your own screen for over two seconds (a bug):
+    now never more than about 235 px, and the camera keeps you in view. The hints come back for each habit you have not met, until you hit that droid. The same mistake on
+    the same droid costs double, and says AGAIN. After two clean hits in a row you leave gold shapes behind you until you miss. LAST CHANCE is said at the side, not over the
+    droid. A droid that falls in a pit drops back in. DASH and SHOOT no longer light for an instant as you burst up. The opening page says less about SHOOT.
+    Measured on NORMAL (18 hunts): the best scripted player 13.9 droids, pressing blindly in turn 5.3 (38% of it, from 47%), mashing 4.4.
+    Not done: the ambush turned round. It is the next big piece, asked for by two judges, and touches how every move is aimed.
   - Decided by me under #68, for Aman to overrule: a hunt pays coins, and the Cyber Gun joins in by one fixed rule.
   - Slow test red, not from this work (the same on the 28 Dec build) and left as it is: `test_the_rookie_comes_for_a_perfect_dash_without_being_waited_for`
     expects holding back to bring more catches in the chase; it measures 72 with it and 84 without.

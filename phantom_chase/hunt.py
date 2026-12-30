@@ -32,11 +32,12 @@ import random
 import pygame
 
 from phantom_chase import bots, districts
+from phantom_chase.screen import WIDTH
 from phantom_chase.tuning import (DASH_DURATION, DASH_SPEED_MULT, DIFFICULTY, HUNT_BLINK_FRAMES, HUNT_CAMERA_EASE_PX, HUNT_CAMERA_PX, HUNT_CATCH_STUN_FRAMES,
                                   HUNT_CHAIN_MAX, HUNT_CHAIN_S, HUNT_CLEAN_MIN_S, HUNT_CLEAN_STEP_S, HUNT_COUNTER_PX,
                                   HUNT_CLEAN_PIPS, HUNT_CLEAN_S, HUNT_CLOCK_S, HUNT_COIL_FRAMES, HUNT_DASH_AFTER_FRAMES, HUNT_DASH_COOLDOWN, HUNT_DASH_LIFT,
                                   HUNT_DASH_REACH_PX, HUNT_DASH_REACH_Y,
-                                  HUNT_QUARRY_EVERY, HUNT_STAGGER_MAX, HUNT_KEPT_FRAMES, HUNT_LET_PAST_PACE, PHANTOM_DEADZONE, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_TWO_HABITS_FROM, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
+                                  HUNT_QUARRY_EVERY, HUNT_STAGGER_MAX, HUNT_KEPT_FRAMES, HUNT_LET_PAST_PACE, PHANTOM_DEADZONE, HUNT_ACE_EVERY, HUNT_ACE_PIPS, HUNT_ACE_SKIN, HUNT_PACE_STEP, HUNT_PACE_STEPS, HUNT_RISE_PULL_FROM_PX, HUNT_RISE_PULL_PX, HUNT_HARD_PIPS, HUNT_RAGE_PIPS, HUNT_SETTLE_FRAMES, HUNT_DOWN_FRAMES, HUNT_EASY_MARKED_DROIDS, HUNT_TRIP_FRAMES, HUNT_TRIP_PX, HUNT_RIFT_PAST_PX, HUNT_AGAIN, HUNT_PIT_DROP_PX, HUNT_TWO_HABITS_FROM, HUNT_COUNTERED_S, HUNT_HABITS, HUNT_HABITS_FROM, HUNT_JUMPY_PX,
                                   HUNT_BAIT_FRAMES, HUNT_BAIT_PIPS, HUNT_CLIMB_FRAMES, HUNT_CLOCK_MAX_S, HUNT_BOLT_CLIMB_PX, HUNT_BOLT_SEEK_PX,
                                   HUNT_LAST_S, HUNT_LATE_FRAMES, HUNT_SHOT_DOWN_BLINK, HUNT_SHOT_DOWN_VY, HUNT_MARKED_DROIDS, HUNT_THROW_FRAMES, HUNT_THROW_PX, HUNT_WEDGED_FRAMES, HUNT_PINNED_FRAMES,
                                   HUNT_NOW_FRAMES, HUNT_CLOSE_PX, HUNT_CLOSE_REFILL, HUNT_STUMBLE_FRAMES, HUNT_GUN_S, HUNT_GUN_DODGE_FRAMES, HUNT_HELI_FROM_DISTRICT, HUNT_COINS, HUNT_COINS_QUARRY, HUNT_COINS_ACE, CYBER_GUN_FROM_DISTRICT, HUNT_PRESS_FRAMES, HUNT_WISE_S, HUNT_VERDICT_FRAMES, HUNT_PAST_PX, HUNT_NEAR_MISS_PX,
@@ -143,6 +144,8 @@ class HuntPad:
         e.vy, e.on_ground, e._stood_on, e.facing = 0.0, True, None, 1
         if e.rise is None:
             e.vx = p.scroll_speed * FULL_SPEED_MULT * (HUNT_RIFT_BACK if self.back else HUNT_RIFT_PACE)
+            if e.world_x > p.world_x + HUNT_RIFT_PAST_PX:
+                e.vx = min(e.vx, max(0.0, p.vx))        # ahead of it, and no further
             e.world_x += e.vx
             e.rift_left -= 1
             e.ability_timer = PHASE_ERUPT_FRAMES + PHASE_MARK_FRAMES + 2        # not yet: rift_left is its clock
@@ -583,6 +586,9 @@ class HuntRules:
         self._called = False                        # the dash you are in has been told what it missed
         self.missed_at = None                       # (x, y) of the droid as the last one came nearest
         self.health = HUNT_PIPS
+        self.met = set()                            # the habits of the droids already down
+        self.erred = set()                          # what you have got wrong with this droid...
+        self.again = False                          # ...and whether the last of it was for a second time
         self.gave = True                            # the last clean hit was earned, and paid time
         self.given, self.paid = 0, False            # what the last clean hit gave, and whether it was a bait's
         self._pinned = (None, 0.0, 0)               # the droid, where it is, and frames it has hung there
@@ -608,7 +614,12 @@ class HuntRules:
     @property
     def marked(self):
         """The marks round the droid are shown: for the first few of a hunt, to learn by, more of an EASY one."""
-        return self.droids < self._to_mark
+        return self.droids < self._to_mark or self.new_habit
+
+    @property
+    def new_habit(self):
+        """This droid plays in a way none before it in this hunt did, and you have not hit it yet."""
+        return not self.struck and bool(set(filter(None, (self.kind['habit'] or '').split('+'))) - self.met)
 
     @property
     def _to_mark(self):
@@ -683,6 +694,7 @@ class HuntRules:
         """The camera: on the droid, as in a chase, further right to leave you room behind it -- but
         never so far on that you are off the screen, nor faster than a chase's."""
         x = min(sim.player.world_x - HUNT_DROID_AT, sim.enemy.world_x - HUNT_YOU_AT)
+        x = max(x, sim.enemy.world_x - WIDTH + HUNT_YOU_AT)         # and past it, you are still on it
         step = (x - sim.camera.x) * 0.12            # Camera.follow closes this share of what is left
         step = max(self._pan - HUNT_CAMERA_EASE_PX, min(self._pan + HUNT_CAMERA_EASE_PX, step))
         self._pan = max(-HUNT_CAMERA_PX, min(HUNT_CAMERA_PX, step))
@@ -998,6 +1010,7 @@ class HuntRules:
                 if p.last_hurt_by == 'pit':
                     was, sim.seat = sim.seat, sim.seats[1]
                     sim.respawn_past_gap()
+                    p.y, p.on_ground = p.y - HUNT_PIT_DROP_PX, False        # dropped back in, not there from one frame to the next
                     sim.seat = was
             if p.last_hurt_by == 'phantom' and e.rage_active:
                 e.interrupt()                                   # a RAGE is good for one hit
@@ -1041,8 +1054,9 @@ class HuntRules:
     def _missed(self, why, e):
         self._near, self._dash, self._watch = None, 0, 0
         if why in COSTS:
-            self.chain = 0
-            self.left -= round(COSTS[why] * FPS)
+            self.chain, self.again = 0, why in self.erred
+            self.erred.add(why)
+            self.left -= round(COSTS[why] * (HUNT_AGAIN if self.again else 1) * FPS)
             if self.last is not None:
                 self.last = 0                       # the last chance is one chance
         self.events.append((MISS, why, e.world_x, e.y))
@@ -1081,6 +1095,8 @@ class HuntRules:
     def _takedown(self, sim, e, p, clean, bonus):
         """Its last pip: time back, your moves back, and the next one ahead."""
         self.took_down.append(self.kind['skin'])
+        self.met |= set(filter(None, (self.kind['habit'] or '').split('+')))
+        self.erred = set()
         self.droids += 1
         e.settling = HUNT_SETTLE_FRAMES
         if self.last is not None:

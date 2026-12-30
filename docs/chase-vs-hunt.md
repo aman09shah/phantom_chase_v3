@@ -102,6 +102,11 @@ Reading the lights now takes 9.2 droids on NORMAL (24 hunts), from 7.7; pressing
 Is every button worth having? The best scripted player on NORMAL (18 hunts) takes 14.4 droids with everything, 11.4 without SHOOT, 11.6 without TRICK and 7.1 with neither. SHOOT now has a job
 of its own: a droid off its feet cannot jump it, whatever it knows, and comes down with its dash gone. It takes no pip there: SHOOT opens a droid and DASH wears it down.
 
+Can you see yourself when it matters? The twenty-first judge asked, and this sheet said 100% on the screen: it was 99.6%, and the rest was a PHASE SHIFT run far past the droid, once
+as LAST CHANCE began. Now you are held near the droid under the street, and off the screen 0.03% of the time, a third of a second at the longest (42 hunts).
+
+Does a wrong move cost enough? The same one on the same droid now costs double. Pressing in turn without looking takes 5.3 droids on NORMAL (18 hunts), 38% of what the best player does.
+
 Does a long wait end? A droid you have not touched for 8 s trips, over it goes, its dash spent, once you are near enough to use it. It is one hit and pays no time: when it did,
 waiting for trips and nothing else took 13.4 droids.
 
@@ -172,7 +177,7 @@ waiting for trips and nothing else took 13.4 droids.
 |---|---|---|---|---|
 | 28 | What a run earns | Coins, missions, characters | Coins for each droid (a quarry double, the ACE four times), a best for each level, and one of each droid to take | Mirrored: no missions |
 | 29 | A goal in sight | The next district, your best | Droids to the next rank | Mirrored |
-| 30 | Learning it | A tutorial | One page before the first hunt, and a cue on the first three droids naming the button for the moment: DASH NOW, obeyed 0.3 s late, lands 84% of the time | Different: taught as you play; no tutorial |
+| 30 | Learning it | A tutorial | One page before the first hunt, and a cue on the first three droids, and on the first with each new habit, naming the button for the moment: DASH NOW, obeyed 0.3 s late, lands 84% of the time | Different: taught as you play; no tutorial |
 
 ## In numbers
 Lowest to highest of four scripted players in each mode, on NORMAL. Who is playing moves some of these more than
@@ -183,16 +188,16 @@ Phantom's staggers, its own recoil from a hit among them; the droid is never hel
 | | Chase | Hunt |
 |---|---|---|
 | Droid's speed, px a frame | 5.7 to 7.1 | 6.6 to 7.6 |
-| Phantom's speed, px a frame | 5.6 to 6.9 | 7.7 to 8.7 |
-| Usual gap between them, px | 179 to 240 | 120 to 187 |
+| Phantom's speed, px a frame | 5.6 to 6.9 | 7.6 to 8.7 |
+| Usual gap between them, px | 179 to 240 | 120 to 192 |
 | Time both are on the screen | 68% to 79% | 100% |
-| Time the droid is in the air | 34% to 67% | 43% to 49% |
-| Droid's dashes a minute | 1 to 12 | 6 to 11 |
-| Phantom's hits a minute | 4.2 to 4.7 | 6.0 to 8.5 |
+| Time the droid is in the air | 34% to 67% | 40% to 48% |
+| Droid's dashes a minute | 1 to 12 | 6 to 12 |
+| Phantom's hits a minute | 4.2 to 4.7 | 6.3 to 8.5 |
 | Phantom staggered by something else, a minute | 4.2 to 10.3 | 5.4 to 14.1 |
-| Time the one you play cannot act | 0% | 4% to 9% |
+| Time the one you play cannot act | 0% | 4% to 10% |
 | Fastest camera move, px a frame | 12 to 22 | 22 |
-| Walls, spikes, gates and pads a minute | 28 to 35 | 37 to 44 |
+| Walls, spikes, gates and pads a minute | 28 to 35 | 39 to 44 |
 | Longest quiet spell between them, seconds | 8 to 13 | 3 to 9 |
 <!-- /numbers -->
 

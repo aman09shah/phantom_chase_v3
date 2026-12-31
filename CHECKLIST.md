@@ -61,10 +61,19 @@ Clearing up: #38.
   - Also fixed: on a 1080p screen, going under the street in a PHASE SHIFT left the right and bottom third of the picture stuck for a few frames.
   - Check: PLAY > HUNT > LEARN THE PHANTOM. Is each move clear without reading? Is any stop too long, or the ghost too fast?
 
-- [ ] **#90 The droid's tutorial: cinematic, and mostly without words**: being worked on, said 31 Dec
+- [ ] **#90 The droid's tutorial: cinematic, and mostly without words**: built 31 Dec, to be played
   - Asked: it does not need much of a rework. A normal run; when an ability or an obstacle is to be shown, the screen pauses, the picture narrows from the top
     and bottom like a film, and it shows the control and what it does. Not much text, mostly visual, only what is needed. Then time to do it.
     Suggestions are welcome.
+  - Done: it is one run now, from the first wall to THE CHASE, with no title cards or breaks between lessons. Where a move is the answer the street stops,
+    black bars close in, the camera moves in, one button and a few words come up, and a ghost of the droid does the move until you press. A button that is
+    held keeps the bars until it has done its work, with a line filling under it. Fifteen stops. After each, the same thing comes again for you to do alone.
+  - Gone: the section names and numbers, the dots counting what is left, the lines said ahead of each move, the reasons under them, SECTION CLEAR,
+    CHECKPOINT and the labels on the gauges. Each gauge now joins the screen with its own lesson. It runs at 80% of a run's speed at first, not 60%.
+  - Also fixed: a quick tap was too small a hop for the wall it stopped for; a jump key still held as the street stopped lost the second jump; stood
+    against a wall, nothing said how to get over; the bomber came while the gun was still shooting; hit by the second shot, nothing was shown again.
+  - Same course and the same moves, THE CHASE, its medals and its coins are as they were.
+  - Check: PLAY > TUTORIAL. Is each move clear without reading? Are fifteen stops too many? Is 80% speed right for a new player?
 
 - [ ] **#87 HUNT: a better way than marks over the Phantom to show what is ready**: the next one built, to be played, said 31 Dec
   - Asked: one small mark over the Phantom is a nice idea, but stacked up they look bad, like part of its body following it about. Something along those

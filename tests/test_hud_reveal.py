@@ -80,10 +80,11 @@ def test_the_reversal_s_bar_waits_until_it_is_full(new_game):
     assert g._hud_shows("super")
 
 
-def test_the_tutorial_shows_the_moves_it_teaches_and_finishing_it_keeps_them(new_game):
+def test_finishing_the_tutorial_keeps_the_gauges_it_taught(new_game):
     g = new_game()
+    g.start_tutorial()
     g.hud_seen = set()
-    g.tutorial = True
-    assert g._hud_shows("dash") and g._hud_shows("trap")
+    g._finish_tutorial()
     g.tutorial = False
-    assert set(g.HUD_TAUGHT) < set(g.HUD_PARTS)
+    assert all(g._hud_shows(part) for part in ("dash", "breakthrough", "ammo", "trap"))
+    assert not g._hud_shows("combo")

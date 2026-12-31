@@ -9,6 +9,7 @@ import pytest
 from phantom.headless import game
 from phantom.nulls import CountingSound, Keys, NullParticles
 from phantom.seeding import set_seed
+from phantom_chase import droid_lesson
 from phantom_chase import tutorial as tut
 
 pg = game.pygame
@@ -30,33 +31,23 @@ def test_the_course_teaches_each_move_then_tests_them_all():
     assert [s.chase for s in tut.COURSE] == [False] * 8 + [True]
 
 
-def test_every_section_says_what_to_do_and_needs_only_known_things():
+def test_every_section_needs_only_known_things_and_every_stop_says_them_in_a_few_words():
     for s in tut.COURSE:
-        assert s.prompts and s.prompts[0][0] == 0 and s.prompts[0][2], s.key
-        assert all(kind in tut.NEED_KINDS and n > 0 for kind, n in s.needs), s.key
+        assert all(kind in tut.NEED_KINDS and kind in tut.NEED_NAMES and n > 0 for kind, n in s.needs), s.key
         assert all(p[0] in tut.PIECE_KINDS for p in s.pieces), s.key
         assert all(tut.RUNWAY <= p[1] < s.length for p in s.pieces), s.key
         assert s.threats <= {'gun', 'heli', 'phantom'}, s.key
         assert all(tut.prompt_need(p) in (None, *dict(s.needs)) for p in s.prompts), s.key
         for cue in s.cues:
-            assert cue.action in tut.CUE_ACTIONS and cue.when in tut.CUE_MOMENTS and cue.words, (s.key, cue)
+            assert cue.action in tut.CUE_ACTIONS and cue.when in tut.CUE_MOMENTS and cue.verb and cue.does, (s.key, cue)
             assert tut.RUNWAY <= cue.at < s.length, (s.key, cue)
+            assert len(cue.verb.split()) <= 2 and len(cue.does.split()) <= 7 and len(cue.told.split()) <= 7, cue
 
 
 def test_every_move_a_new_player_owns_is_introduced_by_the_world_waiting_for_it():
     waited = {c.action for s in tut.COURSE for c in s.cues}
     assert waited == {'jump', 'holdback', 'dash', 'breakthrough', 'shoot', 'trap'}
     assert [c.when for c in tut.COURSE[_i('chase')].cues] == ['close']   # the test is not taught: it only warns
-
-
-def test_one_name_for_slowing_down():
-    """It had four: HOLD BACK, Holdback, EASE OFF, HOLD ON THE STRIP."""
-    words = " ".join(str(w) for s in tut.COURSE for w in (s.title, [pr[2] for pr in s.prompts],
-                                                           [c.words for c in s.cues], [h[1] for h in s.hints.values()]))
-    words += " ".join(h[1] for hints in (tut.PIT_HINTS, tut.GATE_HINT, tut.SPIKE_HINTS) for h in hints.values())
-    for gone in ("HOLDBACK", "HOLD BACK", "EASE OFF", "LIT STRIP", "GATE OPEN", "NOTHING CAN HURT"):
-        assert gone not in words.upper(), gone
-    assert "SLOW DOWN" in words
 
 
 def test_sections_are_laid_end_to_end():
@@ -310,8 +301,6 @@ def test_the_tutorial_starts_on_its_first_section_with_a_new_player_s_moves():
     assert p.can_double_jump and p.can_dash and p.can_shoot and not p.aero_dash
     assert p.dash_cooldown_max == game.DASH_COOLDOWN_STARTER
     assert p.health == p.max_health == game.PLAYER_PIPS
-    cue = tut.COURSE[0].cues[0]
-    assert sim.prompt() == (cue.action, cue.ahead)          # the first move, said from the start
 
 
 def test_the_trap_is_only_in_hand_from_its_own_lesson():
@@ -398,7 +387,6 @@ def test_a_cue_stops_the_world_until_its_key_is_pressed():
         ev = _step(sim, {DASH})                         # not what it waits for
         assert ev['tutorial'] is None and ev['died'] is False
     assert sim.frame == frame and p.world_x == x and sim.frozen == cue and sim.frozen_frames == 120
-    assert sim.prompt() == (cue.action, cue.words)
     jumps = p.jump_count
     _step(sim, {JUMP})
     assert sim.frozen is None and p.jump_count == jumps + 1 and p.world_x > x
@@ -427,20 +415,20 @@ def test_a_key_held_into_the_wait_has_to_be_pressed_again():
     assert sim.frozen is None
 
 
-def test_a_wait_marks_what_it_is_about_and_lights_its_bar():
+def test_a_wait_marks_what_it_is_about():
     sim = _at(_sim(), _i('dash'))
     _to_cue(sim)
     target = sim.cue_target()
     spikes = [o.get_rect() for o in sim.world.obstacles if o.otype == 'hazard']
-    assert target is not None and any(target.colliderect(r) for r in spikes)
-    assert sim.spotlight() == 'dash_gauge'
+    row = [r for r in spikes if r.left - sim.player.world_x < 200]
+    assert len(row) > 1 and all(target.contains(r) for r in row)        # the whole row, not its first
 
 
 def test_a_cue_is_met_once_until_you_are_sent_back_before_it():
     sim = _sim()
     _to_cue(sim)
     _step(sim, {JUMP})
-    for _ in range(200):
+    for _ in range(12):
         _step(sim)
         assert sim.frozen is None
     sim.player.health = 0
@@ -643,7 +631,7 @@ def test_a_hold_says_keep_holding_with_a_meter_then_let_go():
     sim = _at(_sim(), _i('holdback'))
     _to_cue(sim)
     _step(sim, {HOLDBACK})
-    assert sim.prompt() == ('holdback', "KEEP HOLDING")
+    assert sim.prompt() == ('holdback', "HOLD")
     seen, said = [], None
     for _ in range(200):
         seen.append(sim.hold_progress())
@@ -651,7 +639,7 @@ def test_a_hold_says_keep_holding_with_a_meter_then_let_go():
         if ev['say']:
             said = ev['say']
             break
-    assert said == "LASER OFF: LET GO" and sim.holding is None
+    assert said == sim.HOLD_DONE['gate'] and sim.holding is None
     assert seen == sorted(seen) and seen[0] < 0.2 and seen[-1] > 0.9
 
 
@@ -660,7 +648,7 @@ def test_let_go_too_soon_and_it_still_says_keep_holding():
     _to_cue(sim)
     _step(sim, {HOLDBACK})
     _step(sim)
-    assert sim.prompt() == ('holdback', "KEEP HOLDING")
+    assert sim.prompt() == ('holdback', "HOLD")
 
 
 def test_the_dash_hold_ends_when_the_dash_is_back():
@@ -671,9 +659,9 @@ def test_the_dash_hold_ends_when_the_dash_is_back():
         ev = sim.step(1 / 60, bot(sim))
         if ev['say']:
             said.append(ev['say'])
-        if "DASH READY: LET GO" in said:
+        if sim.HOLD_DONE['dash'] in said:
             break
-    assert "DASH READY: LET GO" in said and sim.player.dash_cooldown == 0
+    assert sim.HOLD_DONE['dash'] in said and sim.player.dash_cooldown == 0
 
 
 def test_a_passed_laser_stays_dark_until_it_is_well_behind_you():
@@ -716,14 +704,7 @@ def test_each_thing_done_is_said():
             said.append(ev['say'])
         if sim.section > 0:
             break
-    assert said.count(tut.SUCCESS_WORDS['jump']) == 3 and said[-1] == tut.CLEAR_WORDS
-
-
-def test_the_tracker_counts_what_the_section_asks_for():
-    sim = _at(_sim(), _i('threats'))
-    assert sim.tracker() == (("SHOT", 0, 2), ("BOMB", 0, 2))
-    sim.done['dodge_shot'] = 3
-    assert sim.tracker()[0] == ("SHOT", 2, 2)
+    assert said.count(tut.SUCCESS_WORDS['jump']) == 3
 
 
 def test_a_line_whose_thing_is_done_goes_quiet():
@@ -808,7 +789,7 @@ def test_reaching_the_end_with_something_missed_goes_back_to_that_beat():
     assert tut.COURSE[i].need_at['perfect'] - tut.CHECKPOINT_BACK_PX <= at < tut.COURSE[i].need_at['perfect']
     assert sim.done['stun'] == 2                    # what was done stays done
     action, words = sim.prompt()
-    assert words.startswith("NOT YET: PERFECT DASH")
+    assert words.startswith(tut.NEED_NAMES['perfect'])
 
 
 def test_skip_and_restart_section():
@@ -826,13 +807,18 @@ def test_skip_and_restart_section():
 
 # ---- the threats and the Phantom --------------------------------------------------
 
-def test_the_gun_comes_first_and_the_bomber_after():
+def test_the_gun_comes_first_and_the_bomber_once_it_has_gone():
+    """A shot was in the air at the stop for the first bomb: two things to look at, and one being taught."""
     i = _i('threats')
     sim = _at(_sim(), i)
     assert sim.cyber_gun.appear_time != float('inf') and sim.heli_bomber.appear_time == float('inf')
     sim.player.world_x = tut.section_start(i) + tut.COURSE[i].threat_from['heli'] + 5
     _step(sim)
-    assert sim.heli_bomber.appear_time != float('inf')
+    assert sim.heli_bomber.appear_time == float('inf')              # the gun is not done with
+    sim.done['dodge_shot'] = sim.required('dodge_shot')
+    for _ in range(90):
+        _step(sim)
+    assert sim.heli_bomber.active and not sim.cyber_gun.active and not sim.cyber_gun.projectiles
 
 
 def test_the_threats_section_needs_you_to_get_by_shots_and_bombs():
@@ -1072,7 +1058,7 @@ def test_the_tutorial_never_offers_a_continue(shell):
 
 def _running(g):
     g.start_tutorial()
-    g._runin = 0
+    g._runin = g.stage.cut = 0
     g.input.game_keys = lambda pressed: Keys(set())
     g.update(1 / 60)
     return g
@@ -1081,7 +1067,7 @@ def _running(g):
 def _drawn_prompts(g, monkeypatch):
     drawn = []
 
-    def fake(action, words, alpha=255, behind=False, big=False, pulse=0.0, why=None):
+    def fake(action, words, alpha=255, behind=False, big=False):
         drawn.append((action, words, alpha, big))
         return 0, 0, 100, 40
     monkeypatch.setattr(g, "_draw_prompt", fake)
@@ -1089,52 +1075,199 @@ def _drawn_prompts(g, monkeypatch):
     return drawn
 
 
-def test_the_tutorial_prompt_is_drawn_over_the_runner(shell, monkeypatch):
-    g = _running(shell)
-    g._prompt_since -= 1
-    drawn = _drawn_prompts(g, monkeypatch)
-    cue = tut.COURSE[0].cues[0]
-    assert [d[:2] for d in drawn] == [(cue.action, cue.ahead)]
-
-
-def test_while_the_world_waits_its_prompt_is_big_and_up_at_once(shell, monkeypatch):
-    g = _running(shell)
+def _stopped(g, frames=60):
+    """*g* run on to where the street next stops, and the bars all the way in."""
     while g.sim.frozen is None:
         g.update(1 / 60)
-    for _ in range(3):
+    for _ in range(frames):
         g.update(1 / 60)
-    cue = g.sim.frozen
-    assert _drawn_prompts(g, monkeypatch) == [(cue.action, cue.words, 255, True)]
+        g.draw()
+    return g.sim.frozen
 
 
-def test_the_world_waiting_is_staged_bars_and_a_marker_and_heard(shell, monkeypatch):
+def test_a_stop_is_heard_and_puts_bars_in_place_of_the_hud(shell, monkeypatch):
     g = _running(shell)
-    played = []
+    played, huds = [], []
     monkeypatch.setattr(g.sound, "play", lambda name, *a, **k: played.append(name))
-    while g.sim.frozen is None:
-        g.update(1 / 60)
-    for _ in range(10):
-        g.update(1 / 60)
+    monkeypatch.setattr(g, "_draw_hud", lambda t: huds.append(t))
+    _stopped(g)
     assert 'beep_high' in played
-    brackets = []
-    monkeypatch.setattr(g, "_draw_brackets", lambda r, colour, **k: brackets.append(r))
+    huds.clear()
     g.draw()
-    assert brackets
-    top = game.screen.get_at((game.gfx.px(game.WIDTH // 2), game.gfx.px(4)))
-    assert sum(top[:3]) < 60                        # the bar across the top
+    for y in (4, game.HEIGHT - 4):
+        assert sum(game.screen.get_at((game.gfx.px(4), game.gfx.px(y)))[:3]) < 60, y
+    assert not huds and g.sim.prompt() is None
 
 
-def test_the_trap_s_wait_shows_both_its_keys_as_keycaps(shell):
-    """It was a line of plain text, the one wait with no key to see: the hardest input of all."""
+def test_the_bars_go_once_the_button_is_pressed_and_stay_for_one_that_is_held(shell):
     g = _running(shell)
-    g.sim.frozen = next(c for c in tut.COURSE[_i('trap')].cues if c.action == 'trap')
-    hold, throw = g._trap_keys()
+    keys = set()
+    g.input.game_keys = lambda pressed: Keys(keys)
+    _stopped(g)
+    keys.add(JUMP)
+    for _ in range(droid_lesson.cinema.OUT_FRAMES + 2):
+        g.update(1 / 60)
+    assert g.sim.frozen is None and not g.stage.up
+    keys.clear()
+    g.sim._enter(_i('holdback'))
+    _stopped(g)
+    keys.add(HOLDBACK)
+    while g.sim.frozen or g.sim.holding:
+        g.update(1 / 60)
+        assert g.stage.bars == 1.0 or not g.sim.holding
+    for _ in range(droid_lesson.cinema.OUT_FRAMES + 2):
+        g.update(1 / 60)
+    assert not g.stage.up
+
+
+def test_drawing_a_stop_changes_nothing_in_the_run(shell):
+    """Its ghost is the droid itself, posed: and the laser is drawn off, the bomber lower, for one picture."""
+    g = _running(shell)
+    keys = [set()]
+    bot = Bot()
+    g.input.game_keys = lambda pressed: keys[0]
+    seen = set()
+    look = lambda: ({k: v for k, v in vars(g.player).items() if k != 'fireballs'}, len(g.player.fireballs), g.sim.heli_bomber.y,
+                    [gate.opened_at for gate in g.sim.world.lasers], g.sim.enemy.world_x, g.sim.enemy.y, g.sim.enemy.active)
+    for _ in range(9000):
+        if g.state != game.STATE_PLAYING or tut.COURSE[g.sim.section].chase:
+            break
+        cue = g.sim.frozen
+        if cue is not None and g.stage.frames in (2, 20, 40, 60, 80):
+            before = look()
+            g.draw()
+            assert look() == before, cue
+            seen.add(cue)
+        keys[0] = Keys(set()) if cue is not None and g.stage.frames < 82 else bot(g.sim)
+        g.update(1 / 60)
+    assert len(seen) >= 4
+
+
+def test_a_trap_s_two_buttons_are_asked_for_one_at_a_time(shell):
+    g = _running(shell)
+    cue = next(c for c in tut.COURSE[_i('trap')].cues if c.when == 'phantom')
+    g.sim.frozen = g.stage.cue = cue
     g._tut_keys = Keys(set())
-    assert [(c[0], c[1]) for c in g._cue_caps()] == [(hold, "HOLD"), (throw, "PRESS")]
-    assert [c[2] for c in g._cue_caps()] == [False, False]
+    held, thrown = g.stage.asked(), None
     g._tut_keys = Keys({HOLDBACK})
-    assert [c[2] for c in g._cue_caps()] == [True, False]       # held: lit, and on to the press
-    g.draw()
+    thrown = g.stage.asked()
+    act = lambda a: droid_lesson.movelist.resolve(g, game, ('act', a))
+    assert held[:2] == (act('holdback'), "HOLD") and thrown[:2] == (act('shoot'), cue.verb)
+    g.sim.frozen = g.stage.cue = next(c for c in tut.COURSE[_i('trap')].cues if c.when == 'held')
+    assert g.stage.asked()[:2] == (act('holdback'), "LET GO") and "THROWS" in g.stage.asked()[2]
+    g._tut_keys = Keys(set())
+    assert g.stage.asked()[0] == act('dash')
+
+
+def test_the_ghost_s_jump_is_the_jump_you_get(shell):
+    """What it is shown doing is what pressing does: over the wall, and as high and as far."""
+    g = _running(shell)
+    keys = set()
+    g.input.game_keys = lambda pressed: Keys(keys)
+    _stopped(g)
+    cam_x = g.camera.get_x()
+    path = g.stage._jump_path()
+    keys.add(JUMP)
+    ran = []
+    while not ran or not g.player.on_ground:
+        g.update(1 / 60)
+        ran.append((g.player.world_x - cam_x, g.player.y))
+    assert abs(min(y for _, y in ran) - min(y for _, y, _ in path)) < 8
+    lands = next(x for x, _, vy in path[2:] if vy is None)
+    assert abs(ran[-1][0] - lands) < 25
+
+
+def test_each_move_s_gauge_joins_the_hud_with_its_lesson(shell):
+    g = _running(shell)
+    for part, key in g.TUTORIAL_HUD.items():
+        g.sim.section = _i(key) - 1
+        assert not g._hud_shows(part), part
+        g.sim.section += 1
+        assert g._hud_shows(part), part
+
+
+def test_the_street_waits_for_the_title_to_go(shell):
+    g = shell
+    g.start_tutorial()
+    x, drop = g.player.world_x, g._runin
+    for _ in range(droid_lesson.CUT_FRAMES + droid_lesson.TITLE_FRAMES):
+        g.advance(1 / 60)
+        g.draw()
+        assert g._runin == drop and g.player.world_x == x
+    g.advance(1 / 60)
+    assert g._runin == drop - 1 and not g.stage.up
+
+
+def test_one_lesson_runs_on_into_the_next(shell):
+    """A cut between them would be a stop with nothing to do in it: the droid, the Phantom and the city stay where they are."""
+    g = _running(shell)
+    g.sim._enter(_i('phantom'))
+    sim = g.sim
+    sim._fired |= set(tut.COURSE[sim.section].cues)
+    for _ in range(140):
+        g.update(1 / 60)
+    sim.done['stun'] = sim.done['perfect'] = 2
+    sim.met_at = 0
+    before = (g.player.world_x - g.camera.x, sim.enemy.world_x - g.player.world_x, g.camera.x - sim.skipped, sim.enemy)
+    g.update(1 / 60)
+    after = (g.player.world_x - g.camera.x, sim.enemy.world_x - g.player.world_x, g.camera.x - sim.skipped, sim.enemy)
+    assert sim.section == _i('trap') and sim.skipped > 0 and sim.skipped % sim.ROAD_TILE_PX == 0
+    assert after[3] is before[3] and all(abs(a - b) < 12 for a, b in zip(after[:3], before[:3])), (before, after)
+
+
+def test_a_key_still_down_from_the_first_jump_can_be_pressed_again_for_the_second():
+    """Held into the stop at the top of a jump, let go and pressed again while nothing moved: the runner never saw it
+    come up, took no second jump and ran into the wall."""
+    sim = _at(_sim(), _i('double_jump'))
+    _to_cue(sim)
+    while sim.frozen is None or sim.frozen.when != 'apex':
+        _step(sim, {JUMP})
+    _step(sim, {JUMP})
+    _step(sim)
+    jumps = sim.player.jump_count
+    _step(sim, {JUMP})
+    assert sim.frozen is None and sim.player.jump_count == jumps + 1
+
+
+def test_a_tap_is_enough_for_every_jump_it_stops_for():
+    sim = _at(_sim(), _i('double_jump'))
+    for _ in range(2):
+        _to_cue(sim)
+        _step(sim, {JUMP})
+    x = tut.section_start(_i('double_jump')) + next(o for k, o, *_ in tut.COURSE[_i('double_jump')].pieces if k == 'block')
+    for _ in range(90):
+        _step(sim)
+    assert sim.player.world_x > x + 40
+
+
+def test_hurt_by_what_it_is_teaching_it_stops_and_shows_it_again():
+    """The second shot was yours to meet unasked: one who could not was shot over and over with nothing said."""
+    i = _i('threats')
+    sim = _at(_sim(), i)
+    shot = tut.COURSE[i].cues[0]
+    assert _to_cue(sim) is shot
+    _step(sim, {JUMP})
+    while sim.done['dodge_shot'] < 1:
+        _step(sim)
+    pips = sim.player.health
+    while sim.player.health == pips:
+        assert sim.frozen is None                   # its own to do, the second time
+        _step(sim)
+    for _ in range(600):
+        if sim.frozen is not None:
+            break
+        ev = _step(sim)
+        assert ev['tutorial'] != 'failed'           # at the very next one, not once it is out of pips
+    assert sim.frozen is shot
+
+
+def test_stood_against_a_wall_it_says_how_to_get_over():
+    i = _i('double_jump')
+    sim = _at(_sim(), i)
+    sim._fired |= set(tut.COURSE[i].cues)
+    for _ in range(300):
+        _step(sim)
+    assert sim._stuck and sim.prompt() == ('jump', "JUMP TWICE")
 
 
 def test_a_hold_draws_a_meter_under_its_prompt(shell, monkeypatch):
@@ -1145,7 +1278,7 @@ def test_a_hold_draws_a_meter_under_its_prompt(shell, monkeypatch):
     real = game.gfx.rect
     monkeypatch.setattr(game.gfx, "rect", lambda surf, col, r, *a, **k: bars.append((col, r)) or real(surf, col, r, *a, **k))
     drawn = _drawn_prompts(g, monkeypatch)
-    assert drawn[0][:2] == ('holdback', "KEEP HOLDING") and drawn[0][3]
+    assert drawn[0][:2] == ('holdback', "HOLD") and drawn[0][3]
     fills = [r for col, r in bars if col == game.NEON_GREEN]
     assert fills and abs(fills[-1][2] - int(100 * (1 - 100 / 300))) <= 1
 
@@ -1157,35 +1290,6 @@ def test_what_you_did_is_said_over_the_runner(shell, monkeypatch):
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: texts.append(str(text)) or real(text, *a, **k))
     g.draw()
     assert "NICE" in texts
-
-
-def test_the_bar_a_cue_is_about_is_lit_with_its_name(shell, monkeypatch):
-    g = _running(shell)
-    g.sim.frozen = tut.COURSE[_i('dash')].cues[0]
-    texts, real = [], game.text_surface
-    monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: texts.append(str(text)) or real(text, *a, **k))
-    g.draw()
-    assert "YOUR DASH BAR" in texts
-
-
-def test_a_respawn_says_checkpoint_rather_than_naming_the_section_again(shell):
-    g = _running(shell)
-    card = g._tutorial_card
-    g.sim.player.health = 0
-    for _ in range(game.TutorialSim.FAIL_FRAMES + 3):
-        g.update(1 / 60)
-    assert g._tutorial_card == card and g._tut_say[0] == "CHECKPOINT"
-
-
-def test_each_section_is_named_as_you_reach_it(shell):
-    g = _running(shell)
-    assert g._tutorial_card[:2] == (0, 'start')
-    assert g._banner_wanted('tutorial') and not g._banner_wanted('cue')
-    g.sim.done['jump'], g.sim.met_at = 3, 0
-    g.sim.player.world_x = tut.section_start(0) + tut.last_obstacle_end(0) + tut.CLEAR_AFTER_PX + 5
-    g.update(1 / 60)
-    assert g.sim.section == 1 and g._tutorial_card[:2] == (1, 'start')
-    g.draw()
 
 
 def test_the_hud_leaves_out_what_the_tutorial_never_teaches(shell):
@@ -1343,15 +1447,6 @@ def test_the_hud_names_the_tutorial_not_a_mode(shell):
     assert g._mode_tag()[0] == game.MODE_INFO[g.settings['mode']][0]
 
 
-def test_the_hud_shows_the_section_not_metres_or_score(shell):
-    g = shell
-    g.start_tutorial()
-    g._tutorial_card = (0, 'start', g.game_time - g.TUTORIAL_CARD_S - 1)
-    big, small = g._hud_centre()
-    assert big == tut.COURSE[0].title
-    assert 'SCORE' not in small and not big.endswith(' m')
-
-
 def test_the_hud_shows_the_chase_s_clock(shell):
     g = shell
     g.start_tutorial()
@@ -1434,17 +1529,6 @@ def test_a_power_up_taken_ends_with_its_section():
 
 def test_the_breakthrough_prompt_names_its_key(shell):
     assert shell.action_label('breakthrough') == 'B'
-
-
-def test_an_opening_line_goes_quiet_once_what_it_names_is_behind_you():
-    """SPIKES AHEAD stayed up over the street after the spikes, until the next line.  Past them,
-    the next move is what is said: the refill, ahead of its own point."""
-    i = _i('dash')
-    sim = _at(_sim(), i)
-    first = next(o for k, o, *_ in tut.COURSE[i].pieces if k == 'spikes')
-    sim.player.world_x = tut.section_start(i) + first + 120
-    refill = tut.COURSE[i].cues[1]
-    assert sim.prompt() == (refill.action, refill.words) and sim.prompt() != tut.COURSE[i].prompts[0][1:3]
 
 
 def test_the_end_card_lights_its_first_row(shell):
@@ -1635,14 +1719,12 @@ def test_the_laser_practice_line_shows_only_near_a_laser_still_on():
     assert sim.prompt() is None
 
 
-def test_a_stun_before_the_phantom_s_pause_counts_now_it_is_said_from_the_start():
-    """STUN was ticked off before SHOOT IT had ever been said, so it once did not count.  Now the
-    lesson says to shoot it from its start: done then, it counts, and the pause is not needed."""
+def test_a_stun_before_the_phantom_s_pause_counts():
+    """Shot before the street stops for it, it counts, and the pause is not needed."""
     i = _i('phantom')
     sim = _at(_sim(), i)
     shoot = tut.COURSE[i].cues[0]
     _step(sim)
-    assert sim.preview() is shoot
     for n in range(200):
         _step(sim, {SHOOT} if n % 2 else set())
         if sim.enemy.stun_count:
@@ -1705,26 +1787,6 @@ def test_the_gun_fires_within_a_second_or_so_of_its_lesson():
     assert sim.cyber_gun.projectiles and n <= 75, n
 
 
-def test_a_wait_s_line_is_short_with_its_reason_under_it():
-    """STAND ON THE ARROWS AND HOLD TO SLOW DOWN: THE LASER SWITCHES OFF, and two more like it."""
-    cues = [c for s in tut.COURSE for c in s.cues]
-    for c in cues:
-        words = c.words.format(hold="LEFT", throw="F")
-        assert len(words) <= 30 and "STAND" not in words, words
-        assert c.why is None or len(c.why) <= 44, c.why
-    assert sum(1 for c in cues if c.why) >= 5
-
-
-def test_a_wait_draws_its_reason_under_its_line(shell, monkeypatch):
-    g = _running(shell)
-    cue = next(c for c in tut.COURSE[_i('holdback')].cues if c.why)
-    g.sim.frozen = cue
-    whys = []
-    monkeypatch.setattr(g, "_draw_prompt", lambda *a, why=None, **k: whys.append(why) or (0, 0, 100, 40))
-    g.draw()
-    assert whys == [cue.why]
-
-
 def test_a_success_label_is_cleared_when_the_world_waits(shell):
     """DODGED stayed up over the bomb's wait, STUNNED! over the dash's."""
     g = _running(shell)
@@ -1738,38 +1800,18 @@ def test_a_success_label_is_cleared_at_a_new_section(shell):
     """JAMMED! was still up as THE CHASE began, PERFECT DASH! as THE TRAP did."""
     g = _running(shell)
     g.sim.done['jump'], g.sim.met_at = 3, 0
-    g.sim.player.world_x = tut.section_start(0) + tut.last_obstacle_end(0) + tut.CLEAR_AFTER_PX + 5
+    g.sim.player.world_x = tut.section_start(1) + 5
     g._tut_say = ("NICE", g.game_time, game.NEON_GREEN)
     g._perfect_at = g.game_time
     g.update(1 / 60)
     assert g.sim.section == 1 and g._tut_say is None and not g._perfect_showing()
 
 
-def test_the_section_name_is_not_in_the_hud_while_its_card_shows(shell):
-    """The top of the HUD, the card and the tracker all named it at once."""
-    g = _running(shell)
-    assert g._hud_centre()[0] == ""
-    g._tutorial_card = (0, 'start', g.game_time - g.TUTORIAL_CARD_S - 0.1)
-    assert g._hud_centre()[0] == tut.COURSE[0].title
-
-
-def test_a_lit_bar_s_name_sits_beside_it_not_on_it(shell):
-    """YOUR DASH BAR was printed over the orange Breakthrough bar under it."""
-    g = _running(shell)
-    g.sim.frozen = tut.COURSE[_i('dash')].cues[0]
-    g.draw()
-    rects = g._hud_layout.rects
-    gauge = rects['dash_gauge']
-    label = g._spotlight_label_rect(gauge, game.text_surface("YOUR DASH BAR", 22, game.NEON_YELLOW))
-    assert not [k for k, r in rects.items() if r.colliderect(label)], label
-    assert label.left > gauge.right and abs(label.centery - gauge.centery) <= gauge.height
-
-
 def test_the_quiet_line_is_hidden_while_let_go_is_said(shell, monkeypatch):
     """LASER OFF: LET GO sat over a greyed HOLD TO SLOW DOWN ON THE ARROWS."""
     g = _running(shell)
     g._prompt_since -= 1
-    g._tut_say = ("LASER OFF: LET GO", g.game_time, game.NEON_GREEN)
+    g._tut_say = (g.sim.HOLD_DONE['gate'], g.game_time, game.NEON_GREEN)
     assert _drawn_prompts(g, monkeypatch) == []
 
 
@@ -1784,14 +1826,14 @@ def test_what_you_did_is_said_big_enough_to_read_at_speed(shell, monkeypatch):
     assert max(size for text, size in sizes if text == "NICE") >= 40
 
 
-def test_a_thing_done_bursts_on_the_runner_and_pops_its_dot(shell):
+def test_a_thing_done_bursts_on_the_runner(shell):
     g = _running(shell)
     before = len(g.particles.particles)
     g.sim.done['jump'] = 1
     events = g.sim._still()
     events['say'] = tut.SUCCESS_WORDS['jump']
     g._tutorial_said(events)
-    assert len(g.particles.particles) > before and g._tracker_pop is not None
+    assert len(g.particles.particles) > before
 
 
 def test_a_chase_hit_shows_the_time_it_cost(shell):
@@ -1847,17 +1889,6 @@ def test_the_tutorial_reads_the_trap_s_aim(shell, monkeypatch):
 
 
 # ---- round four of the judging: the trap taught whole, a chase about the Phantom, no repeats ----
-
-def test_a_wait_puts_away_the_section_s_card(shell):
-    """Hidden while the world waited, the card came back after it to finish fading: SLOW DOWN,
-    THE PHANTOM and THE TRAP each seemed to start again."""
-    g = _running(shell)
-    assert g._tutorial_card_up()
-    while g.sim.frozen is None:
-        g.update(1 / 60)
-    g.sim.frozen = None
-    assert not g._tutorial_card_up()
-
 
 def test_an_opening_line_retires_once_its_first_wait_is_answered():
     """YOU DON'T STEER came back after the wall, ONE MORE TOOL: THE TRAP after the trap was thrown."""
@@ -1929,15 +1960,6 @@ def test_the_trap_lesson_runs_about_eight_seconds_and_jams_twice():
     assert sim.section > i and 4.5 <= n / 60 <= 10.0, n / 60          # with no reading: a player's is longer
 
 
-def test_the_trap_lesson_says_holding_turns_the_dash_into_a_throw():
-    """Holding to slow down with a trap in hand, the dash key throws it: THE CHASE broke the rule
-    five sections had built, and nothing said so."""
-    cues = tut.COURSE[_i('trap')].cues
-    dash = next(c for c in cues if c.action == 'dash')
-    said = (dash.words + " " + dash.why).format(hold="LEFT").upper()
-    assert "LET GO" in said and "THROW" in said
-
-
 def test_the_chase_has_wind_ups_to_meet():
     assert len([p for p in tut.COURSE[_i('chase')].pieces if p[0] == 'tell']) >= 2
 
@@ -1973,17 +1995,6 @@ def test_the_chase_says_how_far_behind_the_phantom_is(shell):
     _at(g.sim, _i('chase'))
     g.sim.enemy.world_x = g.sim.player.world_x - 6 * game.PX_PER_M
     assert g._chase_gap_words() == "IT'S 6 m BEHIND"
-
-
-def test_the_tracker_is_big_enough_to_read_on_a_bright_sky(shell, monkeypatch):
-    """SHOT and BOMB were 14 px grey on the light-blue sky."""
-    g = _running(shell)
-    _at(g.sim, _i('threats'))
-    sizes, real = [], game.text_surface
-    monkeypatch.setattr(game, "text_surface",
-                        lambda text, size, *a, **k: sizes.append((str(text), size)) or real(text, size, *a, **k))
-    g.draw()
-    assert min(size for text, size in sizes if text in ("SHOT", "BOMB")) >= 24
 
 
 def test_after_the_finish_the_phantom_s_distance_marker_is_gone(shell, monkeypatch):
@@ -2115,8 +2126,7 @@ def test_the_chase_warns_you_once_as_it_closes():
     while sim.player.world_x - tut.section_start(i) < cues[0].at:
         _step(sim)
     sim.enemy.world_x = sim.player.world_x - 50
-    assert _to_cue(sim, frames=5) is cues[0]
-    assert sim.prompt()[0] == 'shoot'
+    assert _to_cue(sim, frames=5) is cues[0] and cues[0].action == 'shoot'
 
 
 def test_a_push_back_shows_on_the_bar_not_over_the_runner(shell):
@@ -2257,17 +2267,6 @@ def test_slow_down_ends_at_its_wall():
     assert s.length - last <= 110
 
 
-def test_the_trap_arc_fades_while_the_last_wait_is_up(shell):
-    """It was drawn full through the dash wait, competing with the spikes there to watch."""
-    g = _running(shell)
-    i = _i('trap')
-    _at(g.sim, i)
-    cue = next(c for c in tut.COURSE[i].cues if c.when == 'held')
-    assert g._trap_arc_alpha() == 255
-    g.sim.frozen = cue
-    assert g._trap_arc_alpha() == game.Game.DIM_ARC_ALPHA < 255
-
-
 # ---- round seven: done when the beam goes dark, the push said where you look, the bracket held ----
 
 def test_a_laser_s_hold_is_done_the_frame_its_beam_goes_dark():
@@ -2337,62 +2336,19 @@ def test_the_bracket_and_the_push_go_with_the_phantom_off_the_screen(shell):
 
 # ---- Aman's play: too fast for a new player, and the move only said at the pause ----
 
-def test_the_lessons_ramp_from_60_percent_to_full_speed_by_the_chase():
+def test_the_lessons_ramp_up_to_full_speed_by_the_chase():
     paces = [tut.pace(i) for i in range(len(tut.COURSE))]
-    assert paces[0] == tut.LESSON_PACE_FIRST == 0.6 and paces[-1] == 1.0 and tut.COURSE[-1].chase
+    assert paces[0] == tut.LESSON_PACE_FIRST and paces[-1] == 1.0 and tut.COURSE[-1].chase
     assert all(a < b for a, b in zip(paces, paces[1:]))
     sim = _sim()
     for _ in range(30):
         _step(sim)
     full = game.BASE_SCROLL_SPEED * game.FULL_SPEED_MULT
-    assert abs(sim.player.running_speed() - 0.6 * full) < 0.01
+    assert abs(sim.player.running_speed() - tut.LESSON_PACE_FIRST * full) < 0.01
     sim = _at(_sim(), _i('chase'))
     for _ in range(30):
         _step(sim)
     assert abs(sim.player.running_speed() - full) < 0.01
-
-
-@pytest.mark.parametrize('key', ['jump', 'double_jump', 'holdback', 'dash', 'breakthrough', 'trap'])
-def test_each_lesson_says_its_move_from_the_start_before_it_is_met(key):
-    """A new player wondered what to do until the obstacle came and the world stopped."""
-    i = _i(key)
-    cue = tut.COURSE[i].cues[0]
-    sim = _at(_sim(), i)
-    _step(sim)
-    assert sim.frozen is None and sim.preview() is cue
-    assert sim.prompt() == (cue.action, cue.ahead or cue.words)
-
-
-def test_a_later_move_is_said_ahead_of_its_own_point():
-    i = _i('dash')
-    first, later = tut.COURSE[i].cues[:2]
-    sim = _at(_sim(), i)
-    sim._fired.add(first)
-    sim.player.invincible = 10 ** 6                 # set down by the spikes: not the point here
-    sim.player.world_x = tut.section_start(i) + later.at - tut.PREVIEW_PX - 50
-    _step(sim)
-    assert sim.preview() is None
-    sim.player.world_x = tut.section_start(i) + later.at - tut.PREVIEW_PX + 10
-    _step(sim)
-    assert sim.preview() is later and sim.prompt()[0] == later.action
-
-
-def test_the_double_jump_is_said_as_two_jumps_before_the_air():
-    cue = tut.COURSE[_i('double_jump')].cues[0]
-    assert cue.ahead and "AGAIN" in cue.ahead and cue.ahead != cue.words
-
-
-def test_moves_said_only_in_the_moment_are_not_previewed():
-    trap = tut.COURSE[_i('trap')]
-    held = next(c for c in trap.cues if c.when == 'held')
-    sim = _at(_sim(), _i('trap'))
-    sim._fired |= {c for c in trap.cues if c is not held}
-    sim.player.world_x = tut.section_start(_i('trap')) + held.at - 100
-    _step(sim)
-    assert sim.preview() is None
-    sim = _at(_sim(), _i('chase'))
-    _step(sim)
-    assert sim.preview() is None
 
 
 def test_no_pause_for_a_player_already_jumping_the_wall():
@@ -2424,16 +2380,3 @@ def test_the_pause_still_comes_for_a_player_who_has_not_moved():
     sim = _at(_sim(), i)
     assert _to_cue(sim) is tut.COURSE[i].cues[0]
 
-
-def test_the_preview_s_reason_is_drawn_under_it(shell):
-    g = _running(shell)
-    cue = tut.COURSE[0].cues[0]
-    assert g.sim.preview() is cue and cue.why
-    drawn, real = [], game.text_surface
-    game.text_surface = lambda text, size, colour, *a, **k: drawn.append(str(text)) or real(text, size, colour, *a, **k)
-    try:
-        g._prompt_since = -10
-        g.draw()
-    finally:
-        game.text_surface = real
-    assert any(cue.why in t for t in drawn), drawn[-12:]

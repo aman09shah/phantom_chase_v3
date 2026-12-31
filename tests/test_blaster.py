@@ -654,12 +654,6 @@ def test_a_bolt_in_flight_is_drawn_while_the_runner_blinks(monkeypatch):
     assert drawn
 
 
-def test_the_tutorial_says_the_blaster_is_back_as_a_charge():
-    from phantom_chase import tutorial
-    prompts = [p for section in tutorial.COURSE for p in section.prompts if 'blaster_ready' in p]
-    assert prompts and all("CHARGE" in p[2] for p in prompts)
-
-
 # ---- held, it stays where it was hit (Aman, 16 November) -------------------------------------------
 # d64e74d dragged a caged or locked Phantom along the screen's left edge, skidding: a trap sprung on it
 # showed its blast and did nothing, it slid on through a live laser gate, and the slide looked wrong.

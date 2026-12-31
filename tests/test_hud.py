@@ -350,9 +350,12 @@ def test_the_centre_is_distance_and_score_and_the_tutorial_s_section(g):
     big, small = g._hud_centre()
     assert (words['centre_big'], words['centre_small']) == (big, small)
     g.start_tutorial()
-    g._tutorial_card = (0, 'start', g.game_time - g.TUTORIAL_CARD_S - 1)     # the card has named it and gone
+    g.stage.cut = 0
     words = texts(draw(g))
-    assert words['centre_big'] == game.tut.COURSE[0].title and words['tag_0'] == "TUTORIAL"
+    assert words['tag_0'] == "TUTORIAL" and not any('SCORE' in w or w.endswith(' m') for w in words.values())
+    g.sim._enter(len(game.tut.COURSE) - 1)                                  # THE CHASE is against the clock
+    words = texts(draw(g))
+    assert (words['centre_big'], words['centre_small']) == (game.tut.COURSE[-1].title, g._seconds(0))
 
 
 def test_every_power_up_and_threat_has_a_chip(g):

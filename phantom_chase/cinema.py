@@ -45,17 +45,20 @@ def bars(surf, k):
     return h
 
 
-def push_in(surf, k, left, right, ground):
+def push_in(surf, k, left, right, ground, most=ZOOM, bar=None):
     """The camera moving in, *k* of the way: on what is between *left* and *right* on the screen, *ground* staying where
-    it is.  Of the picture already on *surf*, and only the part the bars leave."""
-    most = max(1.0, min(ZOOM, WIDTH * 0.8 / max(1, right - left)))
+    it is, and no further in than *most* times.  Of the picture already on *surf*, and only the part the bars leave:
+    they are *bar* of the way in, or *k* too."""
+    most = max(1.0, min(most, WIDTH * 0.8 / max(1, right - left)))
     z = 1 + (most - 1) * ease(k)
+    k = k if bar is None else bar
     if z < 1.01:
         return
     wide, top, tall = WIDTH / z, BAR_PX * ease(k), HEIGHT - 2 * BAR_PX * ease(k)
     x = max(0, min(WIDTH - wide, (left + right - wide) / 2))
     seen = gfx.subsurface(surf, (x, ground + (top - ground) / z, wide, tall / z)).copy()
-    gfx.blit(surf, gfx.wrap(pygame.transform.smoothscale(seen, gfx.sized((WIDTH, tall)))), (0, top))
+    fit = pygame.transform.smoothscale if k >= 1 else pygame.transform.scale      # on its way, the street moves too: the quick one
+    gfx.blit(surf, gfx.wrap(fit(seen, gfx.sized((WIDTH, tall)))), (0, top))
 
 
 def shut(surf, k):

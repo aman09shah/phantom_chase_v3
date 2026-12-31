@@ -348,11 +348,10 @@ def capture(out_dir):
     g.daily_date = real_date
     set_seed(1234)
     G.start_tutorial()
-    G._runin = 0
+    G._runin = G.stage.cut = 0
     G.input.game_keys = lambda pressed: Keys(set())
     for i in range(len(g.tut.COURSE)):
         G.sim._enter(i)
-        G._tutorial_card = (i, "start", G.game_time)
         for _ in range(60):
             G.update(1 / 60)
         shot(f"tutorial_{i + 1:02d}_{g.tut.COURSE[i].key}")

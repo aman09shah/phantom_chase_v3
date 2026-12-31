@@ -6,17 +6,18 @@ the Phantom's wind-up staggers it.  This is where they are learned, the same for
 (docs/superpowers/specs/2026-10-25-tutorial-rework-design.md says why it is built as it is.)
 
 Each section teaches in three beats, as a Nintendo stage does: a move is *introduced* where the
-world waits for it, *practised* with a nudge, then *twisted* -- met again alongside something
-learned before.  The last section, THE CHASE, is the test: all of it, against the clock, with the
-Phantom behind you.
+world stops for it, *practised* with its button shown small, then *twisted* -- met again alongside
+something learned before.  The last section, THE CHASE, is the test: all of it, against the clock,
+with the Phantom behind you.
 
-The world waits through a **cue**: reach it and the street stops, the key is shown big, and
-nothing moves until that key is pressed (held, for slowing down).  Then it goes on with the key
-in, so a first jump is never mistimed.  A hold has a meter: keep holding until it says LET GO.
-A fall or a lost last pip puts you back at the **checkpoint** just before the obstacle you failed,
-and the hint over your head says what went wrong.  A section ends just after its last obstacle is
-behind you with everything it teaches done; reach its end without that and you go back to the
-beat you missed.
+The world stops through a **cue**: reach it and the street holds, film bars come in, the button is
+shown with a verb and a few words, a ghost of the droid does the move over and over
+(droid_lesson.py), and nothing moves until that button is pressed (held, for slowing down).  Then
+it goes on with the button in, so a first jump is never mistimed.  A hold has a meter: keep holding
+until it says LET GO.  A fall or a lost last pip puts you back at the **checkpoint** just before
+the obstacle you failed, and two or three words over your head say what went wrong.  A section ends
+just after its last obstacle is behind you with everything it teaches done, and the run goes on into
+the next one; reach its end without that and you go back to the beat you missed.
 
 The simulation side is ``TutorialWorld`` and ``TutorialSim`` in phantoms_assasin; this module is
 only the course, with no pygame in it.
@@ -68,9 +69,8 @@ CUE_MOMENTS = frozenset({'here', 'apex', 'strip', 'phantom', 'tell', 'shot', 'bo
 #   'dash_recharging'  the dash is recharging
 #   'dash_ready'       the dash is ready
 #   'blaster_ready'    the blaster is ready
-#   'trap_ready'       the trap is in hand and ready
 #   'on_strip'         the runner is on a laser's strip, on or off
-PROMPT_WHENS = frozenset({'strip', 'dash_recharging', 'dash_ready', 'blaster_ready', 'trap_ready', 'on_strip'})
+PROMPT_WHENS = frozenset({'strip', 'dash_recharging', 'dash_ready', 'blaster_ready', 'on_strip'})
 
 # A checkpoint stands this far before each obstacle, and a laser gate's this far before its strip:
 # far enough to see it coming and to reach full speed again.
@@ -109,17 +109,15 @@ CHASE_HIT_CLOSE_PX = 50
 CHASE_CAUGHT_LEASH_PX = 130
 
 # Said over the runner as each thing a section asks for is done
-# (a laser's is the hold's own LASER OFF: LET GO; a perfect dash has its own PERFECT DASH!)
+# (a laser's is the hold's own LET GO; a perfect dash has its own PERFECT DASH!)
 SUCCESS_WORDS = {'jump': "NICE", 'double_jump': "DOUBLE JUMP!", 'gate': None, 'dash': "STRAIGHT THROUGH",
                  'breakthrough': "SMASHED!", 'climb': "OVER THE TOP", 'dodge_shot': "DODGED",
                  'dodge_bomb': "IT MISSED", 'stun': "STUNNED!", 'perfect': None, 'jam': "JAMMED!",
                  'aim': "ON THE MARK!"}
-CLEAR_WORDS = "SECTION CLEAR"
-# How each need is named in the HUD's tracker
-NEED_NAMES = {'jump': "JUMP", 'double_jump': "DOUBLE JUMP", 'gate': "LASER OFF", 'dash': "DASH",
-              'breakthrough': "SMASH", 'climb': "CLIMB", 'dodge_shot': "SHOT", 'dodge_bomb': "BOMB",
-              'stun': "STUN", 'perfect': "PERFECT DASH", 'jam': "TRAP", 'aim': "AIM"}
-
+# What each need is called when a section's end was reached without it
+NEED_NAMES = {'jump': "JUMP", 'double_jump': "JUMP TWICE", 'gate': "HOLD", 'dash': "DASH", 'breakthrough': "SMASH",
+              'climb': "CLIMB", 'dodge_shot': "JUMP THE SHOT", 'dodge_bomb': "HOLD FOR THE BOMB", 'stun': "SHOOT IT",
+              'perfect': "DASH AS IT WINDS UP", 'jam': "TRAP IT", 'aim': "HIT THE MARK"}
 
 def medal(seconds):
     """The medal THE CHASE run in *seconds* earns, or None."""
@@ -129,27 +127,17 @@ def medal(seconds):
 @dataclass(frozen=True)
 class Cue:
     at: int                     # offset from the section's start where it can fire
-    action: str                 # what the world waits for (CUE_ACTIONS); its key is shown
-    words: str                  # what to do, short: the line by the key
+    action: str                 # what the world stops for (CUE_ACTIONS); its button is shown
+    verb: str                   # what to do with it, beside the button...
+    does: str                   # ...and what that does, in five words or so
     when: str = 'here'          # CUE_MOMENTS
-    why: str = None             # why it works, smaller, under the line
-    ahead: str = None           # the line said before it, from PREVIEW_PX ahead (None: *words*)
+    told: str = ''              # what is happening, on the top bar, when that has to be known first
 
 
-# A move is said before its obstacle comes -- the section's first from its start, each later one
-# from PREVIEW_PX before its own point -- and the world only stops for it if, when it comes, you
-# are not already doing it.  A new player, told only at the pause, wondered what to do until then.
-# Not those said only in the moment: LET GO, THEN DASH comes while the strip says to hold.
-PREVIEW_PX = 400
-UNPREVIEWED = frozenset({'held', 'close'})
-# Said ahead in words alone, without the key: the move is for when it comes, and the key shown
-# early was pressed early -- held back from the start, the bomber never dropped (it waits for
-# full speed, so a bomb is a fair test)
-PREVIEW_WORDS_ONLY = frozenset({'shot', 'bomb'})
-
-# The lessons run slower than a run, from LESSON_PACE_FIRST of its pace in the first, up a step a
-# section, to the real pace in THE CHASE: at full pace a new player found it too fast to take in.
-LESSON_PACE_FIRST = 0.6
+# The lessons run a little slower than a run, from LESSON_PACE_FIRST of its pace in the first, up a
+# step a section, to the real pace in THE CHASE.  It was 0.6 while the words had to be read on the
+# move; now the street stops for them, and at 0.6 it did not feel like a run.
+LESSON_PACE_FIRST = 0.8
 
 
 def pace(i):
@@ -174,10 +162,11 @@ class Section:
     key: str
     title: str
     length: int                 # px of street
-    # ((offset, action or None, words or None[, need[, when]]), ...), the first at 0: each is said
-    # from its offset to the next one's, one with a need goes quiet once that need is done, and
-    # one with a condition (PROMPT_WHENS) is said only while it holds -- the latest that applies
-    prompts: tuple
+    # The practice's nudges, a button and a word over the runner, between the stops:
+    # ((offset, action or None, words or None[, need[, when]]), ...): each is shown from its offset
+    # to the next one's, one with a need goes quiet once that need is done, and one with a
+    # condition (PROMPT_WHENS) is shown only while it holds -- the latest that applies
+    prompts: tuple = ()
     needs: tuple = ()           # ((need, count), ...) before the section is over
     pieces: tuple = ()
     threats: frozenset = frozenset()
@@ -203,113 +192,94 @@ class Section:
                 object.__setattr__(self, name, {})
 
 
-HOLD = "HOLD TO SLOW DOWN"
-PIT_HINTS = {'short': ('jump', "YOU JUMPED TOO EARLY: JUMP RIGHT AT THE EDGE"),
-             'over': ('jump', "YOU JUMPED TOO LATE: JUMP BEFORE THE EDGE"),
-             'nojump': ('jump', "YOU RAN OFF THE EDGE: JUMP BEFORE IT")}
-GATE_HINT = {'laser_gate': ('holdback', "YOU LET GO TOO SOON: KEEP HOLDING UNTIL IT SAYS LET GO")}
-SPIKE_HINTS = {'spikes': ('dash', "YOU HIT THE SPIKES: DASH JUST BEFORE THEM"),
-               'spikes_tired': ('holdback', "YOUR DASH IS STILL RECHARGING: HOLD TO REFILL IT, THEN DASH")}
+PIT_HINTS = {'short': ('jump', "TOO EARLY: JUMP AT THE EDGE"),
+             'over': ('jump', "TOO LATE: JUMP SOONER"),
+             'nojump': ('jump', "JUMP")}
+GATE_HINT = {'laser_gate': ('holdback', "HOLD LONGER")}
+SPIKE_HINTS = {'spikes': ('dash', "DASH JUST BEFORE THEM"),
+               'spikes_tired': ('holdback', "HOLD: YOUR DASH IS NOT BACK YET")}
 
 
 # Spaced so a checkpoint never lands in a pit, on a wall or between a laser's strip and its beam
 # (tests/test_tutorial.py checks each), and no closer: about a second between one thing and the next.
 COURSE = (
     Section('jump', "JUMP", 2120,
-            ((0, None, "YOU DON'T STEER: THE RUNNER RUNS ON ITS OWN"), (650, None, None), (820, 'jump', "JUMP THE GAP"),
-             (1150, None, None)),
+            ((820, 'jump', "JUMP"), (1150, None, None)),
             (('jump', 3),),
             (('wall', 600), ('gap', 1000, 110), ('wall', 1480), ('gap', 1850, 110)),
-            cues=(Cue(510, 'jump', "JUMP OVER THE WALL", why="you run on your own: you only jump",
-                      ahead="JUMP THE WALL AHEAD"),),
+            cues=(Cue(510, 'jump', "JUMP", "HOLD IT TO GO HIGHER"),),
             hints=PIT_HINTS),
     Section('double_jump', "DOUBLE JUMP", 1990,
-            ((0, 'jump', "TOO HIGH FOR ONE JUMP: JUMP"), (780, None, None),
-             (900, 'jump', "JUMP, THEN AGAIN IN THE AIR"), (1280, None, None)),
+            ((900, 'jump', "JUMP TWICE"), (1280, None, None)),
             (('double_jump', 3),),
             (('block', 600, 160, 180), ('block', 1100, 160, 180), ('gap', 1600, 230)),
-            cues=(Cue(RUNWAY, 'jump', "NOW AGAIN, IN THE AIR", when='apex', why="too high for one jump",
-                      ahead="JUMP, THEN AGAIN IN THE AIR"),),
+            cues=(Cue(430, 'jump', "JUMP", "TWICE, FOR A TALL ONE"),
+                  Cue(RUNWAY, 'jump', "JUMP AGAIN", "IN THE AIR", when='apex')),
             hints=PIT_HINTS),
     # Two lasers: the second to practise on, with the twist of a wall straight after it, to jump
-    # while still slowed.  Its line is said only near it: on the empty street before, it read as
+    # while still slowed.  Its nudge is shown only near it: on the empty street before, it read as
     # an order to crawl.
     Section('holdback', "SLOW DOWN", 1700,
-            ((0, None, "A LASER: TOO TALL TO JUMP"), (500, None, None),
-             (500, 'holdback', f"{HOLD} ON THE ARROWS", 'gate', 'strip')),
+            ((500, 'holdback', "HOLD", 'gate', 'strip'),),
             (('gate', 2),),
             (('laser', 800), ('laser', 1550), ('wall', 1600)),
-            cues=(Cue(RUNWAY, 'holdback', "HOLD ON THE ARROWS", when='strip', ahead="HOLD ON THE ARROWS BEFORE THE LASER",
-                      why="slow down and the laser switches off"),),
+            cues=(Cue(RUNWAY, 'holdback', "HOLD", "SLOW DOWN, AND IT GOES OFF", when='strip', told="A LASER: TOO TALL TO JUMP"),),
             hints=GATE_HINT, send_back=frozenset({'laser_gate'})),
     # The second spikes come before the starter dash is back unless you slow down: the twist.
     Section('dash', "DASH", 1960,
-            ((0, None, "SPIKES AHEAD"), (700, None, None), (1300, 'dash', "DASH THROUGH THESE TOO", 'dash')),
+            ((1300, 'dash', "DASH", 'dash', 'dash_ready'),),
             (('dash', 2),),
             (('spikes', 650, 3), ('spikes', 1700, 3)),
-            cues=(Cue(600, 'dash', "DASH THROUGH THE SPIKES", why="they can't hurt you mid-dash"),
-                  Cue(1050, 'holdback', "HOLD TO REFILL YOUR DASH", why="slowing down refills it 2x faster")),
+            cues=(Cue(600, 'dash', "DASH", "STRAIGHT THROUGH SPIKES"),
+                  Cue(1050, 'holdback', "HOLD", "SLOW DOWN, AND IT IS BACK SOONER", told="YOUR DASH IS RECHARGING")),
             hints={**SPIKE_HINTS, **GATE_HINT}, send_back=frozenset({'spikes', 'laser_gate'})),
     Section('breakthrough', "BREAKTHROUGH", 2040,
-            ((0, None, "A BULKHEAD"), (750, None, None), (1150, 'jump', "BREAKTHROUGH IS RECHARGING: CLIMB THIS ONE", 'climb')),
+            ((1150, 'jump', "CLIMB", 'climb'),),
             (('breakthrough', 1), ('climb', 1)),
             (('bulkhead', 650), ('bulkhead', 1450)),
-            cues=(Cue(560, 'breakthrough', "SMASH STRAIGHT THROUGH IT", why="too high to jump: smash it",
-                      ahead="SMASH THROUGH THE BULKHEAD AHEAD"),),
+            cues=(Cue(560, 'breakthrough', "SMASH", "STRAIGHT THROUGH IT"),),
             need_at={'climb': 1150}),
-    # No street to wait for: it is over as soon as the shots and bombs are got by.
-    Section('threats', "THREATS", 3000,
-            ((0, None, "A GUN SHOOTS FROM AHEAD", 'dodge_shot'),
-             (900, None, "A BOMBER AIMS WHERE YOU'RE HEADING", 'dodge_bomb')),
+    # No street to wait for: it is over as soon as the shots and bombs are got by.  The bomber comes
+    # once the gun is done with and gone: one of them at a time
+    Section('threats', "THREATS", 4800, (),
             (('dodge_shot', 2), ('dodge_bomb', 2)),
             threats=frozenset({'gun', 'heli'}), threat_from={'heli': 900},
-            cues=(Cue(RUNWAY, 'jump', "JUMP THE SHOT", when='shot', why="a gun shoots from ahead",
-                      ahead="WHEN IT SHOOTS, JUMP THE SHOT"),
-                  Cue(900, 'holdback', HOLD, when='bomb', why="it's aimed where you'd be: it lands in front",
-                      ahead="WHEN A BOMB DROPS, HOLD {hold} TO SLOW DOWN")),
+            cues=(Cue(RUNWAY, 'jump', "JUMP", "OVER ITS SHOT", when='shot', told="A GUN, AHEAD OF YOU"),
+                  Cue(900, 'holdback', "HOLD", "SLOW DOWN: IT LANDS IN FRONT", when='bomb', told="A BOMBER: IT AIMS AHEAD OF YOU")),
             need_at={'dodge_bomb': 900}),
     # Shot, then a wind-up to dash on while the blaster is recharging, then the blaster again, then
     # a second wind-up once the dash is back -- holding back to refill it, the dash's own lesson.
     # A 'tell' piece is where a wind-up may come from: it comes once a perfect dash can meet it.
     Section('phantom', "THE PHANTOM", 3000,
-            ((0, None, "THE PHANTOM HUNTS YOU"), (480, None, None),
-             (600, 'holdback', "HOLD TO REFILL YOUR DASH", 'perfect', 'dash_recharging'),
-             (600, 'dash', "WHEN IT WINDS UP, DASH", 'perfect', 'dash_ready'),
-             (600, 'shoot', "A CHARGE IS BACK: SHOOT IT", 'stun', 'blaster_ready')),
+            ((600, 'holdback', "HOLD", 'perfect', 'dash_recharging'),
+             (600, None, "WAIT FOR IT TO WIND UP", 'perfect', 'dash_ready'),
+             (600, 'shoot', "SHOOT", 'stun', 'blaster_ready')),
             (('stun', 2), ('perfect', 2)),
             (('tell', 500, 'rage'), ('tell', 700, 'rage')),
             threats=frozenset({'phantom'}),
-            cues=(Cue(RUNWAY, 'shoot', "SHOOT IT", when='phantom', why="a hit stuns it",
-                      ahead="SHOOT THE PHANTOM AS IT COMES CLOSE"),
-                  Cue(500, 'dash', "DASH AS IT WINDS UP", when='tell', why="a dash on its wind-up staggers it",
-                      ahead="WHEN IT WINDS UP, DASH")),
+            cues=(Cue(RUNWAY, 'shoot', "SHOOT", "A HIT STUNS IT", when='phantom', told="THE PHANTOM HUNTS YOU"),
+                  Cue(500, 'dash', "DASH", "AND IT IS KNOCKED BACK", when='tell', told="IT WINDS UP TO STRIKE")),
             need_at={'stun': 600, 'perfect': 600}),
     # Dropped once where the world waits; then aimed, the world waiting with the arc drawn, onto a
     # mark ahead that the Phantom runs over after you; then the catch in holding with a trap in hand,
     # felt: spikes on a laser's strip, and the world waits as it switches off with LEFT still held
     Section('trap', "THE TRAP", 1890,
-            ((0, None, "ONE MORE TOOL: THE TRAP"), (500, None, None),
-             (1300, 'holdback', "KEEP HOLDING {hold} ON THE ARROWS", None, 'on_strip')),
+            ((1300, 'holdback', "HOLD", None, 'on_strip'),),
             (('jam', 2), ('aim', 1)),
             (('spikes', 1510, 3), ('laser', 1700)),
             threats=frozenset({'phantom'}), trap=True,
-            cues=(Cue(RUNWAY, 'trap', "HOLD {hold}, PRESS {throw}", when='phantom',
-                      why="a trap drops behind you, in its path", ahead="FOR A TRAP: HOLD {hold}, PRESS {throw}"),
-                  Cue(500, 'trap', "AIM IT ONTO THE MARK", when='mark',
-                      why="it waits there for the Phantom to run into", ahead="HOLD {hold} TO AIM, ONTO THE MARK"),
-                  Cue(1450, 'dash', "LET GO OF {hold}, THEN DASH", when='held',
-                      why="holding {hold}, the dash key throws the trap")),
+            cues=(Cue(RUNWAY, 'trap', "THROW", "A TRAP IN ITS PATH", when='phantom'),
+                  Cue(500, 'trap', "THROW", "ONTO THE MARK", when='mark'),
+                  Cue(1450, 'dash', "DASH", "STRAIGHT THROUGH SPIKES", when='held')),
             need_at={'aim': 500}, hints={**SPIKE_HINTS, **GATE_HINT}, send_back=frozenset({'laser_gate'})),
     # The test: everything above, at a run's pace with the Phantom closing in, and the clock running
-    Section('chase', "THE CHASE", 5220,
-            ((0, None, "IT CLOSES IN: STUN IT, TRAP IT, DASH ITS WIND-UP"), (450, None, None)),
-            (),
+    Section('chase', "THE CHASE", 5220, (), (),
             (('coins', 400, 4, 50, 25), ('wall', 600), ('gap', 950, 120),
              ('spikes', 1420, 3), ('tell', 1800, 'rage'), ('block', 2300, 160, 180), ('coins', 2400, 4, 40, 230),
              ('laser', 3000), ('gap', 3250, 200), ('bulkhead', 3800), ('tell', 4150, 'rage'), ('coins', 4200, 5, 50, 25),
              ('spikes', 4900, 3)),
             threats=frozenset({'phantom', 'gun', 'heli'}), threat_from={'gun': 1300, 'heli': 2800},
-            cues=(Cue(RUNWAY, 'shoot', "IT'S ON YOU: SHOOT IT", when='close', why="a stun, trap or perfect dash throws it back"),),
+            cues=(Cue(RUNWAY, 'shoot', "SHOOT", "THROW IT BACK", when='close', told="IT HAS CAUGHT UP"),),
             hints={**PIT_HINTS, **SPIKE_HINTS, **GATE_HINT}, trap=True, chase=True),
 )
 

@@ -98,13 +98,6 @@ def circuit_tile(acc):
     return surf
 
 
-@functools.lru_cache(maxsize=8)
-def rotor_disc(w, alpha):
-    surf = d.surface((w, 12), pygame.SRCALPHA)
-    d.ellipse(surf, (200, 220, 255, alpha), (0, 0, w, 12))
-    return surf
-
-
 @functools.lru_cache(maxsize=64)
 def marker_ring(r, rgb, step):
     """A bomb's landing ring, filling in: *step* of 8 is how far the bomb has fallen."""
@@ -151,7 +144,7 @@ def add(surface, src, pos, src_area=None):
     d.blit(surface, src, pos, src_area, pygame.BLEND_RGB_ADD)
 
 
-_BUILT = (fade_down, fade_up, side_glow, soft_dot, circuit_tile, rotor_disc, marker_ring, scan_block)
+_BUILT = (fade_down, fade_up, side_glow, soft_dot, circuit_tile, marker_ring, scan_block)
 
 
 def clear_caches():

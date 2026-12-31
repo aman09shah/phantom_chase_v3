@@ -52,7 +52,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellip
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
 from phantom_chase import devmode, effects, hud, hunt, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
-from phantom_chase import play_cards, screen_break
+from phantom_chase import play_cards, screen_break, threat_art
 from phantom_chase import trap as traps
 from phantom_chase import fx as senses
 from phantom_chase import challenge as challenges
@@ -4759,6 +4759,10 @@ class ChaserEnemy:
 #              a decreasing no-damage window (20s -> 15s -> 10s with difficulty)
 # ============================================================================
 
+CYBER_GUN_SHOT_LIFE = 200       # frames a shot flies at most
+GUN_KICK_FRAMES = 12            # it is thrown back by a shot for this long
+
+
 class CyberGun:
     """A high-tech turret on the right edge of the screen.
     - Appears after 30 seconds of game time.
@@ -4885,10 +4889,10 @@ class CyberGun:
         self.projectiles.append(self.shot(barrel_tip_x + cam_x, self.y, street - CYBER_GUN_SHOT_SPEED * speed_mult))
         sound.play('shoot')
         particles.emit(barrel_tip_x + cam_x, self.y, 10, (255, 0, 100),
-                       speed=(3, 7), life=(8, 18), size=(2, 6), angles=(150, 210))
+                       speed=(3, 7), life=(8, 18), size=(1, 3), angles=(150, 210))
 
     @staticmethod
-    def shot(wx, y, vx, life=200):
+    def shot(wx, y, vx, life=CYBER_GUN_SHOT_LIFE):
         """A shot at world x *wx*, moving *vx* px a frame through the world."""
         return {'wx': float(wx), 'y': y, 'vx': vx, 'life': life}
 
@@ -4912,7 +4916,7 @@ class CyberGun:
         return self._player_at[0], self.lock_y, int(46 - 26 * self.charge())
 
     def draw(self, surface, cam_x, t):
-        """A sentinel eye in a broken ring of light, turning faster as it charges."""
+        """A rail cannon hung at the edge of the screen: its rails part and light from the back as it charges."""
         if not self.active:
             return
         charge = self.charge()
@@ -4931,29 +4935,25 @@ class CyberGun:
                 gfx.arc(surface, locked, (px - r, py - r, 2 * r, 2 * r), a0, a0 + 0.8, 2)
             gfx.line(surface, locked, (px - r - 8, py), (px - r + 4, py), 2)
             gfx.line(surface, locked, (px + r - 4, py), (px + r + 8, py), 2)
-        hl.add(surface, hl.soft_dot(44, hl.mul(hl.VIOLET, 0.25 + 0.3 * charge)), (gx - 44, gy - 44))
-        spin = t * (1.2 + 5 * charge)
-        for q in range(3):
-            a0 = spin + q * 2 * math.pi / 3
-            gfx.arc(surface, hl.VIOLET, (gx - 30, gy - 30, 60, 60), a0, a0 + 1.5, 3)
-        for q in range(6):
-            a = -spin * 0.7 + q * math.pi / 3
-            gfx.line(surface, hl.mul(hl.VIOLET, 0.8), (gx + math.cos(a) * 36, gy + math.sin(a) * 36),
-                     (gx + math.cos(a) * 41, gy + math.sin(a) * 41), 2)
-        gfx.circle(surface, (22, 10, 36), (gx, gy), 19)
-        gfx.circle(surface, locked, (gx - 3, gy), 11 - int(4 * charge))     # the pupil narrows
-        gfx.circle(surface, (255, 235, 255), (gx - 5, gy - 2), 3)
-        gfx.circle(surface, (120, 60, 180), (gx, gy), 19, 1)
-        # Its shots: rings of light, with the ghosts of where they were behind them
+        kick = max((p['life'] - CYBER_GUN_SHOT_LIFE + GUN_KICK_FRAMES for p in self.projectiles), default=0) / GUN_KICK_FRAMES
+        x = gx + (14 * kick if kick > 0 else 0)     # thrown back by a shot, and forward again
+        hl.add(surface, hl.soft_dot(44, hl.mul(locked, 0.3 + 0.3 * charge)), (x - 24, gy - 44))
+        threat_art.put(surface, threat_art.part('gun', charge), x, gy)
+        if charge > 0 or kick > 0:                  # what gathers between its rails, and the flash as it leaves
+            r = int(10 + 20 * charge + 26 * max(0, kick))
+            hl.add(surface, hl.soft_dot(r, hl.mul(locked if kick <= 0 else (255, 200, 255), 0.5 + 0.5 * max(charge, kick))), (x - 22 - 18 * charge - r, gy - r))
+        # Its shots: a bright heart in a ring, and the light it leaves behind it, back to the gun's mouth
         for proj in self.projectiles:
             px, py = proj['wx'] - cam_x, proj['y']
             if not -60 < px < WIDTH + 200:
                 continue
-            for g in range(1, 5):
-                gfx.circle(surface, hl.mul(hl.VIOLET, 0.8 - g * 0.17), (px + g * 22, py), 10 - g, 1)
-            hl.add(surface, hl.soft_dot(18, hl.mul(hl.VIOLET, 0.8)), (px - 18, py - 18))
-            gfx.circle(surface, (255, 220, 255), (px, py), 10, 3)
-            gfx.circle(surface, WHITE, (px, py), 3)
+            for g in range(1, 8):
+                r = 15 - g
+                if px + g * 13 < gx - 24:
+                    hl.add(surface, hl.soft_dot(r, hl.mul(hl.LOCKED if g < 4 else hl.VIOLET, 0.75 - g * 0.09)), (px + g * 13 - r, py - r))
+            hl.add(surface, hl.soft_dot(24, hl.mul(hl.LOCKED, 0.9)), (px - 24, py - 24))
+            gfx.circle(surface, (255, 200, 240), (px, py), 10, 3)
+            gfx.circle(surface, WHITE, (px, py), 5)
 
 
 # ============================================================================
@@ -5004,12 +5004,8 @@ class HeliBomb:
         self.exploded = True
         self.explosion_timer = 0
         sound.play('explosion')
-        particles.emit(self.world_x, self.y, 25, NEON_ORANGE,
-                      speed=(3, 9), life=(15, 35), size=(3, 10), angles=(0, 360))
-        particles.emit(self.world_x, self.y, 15, NEON_RED,
-                      speed=(2, 6), life=(10, 25), size=(2, 7), angles=(0, 360))
-        particles.emit(self.world_x, self.y, 10, NEON_YELLOW,
-                      speed=(1, 4), life=(8, 18), size=(1, 4), angles=(0, 360))
+        particles.emit(self.world_x, self.y, 14, NEON_ORANGE,
+                       speed=(4, 9), life=(12, 26), size=(1, 3), angles=(190, 350))
         dx = player.world_x - self.world_x
         dy = (player.y - player.height // 2) - self.y
         if math.hypot(dx, dy) < self.blast_radius and player.invincible == 0:
@@ -5033,24 +5029,24 @@ class HeliBomb:
             sx = self.world_x - cam_x
             if -50 < sx < WIDTH + 50:
                 y = self.y - 10
-                hl.add(surface, hl.soft_dot(14, hl.mul(hl.VIOLET, 0.6)), (sx - 14, y - 14))
-                gfx.circle(surface, (30, 22, 50), (sx, y), 8)
-                gfx.ellipse(surface, (255, 220, 255), (sx - 12, y - 3 + math.sin(t * 8) * 2, 24, 6), 1)
-                gfx.circle(surface, (255, 60, 140), (sx, y), 3)
+                hl.add(surface, hl.soft_dot(20, hl.mul(hl.LOCKED, 0.55 + 0.25 * math.sin(t * 24))), (sx - 20, y - 20))
+                threat_art.put(surface, threat_art.bomb(80 * min(1.0, 1.7 * f)), sx, y)        # let go level, it tips over
         else:
-            sx = self.world_x - cam_x
-            exp_frac = self.explosion_timer / self.explosion_max
-            ring_r = int(self.blast_radius * exp_frac)
-            ring_alpha = int(200 * (1 - exp_frac))
-            if ring_r > 0 and ring_alpha > 0 and -ring_r < sx < WIDTH + ring_r:
-                exp_s = gfx.surface((ring_r * 2, ring_r * 2), pygame.SRCALPHA)
-                gfx.circle(exp_s, (*NEON_ORANGE, ring_alpha), (ring_r, ring_r), ring_r)
-                gfx.circle(exp_s, (*NEON_YELLOW, min(255, ring_alpha + 30)),
-                                   (ring_r, ring_r), max(1, ring_r // 2))
-                gfx.blit(surface, exp_s, (int(sx - ring_r), int(self.y - ring_r)))
-            core_r = int(20 * (1 - exp_frac))
-            if core_r > 0:
-                gfx.circle(surface, WHITE, (int(sx), int(self.y)), core_r)
+            # Fire and smoke (threat_art), a flash as it goes, and a ring out to as far as it hurts
+            sx, k = self.world_x - cam_x, self.explosion_timer / self.explosion_max
+            if not -200 < sx < WIDTH + 200:
+                return
+            fire = threat_art.blast(k)
+            threat_art.put(surface, fire, sx, self.y)
+            if k < 0.35:
+                r = int(self.blast_radius * (0.7 + k))
+                hl.add(surface, hl.soft_dot(r, hl.mul((255, 170, 90), 1 - k / 0.35)), (sx - r, self.y - 14 - r))
+            if 0 < k < 0.5:
+                r = self.blast_radius * (1 - (1 - 2 * k) ** 2)
+                gfx.ellipse(surface, hl.mix((255, 240, 200), NEON_ORANGE, 2 * k), (sx - r, self.y - r / 4, 2 * r, r / 2), max(1, round(5 * (1 - 2 * k))))
+
+
+HELI_DOORS_OPEN_S, HELI_DOORS_SHUT_S = 0.7, 0.4      # how long its belly takes to open before a bomb, and to shut after
 
 
 class HeliBomber:
@@ -5070,6 +5066,7 @@ class HeliBomber:
         self.appear_anim = 0.0
         self.body_bob = 0.0
         self._difficulty = 0
+        self.due, self.since = float('inf'), float('inf')      # seconds to its next bomb, and since its last
         self.screen_x = float(HELI_SCREEN_X)   # where it flies on the screen; world_x follows (place)
 
     def update(self, game_time, player, cam_x, particles, sound, difficulty=0, platforms=()):
@@ -5108,7 +5105,11 @@ class HeliBomber:
         time_since_drop = game_time - self.drop_timer
         if time_since_drop >= drop_interval:
             self._drop_bomb(player, cam_x, sound, particles, platforms)
-            self.drop_timer = game_time
+            self.drop_timer, self.since = game_time, 0.0
+            time_since_drop = 0.0
+        elif self.since < float('inf'):
+            self.since = time_since_drop
+        self.due = drop_interval - time_since_drop
 
         # Update bombs
         for bomb in self.bombs[:]:
@@ -5161,37 +5162,15 @@ class HeliBomber:
         y = -80 + int((80 + self.y) * self.appear_anim) + math.sin(self.body_bob) * 4
         if not -160 < sx < WIDTH + 160:
             return
-        k = 1.35                                # the drone's scale
-
-        def at(dx, dy):
-            return (x + dx * k, y + dy * k)
-        # A quad-rotor drone in the sentinel's violet: it was a cyan helicopter, the
-        # player's own colour, and nothing tied it to its bombs.  Four arms, two rotors
-        # near you and two beyond, each a disc of blur with a glint going round it.
-        for rdx, rdy, near in ((-46, -10, False), (46, -12, False), (-54, -4, True), (54, -6, True)):
-            rx, ry = at(rdx, rdy)
-            col = (90, 84, 130) if near else (60, 54, 90)
-            gfx.line(surface, col, (x, y), (rx, ry + 4), 5 if near else 4)
-            gfx.rect(surface, col, (rx - 5, ry, 10, 10), border_radius=2)
-            hl.add(surface, hl.soft_dot(7, hl.mul(hl.VIOLET, 0.9)), (rx - 7, ry + 3))
-            w = int((52 if near else 44) * k)
-            gfx.blit(surface, hl.rotor_disc(w, 70 if near else 45), (rx - w / 2, ry - 7))
-            g = math.cos(t * 30 + rdx) * w / 2.2
-            gfx.line(surface, (230, 240, 255), (rx + g - 5, ry - 1), (rx + g + 5, ry - 1), 2)
-        # The pod, and the eye scanning under it
-        pod = [at(-22, -8), at(22, -8), at(28, 2), at(16, 14), at(-16, 14), at(-28, 2)]
-        gfx.polygon(surface, (30, 22, 50), pod)
-        gfx.polygon(surface, hl.VIOLET, pod, 2)
-        gfx.rect(surface, (14, 8, 24), (*at(-14, 2), 28 * k, 7 * k), border_radius=3)
-        ex, ey = at(math.sin(t * 1.7) * 9, 5.5)
-        hl.add(surface, hl.soft_dot(11, (255, 60, 120)), (ex - 11, ey - 11))
-        gfx.circle(surface, (255, 200, 220), (ex, ey), 2)
-        # Its next bomb, held in a cradle of light until it lets go
-        if not any(b.falling and b.frame < 10 for b in self.bombs):
-            bx, by = at(0, 22)
-            gfx.circle(surface, hl.mul(hl.VIOLET, 0.8), (bx, by), 9, 1)
-            gfx.circle(surface, (40, 30, 60), (bx, by), 6)
-
+        # An armoured helicopter in the sentinel's violet.  Its belly opens before a bomb, and shuts after it
+        doors = max(1 - self.due / HELI_DOORS_OPEN_S, 1 - (self.since - 0.25) / HELI_DOORS_SHUT_S)
+        threat_art.put(surface, threat_art.part('heli', doors), x, y)
+        threat_art.put(surface, threat_art.frame('rotor', int(t * 60) % threat_art.SHEETS['rotor'][2]), x, y)
+        if doors > 0:
+            glow = hl.soft_dot(26, hl.mul(hl.LOCKED, 0.7 * min(1.0, doors)))
+            hl.add(surface, glow, (x - 32, y - 2))
+        if t % 1.2 < 0.12:                          # the lamp on its tail
+            hl.add(surface, hl.soft_dot(12, hl.LOCKED), (x - 91, y - 38))
 
 
 # ============================================================================
@@ -10929,6 +10908,7 @@ class Game:
         self.camera = Camera()
         self.particles = ParticleSystem()
         self.background = ParallaxBackground()
+        threat_art.load()
         self.font = get_font(36)
         self.font_sm = get_font(24)
         self.menu = MenuSystem(); self.pause_menu = MenuSystem()
@@ -15846,7 +15826,7 @@ class Game:
             ]),
             ("THREATS", NEON_ORANGE, [
                 f"CYBER GUN  (from {districts.DISTRICTS[CYBER_GUN_FROM_DISTRICT].name})",
-                "  A violet sentinel eye on the right edge of the screen.  When it charges it locks the",
+                "  A violet rail cannon on the right edge of the screen.  When it charges it locks the",
                 "  height you are at and draws its sight line there: be off the line when the reticle",
                 f"  closes, {CYBER_GUN_CHARGE_FRAMES / 60:g} s later. Jump, drop, or dash through the shot. Late in a run it fires two,",
                 "  the second locked afresh.  A hit you take holds its fire for a while.",
@@ -15854,7 +15834,7 @@ class Game:
                 f" for {CROSSFIRE_STUN / 60:g} s.",
                 "",
                 f"HELI BOMBER  (from {districts.DISTRICTS[HELI_FROM_DISTRICT].name})",
-                f"  A violet drone that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
+                f"  A violet helicopter that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
                 "  A ring on the street marks it and fills as the bomb falls:",
                 "  hold back, let go, or jump before it lands.  One that goes off on the Phantom stuns it too.",
             ]),

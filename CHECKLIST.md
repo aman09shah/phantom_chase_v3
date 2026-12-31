@@ -131,7 +131,7 @@ Clearing up: #38.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
 
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: all five cities are in, four to be looked at; the Cyber Gun and the Heli Bomber next, said 31 Dec
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: all built, to be looked at, said 31 Dec
   - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
   - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
   - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
@@ -156,7 +156,14 @@ Clearing up: #38.
     - All five are brighter than the old look was, by night and by day (a test holds that). The old box city is gone.
     - Timed in real runs at your screen's size: about 7 ms a frame, and 12 ms while one sky turns into the next, of the 16.7 there are. The city takes up to
       275 MB of memory there, near a border, where two are held.
-  - Left: the Cyber Gun and the Heli Bomber.
+  - Done (this commit): **the Cyber Gun and the Heli Bomber**, modelled in 3D in Blender and turned into pictures. In RUN and HUNT; VERSUS has the Heli Bomber.
+    - **The Cyber Gun** is a rail cannon at the edge of the screen. As it charges its rails part and light up from the back, its fins open, and it turns from
+      violet to red. A shot throws it back.
+    - **The Heli Bomber** is an armoured helicopter. Its belly opens 0.7 s before a bomb drops, so you can see one coming.
+    - **The bomb** is a real bomb that tips over as it falls, and **the blast** is fire and smoke in place of flat orange circles.
+    - What they do has not changed: same timing, same damage, same reach. The marks on the street are the same too.
+    - They add about 1 ms to a frame at your screen's size, and 1.4 MB to the game. `tools/threats/make.py` rebuilds them.
+  - Check: the Cyber Gun and the Heli Bomber in a RUN (300 m and 900 m) or, sooner, a HUNT (within about 50 m and 230 m). Do they look right? Does the blast hide anything you need to see?
   - Check: the four new ones (300, 600, 900 and 1,200 m). Is anything harder to see against one of them? Any stutter as one becomes the next?
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec

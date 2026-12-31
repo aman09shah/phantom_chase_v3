@@ -126,7 +126,7 @@ def test_current_courses_through_the_spikes():
 
 # ---- the bulkhead ------------------------------------------------------------------------
 
-from phantom_chase import shatter  # noqa: E402
+from phantom_chase import shatter, threat_art  # noqa: E402
 from phantom_chase.tuning import BULKHEAD_STEP_RISE, BULKHEAD_STEP_W, BULKHEAD_STEPS  # noqa: E402
 
 
@@ -238,3 +238,36 @@ def test_the_drone_and_a_falling_bomb_draw():
     lit = sum(1 for x in range(560, 720, 2) for y in range(20, 110, 2) if max(surface.get_at((x, y))[:3]) > 60)
     marker = sum(1 for x in range(700, 900, 2) if max(surface.get_at((x, game.GROUND_Y))[:3]) > 60)
     assert lit > 150 and marker > 10, (lit, marker)
+
+
+def test_every_picture_of_them_is_there_before_a_run_and_has_something_in_it():
+    threat_art.load()
+    before = threat_art._sheet.cache_info().misses
+    assert before == len(threat_art.SHEETS)                 # read once each, and never in the middle of a run
+    for name, (w, h, n) in threat_art.SHEETS.items():
+        for i in range(n):
+            box = threat_art.frame(name, i).get_bounding_rect(20)
+            assert threat_art.frame(name, i).get_size() == (w, h)
+            assert box.w > 12 and box.h > 8 or name == 'blast' and i > n - 4, (name, i)       # the last of its smoke is nearly gone
+    assert threat_art._sheet.cache_info().misses == before
+
+
+def test_the_bombers_belly_opens_before_a_bomb_and_shuts_after_it():
+    heli, player = game.HeliBomber(), game.Player()
+    heli.appear_time, doors = 0.0, {}
+    part = threat_art.part
+    def noted(name, k):
+        doors[tick] = max(0.0, min(1.0, k))
+        return part(name, k)
+    threat_art.part = noted
+    try:
+        for tick in range(int(60 * (heli.base_drop_interval + 3))):
+            was = len(heli.bombs)
+            heli.update(tick / 60, player, 0.0, NullParticles(), NullSound())
+            heli.draw(_surface((0, 0, 0)), 0, tick / 60)
+            if len(heli.bombs) > was:
+                dropped = tick
+    finally:
+        threat_art.part = part
+    assert doors[dropped] == 1 and doors[dropped - 20] > 0.3
+    assert doors[dropped - 90] == 0 and doors[dropped + 60] == 0

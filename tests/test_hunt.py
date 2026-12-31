@@ -1369,62 +1369,78 @@ def test_every_moves_slot_shows_how_far_back_it_is_and_the_seconds_left():
     assert not any(m.ready for m in H.hud_moves())
 
 
-def _shown(H, monkeypatch, look):
-    """What is lit as the hunt is drawn that way: {move: (where, stands out)}, and the buttons drawn: {move: where}."""
-    out, keys, made, badge, blit = {}, {}, {}, hud.badge, hud.blit_centred
+def _shown(H, monkeypatch, look='hand'):
+    """What is drawn of what is ready: the marks over your head, {move: where}, and how your buttons are, {move: (how lit, where)}."""
+    marks, caps, badge = {}, {}, hud.badge
     H.settings['hunt_ready'] = look
-    def noted(move, size, colour, lit):
-        surf = badge(move, size, colour, lit)
-        made[id(surf)] = (move, lit, surf)
-        return surf
-    def placed(screen, surf, at, *rest):
-        if id(surf) in made:
-            move, lit, _ = made[id(surf)]
-            out[move] = at, lit
-        return blit(screen, surf, at, *rest)
+    def hand(surf, moves, best, late, key, places):
+        caps.update({m.move: ('best' if m.move == best and m.ready else m.ready, places[m.move]) for m in moves})
+        return draw(surf, moves, best, late, key, places)
+    draw = ready.draw_hand
     with monkeypatch.context() as m:
-        m.setattr(hud, 'badge', noted)
-        m.setattr(hud, 'blit_centred', placed)
-        m.setattr(H, '_draw_key', lambda screen, move, spot, most=24: keys.update({move: spot}))
+        m.setattr(hud, 'badge', lambda move, size, colour, lit: marks.update({move: lit}) or badge(move, size, colour, lit))
+        m.setattr(ready, 'draw_hand', hand)
         H._draw_ready(game.screen, H.sim.enemy, H.sim.seats[1].player, H.camera.get_x())
-    return out, keys
+    return marks, caps
 
 
-@pytest.mark.parametrize('look', [look for look, _ in ready.LOOKS])
-def test_the_move_that_stands_out_is_the_one_to_use_with_its_button(monkeypatch, look):
-    H = _shell('idle', 3)
-    H._advance_round(1 / 60)
+def _near(H):
     e, p = H.sim.enemy, H.sim.seats[1].player
     _ready(e)
     e.stunned, e.world_x = 0, H.camera.get_x() + HUNT_YOU_AT        # as near the edge as you are ever held
     p.world_x, p.y, p.invincible, p.dash_cooldown = e.world_x + 250, e.y, 0, 0
+    return e, p
+
+
+def test_the_move_that_stands_out_is_the_one_to_use(monkeypatch):
+    H = _shell('idle', 3)
+    H._advance_round(1 / 60)
+    e, p = _near(H)
     for spent, best in ((0, 'stealth'), (max(HUNT_ANSWER_FRAMES.values()) + 1, 'ambush')):     # its dash ready: hidden from it; spent: another
         p.dash_cooldown = spent
         H._tick += hunt_game.BEST_HELD + 1
-        shown, keys = _shown(H, monkeypatch, look)
-        assert [move for move, (_, lit) in shown.items() if lit] == [best] and best in keys
-        if look == 'dial':
-            assert set(shown) == set(keys) == set(hunt.MOVES)
-            assert all(y - ready.DIAL_BEST / 2 >= game.GROUND_Y and 0 < x < game.WIDTH for (x, y), _ in shown.values())      # in the road, never on the street
-            assert all(spot.bottom <= game.HEIGHT for spot in keys.values())
-        else:
-            assert len(shown) == len(keys) == 1             # never a stack of them
+        marks, caps = _shown(H, monkeypatch)
+        assert marks == {best: True}                        # one over your head, never a stack of them
+        assert [move for move, (how, _) in caps.items() if how == 'best'] == [best] and set(caps) == set(hunt.MOVES)
 
 
-@pytest.mark.parametrize('look', [look for look, _ in ready.LOOKS])
-def test_a_move_that_is_not_ready_is_never_lit(monkeypatch, look):
+def test_the_move_that_stands_out_stays_long_enough_to_be_read_and_goes_once_it_is_used(monkeypatch):
+    H = _shell('idle', 3)
+    H._advance_round(1 / 60)
+    e, p = _near(H)
+    assert _shown(H, monkeypatch)[0] == {'stealth': True}
+    p.world_x += 5000                                       # it is away, and nothing would beat it
+    H._tick += hunt_game.BEST_STAYS
+    assert _shown(H, monkeypatch)[0] == {'stealth': True}
+    H._tick += 1
+    assert not _shown(H, monkeypatch)[0]
+    p.world_x -= 5000
+    assert _shown(H, monkeypatch)[0] == {'stealth': True}
+    e.cool['stealth'] = 60
+    assert 'stealth' not in _shown(H, monkeypatch)[0]
+
+
+def test_a_move_that_is_not_ready_is_never_lit(monkeypatch):
     H = _shell('idle', 3)
     H._advance_round(1 / 60)
     e = H.sim.enemy
     _ready(e)
     e.cool['stealth'], e.fireball_cooldown, e.power = 60, 60, 0
     H._tick += hunt_game.BEST_HELD + 1
-    shown, _ = _shown(H, monkeypatch, look)
-    assert not set(shown) & {'stealth', 'shoot', 'ambush', 'split'}
-    if look == 'dial':
-        assert set(shown) == {'dash', 'rage', 'phase_shift'}
+    marks, caps = _shown(H, monkeypatch)
+    assert {move for move, (how, _) in caps.items() if how} == {'dash', 'rage', 'phase_shift'} and set(marks) <= {'dash', 'rage', 'phase_shift'}
     e.stunned = 30
-    assert not _shown(H, monkeypatch, look)[0]
+    marks, caps = _shown(H, monkeypatch)
+    assert not marks and not any(how for how, _ in caps.values())
+
+
+@pytest.mark.parametrize('controls', (None, {'dash': 'rt', 'shoot': 'x', **hunt_game.PAD_OWN}, dict(zip(hunt.MOVES, ('dpad_up', 'ls', 'rs', 'a', 'back', 'lt', 'y')))))
+def test_every_button_has_a_place_of_its_own_in_the_road(controls):
+    H = _shell()
+    places = ready.pad_places(controls) if controls else H._places()
+    boxes = [pygame.Rect(x - w / 2, y - ready.CAP_H / 2, w, ready.CAP_H) for x, y, w in places.values()]
+    assert set(places) == set(hunt.MOVES) and all(b.top > game.GROUND_Y and b.bottom <= game.HEIGHT and 0 < b.left and b.right < game.WIDTH for b in boxes)
+    assert not any(a.colliderect(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
 
 
 def test_the_pause_changes_how_abilities_are_shown_and_keeps_it():
@@ -1473,7 +1489,7 @@ def test_a_pip_gone_is_said_with_what_took_it_and_how_many_are_left(by):
 def test_the_hud_leaves_the_heli_bomber_its_sky():
     H = _shell('idle', 3)
     H._advance_round(1 / 60)
-    H.settings['hunt_ready'] = 'mark'
+    H.settings['hunt_ready'] = 'corner'
     H._draw_hud(game.screen)
     at = H._hud_layout.rects
     assert at['left'].right < game.WIDTH / 2 - 120 and at['prey'] == hud.RIGHT          # where a chase's coins are
@@ -1579,7 +1595,7 @@ def test_no_move_is_lit_on_your_way_up_out_of_a_phase_shift():
 @pytest.mark.parametrize('family', (None, 'xbox', 'playstation', 'nintendo'))
 def test_every_slot_names_its_move_and_its_button_and_both_fit(family, monkeypatch):
     H, rows = _shell(), []
-    H.settings['hunt_ready'] = 'mark'                       # the dial has no panel of them
+    H.settings['hunt_ready'] = 'corner'
     if family:
         class Pad:
             def __getattr__(self, name):

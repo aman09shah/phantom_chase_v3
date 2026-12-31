@@ -1,8 +1,11 @@
-"""What the Phantom can do now, three ways of showing it, chosen in HUNT's pause menu (the setting ``hunt_ready``).
+"""What the Phantom can do now, shown where you look.
 
-- **mark**: one mark over the Phantom, never two: the move that best beats what the droid can do this moment, with its button.
-- **dial**: every move as a round picture in the dark of the road, close under the chase and always in the same place.
-- **sight**: a sight round the droid, an arc of it to each move, and the one mark beside it.
+Over the Phantom, **one mark**, never two: the move that best beats what the droid can do this moment, with its button.
+For all of them, one of two (the setting ``hunt_ready``, changed in HUNT's pause menu):
+
+- **hand**: each move on a picture of its own button, laid out in the road as the buttons are under your hands, so
+  what is ready and what to press are one look at one place, and the place itself says which finger.
+- **corner**: the panel at the top left (hud.draw_hunt).
 
 Each takes the moves as the HUD has them (hud.Move) and *best*, the one to stand out, or None.  *late* is
 {move: frames since it was pressed too soon}.  *key(move, rect, most)* draws a move's button.
@@ -16,7 +19,7 @@ from phantom_chase import draw as gfx
 from phantom_chase import hud
 from phantom_chase.screen import WIDTH
 
-LOOKS = (('mark', "ONE MARK"), ('dial', "DIAL"), ('sight', "SIGHT"))         # the first is what a new player gets
+LOOKS = (('hand', "ON YOUR BUTTONS"), ('corner', "IN THE CORNER"))         # the first is what a new player gets
 INK, WHITE = (8, 8, 20), (255, 255, 255)
 LATE_FRAMES = 40                        # pressed too soon, how long it has yet is shown for this long
 POP_FRAMES = 14                         # one that is back swells in over this many
@@ -24,13 +27,6 @@ POP_FRAMES = 14                         # one that is back swells in over this m
 MARK_PX, MARK_UP = 42, 84               # its size, and how far over the Phantom's middle
 MARK_TOP = 120                          # no mark is higher than this
 MARK_NEWS = 45                          # with nothing to stand out, one just back is shown this long
-
-DIAL_Y, DIAL_STEP, DIAL_PX, DIAL_BEST = 664, 74, 42, 56     # in the road (GROUND_Y 620 to the foot of the screen)
-DIAL_KEY_Y = 702
-
-SIGHT_R, SIGHT_GAP = 64, 9              # its radius, and degrees between two arcs
-SIGHT_FROM = 180                        # the first move's arc: on the left of the droid, where you come from
-SIGHT_MARK, SIGHT_PX = -48, 38          # where its one mark is: ahead of the droid and over it, off you both
 
 
 def arc(surf, colour, at, r, start, sweep, width):
@@ -61,7 +57,7 @@ def waiting(surf, m, at, since):
     hud.text_ink(surf, words, 30, hud.mix(m.colour, WHITE, 0.45), x, at[1], anchor='centre', shadow=230)
 
 
-def draw_one(surf, moves, best, late, key, at, px, news=True):
+def draw_one(surf, moves, best, late, key, at, px):
     """One mark at *at*, never two: the move you are in, running down; else one pressed too soon; else the best;
     else, for a moment, one just back."""
     by = {m.move: m for m in moves}
@@ -75,7 +71,7 @@ def draw_one(surf, moves, best, late, key, at, px, news=True):
     if soon is not None:
         waiting(surf, by[soon], at, late[soon])
         return
-    back = [m for m in moves if news and m.ready and m.ready_age is not None and m.ready_age * 60 < MARK_NEWS]
+    back = [m for m in moves if m.ready and m.ready_age is not None and m.ready_age * 60 < MARK_NEWS]
     m = by[best] if best is not None else min(back, key=lambda m: m.ready_age, default=None)
     if m is None:
         return
@@ -92,57 +88,66 @@ def draw_mark(surf, moves, best, late, key, you):
     draw_one(surf, moves, best, late, key, (you[0], you[1] - up), MARK_PX)
 
 
-def dial_at(i, n):
-    return WIDTH / 2 + (i - (n - 1) / 2) * DIAL_STEP, DIAL_Y
+# ---- your buttons, laid out as they are under your hands
+CAP_W, CAP_H, CAP_BEST = 64, 38, 1.18           # one, and how much larger the best is
+KEY_ROWS = ('qwertyuiop', 'asdfghjkl', 'zxcvbnm')
+# Where each of a pad's buttons goes, from the middle of the road: triggers over bumpers, and the four round ones in their diamond
+PAD_AT = {'lt': (-172, 649), 'lb': (-172, 694), 'rt': (172, 649), 'rb': (172, 694),
+          'y': (0, 649), 'a': (0, 700), 'x': (-48, 692), 'b': (48, 692)}
+PAD_ELSE = ((-250, 670), (250, 670), (-328, 670), (328, 670))           # one bound to anything else
+KEY_Y, KEY_GAP, KEY_WIDE = (649, 695), 10, 104          # a key with a long name (Shift) is as wide as it is on a keyboard
 
 
-def draw_dial(surf, moves, best, late, key):
-    n = len(moves)
-    for i, m in enumerate(moves):
-        if m.tied:                                      # one meter fills them both
-            (x, y), (x2, _) = dial_at(i, n), dial_at(i + 1, n)
-            gfx.line(surf, hud.mix(m.colour, INK, 0.0 if m.ready else 0.55), (x, y), (x2, y), 4)
-    for i, m in enumerate(moves):
-        at, since = dial_at(i, n), late.get(m.move, LATE_FRAMES)
-        lit = m.move == best
-        r = DIAL_PX / 2
-        if m.ready:
-            size, k = popped(m, DIAL_BEST if lit else DIAL_PX)
-            if lit:
-                hud.glow_disc(surf, at, DIAL_BEST // 2, m.colour, 190, 14)
-            ring_out(surf, m, at, size, k)
-            hud.blit_centred(surf, hud.badge(m.move, size, m.colour, lit), at)
-        else:
-            gfx.circle(surf, INK, at, r + 1)
-            gfx.circle(surf, (44, 44, 66), at, r - 1, 3)
-            arc(surf, WHITE if m.running else hud.mix(m.colour, INK, 0.2), at, r - 2, -90, 360 * hud.clamp(m.frac), 4)
-            if since < LATE_FRAMES:
-                waiting(surf, m, at, since)
-            else:
-                img = hud.mark(m.move, 22, WHITE if m.running else hud.mix(m.colour, INK, 0.45))
-                hud.blit_centred(surf, img, at)
-        key(m.move, pygame.Rect(round(at[0] - 34), DIAL_KEY_Y - 9, 68, 18), 18)
+def pad_places(controls):
+    """{move: (x, y, width)} for {move: the pad control it is on}."""
+    spare = iter(PAD_ELSE)
+    return {move: (WIDTH / 2 + at[0], at[1], CAP_W) for move, c in controls.items() for at in (PAD_AT.get(c) or next(spare),)}
 
 
-def sight_arc(i, n):
-    """(where the *i*-th move's arc starts, how far it goes), in degrees."""
-    each = 360 / n
-    return SIGHT_FROM - each / 2 + i * each + SIGHT_GAP / 2, each - SIGHT_GAP
+def key_places(names):
+    """{move: (x, y, width)} for {move: its key's name}: the keys over the bottom row on one line, that row and Shift on
+    the next, each in the order they are on a keyboard."""
+    def where(name):
+        for row, keys in enumerate(KEY_ROWS):
+            if len(name) == 1 and name.lower() in keys:
+                return row // 2, keys.index(name.lower())
+        return 1, -1 if name.lower().startswith('left') else 20
+    lines = ([], [])
+    for move, name in names.items():
+        line, column = where(name)
+        lines[line].append((column, move, KEY_WIDE if len(name) > 2 else CAP_W))
+    out = {}
+    for y, line in zip(KEY_Y, lines):
+        x = WIDTH / 2 - (sum(w for *_, w in line) + KEY_GAP * (len(line) - 1)) / 2
+        for _, move, w in sorted(line):
+            out[move] = x + w / 2, y, w
+            x += w + KEY_GAP
+    return out
 
 
-def draw_sight(surf, moves, best, late, key, droid):
-    """*droid*: the middle of the droid."""
-    n, a = len(moves), math.radians(SIGHT_MARK)
-    at = droid[0] + (SIGHT_R + 30) * math.cos(a), droid[1] + (SIGHT_R + 30) * math.sin(a)
-    for i, m in enumerate(moves):
-        start, sweep = sight_arc(i, n)
-        lit = m.move == best
+def draw_hand(surf, moves, best, late, key, places):
+    """Every move on its own button (*places*), filling as it comes back: one look for what is ready and where it is."""
+    for m in sorted(moves, key=lambda m: m.move == best):
+        (*at, wide), since, lit = places[m.move], late.get(m.move, LATE_FRAMES), m.move == best and m.ready
         k = 1.0 if m.ready_age is None else min(1.0, m.ready_age * 60 / POP_FRAMES)
-        r = SIGHT_R + (22 * (1 - k) ** 2 if m.ready else 0)         # one that is back closes in on it
-        arc(surf, INK, droid, r, start - 2, sweep + 4, 12 if lit else 9)
-        if m.ready:
-            arc(surf, hud.mix(m.colour, WHITE, 0.45 if lit else 0.1), droid, r, start, sweep, 8 if lit else 5)
+        grow = (CAP_BEST if lit else 1.0) * (1 + 0.25 * (1 - k) ** 2 if m.ready else 1)
+        box = pygame.Rect(0, 0, round(wide * grow), round(CAP_H * grow))
+        box.center = at
+        r = box.h // 2
+        gfx.rect(surf, m.colour if lit else INK, box.inflate(10, 10) if lit else box.inflate(4, 4), border_radius=r + 5)
+        gfx.rect(surf, INK, box.inflate(4, 4), border_radius=r + 2)
+        gfx.rect(surf, hud.mix(m.colour, INK, 0.12 if m.ready else 0.86), box, border_radius=r)
+        if not m.ready and m.frac > 0:                  # filling from the left, or running down
+            part = pygame.Rect(box.x, box.y, max(1, round(box.w * hud.clamp(m.frac))), box.h)
+            gfx.set_clip(surf, part)
+            gfx.rect(surf, hud.mix(m.colour, WHITE, 0.35) if m.running else hud.mix(m.colour, INK, 0.60), box, border_radius=r)
+            gfx.set_clip(surf, None)
+        gfx.rect(surf, WHITE if lit or m.running else hud.mix(m.colour, WHITE, 0.3) if m.ready else hud.mix(m.colour, INK, 0.45), box, 3 if lit else 2, border_radius=r)
+        if m.ready and k < 1:
+            gfx.rect(surf, m.colour, box.inflate(round(26 * k), round(26 * k)), max(1, int(5 * (1 - k))), border_radius=r + 13)
+        left = box.x + 20 * grow
+        if since < LATE_FRAMES and not m.ready:
+            waiting(surf, m, (left, at[1]), since)
         else:
-            arc(surf, hud.mix(m.colour, INK, 0.72), droid, r, start, sweep, 3)
-            arc(surf, WHITE if m.running else hud.mix(m.colour, INK, 0.25), droid, r, start, sweep * hud.clamp(m.frac), 3)
-    draw_one(surf, moves, best, late, key, at, SIGHT_PX, news=False)
+            hud.blit_centred(surf, hud.mark(m.move, round(24 * grow), WHITE if m.ready or m.running else hud.mix(m.colour, WHITE, 0.25)), (left, at[1]))
+        key(m.move, pygame.Rect(round(left + 13 * grow), round(at[1] - 12), round(box.right - left - 19 * grow), 24), 24)

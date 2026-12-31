@@ -89,7 +89,8 @@ MOVES = (('dash', "DASH", hud.DASH_COLOUR, "Lunge, and catch it"),
          ('phase_shift', *TRICKS['phase_shift'], "Under the street, and up"),
          ('ambush', *POWERS['ambush'], "Come at it from ahead"),
          ('split', *POWERS['split'], "A second you hunts it too"))
-BEST_HELD = 30                          # frames the move that stands out stays so while it is ready: time to read it and press it
+BEST_HELD, BEST_STAYS = 70, 150          # frames the move that stands out stays so while it is ready: before a better one takes its
+                                        # place, and with nothing better.  Half a second was gone before it was read
 SLOT_NAMES = {'phase_shift': "PHASE"}    # on its slot in the HUD, which is narrow
 # The keys and the pad's controls a move takes when its own is the player's for something else
 SPARE_KEYS = (pygame.K_q, pygame.K_e, pygame.K_r, pygame.K_c, pygame.K_v, pygame.K_z, pygame.K_x, pygame.K_t, pygame.K_g)
@@ -173,7 +174,7 @@ def build_hunt(pa):
             self._ready_at = {}                     # move: the tick it came back
             self._was_ready = set(hunt.MOVES)
             self._not_yet = {}                      # move: the tick it was last pressed too soon
-            self._stood_out = None, 0               # the move that stands out, and since when
+            self._stood_out = None, 0, 0            # the move that stands out, since when, and when it was last the best
             self._face = None
             self._trick_ran, self._trick_on = (None, 0), None
             self._wash = self._cleared = 0
@@ -466,12 +467,14 @@ def build_hunt(pa):
 
         def _best(self, e, p):
             """The one move to stand out: what best beats the droid now, not changing its mind every frame."""
-            answers = hunt.answers(e, p)
-            move, since = self._stood_out
-            best = next(iter(answers), None)
-            if best != move and (move is None or not hunt.ready(e, move) or self._tick - since > BEST_HELD):
-                self._stood_out = best, self._tick
-            return self._stood_out[0]
+            best = next(iter(hunt.answers(e, p)), None)
+            move, since, right = self._stood_out        # which, since when, and when it was last the best
+            if best == move:
+                right = self._tick
+            elif move is None or not hunt.ready(e, move) or self._tick - (since if best else right) > (BEST_HELD if best else BEST_STAYS):
+                move, since, right = best, self._tick, self._tick
+            self._stood_out = move, since, right
+            return move
 
         def _draw_ready(self, screen, e, p, cam_x):
             """What you can do now, where you look: see ready.py."""
@@ -479,14 +482,9 @@ def build_hunt(pa):
                 return
             look, moves, best = self.ready_look, self.hud_moves(), self._best(e, p)
             late = {move: self._tick - at for move, at in self._not_yet.items() if not hunt.ready(e, move)}
-            if look == 'dial':                      # it never goes: that is what makes it a place to glance at
-                ready.draw_dial(screen, moves, best, late, self._key_at(screen))
-                return
-            if e.buried or e.stunned > 0 or e.gone:
-                return
-            if look == 'sight':
-                if e.fleeing <= 0:                  # hunted, it is not in your sights
-                    ready.draw_sight(screen, moves, best, late, self._key_at(screen), (p.world_x - cam_x, p.y - p.height / 2))
+            if look == 'hand':                      # it never goes: that is what makes it a place to glance at
+                ready.draw_hand(screen, moves, best, late, self._key_at(screen, True), self._places())
+            if e.buried or e.stunned > 0 or e.gone or e.fleeing > 0:
                 return
             x, y = (e.drawn_at() if e.glide is not None else (e.world_x, e.y))
             x, y = x - cam_x, y - e.height / 2
@@ -496,10 +494,17 @@ def build_hunt(pa):
                 gfx.rect(screen, WHITE if best == 'dash' and self._tick // 5 % 2 else RED, box, 3, border_radius=14)
             ready.draw_mark(screen, moves, best, late, self._key_at(screen), (x, y))
 
-        def _key_at(self, screen):
+        def _places(self):
+            """Where each move's button is drawn: as it lies on the pad or the keyboard in hand."""
+            if self.lobby.devices[0] == KEYBOARD:
+                return ready.key_places({move: self._button(0, move) for move in hunt.MOVES})
+            controls = self.pad_controls()
+            return ready.pad_places({move: controls[move][0] for move in hunt.MOVES})
+
+        def _key_at(self, screen, always=False):
             """How ready.py draws a move's button: not under the pause menu's own, nor when the plate over the droid has it."""
             def draw(move, spot, most):
-                cued = self.ready_look != 'dial' and self._cue[1] == move and self._tick - self._cue[0] <= 2
+                cued = not always and self._cue[1] == move and self._tick - self._cue[0] <= 2
                 if not self.paused and not cued:
                     self._draw_key(screen, move, spot, most)
             return draw
@@ -858,9 +863,7 @@ def build_hunt(pa):
             key, words = text_surface(self._button(0, action), 24, WHITE), text_surface(said, 26, colour)
             w = key.get_width() + words.get_width() + 34
             left, top = max(12, min(WIDTH - 12 - w, x - w / 2)), max(130, y - 34)
-            far = ready.MARK_UP + ready.MARK_PX if self.ready_look == 'mark' else 34         # clear of the mark over your head, too
-            if self.ready_look == 'sight':          # over the sight round it
-                top -= 64
+            far = ready.MARK_UP + ready.MARK_PX     # clear of the mark over your head, too
             you = pygame.Rect(int(e.world_x - self.camera.get_x()) - far, int(e.y) - e.height // 2 - far, 2 * far, far + e.height // 2 + 4)
             top = clear_of(you, pygame.Rect(left, top, w, 34))
             gfx.blit(screen, alpha_rect(int(w), 34, (8, 8, 20, 220), 8), (left, top))
@@ -961,10 +964,10 @@ def build_hunt(pa):
             tags = (("HUNT", RED), (self.level.upper(), self.DIFFICULTY_RGB.get(self.level, CYAN)))
             effects = self._hud_threats() if self.vs == PLAYING else []
             self._hud_layout = hud.draw_hunt(
-                screen, self.hud_moves() if self.ready_look != 'dial' else (), sim.enemy.stunned > 0 and not self._hold and self._why is not None,
+                screen, self.hud_moves() if self.ready_look != 'hand' else (), sim.enemy.stunned > 0 and not self._hold and self._why is not None,
                 (max(0, p.health), p.max_health, min(1.0, seat.super_charge / SUPER_CHARGE), lost if lost < 1 else None, self._droid_face(p)),
                 (f"{sim.rules.got(sim):,} m", self.rank_words()), tags, effects, RED, t)
-            for move in hunt.MOVES if self.ready_look != 'dial' else ():
+            for move in hunt.MOVES if self.ready_look != 'hand' else ():
                 self._draw_key(screen, move, self._hud_layout.rects[f'key_{move}'])
             self._says = [s for s in self._says if self._tick - s[0] < SAY_S * 60]
             for at, words, colour, px, under, _ in self._says if not self.paused else ():

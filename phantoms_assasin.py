@@ -493,7 +493,7 @@ DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
                     'character': 'droid', 'player_name': '', 'difficulty': 'normal',
                     'play_tab': 'run',   # PLAY's RUN / HUNT
-                    'hunt_ready': 'mark'}    # how HUNT shows what is ready: one of ready.LOOKS
+                    'hunt_ready': 'hand'}    # how HUNT shows what is ready: one of ready.LOOKS
 NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
 NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
 

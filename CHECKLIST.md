@@ -50,7 +50,15 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#87 HUNT: a better way than marks over the Phantom to show what is ready**: three built to choose from, said 31 Dec
+- [ ] **#89 The Phantom's tutorial needs a complete rework**: being worked on, said 31 Dec
+  - Asked: LEARN THE PHANTOM was "really bad from before": a mess, not understandable, very confusing. A complete rework, in the same way as #90.
+
+- [ ] **#90 The droid's tutorial: cinematic, and mostly without words**: being worked on, said 31 Dec
+  - Asked: it does not need much of a rework. A normal run; when an ability or an obstacle is to be shown, the screen pauses, the picture narrows from the top
+    and bottom like a film, and it shows the control and what it does. Not much text, mostly visual, only what is needed. Then time to do it.
+    Suggestions are welcome.
+
+- [ ] **#87 HUNT: a better way than marks over the Phantom to show what is ready**: the next one built, to be played, said 31 Dec
   - Asked: one small mark over the Phantom is a nice idea, but stacked up they look bad, like part of its body following it about. Something along those
     lines but better, maybe a HUD design. "Let's experiment."
   - Done (this commit): the stack of marks is gone. There are three ways instead, and HUNT's pause menu has a row that changes between them
@@ -62,8 +70,18 @@ Clearing up: #38.
     - **SIGHT**: a ring round the droid, a piece of it for each move, lit when ready, and the one mark beside it.
     - In all three, the ability you are in runs down in a ring, and one pressed too soon shows the seconds it needs.
     - The move to use now changed too quickly to read: about a third lasted under a third of a second. It now holds for half a second while it is ready.
-  - Mine to say: I would keep ONE MARK. The DIAL shows the most, but it is at the bottom of the screen, where the old row took your eyes off the game.
-  - [ ] Check: a hunt with each. Which one tells you what is ready without looking away? Or which parts of them, put together?
+  - Said, having played it: the ability popping up over the Phantom when it is ready "is quite good. That helped me quite a bit", but it is fleeting. When it
+    gets fast, or several abilities have charged, it goes before it is read, and each has its own button: either remember them all and look at the HUD
+    for the charge, or look at the HUD for both. "Nonetheless, quite an improvement." No new ideas yet; suggest something.
+  - My suggestion, built (this commit): **your buttons, drawn as they lie under your hands.** In the dark of the road just under the chase:
+    - On a pad: LT and LB on the left, X Y B in their diamond, RT and RB on the right. On the keyboard: Q E R F over SHIFT C V. It follows whichever you
+      touch, and any button you have changed.
+    - Each button has its ability's picture on it, fills as it comes back, and is in full colour when ready. So what is charged and what to press are
+      one look at one place, and the place itself tells you which finger.
+    - **The mark over the Phantom stays**, and longer: over a second before a better one takes its place, and 2.5 s when there is nothing better. It used to
+      go after half a second. The button for it is larger in the road at the same time.
+    - The panel at the top left is gone, unless you want it: pause, ABILITIES. The DIAL and the SIGHT are out; pictures of them are in the drafts folder.
+  - [ ] Check: once a few abilities have charged, can you use the one you want without hunting for its button?
 
 - [ ] **#85 HUNT gives no reason to use an ability**: built, to be played, said 31 Dec
   - Asked: "I don't even have the motivation or the incentive to use an ability of the Phantom."
@@ -131,7 +149,7 @@ Clearing up: #38.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
 
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: all built, to be looked at, said 31 Dec
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the cities are done ("fantastic"); the Cyber Gun and the Heli Bomber are a little too much, a second design being made, said 31 Dec
   - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
   - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
   - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
@@ -164,7 +182,8 @@ Clearing up: #38.
     - What they do has not changed: same timing, same damage, same reach. The marks on the street are the same too.
     - They add about 1 ms to a frame at your screen's size, and 1.4 MB to the game. `tools/threats/make.py` rebuilds them.
   - Check: the Cyber Gun and the Heli Bomber in a RUN (300 m and 900 m) or, sooner, a HUNT (within about 50 m and 230 m). Do they look right? Does the blast hide anything you need to see?
-  - Check: the four new ones (300, 600, 900 and 1,200 m). Is anything harder to see against one of them? Any stutter as one becomes the next?
+  - Said, having seen them: the cities "look fantastic". The Heli Bomber and the Cyber Gun are "okay. They seem a little too much. Maybe try something
+    different. We'll keep this one as a draft."
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.

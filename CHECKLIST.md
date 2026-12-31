@@ -61,13 +61,29 @@ Clearing up: #38.
   - They are still in the version the filing describes, `a30b4d3`, which stays in the history on GitHub.
   - Check: if the filing is not sent yet, nothing in it has to change, but someone who opens the link sees today's game, not that version.
 
-- [ ] **#92 New character designs, for the droid and for the Phantom**: IN PROGRESS, asked 1 Jan
+- [ ] **#92 New character designs, for the droid and for the Phantom**: six designs to look at, none of them in the game yet, asked 1 Jan
   - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
     Free to use references from the internet and any tools.
+  - Done: three droids and three Phantoms, modelled in 3D and drawn in flat steps with a dark outline. Each has a card with a run, its other poses, and itself in
+    the real game at its real size. They are in `phantom_chase_iterations/35-new-characters`, with their source; `0-all-six.png` has them side by side.
+    - Droids: **the Fugitive** (white, lean, cyan visor, long orange scarf), **the Runaway** (today's droid grown up, in a torn yellow coat), **the Scout** (all legs
+      and one great pink eye).
+    - Phantoms: **the Wraith** (empty hood, long hands, a cloak coming apart), **the Mask** (cracked white face, cable mane, blades for arms), **the Hound** (four legs, low
+      and heavy).
+    - The Phantoms have a thin red edge, because without it they were lost against the dark towers at their real size.
+  - My pick: the Fugitive and the Mask. The Hound is the weakest: it is the furthest from today's Phantom, and least readable small.
+  - They are poses, not animations. A picked one still has to be animated and watched in a real run before it goes in.
+  - Check: pick one of each, or say what to mix, change or drop.
 
-- [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: IN PROGRESS, said 1 Jan
+- [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: my opinion given, your decision, said 1 Jan
   - Said: this has been so from the start. Every other hazard is in another part of the screen, so during a run you never look at them. Not sure they should be
     brought more to the attention, because that might spoil the gameplay.
+  - My opinion: leave the two where they are, and do not make them louder. You are right to look at the street, and what you must react to is already there: the
+    gun's line and closing mark are on the droid, and the bomb's ring is on the road. What is missing is the link between that ring and the helicopter.
+  - What I would try: a searchlight. For the 0.7 s its bay is open, a soft red beam from the helicopter lights the stretch of road it is about to bomb, and the
+    ring takes over from it. The helicopter is then noticed from the road up, and you get a little more warning. The gun needs nothing.
+  - A mock-up is in `phantom_chase_iterations/36-heli-bomber/idea-searchlight-mock-up.png`. Not built.
+  - Check: build the searchlight to try, or leave it as it is?
 
 - [ ] **#89 The Phantom's tutorial needs a complete rework**: played 1 Jan, "rest is fine"; its pacing fixed 1 Jan, to be played
   - Asked: LEARN THE PHANTOM was "really bad from before": a mess, not understandable, very confusing. A complete rework, in the same way as #90.
@@ -195,7 +211,7 @@ Clearing up: #38.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
 
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the cities are done ("fantastic"); the Cyber Gun and the Heli Bomber have a second, calmer design to be looked at, said 31 Dec
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the cities are done ("fantastic"); the Cyber Gun and the bomb are good; the Heli Bomber has a third design to be looked at, said 1 Jan
   - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
   - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
   - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
@@ -235,6 +251,10 @@ Clearing up: #38.
     - The blast is as it was. The first design is kept, with its source, in `phantom_chase_iterations/31-cyber-gun-heli-bomber/draft-1-source`.
   - Said, having seen it, 1 Jan: the Cyber Gun is good, and so is the bomb. The Heli Bomber looks like a plain, fun, cartoon helicopter, not a chopper that
     drops bombs. (That neither is noticed in a run is #91.)
+  - Done (this commit): **a third Heli Bomber**, a gunship in the same plain drawn look: two canopies in steps, a gun under its nose, bombs with red rings hanging
+    under its wings, a swept tail. The bay in its belly opens on a red light 0.7 s before a bomb, as before. What it does has not changed.
+  - The second one is kept, with its source, in `phantom_chase_iterations/36-heli-bomber/second`.
+  - Check: does it look like something that has come to bomb you?
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.

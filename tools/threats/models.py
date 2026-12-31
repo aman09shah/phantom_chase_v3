@@ -231,20 +231,36 @@ def gun(charge):
 
 
 def heli(door):
-    """A small quiet helicopter: one smooth body, one tail, one light.  Its belly lights, *door* of the way."""
-    drawn(150, 90, 16, -9)
-    hull, shade, red = cel('hull', HULL), cel('shade', SHADE), flat('red', (1.0, 0.03, 0.18))
-    tail = tube(6.5, 50, (-40, 0, 5), hull, 'X', r2=2.2, bevel=0)
-    tail.rotation_euler = (0, -math.pi / 2, 0)
-    lined(tail)
-    fin = [(-60, 5), (-67, 22), (-58, 22), (-47, 5)]
-    lined(hull_of(fin, 3, hull), 1.3)
-    lined(ball(1, (0, 0, 0), hull, (33, 16, 16.5)))
-    lined(ball(1, (13, 0, 3.4), shade, (18.5, 14.6, 11.6)), 1.0)               # its glass: a darker cap on the nose
-    lined(tube(2.4, 13, (-1, 0, 21), shade, 'Z', bevel=0), 1.0)
-    ball(3.4, (28, -8.5, -4.5), red)                                          # its one light
-    if door > 0:                                                              # its belly, lighting before a bomb
-        lined(ball(1, (-3, 0, -11.5 - 2.5 * door), flat('bay', (1.0, 0.10, 0.25)), (4 + 9 * door, 8, 5)), 1.0)
+    """A gunship: two canopies in steps behind a blunt nose, a gun under its chin, bombs in a row under its wings,
+    a tail swept up.  The bay in its belly opens, *door* of the way, on a red light."""
+    drawn(150, 90, 24, -7)
+    body, shade, red = cel('hull', HULL), cel('shade', SHADE), flat('red', (1.0, 0.03, 0.18))
+    pane = cel('pane', (0.05, 0.10, 0.34))
+    lined(hull([(-26, 13), (-68, 13), (-70, 8), (-26, -5)], 9, body, bevel=0.6, taper=0.8), 1.3)                       # tail
+    lined(hull([(-55, 10), (-66, 32), (-74, 32), (-70, 8)], 3, body, bevel=0.4, taper=0.92), 1.3)
+    lined(box((11, 26, 1.6), (-61, 0, 10), body, 0.3), 1.0)
+    lined(hull([(50, -10), (55, -5), (49, 0), (30, 4), (16, 8), (10, 14), (-20, 14), (-36, 9), (-32, -4), (-16, -11), (40, -12)],
+               22, body, bevel=0.8, taper=0.80), 1.5)
+    lined(hull([(50, -1), (42, 8), (31, 9), (27, 1)], 13, pane, bevel=0.6, taper=0.72), 1.2)                           # its two canopies
+    lined(hull([(31, 5), (24, 17), (12, 19), (6, 9)], 15, pane, bevel=0.6, taper=0.74), 1.2)
+    lined(hull([(13, 13), (11, 21), (-16, 21), (-24, 13)], 17, shade, bevel=0.8, taper=0.8), 1.2)                      # engines
+    lined(tube(2.4, 9, (-1, 0, 24), shade, 'Z', bevel=0), 1.0)
+    lined(ball(4.0, (41, -3, -13), shade), 1.0)                                                                          # chin gun
+    lined(tube(1.4, 22, (52, -4, -15), shade, 'X', bevel=0), 0.9)
+    box((9, 1, 2.2), (45, -10.6, -5.2), red, 0.2, (0, math.radians(8), math.radians(22)))
+    for side in (1, -1):                                                                                                 # wings, and what hangs there
+        lined(box((20, 28, 2.4), (-6, side * 21, -1), body, 0.4, (side * math.radians(-10), 0, 0)), 1.2)
+        for q in (17, 30):
+            y, z = side * q, -9 - 0.16 * q
+            box((4, 1.6, 6), (-5, y, z + 6), shade, 0.2)
+            for turn in (0, math.pi / 2):
+                lined(box((5, 7, 0.8), (-15, y, z), shade, 0.1, (turn, 0, 0)), 0.7)
+            lined(ball(1, (-4, y, z), body, (11.5, 3.9, 3.9)), 1.1)
+            ring(3.7, 0.9, (1.5, y, z), red, 'X')
+    if door > 0:
+        lined(box((25, 12, 1 + 6 * door), (15, 0, -11 - 3 * door), flat('bay', (1.0, 0.10, 0.25)), 0.3), 0.9)
+        for x in (2, 28):
+            lined(box((1.4, 13, 9 * door), (x + (x - 15) * 0.18 * door, 0, -11 - 4.5 * door), body, 0.2, (0, math.radians(-22 if x > 15 else 22) * door, 0)), 0.9)
 
 
 def hull_of(profile, depth, material):
@@ -253,7 +269,7 @@ def hull_of(profile, depth, material):
 
 def rotor(turn):
     """The main rotor alone, *turn* of the way from one blade to the next; blurred, as it is never still."""
-    stage(150, 90, 16, -9)
+    stage(150, 90, 24, -7)
     s = bpy.context.scene
     bpy.ops.object.empty_add(location=(-1, 0, 28))
     hub = bpy.context.object

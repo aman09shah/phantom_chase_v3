@@ -5137,15 +5137,15 @@ class HeliBomber:
         y = -80 + int((80 + self.y) * self.appear_anim) + math.sin(self.body_bob) * 4
         if not -160 < sx < WIDTH + 160:
             return
-        # A small dark helicopter with one red light.  Its belly lights before a bomb, and goes out after it
+        # A gunship, bombs under its wings.  The bay in its belly opens on a red light before a bomb, and shuts after it
         doors = max(1 - self.due / HELI_DOORS_OPEN_S, 1 - (self.since - 0.25) / HELI_DOORS_SHUT_S)
         threat_art.put(surface, threat_art.part('heli', doors), x, y)
         threat_art.put(surface, threat_art.frame('rotor', int(t * 60) % threat_art.SHEETS['rotor'][2]), x, y)
         if doors > 0:
             glow = hl.soft_dot(26, hl.mul(hl.LOCKED, 0.7 * min(1.0, doors)))
-            hl.add(surface, glow, (x - 29, y - 10))
+            hl.add(surface, glow, (x - 14, y - 13))
         if t % 1.2 < 0.12:                          # the lamp on its tail
-            hl.add(surface, hl.soft_dot(10, hl.LOCKED), (x - 70, y - 32))
+            hl.add(surface, hl.soft_dot(10, hl.LOCKED), (x - 74, y - 39))
 
 
 # ============================================================================

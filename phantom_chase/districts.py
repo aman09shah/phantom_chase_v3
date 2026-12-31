@@ -1,14 +1,12 @@
 """Districts: the city changes every ~300 m, so minute three is not minute one.
 
 A run starts in Neon Row, then passes through the others in a fixed cycle.
-Each district has its own sky, building tint and platform neon, its own mix of
+Each district has its own city (:mod:`phantom_chase.run_city`) and platform neon, its own mix of
 hazards, and a layer of its own over the chase music.  The first chunks of
 each new district are a breather: no walls, spikes or gaps while the colours
 blend across and its name comes up.
 
-Neon Row keeps the game's original hazard mix.  Daytime skies are muted, so the
-neon reads against them.  Each also names the landmarks that stand on its horizon;
-:mod:`phantom_chase.skyline` draws them.
+Neon Row keeps the game's original hazard mix.
 """
 
 from dataclasses import dataclass
@@ -23,9 +21,6 @@ class District:
     key: str
     name: str
     blurb: str                  # a few words on what changes, shown with its name
-    night: tuple                # sky (top, bottom) at night
-    day: tuple                  # sky (top, bottom) by day
-    tint: tuple                 # (r, g, b, alpha) laid over the buildings
     edge: tuple                 # platform neon
     accent: tuple               # platform studs, the title card
     gap_mult: float = 1.0       # chance of a gap in the ground
@@ -34,29 +29,23 @@ class District:
     walls: int = 0              # extra ground obstacles a chunk may have
     music: str = 'game'
     setpiece: str = 'ambush'    # once per district: 'ambush' from ahead, or 'split' in two
-    skyline: str = 'signs'      # which landmarks stand on its horizon (phantom_chase.skyline)
 
 
 DISTRICTS = (
     District('neon_row', "NEON ROW", "where it starts",
-             night=((8, 5, 25), (16, 17, 55)), day=((64, 104, 150), (118, 146, 148)),
-             tint=(0, 0, 0, 0), edge=(0, 255, 255), accent=(180, 0, 255), skyline='signs'),
+             edge=(0, 255, 255), accent=(180, 0, 255)),
     District('stacks', "THE STACKS", "rooftops and ledges",
-             night=((22, 4, 30), (48, 10, 60)), day=((126, 92, 150), (186, 140, 156)),
-             tint=(120, 20, 110, 45), edge=(255, 60, 200), accent=(255, 200, 80),
-             ledges=1, music='game_stacks', setpiece='split', skyline='roofs'),
+             edge=(255, 60, 200), accent=(255, 200, 80),
+             ledges=1, music='game_stacks', setpiece='split'),
     District('foundry', "THE FOUNDRY", "spikes underfoot",
-             night=((28, 8, 4), (70, 24, 8)), day=((168, 108, 76), (196, 152, 104)),
-             tint=(160, 60, 0, 55), edge=(255, 140, 0), accent=(255, 60, 60),
-             spike_mult=1.6, music='game_foundry', skyline='chimneys'),
+             edge=(255, 140, 0), accent=(255, 60, 60),
+             spike_mult=1.6, music='game_foundry'),
     District('skyway', "SKYWAY", "gaps in the road",
-             night=((2, 14, 30), (8, 40, 70)), day=((72, 140, 178), (150, 190, 196)),
-             tint=(0, 90, 130, 45), edge=(120, 255, 200), accent=(0, 160, 255),
-             gap_mult=1.8, music='game_skyway', setpiece='split', skyline='pylons'),
+             edge=(120, 255, 200), accent=(0, 160, 255),
+             gap_mult=1.8, music='game_skyway', setpiece='split'),
     District('blackout', "BLACKOUT", "walls in the dark",
-             night=((2, 2, 4), (8, 10, 12)), day=((40, 50, 60), (70, 80, 90)),
-             tint=(0, 0, 0, 110), edge=(80, 255, 80), accent=(80, 255, 80),
-             walls=2, music='game_blackout', skyline='derelict'),
+             edge=(80, 255, 80), accent=(80, 255, 80),
+             walls=2, music='game_blackout'),
 )
 
 
@@ -121,20 +110,3 @@ def palette_at(world_x):
     start = (number(chunk) * DISTRICT_CHUNKS) * CHUNK_WIDTH
     t = (world_x - start) / (BREATHER_CHUNKS * CHUNK_WIDTH)
     return here, of_chunk(chunk - DISTRICT_CHUNKS), max(0.0, min(1.0, t))
-
-
-def sky(world_x):
-    """(night, day) sky gradients at *world_x*, each a (top, bottom) pair of colours."""
-    here, before, t = palette_at(world_x)
-    if before is None:
-        return here.night, here.day
-    return ((mix(before.night[0], here.night[0], t), mix(before.night[1], here.night[1], t)),
-            (mix(before.day[0], here.day[0], t), mix(before.day[1], here.day[1], t)))
-
-
-def tint(world_x):
-    """(r, g, b, alpha) over the buildings at *world_x*."""
-    here, before, t = palette_at(world_x)
-    if before is None:
-        return here.tint
-    return mix(before.tint, here.tint, t)

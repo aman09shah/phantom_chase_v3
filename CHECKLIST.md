@@ -50,6 +50,10 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
+- [ ] **#87 HUNT: a better way than marks over the Phantom to show what is ready**: being worked on, said 31 Dec
+  - Asked: one small mark over the Phantom is a nice idea, but stacked up they look bad, like part of its body following it about. Something along those
+    lines but better, maybe a HUD design. "Let's experiment."
+
 - [ ] **#85 HUNT gives no reason to use an ability**: built, to be played, said 31 Dec
   - Asked: "I don't even have the motivation or the incentive to use an ability of the Phantom."
   - Found: the abilities did matter. A scripted player with only DASH never caught the droid in 150 s, and one with all seven moves caught it in 46 s.
@@ -88,16 +92,7 @@ Clearing up: #38.
   - Said 31 Dec: "the hunt does feel better than before".
   - Check: does it build now instead of rushing? Are the rests long enough, or do they feel empty? Is SPLIT worth its meter?
 
-- [ ] **#80 A pause or a slow-down as the droid's Reversal hits**: built, to be played, said 31 Dec
-  - Asked: the change is very abrupt; a light pause, a slow-down or something like it.
-  - Done (this commit): you see it coming, and then you get time to take it in.
-    1. The droid gathers itself for 0.6 s: gold rings draw in on it, IT IS TURNING ON YOU, and a sound. STEALTH, or getting away from it, calls it off.
-    2. It turns: the world stops for 0.4 s, with REVERSAL and what to do.
-    3. Everything comes back from slow motion to full speed over about a second. A button pressed meanwhile is kept.
-  - Said 31 Dec: the pause was not noticed. Aman will say once it has been.
-  - Check: is that enough, or too much? Can you use the warning?
-
-- [ ] **#81 HUNT's cooldowns shown as the chase shows the droid's**: built again, to be played, said 31 Dec
+- [ ] **#81 HUNT's cooldowns shown as the chase shows the droid's**: the HUD at the top stays; what goes near the Phantom is #87, said 31 Dec
   - Asked: there is no proper skill cooldown like the droid's. The row of rectangles with text at the bottom takes your eyes off the game to read it:
     a HUD or a better visual, as in the chase.
   - Done (this commit): the row at the bottom is gone. The HUD is the chase's, in the chase's places:
@@ -111,7 +106,7 @@ Clearing up: #38.
     - Each other move that is ready is a coloured mark over your head, always in the same place. It pops in with a sound as it comes back, and goes when used.
     - The one that best beats what the droid can do right now is larger, with its button: STEALTH while its dash is ready, AMBUSH, PHASE SHIFT or RAGE once it is spent.
     - The ability you are in stays there with a ring running down. One pressed too soon shows how many seconds it needs.
-  - Check: can you tell what is ready without looking away now? Is it too much round the Phantom?
+  - Said 31 Dec, having played that: still can't tell without looking away, and the marks stacking up over the Phantom do not look good. Goes on as #87.
 
 - [ ] **#82 One look for every screen**: HUNT built, to be looked at; two VERSUS screens left, said 31 Dec
   - Asked: HUNT's pause menu and end screen are different from the chase's. Every screen in the game must look alike or go together, not like random
@@ -125,7 +120,7 @@ Clearing up: #38.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
 
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the first city is built, to be looked at, said 31 Dec
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: all five cities are in, four to be looked at; the Cyber Gun and the Heli Bomber next, said 31 Dec
   - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
   - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
   - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
@@ -140,8 +135,18 @@ Clearing up: #38.
     - Timed in real runs at full-screen size: Neon Row now takes less time to draw than the old look did. The first try dropped frames as the sun moved
       and at the 300 m fade; both are fixed.
     - `tools/make_run_city.py` paints it; the pictures add 0.9 MB to the game.
-  - Left, once you like this one: The Stacks, The Foundry, Skyway and Blackout, each with a city of its own; then the Cyber Gun and the Heli Bomber.
-  - Check: play past 300 m. Is this the look you want? Is anything harder to see against it, by night or by day? Any stutter, above all around 300 m?
+  - Said 31 Dec, having seen Neon Row: "looks pretty impressive, go ahead with the rest."
+  - Done (this commit): the other four, each built its own way and not Neon Row in new colours. All by night and by day, in RUN, HUNT and VERSUS.
+    - **The Stacks:** homes piled on homes, with water tanks, aerials, washing and strings of lamps, under a pink and purple sky.
+    - **The Foundry:** sawtooth halls, chimneys with smoke, tanks and cranes, lit orange from the furnaces.
+    - **Skyway:** slim glass towers with decks round them, and a road hung from cables, in open blue.
+    - **Blackout:** broken towers you can see the sky through, dead signs, and a few green lamps still on.
+    - **Where two districts meet**, the next one's towers now come up among the last one's before you get there, then the sky turns. No building is cut in two.
+    - All five are brighter than the old look was, by night and by day (a test holds that). The old box city is gone.
+    - Timed in real runs at your screen's size: about 7 ms a frame, and 12 ms while one sky turns into the next, of the 16.7 there are. The city takes up to
+      275 MB of memory there, near a border, where two are held.
+  - Left: the Cyber Gun and the Heli Bomber.
+  - Check: the four new ones (300, 600, 900 and 1,200 m). Is anything harder to see against one of them? Any stutter as one becomes the next?
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.
@@ -982,6 +987,19 @@ the right section.
 - [ ] **#33** The game's hook: you were thinking about it.
 
 ## Done
+
+- [x] **#88 LEARN THE PHANTOM: walking under a trap counted as jumping it**: DONE, found 31 Dec
+  - **Found** by a test, as the cities went in: on about one street in six the droid's trap landed up on a ledge, and going under it passed the lesson.
+  - **Done** (this commit): only a trap you could have run into counts; another is thrown. Nothing to check.
+
+- [x] **#80 A pause or a slow-down as the droid's Reversal hits**: DONE, said 31 Dec
+  - Asked: the change is very abrupt; a light pause, a slow-down or something like it.
+  - Done (this commit): you see it coming, and then you get time to take it in.
+    1. The droid gathers itself for 0.6 s: gold rings draw in on it, IT IS TURNING ON YOU, and a sound. STEALTH, or getting away from it, calls it off.
+    2. It turns: the world stops for 0.4 s, with REVERSAL and what to do.
+    3. Everything comes back from slow motion to full speed over about a second. A button pressed meanwhile is kept.
+  - Said 31 Dec: the pause was not noticed. Aman will say once it has been.
+  - Said 31 Dec, after more play: "the reversal pause is okay now."
 
 - [x] **#86 In the chase, the droid's perfect dash stunned the Phantom while it was under the street**: DONE, said 31 Dec
   - Asked: fix it there too (it was fixed in HUNT only, #79).

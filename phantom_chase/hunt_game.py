@@ -650,8 +650,7 @@ def build_hunt(pa):
         def _draw_round(self, screen):
             sim, t = self.sim, pygame.time.get_ticks() / 1000
             cam_x, e, p = self.camera.get_x(), sim.enemy, sim.seats[1].player
-            self.background.draw(screen, cam_x, t, sim.game_time, world_x=cam_x + WIDTH / 2)
-            self._draw_grid(cam_x)
+            self.background.draw(screen, cam_x, t, sim.game_time)
             sim.world.draw(screen, cam_x, t)
             for field in sim.rubble:
                 pa.shatter.draw_rubble(screen, cam_x, field)

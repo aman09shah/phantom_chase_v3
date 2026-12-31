@@ -48,8 +48,8 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
-                                  launch_beam, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter, skyline
+                                  launch_beam, text_surface)
+from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
 from phantom_chase import devmode, effects, hud, hunt, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break
@@ -454,7 +454,6 @@ NEON_RED = (255, 50, 50)
 NEON_ORANGE = (255, 100, 0)
 NEON_BLUE = (0, 120, 255)
 WHITE = (255, 255, 255)
-DARK_GRID = (18, 18, 35)
 # The colour each skin draws the runner in.  It was a dict literal inside the drawing
 # code, where a skin added to the roster fell back to cyan with nothing saying so.
 SKIN_COLOURS = {'cyan': NEON_CYAN, 'pink': NEON_PINK, 'green': NEON_GREEN,
@@ -1259,61 +1258,15 @@ class ParticleSystem:
 # PARALLAX BACKGROUND
 # ============================================================================
 
-SUN_X = int(WIDTH * 0.7)          # clear of the HUD in the top-right corner
 
 
 class ParallaxBackground:
-    # The district's cast fades in over this many bands above the buildings, one
-    # cached strip blitted at rising alpha, rather than as a gradient surface: a
-    # per-pixel-alpha blit this wide is exactly what the layers below avoid.  Fine
-    # bands, because the sky behind them is a smooth gradient: six were enough to
-    # cover the landmarks and drew six visible mach bands across the Foundry's sky.
-    HAZE_STEPS, HAZE_STEP = 14, 8
+    """The city behind a run (run_city), and the hour it is there: a night and a day in every minute and a half."""
 
     def __init__(self):
-        self.stars = [(random.randint(0, WIDTH), random.randint(0, int(HEIGHT*0.6)),
-                       random.uniform(0.5, 2.0), random.uniform(0, 6.28))
-                      for _ in range(100)]
-        self.layers = []
-        self._build()
+        self.city, self.day = run_city.RunCity(), 0.0           # 0 night .. 1 day, for what is drawn over the sky
 
-    def _build(self):
-        cfgs = [
-            (0.05, (18,14,35), (60,40,100), 220, 80, 200, 50, 120, 3, 10),
-            (0.15, (24,18,45), (50,70,130), 160, 50, 150, 35, 90, 5, 18),
-            (0.30, (32,24,52), (40,90,160), 110, 30, 110, 25, 70, 8, 25),
-        ]
-        for par, col, glow, base_y, minh, maxh, minw, maxw, ming, maxg in cfgs:
-            lw = WIDTH * 3
-            surf = gfx.surface((lw, HEIGHT), pygame.SRCALPHA)
-            x = 0
-            while x < lw:
-                w = random.randint(minw, maxw)
-                h = random.randint(minh, maxh)
-                by = HEIGHT - base_y
-                gfx.rect(surf, col, (x, by-h, w, h+base_y))
-                gfx.line(surf, (col[0]+15, col[1]+10, col[2]+20),
-                                (x, by-h), (x+w, by-h), 2)
-                for wy in range(by-h+10, by, 16):
-                    for wx in range(x+4, x+w-4, 12):
-                        if random.random() > 0.4:
-                            gfx.rect(surf, (*glow, 50), (wx, wy, 5, 7))
-                x += w + random.randint(ming, maxg)
-            # Only the band the buildings occupy is blitted each frame (a full
-            # 720px-tall alpha layer was most of the gameplay draw time), in the
-            # display's own pixel format.
-            band = surf.get_bounding_rect()
-            band = pygame.Rect(0, band.y, lw, band.height)
-            layer = gfx.subsurface(surf, band).copy()
-            if pygame.display.get_surface() is not None:
-                layer = layer.convert_alpha()
-            # Run-length encoded, so a blit skips the empty sky between buildings
-            # and copies solid walls outright.  Where alpha blending has no SIMD
-            # each layer blit became about 12x faster.
-            layer.set_alpha(255, pygame.RLEACCEL)
-            self.layers.append((layer, par, lw, band.y))
-
-    def draw(self, surface, cam_x, t, game_time=0, world_x=None):
+    def draw(self, surface, cam_x, t, game_time=0):
         # Day/night cycle: alternate every 45 seconds
         cycle_period = 45.0
         cycle_pos = (game_time % (cycle_period * 2)) / cycle_period  # 0..2
@@ -1325,106 +1278,7 @@ class ParallaxBackground:
         # blend: 0 = full night, 1 = full day
         blend = (math.sin((blend - 0.5) * math.pi) + 1) / 2
         self.day = blend                # 0 night .. 1 day, for what is drawn over the sky
-
-        # A district with a painted city (run_city) is that, and dissolves into the next where they meet
-        wx = world_x if world_x is not None else 0
-        painted, self.painted = run_city.share(wx)
-        if not 0 < self.painted < 1:
-            self._fade = None
-            if self.painted:
-                if getattr(self, '_packed_for', None) is not surface:
-                    # pygame packs the boxes the first time they are drawn onto a surface, which takes longer than two
-                    # frames: spent as the run starts, and not where the districts meet
-                    self._packed_for = surface
-                    self._draw_plain(surface, cam_x, wx, t, blend)
-                run_city.city(painted).draw(surface, cam_x, t, blend, wx)
-            else:
-                self._draw_plain(surface, cam_x, wx, t, blend)
-            return
-        # Both cities on every frame is more than a frame has time for at full size, so each is redrawn on every other one
-        first = getattr(self, '_fade', None) is None
-        if first:
-            self._fade = [gfx.surface((WIDTH, HEIGHT)), gfx.surface((WIDTH, HEIGHT)), 0]
-        under, over, turn = self._fade
-        self._fade[2] = 1 - turn
-        if first or turn == 0:
-            self._draw_plain(surface, cam_x, wx, t, blend)          # onto no other surface: see _packed_for
-            gfx.blit(under, surface, (0, 0))
-        else:
-            gfx.blit(surface, under, (0, 0))
-        if first or turn == 1:
-            run_city.city(painted).draw(over, cam_x, t, blend, wx)
-        over.set_alpha(int(255 * self.painted))
-        gfx.blit(surface, over, (0, 0))
-
-    def _draw_plain(self, surface, cam_x, wx, t, blend):
-        """A district not painted yet: a gradient, three strips of boxes, its landmarks and its cast."""
-        # Sky gradient: blend between night and day, in the district's colours
-        (ntop, nbot), (dtop, dbot) = districts.sky(wx)
-        for y in range(0, HEIGHT, 4):
-            frac = y / HEIGHT
-            nr, ng, nb = (int(a + (z - a) * frac) for a, z in zip(ntop, nbot))
-            dr, dg, db = (int(a + (z - a) * frac) for a, z in zip(dtop, dbot))
-            r = int(nr + (dr - nr) * blend)
-            g = int(ng + (dg - ng) * blend)
-            b = int(nb + (db - nb) * blend)
-            gfx.fill(surface, (r, g, b), (0, y, WIDTH, 4))
-
-        # Stars: fade out during day
-        star_alpha = 1.0 - blend
-        if star_alpha > 0.05:
-            for sx, sy, br, phase in self.stars:
-                tw = 0.5 + 0.5 * abs(math.sin(t * 1.5 + phase))
-                c = int(min(255, 150 * tw * br * star_alpha))
-                if c > 5:
-                    gfx.circle(surface, (c, c, min(255, c + 50)), (sx, sy), max(1, int(br)))
-
-        # Parallax building layers with day tint
-        for i, (surf, par, lw, top) in enumerate(self.layers):
-            if i == len(self.layers) - 1:
-                # The district's own landmarks stand between the middle distance and
-                # the near buildings, which are drawn next and hide their feet.
-                skyline.draw(surface, cam_x, wx, t)
-            off = int(cam_x * par) % lw
-            gfx.blit(surface, surf, (-off, top))
-            if lw - off < WIDTH:
-                gfx.blit(surface, surf, (lw - off, top))
-        # The district's cast over the buildings: one surface-alpha fill, cheap anywhere
-        tr, tg, tb, ta = districts.tint(wx)
-        if ta > 0:
-            band_top = min(top for _, _, _, top in self.layers)
-            cast = getattr(self, '_cast', None)
-            if cast is None:
-                cast = self._cast = gfx.surface((WIDTH, HEIGHT - band_top))
-            cast.fill((tr, tg, tb))
-            cast.set_alpha(ta)
-            gfx.blit(surface, cast, (0, band_top))
-            # The landmarks stand above the buildings, and the cast has to reach them
-            # or a chimney in clear sky is the only thing in the district not wearing
-            # its colour.  Squaring it off at their ceiling drew a hard line across
-            # open sky, so it thickens into the band instead, the way smog does.
-            haze = getattr(self, '_haze', None)
-            if haze is None:
-                haze = self._haze = gfx.surface((WIDTH, self.HAZE_STEP))
-            haze.fill((tr, tg, tb))
-            for step in range(self.HAZE_STEPS):
-                haze.set_alpha(ta * (step + 1) // (self.HAZE_STEPS + 1))
-                gfx.blit(surface, haze, (0, band_top - (self.HAZE_STEPS - step) * self.HAZE_STEP))
-        if blend > 0.1:
-            tint = getattr(self, '_tint', None)
-            if tint is None:
-                tint = self._tint = gfx.surface((WIDTH, HEIGHT))
-                tint.fill((80, 100, 140))
-            tint.set_alpha(int(blend * 40))
-            gfx.blit(surface, tint, (0, 0))
-
-        # Sun during day
-        if blend > 0.3:
-            sun_y = int(80 + (1 - blend) * 100)
-            sun_r = int(20 + blend * 15)
-            gs = sun_glow(sun_r, int(40 * blend), int(80 * blend))
-            gfx.blit(surface, gs, (SUN_X - sun_r * 2, sun_y - sun_r * 2))
-            gfx.circle(surface, (255, 230, 120), (SUN_X, sun_y), int(sun_r * 0.7))
+        self.city.draw(surface, cam_x, t, blend)
 
 
 # ============================================================================
@@ -15253,35 +15107,6 @@ class Game:
         cue = text_surface("CHASE!", 120, NEON_RED, alpha)
         gfx.blit(screen, cue, (WIDTH // 2 - cue.get_width() // 2, int(HEIGHT * 0.3 - frac * 40)))
 
-    GRID_STEP = 50              # the spacing of the synthwave grid, in the game's coordinates
-
-    def _draw_grid(self, cam_x):
-        """The synthwave grid: there at night, gone by day, when dark lines on a bright sky looked harsh.
-
-        Forty-one hairlines, drawn as forty-one thin strips rather than one
-        screen-sized surface blitted over everything.  The picture is the same;
-        the work is not.  Blending a whole screen to show a grid that covers
-        about a fortieth of it cost 2.4ms of a 16.7ms frame at 1.5x -- a seventh
-        of the budget -- against 0.2ms for the strips, and the gap widens with
-        the render scale rather than closing.
-        """
-        night = (1 - getattr(self.background, 'day', 0.0)) * (1 - getattr(self.background, 'painted', 0.0))     # nor over a painted sky
-        if night <= 0.05:
-            return
-        strips = getattr(self, '_grid', None)
-        if strips is None:
-            column = gfx.surface((1, HEIGHT)); gfx.fill(column, DARK_GRID)
-            row = gfx.surface((WIDTH, 1)); gfx.fill(row, DARK_GRID)
-            strips = self._grid = (column, row)
-        column, row = strips
-        alpha = int(255 * night) // 16 * 16        # steps, so the blitter can reuse its work
-        column.set_alpha(alpha)
-        row.set_alpha(alpha)
-        offset = -int((cam_x * 0.3) % self.GRID_STEP)
-        for x in range(0, WIDTH + self.GRID_STEP, self.GRID_STEP):
-            gfx.blit(screen, column, (x + offset, 0))
-        for y in range(0, HEIGHT, self.GRID_STEP):
-            gfx.blit(screen, row, (0, y))
 
     def _draw_game(self, hide_player=False, live=True):
         """The world. *live* is False for the screens drawn over a finished run.
@@ -15300,8 +15125,7 @@ class Game:
             self._banner_now = None
             if self.enemy is not None:
                 self.enemy.show_announcement = False
-        self.background.draw(screen, cam_x, t, self.game_time, world_x=cam_x + WIDTH / 2)
-        self._draw_grid(cam_x)
+        self.background.draw(screen, cam_x, t, self.game_time)
         self.world.draw(screen, cam_x, t)
         for field in self.sim.rubble:
             shatter.draw_rubble(screen, cam_x, field)

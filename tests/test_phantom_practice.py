@@ -923,6 +923,18 @@ def test_jammed_by_the_trap_another_is_thrown_and_it_ends_only_on_a_clear(p):
     assert p.practice_step() == 'trap' and not p._achieved     # you leave it having jumped one (the 11th judge)
 
 
+def test_going_under_a_trap_that_lies_on_a_ledge_is_not_jumping_it(p):
+    _at(p, 'trap')
+    seat, e = p.sim.seats[1], p.sim.enemy
+    while seat.trap is None or seat.trap.state != 'armed':
+        p.update(STEP)
+    e.jammed, e.on_ground = 0, True
+    seat.trap.x, seat.trap.y = e.world_x - 40, e.y - 300
+    assert not p._check_trap(e, seat) and p._bots[1]._trap_frames        # another
+    seat.trap.x, seat.trap.y = e.world_x - 40, e.y
+    assert p._check_trap(e, seat)
+
+
 def test_the_hunt_s_runner_uses_its_reversal_once(p):
     _at(p, 'catch')
     p._countdown = 0

@@ -648,8 +648,7 @@ def build(pa):
         def _draw_round(self, screen):
             sim, t = self.sim, pygame.time.get_ticks() / 1000
             cam_x = self.camera.get_x()
-            self.background.draw(screen, cam_x, t, sim.game_time, world_x=cam_x + WIDTH / 2)
-            self._draw_grid(cam_x)
+            self.background.draw(screen, cam_x, t, sim.game_time)
             sim.world.draw(screen, cam_x, t)
             for field in sim.rubble:
                 pa.shatter.draw_rubble(screen, cam_x, field)
@@ -2539,6 +2538,9 @@ def build_practice(pa):
                 return False
             if t is not None:
                 self._trap_seen = True
+                if t.state == 'armed' and t.x < e.world_x - 30 and t.y < e.y - e.height:
+                    self._throw_again(e, seat)          # up on a ledge: you went under it, and jumped nothing
+                    return False
                 return t.state == 'armed' and t.x < e.world_x - 30 and e.on_ground     # down past it, whole
             if self._shown > 4 and not self._bots[1]._trap_frames:
                 self._throw_again(e, seat)              # it went astray: another

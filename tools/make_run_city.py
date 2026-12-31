@@ -1,7 +1,10 @@
 """Paint the city a run goes through: for each painted district two skies and four bands of towers, by night and by day.
 
     python tools/make_run_city.py              # writes assets/city/<district>/*.webp and city.json
+    python tools/make_run_city.py stacks       # ...of one district
     python tools/make_run_city.py --out DIR    # ...somewhere else, to look at first
+
+The looks are in tools/run_city_looks.py, and what each district builds in tools/run_city_towers.py.
 
 The menu's city (tools/make_menu_city.py) was painted for a page that stands still in the dark.  A run is bright, is run
 at speed and has ledges, coins and a droid in front of it, so its city is painted by the same hand to other rules:
@@ -19,6 +22,7 @@ import json
 import os
 import random
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
@@ -28,7 +32,9 @@ import pygame
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'tools')]
 import make_menu_city as paint  # noqa: E402
-from phantom_chase.run_city import BAKE, BANDS, CITIES, FOOT, SKY_BAKE  # noqa: E402
+from phantom_chase.run_city import BAKE, BANDS, FOOT, SKY_BAKE  # noqa: E402
+from run_city_looks import CITIES  # noqa: E402
+from run_city_towers import BUILDERS  # noqa: E402
 
 OUT = ROOT / 'assets' / 'city'
 W, H = 1280, 720
@@ -39,12 +45,12 @@ def scale_to(s):
 
 
 # ---- the towers -------------------------------------------------------------------------------------
-def shade(band, x, w, top, spec):
+def shade(band, x, w, top, spec, bottom=None):
     """One tower, given a side in shade and an edge that catches the light."""
     side = w * spec['side']
     for surf in (band.body, band.lit):
         for xx in band.each(x + w - side, side):
-            r = pygame.Rect(paint.R(xx), band.y(top), max(1, paint.R(side)), band.h)
+            r = pygame.Rect(paint.R(xx), band.y(top), max(1, paint.R(side)), band.h if bottom is None else band.y(bottom) - band.y(top))
             surf.fill((168, 168, 186) if surf is band.body else (120, 120, 140), r, special_flags=pygame.BLEND_RGB_MULT)
 
 
@@ -88,16 +94,26 @@ def board(band, rng, x, y, w, h, neon):
 def build(spec, seed, look):
     rng = random.Random(seed)
     band = paint.Band(spec)
-    x, towers = 0.0, []
+    x, towers, sides = 0.0, [], []
+    raise_one, link = BUILDERS.get(look.get('builder'), (None, None))
     while x < band.tile - 30:
         w = min(rng.uniform(*spec['w']), band.tile - x)
         if w < spec['w'][0] * 0.6:
             break
         top = rng.uniform(*(spec['tall'] if rng.random() < spec['tall_p'] else spec['tops']))
         k = 1 + rng.uniform(-0.12, 0.12)
-        paint.tower(band, rng, x, w, top, tuple(max(0, min(255, int(c * k))) for c in spec['body']), spec)
+        body = tuple(max(0, min(255, int(c * k))) for c in spec['body'])
+        if raise_one:
+            sides += raise_one(band, rng, x, w, top, body, spec, look)
+        else:
+            paint.tower(band, rng, x, w, top, body, spec)
         towers.append((x, w, top))
         x += w + rng.uniform(*spec['gap'])
+    if raise_one:
+        for x, w, top, bottom in sides:
+            shade(band, x, w, top, spec, bottom)
+        link(band, rng, towers, spec, look)
+        return band, towers
     for x, w, top in towers:
         if w > spec['w'][0]:
             shade(band, x, w, top, spec)
@@ -159,7 +175,11 @@ def bake_sky(look, seed):
     x, y, r = look['orb']
     d = np.hypot(xx - x, yy - y)
     for reach, k, c in look['halo']:
-        rgb += (np.exp(-np.maximum(0, d - r) / reach) * k)[..., None] * np.array(c, np.float32)
+        near = (np.exp(-np.maximum(0, d - r) / reach) * k)[..., None]
+        if look.get('warm'):                                # turned toward its colour: added to a sky this bright it went green
+            rgb = rgb * (1 - near) + np.array(c, np.float32) * near
+        else:
+            rgb += near * np.array(c, np.float32)
     for sx, sy, b in rng.random((look['stars'], 3)):
         px, py = int(sx * (w - 2)), int(sy ** 1.4 * 330 * s)
         rgb[px:px + max(1, round(s)), py:py + max(1, round(s))] += np.array((190, 205, 255)) * (0.25 + 0.7 * b) * (1 - sy * 0.8)
@@ -189,31 +209,51 @@ def save(surf, path, quality):
     img.save(str(path), 'WEBP', quality=quality, method=6, alpha_quality=96)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--out', default=str(OUT))
-    out = Path(ap.parse_args().out)
+def gaps(band):
+    """The middle of every stretch of the street with nothing standing on it, in the band's own pixels: where one city can end."""
+    foot = pygame.surfarray.array_alpha(band.body)[:, band.y(FOOT - 14):band.y(FOOT - 4)].max(axis=1) > 0
+    out, start = [], None
+    for x, stands in enumerate([*foot, True]):
+        if not stands and start is None:
+            start = x
+        elif stands and start is not None:
+            out.append(round((start + x) / 2 / paint.S, 1))
+            start = None
+    return out
+
+
+def make(city, out):
+    look, folder = CITIES[city], out / city
     pygame.init()
     paint.STREET_Y = FOOT
-    for city, look in CITIES.items():
-        folder = out / city
-        folder.mkdir(parents=True, exist_ok=True)
-        scale_to(SKY_BAKE)
-        for when in ('night', 'day'):
-            save(bake_sky(look[when], look['seed']), folder / f'sky_{when}.webp', 94)
-        paint.NEON, paint.WINDOW_LIGHTS = look['neon'], look['windows']
-        meta = {}
-        for i, geometry in enumerate(BANDS):
-            name = geometry['name']
-            night, day = look['night']['bands'][name], look['day']['bands'][name]
-            scale_to(BAKE[name])
-            spec = {**geometry, **look.get('shape', {}).get(name, {}), 'body': night['wall']}
-            band, _ = build(spec, look['seed'] * 10 + i, look)
-            save(finished(band, spec, night), folder / f'{name}_night.webp', 90)
-            save(finished(by_day(band, night['wall'], day['wall']), spec, day), folder / f'{name}_day.webp', 90)
-            meta[name] = [[x, y, phase] for x, y, phase in band.beacons]
-        (folder / 'city.json').write_text(json.dumps(meta), encoding='utf-8')
-        print(city, f"{sum(p.stat().st_size for p in folder.iterdir()) / 1e6:.2f} MB in {folder}")
+    folder.mkdir(parents=True, exist_ok=True)
+    scale_to(SKY_BAKE)
+    for when in ('night', 'day'):
+        save(bake_sky(look[when], look['seed']), folder / f'sky_{when}.webp', 94)
+    paint.NEON, paint.WINDOW_LIGHTS = look['neon'], look['windows']
+    meta = {'beacons': {}, 'gaps': {}}
+    for i, geometry in enumerate(BANDS):
+        name = geometry['name']
+        night, day = look['night']['bands'][name], look['day']['bands'][name]
+        scale_to(BAKE[name])
+        spec = {**geometry, **look.get('shape', {}).get(name, {}), 'body': night['wall']}
+        band, _ = build(spec, look['seed'] * 10 + i, look)
+        save(finished(band, spec, night), folder / f'{name}_night.webp', 90)
+        save(finished(by_day(band, night['wall'], day['wall']), spec, day), folder / f'{name}_day.webp', 90)
+        meta['beacons'][name], meta['gaps'][name] = band.beacons, gaps(band)
+    (folder / 'city.json').write_text(json.dumps(meta), encoding='utf-8')
+    return f"{city}: {sum(p.stat().st_size for p in folder.iterdir()) / 1e6:.2f} MB in {folder}"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('cities', nargs='*', help=', '.join(CITIES))
+    ap.add_argument('--out', default=str(OUT))
+    args = ap.parse_args()
+    cities = args.cities or list(CITIES)
+    with ProcessPoolExecutor(min(5, len(cities))) as pool:
+        for line in pool.map(make, cities, [Path(args.out)] * len(cities)):
+            print(line)
 
 
 if __name__ == '__main__':

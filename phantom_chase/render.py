@@ -259,15 +259,6 @@ def alpha_ellipse(width, height, rgba):
 
 
 @functools.lru_cache(maxsize=64)
-def sun_glow(sun_r, outer_alpha, inner_alpha):
-    """The sun's two-ring halo."""
-    surf = d.surface((sun_r * 4, sun_r * 4), pygame.SRCALPHA)
-    d.circle(surf, (255, 220, 100, outer_alpha), (sun_r * 2, sun_r * 2), sun_r * 2)
-    d.circle(surf, (255, 240, 150, inner_alpha), (sun_r * 2, sun_r * 2), sun_r)
-    return surf
-
-
-@functools.lru_cache(maxsize=64)
 def section_bar(width, height, rgb):
     """The guide's tinted section header with its accent edge."""
     surf = d.surface((width, height), pygame.SRCALPHA)
@@ -286,7 +277,7 @@ def clear_caches():
     _SIZED_FONTS.clear()
     _CACHED_FONTS.clear()
     _DIM.clear()
-    for cached in (glow_circle, alpha_rect, edge_glow, alpha_ellipse, sun_glow, section_bar,
+    for cached in (glow_circle, alpha_rect, edge_glow, alpha_ellipse, section_bar,
                    launch_beam):
         cached.cache_clear()
 

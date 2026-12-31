@@ -14,7 +14,7 @@ def test_a_run_starts_in_neon_row_exactly_as_the_game_was():
     first = D.DISTRICTS[0]
     assert all(D.of_chunk(c) is first for c in range(C))
     assert (first.gap_mult, first.spike_mult, first.ledges, first.walls) == (1.0, 1.0, 0, 0)
-    assert first.tint[3] == 0 and first.edge == game.NEON_CYAN and first.music == "game"
+    assert first.edge == game.NEON_CYAN and first.music == "game"
     assert not any(D.in_breather(c) for c in range(C))
 
 
@@ -34,10 +34,11 @@ def test_each_new_district_opens_with_a_breather():
 def test_colours_blend_across_the_breather_without_a_jump():
     start = C * game.CHUNK_WIDTH
     end = (C + D.BREATHER_CHUNKS) * game.CHUNK_WIDTH
-    assert D.sky(start) == D.sky(start - 1)                     # the old district's sky, at first
-    assert D.sky(end) == (D.DISTRICTS[1].night, D.DISTRICTS[1].day)
-    alphas = [D.tint(x)[3] for x in range(start, end + 1, 100)]
-    assert alphas == sorted(alphas) and alphas[-1] == D.DISTRICTS[1].tint[3]
+    first, second = D.DISTRICTS[:2]
+    assert D.palette_at(start) == (second, first, 0.0)          # the old district's colours, at first
+    assert D.palette_at(end) == (second, None, 1.0)
+    shares = [D.palette_at(x)[2] for x in range(start, end + 1, 100)]
+    assert shares == sorted(shares) and max(b - a for a, b in zip(shares, shares[1:])) < 0.1
 
 
 def _world(chunks, allowed=("barrier", "hazard"), seed=3):

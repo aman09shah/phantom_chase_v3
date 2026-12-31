@@ -1,24 +1,30 @@
-"""The city a run goes through, painted (tools/make_run_city.py): four bands of towers under a sky, by night and by day.
+"""The city a run goes through, painted (tools/make_run_city.py): for each district a sky and four bands of towers, by night
+and by day.
 
-Each district has a look of its own in CITIES.  One that has none yet is drawn as it always was
-(ParallaxBackground), and the two dissolve into each other where the districts meet.
+Where two districts meet, the next one is seen before it is reached: its nearer towers come up from the right at the pace
+their band drifts at, and stand against the old sky; then the sky and the far towers turn into its own over the breather.
 
-What is painted is everything that holds still.  What is drawn here is what moves: the cloud, the beacons and a few cars
-far off -- little, and high up, for nothing behind a run may pull the eye off the street.
+What is painted is everything that holds still.  What is drawn here is what moves: the beacons and a few cars far off --
+little, and high up, for nothing behind a run may pull the eye off the street.
+
+Two cities are more than a frame has time to load, so what is coming is loaded ahead of need on a thread of its own, a piece
+at a time, and what has gone by is let go.  Nothing on the screen depends on when that thread is done: a piece that is
+needed and not there yet is waited for.
 """
 
 import functools
 import json
 import math
-import os
+from concurrent.futures import ThreadPoolExecutor
 
 import pygame
 
 from phantom_chase import districts
 from phantom_chase import draw as gfx
-from phantom_chase import paths, skyline
+from phantom_chase import paths
 from phantom_chase.menu_city import beacon_glow, craft
 from phantom_chase.screen import WIDTH
+from phantom_chase.tuning import CHUNK_WIDTH, DISTRICT_CHUNKS
 
 FOOT = 622                      # where every band stands: behind the edge of the street
 SKY_BAKE = 1                    # the scale each piece is painted at, against 1280x720: the softer, the less
@@ -35,163 +41,206 @@ BANDS = (
     dict(name='near', par=0.36, tile=3100, top=400, w=(90, 190), gap=(60, 260), tops=(500, 575), tall=(455, 490), tall_p=0.16,
          win=(4.5, 5, 13, 15), lit=0.2, neon=0.0, bloom=5, scale=1.3, tanks=True, setback=0.3, spires=0.0, side=0.24),
 )
-
-
-# Each sky's (y, colour) stops go dark under FOOT: it is what a pit in the street is seen to be full of
-def _air(wall, fog, k, start, rim, rim_k, bloom, power=1.2):
-    """How a band looks at an hour: its walls, the mist at its feet and from where, the light on its edges, and its glow."""
-    return dict(wall=wall, fog=fog, fog_k=k, fog_from=start, fog_pow=power, rim=rim, rim_k=rim_k, bloom_k=bloom)
-
-
-CITIES = {
-    # Where a run starts: a city selling something.  Teal over magenta by night, a low gold sun by day
-    'neon_row': dict(
-        seed=7,
-        neon=((0, 240, 255), (255, 50, 200), (255, 180, 60), (180, 90, 255), (255, 60, 110)),
-        boards=((255, 50, 200), (180, 90, 255), (255, 60, 110), (60, 150, 255)),       # none gold: a coin is
-        windows=((255, 200, 140), (150, 225, 255), (255, 150, 215), (230, 230, 255), (255, 214, 160)),
-        night=dict(
-            stops=((0, (6, 10, 40)), (170, (16, 30, 82)), (330, (44, 52, 126)), (450, (112, 62, 150)), (560, (206, 84, 160)), (620, (220, 98, 160)), (626, (26, 16, 46)), (720, (12, 8, 26))),
-            orb=(968, 176, 40), face=(232, 240, 255), marks=0.13, halo=((9, 0.35, (150, 205, 255)), (70, 0.16, (110, 120, 220))), stars=130,
-            cloud_y=250, cloud_h=95, cloud_k=0.5, cloud=(38, 44, 104), belly=(134, 84, 168),
-            bands=dict(far=_air((62, 84, 148), (150, 104, 184), 0.8, 300, (150, 180, 235), 0.35, 0.5),
-                       midfar=_air((46, 48, 112), (142, 70, 160), 0.75, 350, (150, 140, 230), 0.4, 0.65),
-                       mid=_air((28, 26, 70), (92, 42, 122), 0.7, 420, (110, 110, 210), 0.45, 0.75),
-                       near=_air((15, 15, 40), (40, 26, 76), 0.6, 520, (60, 70, 140), 0.5, 0.4))),
-        day=dict(
-            stops=((0, (58, 118, 186)), (170, (98, 158, 208)), (320, (168, 196, 212)), (430, (244, 206, 176)), (540, (255, 178, 140)), (620, (252, 166, 140)), (626, (50, 38, 72)), (720, (20, 15, 34))),
-            orb=(968, 330, 62), face=(255, 250, 226), marks=0.0, halo=((26, 0.2, (255, 190, 110)), (150, 0.2, (255, 150, 80))), stars=0,
-            cloud_y=215, cloud_h=105, cloud_k=0.75, cloud=(214, 222, 236), belly=(255, 226, 200),
-            bands=dict(far=_air((150, 164, 200), (240, 198, 184), 0.8, 300, (255, 232, 208), 0.6, 0.15),
-                       midfar=_air((112, 118, 172), (214, 158, 168), 0.75, 350, (255, 214, 184), 0.6, 0.2),
-                       mid=_air((70, 72, 128), (142, 106, 148), 0.7, 420, (236, 178, 168), 0.6, 0.3),
-                       near=_air((36, 38, 78), (74, 60, 104), 0.6, 520, (150, 120, 160), 0.55, 0.15))),
-    ),
-}
+PAR = {spec['name']: spec['par'] for spec in BANDS}
+BACK, FRONT = ('sky', 'far', 'midfar'), ('mid', 'near')     # what turns into the next district's, and what gives way to it tower by tower
+DISTRICT_PX = DISTRICT_CHUNKS * CHUNK_WIDTH
 
 STEPS = 64                      # from night to day
-FAR_OUT = 8                     # steps behind the sun at which a piece is mixed whole
+FAR_OUT = 16                    # steps behind the sun at which a piece is mixed whole
 SLICE = 480                     # real pixels of a piece's width mixed in one frame: a whole piece at once was a dropped frame
+AHEAD = 2400                    # px of road before a piece is needed that it is sent for
 
 # Cars, far off behind the middle band: (height, px a second and which way, where in its loop, its size, its lights)
 LANES = ((236, -46, 0, 0, (255, 70, 110)), (262, 38, 900, 0, (0, 230, 255)), (212, 30, 1700, 0, (255, 210, 120)))
 
 
-def share(world_x):
-    """(the painted city at *world_x*, how much of it shows: 1 in it, 0 out of it, between as districts meet), or (None, 0)."""
-    here, before, t = districts.palette_at(world_x)
-    if here.key in CITIES:
-        return here.key, 1.0 if before is None or before.key in CITIES else t
-    if before is not None and before.key in CITIES:
-        return before.key, 1.0 - t
-    return None, 0.0
+def district(n):
+    """The key of the *n*-th district of a run."""
+    return districts.of_chunk(n * DISTRICT_CHUNKS).key
 
 
-@functools.lru_cache(maxsize=2)
-def city(key):
-    return RunCity(key)
+@functools.lru_cache(maxsize=None)
+def plan(key):
+    """What the painter wrote down about a city: {'beacons': {band: [[x, y, phase]]}, 'gaps': {band: [x]}}."""
+    with open(paths.resource('assets', 'city', key, 'city.json'), encoding='utf-8') as f:
+        return json.load(f)
 
 
-class RunCity:
-    """One district's city, at the scale it is drawn at."""
+@functools.lru_cache(maxsize=None)
+def stands_at(n, name):
+    """Where the *n*-th district's *name* band begins, in the band's own pixels: x on the screen is this less the camera's x times PAR.
+    A band of FRONT begins in a gap between two of the towers before it, so that none is cut in two."""
+    if n <= 0 or name not in FRONT:
+        return 0.0
+    spec = next(spec for spec in BANDS if spec['name'] == name)
+    border = WIDTH / 2 + (n * DISTRICT_PX - WIDTH / 2) * spec['par']     # in the middle of the screen as the road gets there
+    before = stands_at(n - 1, name)
+    at = (border - before) % spec['tile']
+    gaps = plan(district(n - 1))['gaps'][name]
+    return border + min((gap + turn - at for gap in gaps for turn in (-spec['tile'], 0, spec['tile'])), key=abs, default=0.0)
 
-    def __init__(self, key, folder=None):
-        self.key = key
-        self._folder = folder or paths.resource('assets', 'city', key)
-        with open(self._path('city.json'), encoding='utf-8') as f:
-            self.beacons = json.load(f)
-        self._made, self._at = None, None
-        self._now = {}                  # each piece as it is at this hour: (which of STEPS, its slices left to right)
-        self._next = None               # the piece being mixed for the hour to come: (its name, which step, slices so far)
 
-    def _path(self, name):
-        return os.path.join(self._folder, name)
+class Piece:
+    """One of a city's pictures, by night and by day, and as it is at this hour."""
 
-    def prepare(self):
-        self._art()
+    def __init__(self, key, name, step):
+        k, shown = gfx.scale / BAKE.get(name, SKY_BAKE), pygame.display.get_surface() is not None
+        self.name, self.hours = name, {}
+        for when in ('night', 'day'):
+            img = pygame.image.load(paths.resource('assets', 'city', key, f'{name}_{when}.webp'))
+            w, h = img.get_size()
+            img = pygame.transform.smoothscale(img, (max(1, round(w * k)), max(1, round(h * k))))
+            if shown:
+                img = img.convert() if name == 'sky' else img.convert_alpha()
+            self.hours[when] = img
+        self.width = self.hours['night'].get_width()
+        self.slices = -(-self.width // SLICE)
+        self.show(step)
 
-    def _art(self):
-        s = gfx.scale
-        if self._made is None or self._at != s:
-            shown, out = pygame.display.get_surface() is not None, {}
-            for name in ('sky', *BAKE):
-                k = s / BAKE.get(name, SKY_BAKE)
-                for when in ('night', 'day'):
-                    img = pygame.image.load(self._path(f'{name}_{when}.webp'))
-                    w, h = img.get_size()
-                    img = pygame.transform.smoothscale(img, (max(1, round(w * k)), max(1, round(h * k))))
-                    if shown:
-                        img = img.convert() if name == 'sky' else img.convert_alpha()
-                    out[name, when] = img
-            self._made, self._at, self._now, self._next = out, s, {}, None
-        return self._made
+    def show(self, step):
+        """All of it as it is *step* of the way from night to day, at once."""
+        self.step, self.now, self.next = step, [self._mixed(step, i) for i in range(self.slices)], None
 
-    def _hour(self, day):
-        """Every piece as it is with the sun *day* of the way up.  Night and day are mixed a slice a frame, and a piece is
-        shown when all of it is done: both cities drawn over each other on every frame took three times as long."""
-        self._art()
-        at = round(STEPS * max(0.0, min(1.0, day)))
-        for name in ('sky', *BAKE):                     # the first frame, or another run at another hour: all of it at once
-            if name not in self._now or abs(self._now[name][0] - at) > FAR_OUT:
-                self._now[name] = at, [self._mixed(name, at, i) for i in range(self._slices(name))]
-                self._next = None
-        if self._next is None:
-            late = min(self._now, key=lambda name: (-abs(self._now[name][0] - at), name))
-            if self._now[late][0] != at:
-                self._next = late, at, []
-        if self._next is not None:
-            name, step, done = self._next
-            done.append(self._mixed(name, step, len(done)))
-            if len(done) == self._slices(name):
-                self._now[name], self._next = (step, done), None
-        return {name: slices for name, (_, slices) in self._now.items()}
+    def mix(self, step):
+        """One slice more toward *step*; it is shown when all of them are done."""
+        if self.next is None:
+            self.next = step, []
+        step, done = self.next
+        done.append(self._mixed(step, len(done)))
+        if len(done) == self.slices:
+            self.step, self.now, self.next = step, done, None
 
-    def _slices(self, name):
-        return -(-self._made[name, 'night'].get_width() // SLICE)
-
-    def _mixed(self, name, step, i):
-        """Slice *i* of a piece, *step* of the way from night to day."""
-        night, day = self._made[name, 'night'], self._made[name, 'day']
-        w, h = night.get_size()
-        area = (i * SLICE, 0, min(SLICE, w - i * SLICE), h)
+    def _mixed(self, step, i):
+        night, day = self.hours['night'], self.hours['day']
+        area = (i * SLICE, 0, min(SLICE, self.width - i * SLICE), night.get_height())
         if step in (0, STEPS):
             return (day if step else night).subsurface(area)
         mixed = night.subsurface(area).copy()
         day.set_alpha(round(255 * step / STEPS))
         pygame.Surface.blit(mixed, day, (0, 0), area)
-        day.set_alpha(None if name == 'sky' else 255)
+        day.set_alpha(None if self.name == 'sky' else 255)
         return mixed
 
-    def draw(self, surface, cam_x, t, day, world_x=0):
-        """The city from *cam_x* at time *t*; *day*, 0 to 1: how far the sun is up.  The next district's landmarks come up
-        behind the near towers, for the road ahead is seen before it is reached."""
-        s, art = gfx.scale, self._hour(day)
-        self._tiled(surface, art['sky'], 0, 0)
-        for spec in BANDS:
-            name = spec['name']
-            if name == 'near':
-                skyline.draw(surface, cam_x, world_x, t, without=self.key)
-            self._tiled(surface, art[name], cam_x * spec['par'] * s, round(spec['top'] * s))
-            if day < 0.6:
-                self._draw_beacons(surface, name, spec, cam_x, t)
-            if name == 'midfar':
-                self._draw_cars(surface, t)
+    def draw(self, surface, x, y, left=0, right=None):
+        """Side by side from *x*, all in real pixels, between *left* and *right*."""
+        right = pygame.Surface.get_width(surface) if right is None else right
+        if x < left:                                    # the first copy that reaches *left*
+            x += (left - x) // self.width * self.width
+        while x < right:
+            for img in self.now:
+                w = img.get_width()
+                if x + w > left and x < right:
+                    a, b = max(0, left - x), min(w, right - x)
+                    pygame.Surface.blit(surface, img, (x + a, y), (a, 0, b - a, img.get_height()))
+                x += w
+
+
+class RunCity:
+    """The whole road's city, seen from wherever the camera is."""
+
+    def __init__(self):
+        self.pieces = {}                # {(district's key, name): a Piece, or the promise of one}
+        self._thread = None
+        self._scale = gfx.scale
+        self._over = None
+
+    # ---- what is needed, and when ---------------------------------------------------------------------
+    @staticmethod
+    def _seen(cam_x):
+        """[(n, name, left, right)]: the FRONT bands in view, each district's between two edges in game pixels."""
+        n, out = max(0, int((cam_x + WIDTH / 2) // DISTRICT_PX)), []
+        for name in FRONT:
+            for m in range(max(0, n - 1), n + 2):
+                left = stands_at(m, name) - cam_x * PAR[name] if m else 0
+                right = stands_at(m + 1, name) - cam_x * PAR[name]
+                if left < WIDTH and right > 0:
+                    out.append((m, name, max(0, left), min(WIDTH, right)))
+        return out
 
     @staticmethod
-    def _tiled(surface, slices, offset, y):
-        wide, right = sum(img.get_width() for img in slices), pygame.Surface.get_width(surface)
-        x = round(-(offset % wide))
-        while x < right:
-            for img in slices:
-                if x + img.get_width() > 0 and x < right:
-                    pygame.Surface.blit(surface, img, (x, y))
-                x += img.get_width()
+    def _back(cam_x):
+        """(n, the one before it if that still shows or None, how much of n's shows): the sky and the far towers."""
+        here, before, k = districts.palette_at(cam_x + WIDTH / 2)
+        n = max(0, int((cam_x + WIDTH / 2) // DISTRICT_PX))
+        return n, n - 1 if before is not None and k < 1 else None, k
 
-    def _draw_beacons(self, surface, name, spec, cam_x, t):
-        for bx, by, phase in self.beacons[name]:
+    def _needs(self, cam_x):
+        n, before, _ = self._back(cam_x)
+        return {(district(m), name) for m in (n, before) if m is not None for name in BACK} \
+            | {(district(m), name) for m, name, _, _ in self._seen(cam_x)}
+
+    def _tend(self, cam_x, step):
+        """Everything needed is here, what will be soon is sent for, and what has gone by is let go."""
+        if self._scale != gfx.scale:
+            self.pieces, self._scale, self._over = {}, gfx.scale, None
+        needs = self._needs(cam_x)
+        soon = self._needs(cam_x + AHEAD) - needs
+        for one in [one for one in self.pieces if one not in needs and one not in soon]:
+            del self.pieces[one]
+        for one in needs:
+            piece = self.pieces.get(one)
+            if piece is None:
+                self.pieces[one] = Piece(*one, step)
+            elif not isinstance(piece, Piece):
+                self.pieces[one] = piece.result()
+        for one in sorted(soon - set(self.pieces)):
+            if self._thread is None:
+                self._thread = ThreadPoolExecutor(1, 'city')
+            self.pieces[one] = self._thread.submit(Piece, *one, step)
+        for one in soon:
+            if not isinstance(self.pieces[one], Piece) and self.pieces[one].done():
+                self.pieces[one] = self.pieces[one].result()
+
+    def _hour(self, step):
+        """Night and day are mixed a slice a frame: both cities drawn over each other on every frame took three times as long."""
+        here = [piece for piece in self.pieces.values() if isinstance(piece, Piece)]
+        for piece in here:                              # another run, at another hour: all of it at once
+            if abs(piece.step - step) > FAR_OUT:
+                piece.show(step)
+        piece = next((piece for piece in here if piece.next is not None), None) or max(here, key=lambda piece: abs(piece.step - step))
+        if piece.next is not None or piece.step != step:
+            piece.mix(step)
+
+    # ---- drawing it -------------------------------------------------------------------------------------
+    def draw(self, surface, cam_x, t, day):
+        """The city from *cam_x* at time *t*; *day*, 0 to 1: how far the sun is up."""
+        s, step = gfx.scale, round(STEPS * max(0.0, min(1.0, day)))
+        self._tend(cam_x, step)
+        self._hour(step)
+        n, before, k = self._back(cam_x)
+        if before is None:
+            self._over = None
+            self._draw_back(surface, n, cam_x, t, day)
+        else:
+            self._draw_back(surface, before, cam_x, t, day)
+            if self._over is None:
+                self._over = gfx.surface((WIDTH, FOOT + 98))
+            self._draw_back(self._over, n, cam_x, t, day)
+            self._over.set_alpha(round(255 * k))
+            gfx.blit(surface, self._over, (0, 0))
+        self._draw_cars(surface, t)
+        for m, name, left, right in self._seen(cam_x):
+            spec = next(spec for spec in BANDS if spec['name'] == name)
+            at = stands_at(m, name) - cam_x * spec['par']
+            self.pieces[district(m), name].draw(surface, round(at * s), round(spec['top'] * s), round(left * s), round(right * s))
+            self._draw_beacons(surface, m, spec, cam_x, t, day, left, right)
+
+    def _draw_back(self, surface, n, cam_x, t, day):
+        s = gfx.scale
+        self.pieces[district(n), 'sky'].draw(surface, 0, 0)
+        for spec in BANDS:
+            if spec['name'] in BACK:
+                self.pieces[district(n), spec['name']].draw(surface, round(-cam_x * spec['par'] * s), round(spec['top'] * s))
+                self._draw_beacons(surface, n, spec, cam_x, t, day, 0, WIDTH)
+
+    @staticmethod
+    def _draw_beacons(surface, n, spec, cam_x, t, day, left, right):
+        if day >= 0.6:
+            return
+        for bx, by, phase in plan(district(n))['beacons'][spec['name']]:
             on = (t + phase) % 2.4
-            x = (bx - cam_x * spec['par']) % spec['tile']
-            if on < 0.9 and x < WIDTH + 6:
+            x = left + (bx + stands_at(n, spec['name']) - cam_x * spec['par'] - left) % spec['tile']
+            if on < 0.9 and x < right:
                 gfx.blit(surface, beacon_glow(round((1 - on / 0.9 * 0.4) * 8)), (x - 6, by - 6), special_flags=pygame.BLEND_RGB_ADD)
 
     @staticmethod

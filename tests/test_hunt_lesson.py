@@ -7,7 +7,7 @@ from phantom.headless import game
 from phantom.players.hunters import Hunter
 from phantom_chase import cinema, hunt
 from phantom_chase import hunt_lesson as lesson
-from phantom_chase.tuning import LESSON_HUNT_PIPS, LESSON_REST_FRAMES
+from phantom_chase.tuning import FULL_SPEED_MULT, LESSON_HUNT_PIPS, LESSON_LOOK_FRAMES, LESSON_REST_FRAMES
 
 LAST = len(lesson.BEATS)
 
@@ -15,7 +15,7 @@ LAST = len(lesson.BEATS)
 class Learner:
     """Someone who does what the screen says and nothing else, *wait* frames after it stops, pressing for *tap*."""
 
-    def __init__(self, at=0, seed=3, wait=20, tap=3):
+    def __init__(self, at=0, seed=3, wait=LESSON_LOOK_FRAMES, tap=3):
         self.g = g = lesson.build(game)()
         g.at, g.match_seed = at, seed
         g.start_round()
@@ -81,9 +81,9 @@ def test_a_button_still_down_as_the_world_stops_is_not_the_answer():
     while g.held is None:
         p.keys = {g.SIM_KEY['dash']}
         p.frame(answers=False)
-    for _ in range(30):
+    for _ in range(90):
         p.frame(answers=False)
-    assert g.held == 30                         # held all the while: what it does has not been seen
+    assert g.held == 90                         # held all the while: what it does has not been seen
     p.keys = set()
     p.frame(answers=False)
     p.keys = {g.SIM_KEY['dash']}
@@ -166,3 +166,37 @@ def test_every_line_fits_its_bar():
         edge = [screen.get_at((x, y))[:3] for x in (8, cinema.WIDTH - 9) for y in range(cinema.HEIGHT - cinema.BAR_PX, cinema.HEIGHT)]
         assert set(edge) == {cinema.INK}, b
         assert cinema.text_surface(b.told, 40, b.colour).get_width() < cinema.WIDTH - 40
+
+
+@pytest.mark.parametrize('step', lesson.STEPS)
+def test_buttons_pressed_at_random_skip_no_stop_and_do_nothing_before_it(step):
+    """A leap over the wall before the stop for it left the lesson waiting for a wall that was behind you."""
+    import random
+    p, rng = Learner(_at(step)), random.Random(4)
+    g = p.g
+    for _ in range(900):
+        if g.held is not None:
+            break
+        p.keys = {g.SIM_KEY[m] for m in ('jump', *hunt.MOVES) if rng.random() < 0.3}
+        p.frame(answers=False)
+        assert g.sim.enemy.on_ground and not g.sim.enemy.pouncing and g.sim.enemy.current_ability is None
+    assert g.held is not None and g.at == _at(step)
+    for n in range(LESSON_LOOK_FRAMES - 1):
+        p.keys = {g.SIM_KEY[lesson.BEATS[g.at].press]} if n % 6 < 3 else set()
+        p.frame(answers=False)
+    assert g.held is not None
+
+
+def test_the_street_goes_by_at_one_pace_between_moves():
+    """Aman, 1 January: too fast, at random.  You were run at your own pace and the droid carried along ahead of you, so
+    it went by at anything from four pixels a frame to twenty-one, a RAGE still running on from the move before."""
+    p = Learner(0)
+    g, paces = p.g, []
+    while g.lesson and p.frames < 6000:
+        between = g.held is None and not g._acting and not g._cut and g.step != 'jump'
+        x = g.sim.camera.x
+        p.frame()
+        if between and g.held is None and not g._acting and g.lesson and not g._slow:
+            paces.append(g.sim.camera.x - x)
+    droid = g.sim.seats[1].player
+    assert len(paces) > 500 and max(paces) < droid.scroll_speed * FULL_SPEED_MULT * 1.15

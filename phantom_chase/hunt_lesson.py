@@ -22,7 +22,7 @@ from phantom_chase import cinema, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import (GRAVITY, HUNT_AIM_FRAMES, HUNT_AMBUSH_AHEAD_PX, HUNT_DASH_REACH_PX, HUNT_POWER, HUNT_REVERSAL_SLOW_FRAMES,
-                                  HUNT_SPLIT_PX, LESSON_HUNT_PIPS, LESSON_JUMP_FRAMES, LESSON_LEAD_PX, LESSON_LIMIT_FRAMES, LESSON_REST_FRAMES,
+                                  HUNT_SPLIT_PX, LESSON_HUNT_PIPS, LESSON_JUMP_FRAMES, LESSON_LEAD_PX, LESSON_LIMIT_FRAMES, LESSON_LOOK_FRAMES, LESSON_REST_FRAMES,
                                   LESSON_REVERSAL_FRAMES, LESSON_SHOT_PX, LESSON_WALL_PX, PLAYER_JUMP_POWER, REVERSAL_STRIKES, SUPER_CHARGE)
 
 RED, CYAN, GOLD, WHITE = hunt_game.RED, hunt_game.CYAN, hunt_game.GOLD, hunt_game.WHITE
@@ -41,7 +41,7 @@ class Beat(NamedTuple):
     verb: str
     does: str                   # what it does, in four words or so
     colour: tuple
-    gap: int = 0                # the droid is led to this far ahead of you
+    gap: int = 0                # the droid is this far ahead of you
     lit: bool = False           # its dash is ready
     told: str = ''              # what is happening, on the top bar
 
@@ -70,7 +70,7 @@ class LessonRules(hunt.HuntRules):
 
     def __init__(self, seed=0, skin='cyan'):
         super().__init__('easy', seed, skin)
-        self.lead = None                # the gap the droid is being brought to, or None: it runs as it runs
+        self.lead = None                # the gap behind the droid you are being brought to, or None: you run as you run
         self.lit = False                # its dash is ready, or it has none
         self.fights = False             # it may shoot, or turn on you
 
@@ -85,8 +85,8 @@ class LessonRules(hunt.HuntRules):
         if not self.fights:
             sim.seats[1].super_charge = 0
         if self.lead is not None and e.active and e.stunned <= 0:
-            off = e.world_x + self.lead - p.world_x
-            p.world_x += e.vx - p.vx + max(-LESSON_LEAD_PX, min(LESSON_LEAD_PX, off * 0.08))      # yours for its own pace, and to its place
+            off = p.world_x - self.lead - e.world_x     # you at its pace, and to your place: the street goes by at the droid's
+            e.world_x += p.vx - e.vx + max(-LESSON_LEAD_PX, min(LESSON_LEAD_PX, off * 0.08))
 
     def after(self, sim, events):
         super().after(sim, events)
@@ -165,6 +165,8 @@ def build(pa):
             e.cool, e.power = dict.fromkeys(e.cool, 0), HUNT_POWER
             e.pounce_cooldown = e.fireball_cooldown = 0
             e.kept = {}
+            if e.current_ability:                   # the last move's is over: a RAGE ran on into the next one's street
+                e._end_ability()
             sim.echo = None
             rules.lead, rules.lit, rules.fights = beat.gap, beat.lit, False
             self._since, self._acting, self._asked, self._carried = 0, False, True, 0
@@ -219,11 +221,12 @@ def build(pa):
 
         # ---- each frame -------------------------------------------------------------------------
         def seat_keys(self, people_only=False):
-            """Until a move has been met its button does nothing; and nothing but a jump, on the way to one."""
+            """Until a move has been met its button does nothing; and on the way to the next stop, none does: a leap at the
+            wrong moment was past what it was for before it could be shown."""
             me, droid = super().seat_keys(people_only)
             if self.lesson:
-                met = {b.press for b in BEATS[:self.at]} if self._acting else set()
-                may = {self.SIM_KEY[m] for m in ('jump', 'holdback', *met)}
+                met = ('jump', 'holdback', *(b.press for b in BEATS[:self.at])) if self._acting else ()
+                may = {self.SIM_KEY[m] for m in met}
                 me = pa.ActionKeys(k for k in self.SIM_KEY.values()
                                    if me[k] and k in may or k == self.SIM_KEY['jump'] and self._since < self._carried)
             return [me, droid]
@@ -276,7 +279,7 @@ def build(pa):
             beat, down = BEATS[self.at], self.held_keys()
             key = self.SIM_KEY[beat.press]
             self._down &= down
-            if key not in down or key in self._down:
+            if self.held < LESSON_LOOK_FRAMES or key not in down or key in self._down:
                 return
             seat, rules = self.sim.seats[0], self.sim.rules
             seat.keys = None                        # pressed afresh, whatever was down as it stopped

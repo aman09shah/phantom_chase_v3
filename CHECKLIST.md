@@ -50,7 +50,22 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#89 The Phantom's tutorial needs a complete rework**: rebuilt 31 Dec, to be played
+- [ ] **#94 Your notes on HUNT, after playing it again**: WAITING ON YOU, said 1 Jan
+  - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
+  - To do: remind you on 2 Jan.
+
+- [ ] **#93 Take the current characters and colour skins out of the game**: IN PROGRESS, asked 1 Jan
+  - Asked: scrap all of the current ones; they were only put in for the copyright build (#44).
+
+- [ ] **#92 New character designs, for the droid and for the Phantom**: IN PROGRESS, asked 1 Jan
+  - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
+    Free to use references from the internet and any tools.
+
+- [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: IN PROGRESS, said 1 Jan
+  - Said: this has been so from the start. Every other hazard is in another part of the screen, so during a run you never look at them. Not sure they should be
+    brought more to the attention, because that might spoil the gameplay.
+
+- [ ] **#89 The Phantom's tutorial needs a complete rework**: played 1 Jan, "rest is fine"; its pacing fixed 1 Jan, to be played
   - Asked: LEARN THE PHANTOM was "really bad from before": a mess, not understandable, very confusing. A complete rework, in the same way as #90.
   - Done: the old one is gone (it taught VERSUS's Phantom, not the hunt's). The new one is a hunt with eleven parts: the wall to jump, DASH, SHOOT, jumping
     its shot, STEALTH, RAGE, PHASE SHIFT, AMBUSH, SPLIT, getting away from its Reversal, and a last hunt of three pips. Each move comes where it is the
@@ -59,9 +74,13 @@ Clearing up: #38.
     A scripted player that presses only what is shown, once, gets through every move the first time.
   - Also: it is on PLAY > HUNT only. The bar for it on FRIENDS is gone, because VERSUS's Phantom has other moves; VERSUS has no lesson until it is redone after HUNT.
   - Also fixed: on a 1080p screen, going under the street in a PHASE SHIFT left the right and bottom third of the picture stuck for a few frames.
-  - Check: PLAY > HUNT > LEARN THE PHANTOM. Is each move clear without reading? Is any stop too long, or the ghost too fast?
+  - Said, having played it, 1 Jan: a bit of a fast pacing issue, at random; the rest is fine.
+  - Found: between moves the droid was carried along at your speed, so the street went by at anything from 4 pixels a frame to 21, fastest after RAGE,
+    which ran on into the next move. Done: the droid keeps its own pace and you are brought to your place behind it. About 5 a frame, all the way. A test holds it.
+  - Also: as in #90, no button does anything on the way to a stop, and a stop takes no answer for its first 0.75 s.
+  - Check: does it still speed up anywhere? If so, at which move?
 
-- [ ] **#90 The droid's tutorial: cinematic, and mostly without words**: built 31 Dec, to be played
+- [ ] **#90 The droid's tutorial: cinematic, and mostly without words**: played 1 Jan, "quite good"; one fix made, to be played
   - Asked: it does not need much of a rework. A normal run; when an ability or an obstacle is to be shown, the screen pauses, the picture narrows from the top
     and bottom like a film, and it shows the control and what it does. Not much text, mostly visual, only what is needed. Then time to do it.
     Suggestions are welcome.
@@ -73,7 +92,13 @@ Clearing up: #38.
   - Also fixed: a quick tap was too small a hop for the wall it stopped for; a jump key still held as the street stopped lost the second jump; stood
     against a wall, nothing said how to get over; the bomber came while the gun was still shooting; hit by the second shot, nothing was shown again.
   - Same course and the same moves, THE CHASE, its medals and its coins are as they were.
-  - Check: PLAY > TUTORIAL. Is each move clear without reading? Are fifteen stops too many? Is 80% speed right for a new player?
+  - Said, having played it, 1 Jan: quite good. The game must not take any controls before a new move's or obstacle's tip, so that pressing
+    buttons at random before it does not skip it.
+  - Done: on the way to a new move or obstacle no button does anything, and a move does nothing before its own tip. A stop takes no answer for its first
+    0.75 s, and a button already held down has to be let go and pressed again. THE CHASE is not a lesson, so nothing is held back there.
+    A scripted player hitting every button at random met every tip, in every lesson.
+  - Also fixed: being in the air just as a lesson ended could close the game with an error.
+  - Check: press anything you like before a tip. Does one still get skipped?
 
 - [ ] **#87 HUNT: a better way than marks over the Phantom to show what is ready**: the next one built, to be played, said 31 Dec
   - Asked: one small mark over the Phantom is a nice idea, but stacked up they look bad, like part of its body following it about. Something along those
@@ -204,7 +229,8 @@ Clearing up: #38.
     - **The Cyber Gun** is an eye in the air: a dark ball, one lens, one ring. As it charges the ring comes forward, closes on the lens and turns from violet to red.
     - **The Heli Bomber** is a small dark helicopter with one red light. Its belly glows red just before a bomb.
     - The blast is as it was. The first design is kept, with its source, in `phantom_chase_iterations/31-cyber-gun-heli-bomber/draft-1-source`.
-  - Check: better, still too much, or too plain now?
+  - Said, having seen it, 1 Jan: the Cyber Gun is good, and so is the bomb. The Heli Bomber looks like a plain, fun, cartoon helicopter, not a chopper that
+    drops bombs. (That neither is noticed in a run is #91.)
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.

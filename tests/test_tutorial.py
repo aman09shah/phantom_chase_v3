@@ -14,6 +14,7 @@ from phantom_chase import tutorial as tut
 
 pg = game.pygame
 JUMP, HOLDBACK, DASH, SHOOT, BREAK = pg.K_SPACE, pg.K_LEFT, pg.K_LSHIFT, pg.K_f, pg.K_b
+LOOK = game.LESSON_LOOK_FRAMES
 CUE_KEYS = {'jump': {JUMP}, 'holdback': {HOLDBACK}, 'dash': {DASH}, 'breakthrough': {BREAK},
             'shoot': {SHOOT}, 'trap': {HOLDBACK, SHOOT}}
 
@@ -186,6 +187,8 @@ class Bot:
         if sim.section >= len(tut.COURSE) or sim.finished:
             return set()
         if sim.frozen is not None:
+            if sim.frozen_frames < LOOK:            # a stop is looked at before it takes an answer
+                return self.held & {HOLDBACK} if sim.frozen.when == 'held' else set()
             return self._frozen(sim)
         p, s, e = sim.player, tut.COURSE[sim.section], sim.enemy
         held = set()
@@ -315,7 +318,9 @@ def test_the_trap_is_only_in_hand_from_its_own_lesson():
 
 
 def test_while_slowing_down_before_the_trap_the_dash_still_dashes():
-    sim = _at(_sim(), _i('dash'))
+    sim = _at(_sim(), _i('breakthrough'))
+    _to_cue(sim)
+    _step(sim, {BREAK})
     for _ in range(20):
         _step(sim, {HOLDBACK})
     _step(sim, {HOLDBACK, DASH})
@@ -371,8 +376,9 @@ def test_a_section_ends_as_soon_as_its_last_obstacle_is_behind_you():
 # ---- the world waits ----------------------------------------------------------------
 
 def _to_cue(sim, keys=frozenset(), frames=3000):
+    """On to the next stop, *keys* held all the way, and until it takes an answer."""
     for _ in range(frames):
-        if sim.frozen is not None:
+        if sim.frozen is not None and sim.frozen_frames >= LOOK:
             return sim.frozen
         _step(sim, keys)
     raise AssertionError("no cue")
@@ -386,7 +392,7 @@ def test_a_cue_stops_the_world_until_its_key_is_pressed():
     for _ in range(120):
         ev = _step(sim, {DASH})                         # not what it waits for
         assert ev['tutorial'] is None and ev['died'] is False
-    assert sim.frame == frame and p.world_x == x and sim.frozen == cue and sim.frozen_frames == 120
+    assert sim.frame == frame and p.world_x == x and sim.frozen == cue and sim.frozen_frames == LOOK + 120
     jumps = p.jump_count
     _step(sim, {JUMP})
     assert sim.frozen is None and p.jump_count == jumps + 1 and p.world_x > x
@@ -404,7 +410,8 @@ def test_a_key_held_into_the_wait_has_to_be_pressed_again():
     """Held through the first jump, the jump key does not answer the wait for the second."""
     i = _i('double_jump')
     sim = _at(_sim(), i)
-    sim.player.world_x = tut.section_start(i) + tut.COURSE[i].cues[0].at
+    _to_cue(sim)
+    _step(sim, {JUMP})
     assert _to_cue(sim, keys={JUMP}).when == 'apex'
     x = sim.player.world_x
     for _ in range(10):
@@ -435,21 +442,6 @@ def test_a_cue_is_met_once_until_you_are_sent_back_before_it():
     _step(sim)
     _through_the_failure(sim)
     assert _to_cue(sim) == tut.COURSE[0].cues[0]
-
-
-def test_a_cue_passed_by_doing_it_unasked_never_stops_you():
-    sim = _sim()
-    wall = tut.section_start(0) + next(o for k, o, *_ in tut.COURSE[0].pieces if k == 'wall')
-    hold = 0
-    for _ in range(400):
-        if sim.player.world_x >= wall - 170 and hold == 0 and sim.player.on_ground and sim.player.world_x < wall:
-            hold = 16
-        _step(sim, {JUMP} if hold > 0 else set())
-        hold = max(0, hold - 1)
-        assert sim.frozen is None
-        if sim.player.world_x > wall + 100:
-            break
-    assert sim.player.world_x > wall + 100
 
 
 class CueOnly:
@@ -1220,9 +1212,8 @@ def test_a_key_still_down_from_the_first_jump_can_be_pressed_again_for_the_secon
     come up, took no second jump and ran into the wall."""
     sim = _at(_sim(), _i('double_jump'))
     _to_cue(sim)
-    while sim.frozen is None or sim.frozen.when != 'apex':
-        _step(sim, {JUMP})
     _step(sim, {JUMP})
+    assert _to_cue(sim, keys={JUMP}).when == 'apex'
     _step(sim)
     jumps = sim.player.jump_count
     _step(sim, {JUMP})
@@ -1576,9 +1567,10 @@ def _clean_run():
 
 def test_a_clean_run_of_it_all_takes_about_a_minute():
     """112 s in the second judging, and 110 s in the first: it asked for about 75 s, reading included.
-    Aman then found it too fast for a new player, and the lessons slowed (tut.pace): a little over."""
+    Aman then found it too fast for a new player, and the lessons slowed (tut.pace): a little over.  Since January each
+    stop is looked at for LESSON_LOOK_FRAMES before it takes an answer: ten seconds of it."""
     sim, frames, _ = _clean_run()
-    assert sim.finished and frames / 60 <= 85, frames / 60
+    assert sim.finished and frames / 60 <= 95, frames / 60
 
 
 def test_no_stretch_of_it_goes_more_than_a_second_and_a_half_with_nothing_on():
@@ -2093,7 +2085,7 @@ def test_pressing_the_dash_still_holding_in_that_wait_throws_a_trap_and_says_so(
     sim, bot = _at(_sim(), i), Bot()
     for _ in range(3000):
         sim.step(1 / 60, bot(sim))
-        if sim.frozen is cue:
+        if sim.frozen is cue and sim.frozen_frames == LOOK:
             break
     thrown = sim.traps_thrown
     ev = _step(sim, {HOLDBACK, DASH})
@@ -2126,7 +2118,7 @@ def test_the_chase_warns_you_once_as_it_closes():
     while sim.player.world_x - tut.section_start(i) < cues[0].at:
         _step(sim)
     sim.enemy.world_x = sim.player.world_x - 50
-    assert _to_cue(sim, frames=5) is cues[0] and cues[0].action == 'shoot'
+    assert _to_cue(sim, frames=5 + LOOK) is cues[0] and cues[0].action == 'shoot'
 
 
 def test_a_push_back_shows_on_the_bar_not_over_the_runner(shell):
@@ -2351,32 +2343,77 @@ def test_the_lessons_ramp_up_to_full_speed_by_the_chase():
     assert abs(sim.player.running_speed() - full) < 0.01
 
 
-def test_no_pause_for_a_player_already_jumping_the_wall():
-    i = _i('jump')
-    cue = tut.COURSE[i].cues[0]
-    sim = _at(_sim(), i)
-    x0 = tut.section_start(i)
-    while sim.player.world_x - x0 < cue.at - 40:
-        _step(sim)
-    for n in range(80):
-        _step(sim, {JUMP} if n < 12 else set())
-        assert sim.frozen is None
-    assert cue in sim._fired and sim.player.world_x - x0 > 640
-
-
-def test_no_pause_for_a_player_already_holding_on_the_strip():
-    i = _i('holdback')
-    cue = tut.COURSE[i].cues[0]
-    sim = _at(_sim(), i)
-    said = []
-    for _ in range(600):
-        said.append(_step(sim, {HOLDBACK})['say'])
-        assert sim.frozen is None
-    assert cue in sim._fired and game.TutorialSim.HOLD_DONE['gate'] in said
-
-
 def test_the_pause_still_comes_for_a_player_who_has_not_moved():
     i = _i('jump')
     sim = _at(_sim(), i)
     assert _to_cue(sim) is tut.COURSE[i].cues[0]
 
+
+# ---- a new move's tip is always seen (Aman, 1 January) -----------------------------------------------
+
+def _mash(sim, rng, held):
+    """Every button at random, a press lasting a tenth of a second to nearly half of one."""
+    for k in (JUMP, HOLDBACK, DASH, SHOOT, BREAK):
+        held[k] = rng.randint(3, 25) if rng.random() < 0.05 else max(0, held.get(k, 0) - 1)
+    return {k for k, left in held.items() if left}
+
+
+@pytest.mark.parametrize('key', [s.key for s in tut.COURSE if not s.chase])
+def test_buttons_pressed_at_random_skip_no_tip(key):
+    """Pressed before its tip a move was made, and the street never stopped to show it; and pressed as it stopped, the
+    tip was gone before it was seen."""
+    import random
+    i, rng, held, bot = _i(key), random.Random(5), {}, Bot()
+    sim, seen = _at(_sim(), i), []
+    for _ in range(9000):
+        if sim.section != i:
+            break
+        if sim.frozen is not None and sim.frozen not in seen:
+            seen.append(sim.frozen)
+        looked = sim.frozen is not None and sim.frozen_frames >= LOOK
+        if looked:
+            held = {}
+        _step(sim, bot._keys(sim) if looked else _mash(sim, rng, held))
+        bot.held = set()
+        assert sim.frozen is not None or not seen or looked or sim.frozen_frames >= LOOK      # never gone in under that
+    # the one for a dash held back is only for someone who is
+    assert [c for c in seen if c.when != 'held'] == [c for c in tut.COURSE[i].cues if c.when != 'held']
+
+
+@pytest.mark.parametrize('key, held', [('jump', JUMP), ('holdback', HOLDBACK), ('dash', DASH), ('breakthrough', BREAK), ('phantom', SHOOT)])
+def test_the_move_held_all_the_way_to_its_tip_does_nothing_and_is_not_the_answer(key, held):
+    sim = _at(_sim(), _i(key))
+    cue = _to_cue(sim, keys={held})
+    p = sim.player
+    assert cue is tut.COURSE[_i(key)].cues[0] and (p.jump_count, p.dash_timer, p.holdback, p.shots_fired) == (0, 0, 0, 0)
+    for _ in range(60):
+        _step(sim, {held})
+    assert sim.frozen is cue
+    _step(sim)
+    _step(sim, {held})
+    assert sim.frozen is None
+
+
+def test_a_move_met_already_is_yours_again_straight_after_its_tip():
+    sim = _at(_sim(), _i('breakthrough'))
+    _to_cue(sim)
+    _step(sim, {BREAK})
+    for _ in range(60):
+        _step(sim)
+    jumps = sim.player.jump_count
+    _step(sim, {JUMP})
+    assert sim.player.jump_count == jumps + 1
+
+
+def test_in_the_air_as_a_lesson_ends_it_goes_on_when_you_land():
+    """Everything done and a jump over its end: the game looked for what was missing, found nothing, and closed."""
+    i = _i('jump')
+    sim = _at(_sim(), i)
+    sim._fired, sim.done['jump'] = set(tut.COURSE[i].cues), 3
+    p = sim.player
+    p.world_x, p.y, p.vy, p.on_ground = tut.section_start(i + 1) - 3.0, game.GROUND_Y - 120.0, 0.0, False
+    for _ in range(120):
+        _step(sim)
+        if sim.section != i:
+            break
+    assert sim.section == i + 1 and sim.failing is None

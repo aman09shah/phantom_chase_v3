@@ -1125,7 +1125,8 @@ HUNT_RANKS = ((200, 'S+'), (350, 'S'), (550, 'A'), (900, 'B'), (1500, 'C'), (flo
 
 # LEARN THE PHANTOM (hunt_lesson.py): each move met once on a plain street, and then a hunt
 LESSON_HUNT_PIPS = 3            # the hunt it ends on
-LESSON_LEAD_PX = 5              # the droid is brought to its place for a move no faster than this a frame
+LESSON_LEAD_PX = 3              # you are brought to your place for a move at the droid's pace and no more than this a frame
+LESSON_LOOK_FRAMES = 45         # a stop, in either tutorial, takes no answer before this: pressed at random, it went by unseen
 LESSON_REST_FRAMES = 50         # it runs at least this long between one move and the next
 LESSON_LIMIT_FRAMES = 300       # a move not come off by this long after its button is set up again
 LESSON_WALL_PX = 1100           # the wall to jump is put this far ahead of you: past the droid, which jumps it first

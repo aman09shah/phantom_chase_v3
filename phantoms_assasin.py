@@ -10060,6 +10060,9 @@ class TutorialSim(SimCore):
         self.frozen = None              # the Cue the world is waiting on, or None
         self.frozen_frames = 0          # ...and for how long
         self._fired = set()             # this section's cues met already
+        self._shown = set()             # every cue stopped for so far, whatever was sent back to since
+        self._deaf = frozenset()        # keys pressed while they did nothing: they do nothing until let go
+        self._hearing = frozenset()     # ...and those that do something
         self._held_at_freeze = frozenset()
         self._held_keys = frozenset()   # the cue keys held last step, to tell a fresh press
         self._pressed_at = {}           # action -> the frame its key was last pressed afresh
@@ -10415,7 +10418,7 @@ class TutorialSim(SimCore):
                 return first
         return None
 
-    EARLY_FRAMES = 12               # a cue's key pressed this near before its point: already doing it
+    EARLY_FRAMES = 12               # THE CHASE's cue, its key pressed this near before its point: already doing it
 
     def _note_presses(self, keys):
         held = frozenset(k for k in self._ALL_CUE_KEYS if keys[k])
@@ -10425,33 +10428,65 @@ class TutorialSim(SimCore):
             if fresh & set(ks):
                 self._pressed_at[action] = self.frame
 
-    def _already_doing(self, cue, keys):
-        """Is the move a cue waits for under way as its point comes?  Then it need not stop the
-        world: the line said it before, and the player has done it.  The pause is the safety net."""
-        p = self.player
-        if cue.when == 'apex':
-            return False                    # the first jump's press is not the second: done, it never comes
-        if self.frame - self._pressed_at.get(cue.action, -999) <= self.EARLY_FRAMES:
-            return cue.action != 'trap' or bool(keys[pygame.K_LEFT])
-        if cue.action == 'jump':
-            return not p.on_ground
-        if cue.action == 'holdback':
-            return bool(keys[pygame.K_LEFT])
-        if cue.action == 'dash':
-            return p.dash_timer > 0
-        if cue.action == 'trap':
-            return cue.when == 'mark' and self.trap_aiming
-        return False
+    def _already_doing(self, cue):
+        """In THE CHASE, is what the cue asks for being done as its point comes?  It is no lesson, and need not stop."""
+        return tut.COURSE[self.section].chase and self.frame - self._pressed_at.get(cue.action, -999) <= self.EARLY_FRAMES
+
+    # The keys each action is made with, and the one held to slow down
+    ACTION_KEYS: ClassVar[dict] = {**CUE_KEYS, 'holdback': (pygame.K_LEFT,), 'trap': ()}
+    _ALL_ACTION_KEYS = _ALL_CUE_KEYS | {pygame.K_LEFT}
+
+    def _locked(self, keys):
+        """The keys that do nothing just now: a new move's tip is seen before it can be made (Aman, 1 January: buttons
+        pressed at random before one skipped it).  All of them, on the way to a tip with nothing else to do there; and a
+        move's own, until its tip."""
+        i, p = self.section, self.player
+        s = tut.COURSE[i]
+        if s.chase:
+            return frozenset()                      # no lesson: a run
+        at = p.world_x - tut.section_start(i)
+        ahead = [c for c in s.cues if c not in self._fired and at < tut.cue_until(i, c)]
+        met = {c.action for c in s.cues if c in self._fired}
+        placed = [c.at for c in ahead if c.when == 'here' and tut.past_all_before(i, c.at, at - p.width / 2)]
+        if ahead and (not met or placed):
+            return self._ALL_ACTION_KEYS
+        known = met.union(*({c.action for c in earlier.cues} for earlier in tut.COURSE[:i]))
+        locked = {a for a in self.ACTION_KEYS if a not in known}
+        for c in ahead:
+            if c.when == 'held':
+                if at < c.at:
+                    locked.add('dash')
+            elif c.action not in met:
+                locked.add(c.action)
+        if not p.on_ground and (i < tut.DOUBLE_JUMP_AT or any(c.when == 'apex' for c in ahead)):
+            locked.add('jump')                      # again, in the air, is a move of its own
+        out = {k for a in locked for k in self.ACTION_KEYS[a]}
+        if p.can_trap and keys[pygame.K_LEFT] and pygame.K_LEFT not in out:     # a throw, whichever of its two keys it is
+            throwing = 'trap' in met and not (self.mark_x is not None and any(c.when == 'mark' for c in ahead))
+            out = out - set(self.THROW_KEYS) if throwing else out | set(self.THROW_KEYS)
+        return frozenset(out)
+
+    def _heard(self, keys):
+        """*keys*, without those that do nothing yet.  One pressed then does nothing until it is let go: it would go off
+        by itself later.  A jump under way is not cut short."""
+        down = frozenset(k for k in self._ALL_ACTION_KEYS if keys[k])
+        locked = self._locked(keys)
+        jumping = self._hearing & set(self.CUE_KEYS['jump'])
+        self._deaf = (self._deaf & down) | ((down & locked) - jumping)
+        self._hearing = down - self._deaf
+        return ActionKeys(self._hearing | {k for k in SIM_KEYS if k not in self._ALL_ACTION_KEYS and keys[k]})
 
     def _answered(self, keys):
         """Has the key the world waits for been pressed?  Afresh: one held since before it
-        stopped has to be let go and pressed again.  Slowing down is held."""
-        held = frozenset(k for k in self._ALL_CUE_KEYS if keys[k])
+        stopped has to be let go and pressed again.  And not before the tip has been there to see."""
+        held = frozenset(k for k in self._ALL_ACTION_KEYS if keys[k])
         self._held_at_freeze &= held
         fresh = held - self._held_at_freeze
         action = self.frozen.action
+        if self.frozen_frames < LESSON_LOOK_FRAMES:
+            return False
         if action == 'holdback':
-            return bool(keys[pygame.K_LEFT])
+            return pygame.K_LEFT in fresh
         if action == 'trap':
             return bool(keys[pygame.K_LEFT]) and bool(fresh & set(self.THROW_KEYS))
         if action == 'dash' and self.player.can_trap and keys[pygame.K_LEFT]:
@@ -10535,11 +10570,9 @@ class TutorialSim(SimCore):
                                    ('breakthrough', 'here'): 'breakthrough', ('jump', 'shot'): 'dodge_shot',
                                    ('holdback', 'bomb'): 'dodge_bomb', ('shoot', 'phantom'): 'stun',
                                    ('dash', 'tell'): 'perfect', ('trap', 'phantom'): 'jam', ('trap', 'mark'): 'aim'}
-    PLACED_MOMENTS = frozenset({'here', 'strip', 'apex'})
 
-    def _meet_early(self, keys):
-        """Cues met before their pause: their move done once already, or, for one at a place on the
-        street, under way as the runner reaches it.  Said ahead, done: the world need not stop."""
+    def _pass_by(self):
+        """Cues seen before being sent back, and their move done since: the world need not stop for them again."""
         if self.section >= len(tut.COURSE):
             return
         at = self.player.world_x - tut.section_start(self.section)
@@ -10547,7 +10580,7 @@ class TutorialSim(SimCore):
             if cue in self._fired or not cue.at <= at < tut.cue_until(self.section, cue):
                 continue
             need = self.CUE_TEACHES.get((cue.action, cue.when))
-            if (need and self.done[need] > 0 and cue not in self._ask_again) or (cue.when in self.PLACED_MOMENTS and self._already_doing(cue, keys)):
+            if need and self.done[need] > 0 and cue in self._shown and cue not in self._ask_again:
                 self._fired.add(cue)
 
     def step(self, dt, keys):
@@ -10562,18 +10595,19 @@ class TutorialSim(SimCore):
             return self._go_back()
         self._note_presses(keys)
         self.player.pace = tut.pace(self.section)
-        self._meet_early(keys)
+        self._pass_by()
         if self.frozen is None:
             cue = self._cue_due()
-            if cue is not None and self._already_doing(cue, keys):
+            if cue is not None and self._already_doing(cue):
                 self._fired.add(cue)                # done before it had to be asked: no pause
                 cue = None
             if cue is not None:
                 self.frozen, self.frozen_frames = cue, 0
                 self._fired.add(cue)
+                self._shown.add(cue)
                 if cue.when == 'held':
                     self.holding = None             # the wait says what to do now, not LET GO
-                self._held_at_freeze = frozenset(k for k in self._ALL_CUE_KEYS if keys[k])
+                self._held_at_freeze = frozenset(k for k in self._ALL_ACTION_KEYS if keys[k])
                 events = self._still()
                 events['tutorial'] = 'wait'
                 return events
@@ -10601,8 +10635,13 @@ class TutorialSim(SimCore):
             p._jump_consumed = p._dash_held = False     # of while nothing moved, the runner never saw it come up
             p._shoot_held, self._trap_keys = 0, frozenset()
             self._carried = LESSON_JUMP_FRAMES if cue.action == 'jump' else 0
+            # what was down as it stopped, and still is, is let go of first; slowing down goes on as it was
+            self._deaf = frozenset(k for k in self._deaf | self._held_at_freeze - {pygame.K_LEFT} if keys[k])
+            if cue.action in ('trap', 'holdback'):
+                self._deaf -= {pygame.K_LEFT}
             if cue.action == 'holdback':
                 self._begin_hold(cue)
+        keys = self._heard(keys)
 
         p, e = self.player, self.enemy
         s = tut.COURSE[self.section]
@@ -10698,7 +10737,7 @@ class TutorialSim(SimCore):
             self.met_at = at
         if self.needs_met() and at >= self._clears_at() and (p.on_ground or s.chase):
             return self._clear(events)
-        if at >= s.length:                         # the end, with something not yet done
+        if at >= s.length and not self.needs_met():     # the end, with something not yet done (done, in the air: it clears on landing)
             missing = next(k for k, n in s.needs if self.done[k] < n)
             back = s.need_at.get(missing, tut.RESPAWN_AT)
             self.failing = ['missed', at, p.world_x, p.y - p.height // 2, 1]

@@ -305,6 +305,16 @@ def last_obstacle_end(i):
     return max(ends, default=RUNWAY)
 
 
+def past_all_before(i, offset, at):
+    """Is *at* past everything in section *i* that comes before *offset*?  Then the street to it is empty."""
+    return all(at > off + _EXTENT.get(kind, lambda a: 40)(args)
+               for kind, off, *args in COURSE[i].pieces if kind in OBSTACLE_KINDS and off < offset)
+
+
+# The section a second jump in the air is taught in
+DOUBLE_JUMP_AT = next(i for i, s in enumerate(COURSE) if any(c.when == 'apex' for c in s.cues))
+
+
 def cue_until(i, cue):
     """Where *cue* in section *i* stops waiting for its moment.  One at the street ('here',
     'apex') is for the obstacle in front of it: reach that without the moment coming -- done

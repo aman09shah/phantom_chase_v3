@@ -12,7 +12,7 @@ import random
 
 import pygame
 
-from phantom_chase import districts, glyphs, hud, hunt, versus, versus_game
+from phantom_chase import districts, glyphs, hud, hunt, ready, versus, versus_game
 from phantom_chase.hud import NEON_YELLOW
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
@@ -89,11 +89,7 @@ MOVES = (('dash', "DASH", hud.DASH_COLOUR, "Lunge, and catch it"),
          ('phase_shift', *TRICKS['phase_shift'], "Under the street, and up"),
          ('ambush', *POWERS['ambush'], "Come at it from ahead"),
          ('split', *POWERS['split'], "A second you hunts it too"))
-# Worn over your head, those that are ready, each always in its own place: (move, degrees round you)
-WORN = {'shoot': 186, 'ambush': 212, 'split': 238, 'phase_shift': 264, 'rage': 290, 'stealth': 316}
-WORN_PX, WORN_AT = (28, 38), 78         # how large, and for the moment's; and how far from your middle
-WORN_IN = 14                            # frames one takes to come in
-NOT_YET_FRAMES = 40                     # pressed too soon, how long it has yet is shown in its place for this long
+BEST_HELD = 30                          # frames the move that stands out stays so while it is ready: time to read it and press it
 SLOT_NAMES = {'phase_shift': "PHASE"}    # on its slot in the HUD, which is narrow
 # The keys and the pad's controls a move takes when its own is the player's for something else
 SPARE_KEYS = (pygame.K_q, pygame.K_e, pygame.K_r, pygame.K_c, pygame.K_v, pygame.K_z, pygame.K_x, pygame.K_t, pygame.K_g)
@@ -140,7 +136,11 @@ def build_hunt(pa):
 
     class HuntGame(VersusGame):
         # The run's own pause menu and end card, row for row
-        PAUSE_ITEMS = (('resume', "RESUME"), ('again', "RESTART"), ('moves', "MOVE LIST"), ('settings', "SETTINGS"), ('menu', "MAIN MENU"))
+        @property
+        def PAUSE_ITEMS(self):
+            return (('resume', "RESUME"), ('again', "RESTART"), ('moves', "MOVE LIST"), ('ready', f"ABILITIES: {dict(ready.LOOKS)[self.ready_look]}"),
+                    ('settings', "SETTINGS"), ('menu', "MAIN MENU"))
+
         RESULT_ITEMS = (('again', "HUNT AGAIN"), ('menu', "MAIN MENU"))
         SIM_KEY = {**{move: codes[0] for move, codes in hunt.KEYS.items()}, **pa.DEFAULT_BINDINGS}
 
@@ -173,6 +173,7 @@ def build_hunt(pa):
             self._ready_at = {}                     # move: the tick it came back
             self._was_ready = set(hunt.MOVES)
             self._not_yet = {}                      # move: the tick it was last pressed too soon
+            self._stood_out = None, 0               # the move that stands out, and since when
             self._face = None
             self._trick_ran, self._trick_on = (None, 0), None
             self._wash = self._cleared = 0
@@ -457,54 +458,51 @@ def build_hunt(pa):
                 p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle = was
             return body
 
-        def _draw_worn(self, screen, e, cam_x):
-            """What you can do now, worn where you look: a line round you while your DASH is ready, as the droid has
-            one for its own (yours is red), and over your head each other move that is.  The one that best beats what the droid can do
-            this moment stands out, with its button.  One you are in stays until it is over, running down."""
-            if self.vs != PLAYING or e.buried or e.stunned > 0 or e.gone or self._dive is not None and self._tick - self._dive[0] < PLUNGE_FRAMES:
+        @property
+        def ready_look(self):
+            """How what is ready is shown (ready.LOOKS)."""
+            look = self.settings.get('hunt_ready')
+            return look if look in dict(ready.LOOKS) else ready.LOOKS[0][0]
+
+        def _best(self, e, p):
+            """The one move to stand out: what best beats the droid now, not changing its mind every frame."""
+            answers = hunt.answers(e, p)
+            move, since = self._stood_out
+            best = next(iter(answers), None)
+            if best != move and (move is None or not hunt.ready(e, move) or self._tick - since > BEST_HELD):
+                self._stood_out = best, self._tick
+            return self._stood_out[0]
+
+        def _draw_ready(self, screen, e, p, cam_x):
+            """What you can do now, where you look: see ready.py."""
+            if self.vs != PLAYING or self._dive is not None and self._tick - self._dive[0] < PLUNGE_FRAMES:
                 return
-            answers = hunt.answers(e, self.sim.seats[1].player)
-            answers = {*answers[:1], *[move for move in answers if move in MOVE_HOW][:1]}      # the best, and the best ability: no more
+            look, moves, best = self.ready_look, self.hud_moves(), self._best(e, p)
+            late = {move: self._tick - at for move, at in self._not_yet.items() if not hunt.ready(e, move)}
+            if look == 'dial':                      # it never goes: that is what makes it a place to glance at
+                ready.draw_dial(screen, moves, best, late, self._key_at(screen))
+                return
+            if e.buried or e.stunned > 0 or e.gone:
+                return
+            if look == 'sight':
+                if e.fleeing <= 0:                  # hunted, it is not in your sights
+                    ready.draw_sight(screen, moves, best, late, self._key_at(screen), (p.world_x - cam_x, p.y - p.height / 2))
+                return
             x, y = (e.drawn_at() if e.glide is not None else (e.world_x, e.y))
             x, y = x - cam_x, y - e.height / 2
-            if hunt.ready(e, 'dash'):
+            if hunt.ready(e, 'dash'):               # a line round you, as the droid has one for its own
                 box = pygame.Rect(int(x) - 31, int(y) - 36, 62, 66)
                 gfx.rect(screen, INK, box.inflate(4, 4), 6, border_radius=16)
-                gfx.rect(screen, WHITE if 'dash' in answers and self._tick // 5 % 2 else RED, box, 3, border_radius=14)
-            for move, name, colour, _ in MOVES:
-                if move == 'dash':
-                    continue
-                a = math.radians(WORN[move])
-                at = x + WORN_AT * math.cos(a), y + WORN_AT * math.sin(a)
-                since = self._tick - self._not_yet.get(move, -999)
-                if move == e.current_ability:
-                    self._draw_running(screen, move, colour, at, e)
-                elif hunt.ready(e, move):
-                    hot = move in answers
-                    k = min(1.0, (self._tick - self._ready_at.get(move, -999)) / WORN_IN)
-                    size = WORN_PX[hot] * (1 + 0.9 * (1 - k) ** 2) + (2 * math.sin(self._tick / 5) if hot else 0)
-                    if k < 1:
-                        gfx.circle(screen, colour, at, int(WORN_PX[0] / 2 + 26 * k), max(1, int(5 * (1 - k))))
-                    hud.blit_centred(screen, hud.badge(move, round(size / 2) * 2, colour, hot), at)
-                    if hot:
-                        r = WORN_PX[1] / 2 + 13
-                        spot = pygame.Rect(0, 0, 60, 20)
-                        spot.center = at[0] + r * math.cos(a), at[1] + r * math.sin(a)
-                        self._draw_key(screen, move, spot, 20)
-                elif since < NOT_YET_FRAMES:        # pressed too soon: how long, or how much of the meter there is
-                    secs = hunt.clocks(e)[move] / 60
-                    words = f"{math.ceil(secs)}" if secs > 0 else f"{int(100 * hunt.charges(e)[move])}%"
-                    surf = outlined(words, 30, hud.mix(colour, WHITE, 0.45), alpha=255 * min(1.0, 2 - 2 * since / NOT_YET_FRAMES))
-                    hud.blit_centred(screen, surf, (at[0] + (4 * math.sin(since * 1.6) if since < 12 else 0), at[1]))
+                gfx.rect(screen, WHITE if best == 'dash' and self._tick // 5 % 2 else RED, box, 3, border_radius=14)
+            ready.draw_mark(screen, moves, best, late, self._key_at(screen), (x, y))
 
-        def _draw_running(self, screen, move, colour, at, e):
-            """The ability you are in, in its place, a ring round it running down."""
-            hud.blit_centred(screen, hud.badge(move, WORN_PX[1], colour, False), at)
-            left = min(1.0, e.ability_timer / max(1, self._trick_whole(e)))
-            n, r = 24, WORN_PX[1] / 2 + 5
-            points = [(at[0] + r * math.sin(2 * math.pi * left * i / n), at[1] - r * math.cos(2 * math.pi * left * i / n)) for i in range(n + 1)]
-            gfx.lines(screen, INK, False, points, 7)
-            gfx.lines(screen, WHITE, False, points, 4)
+        def _key_at(self, screen):
+            """How ready.py draws a move's button: not under the pause menu's own, nor when the plate over the droid has it."""
+            def draw(move, spot, most):
+                cued = self.ready_look != 'dial' and self._cue[1] == move and self._tick - self._cue[0] <= 2
+                if not self.paused and not cued:
+                    self._draw_key(screen, move, spot, most)
+            return draw
 
         def _draw_edge(self, screen, p, cam_x, rgb):
             """Its dash is ready, worn where you look: a bright line round it.  None, and it cannot dash clear."""
@@ -593,6 +591,10 @@ def build_hunt(pa):
                 self.start_match()
             elif what == 'moves':
                 self.page_up = True
+            elif what == 'ready':                   # the next way of showing them, seen behind the menu at once
+                looks = [look for look, _ in ready.LOOKS]
+                self.settings['hunt_ready'] = looks[(looks.index(self.ready_look) + 1) % len(looks)]
+                self._save()
             elif what == 'settings':
                 self.open_settings(pa.STATE_PAUSED)
             else:
@@ -711,7 +713,7 @@ def build_hunt(pa):
                 sim.cyber_gun.draw(screen, cam_x, t)
             if sim.heli_bomber is not None:
                 sim.heli_bomber.draw(screen, cam_x, t)
-            self._draw_worn(screen, e, cam_x)
+            self._draw_ready(screen, e, p, cam_x)
             if not self.paused:                     # its words would be read through the menu's
                 self._draw_marks(screen, cam_x)
             self._draw_droid(screen, p, cam_x)
@@ -856,7 +858,9 @@ def build_hunt(pa):
             key, words = text_surface(self._button(0, action), 24, WHITE), text_surface(said, 26, colour)
             w = key.get_width() + words.get_width() + 34
             left, top = max(12, min(WIDTH - 12 - w, x - w / 2)), max(130, y - 34)
-            far = WORN_AT + WORN_PX[1]              # clear of what you wear over your head, too
+            far = ready.MARK_UP + ready.MARK_PX if self.ready_look == 'mark' else 34         # clear of the mark over your head, too
+            if self.ready_look == 'sight':          # over the sight round it
+                top -= 64
             you = pygame.Rect(int(e.world_x - self.camera.get_x()) - far, int(e.y) - e.height // 2 - far, 2 * far, far + e.height // 2 + 4)
             top = clear_of(you, pygame.Rect(left, top, w, 34))
             gfx.blit(screen, alpha_rect(int(w), 34, (8, 8, 20, 220), 8), (left, top))
@@ -957,10 +961,10 @@ def build_hunt(pa):
             tags = (("HUNT", RED), (self.level.upper(), self.DIFFICULTY_RGB.get(self.level, CYAN)))
             effects = self._hud_threats() if self.vs == PLAYING else []
             self._hud_layout = hud.draw_hunt(
-                screen, self.hud_moves(), sim.enemy.stunned > 0 and not self._hold and self._why is not None,
+                screen, self.hud_moves() if self.ready_look != 'dial' else (), sim.enemy.stunned > 0 and not self._hold and self._why is not None,
                 (max(0, p.health), p.max_health, min(1.0, seat.super_charge / SUPER_CHARGE), lost if lost < 1 else None, self._droid_face(p)),
                 (f"{sim.rules.got(sim):,} m", self.rank_words()), tags, effects, RED, t)
-            for move in hunt.MOVES:
+            for move in hunt.MOVES if self.ready_look != 'dial' else ():
                 self._draw_key(screen, move, self._hud_layout.rects[f'key_{move}'])
             self._says = [s for s in self._says if self._tick - s[0] < SAY_S * 60]
             for at, words, colour, px, under, _ in self._says if not self.paused else ():

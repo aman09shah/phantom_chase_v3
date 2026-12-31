@@ -1494,6 +1494,9 @@ def hunt_moves_rect(n):
 def draw_hunt_moves(surf, moves, spine, held, out):
     """The Phantom's moves.  *held*: stunned, none of them answers, and the plate says so as it says a hit.
     Where each one's button goes is left in *out* ('key_dash'...), for whoever knows the controls."""
+    if not moves:                                   # shown elsewhere (ready.py): the tags go up to the top
+        out.rects['left'] = pygame.Rect(LEFT_X, TOP - STRIP_GAP, 0, 0)
+        return
     box = hunt_moves_rect(len(moves))
     out.rects['left'] = box
     plate(surf, box, PLATE, 10, (*NEON_RED, 255) if held else EDGE, 3 if held else 2)

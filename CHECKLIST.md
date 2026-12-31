@@ -50,9 +50,20 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#87 HUNT: a better way than marks over the Phantom to show what is ready**: being worked on, said 31 Dec
+- [ ] **#87 HUNT: a better way than marks over the Phantom to show what is ready**: three built to choose from, said 31 Dec
   - Asked: one small mark over the Phantom is a nice idea, but stacked up they look bad, like part of its body following it about. Something along those
     lines but better, maybe a HUD design. "Let's experiment."
+  - Done (this commit): the stack of marks is gone. There are three ways instead, and HUNT's pause menu has a row that changes between them
+    (ABILITIES), with the hunt behind the menu changing at once. It keeps the one you leave it on.
+    - **ONE MARK** (what you start with): one mark over the Phantom, never two. It is the move to use right now, with its button. The red line
+      round you still means DASH is ready. It goes under the Phantom when you are high up, so it is not over the distance.
+    - **DIAL**: all seven as round pictures in the dark of the road, just under the chase, with no words. Ready is in colour, one coming back has a ring
+      filling, and the move to use right now is larger. The row at the top left goes, so there is one place to look.
+    - **SIGHT**: a ring round the droid, a piece of it for each move, lit when ready, and the one mark beside it.
+    - In all three, the ability you are in runs down in a ring, and one pressed too soon shows the seconds it needs.
+    - The move to use now changed too quickly to read: about a third lasted under a third of a second. It now holds for half a second while it is ready.
+  - Mine to say: I would keep ONE MARK. The DIAL shows the most, but it is at the bottom of the screen, where the old row took your eyes off the game.
+  - [ ] Check: a hunt with each. Which one tells you what is ready without looking away? Or which parts of them, put together?
 
 - [ ] **#85 HUNT gives no reason to use an ability**: built, to be played, said 31 Dec
   - Asked: "I don't even have the motivation or the incentive to use an ability of the Phantom."

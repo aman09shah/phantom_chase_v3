@@ -53,6 +53,27 @@ def test_a_bomb_marks_the_surface_the_player_runs_on_not_a_ledge_above():
     assert heli.bombs[0].target_y == game.GROUND_Y
 
 
+def test_the_searchlight_is_on_the_road_the_bomb_is_about_to_hit():
+    """Lit only as its bay opens, and on the spot itself, through a dash that ends as it lets go."""
+    player, heli = game.Player(), game.HeliBomber()
+    player.world_x, player.y = 1000.0, float(game.GROUND_Y)
+    heli.appear_time, street = 0.0, [game.Platform(0, game.GROUND_Y, 90000, 150)]
+    lit, last = {}, int(60 * heli.drop_interval(0))
+    for tick in range(last + 30):
+        player.vx = 14.0 if last - 70 < tick < last - 25 else 5.0
+        player.world_x += player.vx
+        heli.update(tick / 60, player, 0.0, NullParticles(), NullSound(), platforms=street)
+        lit[tick] = heli.lit
+        if heli.bombs:
+            break
+    bomb = heli.bombs[0]
+    assert lit[tick] == (bomb.target_x - player.world_x, bomb.target_x, bomb.target_y)
+    assert abs(lit[tick - 1][1] - bomb.target_x) < bomb.blast_radius / 4
+    assert sum(1 for spot in lit.values() if spot) == pytest.approx(60 * game.HELI_DOORS_OPEN_S, abs=3)
+    steps = [abs(lit[t + 1][0] - lit[t][0]) for t in lit if lit[t] and t + 1 < tick]
+    assert max(steps) < 0.25 * 9 * game.HeliBomb.FALL_FRAMES          # it swings to a dash's end, and does not jump there
+
+
 # ---- spikes ------------------------------------------------------------------------------
 
 def _sim():

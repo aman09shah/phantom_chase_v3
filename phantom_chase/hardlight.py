@@ -73,6 +73,30 @@ def soft_dot(r, rgb):
     return surf
 
 
+BEAM_ROW = 2                    # how tall the strips a searchlight is made of are
+
+
+@functools.lru_cache(maxsize=1024)
+def beam_row(w, rgb):
+    """One strip across a searchlight, soft at both ends, black outside it: blit it added."""
+    surf = d.surface((w, BEAM_ROW))
+    rows, cols = pygame.Surface.get_height(surf), pygame.Surface.get_width(surf)
+    edge = max(1, cols // 3)
+    for i in range(edge):
+        pygame.Surface.fill(surf, tuple(int(c * (i + 1) / edge) for c in rgb), (i, 0, cols - 2 * i, rows))
+    return surf
+
+
+def searchlight(dest, top, foot, r, rgb, k):
+    """A beam from *top* down to a pool of light *r* to each side of *foot*, at strength *k*."""
+    (x0, y0), (x1, y1) = top, foot
+    n = int((y1 - y0) // BEAM_ROW)
+    for i in range(n):
+        f = i / n
+        w = 2 * round(5 + (r - 5) * f)
+        add(dest, beam_row(w, mul(rgb, k * (0.20 + 0.30 * f))), (x0 + (x1 - x0) * f - w / 2, y0 + i * BEAM_ROW))
+
+
 @functools.lru_cache(maxsize=8)
 def circuit_tile(acc):
     """A strip of traces and pads for the road, built once and scrolled with it."""

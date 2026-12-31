@@ -5022,6 +5022,7 @@ class HeliBomb:
 
 
 HELI_DOORS_OPEN_S, HELI_DOORS_SHUT_S = 0.7, 0.4      # how long its belly takes to open before a bomb, and to shut after
+HELI_LIGHT_OUT_S = 0.25                             # ...and its searchlight to go out, once the bomb's ring is there
 
 
 class HeliBomber:
@@ -5042,6 +5043,7 @@ class HeliBomber:
         self.body_bob = 0.0
         self._difficulty = 0
         self.due, self.since = float('inf'), float('inf')      # seconds to its next bomb, and since its last
+        self.lit = None                # what its searchlight is on: [how far ahead of the player, world x, y]
         self.screen_x = float(HELI_SCREEN_X)   # where it flies on the screen; world_x follows (place)
 
     def update(self, game_time, player, cam_x, particles, sound, difficulty=0, platforms=()):
@@ -5085,6 +5087,14 @@ class HeliBomber:
         elif self.since < float('inf'):
             self.since = time_since_drop
         self.due = drop_interval - time_since_drop
+        if self.due <= HELI_DOORS_OPEN_S:
+            # Lit before it is bombed.  It swings with a dash or a stop, and does not jump
+            x, y = self._target(player, platforms)
+            ahead, _, was = self.lit if self.lit else (x - player.world_x, x, y)
+            ahead += (x - player.world_x - ahead) * 0.2
+            self.lit = (ahead, player.world_x + ahead, was + (y - was) * 0.2)
+        elif self.since > HELI_LIGHT_OUT_S:
+            self.lit = None
 
         # Update bombs
         for bomb in self.bombs[:]:
@@ -5110,14 +5120,19 @@ class HeliBomber:
             return float('inf')
         return self.drop_interval(difficulty) - (game_time - self.drop_timer)
 
-    def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
-        """Bomb the spot the player will reach in HeliBomb.FALL_FRAMES at their current
-        speed, on the highest surface there that is not above their feet."""
+    @staticmethod
+    def _target(player, platforms):
+        """The spot the player will reach in HeliBomb.FALL_FRAMES at their current speed, on
+        the highest surface there that is not above their feet."""
         speed = max(player.vx, player.scroll_speed)   # vx is 0 for a frame against a wall
         target_x = player.world_x + speed * HeliBomb.FALL_FRAMES
         tops = [pl.y for pl in platforms
                 if pl.x <= target_x <= pl.x + pl.width and pl.y >= player.y - 40]
-        target_y = min(tops) if tops else GROUND_Y
+        return target_x, min(tops) if tops else GROUND_Y
+
+    def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
+        target_x, target_y = self._target(player, platforms)
+        self.lit = (target_x - player.world_x, target_x, target_y)
         self.bombs.append(HeliBomb(self.world_x, self.y + 15, target_x, target_y))
         sound.play('shoot')
         particles.emit(self.world_x, self.y + 15, 6, NEON_ORANGE,
@@ -5139,6 +5154,14 @@ class HeliBomber:
             return
         # A gunship, bombs under its wings.  The bay in its belly opens on a red light before a bomb, and shuts after it
         doors = max(1 - self.due / HELI_DOORS_OPEN_S, 1 - (self.since - 0.25) / HELI_DOORS_SHUT_S)
+        if self.lit:
+            # Its searchlight, on the stretch of road it is about to bomb: the bomb's own ring takes over from it
+            lamp = min(1.0, 3 * (1 - self.due / HELI_DOORS_OPEN_S)) if self.due <= HELI_DOORS_OPEN_S else 1 - self.since / HELI_LIGHT_OUT_S
+            if lamp > 0:
+                hl.searchlight(surface, (x + 12, y + 16), (self.lit[1] - cam_x, self.lit[2]), BOMB_BLAST_RADIUS, hl.DANGER, lamp)
+                if not any(bomb.falling for bomb in self.bombs):
+                    pool = hl.marker_ring(BOMB_BLAST_RADIUS, hl.VIOLET, 0)     # its ring, before it is counting
+                    gfx.blit(surface, pool, (self.lit[1] - cam_x - BOMB_BLAST_RADIUS - 2, self.lit[2] - BOMB_BLAST_RADIUS // 4 - 2))
         threat_art.put(surface, threat_art.part('heli', doors), x, y)
         threat_art.put(surface, threat_art.frame('rotor', int(t * 60) % threat_art.SHEETS['rotor'][2]), x, y)
         if doors > 0:

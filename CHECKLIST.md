@@ -25,7 +25,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | **A** | **The repo and the filing** | | |
 | 1 | #59 The public repo still shows a private detail in old commits | You, later | Put off on 31 Dec |
 | 2 | #50 What the public repo shows | You (decide) | This list and your commit email are visible |
-| 3 | #45, #46 Submit the IPR filing, NOC signed | You | Built and waiting |
+| 3 | #45, #46 Submit the IPR filing, NOC signed | Done, sent | |
 | **B** | **Needed for the update** | | |
 | 4 | #51 "Out of memory" crash on pause | Done 25 Dec | |
 | 5 | #52 Enter does nothing on the main menu and on pause | Done 25 Dec | |
@@ -52,16 +52,9 @@ Clearing up: #38.
 
 - [ ] **#94 Your notes on HUNT, after playing it again**: WAITING ON YOU, said 1 Jan
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
-  - To do: remind you on 2 Jan.
+  - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#93 Take the current characters and colour skins out of the game**: done 1 Jan
-  - Asked: scrap all of the current ones; they were only put in for the copyright build (#44).
-  - Done (this commit): the nine characters, the nine colour skins, their pictures and the tools that made them are gone, and the LOCKER has the blaster
-    looks only. The droid stays as the runner until a new design is picked (#92). The nine feats stay on CHALLENGES. A save that wore one is the droid again.
-  - They are still in the version the filing describes, `a30b4d3`, which stays in the history on GitHub.
-  - Check: if the filing is not sent yet, nothing in it has to change, but someone who opens the link sees today's game, not that version.
-
-- [ ] **#92 New character designs, for the droid and for the Phantom**: six designs to look at, none of them in the game yet, asked 1 Jan
+- [ ] **#92 New character designs, for the droid and for the Phantom**: the first six not liked; a second round IN PROGRESS, asked 1 Jan
   - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
     Free to use references from the internet and any tools.
   - Done: three droids and three Phantoms, modelled in 3D and drawn in flat steps with a dark outline. Each has a card with a run, its other poses, and itself in
@@ -73,17 +66,23 @@ Clearing up: #38.
     - The Phantoms have a thin red edge, because without it they were lost against the dark towers at their real size.
   - My pick: the Fugitive and the Mask. The Hound is the weakest: it is the furthest from today's Phantom, and least readable small.
   - They are poses, not animations. A picked one still has to be animated and watched in a real run before it goes in.
-  - Check: pick one of each, or say what to mix, change or drop.
+  - Said, 1 Jan: none of them liked. Two sheets of ideas you made earlier given as inspiration; you really like the **Shadow Runner**: a hooded, masked runner in
+    dark clothes with a glowing scarf, straps, belt and arm guards. The key is that it suits the theme, in look and in feel. A recommendation, not to be
+    followed to the word: better decisions are mine to make. (The sheets are in `phantom_chase_iterations/37-shadow-runner/references`.)
 
-- [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: my opinion given, your decision, said 1 Jan
+- [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: a searchlight built, to be played, said 1 Jan
   - Said: this has been so from the start. Every other hazard is in another part of the screen, so during a run you never look at them. Not sure they should be
     brought more to the attention, because that might spoil the gameplay.
   - My opinion: leave the two where they are, and do not make them louder. You are right to look at the street, and what you must react to is already there: the
     gun's line and closing mark are on the droid, and the bomb's ring is on the road. What is missing is the link between that ring and the helicopter.
   - What I would try: a searchlight. For the 0.7 s its bay is open, a soft red beam from the helicopter lights the stretch of road it is about to bomb, and the
     ring takes over from it. The helicopter is then noticed from the road up, and you get a little more warning. The gun needs nothing.
-  - A mock-up is in `phantom_chase_iterations/36-heli-bomber/idea-searchlight-mock-up.png`. Not built.
-  - Check: build the searchlight to try, or leave it as it is?
+  - A mock-up is in `phantom_chase_iterations/36-heli-bomber/idea-searchlight-mock-up.png`.
+  - Said, 1 Jan: build it.
+  - Done (this commit): as its bay opens, 0.7 s before a bomb, a soft red beam lights the stretch of road it is about to hit, as wide as the blast. It follows
+    you if you dash or slow down. When the bomb drops the beam goes out and the bomb's own ring carries on. In RUN, HUNT and VERSUS. When and where bombs
+    fall has not changed.
+  - Check: do you notice the helicopter now, without it getting in the way?
 
 - [ ] **#89 The Phantom's tutorial needs a complete rework**: played 1 Jan, "rest is fine"; its pacing fixed 1 Jan, to be played
   - Asked: LEARN THE PHANTOM was "really bad from before": a mess, not understandable, very confusing. A complete rework, in the same way as #90.
@@ -210,51 +209,6 @@ Clearing up: #38.
     - VERSUS and LEARN THE PHANTOM have the same pause menu, and VERSUS's buttons are the menus' own.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
-
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the cities are done ("fantastic"); the Cyber Gun and the bomb are good; the Heli Bomber has a third design to be looked at, said 1 Jan
-  - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
-  - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
-  - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
-    - It is in RUN, HUNT and VERSUS, and behind the pause.
-    - Four rows of towers at different distances, with lit windows, neon signs, blinking roof lights and a few far cars. The same city by night and by
-      day, and it turns from one to the other as you run.
-    - No darker than before, by night or by day (a test holds that). Under the street it stays dark, so a pit still looks like a pit.
-    - The droid, the Phantom, ledges, coins and every trap are as they were. A few white and grey words over the bright day sky got a dark edge or a
-      lighter grey so they can be read.
-    - At 300 m it fades into The Stacks, which still has the old look, so both can be compared in one run.
-    - You still see The Stacks' water towers coming up ahead before you reach it.
-    - Timed in real runs at full-screen size: Neon Row now takes less time to draw than the old look did. The first try dropped frames as the sun moved
-      and at the 300 m fade; both are fixed.
-    - `tools/make_run_city.py` paints it; the pictures add 0.9 MB to the game.
-  - Said 31 Dec, having seen Neon Row: "looks pretty impressive, go ahead with the rest."
-  - Done (this commit): the other four, each built its own way and not Neon Row in new colours. All by night and by day, in RUN, HUNT and VERSUS.
-    - **The Stacks:** homes piled on homes, with water tanks, aerials, washing and strings of lamps, under a pink and purple sky.
-    - **The Foundry:** sawtooth halls, chimneys with smoke, tanks and cranes, lit orange from the furnaces.
-    - **Skyway:** slim glass towers with decks round them, and a road hung from cables, in open blue.
-    - **Blackout:** broken towers you can see the sky through, dead signs, and a few green lamps still on.
-    - **Where two districts meet**, the next one's towers now come up among the last one's before you get there, then the sky turns. No building is cut in two.
-    - All five are brighter than the old look was, by night and by day (a test holds that). The old box city is gone.
-    - Timed in real runs at your screen's size: about 7 ms a frame, and 12 ms while one sky turns into the next, of the 16.7 there are. The city takes up to
-      275 MB of memory there, near a border, where two are held.
-  - Done (this commit): **the Cyber Gun and the Heli Bomber**, modelled in 3D in Blender and turned into pictures. In RUN and HUNT; VERSUS has the Heli Bomber.
-    - **The Cyber Gun** is a rail cannon at the edge of the screen. As it charges its rails part and light up from the back, its fins open, and it turns from
-      violet to red. A shot throws it back.
-    - **The Heli Bomber** is an armoured helicopter. Its belly opens 0.7 s before a bomb drops, so you can see one coming.
-    - **The bomb** is a real bomb that tips over as it falls, and **the blast** is fire and smoke in place of flat orange circles.
-    - What they do has not changed: same timing, same damage, same reach. The marks on the street are the same too.
-    - They add about 1 ms to a frame at your screen's size, and 1.4 MB to the game. `tools/threats/make.py` rebuilds them.
-  - Said, having seen them: the cities "look fantastic". The Heli Bomber and the Cyber Gun are "okay. They seem a little too much. Maybe try something
-    different. We'll keep this one as a draft."
-  - Done (this commit): **a second design, much plainer**, shaded in flat steps with a dark outline, the way the droid and the characters are drawn.
-    - **The Cyber Gun** is an eye in the air: a dark ball, one lens, one ring. As it charges the ring comes forward, closes on the lens and turns from violet to red.
-    - **The Heli Bomber** is a small dark helicopter with one red light. Its belly glows red just before a bomb.
-    - The blast is as it was. The first design is kept, with its source, in `phantom_chase_iterations/31-cyber-gun-heli-bomber/draft-1-source`.
-  - Said, having seen it, 1 Jan: the Cyber Gun is good, and so is the bomb. The Heli Bomber looks like a plain, fun, cartoon helicopter, not a chopper that
-    drops bombs. (That neither is noticed in a run is #91.)
-  - Done (this commit): **a third Heli Bomber**, a gunship in the same plain drawn look: two canopies in steps, a gun under its nose, bombs with red rings hanging
-    under its wings, a swept tail. The bay in its belly opens on a red light 0.7 s before a bomb, as before. What it does has not changed.
-  - The second one is kept, with its source, in `phantom_chase_iterations/36-heli-bomber/second`.
-  - Check: does it look like something that has come to bomb you?
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.
@@ -774,16 +728,6 @@ Clearing up: #38.
     - The Report and Source still give the college as the "Address of Authors and Owners", as the example does. The professor only asked for it to come off the Manual.
   - **Check:** look at the three PDFs, then ask ma'am about the link.
 
-- [ ] **#46 The institute's NOC for the IPR filing**: NEEDS YOU (look, then get it signed), asked 2 Dec
-  - **Asked:** you added an institute NOC reference document given by the professor. Make the changes in it for our project.
-  - **Done:** `ipr/phantom_chase_filing/Institute_NOC_Phantom_Chase.docx`, with a PDF copy beside it. The reference is untouched. The layout, wording and signature block are the reference's own. Changed:
-    - **The work:** "PHANTOM CHASE: NEURAL HUNTER" (it was another team's project).
-    - **Department:** Computer Science and Business Systems (it was Computer Engineering).
-    - **People:** as the filing names them. You: Student, Author and Owner. Ms. Neha Mahajan (her surname added) and Dr. Amarsinh V. Vidhate: Faculty, Guide. Their columns now line up with tab stops; before, runs of spaces left them ragged.
-    - **The sentences:** "developed by the following student, under the guidance of the following faculty", and "in favor of the above applicant, who has developed the software under the guidance of the above faculty". The reference had several applicants.
-    - **Dates:** the reference's date (18/09/2026) is removed. Both date lines are left blank for the office to fill in, as its "Dated:" line already was.
-  - **Check:** get it signed. You said on 2 Dec to keep the guides as "Guide".
-
 - [ ] **#47 One name for the game everywhere**: NEEDS YOU (look), asked 2 Dec
   - **Asked:** the game is called "Phantom Chase: Infinite Runner" in some places and "Phantom Chase: Neural Hunter" in others. Make it the same everywhere.
   - **Done:** `a30b4d3`. The name is **Phantom Chase: Neural Hunter**, as on the window, the app's file details and all the IPR documents. "Infinite Runner Edition" was left in three places, and it is gone from all of them: the first line of `phantoms_assasin.py`, the line the game prints when it starts, and the README's heading.
@@ -793,39 +737,6 @@ Clearing up: #38.
       - "an infinite runner" in a sentence says what kind of game it is. It isn't a name.
     - The old snapshot `phantom_chase_ipr_snapshot_6fb4657` (about 100 MB, with its test build) isn't used any more. It's added to #38.
   - **Check:** say if you'd rather the main menu or the Store showed the full name. The Store's name is changed in Partner Center, and only you can do that.
-
-- [ ] **#45 All three IPR documents ready to submit**: NEEDS YOU (read, then submit), asked 2 Dec
-  - **Asked:** the PIN code goes on your address. The Manual looked poorly formatted last time. Do a very thorough check of all three documents (Report, Manual, Source Code), so they're ready to submit with no errors at all.
-  - **Done** (the PDFs are not committed, as always). Pages now: Report 26, Manual 33, Source Code 561.
-    - **Address:** yours is the home address you gave, now with its PIN code (kept in ipr/ only). Page 1 of the Report and the Source Code gives the addresses as a table: your row, and one row for both guides with the college's address.
-    - **What made the Manual look bad, fixed:**
-      - A table's caption held the whole table to it, so long tables jumped to the next page and left half a page empty.
-      - Each figure went to the next page whole.
-      - Headings were glued to what followed.
-
-      Tables now break across pages with their header repeated. Figures shrink a little to fit the page they're on. A heading never sits alone at the bottom of a page. The Manual went from 37 pages to 33.
-    - **Screenshots re-taken:**
-      - The first-run tips were covering the street in the run shots. They're gone.
-      - The game-over card was missing its cause line. It now shows the cause and its badge.
-      - PROFILE's charts were caught before they had grown in.
-      - The "worn looks" strip is cropped closer to the runner.
-    - **Text fixes:**
-      - the Hunter's card line is "THE HUNTER READ", as the game has it;
-      - the Storage figure is measured: about 80 MB for the game with the characters back;
-      - the data-flow diagram's arc no longer runs off the top;
-      - "Hardware Requirements" now matches "Software Requirements";
-      - the doubled brackets in page 1's language line are gone.
-    - **Fonts:** every font is now embedded, Times and Arial included, so the PDFs look the same on any computer.
-    - **Checked by script:**
-      - All 89 entries in the Manual's contents, list of figures and list of tables point to the right page.
-      - Every figure and table number cited in the text exists.
-      - No text runs off a page or overlaps other text.
-      - No leftover template braces.
-      - Of the 806 words that appear only once or twice, none is misspelt.
-      - The Source Code PDF was read back and compared with the code, line by line, indentation included: all 63 files and 36,663 lines match exactly, in order.
-    - **Read by eye:** every page of the Report and the Manual, and pages 1, 2, 3 and 561 of the Source Code.
-  - **Your notes, 2 Dec (after skimming them):** you're making the repo public, so the "access is given on request" line comes off. Move the Report's novelty section wholly onto the next page; its heading sat alone at the foot of page 25. The rest looked fine.
-    - **Done:** the line is gone from the Report, the Source Code and the Manual. The repository link now stands on its own. The novelty section starts on a fresh page (page 26) with all its points; page 25 ends after the versus figure. Page counts are unchanged, and the Manual's contents page numbers were checked again: all correct.
 
 - [ ] **#44 The characters and colour skins back in the game**: taken out again 1 Jan at your word (#93), asked 2 Dec
   - **Asked:** put the characters and skins back in the game, so the IPR filing (#43) doesn't have to say they aren't in the code or the game.
@@ -1095,6 +1006,101 @@ the right section.
 - [ ] **#33** The game's hook: you were thinking about it.
 
 ## Done
+
+- [x] **#93 Take the current characters and colour skins out of the game**: DONE 1 Jan
+  - Asked: scrap all of the current ones; they were only put in for the copyright build (#44).
+  - Done (this commit): the nine characters, the nine colour skins, their pictures and the tools that made them are gone, and the LOCKER has the blaster
+    looks only. The droid stays as the runner until a new design is picked (#92). The nine feats stay on CHALLENGES. A save that wore one is the droid again.
+  - They are still in the version the filing describes, `a30b4d3`, which stays in the history on GitHub.
+  - The filing was already sent (said 1 Jan). Someone who opens its link sees today's game; the filed version is in the history.
+
+- [x] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the cities are done ("fantastic"); all liked: the cities, the Cyber Gun, the bomb and the Heli Bomber, said 1 Jan
+  - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
+  - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
+  - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
+    - It is in RUN, HUNT and VERSUS, and behind the pause.
+    - Four rows of towers at different distances, with lit windows, neon signs, blinking roof lights and a few far cars. The same city by night and by
+      day, and it turns from one to the other as you run.
+    - No darker than before, by night or by day (a test holds that). Under the street it stays dark, so a pit still looks like a pit.
+    - The droid, the Phantom, ledges, coins and every trap are as they were. A few white and grey words over the bright day sky got a dark edge or a
+      lighter grey so they can be read.
+    - At 300 m it fades into The Stacks, which still has the old look, so both can be compared in one run.
+    - You still see The Stacks' water towers coming up ahead before you reach it.
+    - Timed in real runs at full-screen size: Neon Row now takes less time to draw than the old look did. The first try dropped frames as the sun moved
+      and at the 300 m fade; both are fixed.
+    - `tools/make_run_city.py` paints it; the pictures add 0.9 MB to the game.
+  - Said 31 Dec, having seen Neon Row: "looks pretty impressive, go ahead with the rest."
+  - Done (this commit): the other four, each built its own way and not Neon Row in new colours. All by night and by day, in RUN, HUNT and VERSUS.
+    - **The Stacks:** homes piled on homes, with water tanks, aerials, washing and strings of lamps, under a pink and purple sky.
+    - **The Foundry:** sawtooth halls, chimneys with smoke, tanks and cranes, lit orange from the furnaces.
+    - **Skyway:** slim glass towers with decks round them, and a road hung from cables, in open blue.
+    - **Blackout:** broken towers you can see the sky through, dead signs, and a few green lamps still on.
+    - **Where two districts meet**, the next one's towers now come up among the last one's before you get there, then the sky turns. No building is cut in two.
+    - All five are brighter than the old look was, by night and by day (a test holds that). The old box city is gone.
+    - Timed in real runs at your screen's size: about 7 ms a frame, and 12 ms while one sky turns into the next, of the 16.7 there are. The city takes up to
+      275 MB of memory there, near a border, where two are held.
+  - Done (this commit): **the Cyber Gun and the Heli Bomber**, modelled in 3D in Blender and turned into pictures. In RUN and HUNT; VERSUS has the Heli Bomber.
+    - **The Cyber Gun** is a rail cannon at the edge of the screen. As it charges its rails part and light up from the back, its fins open, and it turns from
+      violet to red. A shot throws it back.
+    - **The Heli Bomber** is an armoured helicopter. Its belly opens 0.7 s before a bomb drops, so you can see one coming.
+    - **The bomb** is a real bomb that tips over as it falls, and **the blast** is fire and smoke in place of flat orange circles.
+    - What they do has not changed: same timing, same damage, same reach. The marks on the street are the same too.
+    - They add about 1 ms to a frame at your screen's size, and 1.4 MB to the game. `tools/threats/make.py` rebuilds them.
+  - Said, having seen them: the cities "look fantastic". The Heli Bomber and the Cyber Gun are "okay. They seem a little too much. Maybe try something
+    different. We'll keep this one as a draft."
+  - Done (this commit): **a second design, much plainer**, shaded in flat steps with a dark outline, the way the droid and the characters are drawn.
+    - **The Cyber Gun** is an eye in the air: a dark ball, one lens, one ring. As it charges the ring comes forward, closes on the lens and turns from violet to red.
+    - **The Heli Bomber** is a small dark helicopter with one red light. Its belly glows red just before a bomb.
+    - The blast is as it was. The first design is kept, with its source, in `phantom_chase_iterations/31-cyber-gun-heli-bomber/draft-1-source`.
+  - Said, having seen it, 1 Jan: the Cyber Gun is good, and so is the bomb. The Heli Bomber looks like a plain, fun, cartoon helicopter, not a chopper that
+    drops bombs. (That neither is noticed in a run is #91.)
+  - Done (this commit): **a third Heli Bomber**, a gunship in the same plain drawn look: two canopies in steps, a gun under its nose, bombs with red rings hanging
+    under its wings, a swept tail. The bay in its belly opens on a red light 0.7 s before a bomb, as before. What it does has not changed.
+  - The second one is kept, with its source, in `phantom_chase_iterations/36-heli-bomber/second`.
+  - Said, 1 Jan: the helicopter is good.
+
+- [x] **#45 All three IPR documents ready to submit**: DONE, you said on 1 Jan that the filing was sent; asked 2 Dec
+  - **Asked:** the PIN code goes on your address. The Manual looked poorly formatted last time. Do a very thorough check of all three documents (Report, Manual, Source Code), so they're ready to submit with no errors at all.
+  - **Done** (the PDFs are not committed, as always). Pages now: Report 26, Manual 33, Source Code 561.
+    - **Address:** yours is the home address you gave, now with its PIN code (kept in ipr/ only). Page 1 of the Report and the Source Code gives the addresses as a table: your row, and one row for both guides with the college's address.
+    - **What made the Manual look bad, fixed:**
+      - A table's caption held the whole table to it, so long tables jumped to the next page and left half a page empty.
+      - Each figure went to the next page whole.
+      - Headings were glued to what followed.
+
+      Tables now break across pages with their header repeated. Figures shrink a little to fit the page they're on. A heading never sits alone at the bottom of a page. The Manual went from 37 pages to 33.
+    - **Screenshots re-taken:**
+      - The first-run tips were covering the street in the run shots. They're gone.
+      - The game-over card was missing its cause line. It now shows the cause and its badge.
+      - PROFILE's charts were caught before they had grown in.
+      - The "worn looks" strip is cropped closer to the runner.
+    - **Text fixes:**
+      - the Hunter's card line is "THE HUNTER READ", as the game has it;
+      - the Storage figure is measured: about 80 MB for the game with the characters back;
+      - the data-flow diagram's arc no longer runs off the top;
+      - "Hardware Requirements" now matches "Software Requirements";
+      - the doubled brackets in page 1's language line are gone.
+    - **Fonts:** every font is now embedded, Times and Arial included, so the PDFs look the same on any computer.
+    - **Checked by script:**
+      - All 89 entries in the Manual's contents, list of figures and list of tables point to the right page.
+      - Every figure and table number cited in the text exists.
+      - No text runs off a page or overlaps other text.
+      - No leftover template braces.
+      - Of the 806 words that appear only once or twice, none is misspelt.
+      - The Source Code PDF was read back and compared with the code, line by line, indentation included: all 63 files and 36,663 lines match exactly, in order.
+    - **Read by eye:** every page of the Report and the Manual, and pages 1, 2, 3 and 561 of the Source Code.
+  - **Your notes, 2 Dec (after skimming them):** you're making the repo public, so the "access is given on request" line comes off. Move the Report's novelty section wholly onto the next page; its heading sat alone at the foot of page 25. The rest looked fine.
+    - **Done:** the line is gone from the Report, the Source Code and the Manual. The repository link now stands on its own. The novelty section starts on a fresh page (page 26) with all its points; page 25 ends after the versus figure. Page counts are unchanged, and the Manual's contents page numbers were checked again: all correct.
+
+- [x] **#46 The institute's NOC for the IPR filing**: DONE, sent with the filing (#45); asked 2 Dec
+  - **Asked:** you added an institute NOC reference document given by the professor. Make the changes in it for our project.
+  - **Done:** `ipr/phantom_chase_filing/Institute_NOC_Phantom_Chase.docx`, with a PDF copy beside it. The reference is untouched. The layout, wording and signature block are the reference's own. Changed:
+    - **The work:** "PHANTOM CHASE: NEURAL HUNTER" (it was another team's project).
+    - **Department:** Computer Science and Business Systems (it was Computer Engineering).
+    - **People:** as the filing names them. You: Student, Author and Owner. Ms. Neha Mahajan (her surname added) and Dr. Amarsinh V. Vidhate: Faculty, Guide. Their columns now line up with tab stops; before, runs of spaces left them ragged.
+    - **The sentences:** "developed by the following student, under the guidance of the following faculty", and "in favor of the above applicant, who has developed the software under the guidance of the above faculty". The reference had several applicants.
+    - **Dates:** the reference's date (18/09/2026) is removed. Both date lines are left blank for the office to fill in, as its "Dated:" line already was.
+  - **Check:** get it signed. You said on 2 Dec to keep the guides as "Guide".
 
 - [x] **#88 LEARN THE PHANTOM: walking under a trap counted as jumping it**: DONE, found 31 Dec
   - **Found** by a test, as the cities went in: on about one street in six the droid's trap landed up on a ledge, and going under it passed the lesson.

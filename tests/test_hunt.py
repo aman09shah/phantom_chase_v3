@@ -1,6 +1,7 @@
 """The HUNT: the chase from the other side (phantom_chase/hunt.py).  You are the Phantom, one droid
 runs from you, and every rule is the chase's own."""
 
+import math
 from collections import Counter
 
 import pygame
@@ -14,12 +15,13 @@ from phantom_chase import bots, districts, hud, hunt, hunt_game
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, DASH_DURATION, DIFFICULTIES, HUNT_AIM_FRAMES,
                                   HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_GONE_FRAMES, HUNT_CALM_FRAMES, HUNT_COINS,
-                                  HUNT_CUED, HUNT_CUE_PX, HUNT_HELI_FROM_CHUNK, HUNT_HIT_READIES_DASH,
+                                  HUNT_ANSWER_FRAMES, HUNT_CUED, HUNT_CUE_PX, HUNT_FEAT_BACK_FRAMES, HUNT_FEAT_COINS,
+                                  HUNT_FEAT_FRAMES, HUNT_FEAT_POWER, HUNT_HELI_FROM_CHUNK, HUNT_HIT_READIES_DASH,
                                   HUNT_KEPT_FRAMES, HUNT_KIT, HUNT_POWER, HUNT_POWER_COIN, HUNT_POWER_PIP, HUNT_RAMP,
                                   HUNT_RANKS, HUNT_REVERSAL_HOLD_FRAMES, HUNT_REVERSAL_PX, HUNT_REVERSAL_S,
                                   HUNT_REVERSAL_SLOW_FRAMES, HUNT_REVERSAL_TELL_FRAMES, HUNT_RIFT_FRAMES,
                                   HUNT_RIFT_PAST_PX, HUNT_RISE_FRAMES, HUNT_STEADY_FRAMES, HUNT_TAIL_FRAMES,
-                                  HUNT_TAIL_PX, HUNT_TRICK_COOLDOWN, PHANTOM_BASE_SPEED, PLAYER_PIPS, PX_PER_M,
+                                  HUNT_TAIL_PX, HUNT_TRICK_COOLDOWN, HUNT_YOU_AT, PHANTOM_BASE_SPEED, PLAYER_PIPS, PX_PER_M,
                                   RAGE_FRAMES, REVERSAL_FRAMES, REVERSAL_STRIKES, SPLIT_FRAMES, SUPER_CHARGE)
 
 Seat = game.Seat
@@ -377,6 +379,24 @@ def test_an_ambush_puts_you_ahead_of_the_droid_running_at_it_and_catches_one_tha
     assert not e.ambushing and e.facing == 1 and e.world_x < p.world_x
 
 
+def test_an_ambush_comes_at_the_droids_own_level_and_through_the_walls_between():
+    sim, e, p, _ = _power('ambush')
+    ledge = game.Platform(p.world_x - 200, p.y - 150, 3000, 20)
+    sim.world.platforms.append(ledge)
+    p.y, p.vy, p.on_ground = float(ledge.y), 0.0, True
+    for _ in range(HUNT_AMBUSH_GONE_FRAMES):
+        _step(sim)
+    assert e.ambushing and abs(e.y - p.y) < 8
+    wall = game.Obstacle((e.world_x + p.world_x) / 2, ledge.y, 'barrier')
+    sim.world.obstacles = [wall]
+    met = False
+    for _ in range(70):
+        _step(sim, droid=NO_KEYS)
+        p.vx, p.world_x = 0.0, min(p.world_x, wall.x - 90)
+        met |= e.world_x < wall.x
+    assert met and not wall.active
+
+
 @pytest.mark.parametrize('ready', (False, True))
 def test_the_droid_dashes_through_an_ambush_or_with_that_spent_jumps_it(ready):
     sim, e, p, told = _power('ambush', droid=True, dash_ready=ready, frames=HUNT_AMBUSH_GONE_FRAMES)
@@ -425,6 +445,54 @@ def test_the_meter_is_filled_by_the_pips_you_take_and_the_coins_and_not_by_the_c
     for _ in range(10):
         _step(sim)
     assert sim.rules.took['laser_gate'] == 1 and e.power == HUNT_POWER_PIP + HUNT_POWER_COIN
+
+
+def _caught_out_of(sim, move, late=0):
+    """You take a pip out of *move*, or *late* frames after it: what it paid."""
+    e, before = sim.enemy, sim.rules.bonus
+    for _ in range(200):                                    # the last one's recoil is over
+        _clear(sim)
+        e.stunned = min(e.stunned, 1)
+        _step(sim)
+    _put(sim, 300)
+    if move:
+        e._begin_ability(move)
+        _step(sim)
+        e._end_ability()
+    for _ in range(late):
+        _clear(sim)
+        _put(sim, 300)
+        _step(sim)
+    told = _touch(sim)
+    assert sum(ev[0] == hunt.HIT for ev in told) == 1
+    return sim.rules.bonus - before
+
+
+def test_a_pip_out_of_an_ability_pays_more_for_a_different_one_each_time_until_a_stun():
+    sim = _hunt('hard')
+    first, second, third = HUNT_FEAT_COINS
+    assert [_caught_out_of(sim, move) for move in ('rage', None, 'stealth', 'phase_shift')] == [first, 0, second, third]
+    assert _caught_out_of(sim, 'phase_shift') == first      # the same again: a new row
+    assert _caught_out_of(sim, 'rage', late=HUNT_FEAT_FRAMES + 5) == 0
+    assert _caught_out_of(sim, 'rage') == second
+    e, p = _put(sim, 300)
+    e.steady, e.stunned = 0, 0
+    sim.world.lasers = [game.LaserGate(e.world_x + 30)]
+    for _ in range(20):
+        _step(sim)
+    assert sim.rules.stuns['gate'] == 1
+    assert _caught_out_of(sim, 'stealth') == first
+    assert sim.rules.feats == {'rage': 2, 'stealth': 2, 'phase_shift': 2}
+
+
+def test_a_pip_out_of_an_ability_brings_the_others_nearer_and_fills_more_of_the_meter():
+    sim = _hunt()
+    _settle(sim)
+    e, _ = _put(sim, 300)
+    e.power, e.cool = 0, {'stealth': 500, 'rage': 600, 'phase_shift': 50}
+    e._begin_ability('rage')
+    _touch(sim, frames=3)
+    assert e.cool == {'stealth': 497 - HUNT_FEAT_BACK_FRAMES, 'rage': 597, 'phase_shift': 0} and e.power == HUNT_FEAT_POWER > HUNT_POWER_PIP
 
 
 def test_each_trick_has_a_clock_of_its_own():
@@ -1270,7 +1338,7 @@ def test_a_first_hunt_is_drawn_from_its_moves_to_its_result_and_kept(who, seed):
     rules = H.sim.rules
     assert p.health <= 0 and H.new_best and H.got == rules.got(H.sim)
     assert hunt.best(game.Game().stats, H.level) == H.got           # in the save, for the PLAY page
-    assert H.paid == HUNT_COINS + rules.coins
+    assert H.paid == HUNT_COINS + rules.coins + rules.bonus
 
 
 def test_the_hud_shows_the_pips_it_has_how_far_it_ran_and_how_near_its_reversal_is(monkeypatch):
@@ -1299,6 +1367,64 @@ def test_every_moves_slot_shows_how_far_back_it_is_and_the_seconds_left():
     assert moves['rage'].frac == pytest.approx(1 - 300 / HUNT_TRICK_COOLDOWN['rage']) and moves['split'].frac == 0.25
     e.stunned = 20                                          # staggered, nothing answers
     assert not any(m.ready for m in H.hud_moves())
+
+
+def _worn(H, monkeypatch):
+    """What is over your head as the hunt is drawn: {move: (where, stands out)}."""
+    e, out, badge, blit = H.sim.enemy, {}, hud.badge, hud.blit_centred
+    made = {}
+    def noted(move, size, colour, lit):
+        surf = badge(move, size, colour, lit)
+        made[id(surf)] = (move, lit)
+        return surf
+    def placed(screen, surf, at, *rest):
+        if id(surf) in made:
+            move, lit = made[id(surf)]
+            out[move] = at, lit
+        return blit(screen, surf, at, *rest)
+    with monkeypatch.context() as m:
+        m.setattr(hud, 'badge', noted)
+        m.setattr(hud, 'blit_centred', placed)
+        H._draw_worn(game.screen, e, H.camera.get_x())
+    return out
+
+
+def test_what_is_ready_is_worn_over_your_head_and_what_is_not_is_not(monkeypatch):
+    H = _shell('idle', 3)
+    H._advance_round(1 / 60)
+    e, p = H.sim.enemy, H.sim.seats[1].player
+    _ready(e)
+    e.stunned, e.world_x = 0, H.camera.get_x() + HUNT_YOU_AT        # as near the edge as you are ever held
+    p.world_x, p.y, p.invincible, p.dash_cooldown = e.world_x + 250, e.y, 0, 0
+    worn = _worn(H, monkeypatch)
+    assert set(worn) == set(hunt.MOVES) - {'dash'}
+    assert [move for move, (_, lit) in worn.items() if lit] == ['stealth']     # its dash is ready: hidden from it
+    for (x, y), _ in worn.values():
+        assert 20 <= x and math.hypot(x - HUNT_YOU_AT, y - e.y) < 130 and y + hunt_game.WORN_PX[0] / 2 < e.y     # and not in the street
+    p.dash_cooldown = max(HUNT_ANSWER_FRAMES.values()) + 1                      # ...and with it spent, another
+    assert [move for move, (_, lit) in _worn(H, monkeypatch).items() if lit] == ['ambush']
+    e.cool['stealth'], e.fireball_cooldown, e.power = 60, 60, 0
+    assert set(_worn(H, monkeypatch)) == {'rage', 'phase_shift'}
+    e.stunned = 30
+    assert not _worn(H, monkeypatch)
+
+
+def test_an_ability_coming_back_is_heard_and_one_pressed_too_soon_says_so():
+    H = _shell('idle', 3)
+    e = H.sim.enemy
+    for _ in range(3):
+        H._advance_round(1 / 60)
+    heard = []
+    H.sound.play = lambda name, *a: heard.append(name)
+    e.cool.update(stealth=3, rage=200)
+    e.power = 0
+    for _ in range(5):
+        e.stunned = 0
+        H._advance_round(1 / 60)
+    assert heard.count('beep_high') == 1
+    H.seat_keys = lambda people_only=False: [bots.Held({KEY['rage'], KEY['stealth'], KEY['split']}), None if people_only else NO_KEYS]
+    H._advance_round(1 / 60)
+    assert set(H._not_yet) == {'rage', 'split'}
 
 
 def test_everything_that_takes_a_pip_in_the_sim_is_named():

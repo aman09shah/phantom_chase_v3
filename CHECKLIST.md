@@ -23,7 +23,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | Rank | Item | Who | Why here |
 |---|---|---|---|
 | **A** | **The repo and the filing** | | |
-| 1 | #59 The public repo still shows a private detail in old commits | You, now | It is public |
+| 1 | #59 The public repo still shows a private detail in old commits | You, later | Put off on 31 Dec |
 | 2 | #50 What the public repo shows | You (decide) | This list and your commit email are visible |
 | 3 | #45, #46 Submit the IPR filing, NOC signed | You | Built and waiting |
 | **B** | **Needed for the update** | | |
@@ -50,6 +50,12 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
+- [ ] **#85 HUNT gives no reason to use an ability**: being worked on, said 31 Dec
+  - Asked: "I don't even have the motivation or the incentive to use an ability of the Phantom."
+
+- [ ] **#86 In the chase, the droid's perfect dash stuns the Phantom while it is under the street**: being worked on, said 31 Dec
+  - Asked: fix it there too (it was fixed in HUNT only, #79).
+
 - [ ] **#79 HUNT is too fast all of a sudden, and its pacing is bad**: built, to be played, said 31 Dec
   - Asked: it feels a little too fast paced suddenly; the overall pacing is really bad. (Of the build with seven moves: "quite an improvement".)
   - Found, measured over whole hunts: the armour made hunts longer, so they reached street speeds they never had before. The street ran nearly twice as
@@ -68,7 +74,8 @@ Clearing up: #38.
     - **SPLIT did nothing.** Its second Phantom started far behind and never reached the droid: no pips in 25 splits. Its test passed on a Cyber Gun
       hit. It now starts at the droid's heels and lunges as you do while the droid watches you: 16 pips in 28 splits.
     - The droid's perfect dash could stun you while you were under the street in a PHASE SHIFT. Fixed in HUNT only. **In the chase a perfect
-      dash still stuns the Phantom under the street**, the only thing that does. I left it, as the chase was not to change: close it there too?
+      dash still stuns the Phantom under the street**, the only thing that does. Close it there too: #86.
+  - Said 31 Dec: "the hunt does feel better than before".
   - Check: does it build now instead of rushing? Are the rests long enough, or do they feel empty? Is SPLIT worth its meter?
 
 - [ ] **#80 A pause or a slow-down as the droid's Reversal hits**: built, to be played, said 31 Dec
@@ -77,9 +84,10 @@ Clearing up: #38.
     1. The droid gathers itself for 0.6 s: gold rings draw in on it, IT IS TURNING ON YOU, and a sound. STEALTH, or getting away from it, calls it off.
     2. It turns: the world stops for 0.4 s, with REVERSAL and what to do.
     3. Everything comes back from slow motion to full speed over about a second. A button pressed meanwhile is kept.
+  - Said 31 Dec: the pause was not noticed. Aman will say once it has been.
   - Check: is that enough, or too much? Can you use the warning?
 
-- [ ] **#81 HUNT's cooldowns shown as the chase shows the droid's**: built, to be played, said 31 Dec
+- [ ] **#81 HUNT's cooldowns shown as the chase shows the droid's**: not there yet, being worked on, said 31 Dec
   - Asked: there is no proper skill cooldown like the droid's. The row of rectangles with text at the bottom takes your eyes off the game to read it:
     a HUD or a better visual, as in the chase.
   - Done (this commit): the row at the bottom is gone. The HUD is the chase's, in the chase's places:
@@ -87,7 +95,7 @@ Clearing up: #38.
       seconds, and flashes when it is ready. The button is under it, drawn as it is on your pad.
     - Top right, where the coins are: the droid's face, its pips and its Reversal.
     - Middle: how far it has run, and the rank that would be.
-  - Check: can you tell what is ready without stopping to look?
+  - Said 31 Dec, having played it: "I can't tell what's ready without looking away."
 
 - [ ] **#82 One look for every screen**: HUNT built, to be looked at; two VERSUS screens left, said 31 Dec
   - Asked: HUNT's pause menu and end screen are different from the chase's. Every screen in the game must look alike or go together, not like random
@@ -101,15 +109,15 @@ Clearing up: #38.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
 
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: queued, said 31 Dec
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: being worked on, said 31 Dec
   - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
+  - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
 
-- [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, your choice next, said 31 Dec
+- [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.
   - Done: `docs/research/2026-12-31-better-visuals.md` (this commit), with what was found, the licences, and a picture of the menu's city behind a real run.
   - What I would do for #83: paint a city like the menu's for each of the five districts, as bright as the run is now; make the Cyber Gun and the Heli
     Bomber as 3D models in Blender and render them to images. No bought art packs: nearly all are pixel art, and many may not be put in a public repo.
-  - Check: look at the picture in it. Is that the direction for #83?
 
 - [ ] **#76 HUNT is too short and NORMAL feels like EASY**: built, to be played, said 30 Dec (with #77 in: "quite an improvement", 31 Dec; lengths and pips changed again in #79)
   - Asked: runs are a little short; NORMAL felt like easy; put the difficulty up a bit.
@@ -249,7 +257,7 @@ Clearing up: #38.
   - Check step 2: is following it up onto the roofs fun? Do you go for the coins? Is it still too much to read?
   - Next: a move or two more for you, and SHOOT then DASH made less of an answer to everything.
 
-- [ ] **#59 The repo is public, and old commits still show a private detail**: NEEDS YOU NOW, found 25 Dec
+- [ ] **#59 The repo is public, and old commits still show a private detail**: put off by Aman on 31 Dec, found 25 Dec
   - **You said:** the repo is public, because the copyright office will need it.
   - **Found:** the detail in #49 is gone from `main`, but GitHub still opens the replaced commits by id, and its public activity feed lists those ids.
   - **To do (you):** delete the GitHub repo and create an empty public one with the same name. Its address stays the same. Then I push the clean history.

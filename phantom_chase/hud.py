@@ -824,6 +824,22 @@ def mark(kind, size, colour):
     return _canvas(size, size, lambda big, k: MARKS[kind](colour, big, k * size))
 
 
+@cached(64)
+def badge(kind, size, colour, lit):
+    """A move that is ready, as a coin of its own colour with its mark on it; *lit*, ringed in white."""
+    def paint(big, k):
+        mid, r = big.get_width() / 2, big.get_width() / 2
+        pygame.draw.circle(big, VOID, (mid, mid), r)
+        pygame.draw.circle(big, WHITE if lit else mix(colour, WHITE, 0.35), (mid, mid), r - 1.5 * k)
+        pygame.draw.circle(big, mix(colour, VOID, 0.2), (mid, mid), r - (4 if lit else 3) * k)
+        at = big.get_width() * 0.2
+        side = big.get_width() - 2 * at
+        layer = pygame.Surface((int(side), int(side)), pygame.SRCALPHA)
+        MARKS[kind](WHITE, layer, side)
+        big.blit(layer, (at, at))
+    return _canvas(size, size, paint)
+
+
 ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun,
          'trap': _trap, 'jam': _jam, 'jet': _jet, 'heal': _heal, 'surge': _surge}
 ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED,

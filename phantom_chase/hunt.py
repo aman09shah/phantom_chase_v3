@@ -30,10 +30,12 @@ from phantom_chase import bots, districts
 from phantom_chase.screen import WIDTH
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BOMB_BLAST_RADIUS, COYOTE_FRAMES, CYBER_GUN_THRESHOLD_MIN_S, DASH_DURATION,
                                   DASH_SPEED_MULT, DIFFICULTY, DOUBLE_JUMP_MULT, FULL_SPEED_MULT, HELI_DROP_INTERVAL_MIN_S, HUNT_AIM_FRAMES,
+                                  HUNT_ANSWER_FRAMES,
                                   HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_DASH_PX, HUNT_AMBUSH_FRAMES, HUNT_AMBUSH_GONE_FRAMES,
                                   HUNT_AMBUSH_JUMP_FRAMES, HUNT_AMBUSH_SEEN_FRAMES, HUNT_BOMB_SEEN_FRAMES, HUNT_CALM_FRAMES, HUNT_CAMERA_EASE_PX,
                                   HUNT_CAMERA_PX, HUNT_CLIMB_FRAMES, HUNT_COIN_PX, HUNT_CUE_BLINK, HUNT_CUE_PX, HUNT_CUED, HUNT_DASH_AT,
                                   HUNT_DASH_COOLDOWN, HUNT_DASH_REACH_PX, HUNT_DROID_AT, HUNT_GATE_CHANCE, HUNT_GATE_DASH_PX,
+                                  HUNT_FEAT_BACK_FRAMES, HUNT_FEAT_COINS, HUNT_FEAT_FRAMES, HUNT_FEAT_POWER,
                                   HUNT_GATES_FROM_CHUNK, HUNT_GUN_FROM_CHUNK, HUNT_GUNS_FIRST_S, HUNT_SPLIT_FIRST_FRAMES, HUNT_SPLIT_HOP_FRAMES, HUNT_SPLIT_JUMP_PX, HUNT_SPLIT_PX, HUNT_HELI_FROM_CHUNK, HUNT_HIT_READIES_DASH,
                                   HUNT_JUMP_GUN_FRAMES, HUNT_JUMP_SHOT_FRAMES, HUNT_KEPT_FRAMES, HUNT_KIT, HUNT_LET_PAST_PACE, HUNT_LOW_PX,
                                   HUNT_LOW_TAP, HUNT_PASSED_PX, HUNT_PINNED_FRAMES, HUNT_POWER, HUNT_POWER_COIN, HUNT_POWER_PIP, HUNT_RAMP, HUNT_RANKS,
@@ -53,9 +55,10 @@ KEYS = {'dash': (pygame.K_LSHIFT, pygame.K_RSHIFT), 'shoot': (pygame.K_f,), 'ste
 MOVES = tuple(KEYS)
 # what a step had to tell: (HIT, what took the pip, x, y), (HEAL, x, y), (SHIELD, x, y), (STUN, why, x, y),
 # (CLEAR, x, y): it dashed clear of you, (COIN, x, y), and (CAME, 'gun' or 'bomb', x, y): one of the city's guns is in;
-# (TURNED, x, y): its Reversal has begun, (STRUCK, n, x, y): it has struck you, the nth time, and (POWER, which, x, y): yours
+# (TURNED, x, y): its Reversal has begun, (STRUCK, n, x, y): it has struck you, the nth time, and (POWER, which, x, y): yours;
+# (FEAT, which ability, how many different ones in a row, the coins it paid, x, y): the pip just told of was taken out of one
 HIT, HEAL, SHIELD, STUN, CLEAR, COIN, CAME = 'hit', 'heal', 'shield', 'stun', 'clear', 'coin', 'came'
-TURNED, STRUCK, POWER = 'turned', 'struck', 'power'
+TURNED, STRUCK, POWER, FEAT = 'turned', 'struck', 'power', 'feat'
 YOURS = ('phantom', 'phantom_shot')         # what took a pip, when it was you: caught, and shot
 STUNS = ('perfect', 'shot', 'trap', 'gate', 'rubble', 'spikes', 'downdraft', 'gun', 'bomb', 'shield', 'reversal')     # what stuns you
 
@@ -266,25 +269,41 @@ def under(e, p):
     return abs(ahead) < 40 and 0 <= e.y - p.y < PHASE_ERUPT_HEIGHT and p.invincible <= HUNT_RISE_FRAMES
 
 
+def ambush_spot(e, p, platforms):
+    """(x, top) of where an AMBUSH puts you: ahead of the droid, on the street or the ledge over it that it is level with."""
+    x, top = e._street_near(p.world_x + HUNT_AMBUSH_AHEAD_PX + p.vx * e.gone, platforms)
+    tops = [r.top for r in (f.get_rect() for f in platforms) if r.left + e.width / 2 <= x <= r.right - e.width / 2]
+    return x, float(min([top, *tops], key=lambda y: abs(y - p.y)))
+
+
+def answers(e, p):
+    """The moves that beat what the droid can do now, the best first: what is lit brighter over your head."""
+    gap, level = p.world_x - e.world_x, abs(e.y - p.y) < 40
+    if e.stunned > 0 or e.telegraph or e.pouncing or not e.active or e.buried or e.fleeing > 0 or e.ambushing:
+        return []
+    if p.invincible > HUNT_CUE_BLINK or not 0 < gap < HUNT_CUE_PX:
+        return []
+    out = []
+    if level and gap < HUNT_DASH_REACH_PX and (unseen(e) or not dash_lit(p)):
+        out.append('dash')                          # it cannot dash clear
+    if level and gap < HUNT_SHOT_CUE_PX:
+        out.append('shoot')                         # too near for it to jump it
+    if dash_lit(p):
+        out += ['stealth', 'split']                 # hidden from its dash, or two of you to spend it on
+    else:                                           # it is spent: be on it before it is back
+        back = p.dash_cooldown if p.can_dash else math.inf
+        out += [move for move, takes in HUNT_ANSWER_FRAMES.items() if back > takes]
+    return [move for move in out if ready(e, move)]
+
+
 def cue(e, p):
     """The one move worth making now, for who is learning: one of MOVES, 'jump' (its shot, as it takes aim)
     or None: run on."""
-    gap, level = p.world_x - e.world_x, abs(e.y - p.y) < 40
     if e.buried:
         return 'phase_shift' if under(e, p) and not rising(e) and not dash_lit(p) else None      # it would dash clear
-    if e.stunned > 0 or e.telegraph or e.pouncing or not e.active or e.fleeing > 0 or e.ambushing:
-        return None
-    if aiming(p) and e.on_ground:
+    if aiming(p) and e.on_ground and free(e) and not e.pouncing and not e.ambushing:
         return 'jump'
-    if p.invincible > HUNT_CUE_BLINK or not 0 < gap < HUNT_CUE_PX:
-        return None
-    if ready(e, 'dash') and level and gap < HUNT_DASH_REACH_PX and (unseen(e) or not dash_lit(p)):
-        return 'dash'                               # it cannot dash clear
-    if ready(e, 'shoot') and level and gap < HUNT_SHOT_CUE_PX:
-        return 'shoot'                              # too near for it to jump it
-    if dash_lit(p):                                 # hidden from its dash, or two of you to spend it on
-        return next((move for move in ('stealth', 'split') if ready(e, move)), None)
-    return next((move for move in ('ambush', 'phase_shift', 'rage') if ready(e, move)), None)      # it is spent: be on it
+    return next(iter(answers(e, p)), None)
 
 
 # ---- the droid -------------------------------------------------------------------------------------
@@ -444,6 +463,9 @@ class HuntRules:
         self.took = Counter()                       # its pips, by what took them...
         self.stuns = Counter()                      # ...and the times you were stunned, by what stunned you
         self.coins = 0                              # picked up by you
+        self.feats = Counter()                      # pips taken out of an ability, by which...
+        self.chain, self.bonus = [], 0              # ...the different ones in a row, and what they have all paid
+        self._doing = (None, -99)                   # the ability you were last in, and the frame
         self.since = 0                              # frames since you last took a pip
         self.start = 0.0                            # where it began
         self.health = pips(level)
@@ -511,7 +533,11 @@ class HuntRules:
             kept.update(dict.fromkeys(pad.asked, HUNT_KEPT_FRAMES))
         for trick, left in e.cool.items():
             e.cool[trick] = max(0, left - 1)
+        if e.current_ability or e.ambushing:
+            self._doing = (e.current_ability or 'ambush', self.frames)
         self._vanished(sim, e, p)
+        if e.ambushing and e.stunned <= 0:          # it comes through what is between you
+            self._break_out(sim, e, pygame.Rect(int(e.world_x) - e.width // 2 - 24, int(e.y) - e.height, e.width, e.height - 1))
         came = self._bring_city(sim, p)
         self._unwedge(sim, e)
         self._street(sim, e)
@@ -660,6 +686,7 @@ class HuntRules:
         elif seat.strikes > was['strikes']:
             told.append((STRUCK, seat.strikes, e.world_x, e.y))
         if why:
+            self.chain = []
             self.stuns[why] += 1
             told.append((STUN, why, e.world_x, e.y))
         elif p.dash_timer > 0 and not was['dashing'] and 0 < p.world_x - e.world_x < PERFECT_TELL_PX and not e.buried:
@@ -676,6 +703,8 @@ class HuntRules:
                 if self.level in HUNT_HIT_READIES_DASH and p.health > 0:
                     p.ready_dash()
             told.append((HIT, p.last_hurt_by, p.world_x, p.y))
+            if p.last_hurt_by in YOURS:
+                self._feat(sim, e, p, told)
         elif p.health > self.health:
             told.append((HEAL, p.world_x, p.y))
         self.health = p.health
@@ -685,11 +714,28 @@ class HuntRules:
             self.over = 'caught'
         if e.fleeing <= 0:
             for what, *_ in told:
-                e.power = min(HUNT_POWER, e.power + {HIT: HUNT_POWER_PIP if p.last_hurt_by in YOURS else 0, COIN: HUNT_POWER_COIN}.get(what, 0))
+                e.power = min(HUNT_POWER, e.power + {HIT: HUNT_POWER_PIP if p.last_hurt_by in YOURS else 0, COIN: HUNT_POWER_COIN,
+                                                     FEAT: HUNT_FEAT_POWER - HUNT_POWER_PIP}.get(what, 0))
         if seat.hunt <= 0:                          # and the droid's: by the time it has run
             seat.super_charge = min(SUPER_CHARGE, seat.super_charge + SUPER_CHARGE / (60 * HUNT_REVERSAL_S[self.level]))
         if e.wants:
             self._power(sim, e, told)
+
+    def _feat(self, sim, e, p, told):
+        """A pip you took: if it was out of an ability, that is told and paid for (HUNT_FEAT_COINS)."""
+        echo, (move, at) = sim.echo, self._doing
+        if echo is not None and abs(echo.world_x - p.world_x) < abs(e.world_x - p.world_x) and p.last_hurt_by == 'phantom':
+            move, at = 'split', self.frames
+        if move is None or self.frames - at > HUNT_FEAT_FRAMES:
+            return
+        self.feats[move] += 1
+        self.chain = self.chain + [move] if move not in self.chain else [move]
+        paid = HUNT_FEAT_COINS[min(len(self.chain), len(HUNT_FEAT_COINS)) - 1]
+        self.bonus += paid
+        for trick in e.cool:
+            if trick != move:
+                e.cool[trick] = max(0, e.cool[trick] - HUNT_FEAT_BACK_FRAMES)
+        told.append((FEAT, move, len(self.chain), paid, p.world_x, p.y))
 
     def _power(self, sim, e, told):
         """AMBUSH or SPLIT, asked for: the chase's own set pieces, on your word."""
@@ -715,7 +761,7 @@ class HuntRules:
         if not e.gone:
             return
         e.gone -= 1
-        x, top = e._street_near(p.world_x + HUNT_AMBUSH_AHEAD_PX + p.vx * e.gone, sim.world.platforms)
+        x, top = ambush_spot(e, p, sim.world.platforms)
         e.world_x += (x - e.world_x) / (e.gone + 1)
         if e.gone:
             return

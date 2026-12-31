@@ -1034,7 +1034,7 @@ HUNT_DASH_REACH_PX = 150        # it catches from this far behind: what it gains
 HUNT_DASH_REACH_Y = 62          # ...and at this much over or under you
 HUNT_SHOT_COOLDOWN = 240        # 4 s
 # Each trick has a button and a clock of its own, from the press (one trick at a time)
-HUNT_TRICK_COOLDOWN = {'stealth': 660, 'rage': 780, 'phase_shift': 660}
+HUNT_TRICK_COOLDOWN = {'stealth': 840, 'rage': 1020, 'phase_shift': 720}
 # The ambush and the split (the chase's set pieces) are yours as the Reversal is the droid's: one meter, filled by
 # what you do, and either of them takes all of it
 HUNT_POWER = 100
@@ -1042,6 +1042,12 @@ HUNT_SPLIT_PX = 120              # a SPLIT's second you begins this near behind 
 HUNT_SPLIT_FIRST_FRAMES = 40    # ...and lunges at it from this long after, as often as you can: answered as yours is
 HUNT_SPLIT_JUMP_PX, HUNT_SPLIT_HOP_FRAMES = 90, 14      # it leaps what is this near, holding the leap this long
 HUNT_POWER_PIP, HUNT_POWER_COIN = 20, 1
+# A pip taken out of an ability is worth using one for.  It pays as the strikes of a Reversal do, more for each different
+# ability in a row until a stun; it fills the meter by this; and it brings the other tricks this much nearer
+HUNT_FEAT_COINS = REVERSAL_STRIKE_COINS
+HUNT_FEAT_POWER = 40
+HUNT_FEAT_BACK_FRAMES = 180
+HUNT_FEAT_FRAMES = 30           # one that ended this lately still counts
 HUNT_AMBUSH_GONE_FRAMES = 24    # vanished this long...
 HUNT_AMBUSH_AHEAD_PX = 460      # ...and there, this far ahead of it, running at it: nearer than a chase's, to be on the screen
 HUNT_AMBUSH_FRAMES = 120        # until it has passed you, or this long
@@ -1109,6 +1115,8 @@ HUNT_CAMERA_PX = 22             # the camera moves no faster than this a frame, 
 HUNT_CAMERA_EASE_PX = 1.5       # ...and its pace changes by no more than this from one frame to the next
 # Learning it, and what it pays
 HUNT_CUED = 2                   # until this many are caught, the button for the moment is shown over the droid...
+# With its dash spent, these beat it if it stays spent for this long: what each takes to reach it
+HUNT_ANSWER_FRAMES = {'ambush': 75, 'phase_shift': 40, 'rage': 0}
 HUNT_CUE_PX = 300               # ...from this near behind it...
 HUNT_CUE_BLINK = 12             # ...once its blink is this nearly over...
 HUNT_SHOT_CUE_PX = 120          # ...and SHOOT only from here: too near for it to see the shot in time

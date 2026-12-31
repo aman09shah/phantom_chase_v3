@@ -97,7 +97,7 @@ class Hunter:
             if not busy and gap > 0 and self.clock % 12 == 0:
                 order = (('rage', 'split', 'phase_shift', 'stealth') if gap > 300 else ('stealth', 'split', 'rage')
                          if its_dash else ('ambush', 'phase_shift', 'rage'))
-                move = next((m for m in order if hunt.ready(e, m)), None)
+                move = next((m for m in order if hunt.ready(e, m) and (its_dash or m in hunt.answers(e, p))), None)
                 if move:
                     tap(KEY[move])
         return bots.Held(self.fingers.held(also))

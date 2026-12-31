@@ -8798,10 +8798,8 @@ class SimCore:
     def _perfect_dash(self):
         """A dash timed as the Phantom closes in, or as it winds up close by: it staggers."""
         p, e = self.player, self.enemy
-        if e is None or not e.active or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
+        if e is None or not e.active or e.buried or e.stunned > 0 or p._ready_for < PERFECT_READY_FRAMES:
             return False
-        if e.buried and isinstance(e.pilot, hunt.HuntPad):
-            return False                            # under the street nothing reaches a person; a chase's can be caught diving
         behind = p.world_x - e.world_x
         level = abs(p.y - e.y) < PERFECT_DASH_DY
         lunging = 0 < behind < PERFECT_DASH_PX and level and e.vx > p.running_speed()

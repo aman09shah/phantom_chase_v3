@@ -78,7 +78,20 @@ def test_under_the_street_it_can_neither_catch_nor_be_shot(sim):
     assert not e.check_contact(sim.player, sim.sound, NullParticles(), sim.camera)
     shot = game.Fireball(e.world_x, e.y - e.height // 2, 1, True)
     assert not e.check_hit([shot], NullParticles(), sim.sound)
-    assert e.phase_shift_active
+
+
+@pytest.mark.parametrize('under', (True, False))
+def test_a_dash_over_it_under_the_street_does_not_stagger_it(sim, under):
+    """A perfect dash stunned it through the street, where nothing else touches it (Aman, 31 Dec)."""
+    e = _phase(sim)
+    if not under:                                       # the same dash, with it up on the street, does
+        e._end_ability()
+    p = sim.player
+    p._since_ready = 60
+    e.stunned, e.world_x, e.y, e.vx, e._decision_timer = 0, p.world_x - 80, p.y, p.scroll_speed * 2, 99
+    assert e.buried == under
+    said = sim.step(1 / 60, Keys({pg.K_LSHIFT}))
+    assert bool(said['perfect']) != under and (e.stunned > 0) != under
 
 
 def test_the_rift_runs_under_the_runner_and_stops_where_they_will_be(sim):

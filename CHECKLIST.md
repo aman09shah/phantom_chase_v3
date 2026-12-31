@@ -54,7 +54,7 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#92 New character designs, for the droid and for the Phantom**: the first six not liked; a second round to look at, not in the game yet, asked 1 Jan
+- [ ] **#92 New character designs, for the droid and for the Phantom**: your sheets' designs as they are, going into the game; IN PROGRESS, asked 1 Jan
   - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
     Free to use references from the internet and any tools.
   - Done: three droids and three Phantoms, modelled in 3D and drawn in flat steps with a dark outline. Each has a card with a run, its other poses, and itself in
@@ -76,7 +76,14 @@ Clearing up: #38.
     `phantom_chase_iterations/37-shadow-runner`. Both have a 12-frame run, and jump, fall, dash, lunge and stand.
   - My calls, away from the sheets: drawn like the city, not in pixels (at their real size the pixels lose the face and the claws); a cyan scarf, because a violet
     one sinks into the violet city; a red Phantom, so that the two are never mistaken. Both of the sheets' colours are shown beside mine.
-  - Check: put this pair in the game? And is the scarf cyan or violet?
+  - Said, 1 Jan: keep both Shadow Runner designs (the hooded one and the one with spiky hair) as they are on the sheets, and the chaser too. So: violet, and as close
+    to the sheets as can be made, not my changes to them. Colours are #95, animation #96.
+
+- [ ] **#95 The colour options on the sheets, for the runner and for the Phantom**: IN PROGRESS, asked 1 Jan
+  - Asked: add those too. The runner's: Default, White Ops, Urban, Forest, Neo, Rebel. The Phantom's: Default, Wraith, Corrupted, Overclocked.
+
+- [ ] **#96 The new characters' animation needs to be improved**: IN PROGRESS, asked 1 Jan
+  - Said, having seen the two films of the second round.
 
 - [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: a searchlight built, to be played, said 1 Jan
   - Said: this has been so from the start. Every other hazard is in another part of the screen, so during a run you never look at them. Not sure they should be

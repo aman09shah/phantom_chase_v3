@@ -54,7 +54,7 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#92 New character designs, for the droid and for the Phantom**: the first six not liked; a second round IN PROGRESS, asked 1 Jan
+- [ ] **#92 New character designs, for the droid and for the Phantom**: the first six not liked; a second round to look at, not in the game yet, asked 1 Jan
   - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
     Free to use references from the internet and any tools.
   - Done: three droids and three Phantoms, modelled in 3D and drawn in flat steps with a dark outline. Each has a card with a run, its other poses, and itself in
@@ -69,6 +69,14 @@ Clearing up: #38.
   - Said, 1 Jan: none of them liked. Two sheets of ideas you made earlier given as inspiration; you really like the **Shadow Runner**: a hooded, masked runner in
     dark clothes with a glowing scarf, straps, belt and arm guards. The key is that it suits the theme, in look and in feel. A recommendation, not to be
     followed to the word: better decisions are mine to make. (The sheets are in `phantom_chase_iterations/37-shadow-runner/references`.)
+  - Said, 1 Jan, later: a third sheet, for the pair. The runner has spiky hair and a glowing scarf; the Phantom is a hooded, faceless figure, larger, whose cloak
+    streams back like fire.
+  - Done: the pair, made anew from those sheets: **the runner**, masked, with spiky hair, one bright scarf, straps, belt and guards; and **the Phantom**, hooded, with nothing
+    under the hood but two eyes, claws, and a red cloak that burns away behind it. Pictures, and two films of them in a real run of the game, are in
+    `phantom_chase_iterations/37-shadow-runner`. Both have a 12-frame run, and jump, fall, dash, lunge and stand.
+  - My calls, away from the sheets: drawn like the city, not in pixels (at their real size the pixels lose the face and the claws); a cyan scarf, because a violet
+    one sinks into the violet city; a red Phantom, so that the two are never mistaken. Both of the sheets' colours are shown beside mine.
+  - Check: put this pair in the game? And is the scarf cyan or violet?
 
 - [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: a searchlight built, to be played, said 1 Jan
   - Said: this has been so from the start. Every other hazard is in another part of the screen, so during a run you never look at them. Not sure they should be

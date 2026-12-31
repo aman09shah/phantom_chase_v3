@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 LOADOUT = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 2}
-CROP_W, CROP_H = 76, 80
+CROP_W, CROP_H = 150, 110
 
 
 def presses(script):

@@ -3,6 +3,7 @@
 import functools
 from collections import OrderedDict
 
+import numpy as np
 import pygame
 
 from phantom_chase import draw as d
@@ -206,6 +207,20 @@ def glow_circle(box, radius, rgba):
 
 
 @functools.lru_cache(maxsize=256)
+def soft_circle(radius, rgba):
+    """A light: *rgba* at its middle, gone at *radius*.  Its corner is at (-radius, -radius) from it."""
+    surf = d.surface((2 * radius, 2 * radius), pygame.SRCALPHA)
+    w, h = pygame.Surface.get_size(surf)
+    x, y = np.ogrid[:w, :h]
+    far = np.hypot((x + 0.5) * 2 / w - 1, (y + 0.5) * 2 / h - 1)
+    pygame.Surface.fill(surf, (*rgba[:3], 0))
+    alpha = pygame.surfarray.pixels_alpha(surf)
+    alpha[:] = rgba[3] * np.clip(1 - far, 0, 1) ** 1.7
+    del alpha
+    return surf
+
+
+@functools.lru_cache(maxsize=256)
 def alpha_rect(width, height, rgba, border_radius=0):
     """A transparent surface filled with an RGBA (optionally rounded) rectangle."""
     surf = d.surface((width, height), pygame.SRCALPHA)
@@ -277,7 +292,7 @@ def clear_caches():
     _SIZED_FONTS.clear()
     _CACHED_FONTS.clear()
     _DIM.clear()
-    for cached in (glow_circle, alpha_rect, edge_glow, alpha_ellipse, section_bar,
+    for cached in (glow_circle, soft_circle, alpha_rect, edge_glow, alpha_ellipse, section_bar,
                    launch_beam):
         cached.cache_clear()
 

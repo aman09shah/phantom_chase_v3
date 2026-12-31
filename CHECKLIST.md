@@ -34,7 +34,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 8 | #54 A new player's first minutes (with #21, #23) | You (check) | Tips, PLAY and the HUD in parts are done |
 | 9 | #7 Daily Run has one counted try now (#78) | You (play it) | It no longer says "In development" |
 | 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
-| 11 | #92 New designs for the droid and the Phantom (#93: the old characters are out) | Me, then you (pick) | The next big piece of work |
+| 11 | #92, #95, #96 The Shadow Runners and the Phantom of your sheets, their colours and their animation | You (play) | In the game, 1 Jan |
 | 12 | #28 The laser gate's power-down looked "on" | You (look) | Fixed 25 Dec |
 | 13 | #16 Shop prices | Me, last | Approved; after every other change |
 | 14 | #56 Store listing, privacy page, README line; #17 screenshots; the build | Me, then you | The last step; the listing describes an older game |
@@ -54,7 +54,7 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#92 New character designs, for the droid and for the Phantom**: your sheets' designs as they are, going into the game; IN PROGRESS, asked 1 Jan
+- [ ] **#92 New character designs, for the droid and for the Phantom**: your sheets' designs as they are, in the game; to be played, asked 1 Jan
   - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
     Free to use references from the internet and any tools.
   - Done: three droids and three Phantoms, modelled in 3D and drawn in flat steps with a dark outline. Each has a card with a run, its other poses, and itself in
@@ -78,12 +78,29 @@ Clearing up: #38.
     one sinks into the violet city; a red Phantom, so that the two are never mistaken. Both of the sheets' colours are shown beside mine.
   - Said, 1 Jan: keep both Shadow Runner designs (the hooded one and the one with spiky hair) as they are on the sheets, and the chaser too. So: violet, and as close
     to the sheets as can be made, not my changes to them. Colours are #95, animation #96.
+  - Done, 1 Jan: all three are in the game, cut from the sheets' own art and not drawn again. My 3D versions are dropped. They are everywhere a figure is drawn:
+    the chase, HUNT, VERSUS, both tutorials, the menu, the intro, the shop, the move list and the PLAY cards. LOCKER > RUNNER chooses between the Shadow Runner
+    (spiky hair) and the Hooded Runner. The Shadow Runner is what a save starts with: my pick, because its face and scarf read best at speed.
+    Nothing about play changed: the size to hit, the speeds and the jumps are the same.
+  - Pictures and three films: `phantom_chase_iterations/38-shadow-runner-in-the-game`.
+  - Check: play a run and a HUNT. Are they the figures you sent? Can you tell the two apart at speed, both being violet?
+  - Left for the release: the game's icon still shows the old droid.
 
-- [ ] **#95 The colour options on the sheets, for the runner and for the Phantom**: IN PROGRESS, asked 1 Jan
+- [ ] **#95 The colour options on the sheets, for the runner and for the Phantom**: in the game, to be looked at, asked 1 Jan
   - Asked: add those too. The runner's: Default, White Ops, Urban, Forest, Neo, Rebel. The Phantom's: Default, Wraith, Corrupted, Overclocked.
+  - Done: all ten, in the LOCKER (COLOUR, and PHANTOM), each shown running before you wear it. Both runners have all six. They are kept in the save, and are worn in
+    every mode; the Phantom's is what hunts you, and you in HUNT. Its states (rage blue, stunned grey, afraid pale, stealth a ghost) look the same in every colour,
+    so a colour never hides what it is doing. In VERSUS each player's scarf keeps their seat's colour.
+  - My call: they are free. They could cost coins, or be earned by the feats, as the old characters were.
+  - Check: try each one. Should any be earned or bought?
 
-- [ ] **#96 The new characters' animation needs to be improved**: IN PROGRESS, asked 1 Jan
+- [ ] **#96 The new characters' animation needs to be improved**: done, to be played, asked 1 Jan
   - Said, having seen the two films of the second round.
+  - Done: 16 frames to a stride, where there were 12, and every foot stays put on the street while it carries the weight. The scarf and the cloak are cloth, with a wave
+    running down them. New for the runner: a somersault for a double jump, an arm out to fire (behind it or ahead), knocked back by a hit, a landing that runs on, the
+    hover, and standing still. New for the Phantom: a crouch for its wind-up, a flat-out sprint as it bursts, staggering, getting up, rising from the street, landing.
+    130 frames to a runner, 78 to the Phantom.
+  - Check: the run, the double jump and the dash, in your hands.
 
 - [ ] **#91 The Cyber Gun and the Heli Bomber go unnoticed at the edges of the screen**: a searchlight built, to be played, said 1 Jan
   - Said: this has been so from the start. Every other hazard is in another part of the screen, so during a run you never look at them. Not sure they should be

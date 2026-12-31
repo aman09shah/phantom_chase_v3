@@ -20,6 +20,7 @@ import pygame
 
 from phantom_chase import cinema, hunt, hunt_game
 from phantom_chase.render import text_surface
+from phantom_chase.hunt_game import BODY_FEET
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import (GRAVITY, HUNT_AIM_FRAMES, HUNT_AMBUSH_AHEAD_PX, HUNT_DASH_REACH_PX, HUNT_POWER, HUNT_REVERSAL_SLOW_FRAMES,
                                   HUNT_SPLIT_PX, LESSON_HUNT_PIPS, LESSON_JUMP_FRAMES, LESSON_LEAD_PX, LESSON_LIMIT_FRAMES, LESSON_LOOK_FRAMES, LESSON_REST_FRAMES,
@@ -29,6 +30,8 @@ RED, CYAN, GOLD, WHITE = hunt_game.RED, hunt_game.CYAN, hunt_game.GOLD, hunt_gam
 VIOLET, BLUE, ICE, ORANGE, PINK, REVERSAL_RGB = (hunt_game.VIOLET, hunt_game.BLUE, hunt_game.ICE, hunt_game.ORANGE, hunt_game.PINK,
                                                  hunt_game.REVERSAL_RGB)
 PLAYING, ROUND_OVER, MATCH_OVER = hunt_game.PLAYING, hunt_game.ROUND_OVER, hunt_game.MATCH_OVER
+YOU_FEET = (125, 130)                   # your feet on a surface of your own (_you)...
+YOU_STRIDES = 1.6                       # ...and how many strides a second you run at there
 CUT_FRAMES = 22                         # the bars shut, or open, over this many...
 TITLE_FRAMES = 84                       # ...and between the two this is read: YOU ARE THE PHANTOM
 RESUME_FRAMES = 34                      # the world comes back to speed over this many as you press
@@ -68,8 +71,8 @@ class LessonRules(hunt.HuntRules):
     """A hunt's rules on a plain street, with the droid led."""
     street, plain = {}, True            # SimCore._new_world: nothing in it but the road and coins
 
-    def __init__(self, seed=0, skin='cyan'):
-        super().__init__('easy', seed, skin)
+    def __init__(self, seed=0):
+        super().__init__('easy', seed)
         self.lead = None                # the gap behind the droid you are being brought to, or None: you run as you run
         self.lit = False                # its dash is ready, or it has none
         self.fights = False             # it may shoot, or turn on you
@@ -100,8 +103,8 @@ class LessonRules(hunt.HuntRules):
 
 class LastHunt(hunt.HuntRules):
     """The hunt it ends on: a few pips, on the easy droid."""
-    def __init__(self, seed=0, skin='cyan'):
-        super().__init__('easy', seed, skin)
+    def __init__(self, seed=0):
+        super().__init__('easy', seed)
 
     def open(self, sim):
         super().open(sim)
@@ -139,7 +142,7 @@ def build(pa):
             self.read = True
             super().start_round()                   # its own state, and a hunt's street...
             rules = LessonRules if self.lesson else LastHunt
-            self.sim.rules = rules(self.match_seed, self.owned_abilities.get('skin') or 'cyan')
+            self.sim.rules = rules(self.match_seed)
             self.sim.reset(seed=self.match_seed, seats=[pa.Seat(pa.Seat.PHANTOM), pa.Seat(pa.Seat.RUNNER, {})])
             self.sim.rules.open(self.sim)           # ...and this one's
             self.learning, self.before = not self.lesson, None
@@ -406,22 +409,24 @@ def build(pa):
             gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, HEIGHT // 2 - 78))
             you, it = self._you(), self._body(p, standing=True)
             run = 18 * k
-            for body, x, feet in ((you, WIDTH // 2 - 130 + run, 120), (it, WIDTH // 2 + 40 + run / 2, 100)):
+            for body, x, feet in ((you, WIDTH // 2 - 70 - YOU_FEET[0] + run, YOU_FEET[1]), (it, WIDTH // 2 + 90 - BODY_FEET[0] + run / 2, BODY_FEET[1])):
                 body.set_alpha(alpha)
                 gfx.blit(screen, body, (x, HEIGHT // 2 + 120 - feet))
 
         # ---- the ghost --------------------------------------------------------------------------
         def _you(self, facing=1):
-            """You, on a surface of your own: feet at (80, 120)."""
+            """You, on a surface of your own: feet at YOU_FEET."""
             e = self.sim.enemy
-            body = gfx.surface((160, 160), pygame.SRCALPHA)
+            body = gfx.surface((2 * YOU_FEET[0], YOU_FEET[1] + 40), pygame.SRCALPHA)
             names = ('world_x', 'y', 'facing', 'glide', 'stealth_alpha', 'stunned', 'pouncing', 'fleeing', 'ability_timer', 'phase_shift_active',
                      'telegraph', 'invincible')
             was = {n: getattr(e, n) for n in names if hasattr(e, n)}
-            e.world_x, e.y, e.facing, e.glide, e.stealth_alpha, e.stunned, e.phase_shift_active = 80.0, 120.0, facing, None, 255, 0, False
+            e.world_x, e.y, e.facing, e.glide, e.stealth_alpha, e.stunned, e.phase_shift_active = *map(float, YOU_FEET), facing, None, 255, 0, False
+            e.shown_running = YOU_STRIDES
             try:
                 e.draw(body, 0, self._tick / 60)
             finally:
+                e.shown_running = None
                 for n, v in was.items():
                     setattr(e, n, v)
             return body
@@ -432,7 +437,7 @@ def build(pa):
                 shape = gfx.wrap(pygame.mask.from_surface(body, 60).to_surface(setcolor=(*tint, 90), unsetcolor=(0, 0, 0, 0)))
                 gfx.blit(body, shape, (0, 0))
             body.set_alpha(int(alpha))
-            gfx.blit(screen, body, (round(x - 80), round(feet - 120)))
+            gfx.blit(screen, body, (round(x - YOU_FEET[0]), round(feet - YOU_FEET[1])))
 
         def _draw_demo(self, screen):
             """What the button does: a ghost of you doing it, in the street as it stands, over and over."""

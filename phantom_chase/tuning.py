@@ -53,7 +53,7 @@ HOLDBACK_EASE_UP_S = 0.35       # ...and back up to full once let go
 # fast at full Holdback, ramping with the same eased amount the speed follows.  The blaster's
 # recharge is its own and does not change, and a dash or charge in progress gets nothing.
 HOLDBACK_RECHARGE_MULT = 2.0
-HOVER_MAX_FRAMES = 0.6          # the hover cycle never runs faster than this many frames a tick
+HOVER_MAX_FRAMES = 0.95         # the stride never runs faster than this many of its 16 frames a tick
 COYOTE_FRAMES = 6
 JUMP_BUFFER_FRAMES = 6
 DASH_DURATION = 14              # with DASH_SPEED_MULT: ~120px over full speed, ~150px over the street's pace
@@ -340,6 +340,8 @@ PHANTOM_GETUP_MIN = 30
 PHANTOM_RETURN_UNSEEN_FRAMES = 30
 PHANTOM_RETURN_FLASH_FRAMES = 12
 PHANTOM_STREAK_SURGE = 0.95
+PHANTOM_BURST_SURGE = 1.12       # ...and past this it is thrown flat out along the street
+PHANTOM_LAND_FRAMES = 9          # the crouch it lands a jump in, in frames
 # A stun that starts within STUN_FATIGUE_WINDOW of the end of the last one (or while one holds it)
 # is RESISTED: STUN_FATIGUE_MULT as long.  With the catch-up keeping it near, a strong HARD player
 # had it stunned 37-40% of a run, stun after stun -- the stun-lock the chase rules out.  The Neural

@@ -454,8 +454,8 @@ class HuntRules:
     pad = HuntPad
     street = {'spikes_from': HUNT_SPIKES_FROM_CHUNK, 'gates_from': HUNT_GATES_FROM_CHUNK, 'laser_gate_chance': HUNT_GATE_CHANCE}     # SimCore._new_world
 
-    def __init__(self, level='normal', seed=0, skin='cyan'):
-        self.level, self.seed, self.skin = level, seed, skin
+    def __init__(self, level='normal', seed=0):
+        self.level, self.seed = level, seed
         self.frames = 0
         self.events = []
         self.over = None
@@ -490,7 +490,7 @@ class HuntRules:
         e, seat = sim.enemy, sim.seats[1]
         e.stun_scale = HUNT_STUN_SHARE
         outfit(e)
-        seat.owned_abilities = dict(HUNT_KIT[self.level], skin=self.skin)
+        seat.owned_abilities = dict(HUNT_KIT[self.level])
         was, sim.seat = sim.seat, seat
         sim._reset_seat()
         sim._build_runner(e.world_x + HUNT_START_PX)

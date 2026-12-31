@@ -20,6 +20,7 @@ from phantom_chase import trap as traps
 from phantom_chase import tutorial as tut
 from phantom_chase.render import text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
+from phantom_chase.sprites import RUNNER_FPS
 from phantom_chase.tuning import DOUBLE_JUMP_MULT, GRAVITY, PLAYER_JUMP_POWER
 
 WHITE, CYAN, GOLD, RED, MINT = (255, 255, 255), (0, 240, 255), (255, 205, 60), (255, 60, 90), (70, 255, 190)
@@ -28,7 +29,7 @@ COLOURS = {'jump': WHITE, 'holdback': MINT, 'dash': CYAN, 'breakthrough': ORANGE
 CUT_FRAMES, TITLE_FRAMES = 22, 100      # the bars shut, or open, over this many, and the title is up for this many between
 FRAME_EASE = 0.25                       # the camera goes this share of the way to what the next stop is about, a frame
 CLOSEST = {'strip': 1.2, 'bomb': 1.0, 'mark': 1.0, 'apex': 1.3}      # how far in, where there is height or street to see
-FEET = (150, 110)                       # a ghost's feet on its own surface
+FEET = (170, 120)                       # a ghost's feet on its own surface
 BOMBER_DOWN_PX = 85                     # the Heli Bomber is drawn this much lower while its bomb is stopped for
 REST = 0.72                             # of a showing: the rest of it holds on how it ended
 
@@ -216,25 +217,28 @@ class Stage:
 
     def _phantom(self, screen, x, feet, alpha):
         e = self.g.sim.enemy
-        body = gfx.surface((160, 160), pygame.SRCALPHA)
+        body = gfx.surface((240, 160), pygame.SRCALPHA)
         was = {n: getattr(e, n) for n in ('world_x', 'y', 'facing', 'stealth_alpha', 'stunned', 'active')}
-        e.world_x, e.y, e.facing, e.stealth_alpha, e.stunned, e.active = 80.0, 120.0, 1, 255, 0, True
+        e.world_x, e.y, e.facing, e.stealth_alpha, e.stunned, e.active = 120.0, 120.0, 1, 255, 0, True
+        e.shown_running = 1.6
         try:
             e.draw(body, 0, pygame.time.get_ticks() / 1000)
         finally:
+            e.shown_running = None
             for n, v in was.items():
                 setattr(e, n, v)
         body.set_alpha(alpha)
-        gfx.blit(screen, body, (round(x - 80), round(feet - 120)))
+        gfx.blit(screen, body, (round(x - 120), round(feet - 120)))
 
     # ---- the ghost --------------------------------------------------------------------------------------
     def ghost(self, screen, x, feet, vy=None, dash=False, alpha=190):
         """The droid, its feet at (x, feet): running, in the air at *vy*, or in a dash."""
         p = self.g.player
-        body = gfx.surface((220, 150), pygame.SRCALPHA)
+        body = gfx.surface((250, 160), pygame.SRCALPHA)
         now = dict(y=FEET[1], vy=vy or 0.0, on_ground=vy is None and not dash, dash_timer=8 if dash else 0, dash_ease=1.0 if dash else 0.0,
                    state="dash" if dash else "run" if vy is None else "jump" if vy < 0 else "fall", land_squash=0, invincible=0, shield_timer=0,
-                   fireballs=[], muzzle=0, jet=0.0, hover_phase=p.hover_phase + self.frames / 6)
+                   fireballs=[], muzzle=0, jet=0.0, aiming=0, recoil=0, somersault=0, vx=max(5.0, p.vx),
+                   hover_phase=p.hover_phase + self.frames * RUNNER_FPS / 60)
         was = {n: getattr(p, n) for n in now if hasattr(p, n)}
         for n in was:
             setattr(p, n, now[n])

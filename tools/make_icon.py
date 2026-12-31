@@ -32,7 +32,6 @@ from phantom_chase import sprites
 VOID = (10, 10, 22)
 NEON_CYAN = (0, 255, 255)
 NEON_PINK = (255, 0, 128)
-BODY = (18, 18, 34)
 SIZES = (256, 128, 64, 48, 32, 24, 16)
 OUT = ROOT / "assets"
 
@@ -59,7 +58,7 @@ def art(size=256):
     # the runner itself, built big and fitted inside the tile
     gfx.set_scale(max(1.0, size / sprites.RUNNER_H * 0.88))
     sprites.clear_caches()
-    runner = sprites.runner_frame(NEON_CYAN, BODY, NEON_PINK, "run", 1)
+    runner = sprites.runner_frame("run", 1)
     pixels = pygame.Surface.get_size(runner)
     tile.blit(runner, ((size - pixels[0]) // 2, (size - pixels[1]) // 2))
     gfx.set_scale(1.0)

@@ -148,9 +148,8 @@ def _row(g, key):
     return next(r for r in g._shop_rows() if r['key'] == key)
 
 
-def test_the_locker_is_the_tab_of_blaster_skins(g):
-    tabs = [t for t, _ in g._shop_tabs()]
-    assert tabs == ['blasters']
+def test_the_locker_has_a_tab_of_blaster_skins(g):
+    assert 'blasters' in dict(g._shop_tabs())
     g._open_shop_tab('blasters')
     assert [r['key'] for r in g._shop_rows()] == KEYS
     assert all(r['category'] == 'blaster' for r in g._shop_rows())

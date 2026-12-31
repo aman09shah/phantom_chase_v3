@@ -308,6 +308,13 @@ def capture(out_dir):
     # the glance and the stun, so the shot, its muzzle flash and both impacts are each in a frame
     skin_times = tuple(int(g.Game.SKIN_PREVIEW_S * 1000 * i / 8) for i in range(8))
     G.open_locker()
+    # ...and its looks: every one mid-stride, and the first of each kind through the rest of what it shows
+    for tab in ("runners", "runner_colours", "phantom_colours"):
+        G._open_shop_tab(tab)
+        for i, row in enumerate(G._shop_rows()):
+            G._shop_selected = i
+            for ms in (1_000, 2_800, 3_100, 4_600) if not i and tab != "runner_colours" else (1_000,):
+                shot(f"locker_{tab}_{row['key']}_{ms:05d}ms", ms)
     G._open_shop_tab("blasters")
     for i, (skin, *_rest) in enumerate(g.BLASTER_SKINS):
         G._shop_selected = i

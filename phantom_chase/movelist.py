@@ -270,7 +270,7 @@ class Stage:
         self.game, self.pa, self.area, self.colour, self.t = game, pa, area, colour, t
         self.screen, self.gfx = pa.screen, pa.gfx
         self.mid, self.ground = area.centerx, area.bottom - 16
-        self.frame = int(t * 12) % pa.RUNNER_FRAMES
+        self.frame = int(t * pa.RUNNER_FPS) % pa.RUNNER_FRAMES
         self.pframe = int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES
 
     def floor(self, gaps=()):
@@ -292,16 +292,15 @@ class Stage:
 
     def phantom(self, x, lift=0.0, k=1.15, flip=False, alpha=255, stretch=(1.0, 1.0), flee=False):
         pa = self.pa
-        body, edge = FLEE if flee else (None, None)
         if alpha >= 255:
             self.shadow(x, 48)
         if not flip and alpha >= 255:
             pa.phantom_big(self.screen, (self.mid + x, self.ground - lift), k, self.pframe, stretch=stretch,
-                           body=body, edge=edge)
+                           afraid=flee)
             return
-        w, h = int(150 * k), int(120 * k)               # on a layer of its own, to turn or fade it
+        w, h = int(230 * k), int(130 * k)               # on a layer of its own, to turn or fade it
         layer = self.gfx.surface((w, h), pygame.SRCALPHA)
-        pa.phantom_big(layer, (w / 2, h - 12), k, self.pframe, stretch=stretch, body=body, edge=edge)
+        pa.phantom_big(layer, (w / 2, h - 12), k, self.pframe, stretch=stretch, afraid=flee)
         if flip:
             layer = self.gfx.wrap(pygame.transform.flip(layer, True, False))
         if alpha < 255:

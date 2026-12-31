@@ -142,14 +142,14 @@ def test_challenges_fits_the_page(g):
 
 # ---- LOCKER -----------------------------------------------------------------------------------
 
-def test_the_locker_has_the_blaster_skins_and_the_shop_does_not(g):
+def test_the_locker_has_the_looks_and_the_shop_does_not(g):
     g.open_locker()
-    assert [t for t, _ in g._shop_tabs()] == ['blasters']
-    assert {r['category'] for r in g._shop_rows()} == {'blaster'}
+    looks = {r['category'] for tab, _ in g._shop_tabs() for r in g._all_shop_rows() if g._shop_tab_of(r) == tab}
+    assert looks == {'blaster', *game.LOOKS}
     g.draw()
     g.open_shop()
     assert [t for t, _ in g._shop_tabs()] == ['abilities', 'upgrades']
-    assert all(r['category'] != 'blaster' for tab, _ in g._shop_tabs()
+    assert all(r['category'] not in looks for tab, _ in g._shop_tabs()
                for r in [r for r in g._all_shop_rows() if g._shop_tab_of(r) == tab])
 
 
@@ -180,8 +180,8 @@ def test_profile_is_headed_profile_with_the_player_s_name(g, monkeypatch):
     assert headings[0][0] == 'PROFILE' and 'AMAN' in headings[0][1]
 
 
-def test_the_locker_s_keys_say_equip_and_no_tabs_with_one_tab(g):
+def test_the_locker_s_keys_say_wear(g):
     g.open_locker()
-    assert ("ENTER", "WEAR / BUY") in g.shop_keys() and ("LEFT / RIGHT", "TABS") not in g.shop_keys()
+    assert ("ENTER", "WEAR / BUY") in g.shop_keys()
     g.open_shop()
     assert ("ENTER", "BUY") in g.shop_keys()

@@ -263,10 +263,10 @@ def rising(e):
     return e.erupt_due is not None
 
 
-def under(e, p):
-    """Coming up now would come up under *p*, if you both ran on."""
+def under(e, p, near=40):
+    """Coming up now would come up under *p*, or within *near* px of it, if you both ran on."""
     ahead = p.world_x - e.world_x + (p.vx - e.vx) * HUNT_RISE_FRAMES - getattr(e, 'rift_off', 0.0)
-    return abs(ahead) < 40 and 0 <= e.y - p.y < PHASE_ERUPT_HEIGHT and p.invincible <= HUNT_RISE_FRAMES
+    return abs(ahead) < near and 0 <= e.y - p.y < PHASE_ERUPT_HEIGHT and p.invincible <= HUNT_RISE_FRAMES
 
 
 def ambush_spot(e, p, platforms):

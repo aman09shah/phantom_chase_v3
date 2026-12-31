@@ -97,9 +97,3 @@ def test_every_card_title_fits_inside_its_card(g):
     for choice, card in g._mode_cards().items():
         name = game.MODE_INFO[choice][0]
         assert g.card_title(name, (255, 255, 255), card).get_width() <= card.w - 2 * g.CARD_TITLE_PAD, name
-
-
-def test_learn_the_phantom_is_titled_in_it(g, faces):
-    g.menu.buttons['friends']['callback']()
-    g.draw()
-    assert ("LEARN THE PHANTOM", "menu") in faces

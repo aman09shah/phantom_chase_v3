@@ -50,8 +50,16 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#89 The Phantom's tutorial needs a complete rework**: being worked on, said 31 Dec
+- [ ] **#89 The Phantom's tutorial needs a complete rework**: rebuilt 31 Dec, to be played
   - Asked: LEARN THE PHANTOM was "really bad from before": a mess, not understandable, very confusing. A complete rework, in the same way as #90.
+  - Done: the old one is gone (it taught VERSUS's Phantom, not the hunt's). The new one is a hunt with eleven parts: the wall to jump, DASH, SHOOT, jumping
+    its shot, STEALTH, RAGE, PHASE SHIFT, AMBUSH, SPLIT, getting away from its Reversal, and a last hunt of three pips. Each move comes where it is the
+    answer: the street stops, black bars close in, the camera moves in, the button is shown large with the move's name, and a ghost of you does it over and
+    over until you press. Nothing hurries you, and a move that does not come off is set up again. The pause menu can skip one. It pays nothing and keeps no best.
+    A scripted player that presses only what is shown, once, gets through every move the first time.
+  - Also: it is on PLAY > HUNT only. The bar for it on FRIENDS is gone, because VERSUS's Phantom has other moves; VERSUS has no lesson until it is redone after HUNT.
+  - Also fixed: on a 1080p screen, going under the street in a PHASE SHIFT left the right and bottom third of the picture stuck for a few frames.
+  - Check: PLAY > HUNT > LEARN THE PHANTOM. Is each move clear without reading? Is any stop too long, or the ghost too fast?
 
 - [ ] **#90 The droid's tutorial: cinematic, and mostly without words**: being worked on, said 31 Dec
   - Asked: it does not need much of a rework. A normal run; when an ability or an obstacle is to be shown, the screen pauses, the picture narrows from the top

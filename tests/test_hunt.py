@@ -1668,3 +1668,17 @@ def test_the_cue_never_covers_you():
             you = pygame.Rect(x, y, 80, 90)
             put = plate.move(0, hunt_game.clear_of(you, plate) - plate.top)
             assert not you.colliderect(put) and put.top >= 84
+
+
+def test_going_under_the_street_leaves_all_of_the_screen_to_draw_on():
+    """At a 1080p screen's scale its clip was put back in the wrong units: for those frames, two thirds of the
+    picture was drawn on and the rest was left as it was."""
+    game.gfx.set_scale(1.5)
+    try:
+        H, screen = _shell(), game.frame_surface()
+        H._dive = (H._tick, H.sim.enemy.y)
+        H._draw_plunge(screen, H.sim.enemy, H.camera.get_x(), 0.0)
+        assert pygame.Surface.get_clip(screen).size == pygame.Surface.get_size(screen) == (1920, 1080)
+    finally:
+        game.gfx.set_scale(1.0)
+        game.frame_surface()

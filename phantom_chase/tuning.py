@@ -1122,3 +1122,13 @@ HUNT_CUE_BLINK = 12             # ...once its blink is this nearly over...
 HUNT_SHOT_CUE_PX = 120          # ...and SHOOT only from here: too near for it to see the shot in time
 HUNT_COINS = 60                 # a droid caught pays this, and the coins you took on the way
 HUNT_RANKS = ((200, 'S+'), (350, 'S'), (550, 'A'), (900, 'B'), (1500, 'C'), (float('inf'), 'D'))      # how far it ran, at most
+
+# LEARN THE PHANTOM (hunt_lesson.py): each move met once on a plain street, and then a hunt
+LESSON_HUNT_PIPS = 3            # the hunt it ends on
+LESSON_LEAD_PX = 5              # the droid is brought to its place for a move no faster than this a frame
+LESSON_REST_FRAMES = 50         # it runs at least this long between one move and the next
+LESSON_LIMIT_FRAMES = 300       # a move not come off by this long after its button is set up again
+LESSON_WALL_PX = 1100           # the wall to jump is put this far ahead of you: past the droid, which jumps it first
+LESSON_SHOT_PX = 125            # ...and it, and the droid's shot, are stopped for from this near: a jump now clears either
+LESSON_JUMP_FRAMES = 14         # a jump asked for goes as high as one held this long, however short the press
+LESSON_REVERSAL_FRAMES = 200    # its Reversal is over this long after you dash from it, not after all REVERSAL_FRAMES

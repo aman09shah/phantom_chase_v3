@@ -536,14 +536,13 @@ def build_hunt(pa):
             at, high = self._dive
             k = (self._tick - at + 1) / PLUNGE_FRAMES
             x, y = e.world_x - cam_x, high + (e.y + e.height + 8 - high) * k * k
-            clip = screen.get_clip()
-            screen.set_clip(pygame.Rect(0, 0, WIDTH, int(e.y) + 2))
+            gfx.set_clip(screen, pygame.Rect(0, 0, WIDTH, int(e.y) + 2))
             for i in range(5):
                 sx, up = x - 20 + 10 * i, 50 + 22 * (i % 3)
                 gfx.line(screen, ICE if i % 2 else WHITE, (sx, max(high - e.height, y - e.height - up * k)), (sx, y - 12), 3)
             fill, edge = e._palette(t)
             e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False))
-            screen.set_clip(clip)
+            gfx.set_clip(screen, None)
             w = int(40 + 70 * k)
             gfx.blit(screen, alpha_ellipse(w // 4 * 4, 18, (*ICE, 150)), (x - w // 8 * 4, e.y - 9))
 

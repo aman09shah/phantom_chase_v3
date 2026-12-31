@@ -6178,6 +6178,19 @@ class TutorialWorld(InfiniteWorldGenerator):
             getattr(self, where).append(obj)
 
 
+class PlainStreet(InfiniteWorldGenerator):
+    """LEARN THE PHANTOM's street: the road, and coins along it."""
+
+    def generate_chunk(self, chunk_id):
+        if chunk_id in self.generated_chunks:
+            return
+        self.generated_chunks.add(chunk_id)
+        left = chunk_id * CHUNK_WIDTH
+        self.platforms.append(Platform(left, GROUND_Y, CHUNK_WIDTH + 50, 150, chunk_id, rng=self.rng))
+        if chunk_id % 2:
+            self.coins += [Coin(left + 200 + 60 * k, GROUND_Y - _COIN_Y_ABOVE_SURFACE) for k in range(5)]
+
+
 # ============================================================================
 # MENU SYSTEM
 # ============================================================================
@@ -8512,7 +8525,9 @@ class SimCore:
         return rng
 
     def _new_world(self):
-        """The street a run is built on: generated, for every run but the tutorial's."""
+        """The street a run is built on: generated, for every run but the tutorials'."""
+        if getattr(self.rules, 'plain', False):
+            return PlainStreet(self.rng)
         world = InfiniteWorldGenerator(self.rng)
         world.calendar = self.calendar
         for what, value in getattr(self.rules, 'street', {}).items():       # a HUNT's: what a chase's holds, sooner
@@ -13307,7 +13322,7 @@ class Game:
                 self.sound.play('click')
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_KP_ENTER):
                 if choice == 'learn':
-                    self.handoff = 'practice'       # LEARN THE PHANTOM, as FRIENDS has it
+                    self.handoff = 'practice'       # LEARN THE PHANTOM (hunt_lesson.py)
                 else:
                     self.start_hunt()
             return
@@ -13384,8 +13399,8 @@ class Game:
         self._card_frame(card, self.LEARN_RGB, chosen)
         title = self.card_title("LEARN THE PHANTOM", self.LEARN_RGB, card)
         gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-        self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "For VERSUS",
-                             ["Its moves against people,", "one at a time, on a bot."], None)
+        self._draw_card_body('learn', card, self.LEARN_RGB, chosen, "Every move, once",
+                             ["The street stops, a ghost", "shows it, and you do it."], None)
         bar = self._hunt_bar()
         self._card_frame(bar, NEON_CYAN, False)
         steps = ((f"CATCH IT {hunt.pips(level)} TIMES", NEON_YELLOW, ("Run into it, or shoot it:", "each takes one of its pips.")),
@@ -14160,35 +14175,13 @@ class Game:
             self.handoff = 'versus'
         elif choice == 'online':
             self.handoff = 'online'
-        elif choice == 'practice':
-            self.handoff = 'practice'           # LEARN THE PHANTOM: you are the Phantom, a bot runs
 
     def _friend_cards(self):
         left, right, gap, h = MenuSystem.MENU_LEFT, WIDTH - MenuSystem.MENU_LEFT, self.MODES_GAP, 300
         w = (right - left - (len(self.FRIENDS) - 1) * gap) // len(self.FRIENDS)
         return {c: pygame.Rect(left + i * (w + gap), self.MODES_TOP, w, h) for i, c in enumerate(self.FRIENDS)}
 
-    def _practice_bar(self):
-        """LEARN THE PHANTOM, a bar under the FRIENDS cards across their width."""
-        cards = list(self._friend_cards().values())
-        return pygame.Rect(cards[0].x, cards[0].bottom + self.MODES_ROW_GAP, cards[-1].right - cards[0].x, 92)
-
     def _handle_friends_event(self, event):
-        on_bar = self._friends_choice == 'practice'
-        if event.type == pygame.KEYDOWN and event.key in (pygame.K_DOWN, pygame.K_s) and not on_bar:
-            self._friends_above, self._friends_choice = self._friends_choice, 'practice'
-            self.sound.play('click')
-            return
-        if event.type == pygame.KEYDOWN and event.key in (pygame.K_UP, pygame.K_w) and on_bar:
-            self._friends_choice = getattr(self, '_friends_above', self.FRIENDS[0])
-            self.sound.play('click')
-            return
-        if on_bar and event.type == pygame.KEYDOWN and event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
-            return
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self._practice_bar().collidepoint(event.pos):
-            self.sound.play('click')
-            self.friends_go('practice')
-            return
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
                 step = -1 if event.key in (pygame.K_LEFT, pygame.K_a) else 1
@@ -14213,9 +14206,8 @@ class Game:
         on_pad = self.input.last_device == 'pad'
         family = self.input.pad_family()
         if on_pad:                              # it named the arrow keys to someone holding a pad
-            return [("D-PAD", "CHOOSE"), ("DOWN", "LEARN THE PHANTOM"),
-                    (pad.label('a', family), "GO"), (pad.label('b', family), "BACK")]
-        return [("LEFT / RIGHT", "CHOOSE"), ("DOWN", "LEARN THE PHANTOM"), ("ENTER", "GO"), ("ESC", "BACK")]
+            return [("D-PAD", "CHOOSE"), (pad.label('a', family), "GO"), (pad.label('b', family), "BACK")]
+        return [("LEFT / RIGHT", "CHOOSE"), ("ENTER", "GO"), ("ESC", "BACK")]
 
     CARD_TITLE_PAD = 14
 
@@ -14249,29 +14241,12 @@ class Game:
                 surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
                 gfx.blit(screen, surf, (card.centerx - surf.get_width() // 2, y))
                 y += 30
-        self._draw_practice_bar()
         if self._friends_note:
             words, colour = self._friends_note
             note = text_surface(words, 28, colour)
-            top = self._practice_bar().bottom + 24
+            top = next(iter(self._friend_cards().values())).bottom + 24
             gfx.blit(screen, note, (WIDTH // 2 - note.get_width() // 2, top))
         self._draw_back_strip(self.friends_keys())
-
-    def _draw_practice_bar(self):
-        bar, chosen = self._practice_bar(), self._friends_choice == 'practice'
-        colour = (255, 60, 90)
-        if chosen:
-            gfx.blit(screen, edge_glow(bar.w, bar.h, colour, 40), bar.topleft)
-            gfx.rect(screen, colour, bar, 2, border_radius=4)
-        else:
-            gfx.rect(screen, CARD_EDGE, bar, 1, border_radius=4)
-        gfx.rect(screen, colour if chosen else (130, 40, 60), (bar.x, bar.y + 8, 3, bar.h - 16))
-        title = MenuSystem.row_text("LEARN THE PHANTOM", 40, colour)
-        gfx.blit(screen, title, (bar.x + 28, bar.centery - title.get_height() // 2))
-        for k, line in enumerate(("Every move the Phantom has, one at a time,",
-                                  "against a bot runner: then catch it.")):
-            surf = text_surface(line, self.CARD_TEXT_PX, (205, 205, 222))
-            gfx.blit(screen, surf, (bar.right - surf.get_width() - 28, bar.y + 18 + k * 30))
 
     def _finish_challenge(self):
         """A challenge run is over: it becomes a code, on the clipboard, to send."""
@@ -18329,8 +18304,8 @@ def _versus():
 
 def _practice():
     """LEARN THE PHANTOM, on the window the game has open."""
-    from phantom_chase import versus_game
-    return versus_game.build_practice(sys.modules[__name__])()
+    from phantom_chase import hunt_lesson
+    return hunt_lesson.build(sys.modules[__name__])()
 
 
 def _hunt():

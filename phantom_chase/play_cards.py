@@ -198,28 +198,39 @@ def _hunt(st, p):
                       max(1, int(4 * (1 - k))))
 
 
-# ---- LEARN: the Phantom's Eye, one of its tricks -----------------------------------------------------
+# ---- LEARN: the street stops, a ghost shows the dash, and then it is made ---------------------------
 
-def learn_ring(p):
-    """The strike's ring *p* seconds in: its radius while it closes, None once it has struck."""
+LEARN_STOP, LEARN_GO = 0.12, 0.66       # of the loop: the bars are in between the two
+
+
+def learn_beats(p):
+    """(how far in the bars are, the ghost's x off the middle or None, the Phantom's x) *p* seconds in."""
     u = p / PERIODS['learn']
-    return 64 - 50 * u / 0.7 if u < 0.7 else None
+    bars = max(0.0, min(1.0, (u - LEARN_STOP) / 0.08, (LEARN_GO + 0.08 - u) / 0.08))
+    if u < LEARN_GO:
+        ghost = (u - LEARN_STOP - 0.08) / 0.23 % 1.0 if LEARN_STOP + 0.08 < u < LEARN_GO else None
+        return bars, None if ghost is None else -70 + 90 * out_cubic(ghost), -70.0
+    return bars, None, -70 + 90 * out_cubic(min(1.0, (u - LEARN_GO) / 0.1))
 
 
 def _learn(st, p):
     st.floor()
-    u = p / PERIODS['learn']
-    st.phantom(-st.area.w / 2 + 52, 0, k=0.9)
-    lift = 54 * math.sin(math.pi * (u - 0.62) / 0.3) if 0.62 < u < 0.92 else 0.0   # it jumps clear
-    st.runner(40, lift, scale=1.0)
-    centre = (int(st.mid + 40), int(st.ground - 24))
-    r = learn_ring(p)
-    if r is not None:
-        st.gfx.circle(st.screen, st.card, centre, int(r), 2)
-        st.gfx.circle(st.screen, st.card, centre, 3)
-    elif u < 0.8:                                    # it struck where the droid was
-        k = (u - 0.7) / 0.1
-        st.gfx.circle(st.screen, st.card, centre, int(14 + 30 * k), max(1, int(5 * (1 - k))))
+    bars, ghost, x = learn_beats(p)
+    st.runner(60, 0, scale=0.95)
+    if ghost is not None:
+        for i in range(4):
+            y = int(st.ground - 14 - 11 * i)
+            st.gfx.line(st.screen, st.card, (int(st.mid - 46), y), (int(st.mid + ghost), y), 2)
+        st.gfx.circle(st.screen, st.card, (int(st.mid + ghost), int(st.ground - 30)), 7)
+    st.phantom(x, 0, k=0.9)
+    h = int(st.area.h * 0.16 * bars)
+    if h:
+        st.gfx.rect(st.screen, (4, 4, 10), (st.area.x, st.area.y, st.area.w, h))
+        st.gfx.rect(st.screen, (4, 4, 10), (st.area.x, st.area.bottom - h, st.area.w, h))
+    if p / PERIODS['learn'] > LEARN_GO + 0.1:
+        k = min(1.0, (p / PERIODS['learn'] - LEARN_GO - 0.1) / 0.14)
+        if k < 1:
+            st.gfx.circle(st.screen, st.card, (int(st.mid + 60), int(st.ground - 28)), int(12 + 40 * out_cubic(k)), max(1, int(4 * (1 - k))))
 
 
 SCENES = {'rookie': _rookie, 'hunter': _hunter, 'tutorial': _tutorial, 'hunt': _hunt, 'learn': _learn}

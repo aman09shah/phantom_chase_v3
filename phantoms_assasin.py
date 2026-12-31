@@ -4916,7 +4916,7 @@ class CyberGun:
         return self._player_at[0], self.lock_y, int(46 - 26 * self.charge())
 
     def draw(self, surface, cam_x, t):
-        """A rail cannon hung at the edge of the screen: its rails part and light from the back as it charges."""
+        """An eye at the edge of the screen: its ring comes forward and closes on the lens as it charges."""
         if not self.active:
             return
         charge = self.charge()
@@ -4937,11 +4937,11 @@ class CyberGun:
             gfx.line(surface, locked, (px + r - 4, py), (px + r + 8, py), 2)
         kick = max((p['life'] - CYBER_GUN_SHOT_LIFE + GUN_KICK_FRAMES for p in self.projectiles), default=0) / GUN_KICK_FRAMES
         x = gx + (14 * kick if kick > 0 else 0)     # thrown back by a shot, and forward again
-        hl.add(surface, hl.soft_dot(44, hl.mul(locked, 0.3 + 0.3 * charge)), (x - 24, gy - 44))
+        hl.add(surface, hl.soft_dot(44, hl.mul(locked, 0.3 + 0.3 * charge)), (x - 40, gy - 44))
         threat_art.put(surface, threat_art.part('gun', charge), x, gy)
         if charge > 0 or kick > 0:                  # what gathers between its rails, and the flash as it leaves
             r = int(10 + 20 * charge + 26 * max(0, kick))
-            hl.add(surface, hl.soft_dot(r, hl.mul(locked if kick <= 0 else (255, 200, 255), 0.5 + 0.5 * max(charge, kick))), (x - 22 - 18 * charge - r, gy - r))
+            hl.add(surface, hl.soft_dot(r, hl.mul(locked if kick <= 0 else (255, 200, 255), 0.5 + 0.5 * max(charge, kick))), (x - 24 - 8 * charge - r, gy - r))
         # Its shots: a bright heart in a ring, and the light it leaves behind it, back to the gun's mouth
         for proj in self.projectiles:
             px, py = proj['wx'] - cam_x, proj['y']
@@ -5162,15 +5162,15 @@ class HeliBomber:
         y = -80 + int((80 + self.y) * self.appear_anim) + math.sin(self.body_bob) * 4
         if not -160 < sx < WIDTH + 160:
             return
-        # An armoured helicopter in the sentinel's violet.  Its belly opens before a bomb, and shuts after it
+        # A small dark helicopter with one red light.  Its belly lights before a bomb, and goes out after it
         doors = max(1 - self.due / HELI_DOORS_OPEN_S, 1 - (self.since - 0.25) / HELI_DOORS_SHUT_S)
         threat_art.put(surface, threat_art.part('heli', doors), x, y)
         threat_art.put(surface, threat_art.frame('rotor', int(t * 60) % threat_art.SHEETS['rotor'][2]), x, y)
         if doors > 0:
             glow = hl.soft_dot(26, hl.mul(hl.LOCKED, 0.7 * min(1.0, doors)))
-            hl.add(surface, glow, (x - 32, y - 2))
+            hl.add(surface, glow, (x - 29, y - 10))
         if t % 1.2 < 0.12:                          # the lamp on its tail
-            hl.add(surface, hl.soft_dot(12, hl.LOCKED), (x - 91, y - 38))
+            hl.add(surface, hl.soft_dot(10, hl.LOCKED), (x - 70, y - 32))
 
 
 # ============================================================================
@@ -15826,7 +15826,7 @@ class Game:
             ]),
             ("THREATS", NEON_ORANGE, [
                 f"CYBER GUN  (from {districts.DISTRICTS[CYBER_GUN_FROM_DISTRICT].name})",
-                "  A violet rail cannon on the right edge of the screen.  When it charges it locks the",
+                "  A violet eye on the right edge of the screen.  When it charges it locks the",
                 "  height you are at and draws its sight line there: be off the line when the reticle",
                 f"  closes, {CYBER_GUN_CHARGE_FRAMES / 60:g} s later. Jump, drop, or dash through the shot. Late in a run it fires two,",
                 "  the second locked afresh.  A hit you take holds its fire for a while.",
@@ -15834,7 +15834,7 @@ class Game:
                 f" for {CROSSFIRE_STUN / 60:g} s.",
                 "",
                 f"HELI BOMBER  (from {districts.DISTRICTS[HELI_FROM_DISTRICT].name})",
-                f"  A violet helicopter that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
+                f"  A dark helicopter that bombs the spot you will reach in {BOMB_FALL_FRAMES / 60:g} s at your current speed.",
                 "  A ring on the street marks it and fills as the bomb falls:",
                 "  hold back, let go, or jump before it lands.  One that goes off on the Phantom stuns it too.",
             ]),

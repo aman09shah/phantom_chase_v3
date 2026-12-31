@@ -14,7 +14,6 @@ from mathutils import Vector
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 OUT, ONLY, SCALE, SAMPLES, STEP = ARGS[0], ARGS[1].split(','), float(ARGS[2]), int(ARGS[3]), int(ARGS[4])
 GUN_FRAMES, DOOR_FRAMES, ROTOR_FRAMES, BLAST_FRAMES = 12, 5, 6, 15       # as threat_art has them
-VIOLET, RED = (0.42, 0.07, 1.0), (1.0, 0.02, 0.16)
 
 
 def mat(name, colour, metal=0.35, rough=0.42, glow=0.0):
@@ -144,98 +143,124 @@ def shoot(name):
     bpy.ops.render.render(write_still=True)
 
 
-def paint():
-    return (mat('hull', (0.085, 0.055, 0.17)), mat('plate', (0.20, 0.15, 0.36), 0.3, 0.38), mat('steel', (0.42, 0.40, 0.58), 0.8, 0.3),
-            mat('dark', (0.012, 0.008, 0.025), 0.2, 0.5))
+def cel(name, colour):
+    """Three flat steps of one colour, as the game's characters are shaded."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    t = m.node_tree
+    t.nodes.clear()
+    out, diff, seen, ramp, mul, lamp = (t.nodes.new('ShaderNode' + n) for n in (
+        'OutputMaterial', 'BsdfDiffuse', 'ShaderToRGB', 'ValToRGB', 'Mix', 'Emission'))
+    ramp.color_ramp.interpolation = 'CONSTANT'
+    steps = ramp.color_ramp.elements
+    steps[0].position, steps[0].color = 0.0, (0.40, 0.40, 0.50, 1)
+    steps[1].position, steps[1].color = 0.30, (0.80, 0.80, 0.84, 1)
+    steps.new(0.70).color = (1.35, 1.30, 1.35, 1)
+    mul.data_type, mul.blend_type = 'RGBA', 'MULTIPLY'
+    mul.inputs['Factor'].default_value, mul.inputs[7].default_value = 1.0, (*colour, 1)
+    for a, b in ((diff.outputs[0], seen.inputs[0]), (seen.outputs[0], ramp.inputs[0]), (ramp.outputs[0], mul.inputs[6]),
+                 (mul.outputs[2], lamp.inputs[0]), (lamp.outputs[0], out.inputs[0])):
+        t.links.new(a, b)
+    return m
+
+
+def flat(name, colour):
+    """One flat colour, whatever lights it."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    t = m.node_tree
+    t.nodes.clear()
+    out, lamp = t.nodes.new('ShaderNodeOutputMaterial'), t.nodes.new('ShaderNodeEmission')
+    lamp.inputs[0].default_value = (*colour, 1)
+    t.links.new(lamp.outputs[0], out.inputs[0])
+    return m
+
+
+def drawn(w, h, yaw, pitch):
+    """stage(), for the flat look: one sun, no more, and the engine that can count its steps."""
+    stage(w, h, yaw, pitch)
+    s = bpy.context.scene
+    for ob in [o for o in s.objects if o.type == 'LIGHT']:
+        bpy.data.objects.remove(ob)
+    for engine in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE'):
+        try:
+            s.render.engine = engine
+            break
+        except TypeError:
+            pass
+    s.eevee.taa_render_samples = 32
+    next(n for n in s.world.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value = 0.0
+    bpy.ops.object.light_add(type='SUN', rotation=(math.radians(48), math.radians(-28), 0))
+    bpy.context.object.data.energy = 3.2
+
+
+def lined(ob, width=1.5):
+    """A dark line round it: the same shape, a little larger, seen only from behind."""
+    ink = bpy.data.materials.get('ink') or flat('ink', (0.006, 0.002, 0.014))
+    ink.use_backface_culling = ink.use_backface_culling_shadow = True
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)     # or the line is as stretched as the shape
+    ob.data.materials.append(ink)
+    m = ob.modifiers.new('line', 'SOLIDIFY')
+    m.thickness, m.offset, m.use_flip_normals, m.material_offset, m.use_rim = width, 1, True, 1, False
+    return ob
+
+
+HULL, SHADE = (0.115, 0.055, 0.26), (0.030, 0.014, 0.070)
+
+
+def lit(k):
+    return tuple(v + (r - v) * k for v, r in zip((0.50, 0.12, 1.0), (1.0, 0.03, 0.18)))
 
 
 def gun(charge):
-    """A rail cannon hung at the edge of the screen: its rails part and light from the back as it charges."""
-    stage(150, 134, -24, 9)
-    body, plate, steel, dark = paint()
+    """An eye in the air: a dark ball, one lens, one ring.  As it charges the ring comes forward and closes on
+    the lens, and both turn from violet to red."""
+    drawn(120, 100, -42, 6)
     k = charge
-    lit = tuple(v + (r - v) * k for v, r in zip(VIOLET, RED))
-    glow = mat('glow', lit, 0, 0.5, 5 + 9 * k)
-    part = 7 + 5 * k                                                # the rails, apart
-    hull([(-12, 13), (4, 23), (34, 25), (62, 18), (62, -18), (34, -25), (4, -23), (-12, -13)], 40, body, bevel=2.5)
-    hull([(2, 27), (30, 31), (54, 24), (48, 15), (6, 15)], 44, plate, bevel=1.6, taper=0.86)
-    hull([(2, -27), (30, -31), (54, -24), (48, -15), (6, -15)], 44, plate, bevel=1.6, taper=0.86)
-    for up in (1, -1):
-        hull([(-52, up * part), (-46, up * (part + 6)), (-8, up * (part + 9)), (4, up * (part + 6)), (4, up * part)], 15, plate, bevel=1.0, taper=0.8)
-        box((34, 6, 1.6), (-26, 0, up * (part - 0.6)), glow if k > 0.02 else steel, 0.3)
-        # Fins that open with it
-        fin = hull([(8, up * 28), (22, up * (42 + 5 * k)), (44, up * (46 + 7 * k)), (36, up * 27)], 7, body, bevel=0.8, taper=0.7)
-        edge = hull([(20, up * (40.5 + 5 * k)), (22, up * (43 + 5 * k)), (45, up * (47 + 7 * k)), (44, up * (43.5 + 7 * k))], 8, glow, bevel=0.3, taper=0.9)
-        fin.rotation_euler[1] = edge.rotation_euler[1] = -up * 0.16 * k
-    for i in range(4):                                              # its coils, lit from the back
-        x, on = -8 - 11 * i, k * 4 >= i + 0.5
-        for up in (1, -1):
-            box((4.2, 17, 7), (x, 0, up * (part + 4)), steel, 0.8)
-            box((2.0, 17.6, 5), (x, 0, up * (part + 4)), glow if on else dark, 0.2)
-    if k > 0:
-        ball(2.2 + 4.2 * k, (-16, 0, 0), glow, (1.6, 1, 1))
-    # Its eye, on the side you see
-    tube(15, 8, (22, -20, 0), steel, 'Y')
-    tube(12.5, 9, (22, -21, 0), dark, 'Y')
-    ring(10.5 - 2 * k, 1.1, (22, -25.6, 0), glow)
-    ball(5.6 - 1.6 * k, (22, -24, 0), glow)
-    ball(1.4, (20, -30, 2.4), mat('spark', (1, 1, 1), 0, 0.3, 12))
-    for z in (-9, 0, 9):
-        box((10, 1.2, 2.2), (47, -20, z), dark, 0.3)
+    glow = flat('glow', lit(k))
+    lined(ball(25, (6, 0, 0), cel('hull', HULL)))
+    # Its lens looks down the street, to the left: a dark cup, the light in it, a glint
+    lined(tube(15, 9, (-17, 0, 0), cel('shade', SHADE), 'X', bevel=0.5), 1.2)
+    tube(11, 1, (-21.8, 0, 0), flat('well', (0.012, 0.004, 0.03)), 'X', bevel=0)
+    ball(8.6 - 3.0 * k, (-21.5, 0, 0), glow, (0.5, 1, 1))
+    ball(2.0, (-25.5, -2.6, 3.2), flat('glint', (1, 0.9, 1)))
+    lined(ring(35 - 13 * k, 2.0, (8 - 42 * k, 0, 0), glow, 'X'), 1.0)
 
 
 def heli(door):
-    """An armoured helicopter seen a little from below, its belly doors *door* open.  Its rotor is drawn apart."""
-    stage(190, 110, 24, -13)
-    body, plate, steel, dark = paint()
-    red, violet = mat('red', RED, 0, 0.5, 9), mat('violet', VIOLET, 0, 0.5, 6)
-    glass = mat('glass', (0.02, 0.10, 0.22), 0.7, 0.10)
-    shape = [(-30, 11), (-12, 18), (10, 17), (27, 9), (54, -5), (45, -12), (20, -17), (-18, -17), (-34, -5)]
-    hull(shape, 38, body, bevel=1.1, taper=0.68)
-    hull([(9, 16.4), (26, 8.6), (44, -0.6), (26, 0.5), (12, 6)], 39.4, glass, bevel=0.4, taper=0.68, about=shape)
-    hull([(24, -4.6), (50, -5.2), (48.5, -7.8), (23, -7.6)], 39.6, red, bevel=0.2, taper=0.68, about=shape)         # its eye, a slit round the nose
-    hull([(-26, 4), (4, 4), (14, -5), (4, -13), (-22, -13)], 43, plate, bevel=0.9, taper=0.8)
-    hull([(-26, 16), (-8, 25), (10, 24), (19, 14), (-20, 11)], 22, plate, bevel=1.0, taper=0.75)       # its engine
-    for side in (-1, 1):
-        tube(5.5, 22, (-8, side * 13, 19), steel, 'X')
-        tube(4.2, 1.5, (-19.4, side * 13, 19), violet, 'X', bevel=0)
-        tube(4.4, 1.5, (3.4, side * 13, 19), dark, 'X', bevel=0)
-    hull([(-24, 13), (-70, 9), (-78, 3), (-70, 0), (-24, -6)], 13, body, bevel=1.4, taper=0.7)      # the tail
-    box((40, 14, 1.6), (-46, 0, 6), violet, 0.3, (0, -0.07, 0))
-    ring(12, 2.6, (-80, 0, 6), plate)
-    ring(9, 0.8, (-80, -2, 6), violet)
-    for q in range(5):
-        a = q * math.tau / 5
-        box((16, 1.2, 3), (-80 + 4.5 * math.cos(a), 0, 6 + 4.5 * math.sin(a)), steel, 0.2, (0, -a, 0))
-    hull([(-88, 17), (-94, 31), (-82, 31), (-73, 17)], 3, plate, bevel=0.6, taper=0.9)
-    hull([(-84, -6), (-90, -15), (-81, -14), (-75, -6)], 3, plate, bevel=0.6, taper=0.9)
-    for side in (-1, 1):                                            # stub wings, a lamp at the end of each
-        box((20, 20, 2.6), (-4, side * 29, -4), plate, 0.8, (side * 0.12, 0, 0))
-        tube(4.2, 24, (-3, side * 38, -7), steel, 'X', r2=3)
-        ball(3.2, (10, side * 38, -7), red)
-    ball(4.6, (31, 0, -16), dark)                                   # a gun under its chin
-    tube(1.7, 16, (40, 0, -18.5), steel, 'X')
-    tube(2.6, 14, (2, 0, 31), steel, 'Z')
-    tube(6, 4, (2, 0, 36), plate, 'Z')
-    # The bay in its belly
-    box((26, 20, 2), (-6, 0, -17.6), mat('bay', (1.0, 0.10, 0.25), 0, 0.5, 5 * door + 0.2), 0.2)
-    for side in (-1, 1):
-        a = side * 1.75 * door
-        y, z = side * (10.5 - 5.2 * math.cos(a)), -19 - 5.2 * abs(math.sin(a))
-        box((27, 10.4, 1.6), (-6, y, z), steel, 0.4, (-a, 0, 0))
+    """A small quiet helicopter: one smooth body, one tail, one light.  Its belly lights, *door* of the way."""
+    drawn(150, 90, 16, -9)
+    hull, shade, red = cel('hull', HULL), cel('shade', SHADE), flat('red', (1.0, 0.03, 0.18))
+    tail = tube(6.5, 50, (-40, 0, 5), hull, 'X', r2=2.2, bevel=0)
+    tail.rotation_euler = (0, -math.pi / 2, 0)
+    lined(tail)
+    fin = [(-60, 5), (-67, 22), (-58, 22), (-47, 5)]
+    lined(hull_of(fin, 3, hull), 1.3)
+    lined(ball(1, (0, 0, 0), hull, (33, 16, 16.5)))
+    lined(ball(1, (13, 0, 3.4), shade, (18.5, 14.6, 11.6)), 1.0)               # its glass: a darker cap on the nose
+    lined(tube(2.4, 13, (-1, 0, 21), shade, 'Z', bevel=0), 1.0)
+    ball(3.4, (28, -8.5, -4.5), red)                                          # its one light
+    if door > 0:                                                              # its belly, lighting before a bomb
+        lined(ball(1, (-3, 0, -11.5 - 2.5 * door), flat('bay', (1.0, 0.10, 0.25)), (4 + 9 * door, 8, 5)), 1.0)
+
+
+def hull_of(profile, depth, material):
+    return hull(profile, depth, material, bevel=0.6, taper=0.92)
 
 
 def rotor(turn):
     """The main rotor alone, *turn* of the way from one blade to the next; blurred, as it is never still."""
-    stage(190, 110, 24, -13)
+    stage(150, 90, 16, -9)
     s = bpy.context.scene
-    body, plate, steel, dark = paint()
-    bpy.ops.object.empty_add(location=(2, 0, 38))
+    bpy.ops.object.empty_add(location=(-1, 0, 28))
     hub = bpy.context.object
     for q in range(4):
         a = q * math.tau / 4
-        blade = box((66, 6.5, 1.0), (2 + 36 * math.cos(a), 36 * math.sin(a), 38), mat('blade', (0.30, 0.26, 0.48), 0.2, 0.5), 0.2, (0, 0, a))
-        tip = box((8, 6.8, 1.2), (2 + 66 * math.cos(a), 66 * math.sin(a), 38), mat('tip', (0.75, 0.35, 1.0), 0, 0.5, 3), 0.2, (0, 0, a))
+        blade = box((56, 5, 1.0), (-1 + 31 * math.cos(a), 31 * math.sin(a), 28), mat('blade', (0.16, 0.12, 0.30), 0.0, 0.8), 0.2, (0, 0, a))
+        tip = box((6, 5.2, 1.2), (-1 + 57 * math.cos(a), 57 * math.sin(a), 28), mat('tip', (0.75, 0.35, 1.0), 0, 0.5, 3), 0.2, (0, 0, a))
         for ob in (blade, tip):
             ob.parent = hub
             ob.matrix_parent_inverse = hub.matrix_world.inverted()
@@ -254,18 +279,12 @@ def rotor(turn):
 
 def bomb():
     """Nose to the right; the game turns it the way it falls."""
-    stage(44, 44, 0, 12)
-    body, plate, steel, dark = paint()
-    red = mat('red', RED, 0, 0.5, 8)
-    tube(6.4, 14, (0, 0, 0), plate, 'X')
-    ball(6.4, (7, 0, 0), body, (1.25, 1, 1))
-    tube(6.4, 8, (-11, 0, 0), body, 'X', r2=3.2)            # radius1 is at -x, so turned about
-    bpy.context.object.rotation_euler[1] = -math.pi / 2
-    tube(6.7, 2.4, (3.4, 0, 0), red, 'X', bevel=0.2)
-    ball(1.8, (14.6, 0, 0), red)
-    for q in range(4):
-        a = q * math.pi / 2 + math.pi / 4
-        box((8, 1.0, 7), (-13.5, 6 * math.cos(a), 6 * math.sin(a)), steel, 0.3, (math.pi / 2 - a, 0, 0))
+    drawn(44, 44, 0, 8)
+    body = cel('hull', HULL)
+    for q in (-1, 1):
+        lined(hull_of([(-15, q * 9), (-7, q * 9), (-4, q * 3), (-12, q * 3)], 2, body), 1.0)
+    lined(ball(1, (0, 0, 0), body, (12.5, 7, 7)), 1.3)
+    ring(6.4, 1.3, (4.6, 0, 0), flat('red', (1.0, 0.03, 0.18)), 'X')
 
 
 def blast(k):

@@ -149,7 +149,7 @@ Clearing up: #38.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
 
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the cities are done ("fantastic"); the Cyber Gun and the Heli Bomber are a little too much, a second design being made, said 31 Dec
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the cities are done ("fantastic"); the Cyber Gun and the Heli Bomber have a second, calmer design to be looked at, said 31 Dec
   - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
   - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
   - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
@@ -181,9 +181,13 @@ Clearing up: #38.
     - **The bomb** is a real bomb that tips over as it falls, and **the blast** is fire and smoke in place of flat orange circles.
     - What they do has not changed: same timing, same damage, same reach. The marks on the street are the same too.
     - They add about 1 ms to a frame at your screen's size, and 1.4 MB to the game. `tools/threats/make.py` rebuilds them.
-  - Check: the Cyber Gun and the Heli Bomber in a RUN (300 m and 900 m) or, sooner, a HUNT (within about 50 m and 230 m). Do they look right? Does the blast hide anything you need to see?
   - Said, having seen them: the cities "look fantastic". The Heli Bomber and the Cyber Gun are "okay. They seem a little too much. Maybe try something
     different. We'll keep this one as a draft."
+  - Done (this commit): **a second design, much plainer**, shaded in flat steps with a dark outline, the way the droid and the characters are drawn.
+    - **The Cyber Gun** is an eye in the air: a dark ball, one lens, one ring. As it charges the ring comes forward, closes on the lens and turns from violet to red.
+    - **The Heli Bomber** is a small dark helicopter with one red light. Its belly glows red just before a bomb.
+    - The blast is as it was. The first design is kept, with its source, in `phantom_chase_iterations/31-cyber-gun-heli-bomber/draft-1-source`.
+  - Check: better, still too much, or too plain now?
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.

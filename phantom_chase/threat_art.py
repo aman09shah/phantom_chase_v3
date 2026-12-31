@@ -8,7 +8,7 @@ from phantom_chase import draw as d
 from phantom_chase.paths import resource
 
 SHEET_SS = 2                    # the pictures' pixels to one of the game's: the most a screen is drawn at
-SHEETS = {'gun': (150, 134, 12), 'heli': (190, 110, 5), 'rotor': (190, 110, 6), 'bomb': (44, 44, 1), 'blast': (200, 170, 15)}      # name: (wide, high, frames)
+SHEETS = {'gun': (120, 100, 12), 'heli': (150, 90, 5), 'rotor': (150, 90, 6), 'bomb': (44, 44, 1), 'blast': (200, 170, 15)}      # name: (wide, high, frames)
 BOMB_TURN = 6                   # degrees between two of the bomb's pictures
 
 

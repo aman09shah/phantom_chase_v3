@@ -50,11 +50,21 @@ Clearing up: #38.
 
 ## Needs you: check or decide
 
-- [ ] **#85 HUNT gives no reason to use an ability**: being worked on, said 31 Dec
+- [ ] **#85 HUNT gives no reason to use an ability**: built, to be played, said 31 Dec
   - Asked: "I don't even have the motivation or the incentive to use an ability of the Phantom."
-
-- [ ] **#86 In the chase, the droid's perfect dash stuns the Phantom while it is under the street**: being worked on, said 31 Dec
-  - Asked: fix it there too (it was fixed in HUNT only, #79).
+  - Found: the abilities did matter. A scripted player with only DASH never caught the droid in 150 s, and one with all seven moves caught it in 46 s.
+    But nothing showed you that, or paid you for it, and nothing said which one to use when.
+  - Done (5ef9395):
+    - **A pip taken out of an ability is named and paid.** RAGE CATCH +10, the light in that ability's colour. A different ability next time pays
+      +20, then +30, until something stuns you. These are the coins the strikes of a Reversal pay in the chase.
+    - **It brings your other abilities back 3 s sooner and fills the AMBUSH and SPLIT meter twice as fast**, so one good use leads to the next.
+      By themselves they take a little longer than before (STEALTH 14 s, RAGE 17 s, PHASE SHIFT 12 s).
+    - **AMBUSH works on ledges and through walls.** It used to put you on the street under a droid that was up on a ledge, or behind a wall.
+    - The end card counts the pips you took with abilities.
+  - Counted over whole hunts on NORMAL: a scripted player who picks its moments now catches it in about 300 m (349 before); one who presses whatever
+    is lit needs about 620 m (491 before). No pip is worth more than in the chase.
+  - Weakest: AMBUSH still lands less than half the time for the scripted player.
+  - Check: do you reach for the abilities now? Do you feel the difference between a good moment and a bad one?
 
 - [ ] **#79 HUNT is too fast all of a sudden, and its pacing is bad**: built, to be played, said 31 Dec
   - Asked: it feels a little too fast paced suddenly; the overall pacing is really bad. (Of the build with seven moves: "quite an improvement".)
@@ -87,7 +97,7 @@ Clearing up: #38.
   - Said 31 Dec: the pause was not noticed. Aman will say once it has been.
   - Check: is that enough, or too much? Can you use the warning?
 
-- [ ] **#81 HUNT's cooldowns shown as the chase shows the droid's**: not there yet, being worked on, said 31 Dec
+- [ ] **#81 HUNT's cooldowns shown as the chase shows the droid's**: built again, to be played, said 31 Dec
   - Asked: there is no proper skill cooldown like the droid's. The row of rectangles with text at the bottom takes your eyes off the game to read it:
     a HUD or a better visual, as in the chase.
   - Done (this commit): the row at the bottom is gone. The HUD is the chase's, in the chase's places:
@@ -96,6 +106,12 @@ Clearing up: #38.
     - Top right, where the coins are: the droid's face, its pips and its Reversal.
     - Middle: how far it has run, and the rank that would be.
   - Said 31 Dec, having played it: "I can't tell what's ready without looking away."
+  - Done again (5ef9395): **what is ready is now worn by the Phantom, where you are looking.** The HUD at the top left stays, for the seconds.
+    - A red line round you means your DASH is ready, as the blue one round the droid means its dash is.
+    - Each other move that is ready is a coloured mark over your head, always in the same place. It pops in with a sound as it comes back, and goes when used.
+    - The one that best beats what the droid can do right now is larger, with its button: STEALTH while its dash is ready, AMBUSH, PHASE SHIFT or RAGE once it is spent.
+    - The ability you are in stays there with a ring running down. One pressed too soon shows how many seconds it needs.
+  - Check: can you tell what is ready without looking away now? Is it too much round the Phantom?
 
 - [ ] **#82 One look for every screen**: HUNT built, to be looked at; two VERSUS screens left, said 31 Dec
   - Asked: HUNT's pause menu and end screen are different from the chase's. Every screen in the game must look alike or go together, not like random
@@ -952,6 +968,10 @@ the right section.
 - [ ] **#33** The game's hook: you were thinking about it.
 
 ## Done
+
+- [x] **#86 In the chase, the droid's perfect dash stunned the Phantom while it was under the street**: DONE, said 31 Dec
+  - Asked: fix it there too (it was fixed in HUNT only, #79).
+  - Done (5ef9395): nothing reaches the Phantom under the street now, in any mode. The same dash still staggers it once it is up.
 
 - [x] **#51 "Out of memory" crash on pause**: DONE, found 25 Dec
   - **Found:** your crash of 28 Nov, pausing 3 s into a run. Two causes: NumPy reserved about 640 MB at launch, and the pause menu loaded the whole main-menu city for an effect nobody could see.

@@ -28,7 +28,6 @@ datas = [
     (os.path.join(ROOT, 'assets', 'menu'), 'assets/menu'),
     (os.path.join(ROOT, 'assets', 'city'), 'assets/city'),
     (os.path.join(ROOT, 'assets', 'threats'), 'assets/threats'),
-    (os.path.join(ROOT, 'assets', 'characters'), 'assets/characters'),
     (os.path.join(ROOT, 'assets', 'icon.png'), 'assets'),
     (os.path.join(ROOT, 'assets', 'logo.png'), 'assets'),
     (os.path.join(ROOT, 'assets', 'icon.ico'), 'assets'),

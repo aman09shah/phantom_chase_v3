@@ -34,7 +34,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 8 | #54 A new player's first minutes (with #21, #23) | You (check) | Tips, PLAY and the HUD in parts are done |
 | 9 | #7 Daily Run has one counted try now (#78) | You (play it) | It no longer says "In development" |
 | 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
-| 11 | #92, #95, #96 The Shadow Runners and the Phantom of your sheets, their colours and their animation | You (play) | In the game, 1 Jan |
+| 11 | #92, #95, #96 The Shadow Runners and the Phantom of your sheets, their colours and their animation | On hold, back to it 2 Jan | Not liked, 1 Jan; the original droid and Phantom are back (#97) |
 | 12 | #28 The laser gate's power-down looked "on" | You (look) | Fixed 25 Dec |
 | 13 | #16 Shop prices | Me, last | Approved; after every other change |
 | 14 | #56 Store listing, privacy page, README line; #17 screenshots; the build | Me, then you | The last step; the listing describes an older game |
@@ -54,7 +54,15 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#92 New character designs, for the droid and for the Phantom**: your sheets' designs as they are, in the game; to be played, asked 1 Jan
+- [ ] **#97 The original droid and Phantom, and the main menu, back as they were**: done, said 1 Jan
+  - Said: the new characters look cheap, like AI slop, and out of place, like a copy and paste from somewhere: they do not blend in with the rest of the game. And being
+    asked to add characters did not mean taking the original droid and Phantom out, or changing the main menu. Stop the character work for now; back to it tomorrow.
+  - Done: the whole change (0336edd) is undone. The droid, the Phantom, the menu, the intro and the LOCKER are what they were before it. The new characters stay in the
+    project's history, and their pictures and films in `phantom_chase_iterations/38-shadow-runner-in-the-game`.
+  - For when we are back to it: a new character is added beside the originals, never in place of them, and does not touch the menu. It has to look made for this game.
+  - Check: start the game. Is everything back as you knew it?
+
+- [ ] **#92 New character designs, for the droid and for the Phantom**: ON HOLD on your word, out of the game again (#97), asked 1 Jan
   - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
     Free to use references from the internet and any tools.
   - Done: three droids and three Phantoms, modelled in 3D and drawn in flat steps with a dark outline. Each has a card with a run, its other poses, and itself in
@@ -86,7 +94,7 @@ Clearing up: #38.
   - Check: play a run and a HUNT. Are they the figures you sent? Can you tell the two apart at speed, both being violet?
   - Left for the release: the game's icon still shows the old droid.
 
-- [ ] **#95 The colour options on the sheets, for the runner and for the Phantom**: in the game, to be looked at, asked 1 Jan
+- [ ] **#95 The colour options on the sheets, for the runner and for the Phantom**: ON HOLD with #92, out of the game again (#97), asked 1 Jan
   - Asked: add those too. The runner's: Default, White Ops, Urban, Forest, Neo, Rebel. The Phantom's: Default, Wraith, Corrupted, Overclocked.
   - Done: all ten, in the LOCKER (COLOUR, and PHANTOM), each shown running before you wear it. Both runners have all six. They are kept in the save, and are worn in
     every mode; the Phantom's is what hunts you, and you in HUNT. Its states (rage blue, stunned grey, afraid pale, stealth a ghost) look the same in every colour,
@@ -94,7 +102,7 @@ Clearing up: #38.
   - My call: they are free. They could cost coins, or be earned by the feats, as the old characters were.
   - Check: try each one. Should any be earned or bought?
 
-- [ ] **#96 The new characters' animation needs to be improved**: done, to be played, asked 1 Jan
+- [ ] **#96 The new characters' animation needs to be improved**: ON HOLD with #92, out of the game again (#97), asked 1 Jan
   - Said, having seen the two films of the second round.
   - Done: 16 frames to a stride, where there were 12, and every foot stays put on the street while it carries the weight. The scarf and the cloak are cloth, with a wave
     running down them. New for the runner: a somersault for a double jump, an arm out to fire (behind it or ahead), knocked back by a hit, a landing that runs on, the

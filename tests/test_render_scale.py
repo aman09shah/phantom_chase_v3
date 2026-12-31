@@ -64,8 +64,9 @@ def test_text_is_drawn_bigger_but_lays_out_the_same(at_scale):
 
 
 def test_sprites_are_built_at_the_scale(at_scale):
+    colours = (game.NEON_CYAN, (18, 18, 30), game.NEON_PINK)
     at_scale(1.5)
-    runner = sprites.runner_frame("run", 0)
+    runner = sprites.runner_frame(*colours, "run", 0)
     assert runner.get_size() == (sprites.RUNNER_W, sprites.RUNNER_H)
     assert pg.Surface.get_size(runner) == (round(sprites.RUNNER_W * 1.5), round(sprites.RUNNER_H * 1.5))
 
@@ -110,10 +111,10 @@ def test_changing_the_scale_throws_away_art_built_at_the_old_one(at_scale):
     """The bug this guards: a 1280x720 layout drawn in letters half again too big."""
     at_scale(1.0)
     render.text_surface("SCORE", 36, (255, 255, 255))            # into the cache at 1.0
-    sprites.runner_frame("run", 0)
+    sprites.runner_frame(game.NEON_CYAN, (18, 18, 30), game.NEON_PINK, "run", 0)
     gfx.set_scale(1.5)                                           # no explicit clearing
     assert pg.Surface.get_size(render.text_surface("SCORE", 36, (255, 255, 255)))[1] > 30
-    runner = sprites.runner_frame("run", 0)
+    runner = sprites.runner_frame(game.NEON_CYAN, (18, 18, 30), game.NEON_PINK, "run", 0)
     assert pg.Surface.get_size(runner)[0] == round(sprites.RUNNER_W * 1.5)
     assert render.get_font(36).size("SCORE")[0] == pytest.approx(
         render.real_font(36).size("SCORE")[0] / 1.5, abs=2)

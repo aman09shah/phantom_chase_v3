@@ -135,7 +135,7 @@ def test_standing_on_the_ground_reads_as_standing_on_the_ground(g):
     made every character design the game has had look cheap, and it looked like an art
     problem rather than a physics one.
     """
-    from phantom_chase.sprites import runner_move
+    from phantom_chase.sprites import runner_pose
 
     poses, airborne = [], 0
     for _ in range(600):
@@ -145,7 +145,7 @@ def test_standing_on_the_ground_reads_as_standing_on_the_ground(g):
             break
         if not p.on_ground:
             airborne += 1
-        poses.append(runner_move(p, 0.0)[0])
+        poses.append(runner_pose(p.on_ground, p.vy, p.dash_timer > 0, p.land_squash > 0))
     changes = sum(1 for a, b in itertools.pairwise(poses) if a != b)
     assert changes < len(poses) / 10, f"pose changed {changes} times in {len(poses)} frames"
     assert airborne < len(poses) / 4, f"airborne on {airborne} of {len(poses)} frames"
@@ -168,7 +168,7 @@ def test_the_hover_cycle_never_skips_frames_however_fast_the_runner():
     runner covered more than that in a tick, and the cycle strobed four times a second."""
     top = (game.BASE_SCROLL_SPEED * (1 + game.SPEED_RAMP_MAX) * game.SPEED_BOOST_MULT
            * game.DASH_SPEED_MULT)
-    assert _cycle_rate(top) < 1
+    assert _cycle_rate(top) <= 0.6
     full = game.BASE_SCROLL_SPEED * game.FULL_SPEED_MULT
     assert _cycle_rate(full) == pytest.approx(full / RUNNER_STRIDE_PX)         # unchanged up to full speed
 
@@ -180,8 +180,6 @@ def test_the_hover_cycle_still_quickens_with_speed():
 
 def test_the_runner_keeps_its_own_hover_phase():
     sim = make_sim().reset()
-    for _ in range(30):                         # on its feet: a landing sets the stride going at its own frame
-        sim.step(1 / 60, Keys(set()))
     before = sim.player.hover_phase
     for _ in range(30):
         sim.step(1 / 60, Keys(set()))

@@ -70,7 +70,7 @@ def test_every_upgrade_maxes_each_line_and_owns_every_blaster_skin(g):
     g.dev_menu.buttons['everything']['callback']()
     for key, _name, _cat, levels in game.SHOP_ITEMS:
         assert g._owned_level(key) == len(levels), key
-    assert {row['state'] for row in g._all_shop_rows() if row['category'] in ('ability', 'upgrade')} <= {'max', 'owned'}
+    assert {row['state'] for row in g._all_shop_rows() if row['category'] not in ('consumable', 'blaster')} <= {'max', 'owned'}
     assert set(g.owned_abilities['owned_blaster_skins']) == {s[0] for s in game.BLASTER_SKINS}
 
 

@@ -1,113 +1,174 @@
-"""The runner: figures from the sheets of assets/characters, by what it is doing (phantom_chase/sprites.py)."""
+"""The player: a chunky hover-bot, built to the rules of the pixel-art reference."""
 
-import numpy as np
 import pytest
 
 from phantom.headless import game
-from phantom.nulls import Keys
-from phantom.runner import make_sim
-from phantom_chase import figures, sprites
+from phantom_chase import sprites as S
 
 pg = game.pygame
-LOOKS = [(runner, colour) for runner in figures.RUNNERS for colour in figures.RUNNER_COLOURS]
+COLOURS = (game.NEON_CYAN, (18, 18, 30), game.NEON_PINK)
 
 
-def _pixels(frame):
-    return pg.image.tobytes(frame, "RGBA")
+def _lit(surface, min_alpha=100):
+    alpha = pg.surfarray.array_alpha(surface)
+    return alpha > min_alpha
 
 
-def _body(who, move, i):
-    """The body's box in a frame, from the feet and in the game's pixels: its scarf and its edge left out."""
-    s = figures.sheet(who)
-    numbers = s.numbers(move, i, False)
-    loose = [0] + [n for stuff in ('scarf', 'rim', 'ink') for n in range(s.info['stuff'][stuff][0], sum(s.info['stuff'][stuff]))]
-    ys, xs = np.nonzero(~np.isin(numbers, loose))
-    x, y = s.box[2:]
-    return [v / figures.ART for v in (xs.min() - x, xs.max() - x, ys.min() - y, ys.max() - y)]
+def _erode(mask):
+    """The mask minus its own one-pixel border: the inside of the shape."""
+    inner = mask.copy()
+    inner[1:, :] &= mask[:-1, :]
+    inner[:-1, :] &= mask[1:, :]
+    inner[:, 1:] &= mask[:, :-1]
+    inner[:, :-1] &= mask[:, 1:]
+    return inner
 
 
-def test_a_frame_is_made_once():
-    assert sprites.runner_frame("run", 3) is sprites.runner_frame("run", 3)
+def test_frames_are_built_once():
+    assert S.runner_frame(*COLOURS, "run", 3) is S.runner_frame(*COLOURS, "run", 3)
 
 
-@pytest.mark.parametrize("who", ['hair', 'hood', 'cowl'])
-def test_every_frame_of_the_stride_differs(who):
-    frames = {_pixels(figures.frame(who, 'default', 'run', f)) for f in range(sprites.RUNNER_FRAMES)}
-    assert len(frames) == figures.count(who, 'run') == sprites.RUNNER_FRAMES
+def test_every_frame_of_the_cycle_differs():
+    frames = {pg.image.tobytes(S.runner_frame(*COLOURS, "run", f), "RGBA") for f in range(S.RUNNER_FRAMES)}
+    assert len(frames) == S.RUNNER_FRAMES
 
 
-@pytest.mark.parametrize("who", ['hair', 'hood', 'cowl'])
-def test_what_you_see_is_what_gets_hit(who):
-    """Its head is at the top of its 30 x 50 box and its feet on the bottom of it, near enough, on
-    its feet and in a jump; only a somersault and the crouch of a dash are smaller than the box."""
-    p = game.Player(0, 0)
-    for move in ('run', 'aimf', 'aimb', 'idle', 'air', 'airf', 'airb', 'hurt', 'hover'):
-        for i in range(figures.count(who, move)):
-            left, right, top, feet = _body(who, move, i)
-            assert -p.height - 12 <= top <= -p.height + 2, (move, i, top)
-            assert -10 <= feet <= 6, (move, i, feet)
-            assert left < -p.width / 3 and right > p.width / 3, (move, i, left, right)
-    for i in range(figures.count(who, 'dash')):
-        assert _body(who, 'dash', i)[2] > -p.height + 6
+@pytest.mark.parametrize("pose", S.RUNNER_POSES)
+def test_every_pose_fits_the_hitbox(pose):
+    """What you see is what gets hit: the bot stays within its 30 x 50 box, near enough."""
+    for f in range(S.RUNNER_FRAMES):
+        box = S.runner_frame(*COLOURS, pose, f).get_bounding_rect(min_alpha=100)
+        hit = pg.Rect(S.RUNNER_AX - 15, S.RUNNER_AY - 50, 30, 50)
+        assert box.top >= hit.top - 3 and box.bottom <= hit.bottom + 3, (pose, f, box)
+        assert box.width <= hit.width + 26, (pose, f, box)
 
 
-@pytest.mark.parametrize("state, move", [
-    ({}, 'run'), ({'vx': 0.0}, 'idle'), ({'land_squash': 4}, 'land'), ({'dash_timer': 6}, 'dash'),
-    ({'aiming': 9, 'aim': -1}, 'aimb'), ({'aiming': 9, 'aim': 1}, 'aimf'), ({'recoil': 9}, 'hurt'),
-    ({'on_ground': False, 'vy': -9}, 'air'), ({'on_ground': False, 'vy': 5, 'aiming': 9, 'aim': -1}, 'airb'),
-    ({'on_ground': False, 'vy': -9, 'somersault': 12}, 'flip'), ({'on_ground': False, 'vy': 2, 'jet': 1.0}, 'hover')])
-def test_the_move_drawn_is_what_the_runner_is_doing(state, move):
-    p = game.Player(game.SPAWN_X, game.SPAWN_Y)
-    p.on_ground, p.vx, p.vy = True, 5.0, 0.0
-    for k, v in state.items():
-        setattr(p, k, v)
-    drawn, i = sprites.runner_move(p, 1.0)
-    assert drawn == move
-    sprites.runner_frame(drawn, i)
+@pytest.mark.parametrize("args, pose", [((True, 0, False, False), "run"), ((False, -8, False, False), "jump"),
+                                        ((False, 4, False, False), "fall"), ((True, 0, True, False), "dash"),
+                                        ((True, 0, False, True), "land")])
+def test_the_pose_follows_what_the_runner_is_doing(args, pose):
+    assert S.runner_pose(*args) == pose
 
 
-def test_a_double_jump_turns_it_over_once_and_a_hit_knocks_it_back():
-    sim = make_sim()
-    sim.reset(seed=4)
-    p, moves, turn = sim.player, [], []
-    p.can_double_jump = True
-    for f in range(75):
-        sim.step(1 / 60, Keys({pg.K_SPACE} if 30 <= f < 42 or 46 <= f < 58 else ()))
-        move, i = sprites.runner_move(p, 0)
-        moves.append(move)
-        if move == 'flip':
-            turn.append(i)
-    assert 'flip' not in moves[:46] and 'air' in moves[31:46]           # the first jump is a jump
-    assert turn == sorted(turn) and turn[0] <= 1 and turn[-1] >= figures.count('hair', 'flip') - 2
-    p.dash_timer = p.invincible = p.shield_timer = 0
-    p.take_hit(1, 'spikes')
-    assert sprites.runner_move(p, 0)[0] == 'hurt'
+@pytest.mark.parametrize("pose", S.RUNNER_POSES)
+def test_the_bot_is_mass_not_outline(pose):
+    """Solid fill in a dark outline, not a ring of bright thin edges.
+
+    This is the measurement four earlier designs failed.  The last of them drew 57% of
+    its lit pixels bright -- a wireframe of thin limbs with nothing solid inside it --
+    while the Phantom, which reads perfectly at speed, draws 30%.  The fix was not to
+    drop the body but to take the reference's inversion: the outline goes near-black
+    and the body carries the colour.
+    """
+    surface = S.runner_frame(*COLOURS, pose, 4)
+    lit = _lit(surface)
+    rgb = pg.surfarray.array3d(surface)
+    bright = lit & (rgb.max(axis=2) > 140)
+    assert int(lit.sum()) > 800, pose
+    assert bright.sum() / lit.sum() < 0.45, (pose, bright.sum() / lit.sum())
 
 
-@pytest.mark.parametrize("look", LOOKS)
-def test_every_look_has_every_move(look):
-    for move in figures.sheet(figures.sheet_name(*look)).moves:
-        assert sprites.runner_frame(move, 0, look=look).get_bounding_rect().h > 20, move
+@pytest.mark.parametrize("pose", S.RUNNER_POSES)
+def test_the_outline_is_darker_than_the_body(pose):
+    """The reference's rule, and the one that makes it read as an object.
+
+    Every earlier attempt drew a bright neon outline around a near-black interior,
+    which at this size is a wireframe.  Here the darkest pixels are the edge and the
+    body is the lit part, so the bot is a solid thing with a line around it.
+    """
+    import numpy as np
+
+    surface = S.runner_frame(*COLOURS, pose, 4)
+    lit = _lit(surface)
+    value = pg.surfarray.array3d(surface).max(axis=2)
+    rim = lit & ~_erode(lit)
+    assert np.median(value[rim]) < np.median(value[_erode(lit)]), pose
 
 
-def test_no_two_looks_are_the_same_picture():
-    assert len({_pixels(sprites.runner_frame('run', 0, look=look)) for look in LOOKS}) == len(LOOKS)
+@pytest.mark.parametrize("pose", S.RUNNER_POSES)
+def test_the_silhouette_is_one_piece(pose):
+    """Filled flat it has to be a single connected shape, not a shape plus loose bits.
+
+    An earlier pass left a dead block drawing two vanes that no longer belonged to the
+    design; filled in one colour they showed up immediately as prongs floating off the
+    back, which is exactly what this catches.
+    """
+    import numpy as np
+
+    lit = _lit(S.runner_frame(*COLOURS, pose, 4), min_alpha=90)
+    seen = np.zeros_like(lit)
+    starts = np.argwhere(lit)
+    stack = [tuple(starts[0])]
+    seen[stack[0]] = True
+    while stack:
+        x, y = stack.pop()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < lit.shape[0] and 0 <= ny < lit.shape[1] and lit[nx, ny] and not seen[nx, ny]:
+                seen[nx, ny] = True
+                stack.append((nx, ny))
+    assert seen.sum() == lit.sum(), (pose, int(lit.sum() - seen.sum()))
 
 
-def test_a_power_up_is_seen_on_it_in_every_colour():
-    for look in LOOKS:
-        plain = sprites.runner_frame('run', 0, look=look)
-        for tint in (((110, 200, 255), 0.85), (game.NEON_YELLOW, 1.0), (game.WHITE, 0.75)):
-            a, b = (pg.surfarray.array3d(s).astype(int) for s in (plain, sprites.runner_frame('run', 0, tint=tint, look=look)))
-            assert (abs(a - b).sum(axis=2) > 60).sum() > 90, (look, tint)
+@pytest.mark.parametrize("pose", S.RUNNER_POSES)
+def test_nothing_ever_touches_the_road(pose):
+    """It hovers: the landing gear hangs, it never stands on the road."""
+    for f in range(S.RUNNER_FRAMES):
+        box = S.runner_frame(*COLOURS, pose, f).get_bounding_rect(min_alpha=40)
+        assert box.bottom <= S.RUNNER_AY - 1, (pose, f, box.bottom)
+
+
+def test_the_visor_stays_inside_the_head():
+    """The band is a visor set into the faceplate, not a bar stuck across the bot."""
+    hx, _, hw, _ = S._HEAD
+    for pose in S.RUNNER_POSES:
+        for f in range(S.RUNNER_FRAMES):
+            rig = S.runner_joints(pose, f)
+            lead = S._SHEAR * rig.lean * (-rig.eye[1])
+            back, front = (hx * S._LAYOUT * rig.wide + lead,
+                           (hx + hw) * S._LAYOUT * rig.wide + lead)
+            assert back < rig.eye[0] < front, (pose, f, rig.eye[0], back, front)
+
+
+def test_the_shoulders_are_the_widest_part_not_the_head():
+    """Head wider than the body and the bot reads as a television on a small frame."""
+    head = S._HEAD[2]
+    shoulders = (S._PAD_NEAR[0] + S._PAD_NEAR[2]) - S._PAD_FAR[0]
+    assert shoulders > head + 4, (shoulders, head)
+
+
+def test_squash_and_stretch_keeps_the_bot_s_mass():
+    """A solid shape can squash, which a pair of legs never could -- that is the point.
+
+    Landing has to spread as it flattens.  Shrink it in both directions at once and it
+    reads as the sprite getting smaller, not as weight arriving.
+    """
+    rest = S._POSES['run']
+    for pose in ('land', 'dash'):
+        wide, tall = S._POSES[pose][:2]
+        assert tall < rest[1] and wide > rest[0], pose
+        assert 0.8 < (wide * tall) / (rest[0] * rest[1]) < 1.2, pose
+    assert S._POSES['jump'][1] > rest[1] and S._POSES['jump'][0] < rest[0]
+
+
+def test_the_secondary_motion_moves_and_loops():
+    """Hover, lean, visor and thrust all breathe -- and all come back where they started."""
+    rigs = [S.runner_joints("run", f) for f in range(S.RUNNER_FRAMES)]
+    for name, spread in (('hover', 2.0), ('lean', 0.5), ('visor', 0.3), ('thrust', 0.3)):
+        values = [getattr(r, name) for r in rigs]
+        assert max(values) - min(values) > spread, name
+    eyes = [r.eye[0] for r in rigs]
+    assert max(eyes) - min(eyes) > 2.0                  # the pupil tracks along the band
+    first, wrapped = rigs[0], S.runner_joints("run", S.RUNNER_FRAMES)
+    assert wrapped.hover == pytest.approx(first.hover)
+    assert wrapped.lean == pytest.approx(first.lean)
+    assert wrapped.eye == pytest.approx(first.eye)
 
 
 def test_the_player_draws_in_every_state():
     surface = pg.Surface((game.WIDTH, game.HEIGHT))
     p = game.Player(game.SPAWN_X, game.SPAWN_Y)
     for setup in ({}, {"on_ground": False, "vy": -9}, {"on_ground": False, "vy": 5}, {"dash_timer": 6, "state": "dash"},
-                  {"land_squash": 4}, {"shield_timer": 100}, {"speed_boost_timer": 100}, {"invincible": 3}, {"recoil": 8},
-                  {"somersault": 9}, {"aiming": 9}, {"skin_color": 'gold'}):
+                  {"land_squash": 4}, {"shield_timer": 100}, {"speed_boost_timer": 100}, {"invincible": 3}):
         for k, v in setup.items():
             setattr(p, k, v)
         p.draw(surface, 0, 1.0)

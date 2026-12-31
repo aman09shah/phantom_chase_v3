@@ -20,7 +20,7 @@ Welcome to **Phantom Chase: Neural Hunter**, an endless runner built in Python w
 - **Six Integrity Pips:** every hit costs one, whatever landed it, a fall down a pit included: it puts you back on the street past the pit. Reinforced Armor adds pips; Revival Potion buys tokens to continue where you fell.
 - **Procedural Soundtrack:** menu synthwave, a chase track and one per district, plus every sound effect, synthesised from NumPy arrays and baked to Ogg by `tools/bake_audio.py`. A run of coins climbs a scale, a note a coin, and the jump, landing, dash and shot each have three takes so none is heard twice running. Nothing here was recorded; delete `assets/audio` and the game synthesises it all again on the way up.
 - **Daily Run, Ghosts and Missions:** one seeded level a day, the same moves for everyone and one life, to practise as often as you like and then take the one try that counts; your best run replayed beside you as a ghost; missions in sets of three that rank you up for more score.
-- **Persistent Progression:** high scores, coins, upgrades and the looks you wear are saved between sessions.
+- **Persistent Progression:** high scores, coins, upgrades and blaster skins are saved between sessions.
 
 ## Requirements
 

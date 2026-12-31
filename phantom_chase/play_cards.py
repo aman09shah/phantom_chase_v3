@@ -75,8 +75,8 @@ def _hunter(st, p):
     fx = st.mid - st.area.w / 2 + 62
     feet = (fx, st.ground)
     pa.phantom_big(screen, feet, k, st.pframe, eyes=1.25)
-    ex, ey = pa.phantom_eye('run', st.pframe, k)
-    eye = (fx + ex, st.ground + ey)
+    (bx, by), (ex, ey) = pa.eye_positions(0)
+    eye = (fx + (bx + ex) / 2 * k, st.ground + (by + ey) / 2 * k)
     rx = st.area.w / 2 - 54
     st.runner(rx, 0, 'run', scale=0.9)
     a = math.radians(scan_angle(p))

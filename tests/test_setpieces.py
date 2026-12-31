@@ -107,8 +107,8 @@ def test_the_echo_fades_after_a_while(sim):
 
 
 def test_facing_left_is_a_mirror_image():
-    right = sprites.phantom_frame('run', 0)
-    left = sprites.phantom_frame('run', 0, flip=True)
+    right = sprites.phantom_frame((100, 40, 40), game.NEON_RED, 0, 0)
+    left = sprites.phantom_frame((100, 40, 40), game.NEON_RED, 0, 0, 0, True)
     assert left is not right
     assert pg.image.tobytes(pg.transform.flip(left, True, False), "RGBA") == pg.image.tobytes(right, "RGBA")
 

@@ -34,7 +34,7 @@ Replaces the 30 Nov ranking. "Who" is who has to move next. Work goes from the t
 | 8 | #54 A new player's first minutes (with #21, #23) | You (check) | Tips, PLAY and the HUD in parts are done |
 | 9 | #7 Daily Run has one counted try now (#78) | You (play it) | It no longer says "In development" |
 | 10 | #55 The Hunter's card, and its difficulty | You (play it) | Card fixed; EASY is easier |
-| 11 | #44 Characters | Decided: they stay | |
+| 11 | #92 New designs for the droid and the Phantom (#93: the old characters are out) | Me, then you (pick) | The next big piece of work |
 | 12 | #28 The laser gate's power-down looked "on" | You (look) | Fixed 25 Dec |
 | 13 | #16 Shop prices | Me, last | Approved; after every other change |
 | 14 | #56 Store listing, privacy page, README line; #17 screenshots; the build | Me, then you | The last step; the listing describes an older game |
@@ -54,8 +54,12 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan.
 
-- [ ] **#93 Take the current characters and colour skins out of the game**: IN PROGRESS, asked 1 Jan
+- [ ] **#93 Take the current characters and colour skins out of the game**: done 1 Jan
   - Asked: scrap all of the current ones; they were only put in for the copyright build (#44).
+  - Done (this commit): the nine characters, the nine colour skins, their pictures and the tools that made them are gone, and the LOCKER has the blaster
+    looks only. The droid stays as the runner until a new design is picked (#92). The nine feats stay on CHALLENGES. A save that wore one is the droid again.
+  - They are still in the version the filing describes, `a30b4d3`, which stays in the history on GitHub.
+  - Check: if the filing is not sent yet, nothing in it has to change, but someone who opens the link sees today's game, not that version.
 
 - [ ] **#92 New character designs, for the droid and for the Phantom**: IN PROGRESS, asked 1 Jan
   - Asked: the next big piece of work, at the same level as the cities. A few designs of the droid, and some of the Phantom, as pictures to look at first.
@@ -803,7 +807,7 @@ Clearing up: #38.
   - **Your notes, 2 Dec (after skimming them):** you're making the repo public, so the "access is given on request" line comes off. Move the Report's novelty section wholly onto the next page; its heading sat alone at the foot of page 25. The rest looked fine.
     - **Done:** the line is gone from the Report, the Source Code and the Manual. The repository link now stands on its own. The novelty section starts on a fresh page (page 26) with all its points; page 25 ends after the versus figure. Page counts are unchanged, and the Manual's contents page numbers were checked again: all correct.
 
-- [ ] **#44 The characters and colour skins back in the game**: NEEDS YOU (look in the game), asked 2 Dec; you said on 25 Dec that they stay
+- [ ] **#44 The characters and colour skins back in the game**: taken out again 1 Jan at your word (#93), asked 2 Dec
   - **Asked:** put the characters and skins back in the game, so the IPR filing (#43) doesn't have to say they aren't in the code or the game.
   - **Done:** the 21 Nov removal (`3d67f1a`) is undone on top of everything since. That brings back:
     - all nine characters, Stride and Spray included, with their sprite sheets and the Blender pipeline;

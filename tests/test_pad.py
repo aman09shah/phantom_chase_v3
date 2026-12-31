@@ -517,11 +517,12 @@ def test_a_trigger_still_held_from_a_run_does_not_change_the_level(menu):
     assert menu.settings['difficulty'] == 'normal'
 
 
-def test_the_shoulders_step_through_the_lockers_tabs(menu):
-    menu.open_locker()
+def test_the_shoulders_step_through_the_shop_s_tabs_and_stop_at_its_ends(menu):
+    menu.open_shop()
+    tabs = [tab for tab, *_ in game.SHOP_TABS]
     seen = []
-    for which in ('rb', 'rb', 'rb', 'lb'):
+    for which in ('rb',) * len(tabs) + ('lb',):
         menu.clock[0] += 1.0
         menu.handle_event(_shoulder(which, False))
         seen.append(menu._shop_tab)
-    assert seen == ['skins', 'blasters', 'blasters', 'skins']
+    assert len(tabs) > 1 and seen == [*tabs[1:], tabs[-1], tabs[-2]]

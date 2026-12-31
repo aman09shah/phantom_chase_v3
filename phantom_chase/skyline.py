@@ -38,6 +38,7 @@ PAR = 0.22
 SPACING = 300               # layer pixels between slots: about one landmark per 20 m
 JITTER = 110                # how far a landmark may sit off its slot
 MARGIN = 170                # half the widest landmark, so none pops in at the edge
+STREET = 622                # the road
 BASE = 592                  # the line they stand on, down behind the near buildings
 MIN_H, MAX_H = 300, 385
 CEILING = 196               # nothing reaches above this; the sky above it stays empty
@@ -117,10 +118,14 @@ def _signs(s, x, h, pal, r, t, nxt):
                  (bx + 6, by + 7 + i * (bh - 14) / 2, bw - 12, 3))
 
 
+def _roofs_wide(r):
+    return 58 + r[3] * 34
+
+
 def _roofs(s, x, h, pal, r, t, nxt):
     """THE STACKS -- a roof worth running, with the tank and the aerial that go on it."""
     block = h * (0.54 + r[2] * 0.10)
-    bw = 58 + r[3] * 34
+    bw = _roofs_wide(r)
     top = BASE - block
     gfx.rect(s, pal.body, (x - bw / 2, top, bw, block))
     gfx.rect(s, pal.rim, (x - bw / 2, top, bw, 3))
@@ -236,11 +241,17 @@ def slots(cam_x, world_x):
     return out
 
 
-def draw(surface, cam_x, world_x, t):
-    """The horizon at *world_x*, seen from a camera at *cam_x*."""
+def draw(surface, cam_x, world_x, t, without=None):
+    """The horizon at *world_x*, seen from a camera at *cam_x*, but for the landmarks of the district *without*."""
     here = slots(cam_x, world_x)
     for i, (x, h, district, r) in enumerate(here):
         # The next tower along, for anything that strings something between the two.
         nxt = (here[i + 1][0], here[i + 1][1]) if i + 1 < len(here) \
             and here[i + 1][2] is district else None
+        if district.key == without:
+            continue
+        if without is not None and district.skyline == 'roofs':
+            # Between a painted city's near towers the street itself shows, so a block there stands on it
+            wide = _roofs_wide(r)
+            gfx.rect(surface, _palette(district).body, (x - wide / 2, BASE, wide, STREET - BASE))
         RECIPES[district.skyline](surface, x, h, _palette(district), r, t, nxt)

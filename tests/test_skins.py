@@ -225,6 +225,7 @@ def test_the_locker_shows_the_chosen_character_running_in_its_preview(g):
 
 def _under_the_feet(g, character):
     g.start_game()
+    g.background.draw = lambda surface, *a, **k: game.gfx.fill(surface, (0, 0, 0))     # a city's neon is as pink as the jets
     p = g.sim.player
     p.character = character
     p.on_ground, p.vy, p.y = False, 6, p.y - 60

@@ -49,7 +49,7 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, sun_glow, text_surface)
-from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, saveguard, shatter, skyline
+from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter, skyline
 from phantom_chase import devmode, effects, hud, hunt, skins, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break
@@ -1326,8 +1326,40 @@ class ParallaxBackground:
         blend = (math.sin((blend - 0.5) * math.pi) + 1) / 2
         self.day = blend                # 0 night .. 1 day, for what is drawn over the sky
 
-        # Sky gradient: blend between night and day, in the district's colours
+        # A district with a painted city (run_city) is that, and dissolves into the next where they meet
         wx = world_x if world_x is not None else 0
+        painted, self.painted = run_city.share(wx)
+        if not 0 < self.painted < 1:
+            self._fade = None
+            if self.painted:
+                if getattr(self, '_packed_for', None) is not surface:
+                    # pygame packs the boxes the first time they are drawn onto a surface, which takes longer than two
+                    # frames: spent as the run starts, and not where the districts meet
+                    self._packed_for = surface
+                    self._draw_plain(surface, cam_x, wx, t, blend)
+                run_city.city(painted).draw(surface, cam_x, t, blend, wx)
+            else:
+                self._draw_plain(surface, cam_x, wx, t, blend)
+            return
+        # Both cities on every frame is more than a frame has time for at full size, so each is redrawn on every other one
+        first = getattr(self, '_fade', None) is None
+        if first:
+            self._fade = [gfx.surface((WIDTH, HEIGHT)), gfx.surface((WIDTH, HEIGHT)), 0]
+        under, over, turn = self._fade
+        self._fade[2] = 1 - turn
+        if first or turn == 0:
+            self._draw_plain(surface, cam_x, wx, t, blend)          # onto no other surface: see _packed_for
+            gfx.blit(under, surface, (0, 0))
+        else:
+            gfx.blit(surface, under, (0, 0))
+        if first or turn == 1:
+            run_city.city(painted).draw(over, cam_x, t, blend, wx)
+        over.set_alpha(int(255 * self.painted))
+        gfx.blit(surface, over, (0, 0))
+
+    def _draw_plain(self, surface, cam_x, wx, t, blend):
+        """A district not painted yet: a gradient, three strips of boxes, its landmarks and its cast."""
+        # Sky gradient: blend between night and day, in the district's colours
         (ntop, nbot), (dtop, dbot) = districts.sky(wx)
         for y in range(0, HEIGHT, 4):
             frac = y / HEIGHT
@@ -15233,7 +15265,7 @@ class Game:
         of the budget -- against 0.2ms for the strips, and the gap widens with
         the render scale rather than closing.
         """
-        night = 1 - getattr(self.background, 'day', 0.0)
+        night = (1 - getattr(self.background, 'day', 0.0)) * (1 - getattr(self.background, 'painted', 0.0))     # nor over a painted sky
         if night <= 0.05:
             return
         strips = getattr(self, '_grid', None)
@@ -17847,11 +17879,18 @@ class Game:
             return
         head, how = self._setpiece_lines(phase, kind)
         colour = NEON_ORANGE if phase == 'warn' else NEON_RED
-        surf = text_surface(head, 56 if phase == 'start' else 40, colour, alpha)
-        gfx.blit(screen, surf, (WIDTH // 2 - surf.get_width() // 2, 150))
+        self._line_over_sky(head, 56 if phase == 'start' else 40, colour, alpha, WIDTH // 2, 150)
         if how:
-            sub = text_surface(how, 30, WHITE, alpha)
-            gfx.blit(screen, sub, (WIDTH // 2 - sub.get_width() // 2, 205))
+            self._line_over_sky(how, 30, WHITE, alpha, WIDTH // 2, 205)
+
+    @staticmethod
+    def _line_over_sky(words, size, colour, alpha, x, y):
+        """*words* centred on *x*, kept on the screen, with a dark edge: white by itself is lost on a bright sky."""
+        surf, under = text_surface(words, size, colour, alpha), text_surface(words, size, (12, 10, 28), alpha)
+        x = max(10, min(WIDTH - surf.get_width() - 10, x - surf.get_width() // 2))
+        for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (2, 3)):
+            gfx.blit(screen, under, (x + dx, y + dy))
+        gfx.blit(screen, surf, (x, y))
 
     def _draw_perfect(self):
         """PERFECT DASH! rising over the runner for a moment."""
@@ -17863,10 +17902,9 @@ class Game:
         if paid is not None and abs(paid[1] - self._perfect_at) < 1e-9:
             # the exposed one pays: said under the word, in the coins' yellow
             alpha = int(255 * min(1.0, (self.PERFECT_S - age) / 0.4)) // 16 * 16
-            line = text_surface(f"+{paid[0]} COINS   DASH + BREAKTHROUGH READY", 24, NEON_YELLOW, alpha)
-            x = int(self.player.world_x - self.camera.get_x()) - line.get_width() // 2
-            y = int(self.player.y - self.player.height - 70 - age * 40) + 46
-            gfx.blit(screen, line, (max(10, min(WIDTH - line.get_width() - 10, x)), y))
+            if alpha > 0:
+                self._line_over_sky(f"+{paid[0]} COINS   DASH + BREAKTHROUGH READY", 24, NEON_YELLOW, alpha,
+                                    int(self.player.world_x - self.camera.get_x()), int(self.player.y - self.player.height - 70 - age * 40) + 46)
 
     def _draw_adrenaline(self):
         """ADRENALINE! over the runner: why the Phantom that just caught it is reeling."""

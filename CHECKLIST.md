@@ -125,9 +125,23 @@ Clearing up: #38.
   - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
   - Check: does any HUNT screen still look out of place?
 
-- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: being worked on, said 31 Dec
+- [ ] **#83 Big update: redesign the Cyber Gun, the Heli Bomber and the background and landscape, in all modes**: the first city is built, to be looked at, said 31 Dec
   - Asked: noted for a big update. The main menu's background could be the inspiration. Follows from what #84 finds.
   - Said 31 Dec: go ahead; "I'll only know if it's good when I see it". So one district is built first, in the game, to be seen.
+  - Done (this commit): Neon Row, the first 300 m of every run, has a painted city like the main menu's in place of the boxes.
+    - It is in RUN, HUNT and VERSUS, and behind the pause.
+    - Four rows of towers at different distances, with lit windows, neon signs, blinking roof lights and a few far cars. The same city by night and by
+      day, and it turns from one to the other as you run.
+    - No darker than before, by night or by day (a test holds that). Under the street it stays dark, so a pit still looks like a pit.
+    - The droid, the Phantom, ledges, coins and every trap are as they were. A few white and grey words over the bright day sky got a dark edge or a
+      lighter grey so they can be read.
+    - At 300 m it fades into The Stacks, which still has the old look, so both can be compared in one run.
+    - You still see The Stacks' water towers coming up ahead before you reach it.
+    - Timed in real runs at full-screen size: Neon Row now takes less time to draw than the old look did. The first try dropped frames as the sun moved
+      and at the 300 m fade; both are fixed.
+    - `tools/make_run_city.py` paints it; the pictures add 0.9 MB to the game.
+  - Left, once you like this one: The Stacks, The Foundry, Skyway and Blackout, each with a city of its own; then the Cyber Gun and the Heli Bomber.
+  - Check: play past 300 m. Is this the look you want? Is anything harder to see against it, by night or by day? Any stutter, above all around 300 m?
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.

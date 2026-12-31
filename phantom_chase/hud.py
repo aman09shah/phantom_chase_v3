@@ -1234,7 +1234,7 @@ def _strip(surf, st, box, out):
 def draw_centre(surf, st, out):
     r = text_at(surf, st.big, st.big_size, WHITE, (WIDTH // 2, 12))
     out.texts.append(('centre_big', st.big, r, surf.get_rect()))
-    r = text_at(surf, st.small, 26, (170, 180, 210), (WIDTH // 2, 58))
+    r = text_at(surf, st.small, 26, (208, 214, 234), (WIDTH // 2, 58))
     out.texts.append(('centre_small', st.small, r, surf.get_rect()))
 
 

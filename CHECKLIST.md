@@ -71,8 +71,14 @@ Clearing up: #38.
 , the hum is lower, and there is a ticking clock, which doubles as the claws close.
   - Check: does it add the thrill? Too quiet, too busy, or too plain?
 
-- [ ] **#105 An installer to send to a few friends**: IN PROGRESS, asked 1 Jan
+- [ ] **#105 An installer to send to a few friends**: NEEDS YOU (send it, and hear back), asked 1 Jan
   - Asked: a build of the game they can install and try. With #103 and #104 in it.
+  - Done: `dist/PhantomChase-1.9.0-setup.exe` (43 MB, 1 Jan), built from `3c795ed`. The November one is in `dist/old`.
+    - The full release run before it: 3,111 passed, 4 failed. None stops a build for friends: the sharpness bar of the new music (a guess of mine, now set between the blurred
+      one and the liked one); a check for a version note you took out of the README (removed); #25; and the Store screenshot moments (#17).
+    - The packaged game ran for 25 s on a throwaway save with no crash, and every part of it is inside. The setup program itself was not run on this laptop, so as not to touch
+      the copy of the game installed here, if there is one.
+  - To tell them: Windows warns that it does not know the app, because it is not signed. Playing together over the internet does not work yet (#61): same laptop or same network only.
 
 - [ ] **#104 New looks made from the droid and the Phantom themselves**: in the game, to be looked at, asked 1 Jan
   - Asked: try them; you will check whether both of them work.

@@ -104,6 +104,3 @@ def test_nothing_asks_for_scikit_learn():
     assert "scikit-learn" not in requirements
     build_app = (ROOT / "tools" / "build_app.py").read_text(encoding="utf-8")
     assert "--no-adaptive" not in build_app and "PHANTOM_BUILD_ADAPTIVE" not in build_app
-
-
-@pytest.mark.release

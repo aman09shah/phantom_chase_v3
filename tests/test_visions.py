@@ -1,0 +1,37 @@
+"""The main menu's visions: the droid and the Phantom, large, over the city (phantom_chase/visions.py)."""
+
+from phantom.headless import game
+from phantom_chase import visions
+from phantom_chase.draw import surface
+
+pg = game.pygame
+TICKS = [i / 60 for i in range(int(visions.LOOP_S * 60))]
+
+
+def test_they_come_and_go_slowly_and_never_flash():
+    """A quick pulse behind the menu's words tires, and harms some: nothing fades in or out in under half a second."""
+    was = {}
+    for t in TICKS:
+        now = {name.split('_')[0]: much for name, much, *_ in visions.scene(t)}
+        for name in was.keys() | now.keys():
+            assert abs(now.get(name, 0) - was.get(name, 0)) < 1 / 30, (t, name)
+        was = now
+    assert not visions.scene(0) and not visions.scene(visions.LOOP_S - 0.5)         # the city alone, as it goes round
+
+
+def test_every_vision_has_its_art_and_keeps_clear_of_the_menu_s_words():
+    menu = game.MenuSystem
+    for name, much, near, lid in (v for t in TICKS[::10] for v in visions.scene(t)):
+        part, whole, (w, _) = visions._art(name)
+        box = part.get_bounding_rect(min_alpha=90).move(whole.topleft)
+        left = visions.MID_X + (box.x - w / 2) * near / visions.ART
+        assert left > menu.MENU_LEFT + 300, (name, left)
+
+
+def test_coming_back_to_the_menu_they_begin_from_the_eyes():
+    v, screen = visions.Visions(), surface((game.WIDTH, game.HEIGHT))
+    for t in (100.0, 100.2, 100.4):
+        v.draw(screen, t)
+    assert v._from == 100.0
+    v.draw(screen, 108.0)
+    assert v._from == 108.0

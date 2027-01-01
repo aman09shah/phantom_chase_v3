@@ -1290,7 +1290,7 @@ def build(pa):
             return f"{n['leave']}: LEAVE" if devices[i] == dev else ""
 
         def _draw_lobby(self, screen):
-            self.menu.draw_page(screen, chase=False)
+            self.menu.draw_page(screen)
             self.menu.draw_heading(screen, "VERSUS", "ON ONE SCREEN: 1-4 PLAYERS, AND BOTS FOR THE REST", scrim=False)
             layout = self._lobby_layout()
             on = {key: ok for key, _, ok in self._lobby_items()}
@@ -1753,7 +1753,7 @@ def build_net(pa, lobby=None):
 
         def _draw_online(self, screen):
             """HOST A ROOM / JOIN / WATCH: three cards, as FRIENDS' are, the cursor on one."""
-            self.menu.draw_page(screen, chase=False)
+            self.menu.draw_page(screen)
             self.menu.draw_heading(screen, "VERSUS ONLINE", "A PC EACH: HOST A ROOM, OR JOIN A FRIEND'S", scrim=False)
             colour = (57, 255, 20)
             for key, card, _ in self._online_items():
@@ -1868,7 +1868,7 @@ def build_net(pa, lobby=None):
             return "RUNNERS", self._side_words()
 
         def _draw_net_lobby(self, screen):
-            self.menu.draw_page(screen, chase=False)
+            self.menu.draw_page(screen)
             hosting = self.net.host is None
             self.menu.draw_heading(screen, "VERSUS ONLINE", "YOUR ROOM" if hosting else "A FRIEND'S ROOM", scrim=False)
             plate, seats, _ = self._net_layout()

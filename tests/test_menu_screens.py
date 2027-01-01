@@ -188,11 +188,10 @@ def test_the_shop_caption_has_no_coin_floating_after_it(g, monkeypatch):
 
 
 @pytest.mark.parametrize("screen", sorted(SCREENS))
-def test_the_chase_runs_only_where_no_plate_covers_it(g, monkeypatch, screen):
-    """The guide's page and the stats' totals reach down to the street, where the menu's chase
-    runs; laid over it, the Phantom showed through the plates as a smudge."""
+def test_the_visions_are_only_on_the_main_menu(g, monkeypatch, screen):
+    """The guide's page and the stats' totals cover the city: behind them, the Phantom would be a smudge."""
     ran = []
-    monkeypatch.setattr(MenuSystem, "_draw_menu_chase", lambda self, *a: ran.append(True))
+    monkeypatch.setattr(game.visions.Visions, "draw", lambda self, *a: ran.append(True))
     opener, _ = SCREENS[screen]
     getattr(g, opener)()
     g.draw()

@@ -805,7 +805,7 @@ def panel_layout(game, pa, move):
 
 def draw(game, pa):
     gfx, screen, text = pa.gfx, pa.screen, pa.text_surface
-    game.menu.draw_page(screen, chase=False)
+    game.menu.draw_page(screen)
     game.menu.draw_heading(screen, "MOVE LIST", "EVERY MOVE, AND WHEN TO USE IT")
     hover = pa.mouse_pos()
     for i, (tab, name) in enumerate(TABS):              # the tabs, as the shop's: words, the open one underlined

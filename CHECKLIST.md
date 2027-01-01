@@ -54,7 +54,7 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#101 Main menu: visions of the droid and the Phantom in place of the slow chase**: NEEDS YOU (watch the test film), idea of 1 Jan
+- [ ] **#101 Main menu: visions of the droid and the Phantom in place of the slow chase**: in the game, to be looked at, 1 Jan
   - Asked: fleeting or pulsating images of the droid and the Phantom, one after the other, where the slow chase is now. The rest of the background stays. Think on it and say
     what I feel about it.
   - My view: good, and worth trying, if it is slow and still tells the chase. The chase now is small, low in the corner, and the same loop every time. Large faces would say
@@ -67,9 +67,12 @@ Clearing up: #38.
   - Done: a 23 s film of the real menu with the visions in it, and the droid and the Phantom drawn large in their own designs:
     `phantom_chase_iterations/41-menu-visions`. The order: eyes in the dark, the droid looks back, the Phantom closer, both with the searchlight on the droid, dark.
   - The game's menu is not touched. If it goes in, the intro's last shot has to change too, because it ends on the slow chase.
-  - Check: put it in the menu? Is each one up for too long, or not long enough?
+  - Said, 1 Jan: good enough, add it.
+  - Done: it is the main menu now. It begins from the eyes each time you come back to the menu, the pages opened from it have the city alone behind them, and the intro ends on the
+    empty city. It draws more evenly than the chase did (its slow frames are about half as long).
+  - Check: start the game and watch it round once, from the intro.
 
-- [ ] **#100 One new figure, redrawn in the game's own style**: in the game, to be played, asked 1 Jan (the next step of #92)
+- [ ] **#100 One new figure, redrawn in the game's own style**: NOT LIKED, hidden, 1 Jan; what to do next needs you (the next step of #92)
   - Asked: start working on the redraw.
   - Done: the hooded runner drawn from nothing the way the droid is: flat shapes, the same dark outline, a lit top and a shaded underside, one bright light for its eye.
     Kept from the Shadow Runner: the hood, the mask, the long scarf, the coat, the belt and strap, and a person's proportions. Five poses, three colours, and a picture of
@@ -79,7 +82,7 @@ Clearing up: #38.
   - Said, 1 Jan: it does not look made for the game at all. Still, animate it and add it, so you can check it out.
   - Done, 1 Jan: LOCKER > RUNNER has the **Street Runner** under the Droid, in three colours, free. 130 frames: the run, jump and fall, somersault, dash, landing, a hit, the
     hover, standing, and its arm out to shoot. The Droid is what everyone starts as, and the menu keeps it. The figures cut from your sheets stay hidden.
-  - Check: wear it for a run or two. What puts it out of place: its shape, its detail, its colours, or its movement?
+  - Said, 1 Jan, having played it: it does not match the theme of the game and does not seem to fit in it. So it is hidden with the others.
 
 - [ ] **#99 In VERSUS the Phantom plays differently from HUNT**: IN PROGRESS, you said yes, asked 1 Jan
   - Asked: why is the Phantom's gameplay in VERSUS different from the HUNT's? The rest of VERSUS is good.

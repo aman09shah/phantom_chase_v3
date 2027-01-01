@@ -13,7 +13,7 @@ from phantom_chase import figures
 from phantom_chase.render import alpha_ellipse, soft_circle
 from phantom_chase.tuning import JET_LOW, PHANTOM_BURST_SURGE, PHANTOM_DODGE_FRAMES, PHANTOM_GETUP_FRAMES, PHANTOM_LAND_FRAMES, PHANTOM_STREAK_SURGE
 
-HIDDEN = ('hair', 'hood', 'shadow')    # not in the LOCKER (Aman, 1 January: cheap and out of place): the figures cut from sheets
+HIDDEN = ('hair', 'hood', 'drawn', 'shadow')     # not in the LOCKER (Aman, 1 January): none of them fits the game yet
 DROID, PHANTOM = 'droid', 'phantom'         # the originals: what a save starts with
 _COLOURS = {'default': ("", "Black, and a magenta that burns"), 'white_ops': ("WHITE OPS", "White over black"),
             'urban': ("URBAN", "Black and dark red"), 'forest': ("FOREST", "Olive, with the hood up"), 'neo': ("NEO", "Midnight blue and cyan"),

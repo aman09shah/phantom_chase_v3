@@ -54,7 +54,7 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#102 Menu music: tense and sparse, in place of the score**: in the game, to be heard, asked 1 Jan
+- [x] **#102 Menu music: tense and sparse, in place of the score**: done, "feels great now" (you, 1 Jan)
   - Asked: take the music score off the menu and put in music of the Among Us kind, which will add the thrill.
   - Done: a new piece, written for this game and not taken from Among Us: a low hum that never settles, a few cold notes far apart, metal moving somewhere off, and a heartbeat that
     quickens as the Phantom comes near. 46 s, twice round the visions, with no seam. It sits a little under the chase's music, so pressing PLAY lifts.

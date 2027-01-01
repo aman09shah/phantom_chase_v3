@@ -9,7 +9,7 @@ moves are the same in every one.
 import math
 
 from phantom_chase import draw as gfx
-from phantom_chase import figures
+from phantom_chase import figures, trails
 from phantom_chase.render import alpha_ellipse, soft_circle
 from phantom_chase.tuning import JET_LOW, PHANTOM_BURST_SURGE, PHANTOM_DODGE_FRAMES, PHANTOM_GETUP_FRAMES, PHANTOM_LAND_FRAMES, PHANTOM_STREAK_SURGE
 
@@ -158,7 +158,7 @@ def draw_runner(p, surface, at, wide, t, boosted, flames):
     if p.on_ground:
         for w, h, a, up in ((wide + 14, 7, 55, 4), (wide - 4, 5, 90, 3)):
             gfx.blit(surface, alpha_ellipse(w, h, (0, 0, 0, a)), (cx - w // 2, btm - up))
-    if move == 'dash':                      # where it has just been, and the streaks its scarf leaves
+    if move == 'dash' and trails.own_dash():        # where it has just been, and the streaks its scarf leaves
         for i in range(4, 0, -1):
             gfx.blit(surface, runner_frame('dash', frame - i, ghost=max(24, 120 - i * 24), tint=(accent, 1.0)),
                      (cx - i * 17 - RUNNER_AX, btm - RUNNER_AY))
@@ -307,7 +307,7 @@ def draw_phantom(e, surface, cam_x, t):
     _put(surface, feet, phantom_frame(move, frame, phantom_state(e, t), flip=flip), flip)
     top = phantom_top(move, frame)
     if tell:
-        gfx.circle(surface, (255, 190, 120), (feet[0], int(e.y - top / 2)), int(70 * (1 - tell)) + 20, 2)
+        trails.gathering(surface, (feet[0], int(e.y - top / 2)), tell)
     if e.stunned <= 0:
         pulse, flare = abs(math.sin(t * 3)), max(tell, dodge)
         colour = tuple(int(c + (255 - c) * flare) for c in ((100, 200, 255) if e.rage_active else glow))

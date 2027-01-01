@@ -889,6 +889,35 @@ BLASTER_SKINS = (  # (skin, name, description, price, colour: its sparks, and it
 )
 DEFAULT_BLASTER_SKIN = BLASTER_SKINS[0][0]
 
+# Trails, dashes and wind-ups (Aman, 1 January: their cousin's idea): what the droid leaves as it runs, what its dash
+# leaves, and what closes on the Phantom before it strikes.  Looks only.  The first of each is every player's; another is
+# a row here and its art function in phantom_chase/trails.py (ART), under the same key.  Each tier is a little over one,
+# two and three of Aman's runs (SHOP_REFERENCE_RUN_COINS): under the blaster's bolt, and something to want between levels.
+SKIN_PRICES = tuple(round(SHOP_REFERENCE_RUN_COINS * runs / 500) * 500 for runs in (1.5, 2.5, 3.5))
+TRAIL_SKINS = (  # (skin, name, description, price, colour)
+    ('trail:none', 'No Trail', 'Only the droid', 0, (150, 165, 200)),
+    ('trail:steps', 'Footlights', 'The street lights up where you ran', SKIN_PRICES[0], (255, 70, 190)),
+    ('trail:sparks', 'Loose Wire', 'You shed sparks, and they fall', SKIN_PRICES[0], (255, 120, 40)),
+    ('trail:static', 'Bad Signal', 'The picture of you, a moment late', SKIN_PRICES[1], (60, 235, 255)),
+    ('trail:line', 'Light Line', 'A ribbon along the way you came', SKIN_PRICES[2], (60, 220, 255)),
+)
+DASH_SKINS = (
+    ('dash:after', 'Afterimage', 'You, and where you just were', 0, (0, 232, 255)),
+    ('dash:wake', 'Slipstream', 'The air you pushed aside', SKIN_PRICES[0], (90, 190, 255)),
+    ('dash:stills', 'Hard Light', 'Your outline, left standing', SKIN_PRICES[1], (60, 235, 255)),
+    ('dash:burn', 'Burnout', 'A line of fire down the road', SKIN_PRICES[1], (255, 170, 40)),
+    ('dash:bolt', 'Lightning', 'You are where it landed', SKIN_PRICES[2], (130, 150, 255)),
+)
+WINDUP_SKINS = (
+    ('windup:ring', 'The Ring', 'It closes, and then it strikes', 0, (255, 190, 120)),
+    ('windup:lock', 'Lock-On', 'A sight that turns and squares up', SKIN_PRICES[0], (255, 190, 120)),
+    ('windup:jaws', 'Jaws', 'Two rows of teeth', SKIN_PRICES[1], (255, 190, 120)),
+    ('windup:talons', 'Talons', 'Five claws, closing like a hand', SKIN_PRICES[2], (255, 190, 120)),
+)
+TRAIL_FRAMES = 22                   # a trail is gone this long after, and it is never longer than...
+TRAIL_PX = 110
+DASH_TRAIL_PX = 170                 # ...this, or this for a dash's, which is under what a dash covers
+
 # ---- the shelf that never empties ---------------------------------------------------------
 # Everything above is bought once and owned for good, so the shop closes behind a player who
 # keeps at it: all of it is some tens of thousands of coins, but it does close.  Coins drive the combo and the combo drives the score, so the scoring verb was

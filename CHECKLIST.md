@@ -71,8 +71,16 @@ Clearing up: #38.
 , the hum is lower, and there is a ticking clock, which doubles as the claws close.
   - Check: does it add the thrill? Too quiet, too busy, or too plain?
 
-- [ ] **#107 Trails as skins, bought with coins**: QUEUED after #106, asked 1 Jan
+- [ ] **#107 Trails as skins, bought with coins**: DONE, yours to play, asked 1 Jan
   - Asked (your cousin's idea): dash trails, ordinary trails and wind-ups as skins to collect, bought with the coins earned in the game.
+  - Done: three new tabs in the LOCKER, eleven skins. What you have now is the first of each, free, and is unchanged.
+    - **TRAIL**, as you run: Footlights (the street lights up where you ran), Loose Wire (sparks that fall), Bad Signal (the picture of you, a moment late), Light Line (a ribbon).
+    - **DASH**: Slipstream, Hard Light (your outline left standing in the air), Burnout (fire down the road), Lightning.
+    - **WIND-UP**: what closes on the Phantom before it strikes, in place of the ring, and yours when you play it in HUNT: Lock-On, Jaws, Talons.
+  - My reading of "wind-ups": the Phantom's. The droid has none, and giving it one would make its dash late.
+  - Rules I kept: a trail is behind you, short, and gone in about a third of a second. A wind-up closes at the ring's size and pace, so the warning is the same.
+  - Prices: 2,500, 4,500 and 6,000 coins, worked out as 1.5, 2.5 and 3.5 of your usual runs. In VERSUS a trail takes the seat's colour.
+  - Check: play with a few on. Are they too faint or too loud at speed? Are the prices right? Pictures are in `phantom_chase_iterations/45-trails-dashes-and-wind-ups`.
 
 - [ ] **#106 A personality for each new look: its own animations, more detail, something special when it acts**: DONE, yours to look at, asked 1 Jan
   - Asked: the Hauler heavy, with a heavy jump and a thump as it lands; the Scout jittery, its eye darting around; the Reaper gliding slowly. More detail, in the faces and on the

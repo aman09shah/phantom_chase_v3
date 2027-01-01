@@ -21,6 +21,7 @@ import pickle
 import time
 from collections import Counter, OrderedDict, deque
 from dataclasses import dataclass
+from types import SimpleNamespace
 from itertools import pairwise
 from pathlib import Path
 from typing import ClassVar, List
@@ -50,7 +51,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellip
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle, soft_circle,
                                   launch_beam, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
-from phantom_chase import devmode, effects, hud, hunt, looks, manner, stats_view, unlocks, visions
+from phantom_chase import devmode, effects, hud, hunt, looks, manner, stats_view, trails, unlocks, visions
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break, threat_art
 from phantom_chase import trap as traps
@@ -613,7 +614,14 @@ SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
 SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'))
 # The LOCKER: the shop's list, for looks -- who you are, your colour, and how your blaster's shots look
-LOCKER_TABS = (('runners', 'RUNNER'), ('phantoms', 'PHANTOM'), ('blasters', 'BLASTER'))
+LOCKER_TABS = (('runners', 'RUNNER'), ('phantoms', 'PHANTOM'), ('blasters', 'BLASTER'), ('trails', 'TRAIL'), ('dashes', 'DASH'), ('windups', 'WIND-UP'))
+# A skin bought with coins: its row's category -> (the tab it is on, the skins, and in the save: which is worn, which are owned)
+SKINS = {'blaster': ('blasters', BLASTER_SKINS, 'blaster_skin', 'owned_blaster_skins'), 'trail': ('trails', TRAIL_SKINS, 'worn_trail', 'owned_trails'),
+         'dash': ('dashes', DASH_SKINS, 'worn_dash', 'owned_dashes'), 'windup': ('windups', WINDUP_SKINS, 'worn_windup', 'owned_windups')}
+SKIN_BLURBS = {'blaster': "Looks only: how your blaster's shots look, the flash as they leave and what they do where they land. Every number stays the same.",
+               'trail': "Looks only: what you leave behind you as you run.",
+               'dash': "Looks only: what a dash leaves. It goes as far and comes back as fast.",
+               'windup': "Looks only: what closes on the Phantom before it strikes, yours in HUNT. It closes as fast as the ring does, whichever is worn."}
 # A look worn for nothing: its row's category -> (the tab it is on, the setting that keeps it, the looks)
 LOOKS = {'runner': ('runners', 'runner_look', looks.RUNNERS), 'phantom': ('phantoms', 'phantom_look', looks.PHANTOMS)}
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
@@ -2177,6 +2185,7 @@ class Player:
         self.since_leap = self.since_land = manner.LONG_AGO
         self.landed_hard, self._falling, self._stood = 0.0, 0.0, True
         self.threat = self.ahead = None
+        self.been = deque(maxlen=TRAIL_FRAMES + 1)      # (world x, y, on the street, dashing), a tick at a time: what it leaves is drawn from it (trails.py)
         self.stride = 0.0
         self.seat_rgb = None            # its seat's colour in VERSUS: None in a run of one
         self.dash_cooldown_max = DASH_COOLDOWN; self.aero_dash = False
@@ -2600,6 +2609,7 @@ class Player:
         if self.dash_timer > 0: self.state = "dash"
         elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
         else: self.state = "run"
+        self.been.append((self.world_x, self.y, self.on_ground, self.state == "dash"))
 
     def _draw_thump(self, surface, cx, btm):
         """The Hauler, landing: the road gives a little under it, and the dust of it goes out both ways, low and quick."""
@@ -2649,7 +2659,7 @@ class Player:
             gfx.blit(surface, wash, (cx - 22, btm - 5), special_flags=pygame.BLEND_RGB_ADD)
 
         # ─── DASH AFTERIMAGES ───
-        if self.state == "dash":
+        if self.state == "dash" and trails.own_dash():
             for i in range(1, 5):
                 ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20), look=look, rig=rig)
                 gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
@@ -2720,6 +2730,8 @@ class Player:
             gt = game_time
             pulse = abs(math.sin(gt * 3))
 
+            if self.been:
+                trails.behind(surface, self, (cx, btm), gt, looks.droid())
             if looks.runner():
                 looks.draw_runner(self, surface, (cx, btm), dw, gt, boosted, jet_flames)
             else:
@@ -4493,9 +4505,8 @@ class ChaserEnemy:
                              (feet[0] - (self.width + 16) // 2, feet[1] - 2))
             self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, step, 0, flip, looks.shade(), self._hold(t)), flip)
             if tell:
-                gather = int(70 * (1 - tell)) + 20
                 body_h = self.height * crouch_scale(step)[1]
-                gfx.circle(surface, (255, 190, 120), (feet[0], int(self.y - body_h // 2)), gather, 2)
+                trails.gathering(surface, (feet[0], int(self.y - body_h // 2)), tell)
 
             # Eyes — color varies by mode
             pulse = abs(math.sin(t * 3))
@@ -12459,7 +12470,8 @@ class Game:
         if getattr(self, '_shop_place', 'shop') != 'locker':
             return SHOP_TABS
         some = {tab for tab, _setting, worn in LOOKS.values() if len(looks.offered(worn)) > 1}
-        return tuple(t for t in LOCKER_TABS if t[0] in some or t[0] == 'blasters')
+        sold = {tab for tab, *_rest in SKINS.values()}
+        return tuple(t for t in LOCKER_TABS if t[0] in some or t[0] in sold)
     def open_guide(self, back=STATE_MENU):
         """HOW TO PLAY (it was GAME GUIDE, on the main menu): from SETTINGS, and back there."""
         self._guide_scroll = 0
@@ -12557,22 +12569,24 @@ class Game:
         self._dev_done()
 
     def _dev_everything(self):
-        """Every line of the shop at its top level, and every blaster skin owned.  A run already
+        """Every line of the shop at its top level, and every skin owned.  A run already
         going keeps what it started with; the next one has it all."""
         for key, _name, _category, levels in SHOP_ITEMS:
             self.owned_abilities[key] = len(levels)
-        self.owned_abilities['owned_blaster_skins'] = [skin for skin, *_rest in BLASTER_SKINS]
+        for _tab, table, _worn, had in SKINS.values():
+            self.owned_abilities[had] = [skin for skin, *_rest in table]
         self._dev_done()
 
     def _dev_starter(self):
-        """What a new save holds: the starter level of each move, nothing bought, no blaster skins, no tip learnt,
+        """What a new save holds: the starter level of each move, nothing bought, no skins, no tip learnt,
         no part of the HUD met."""
         self.tips_done, self.hud_seen = set(), set()
         for key, _name, _category, _levels in SHOP_ITEMS:
             self.owned_abilities.pop(key, None)
         self.owned_abilities.update(STARTER_LOADOUT)
-        self.owned_abilities['owned_blaster_skins'] = []
-        self.owned_abilities['blaster_skin'] = DEFAULT_BLASTER_SKIN
+        for _tab, table, worn, had in SKINS.values():
+            self.owned_abilities[had], self.owned_abilities[worn] = [], table[0][0]
+        self._wear()
         self._dev_done()
 
     def _dev_runs(self, by):
@@ -12656,6 +12670,7 @@ class Game:
     def _wear(self):
         """Dress a run as the LOCKER has it; a look the game does not know is the original."""
         looks.wear(self.settings['runner_look'], self.settings['phantom_look'])       # one that is hidden stays in the save
+        trails.wear(**{category: self.skin(category) for category in trails.TABLES})
 
     def _apply_settings(self):
         """Push settings into the systems they control, and relabel the menus."""
@@ -15179,8 +15194,8 @@ class Game:
 
     @staticmethod
     def _shop_tab_of(row):
-        if row['category'] == 'blaster':
-            return 'blasters'
+        if row['category'] in SKINS:
+            return SKINS[row['category']][0]
         if row['category'] in LOOKS:
             return LOOKS[row['category']][0]
         return 'abilities' if row['key'] in SHOP_MOVES else 'upgrades'
@@ -15243,11 +15258,12 @@ class Game:
             rows.append({'key': key, 'label': label, 'desc': desc, 'category': category,
                          'price': None if maxed else levels[level][0], 'state': state,
                          'icon': icons.SHOP.get(key), 'name': name, 'level': level, 'levels': len(levels)})
-        worn, owned = self.blaster_skin(), self.blaster_skins_owned()
-        for skin, name, desc, price, _colour in BLASTER_SKINS:     # the blaster skins: bought, worn for nothing
-            state = 'equipped' if worn == skin else 'equip' if skin in owned else 'buy'
-            rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'blaster',
-                         'price': price, 'state': state})
+        for category, (_tab, table, _worn, _had) in SKINS.items():     # bought, and worn for nothing
+            worn, owned = self.skin(category), self.skins_owned(category)
+            for skin, name, desc, price, _colour in table:
+                state = 'equipped' if worn == skin else 'equip' if skin in owned else 'buy'
+                rows.append({'key': skin, 'label': name, 'desc': desc, 'category': category,
+                             'price': price, 'state': state})
         for category, (_tab, _setting, worn) in LOOKS.items():
             for key, (name, desc) in looks.offered(worn).items():
                 rows.append({'key': key, 'label': name, 'desc': desc, 'category': category, 'price': None,
@@ -15255,14 +15271,19 @@ class Game:
         return rows
 
     def blaster_skin(self):
-        """The blaster skin worn: the default for a save from before there were any, or one it does not know."""
-        worn = self.owned_abilities.get('blaster_skin')
-        return worn if worn in self.blaster_skins_owned() else DEFAULT_BLASTER_SKIN
+        return self.skin('blaster')
 
-    def blaster_skins_owned(self):
-        """The blaster skins this save has: the ones bought, and the default, which everyone has."""
-        bought = self.owned_abilities.get('owned_blaster_skins') or []
-        return [k for k, *_ in BLASTER_SKINS if k == DEFAULT_BLASTER_SKIN or k in bought]
+    def skin(self, category):
+        """The skin worn of a category of SKINS: the first for a save from before there were any, or one it does not know."""
+        _tab, table, worn, _had = SKINS[category]
+        worn = self.owned_abilities.get(worn)
+        return worn if worn in self.skins_owned(category) else table[0][0]
+
+    def skins_owned(self, category):
+        """The skins of a category this save has: the ones bought, and the first, which everyone has."""
+        _tab, table, _worn, had = SKINS[category]
+        bought = self.owned_abilities.get(had) or []
+        return [row[0] for row in table if row is table[0] or row[0] in bought]
 
     def _owned_level(self, key):
         """The level of *key* the shop counts from: what the save holds, and never below the
@@ -15286,7 +15307,7 @@ class Game:
         if category == 'consumable':
             slot, amount = next(c[4] for c in CONSUMABLES if c[0] == key)
             return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
-        if category == 'blaster' or category in LOOKS:
+        if category in SKINS or category in LOOKS:
             return None                         # looks only: nothing it plays with changes
         if row['state'] != 'buy':
             return None
@@ -15301,13 +15322,12 @@ class Game:
         """
         after = self._row_loadout(row)
         changes = loadout.compare(self._carried(), after) if after else []
-        if row['category'] == 'blaster':
+        if row['category'] in SKINS:
             price = row['price'] if row['state'] == 'buy' else None
-            wearing = next(n for k, n, *_ in BLASTER_SKINS if k == self.blaster_skin())
+            wearing = next(n for k, n, *_ in SKINS[row['category']][1] if k == self.skin(row['category']))
             return {'title': row['label'].upper(),
                     'against': "WORN" if row['state'] == 'equipped' else f"vs {wearing} (worn)",
-                    'blurb': "Looks only: how your blaster's shots look, the flash as they leave and what "
-                             "they do where they land. Every number stays the same.",
+                    'blurb': SKIN_BLURBS[row['category']],
                     'changes': [], 'price': price,
                     'left': None if price is None else self.total_coins - price}
         if row['category'] in LOOKS:
@@ -15326,7 +15346,7 @@ class Game:
                 'left': None if price is None else self.total_coins - price}
 
     def _buy(self, row):
-        """Buy the next level of a row, buy or equip a blaster skin, or wear a look.  True if anything changed."""
+        """Buy the next level of a row, buy or equip a skin, or wear a look.  True if anything changed."""
         if row['category'] in LOOKS:
             if row['state'] != 'equip':
                 return False
@@ -15336,9 +15356,9 @@ class Game:
             self._save(bank_coins=False)
             return True
         avail = self.total_coins + (self.player.coins if self.player else 0)
-        worn = 'blaster_skin'
         if row['state'] == 'equip':
-            self.owned_abilities[worn] = row['key']
+            self.owned_abilities[SKINS[row['category']][2]] = row['key']
+            self._wear()
             self.sound.play('click')
         elif row['state'] == 'buy' and avail >= row['price']:
             self.total_coins -= row['price']
@@ -15346,9 +15366,11 @@ class Game:
             self._shop_spent = (avail, avail - row['price'], now, row['key'])
             # the pip the purchase fills pops, or the row's icon when the row has no pips
             self._shop_pop = (row['key'], row['level'] if row.get('levels', 1) > 1 else None, now)
-            if row['category'] == 'blaster':
-                self.owned_abilities.setdefault('owned_blaster_skins', []).append(row['key'])
+            if row['category'] in SKINS:
+                _tab, _table, worn, had = SKINS[row['category']]
+                self.owned_abilities[had] = [*(self.owned_abilities.get(had) or []), row['key']]
                 self.owned_abilities[worn] = row['key']
+                self._wear()
             elif row['category'] == 'consumable':
                 held = dict(self.owned_abilities.get('consumables') or {})
                 held[row['key']] = held.get(row['key'], 0) + 1
@@ -15994,7 +16016,7 @@ class Game:
             else:
                 status, status_col = f"{price:,}", (220, 90, 100)
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'consumable': NEON_YELLOW,
-                       'blaster': NEON_ORANGE}.get(row['category'], NEON_PURPLE)
+                       'blaster': NEON_ORANGE}.get(row['category']) or trails.COLOURS.get(row['key'], NEON_PURPLE)
             gfx.rect(screen, CARD_EDGE, r, 1, border_radius=4)          # each row its own, quietly
             if focus:
                 gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)
@@ -16382,6 +16404,10 @@ class Game:
         _, e, _, tell = manner.staged(t)
         step, hold = crouch_step(tell), manner.phantom(kin, e, t, tell)
         gfx.blit(screen, self._kin_art(kin, step, hold, k), (feet[0] - (ANCHOR_X + KIN_PAD[0]) * k, feet[1] - (ANCHOR_Y + KIN_PAD[1]) * k))
+        self._preview_eyes(feet, kin, e, t, tell, step, hold, k)
+
+    @staticmethod
+    def _preview_eyes(feet, kin, e, t, tell, step, hold, k):
         for eye in PHANTOM_SHAPES[kin].eyes:
             ex, ey = held(eye, step, hold)
             x, y, r = feet[0] + ex * k, feet[1] + ey * k, (7 if kin == 'watcher' else 3 + 2 * tell) * k
@@ -16441,6 +16467,61 @@ class Game:
         else:
             looks.preview(screen, kind, key, (mid, ground - up), k, t, went)
 
+    TRAIL_ROUND_S = {'trail': 2.4, 'dash': 1.5}
+
+    def _draw_trail_preview(self, area, row, t, shadow):
+        """What is on sale, doing what it does: the droid that is worn running and leaping, or dashing; the Phantom that is worn, winding up."""
+        k, ground, category, key = self.LOOK_SCALE, area.bottom - 22, row['category'], row['key']
+        gfx.rect(screen, (24, 20, 44), (area.x, ground, area.w, area.bottom - ground))
+        gfx.line(screen, NEON_CYAN, (area.x, ground), (area.right, ground), 2)
+        if category == 'windup':
+            k *= 0.7
+            mid, since = area.centerx, t % 1.6
+            tell = min(1.0, since / (PHANTOM_TELL_FRAMES / FPS)) if since < PHANTOM_TELL_FRAMES / FPS + 0.1 else 0.0
+            shadow(mid, 90)
+            kin = looks.shade()
+            if kin:
+                e = SimpleNamespace(stunned=0, getup=0, vx=5.0, stride=t * 1.6, prey=(200, 0))
+                step, hold = crouch_step(tell), manner.phantom(kin, e, t, tell)
+                gfx.blit(screen, self._kin_art(kin, step, hold, k), (mid - (ANCHOR_X + KIN_PAD[0]) * k, ground - (ANCHOR_Y + KIN_PAD[1]) * k))
+                self._preview_eyes((mid, ground), kin, e, t, tell, step, hold, k)
+            else:
+                phantom_big(screen, (mid, ground), k, int(t * PHANTOM_FPS) % PHANTOM_FRAMES, crouch_step(tell))
+            if tell:
+                trails.gathering(screen, (mid, ground - 24 * k), tell, k * 0.72, key)
+            return
+        run, whole = BASE_SCROLL_SPEED * FULL_SPEED_MULT, self.TRAIL_ROUND_S[category]
+        dash_s = DASH_DURATION / FPS
+
+        def was(at):
+            """Where it was *at* seconds into the preview, as Player.been has it."""
+            rounds, since = divmod(at, whole)
+            if category == 'dash':
+                far = rounds * (run * (whole - dash_s) + BASE_SCROLL_SPEED * DASH_SPEED_MULT * dash_s) + run * min(since, 0.5)
+                far += BASE_SCROLL_SPEED * DASH_SPEED_MULT * min(max(0.0, since - 0.5), dash_s) + run * max(0.0, since - 0.5 - dash_s)
+                return far * FPS, 0.0, True, 0.5 <= since < 0.5 + dash_s
+            u = (since - 1.1) / 0.75
+            up = 40 * 4 * u * (1 - u) if 0 < u < 1 else 0.0
+            return at * run * FPS, -up, up == 0.0, False
+        far, y, on_ground, dashing = was(t)
+        for x in range(int(area.right - far * k % 80), area.x - 80, -80):       # lane marks, sliding back with the street
+            gfx.line(screen, (90, 110, 160), (max(area.x, x), ground + 11), (max(area.x, x + 32), ground + 11), 2)
+        feet, kin = (area.centerx + 50, ground + y * k), looks.droid()
+        shadow(feet[0], 90 + y)
+        p = SimpleNamespace(been=[was(t - n / FPS) for n in range(TRAIL_FRAMES, -1, -1)], seat_rgb=None)
+        out = (int(RUNNER_W * k), int(RUNNER_H * k))
+        if category == 'dash' and key not in trails.ART and dashing:
+            for i in range(4, 0, -1):
+                gfx.blit(screen, runner_frame(*self._worn_paint(kin), 'dash', 0, max(20, 100 - i * 20), out, kin), (feet[0] - (RUNNER_AX + i * 14) * k, feet[1] - RUNNER_AY * k))
+        trails.behind(screen, p, feet, t, kin, k, {**trails.DEFAULTS, category: key})
+        pose = 'dash' if dashing else 'run' if on_ground else 'jump'
+        gfx.blit(screen, runner_frame(*self._worn_paint(kin), pose, int(far / RUNNER_STRIDE_PX) % RUNNER_FRAMES, out=out, look=kin), (feet[0] - RUNNER_AX * k, feet[1] - RUNNER_AY * k))
+
+    @staticmethod
+    def _worn_paint(kin):
+        hull, light = looks.PAINT[kin] if kin else (NEON_CYAN, NEON_PINK)
+        return hull, (18, 18, 30), light
+
     PREVIEW_SHOT_S = 1.2            # a shot's flight across the blaster's preview...
     PREVIEW_ROUND_LEAD_S = 0.34     # ...and how long after one the next of its round leaves
 
@@ -16462,6 +16543,10 @@ class Game:
 
         if row.get('category') in LOOKS:
             self._draw_look_preview(area, row, t, shadow)
+            gfx.set_clip(screen, None)
+            return
+        if row.get('category') in trails.TABLES:
+            self._draw_trail_preview(area, row, t, shadow)
             gfx.set_clip(screen, None)
             return
         if row.get('category') == 'blaster':

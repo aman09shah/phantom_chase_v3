@@ -315,6 +315,12 @@ def capture(out_dir):
             G._shop_selected = i
             for ms in (1_000, 2_800, 3_100, 4_600) if not i else (1_000,):
                 shot(f"locker_{tab}_{row['key'].replace(':', '_')}_{ms:05d}ms", ms)
+    # ...and what is left behind, what a dash leaves and what closes on a Phantom winding up, in the middle of it
+    for tab, ms in (("trails", 6_100), ("dashes", 3_700), ("windups", 3_500)):
+        G._open_shop_tab(tab)
+        for i, row in enumerate(G._shop_rows()):
+            G._shop_selected = i
+            shot(f"locker_{tab}_{row['key'].replace(':', '_')}_{ms:05d}ms", ms)
     G._open_shop_tab("blasters")
     for i, (skin, *_rest) in enumerate(g.BLASTER_SKINS):
         G._shop_selected = i

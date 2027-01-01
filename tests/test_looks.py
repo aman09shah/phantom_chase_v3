@@ -78,7 +78,7 @@ def test_hidden_there_is_no_sign_of_them_and_a_save_that_wore_one_has_the_origin
     monkeypatch.setattr(looks, 'HIDDEN', HIDDEN)            # as the game has them
     again = game.Game()
     again.open_locker()
-    assert looks.wearing == ORIGINALS and [t for t, _ in again._shop_tabs()] == ['runners', 'phantoms', 'blasters']
+    assert looks.wearing == ORIGINALS and again._shop_tabs() == game.LOCKER_TABS
     there = {r['key'] for r in again._all_shop_rows() if r['category'] in game.LOOKS}
     assert there == set(ORIGINALS.values()) | {f'bot:{k}' for k in sprites.DROIDS if k} | {f'kin:{k}' for k in sprites.PHANTOM_SHAPES if k}
     again.draw()

@@ -16,7 +16,8 @@ SHADOW = ('hair', 'default')
 
 
 @pytest.fixture(autouse=True)
-def worn():
+def worn(monkeypatch):
+    monkeypatch.setattr(looks, 'HIDDEN', ())
     looks.wear('hair:default', 'default')
     yield
     looks.wear()
@@ -48,9 +49,9 @@ def _enemy(**state):
     return e
 
 
-@pytest.mark.parametrize("who", ['hair', 'hood', 'cowl'])
+@pytest.mark.parametrize("who", ['hair', 'hood', 'cowl', 'drawn'])
 def test_every_frame_of_the_stride_differs(who):
-    frames = {_pixels(figures.frame(who, 'default', 'run', f)) for f in range(looks.RUNNER_FRAMES)}
+    frames = {_pixels(figures.frame(who, 'teal' if who == 'drawn' else 'default', 'run', f)) for f in range(looks.RUNNER_FRAMES)}
     assert len(frames) == figures.count(who, 'run') == looks.RUNNER_FRAMES
 
 

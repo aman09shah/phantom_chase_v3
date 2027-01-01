@@ -54,16 +54,19 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
-- [ ] **#100 One new figure, redrawn in the game's own style**: NEEDS YOU (yes or no), asked 1 Jan (the next step of #92)
+- [ ] **#100 One new figure, redrawn in the game's own style**: in the game, to be played, asked 1 Jan (the next step of #92)
   - Asked: start working on the redraw.
   - Done: the hooded runner drawn from nothing the way the droid is: flat shapes, the same dark outline, a lit top and a shaded underside, one bright light for its eye.
     Kept from the Shadow Runner: the hood, the mask, the long scarf, the coat, the belt and strap, and a person's proportions. Five poses, three colours, and a picture of
     it in the real street at its real size beside the droid: `phantom_chase_iterations/40-redraw-in-the-games-style`.
   - My pick: the teal one, because it wears the droid's own colours.
   - Not done: it is a picture. Nothing is animated or in the game until you say yes. Then its full animation, and the Phantom redrawn the same way.
-  - Check: does it look made for this game? Which colour?
+  - Said, 1 Jan: it does not look made for the game at all. Still, animate it and add it, so you can check it out.
+  - Done, 1 Jan: LOCKER > RUNNER has the **Street Runner** under the Droid, in three colours, free. 130 frames: the run, jump and fall, somersault, dash, landing, a hit, the
+    hover, standing, and its arm out to shoot. The Droid is what everyone starts as, and the menu keeps it. The figures cut from your sheets stay hidden.
+  - Check: wear it for a run or two. What puts it out of place: its shape, its detail, its colours, or its movement?
 
-- [ ] **#99 In VERSUS the Phantom plays differently from HUNT**: NEEDS YOU (say go), asked 1 Jan
+- [ ] **#99 In VERSUS the Phantom plays differently from HUNT**: IN PROGRESS, you said yes, asked 1 Jan
   - Asked: why is the Phantom's gameplay in VERSUS different from the HUNT's? The rest of VERSUS is good.
   - Why: VERSUS has its own Phantom from 11 Nov (sprint tank, pounce, an Eye it aims, walls, strikes and blinks bought with Dread). HUNT was rebuilt on 28 Dec on the
     chase's own moves (dash, shoot, STEALTH, RAGE, PHASE SHIFT, AMBUSH, SPLIT), and VERSUS was never moved over.

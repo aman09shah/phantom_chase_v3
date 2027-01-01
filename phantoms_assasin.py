@@ -12757,7 +12757,8 @@ class Game:
     def _shop_tabs(self):
         if getattr(self, '_shop_place', 'shop') != 'locker':
             return SHOP_TABS
-        return LOCKER_TABS if looks.OFFERED else LOCKER_TABS[-1:]
+        some = {tab for tab, _setting, worn in LOOKS.values() if len(looks.offered(worn)) > 1}
+        return tuple(t for t in LOCKER_TABS if t[0] in some or t[0] == 'blasters')
     def open_guide(self, back=STATE_MENU):
         """HOW TO PLAY (it was GAME GUIDE, on the main menu): from SETTINGS, and back there."""
         self._guide_scroll = 0
@@ -12953,11 +12954,7 @@ class Game:
 
     def _wear(self):
         """Dress a run as the LOCKER has it; a look the game does not know is the original."""
-        if not looks.OFFERED:
-            looks.wear()                        # what was chosen stays in the save, for when they are back
-            return
-        looks.wear(self.settings['runner_look'], self.settings['phantom_look'])
-        self.settings['runner_look'], self.settings['phantom_look'] = looks.wearing['runner'], looks.wearing['phantom']
+        looks.wear(self.settings['runner_look'], self.settings['phantom_look'])       # one that is hidden stays in the save
 
     def _apply_settings(self):
         """Push settings into the systems they control, and relabel the menus."""
@@ -15548,10 +15545,10 @@ class Game:
             state = 'equipped' if worn == skin else 'equip' if skin in owned else 'buy'
             rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'blaster',
                          'price': price, 'state': state})
-        for category, (_tab, setting, worn) in LOOKS.items() if looks.OFFERED else ():
-            for key, (name, desc) in worn.items():
+        for category, (_tab, _setting, worn) in LOOKS.items():
+            for key, (name, desc) in looks.offered(worn).items():
                 rows.append({'key': key, 'label': name, 'desc': desc, 'category': category, 'price': None,
-                             'state': 'equipped' if self.settings[setting] == key else 'equip'})
+                             'state': 'equipped' if looks.wearing[category] == key else 'equip'})
         return rows
 
     def blaster_skin(self):

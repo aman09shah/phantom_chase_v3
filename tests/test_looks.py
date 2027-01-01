@@ -11,12 +11,13 @@ from phantom.runner import make_sim
 from phantom_chase import hunt_game, looks
 
 pg = game.pygame
+HIDDEN = looks.HIDDEN
 ORIGINALS = {'runner': looks.DROID, 'phantom': looks.PHANTOM}
 
 
 @pytest.fixture(autouse=True)
 def offered(monkeypatch):
-    monkeypatch.setattr(looks, 'OFFERED', True)
+    monkeypatch.setattr(looks, 'HIDDEN', ())
     yield
     looks.wear()
 
@@ -74,14 +75,14 @@ def test_a_look_is_worn_at_once_and_after_the_game_is_shut_and_can_be_taken_off(
 def test_hidden_there_is_no_sign_of_them_and_a_save_that_wore_one_has_the_originals(g, monkeypatch):
     for category, key in (('runner', 'hood:neo'), ('phantom', 'corrupted')):
         g._buy(_row(g, category, key))
-    monkeypatch.setattr(looks, 'OFFERED', False)
+    monkeypatch.setattr(looks, 'HIDDEN', HIDDEN)            # as the game has them
     again = game.Game()
     again.open_locker()
-    assert looks.wearing == ORIGINALS and [t for t, _ in again._shop_tabs()] == ['blasters']
-    assert {r['category'] for r in again._shop_rows()} == {'blaster'} and not [r for r in again._all_shop_rows() if r['category'] in game.LOOKS]
+    assert looks.wearing == ORIGINALS and [t for t, _ in again._shop_tabs()] == ['runners', 'blasters']
+    assert [r['key'] for r in again._shop_rows()] == [looks.DROID, 'drawn:teal', 'drawn:slate', 'drawn:violet']
     again.draw()
     again._save()
-    monkeypatch.setattr(looks, 'OFFERED', True)
+    monkeypatch.setattr(looks, 'HIDDEN', ())
     game.Game()
     assert looks.wearing == {'runner': 'hood:neo', 'phantom': 'corrupted'}          # and what it wore is kept
 

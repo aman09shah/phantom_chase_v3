@@ -104,9 +104,39 @@ class _Sheet:
         return out
 
 
+class _Drawn:
+    """The hooded runner drawn in the game's own style (tools/characters/drawn.py): a sheet to a colour, and
+    one of where its scarf and its light are, which is what a shield or a seat's colour is seen on."""
+
+    def __init__(self):
+        with open(resource('assets', 'characters', 'drawn.json'), encoding='utf-8') as f:
+            self.info = json.load(f)
+        self.box, self.moves = self.info['box'], self.info['moves']
+
+    @functools.lru_cache(maxsize=8)     # noqa: B019 -- there is one of these, for good
+    def art(self, colour):
+        return pygame.image.load(resource('assets', 'characters', f'drawn_{colour}.png'))
+
+    def cell(self, colour, move, i, tint, ghost):
+        """One frame on its whole box, at the sheets' size."""
+        x, y, w, h, left, top = self.info['frames'][self.moves[move][0] + i]
+        cell = pygame.Surface(self.box, pygame.SRCALPHA)
+        cell.blit(self.art(colour), (left, top), (x, y, w, h))
+        if tint:
+            rgb, much = tint
+            over = pygame.surfarray.array3d(pygame.Surface.subsurface(self.art('mask'), (x, y, w, h))).astype(float) / 255 * much
+            px = pygame.surfarray.pixels3d(cell)
+            part = px[left:left + w, top:top + h]
+            part[:] = part * (1 - over) + np.array(rgb) * (part.max(axis=2, keepdims=True) / 255) * over     # as light and as dark as it was
+            del px, part
+        if ghost:
+            cell.fill((255, 255, 255, ghost), special_flags=pygame.BLEND_RGBA_MULT)
+        return cell
+
+
 @functools.lru_cache(maxsize=None)
 def sheet(who):
-    return _Sheet(who)
+    return _Drawn() if who == 'drawn' else _Sheet(who)
 
 
 def sheet_name(figure, colour):
@@ -165,6 +195,11 @@ def _glitch(rgba, seed):
 def frame(who, colour, move, i, state=None, tint=None, ghost=0, flip=False, size=1.0):
     """One frame, *size* times the size it is played at.  Shared: do not draw on it."""
     s = sheet(who)
+    if who == 'drawn':
+        cell, k = s.cell(colour, move, i, tint, ghost), size / s.info['art']
+        out = d.surface((s.box[0] * k, s.box[1] * k), pygame.SRCALPHA)
+        pygame.Surface.blit(out, pygame.transform.smoothscale(pygame.transform.flip(cell, flip, False), pygame.Surface.get_size(out)), (0, 0))
+        return out
     want = size * d.scale / ART
     big = want > 1.3 and move in s.info['big']
     rgba = palette(who, colour, state, tint, ghost)[s.numbers(move, i, big)]

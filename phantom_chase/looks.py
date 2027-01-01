@@ -13,7 +13,7 @@ from phantom_chase import figures
 from phantom_chase.render import alpha_ellipse, soft_circle
 from phantom_chase.tuning import JET_LOW, PHANTOM_BURST_SURGE, PHANTOM_DODGE_FRAMES, PHANTOM_GETUP_FRAMES, PHANTOM_LAND_FRAMES, PHANTOM_STREAK_SURGE
 
-OFFERED = False                 # hidden (Aman, 1 January): cheap and out of place, until one is redrawn in the game's own style
+HIDDEN = ('hair', 'hood', 'shadow')    # not in the LOCKER (Aman, 1 January: cheap and out of place): the figures cut from sheets
 DROID, PHANTOM = 'droid', 'phantom'         # the originals: what a save starts with
 _COLOURS = {'default': ("", "Black, and a magenta that burns"), 'white_ops': ("WHITE OPS", "White over black"),
             'urban': ("URBAN", "Black and dark red"), 'forest': ("FOREST", "Olive, with the hood up"), 'neo': ("NEO", "Midnight blue and cyan"),
@@ -23,15 +23,24 @@ RUNNERS = {DROID: ("THE DROID", "The one you know")}
 for _who, _name in (('hair', "SHADOW RUNNER"), ('hood', "HOODED RUNNER")):
     for _colour, (_called, _desc) in _COLOURS.items():
         RUNNERS[f'{_who}:{_colour}'] = (f"{_name}: {_called}" if _called else _name, _desc)
+for _colour, _called, _desc in (('teal', "", "The droid's own colours"), ('slate', "SLATE", "Steel blue and pink"), ('violet', "VIOLET", "Violet and cyan")):
+    RUNNERS[f'drawn:{_colour}'] = (f"STREET RUNNER: {_called}" if _called else "STREET RUNNER", _desc)
 PHANTOMS = {PHANTOM: ("THE PHANTOM", "The one you know"), 'default': ("SHADOW PHANTOM", "Black, and a cloak like a magenta fire"),
             'wraith': ("WRAITH", "Slate and ice"), 'corrupted': ("CORRUPTED", "Char and embers"), 'overclocked': ("OVERCLOCKED", "Torn by its own signal")}
 wearing = {'runner': DROID, 'phantom': PHANTOM}
 
 
+def offered(looks):
+    """Of RUNNERS or PHANTOMS, what the LOCKER has: {key: (name, what it looks like)}."""
+    if looks is PHANTOMS:
+        return dict(looks) if 'shadow' not in HIDDEN else {PHANTOM: looks[PHANTOM]}
+    return {key: of for key, of in looks.items() if key.split(':')[0] not in HIDDEN}
+
+
 def wear(runner=DROID, phantom=PHANTOM):
-    """The looks a run is drawn in from now on.  One the game does not know is the original."""
-    wearing['runner'] = runner if runner in RUNNERS else DROID
-    wearing['phantom'] = phantom if phantom in PHANTOMS else PHANTOM
+    """The looks a run is drawn in from now on.  One the game does not know, or has hidden, is the original."""
+    wearing['runner'] = runner if runner in offered(RUNNERS) else DROID
+    wearing['phantom'] = phantom if phantom in offered(PHANTOMS) else PHANTOM
 
 
 def runner():
@@ -59,7 +68,8 @@ LAND_FRAMES = 8                     # Player.land_squash
 LAND_INTO = 9.6                     # the frame of the stride a landing runs on into
 WHITE, YELLOW, SHIELD = (255, 255, 255), (255, 255, 0), (110, 200, 255)
 # What the runner's dash, eye and jets are lit in, by its colour
-GLOW = {'default': (255, 70, 240), 'white_ops': (225, 230, 255), 'urban': (225, 60, 80), 'forest': (205, 195, 80), 'neo': (40, 220, 255), 'rebel': (255, 50, 60)}
+GLOW = {'default': (255, 70, 240), 'white_ops': (225, 230, 255), 'urban': (225, 60, 80), 'forest': (205, 195, 80), 'neo': (40, 220, 255), 'rebel': (255, 50, 60),
+        'teal': (255, 46, 170), 'slate': (255, 46, 170), 'violet': (0, 232, 255)}
 
 
 def stride(went):

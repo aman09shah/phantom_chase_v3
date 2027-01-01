@@ -69,7 +69,20 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#112 Bug: stuck again, the controls not registering, then random jumps**: FIXED, one part not proven, yours to play, said 2 Jan
+- [ ] **#113 Something to interact with once the run is fast**: DONE, yours to play, said 2 Jan
+  - Said: the decks and haulers are a good addition, but they only work while the game is slower, up to about 3,000 to 3,500 m. After that they barely get time to be interactive. When it is
+    fast it needs a different object, one that goes with the pace.
+  - Found: a deck is the same length all run, so at full pace it is gone in about 0.6 s. The street itself is near its top speed by about 1,500 m; what goes on growing is how much there is to dodge.
+  - Done: **grind rails**, a live power line over the street. Jump onto its low end and you lock to it, 1.3 times as fast as on foot. It comes in three spans: the end of each is lit orange, and a
+    jump there carries you over the gap to the next. The last end throws you high and far along. Miss a gap and you are only back on the street. The Phantom can climb on after you.
+  - Its lengths are times, not distances, so a ride lasts 2.5 to 5 seconds however fast the street is. One comes about every 12 s; now and then it can be over 30 s.
+  - Rails start at 2,500 m, mixed in with the decks and haulers, and from 3,500 m replace them. In HUNT and VERSUS too, that far along.
+  - Measured with one scripted player over three minutes from 3,600 m: 8 hits taking rails, 11 mostly staying on foot. A small sample.
+  - To try one without running that far: F10 in a run, SPAWN: GRIND RAIL. It comes on the next street with room for it.
+  - Pictures: `phantom_chase_iterations/51-grind-rail`. The friends' installer (#105) was built before this.
+  - Check: is it fun at speed, is the orange end clear enough to jump on, and do they come too often or too rarely?
+
+- [x] **#112 Bug: stuck again, the controls not registering, then random jumps**: DONE, "the problem is gone now", said 2 Jan
   - Said: it happened again: got stuck and the controls were not registering, either the game or the controller; then it started doing random jumps. Find out the problem.
   - Found, the random jumps: the game. Left on the stick holds back and up on it jumps, so the stick pushed left and leaning up (35 degrees or more) was a jump too: the droid jumped at every
     landing, 17 times in 10 seconds, with A never pressed.
@@ -83,7 +96,7 @@ Clearing up: #38.
   - Done: pausing a run writes its last 30 seconds (what was held, how long each frame took, where the droid was) to `phantom_chase_input.log` beside the save. It stays on the computer.
   - Check: play with the controller. If it ever sticks again, **press START to pause**, then tell me: the log will say whether the presses reached the game.
 
-- [ ] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: DONE, yours to play, said 2 Jan
+- [x] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: DONE, "a good addition", early in a run; the fast part is #113, said 2 Jan
   - Said: there are obstacles on the ground and platforms high up, but most of the time the run looks plain. Add platforms at the middle level. Confirm it with screenshots from many points in a run.
   - Said: also some new object, not a hazard (there are enough of those): an obstacle, or a platform or object to climb or interact with. Research, analyse, and bring the options.
   - Found: you are right. Over three two-minute runs, 43% of the time there is no platform at all at low or middle height, for up to 13 s at a stretch, and 54% of the time at most one
@@ -103,7 +116,7 @@ Clearing up: #38.
   - Not built, for after you have played these: **C** the power line to grind, **D** bouncing awnings, **E** crates to push.
   - Check: does the run still look empty? Are decks worth going up to, and is riding a hauler fun? How often each comes is one number each.
 
-- [ ] **#110 Bug: the droid gets stuck and cannot move**: DONE, yours to play, said 2 Jan
+- [x] **#110 Bug: the droid gets stuck and cannot move**: DONE, "the controller problem is gone now", said 2 Jan
   - Said: got stuck at 390 m in NEON ROW, on the street against the end of a low ledge with a crate on it; could not move.
   - Found: after a Jet Boots hover, the jump you land holding is ignored until it is let go, so you do not bounce. On a controller the left stick tipped up is a jump too. Hover, land with
     the stick tipped up, and the game waited for a release that never came: A did nothing, the dash still worked, and a low ledge in front held the droid for good.
@@ -111,7 +124,7 @@ Clearing up: #38.
   - Said: it was the controller. That is the cause found, and there is no second one.
   - Check: play on with the controller; it should not happen again.
 
-- [ ] **#109 The droid is too small**: DONE, yours to play, said 2 Jan
+- [x] **#109 The droid is too small**: DONE, "the droid feels proper now", said 2 Jan
   - Said: after quite a few runs the droid is quite small, its effects are barely visible, and beside the rest of the street it should be a little bigger. Asked for my view.
   - My view: yes. It stands 50 px on a 720 px screen. Draw it 1.35 times as large, with its trails, dash, shield, flames and flashes, and the Phantom 1.2 times so that it still looms.
     Only what is drawn grows: what can hit you, the jumps and the speeds stay, so nothing gets harder and old records stand. At 1.5 it starts to look like a toy on the ledges.

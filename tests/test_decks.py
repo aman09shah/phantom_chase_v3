@@ -11,7 +11,7 @@ from phantom.headless import game
 from phantom.nulls import Keys
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
-from phantom_chase import decks
+from phantom_chase import decks, tuning
 from phantom_chase.tuning import (DECK_THICK, HAULER_COINS_AT, HAULER_CRUISE_Y, HAULER_PACE, HAULER_PARK, HAULER_W, RAMP_FOOT, RAMP_W)
 
 pg = game.pygame
@@ -178,3 +178,120 @@ def test_a_hauler_under_way_is_in_a_runs_snapshot():
     for _ in range(50):
         h.update(1.0), again.update(1.0)
     assert (h.x, h.y) == (again.x, again.y)
+
+
+# ---- rails, where the run is fast ----------------------------------------------------------------
+
+FAST = 50                       # the street's pace at 3,000 m
+
+
+def _rail(s, ahead=500):
+    """A rail as the generator lays one, on a bare street."""
+    w = s.world
+    w.speed_factor, w.flight, c = game.speed_factor(FAST), 0, int((s.player.world_x + ahead) // game.CHUNK_WIDTH) + 1
+    w._rail(c, game.districts.DISTRICTS[0])
+    made = [p for p in w.platforms if p.rail]
+    assert len(made) == len(tuning.RAIL_SPANS_S)
+    return made
+
+
+def _fast_street():
+    s = _street()
+    s._distance_difficulty = lambda: float(FAST)
+    for _ in range(30):
+        s.step(1 / 60, NONE)
+    return s
+
+
+def _ride(s, spans, hop):
+    """Onto the first span and on, jumping at each lit end if *hop*: the frames held to a line, and the spans reached."""
+    p, up, held, reached = s.player, 0, 0, []
+    _jump_at(s, spans[0].x - 90)
+    for _ in range(420):
+        r = p.rail
+        if r is not None:
+            held += 1
+            assert p.y == pytest.approx(r.top_at(p.world_x), abs=1)         # to the line, however it bends
+            if r not in reached:
+                reached.append(r)
+            if hop and not r.last and r.x + r.width - p.world_x < r.lit / 2:
+                up = 16
+        s.step(1 / 60, HOLD if up else NONE)
+        up = max(0, up - 1)
+        if reached and p.on_ground and p.rail is None:
+            break
+    return held, reached
+
+
+def test_a_rail_is_ridden_from_the_street_over_its_gaps_and_throws_you_off_its_end():
+    s = _fast_street()
+    spans = _rail(s)
+    p, highest = s.player, 999
+    was = p.launch
+    thrown = []
+    p.launch = lambda power: (thrown.append(power), was(power))
+    held, reached = _ride(s, spans, hop=True)
+    assert reached == spans and thrown == [tuning.RAIL_FLING]
+    assert held > 120                                       # two seconds of it at full pace: a deck was 0.6
+    assert p.world_x > spans[-1].x + spans[-1].width + 400
+
+
+def test_on_a_rail_you_are_faster_than_on_foot_and_back_to_your_pace_after():
+    s = _fast_street()
+    spans = _rail(s)
+    p = s.player
+    _jump_at(s, spans[0].x - 90)
+    while p.world_x < spans[0].x + spans[0].width - 60:
+        s.step(1 / 60, NONE)
+    assert p.vx == pytest.approx(p.running_speed() * tuning.RAIL_PACE, rel=0.02)
+    for _ in range(200):
+        s.step(1 / 60, NONE)
+    assert p.on_ground and p.vx == pytest.approx(p.running_speed(), rel=0.01)
+
+
+def test_a_rail_s_gap_missed_is_only_the_street_again_and_the_street_under_one_is_free():
+    s = _fast_street()
+    spans = _rail(s)
+    held, reached = _ride(s, spans, hop=False)
+    assert reached == spans[:1] and s.player.y == game.GROUND_Y and s.player.health == s.player.max_health
+    s = _fast_street()
+    spans = _rail(s)
+    while s.player.world_x < spans[-1].x + spans[-1].width:
+        was = s.player.world_x
+        s.step(1 / 60, NONE)
+        assert s.player.rail is None and s.player.world_x > was + 1
+
+
+def test_rails_take_the_decks_place_deep_in_a_run_and_nothing_is_in_their_way():
+    since, full = (m * tuning.PX_PER_M // game.CHUNK_WIDTH for m in tuning.RAIL_FROM_M)
+    rails = 0
+    for seed in range(5):
+        set_seed(seed)
+        w = game.InfiniteWorldGenerator()
+        w.calendar, w.speed_factor = True, game.speed_factor(FAST)
+        for c in [*range(since - 40, since), *range(full + 2, full + 42)]:
+            w.generate_chunk(c)
+        for p in w.platforms:
+            if p.thin:
+                assert p.rail == (p.chunk_id >= full), p.x
+        for r in (p for p in w.platforms if p.rail):
+            rails += r.ramp
+            left, right = r.x, r.x + r.width + (0 if r.last else tuning.RAIL_GAP_S * 800)
+            for q in w.platforms:
+                if q.rail or q.is_ground or q.x >= right or q.x + q.width <= left:
+                    continue
+                over_the_line = tuning.RAIL_Y + tuning.RAIL_SAG
+                assert q.y - (q.move_range if not q.thin else 0) > over_the_line, (seed, r.x, q.x, q.y)
+            assert not any(left < g.x < right for g in w.lasers)
+            assert not any(o.active and left < o.x < right and o.get_rect().top < tuning.RAIL_Y + tuning.RAIL_SAG for o in w.obstacles)
+    assert rails > 15
+
+
+def test_a_ride_is_in_a_runs_snapshot():
+    s = _fast_street()
+    spans = _rail(s)
+    _jump_at(s, spans[0].x - 90)
+    while s.player.rail is None:
+        s.step(1 / 60, NONE)
+    player, platforms = pickle.loads(pickle.dumps((s.player, s.world.platforms)))
+    assert player.rail in platforms and player.rail.rider == s.player.rail.rider

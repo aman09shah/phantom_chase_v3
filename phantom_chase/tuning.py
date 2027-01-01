@@ -661,6 +661,20 @@ HAULER_RISE = 4.0               # ...at most this many px a frame
 HAULER_PACE = 0.72              # of its rider's pace: you run along it and off its front
 HAULER_LEAVES_FRAMES = 25       # left by everyone this long, it flies off
 HAULER_COINS, HAULER_COINS_AT = 3, 560      # a line of coins along its way, from this far past where it hung
+# Deep in a run a deck is gone in 0.6 s with the street full under it (Aman, 2 January: "barely any time to be
+# interactive").  From here a grind rail stands where they did: on it you are faster than on foot, out of the street's
+# way, and its gaps are jumped.  Its lengths are times at full pace, so it lasts as long however fast the street is.
+RAIL_FROM_M = (2500, 3500)      # none before the first; past the second nothing but rails
+RAIL_CHANCE = 0.85
+RAIL_EVERY_MAX = 8              # chunks without one, and the next keeps its ledges off for it (about 11 s)
+RAIL_Y, RAIL_SAG = 396, 22      # its clamps, clear over every ledge, and how far the line hangs between them
+RAIL_PACE = 1.3                 # of the rider's own pace...
+RAIL_EASE_ON_S, RAIL_EASE_OFF_S = 0.25, 0.6     # ...eased in, and out again once they are back on their feet
+RAIL_SPANS_S = (1.25, 0.9, 1.0) # how long each span of it is ridden
+RAIL_GAP_S = 0.3                # ...and each gap between two: a jump, with this much again to spare
+RAIL_LIT_S = 0.3                # the end of a span is lit this long before it: jump now
+RAIL_FLING = -18.5              # off its last end you are thrown up, and come down far along
+RAIL_COINS = 3                  # on each span, and over each gap
 # ---- the way up -------------------------------------------------------------------------
 # A jump clears about 140 px, so every platform the generator makes has to sit within
 # ~98 px of the last one: the whole level lived in a 196 px band of a 720 px screen and

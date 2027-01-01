@@ -1431,7 +1431,7 @@ class Platform:
     route = False               # part of a rooftop run: its coins replace the grid's
     sky = False                 # part of the skyline, up where only a launch reaches
     open_left = open_right = False   # a piece of road whose end drops into a pit (mark_pit_edges)
-    thin = ramp = flies = False      # a deck's: come up through it, run up it, ride it (decks.py)
+    thin = ramp = rail = flies = False      # a deck's: come up through it, run up it, ride it (decks.py)
 
     def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0, rng=random):
         self.x = x; self.y = y
@@ -2262,6 +2262,9 @@ class Player:
         self.wall_breaker = False       # Phase Dash's top level: a dash smashes a street wall
         self.jumps_left = 1
         self.jump_count = 0             # every jump taken this run, for the player model
+        self.rail = None                # the grind rail underfoot (decks.Rail)
+        self.off_rail = False           # in the air off one: its pace is kept until something is landed on
+        self.rail_rush = 0.0            # how much of a rail's pace it has, 0 to 1
         self.launch_lock = 0            # frames a launch is protected from the jump-key cut
         self.lift = 0.0                 # an updraft's pull this frame; SimCore sets it
         self.lifting = False            # ...and whether the player is actually riding it
@@ -2379,6 +2382,8 @@ class Player:
         else:
             self.windedness = _ease_towards(self.windedness, False, DASH_WINDED_EASE_S, DASH_WINDED_EASE_S)
         self.vx = self.running_speed() * (1 - (1 - DASH_WINDED_SPEED) * smoothstep(self.windedness))
+        self.rail_rush = _ease_towards(self.rail_rush, self.rail is not None or self.off_rail, RAIL_EASE_ON_S, RAIL_EASE_OFF_S)
+        self.vx *= 1 + (RAIL_PACE - 1) * smoothstep(self.rail_rush)
         # No backward movement at all
 
         # Dash: on a fresh press.  Holding the key gives one dash, not one every recharge.
@@ -2650,6 +2655,8 @@ class Player:
                     self.y = plr.top; self.vy = 0; self.on_ground = True
                     break
 
+        self._grind(platforms, particles, sound)
+
         travelled = abs(self.world_x - SPAWN_X - self.distance)
         self.hover_phase += hover_px(travelled) / RUNNER_STRIDE_PX
         self.stride += looks.stride(travelled)
@@ -2683,6 +2690,28 @@ class Player:
         elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
         else: self.state = "run"
         self.been.append((self.world_x, self.y, self.on_ground, self.state == "dash"))
+
+    def _grind(self, platforms, particles, sound):
+        """On a grind rail: held to the line however it bends until jumped off, and thrown up off its last end."""
+        rail = self.rail
+        if rail is not None and self.vy >= 0 and rail.over(self.world_x):
+            self.y, self.vy, self.on_ground = float(rail.top_at(self.world_x)), 0.0, True
+        elif rail is not None and rail.last and self.vy >= 0 and self.world_x > rail.x + rail.width:
+            self.launch(RAIL_FLING)
+            sound.play('launch')
+            particles.emit(self.world_x, self.y, 18, (255, 214, 90), speed=(2, 6), life=(12, 26), size=(2, 4), angles=(150, 260))
+        was, self.rail = rail, None
+        if self.on_ground:
+            self.rail = next((p for p in platforms if p.rail and p.over(self.world_x, self.width // 2)
+                              and abs(p.top_at(self.world_x) - self.y) <= THIN_STEP_PX), None)
+            self.off_rail = False
+        elif was is not None:
+            self.off_rail = True
+        if self.rail is not None:
+            self.rail.carry(self)
+            if self.rail is not was:
+                sound.play('perfect')
+            particles.emit(self.world_x - 8, self.y, 2, (255, 236, 170), speed=(2, 6), life=(6, 14), size=(1, 3), angles=(165, 215))
 
     def _draw_thump(self, surface, cx, btm):
         """The Hauler, landing: the road gives a little under it, and the dust of it goes out both ways, low and quick."""
@@ -2760,7 +2789,7 @@ class Player:
         # ─── THE DROID: a pre-drawn figure, its pose from what it is doing ───
         # The frame comes from distance travelled in every pose, not just 'run',
         # so the hover keeps breathing through a jump and a dash.
-        pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
+        pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0 or self.rail is not None)
         frame = int(self.hover_phase) % RUNNER_FRAMES
         gfx.blit(surface, runner_frame(color, body_fill, accent, pose, 0 if rig else frame, look=look, rig=rig), (cx - RUNNER_AX, btm - RUNNER_AY))
         # a live glow on the visor's eye, pulsing: the core's one focal feature,
@@ -5393,6 +5422,8 @@ class InfiniteWorldGenerator:
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.lasers = []                # laser gates: the street's, from the second district
         self.flight = 0                 # where the last hauler's way ends: no deck stands in it
+        self.since_rail = 0             # chunks since the last one
+        self.rail_next = False          # a rail wherever the next will fit: the developer panel's
         self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
         self.fixed = None               # a seeded level's own stream (the Daily Run); None as usual
 
@@ -5530,6 +5561,7 @@ class InfiniteWorldGenerator:
     def _generate_chunk(self, chunk_id):
         self.generated_chunks.add(chunk_id)
         self.since_bulkhead += 1
+        self.since_rail += 1
         cs = chunk_id * CHUNK_WIDTH
         diff = self.get_difficulty(chunk_id)
         district = districts.of_chunk(chunk_id)
@@ -5588,6 +5620,8 @@ class InfiniteWorldGenerator:
             # Sometimes skip elevated platforms entirely (rarely in the Stacks)
             if self.rng.random() < (0.15 if district.ledges else 0.35):
                 num_plats = 0
+            if self.since_rail > RAIL_EVERY_MAX and cs >= RAIL_FROM_M[1] * PX_PER_M:
+                num_plats = 0
         if num_plats == 0 and chunk_id >= 3 and not (breather or rooftops or bulkhead_due or gate_due or gap_span):
             self._midway(chunk_id, district)
         px = cs + self.rng.randint(150, 300)
@@ -5604,6 +5638,8 @@ class InfiniteWorldGenerator:
 
             moving = diff > 3 and self.rng.random() < 0.12
             mr = self.rng.randint(20, 40) if moving else 0
+            if px + gap < self.flight:
+                moving, mr = False, 0       # it would rise into a rail or a hauler's way
             # A ledge the player can walk under must not reach a gap in the
             # ground: standing under it, every jump hits its underside, so the
             # player falls in.  Make it a step instead -- jumped onto, not walked
@@ -5670,6 +5706,12 @@ class InfiniteWorldGenerator:
         Either is a choice.  The street under it is made as if it were not there.
         """
         cs, pick = chunk_id * CHUNK_WIDTH, self.rng.random()
+        since, full = RAIL_FROM_M
+        share = (cs / PX_PER_M - since) / (full - since)
+        if self.rail_next or share > 0 and self.rng.random() < share:
+            if self.rail_next or pick < RAIL_CHANCE or self.since_rail > RAIL_EVERY_MAX:
+                self._rail(chunk_id, district)
+            return
         if pick < DECK_CHANCE:
             x, top = cs + self.rng.randint(40, 110), self.rng.randint(*DECK_Y)
             made = [decks.Ramp(x, top, RAMP_W, chunk_id),
@@ -5692,6 +5734,30 @@ class InfiniteWorldGenerator:
                     cx, cy = x + HAULER_COINS_AT + i * COIN_LINE_SPACING, HAULER_CRUISE_Y - _COIN_Y_ABOVE_SURFACE
                     if not any(p.get_rect().inflate(28, 28).collidepoint(cx, cy) for p in self.platforms):
                         self._add_coin(cx, cy, chunk_id, 'sky')
+        self.platforms.extend(made)
+
+    def _rail(self, chunk_id, district):
+        """A grind rail in its three spans, where the air is clear the whole way: you jump on it."""
+        x = chunk_id * CHUNK_WIDTH + self.rng.randint(40, 110)
+        pace = BASE_SCROLL_SPEED * self.speed_factor * FULL_SPEED_MULT * RAIL_PACE * 60     # px a second along it
+        made, at = [], x
+        for i, seconds in enumerate(RAIL_SPANS_S):
+            made.append(decks.Rail(at, int(seconds * pace), i == 0, i == len(RAIL_SPANS_S) - 1, int(RAIL_LIT_S * pace), chunk_id))
+            at += made[-1].width + int(RAIL_GAP_S * pace)
+        end = made[-1].x + made[-1].width
+        if x - 40 < self.flight or any(p.height < 100 and p.x < end + 40 and p.x + p.width > x - 40 for p in self.platforms):
+            return
+        self.rail_next, self.since_rail, self.flight = False, 0, end + 60
+        for span in made:
+            span.edge, span.accent = district.edge, district.accent
+            for i in range(RAIL_COINS):
+                cx = span.x + span.flat + (span.width - span.flat) * (i + 1) / (RAIL_COINS + 1)
+                self._add_coin(int(cx), int(span.top_at(cx)) - _COIN_Y_ABOVE_SURFACE, chunk_id, 'sky')
+        for a, b in pairwise(made):             # the jump across, drawn in coins
+            left, gap = a.x + a.width, b.x - a.x - a.width
+            for i in range(RAIL_COINS):
+                u = (i + 1) / (RAIL_COINS + 1)
+                self._add_coin(int(left + gap * u), int(RAIL_Y - _COIN_Y_ABOVE_SURFACE - 200 * u * (1 - u)), chunk_id, 'trail')
         self.platforms.extend(made)
 
     def _launch_route(self, chunk_id, district):
@@ -5818,7 +5884,7 @@ class InfiniteWorldGenerator:
         # A run may overhang well past its own chunk, so the next chunk's run can
         # start inside it.  Two crossing runs put one run's coins inside the other's
         # platforms, and left a step that appears out of nowhere at head height.
-        taken = [(p.x, p.x + p.width) for p in self.platforms if p.sky and not p.thin]
+        taken = [(p.x, p.x + p.width) for p in self.platforms if p.sky and (p.rail or not p.thin)]     # and none over a rail's hops
 
         def clear(left, right):
             c = _COIN_CLEARANCE + 24        # the coin line needs room either side too
@@ -5947,7 +6013,7 @@ class InfiniteWorldGenerator:
         cs = chunk_id * CHUNK_WIDTH
         roofs = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.route),
                        key=lambda p: p.x)
-        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky and not p.flies),
+        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky and not (p.flies or p.rail)),
                      key=lambda p: p.x)
         for roof, kind in [(r, 'roof') for r in roofs] + [(r, 'sky') for r in sky]:
             self._line_on(roof, kind, chunk_id)
@@ -8562,7 +8628,7 @@ class SimCore:
 
     def _trap_solids(self):
         """What a trap can land on or hit: every platform, the street's pieces, and walls."""
-        out = [(pl.get_rect(), pl) for pl in self.world.platforms if not (pl.ramp or pl.flies)]
+        out = [(pl.get_rect(), pl) for pl in self.world.platforms if not (pl.ramp or pl.flies or pl.rail)]
         out += [(o.get_rect(), o) for o in self.world.obstacles if o.active and o.otype == 'barrier']
         return out
 
@@ -12561,6 +12627,8 @@ class Game:
             sim.cyber_gun.active, sim.cyber_gun.appear_time = False, sim.game_time
         elif what == 'HELI BOMBER':
             sim.heli_bomber.active, sim.heli_bomber.appear_time = False, sim.game_time
+        elif what == 'GRIND RAIL':
+            sim.world.rail_next = True              # on the next street built with room for one
         else:
             ability = what.lower().replace(' burst', '').replace(' ', '_')
             sim.enemy.telegraph, sim.enemy.telegraph_timer = None, 0

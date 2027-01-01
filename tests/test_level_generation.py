@@ -99,7 +99,7 @@ def test_grid_coins_float_a_fixed_height(seed):
     world = _world(seed)
     for coin in (c for c in world.coins if c.kind == "grid"):
         c = game._COIN_CLEARANCE
-        tops = [p.y for p in world.platforms if p.x - c <= coin.x <= p.x + p.width + c]
+        tops = [p.y for p in world.platforms if not p.thin and p.x - c <= coin.x <= p.x + p.width + c]     # a deck's street has its own
         tops += [o.get_rect().top for o in world.obstacles
                  if abs(o.x - coin.x) <= o.width // 2 + c]
         surface = min(tops) if tops else game.GROUND_Y - game._COIN_AIR_LIFT
@@ -178,7 +178,7 @@ def test_no_ground_wall_crowds_a_ledge(seed):
     # skyline tier is 300px overhead, so a wall below one crowds nothing.
     head_at_apex = game.GROUND_Y - game._MAX_JUMP_HEIGHT - game._PLAYER_H
     ledges = [p.get_rect() for p in world.platforms
-              if p.height < 100 and p.y - p.move_range + p.height >= head_at_apex]
+              if p.height < 100 and not p.thin and p.y - p.move_range + p.height >= head_at_apex]     # a thin one bumps no head
     for wall in world.obstacles:
         if wall.y != game.GROUND_Y:
             continue
@@ -199,7 +199,7 @@ def test_no_ledge_you_can_walk_under_reaches_a_gap(seed):
     # under one of those is just walking down the street.
     head_at_apex = game.GROUND_Y - game._MAX_JUMP_HEIGHT - game._PLAYER_H
     for p in world.platforms:
-        if p.height >= 100:
+        if p.height >= 100 or p.thin:              # a thin one is jumped up through
             continue
         if p.y + p.move_range + p.height > game.GROUND_Y - game._PLAYER_H:
             continue                                   # a step: jumped onto, not walked under

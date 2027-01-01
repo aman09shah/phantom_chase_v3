@@ -644,6 +644,23 @@ PX_PER_M = 50
 # up top, with gaps to fall through (and lose the combo); nothing on the street below.
 ROOFTOP_CHANCE = 0.2           # a chunk's chance of a rooftop run...
 ROOFTOP_CHANCE_STACKS = 0.45    # ...in a district of rooftops
+# ---- the middle of the street (decks.py) --------------------------------------------------
+# Counted over three two-minute runs, 43% of the time there was no platform on the screen below the skyline, for up to
+# 13 s at a stretch, and the band between the ledges and it held 2% of them (Aman, 2 January: "empty, flat").  A chunk
+# that would have had nothing over its street gets a deck with a ramp up to it, or a cargo hauler to ride, or stays open.
+DECK_CHANCE, HAULER_CHANCE = 0.5, 0.3
+DECK_Y = (398, 422)             # a deck's top: two safe jumps up, and one under the skyline
+DECK_W, DECK_THICK = (330, 440), 25
+RAMP_W, RAMP_LIP = 280, 56      # the ramp up to it, and the level lip it starts with...
+RAMP_FOOT = 84                  # ...this far over the street: one jump
+THIN_STEP_PX = 12               # feet no more than this under a deck's top are on it; any lower and they pass through
+HAULER_W = 250
+HAULER_PARK = 88                # it hangs this far over the street until it is landed on: one jump
+HAULER_CRUISE_Y = 396           # then it climbs to here, clear over every ledge, its coins clear under the skyline...
+HAULER_RISE = 4.0               # ...at most this many px a frame
+HAULER_PACE = 0.72              # of its rider's pace: you run along it and off its front
+HAULER_LEAVES_FRAMES = 25       # left by everyone this long, it flies off
+HAULER_COINS, HAULER_COINS_AT = 3, 560      # a line of coins along its way, from this far past where it hung
 # ---- the way up -------------------------------------------------------------------------
 # A jump clears about 140 px, so every platform the generator makes has to sit within
 # ~98 px of the last one: the whole level lived in a 196 px band of a 720 px screen and

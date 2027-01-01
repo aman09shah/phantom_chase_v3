@@ -69,7 +69,7 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: IN PROGRESS, said 2 Jan
+- [ ] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: DONE, yours to play, said 2 Jan
   - Said: there are obstacles on the ground and platforms high up, but most of the time the run looks plain. Add platforms at the middle level. Confirm it with screenshots from many points in a run.
   - Said: also some new object, not a hazard (there are enough of those): an obstacle, or a platform or object to climb or interact with. Research, analyse, and bring the options.
   - Found: you are right. Over three two-minute runs, 43% of the time there is no platform at all at low or middle height, for up to 13 s at a stretch, and 54% of the time at most one
@@ -79,6 +79,15 @@ Clearing up: #38.
     ride; **C** a power line to grind along from a low ledge up to the skyline; **D** awnings that bounce you up a level; **E** crates you can push or stack.
   - My pick: A and B together, then C.
   - Said: text alone cannot be judged; show it, or put it in the game. So A and B are being built into the game to play.
+  - Done, A: **decks** half way up, on a lattice, with a ramp: one jump onto its lip and running carries you up, with coins along the top. From a deck the skyline is a jump away. You can jump
+    up through one from the street, so none can bump your head or hold you. The Phantom takes the ramp after you.
+  - Done, B: **cargo haulers** hanging over the street. Land on one and it lifts off and flies on a little slower than you run, so you run along it, take the coins on its way, and come off its front.
+  - Both are a choice: the street under them is played as before. They stand only where nothing would have been overhead, in the chase, HUNT and VERSUS.
+  - Measured over 45 whole runs, before and after: the screen has nothing at low or middle height 31% of the time before, 14% now; hits a minute 6.3 before, 6.1 now; coins up by about an eighth (110 a minute against 97),
+    HUNT lasts as long as it did.
+  - Pictures, one scene each at full size: `phantom_chase_iterations/50-decks-and-haulers`.
+  - Not built, for after you have played these: **C** the power line to grind, **D** bouncing awnings, **E** crates to push.
+  - Check: does the run still look empty? Are decks worth going up to, and is riding a hauler fun? How often each comes is one number each.
 
 - [ ] **#110 Bug: the droid gets stuck and cannot move**: DONE, yours to play, said 2 Jan
   - Said: got stuck at 390 m in NEON ROW, on the street against the end of a low ledge with a crate on it; could not move.

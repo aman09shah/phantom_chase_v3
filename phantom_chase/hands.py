@@ -36,13 +36,13 @@ HORIZON = 400.0
 
 
 def ground_under(platforms, x, y, below=900):
-    return any(p.x <= x <= p.x + p.width and y - 1 <= p.y <= y + below for p in platforms)
+    return any(p.x <= x <= p.x + p.width and y - 1 <= p.top_at(x) <= y + below for p in platforms)
 
 
 def gap_ahead(p, platforms):
     """How far ahead the footing at the runner's height runs out (HORIZON: it does not)."""
     x = p.world_x
-    tops = [r for r in platforms if r.x + r.width >= x and r.x <= x + HORIZON and p.y - 40 <= r.y <= p.y + 120]
+    tops = [r for r in platforms if r.x + r.width >= x and r.x <= x + HORIZON and p.y - 40 <= r.top_at(x) <= p.y + 120]
     d = 20.0
     while d <= HORIZON:
         if not any(r.x <= x + d <= r.x + r.width for r in tops):
@@ -61,7 +61,7 @@ def wall_ahead(p, platforms, obstacles):
     front = p.world_x + p.width / 2
     top, bottom = p.y - p.height, p.y
     best = HORIZON
-    rects = [pygame.Rect(int(r.x), int(r.y), int(r.width), int(r.height)) for r in platforms]
+    rects = [pygame.Rect(int(r.x), int(r.y), int(r.width), int(r.height)) for r in platforms if not r.thin]
     rects += [o.get_rect() for o in obstacles if o.active and o.otype in ('barrier', 'hazard')]
     for r in rects:
         if front - FLUSH <= r.left <= front + HORIZON and r.bottom > top + 1 and r.top < bottom - 1:
@@ -448,7 +448,7 @@ def second(sim, p):
 
 
 def solids(sim):
-    return [f.get_rect() for f in sim.world.platforms] + [
+    return [f.get_rect() for f in sim.world.platforms if not f.thin] + [
         o.get_rect() for o in sim.world.obstacles if o.active and o.otype == 'barrier']
 
 

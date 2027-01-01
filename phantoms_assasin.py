@@ -50,7 +50,7 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle, soft_circle,
                                   launch_beam, text_surface)
-from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
+from phantom_chase import decks, districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
 from phantom_chase import devmode, effects, hands, hud, hunt, looks, manner, stats_view, trails, unlocks, visions
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break, threat_art
@@ -1397,6 +1397,7 @@ class Platform:
     route = False               # part of a rooftop run: its coins replace the grid's
     sky = False                 # part of the skyline, up where only a launch reaches
     open_left = open_right = False   # a piece of road whose end drops into a pit (mark_pit_edges)
+    thin = ramp = flies = False      # a deck's: come up through it, run up it, ride it (decks.py)
 
     def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0, rng=random):
         self.x = x; self.y = y
@@ -1412,6 +1413,13 @@ class Platform:
 
     def get_rect(self):
         return pygame.Rect(self.x, int(self.y), self.width, self.height)
+
+    def top_at(self, x):
+        return self.y
+
+    def footing(self, body):
+        """What *body* meets of it: all of it."""
+        return self.get_rect()
 
     @property
     def is_ground(self):
@@ -2560,8 +2568,8 @@ class Player:
 
             pr = self.get_rect()
             for plat in platforms:
-                plr = plat.get_rect()
-                if pr.colliderect(plr):
+                plr = plat.footing(pr)
+                if plr and pr.colliderect(plr):
                     # Calculate overlap on each axis
                     overlap_left = pr.right - plr.left
                     overlap_right = plr.right - pr.left
@@ -2603,8 +2611,8 @@ class Player:
             probe = self.get_rect()
             probe.height += GROUND_SNAP
             for plat in platforms:
-                plr = plat.get_rect()
-                if probe.colliderect(plr) and plr.top >= self.y - 1:
+                plr = plat.footing(probe)
+                if plr and probe.colliderect(plr) and plr.top >= self.y - 1:
                     self.y = plr.top; self.vy = 0; self.on_ground = True
                     break
 
@@ -3141,6 +3149,10 @@ class ChaserEnemy:
     def _ground_at(self, x, platforms, tol=30):
         """Is there a platform top to stand on near *x*, at roughly our height?"""
         for p in platforms:
+            if p.thin:
+                if p.over(x) and abs(p.top_at(x) - self.y) < tol:
+                    return True
+                continue
             pr = p.get_rect()
             if pr.left < x < pr.right and abs(pr.top - self.y) < tol:
                 return True
@@ -3353,6 +3365,14 @@ class ChaserEnemy:
         if not self._ground_at(probe, platforms, tol=20):
             self.vy = self.jump_power * 0.85
             self.on_ground = False
+        elif player is not None and self.y - player.y > PHANTOM_OVERHEAD and self._way_up(platforms):
+            self.vy = self.jump_power
+            self.on_ground = False
+
+    def _way_up(self, platforms):
+        """The foot of a ramp, or a hauler, a jump above where it is about to be: how it follows a runner onto a deck."""
+        ahead = self.world_x + self.vx * 10
+        return any(p.over(ahead) and 20 < self.y - p.top_at(ahead) < self.JUMP_REACH for p in platforms if p.ramp or p.flies)
 
     def _step_off(self, player):
         """Stood on something straight over the player, come down off its nearer end.
@@ -3980,7 +4000,9 @@ class ChaserEnemy:
 
             # --- Platform collision ---
             for p in platforms:
-                pr = p.get_rect()
+                pr = p.footing(er)
+                if not pr:
+                    continue
                 # It hits ledges like the runner does: a jump that comes up under one bumps its head.
                 if er.colliderect(pr):
                     # 4-axis overlap resolution (same as player)
@@ -3993,7 +4015,7 @@ class ChaserEnemy:
                     if min_overlap == overlap_top and self.vy >= 0:
                         self.y = pr.top; self.vy = 0; self.on_ground = True
                         step_dy = 0
-                        stood = pr
+                        stood = pygame.Rect(p.x, pr.top, p.width, p.height) if p.thin else pr
                     elif min_overlap == overlap_bottom and self.vy < 0:
                         self.y = pr.bottom + self.height; self.vy = 0
                         step_dy = 0
@@ -4071,7 +4093,7 @@ class ChaserEnemy:
         if not self.on_ground and self.vy >= 0:
             probe = pygame.Rect(int(self.world_x) - self.width // 2, int(self.y) - self.height,
                                 self.width, self.height + GROUND_SNAP)
-            solids = [p.get_rect() for p in platforms]
+            solids = [r for r in (p.footing(probe) for p in platforms) if r]
             if obstacles:
                 solids += [o.get_rect() for o in obstacles if o.active and o.otype == 'barrier']
             for r in solids:
@@ -5237,8 +5259,8 @@ class HeliBomber:
         the highest surface there that is not above their feet.  Their pace, not their speed on this
         one frame: aimed at a dash's, a bomb fell off the screen ahead of them."""
         target_x = player.world_x + player.running_speed() * HeliBomb.FALL_FRAMES
-        tops = [pl.y for pl in platforms
-                if pl.x <= target_x <= pl.x + pl.width and pl.y >= player.y - 40]
+        tops = [pl.top_at(target_x) for pl in platforms
+                if not pl.flies and pl.x <= target_x <= pl.x + pl.width and pl.top_at(target_x) >= player.y - 40]
         return target_x, min(tops) if tops else GROUND_Y
 
     def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
@@ -5336,6 +5358,7 @@ class InfiniteWorldGenerator:
         self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.lasers = []                # laser gates: the street's, from the second district
+        self.flight = 0                 # where the last hauler's way ends: no deck stands in it
         self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
         self.fixed = None               # a seeded level's own stream (the Daily Run); None as usual
 
@@ -5531,6 +5554,8 @@ class InfiniteWorldGenerator:
             # Sometimes skip elevated platforms entirely (rarely in the Stacks)
             if self.rng.random() < (0.15 if district.ledges else 0.35):
                 num_plats = 0
+        if num_plats == 0 and chunk_id >= 3 and not (breather or rooftops or bulkhead_due or gate_due or gap_span):
+            self._midway(chunk_id, district)
         px = cs + self.rng.randint(150, 300)
         py = GROUND_Y
 
@@ -5605,6 +5630,36 @@ class InfiniteWorldGenerator:
         # === COINS — last, once everything they sit above exists ===
         self._place_coins(chunk_id)
 
+    def _midway(self, chunk_id, district):
+        """Something half way up where nothing would have been: a deck and its ramp, or a hauler (decks.py).
+
+        Either is a choice.  The street under it is made as if it were not there.
+        """
+        cs, pick = chunk_id * CHUNK_WIDTH, self.rng.random()
+        if pick < DECK_CHANCE:
+            x, top = cs + self.rng.randint(40, 110), self.rng.randint(*DECK_Y)
+            made = [decks.Ramp(x, top, RAMP_W, chunk_id),
+                    decks.Deck(x + RAMP_W, top, self.rng.randint(*DECK_W), chunk_id)]
+            left, right, high, low = x - 40, made[-1].x + made[-1].width + 40, top - _PLAYER_H - 30, GROUND_Y - RAMP_FOOT + 40
+        elif pick < DECK_CHANCE + HAULER_CHANCE:
+            x = cs + self.rng.randint(150, 400)
+            made = [decks.Hauler(x, GROUND_Y - HAULER_PARK, chunk_id)]
+            left, right, high, low = x - 40, x + HAULER_W + 200, HAULER_CRUISE_Y - _PLAYER_H, GROUND_Y - HAULER_PARK + 60
+        else:
+            return
+        if left < self.flight or any(p.height < 100 and p.x < right and p.x + p.width > left and high < p.y < low
+                                     for p in self.platforms):
+            return                      # the chunk before reaches into it
+        for deck in made:
+            deck.edge, deck.accent = district.edge, district.accent
+            if deck.flies:
+                self.flight = x + HAULER_COINS_AT + HAULER_W + HAULER_COINS * COIN_LINE_SPACING
+                for i in range(HAULER_COINS):
+                    cx, cy = x + HAULER_COINS_AT + i * COIN_LINE_SPACING, HAULER_CRUISE_Y - _COIN_Y_ABOVE_SURFACE
+                    if not any(p.get_rect().inflate(28, 28).collidepoint(cx, cy) for p in self.platforms):
+                        self._add_coin(cx, cy, chunk_id, 'sky')
+        self.platforms.extend(made)
+
     def _launch_route(self, chunk_id, district):
         """A pad on the street and a run of skyline platforms for it to reach.
 
@@ -5658,6 +5713,8 @@ class InfiniteWorldGenerator:
             ledge_x = (x - width // 2 - 20 - w) if side < 0 else (x + width // 2 + 20)
             if ledge_x - _COIN_CLEARANCE < chunk_id * CHUNK_WIDTH:
                 continue                    # it would reach back over street already laid with coins
+            if ledge_x < self.flight:
+                continue                    # a hauler comes through here, and its coins
             # Clear of the run overhead by a full jump.  Without this a step could
             # come to rest 40px under a skyline platform, where standing on it means
             # hitting your head on every jump.
@@ -5727,7 +5784,7 @@ class InfiniteWorldGenerator:
         # A run may overhang well past its own chunk, so the next chunk's run can
         # start inside it.  Two crossing runs put one run's coins inside the other's
         # platforms, and left a step that appears out of nowhere at head height.
-        taken = [(p.x, p.x + p.width) for p in self.platforms if p.sky]
+        taken = [(p.x, p.x + p.width) for p in self.platforms if p.sky and not p.thin]
 
         def clear(left, right):
             c = _COIN_CLEARANCE + 24        # the coin line needs room either side too
@@ -5856,7 +5913,7 @@ class InfiniteWorldGenerator:
         cs = chunk_id * CHUNK_WIDTH
         roofs = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.route),
                        key=lambda p: p.x)
-        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky),
+        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky and not p.flies),
                      key=lambda p: p.x)
         for roof, kind in [(r, 'roof') for r in roofs] + [(r, 'sky') for r in sky]:
             self._line_on(roof, kind, chunk_id)
@@ -5874,7 +5931,8 @@ class InfiniteWorldGenerator:
         n = room // COIN_LINE_SPACING + 1
         x0 = int(plat.x + plat.width / 2 - (n - 1) * COIN_LINE_SPACING / 2)
         for i in range(n):
-            self._add_coin(x0 + i * COIN_LINE_SPACING, int(plat.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, kind)
+            x = x0 + i * COIN_LINE_SPACING
+            self._add_coin(x, int(plat.top_at(x)) - _COIN_Y_ABOVE_SURFACE, chunk_id, kind)
 
     def _coin_free(self, x, y):
         """Nothing here a coin would sit on top of: another coin, or a power-up."""
@@ -6115,8 +6173,8 @@ class InfiniteWorldGenerator:
             """
             half = Obstacle.TYPES['barrier']['width'] // 2
             left, right = x - half - _JUMP_CLEARANCE, x + half + _JUMP_CLEARANCE
-            return any(ep.x < right and ep.x + ep.width > left
-                       for ep in elevated_plats_for_check if not ep.sky)
+            return any(ep.x < right and ep.x + (ep.low if ep.thin else ep.width) > left
+                       for ep in elevated_plats_for_check if not ep.sky or ep.thin and ep.low)
 
         def _crowds_a_pad(x):
             """True if a wall at x would block the run onto a pad, or the launch itself."""
@@ -8470,7 +8528,7 @@ class SimCore:
 
     def _trap_solids(self):
         """What a trap can land on or hit: every platform, the street's pieces, and walls."""
-        out = [(pl.get_rect(), pl) for pl in self.world.platforms]
+        out = [(pl.get_rect(), pl) for pl in self.world.platforms if not (pl.ramp or pl.flies)]
         out += [(o.get_rect(), o) for o in self.world.obstacles if o.active and o.otype == 'barrier']
         return out
 
@@ -9196,6 +9254,9 @@ class SimCore:
         keys = self._trap_input(keys, events)
         self._super_input(keys, events)
         self.player.update(keys, self.world.platforms, self.difficulty, dt, self.particles, self.sound)
+        for deck in self.world.platforms:
+            if deck.flies:
+                deck.carry(self.player)
         self._ride_vents()
         if self._exposed_perfect(events):
             events['perfect'] = True
@@ -9257,6 +9318,8 @@ class SimCore:
                 continue
             # Check solid platforms
             for plat in self.world.platforms:
+                if plat.thin:
+                    continue            # shots pass through a deck, as you do
                 plat_r = pygame.Rect(plat.x, plat.y, plat.width, plat.height)
                 if fb_r.colliderect(plat_r):
                     fb.active = False
@@ -9578,7 +9641,7 @@ class SimCore:
     def _ground_under(self, x, y):
         """The top of the ground under the point (*x*, *y*): the highest platform top at or below
         it, or None over a pit."""
-        tops = [p.y for p in self.world.platforms if p.x <= x <= p.x + p.width and p.y >= y - 12]
+        tops = [p.top_at(x) for p in self.world.platforms if p.x <= x <= p.x + p.width and p.top_at(x) >= y - 12]
         return min(tops) if tops else None
 
     def phantoms(self):
@@ -11911,11 +11974,11 @@ class Game:
         body_top, body_bottom = p.y - p.height, p.y
         nearest = horizon
         rects = [o.get_rect() for o in self.world.obstacles if o.active]
-        rects += [pl.get_rect() for pl in self.world.platforms]
+        rects += [pl.get_rect() for pl in self.world.platforms if not pl.thin]
         for r in rects:
             if front <= r.left < front + nearest and r.bottom > body_top + 1 and r.top < body_bottom - 1:
                 nearest = r.left - front
-        footing = [pl for pl in self.world.platforms if abs(pl.y - p.y) <= 12]
+        footing = [pl for pl in self.world.platforms if abs(pl.top_at(p.world_x) - p.y) <= 12]
         for d in range(20, int(nearest), 20):
             x = p.world_x + d
             if not any(pl.x <= x <= pl.x + pl.width for pl in footing):

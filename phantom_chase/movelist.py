@@ -22,11 +22,11 @@ from collections import namedtuple
 
 import pygame
 
-from phantom_chase import glyphs
+from phantom_chase import glyphs, hands_view
 
 Move = namedtuple('Move', 'key name inputs what use')
 
-TABS = (('runner', "RUNNER"), ('phantom', "PHANTOM  (VERSUS)"))
+TABS = (('runner', "RUNNER"), ('phantom', "PHANTOM  (HUNT, VERSUS)"))
 LIST_X, LIST_W = 84, 500
 LIST_TOP, ROW_H = 212, 42
 TAB_Y, TAB_H, TAB_GAP, TAB_PX = 168, 30, 34, 26
@@ -35,8 +35,8 @@ STAGE_H = 186
 TEXT_PX, TEXT_LINE = 21, 25
 PAGE_BOTTOM = 720 - 62              # the key strip's rule: nothing of the panel below this
 CAUGHT_RGB = (255, 80, 120)
-EYE_RGB = (0, 255, 255)
-DREAD_RGB = (190, 90, 255)
+VIOLET, ICE, ORANGE, PINK = hands_view.VIOLET, hands_view.ICE, hands_view.ORANGE, hands_view.PINK
+RAGE = ((20, 20, 200), (110, 130, 255))     # its body and edge in a RAGE
 FLEE = ((60, 120, 255), (190, 230, 255))    # the hunted Phantom's body and edge, as the run draws it
 
 
@@ -106,36 +106,35 @@ def moves(game, pa, who):
                  f"your dash. Strike {pa.REVERSAL_STRIKES} banishes it far behind you."),
         ]
     return [
-        Move('p_sprint', "SPRINT", ["HOLD", A('dash')],
-             f"Flat out while it is held. The red tank holds {pa.VERSUS_SPRINT_S:g} s, and refills when "
-             "you let go.",
-             "Closing on a runner, or keeping away from one during their Reversal."),
-        Move('p_pounce', "POUNCE", ["TAP", A('dash')],
-             f"A crouch, then a lunge: touch the runner and they are caught. Ready again "
-             f"{pa.VERSUS_POUNCE_COOLDOWN_S:g} s after it lands.",
-             "When they are just ahead of you. A runner at full speed outruns most of it, so slow "
-             "them first."),
+        Move('p_dash', "DASH", [A('dash')],
+             f"A lunge: touch a runner and it costs them a pip. Ready again in {secs(pa.HUNT_DASH_COOLDOWN)}.",
+             "When their own dash is spent. Theirs ready, they dash clear of you and you are the one stunned."),
+        Move('p_shoot', "SHOOT", [A('shoot')],
+             f"A shot along the street. One that lands costs them a pip. Ready again in {secs(pa.HUNT_SHOT_COOLDOWN)}.",
+             "From close behind, when there is no time left to jump it."),
+        Move('p_stealth', "STEALTH", [A('stealth')],
+             f"For {secs(pa.STEALTH_FRAMES)} only your outline shows, and a droid in HUNT cannot see you at all.",
+             "When their dash is ready: get close before they know to use it."),
+        Move('p_rage', "RAGE", [A('rage')],
+             f"You run faster for {secs(pa.RAGE_FRAMES)}.",
+             "When they are far ahead, or have just spent their dash."),
+        Move('p_phase', "PHASE SHIFT", [A('phase_shift'), "THEN", A('phase_shift')],
+             f"Down under the street, for up to {secs(pa.HUNT_RIFT_FRAMES)}. Press it again to come up, and whoever is over "
+             "you loses a pip.",
+             "The pale column is where you would come up. It turns white when a runner is in it."),
+        Move('p_ambush', "AMBUSH", [A('ambush')],
+             "You vanish, and come at them from ahead. Needs the meter full: pips you take and coins fill it, and "
+             "SPLIT shares it.",
+             "On a runner whose dash is spent. If they jump you, jump with them."),
+        Move('p_split', "SPLIT", [A('split')],
+             f"A second you hunts beside you for {secs(pa.SPLIT_FRAMES)}. Needs the meter full, the one AMBUSH is on.",
+             "When their dash is ready: they can only dash clear of one of you."),
         Move('p_jump', "DOUBLE JUMP", [A('jump'), "THEN", A('jump')],
-             "A jump, and one more in the air.",
-             "Following a runner over a wall or up onto the rooftops."),
-        Move('p_eye', "YOUR EYE", [A('eye')],
-             "The crosshair. Your three tricks land where it is, a moment after you cast them.",
-             "Put it where the runner is going to be, not where they are now."),
-        Move('p_wall', "WALL", [A('shoot')],
-             f"A wall rises at your Eye after {secs(pa.VERSUS_WALL_TELL_FRAMES)}. Costs {pa.VERSUS_WALL_COST} "
-             "Dread, the purple bar.",
-             "Just ahead of a runner: they have to go over it, and you gain on them."),
-        Move('p_strike', "STRIKE", [A('breakthrough')],
-             f"A bolt falls on your Eye after {secs(pa.VERSUS_STRIKE_TELL_FRAMES)}. A hit takes a pip and "
-             f"slows them for {secs(pa.VERSUS_STRIKE_SNARE_FRAMES)}. Costs {pa.VERSUS_STRIKE_COST} Dread.",
-             "Slow a runner you are close behind, then pounce. A runner with no pips left is out too."),
-        Move('p_blink', "BLINK", [A('super')],
-             f"You vanish, and appear at your Eye {secs(pa.VERSUS_BLINK_TELL_FRAMES)} later. Costs "
-             f"{pa.VERSUS_BLINK_COST} Dread.",
-             "Get in front of a runner who is pulling away, then let them run into you."),
-        Move('p_turn', "TURN BACK", ["HOLD", A('holdback')],
-             "You turn round and run back down the street.",
-             "When you are ahead of a runner: run at them, and a touch catches them."),
+             "A jump, and one more in the air. Held, it goes higher.",
+             "Following a runner over a wall or up onto the rooftops, and over their shots."),
+        Move('p_hold', "HOLD BACK", ["HOLD", A('holdback')],
+             "You run flat out by yourself. Held, you ease to the street's pace.",
+             "On the lit strip before a laser gate: it switches off, where running on would stun you."),
     ]
 
 
@@ -150,14 +149,11 @@ def resolve(game, pa, token):
     action = token[1]
     if on_pad(game):
         family = game.input.pad_family()
-        control = {'breakthrough': pa.pad.BREAKTHROUGH, 'super': pa.SUPER_PAD, 'aim': 'rs', 'eye': 'rs'}.get(action)
-        return [('pad', control or game.input.pad_bindings[action], family)]
+        control = {'breakthrough': pa.pad.BREAKTHROUGH, 'super': pa.SUPER_PAD, 'aim': 'rs'}.get(action)
+        return [('pad', control or hands_view.pad_controls(pa, game.input)[action][0], family)]
     if action == 'aim':
         return [('mouse',)]
-    if action == 'eye':
-        left, right, up, down = pa.EYE_KEYS
-        return [('mouse',), "OR"] + [('key', pa.key_label(k)) for k in (up, left, down, right)]
-    key = {'breakthrough': pa.BREAKTHROUGH_KEY, 'super': pa.SUPER_KEY}.get(action)
+    key = {'breakthrough': pa.BREAKTHROUGH_KEY, 'super': pa.SUPER_KEY, **hands_view.key_controls(pa, game.input)}.get(action)
     return [('key', pa.key_label(key if key else game.input.bindings[action]))]
 
 
@@ -169,8 +165,9 @@ def tokens(game, pa, inputs):
 # x is from the middle of the stage, lift the height above its floor, p seconds into the loop.
 
 PERIODS = {'jump': 2.4, 'double_jump': 2.4, 'jet': 2.4, 'dash': 2.2, 'perfect_dash': 2.8, 'holdback': 3.4,
-           'shoot': 2.2, 'trap': 2.4, 'breakthrough': 2.6, 'reversal': 4.4, 'p_sprint': 3.0, 'p_pounce': 2.6,
-           'p_jump': 2.4, 'p_eye': 3.2, 'p_wall': 3.4, 'p_strike': 3.2, 'p_blink': 3.4, 'p_turn': 2.8}
+           'shoot': 2.2, 'trap': 2.4, 'breakthrough': 2.6, 'reversal': 4.4, 'p_dash': 2.6,
+           'p_shoot': 2.4, 'p_stealth': 3.2, 'p_rage': 3.0, 'p_phase': 3.4, 'p_ambush': 3.2, 'p_split': 3.2,
+           'p_jump': 2.4, 'p_hold': 3.4}
 
 JUMP_WALL = (0, 30, 38)             # left, width, height
 JUMP_AT = 0.93                      # the press
@@ -208,56 +205,36 @@ def holdback_path(p):
     return x, held, not (p >= 1.0 and x < GATE_X + 40)
 
 
-P_WALL = (100, 26, 50)              # the Phantom's wall: left, width, height
-P_WALL_CAST, P_WALL_UP = 0.5, 1.1
-P_WALL_BALK = 0.5                   # what the wall costs a runner: the moment the Phantom gains
-
-
-def p_wall_path(p):
-    """(runner x, runner lift, Phantom x): they run into the wall's way and have to go over it."""
-    met = (55 + 150) / 115                              # they come up against it 45 px short...
-    if p < met:
-        return -150 + 115 * p, 0.0, -270 + 100 * p
-    s = max(0.0, p - met - P_WALL_BALK)                 # ...lose a moment to it, then go over
-    return 55 + 130 * s, (100 * math.sin(math.pi * s / 0.9) if 0 < s < 0.9 else 0.0), -270 + 100 * p
-
-
-P_STRIKE_CAST, P_STRIKE_LAND, P_STRIKE_SLOW = 0.6, 1.3, 1.0
-
-
-def p_strike_path(p):
-    """(runner x, slowed, Phantom x): hit where the Eye was put, and slowed while the Phantom closes."""
-    land, end = P_STRIKE_LAND, P_STRIKE_LAND + P_STRIKE_SLOW
-    hit_x = -150 + 110 * land
-    if p < land:
-        x = -150 + 110 * p
-    elif p < end:
-        x = hit_x + 55 * (p - land)
-    else:
-        x = hit_x + 55 * P_STRIKE_SLOW + 110 * (p - end)
-    return x, land <= p < end, -280 + 110 * p
-
-
-P_TURN_AT = 0.7
 TOUCH_PX = 35
 
 
-def p_turn_path(p):
-    """(runner x, Phantom x, turned, caught): ahead of them, it turns and runs back into them."""
+def closing_path(p, start=0.5, pace=200.0):
+    """(runner x, Phantom x, when it reaches them): one that outruns them from *start* on."""
     def at(q):
-        return -160 + 100 * q, (150 + 30 * q if q < P_TURN_AT else 171 - 130 * (q - P_TURN_AT))
-    meet = (171 + 130 * P_TURN_AT + 160 - TOUCH_PX) / 230
-    rx, px = at(min(p, meet))
-    return rx, px, p >= P_TURN_AT, p >= meet
+        return 20 + 30 * q, -230 + 30 * q + (pace - 30) * max(0.0, q - start)
+    meet = start + (250 - TOUCH_PX) / (pace - 30)
+    return (*at(min(p, meet)), meet)
 
 
-P_BLINK_CAST, P_BLINK_LAND, P_BLINK_X = 0.6, 1.1, 150
+P_PHASE_DOWN, P_PHASE_UP, P_PHASE_OUT = 0.5, 1.9, 2.1     # under, asked up, and out
 
 
-def p_blink_path(p):
-    """(runner x, caught): the runner runs on into where the Phantom blinked to."""
-    meet = (P_BLINK_X - TOUCH_PX + 170) / 100
-    return -170 + 100 * min(p, meet), p >= meet
+def p_phase_path(p):
+    """(runner x, Phantom x): under the street it comes along beneath them, and up where they are."""
+    rx = -10 + 60 * min(p, P_PHASE_OUT)
+    k = min(1.0, max(0.0, (p - P_PHASE_DOWN) / (P_PHASE_OUT - P_PHASE_DOWN)))
+    return rx, -200 + 40 * min(p, P_PHASE_DOWN) + (-10 + 60 * P_PHASE_OUT + 180) * k
+
+
+P_AMBUSH_GO, P_AMBUSH_THERE, P_AMBUSH_X = 0.6, 1.1, 190
+
+
+def p_ambush_path(p):
+    """(runner x, Phantom x, caught): gone from behind them, and at them from ahead."""
+    def at(q):
+        return -130 + 70 * q, (-240 + 60 * q if q < P_AMBUSH_GO else P_AMBUSH_X - 130 * max(0.0, q - P_AMBUSH_THERE))
+    meet = (P_AMBUSH_X + 130 * P_AMBUSH_THERE + 130 - TOUCH_PX) / 200
+    return (*at(min(p, meet)), p >= meet)
 
 
 # ---- the stage ----------------------------------------------------------------------------------
@@ -290,9 +267,9 @@ class Stage:
             self.shadow(x, max(26, int(50 - lift * 0.25)))
         self.game._preview_runner((self.mid + x, self.ground - lift), self.colour, pose, self.frame, ghost, scale)
 
-    def phantom(self, x, lift=0.0, k=1.15, flip=False, alpha=255, stretch=(1.0, 1.0), flee=False):
+    def phantom(self, x, lift=0.0, k=1.15, flip=False, alpha=255, stretch=(1.0, 1.0), flee=False, paint=None):
         pa = self.pa
-        body, edge = FLEE if flee else (None, None)
+        body, edge = FLEE if flee else paint or (None, None)
         if alpha >= 255:
             self.shadow(x, 48)
         if not flip and alpha >= 255:
@@ -331,16 +308,6 @@ class Stage:
         if since < 0.5:
             self.burst(x, 34, since / 0.5, CAUGHT_RGB)
         self.word("CAUGHT!", x, 118, CAUGHT_RGB, 26)
-
-    def eye(self, x, y, ring=None):
-        cx, cy = int(self.mid + x), int(self.ground - y)
-        g = self.gfx
-        g.circle(self.screen, EYE_RGB, (cx, cy), 11, 2)
-        g.circle(self.screen, EYE_RGB, (cx, cy), 2)
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            g.line(self.screen, EYE_RGB, (cx + dx * 8, cy + dy * 8), (cx + dx * 17, cy + dy * 17), 2)
-        if ring is not None:
-            g.circle(self.screen, (255, 90, 90), (cx, cy), int(ring), 2)
 
     def bar(self, x, y, share, colour, w=60):
         """A small meter centred on x, *y* above the floor."""
@@ -432,7 +399,7 @@ def _perfect_dash(st, p):
     return 0 <= since < 0.22
 
 
-def _holdback(st, p):
+def _holdback(st, p, phantom=False):
     pa, g = st.pa, st.gfx
     x, held, live = holdback_path(p)
     st.floor()
@@ -455,7 +422,7 @@ def _holdback(st, p):
             st.word("GATE OFF", GATE_X - 40, 150, (70, 255, 190))
     if held:
         st.word("HOLDING BACK", x, 96, pa.NEON_CYAN, 18)
-    st.runner(x)
+    (st.phantom if phantom else st.runner)(x)
     return held
 
 
@@ -576,161 +543,157 @@ def _reversal(st, p):
     return press <= p < press + 0.2
 
 
-def _p_sprint(st, p):
-    pa = st.pa
-    st.floor()
-    st.runner(140)
-    start, end = 0.6, 2.2
-    if p < start:
-        x, tank = -220 + 30 * p, 1.0
-    elif p < end:
-        x, tank = -202 + 150 * (p - start), 1 - (p - start) / pa.VERSUS_SPRINT_S
-        st.streaks(x, 20, pa.NEON_RED)
-    else:
-        x, tank = 38 + 20 * (p - end), 1 - (end - start) / pa.VERSUS_SPRINT_S + 0.25 * (p - end)
-    st.phantom(x)
-    st.bar(x, 84, tank, (255, 70, 110))
-    st.word("SPRINT TANK", x, 110, (255, 150, 170), 16)
-    return start <= p < end
+def _closing(st, p, **looks):
+    """It comes up on a runner and catches them, however it looks as it does; True once it has."""
+    rx, px, meet = closing_path(p)
+    if p < meet:
+        st.runner(rx)
+        st.phantom(px, **looks)
+        return False
+    st.runner(rx, 0, 'run', max(20, int(200 * (1 - (p - meet) / 0.6))))
+    st.phantom(px)
+    st.caught(rx, p - meet)
+    return True
 
 
-def _p_pounce(st, p):
+def _p_dash(st, p):
     st.floor()
-    crouch, lunge, land = 0.9, 1.05, 1.3
-    if p < crouch:
+    lunge, land = 1.0, 1.25
+    if p < lunge:
         st.runner(80)
-        st.phantom(-120 + 90 * p)
-    elif p < lunge:
-        st.runner(80)
-        st.phantom(-39, 0, stretch=(1.12, 0.8))
-        st.word("CROUCH", -39, 96, (255, 150, 170), 16)
+        st.phantom(-130 + 80 * p)
     elif p < land:
         k = (p - lunge) / (land - lunge)
         st.runner(80)
-        st.streaks(-39 + 86 * k, 24, st.pa.NEON_RED)
-        st.phantom(-39 + 86 * k, 16 * math.sin(math.pi * k), stretch=(1.1, 0.94))
+        st.streaks(-50 + 97 * k, 24, st.pa.NEON_RED)
+        st.phantom(-50 + 97 * k, stretch=(1.1, 0.94))
     else:
-        s = p - land
-        if s < 0.6:
-            st.runner(80, 0, 'run', max(20, int(200 * (1 - s / 0.6))))
+        st.runner(80, 0, 'run', max(20, int(200 * (1 - (p - land) / 0.6))))
         st.phantom(47)
-        st.caught(70, s)
-    return crouch <= p < crouch + 0.14
+        st.caught(70, p - land)
+    return lunge <= p < lunge + 0.18
+
+
+def _p_shoot(st, p):
+    st.floor()
+    fire, hit = 0.8, 1.1
+    st.phantom(-120)
+    if p < hit:
+        st.runner(70)
+        if p >= fire:
+            bx, by = st.mid - 90 + (p - fire) / (hit - fire) * 150, st.ground - 42
+            for i in range(6):
+                st.gfx.circle(st.screen, (255, max(60, 170 - i * 20), 40), (int(bx - i * 10), by), max(2, 8 - i))
+    else:
+        st.runner(70, 0, 'run', max(20, int(200 * (1 - (p - hit) / 0.6))))
+        if p - hit < 0.5:
+            st.burst(70, 34, (p - hit) / 0.5, CAUGHT_RGB)
+        st.word("HIT!", 70, 118, CAUGHT_RGB, 26)
+    return fire <= p < fire + 0.18
+
+
+def _p_stealth(st, p):
+    st.floor()
+    on = 0.5
+    hidden = on <= p < closing_path(p)[2]
+    _closing(st, p, **({'alpha': 70} if hidden else {}))
+    if hidden:
+        st.word("?", closing_path(p)[0], 122, VIOLET, 30)
+    return on <= p < on + 0.2
+
+
+def _p_rage(st, p):
+    st.floor()
+    on = 0.5
+    if on <= p < closing_path(p)[2]:
+        st.streaks(closing_path(p)[1], 20, RAGE[1])
+        _closing(st, p, paint=RAGE)
+    else:
+        _closing(st, p)
+    return on <= p < on + 0.2
+
+
+def _p_phase(st, p):
+    st.floor()
+    rx, px = p_phase_path(p)
+    gfx, mid, floor = st.gfx, st.mid, st.ground
+    if p < P_PHASE_DOWN:
+        st.runner(rx)
+        st.phantom(px)
+    elif p < P_PHASE_OUT:
+        st.runner(rx)
+        under = abs(rx - px) < 35
+        half, tall = 26, 120                            # where it would come up
+        gfx.blit(st.screen, st.pa.alpha_rect(2 * half, tall, (*(st.pa.WHITE if under else ICE), 70 if under else 40), 4),
+                 (int(mid + px) - half, floor - tall))
+        for side in (-half, half):
+            gfx.line(st.screen, st.pa.WHITE if under else ICE, (mid + px + side, floor - tall), (mid + px + side, floor), 2)
+        for k in range(3):                              # its claws along the top of the street
+            cx, up = mid + px + 14 - 14 * k, 9 + 6 * math.sin(st.t * 14 + k * 1.7)
+            gfx.polygon(st.screen, ICE, [(cx - 6, floor), (cx + 3, floor - up), (cx + 6, floor)])
+        gfx.line(st.screen, ICE, (mid + px - 70, floor + 6), (mid + px - 20, floor + 6), 2)
+    else:
+        s = p - P_PHASE_OUT
+        st.runner(rx, 60 * math.sin(math.pi * min(1.0, s / 0.5)), 'jump', max(20, int(200 * (1 - s / 0.8))))
+        st.phantom(px)
+        st.caught(px, s)
+    return P_PHASE_DOWN <= p < P_PHASE_DOWN + 0.18 or P_PHASE_UP <= p < P_PHASE_UP + 0.18
+
+
+def _p_ambush(st, p):
+    st.floor()
+    rx, px, caught = p_ambush_path(p)
+    if p < P_AMBUSH_GO:
+        st.phantom(px)
+    elif p < P_AMBUSH_THERE:                            # where it will be, drawing in
+        k = 1 - (p - P_AMBUSH_GO) / (P_AMBUSH_THERE - P_AMBUSH_GO)
+        for size in (20, 46):
+            st.gfx.circle(st.screen, ORANGE, (int(st.mid + P_AMBUSH_X), st.ground - 34), int(18 + size * k), 3)
+    else:
+        st.phantom(px, flip=True)
+    if caught:
+        since = p - (P_AMBUSH_X + 130 * P_AMBUSH_THERE + 130 - TOUCH_PX) / 200
+        st.runner(rx, 0, 'run', max(20, int(200 * (1 - since / 0.6))))
+        st.caught((rx + px) / 2, since)
+    else:
+        st.runner(rx)
+    return P_AMBUSH_GO <= p < P_AMBUSH_GO + 0.18
+
+
+def _p_split(st, p):
+    st.floor()
+    on, lunge, land = 0.6, 1.3, 1.55
+    st.phantom(-190 + 20 * p)
+    if p >= on:
+        k = min(1.0, max(0.0, (p - lunge) / (land - lunge)))
+        if lunge <= p < land:
+            st.streaks(-40 + 87 * k, 24, PINK)
+        st.phantom(-40 + 87 * k)
+        if p - on < 0.35:
+            st.burst(-40, 34, (p - on) / 0.35, PINK)
+    if p < land:
+        st.runner(80)
+    else:
+        st.runner(80, 0, 'run', max(20, int(200 * (1 - (p - land) / 0.6))))
+        st.caught(70, p - land)
+    return on <= p < on + 0.18
 
 
 def _p_jump(st, p):
     return _double_jump_scene(st, st.t, True)
 
 
-def _p_eye(st, p):
-    st.floor()
-    st.phantom(-170)
-    st.runner(-40)
-    k = 2 * math.pi * p / PERIODS['p_eye']
-    ex, ey = 80 + 105 * math.sin(k), 74 + 46 * math.sin(2 * k + 1)
-    st.eye(ex, ey)
-    st.word("YOUR EYE", ex, ey + 42, EYE_RGB, 18)
-    return True
-
-
-def _p_wall(st, p):
-    pa = st.pa
-    st.floor()
-    left, width, height = P_WALL
-    rx, lift, px = p_wall_path(p)
-    if p >= P_WALL_CAST:
-        if p < P_WALL_UP:                               # its outline rises first: the tell
-            st.wall(left, width, height, rise=(p - P_WALL_CAST) / (P_WALL_UP - P_WALL_CAST), solid=False)
-        else:
-            st.wall(left, width, height)
-    if p < P_WALL_UP:
-        st.eye(left + width / 2, 14)
-    st.bar(-150, 142, 1 - (pa.VERSUS_WALL_COST / pa.VERSUS_DREAD_MAX if p >= P_WALL_CAST else 0), DREAD_RGB, 90)
-    st.word("DREAD", -150, 166, DREAD_RGB, 16)
-    if lift > 0:
-        st.word("THEY HAVE TO GO OVER", rx, 166, (170, 180, 210), 16)
-    st.phantom(px)
-    st.runner(rx, lift)
-    return P_WALL_CAST <= p < P_WALL_CAST + 0.18
-
-
-def _p_strike(st, p):
-    pa = st.pa
-    st.floor()
-    rx, slowed, px = p_strike_path(p)
-    hit_x = -150 + 110 * P_STRIKE_LAND
-    if p < P_STRIKE_LAND:
-        tell = (p - P_STRIKE_CAST) / (P_STRIKE_LAND - P_STRIKE_CAST)
-        st.eye(hit_x, 34, ring=46 - 36 * tell if tell >= 0 else None)
-        if p < P_STRIKE_CAST:
-            st.word("WHERE THEY WILL BE", hit_x, 96, EYE_RGB, 16)
-    elif p < P_STRIKE_LAND + 0.18:
-        cx = int(st.mid + hit_x)
-        st.gfx.line(st.screen, (255, 90, 90), (cx, st.area.y), (cx, st.ground - 30), 5)
-        st.gfx.line(st.screen, pa.WHITE, (cx, st.area.y), (cx, st.ground - 30), 2)
-        st.burst(hit_x, 34, (p - P_STRIKE_LAND) / 0.18, (255, 90, 90))
-    pips, lost = 5, p >= P_STRIKE_LAND                   # their pips: a hit takes one
-    for i in range(pips):
-        gone = lost and i == pips - 1
-        st.gfx.rect(st.screen, (60, 50, 70) if gone else (255, 80, 200), (st.area.right - 24 - i * 16, st.area.y + 12, 11, 11), border_radius=3)
-    st.bar(-150, 142, 1 - (pa.VERSUS_STRIKE_COST / pa.VERSUS_DREAD_MAX if p >= P_STRIKE_CAST else 0), DREAD_RGB, 90)
-    st.word("DREAD", -150, 166, DREAD_RGB, 16)
-    st.phantom(px)
-    st.runner(rx)
-    if slowed:
-        st.word("SLOWED", rx, 100, (255, 255, 120), 18)
-    return P_STRIKE_CAST <= p < P_STRIKE_CAST + 0.18
-
-
-def _p_blink(st, p):
-    pa = st.pa
-    st.floor()
-    rx, caught = p_blink_path(p)
-    was = -240 + 70 * min(p, P_BLINK_CAST)
-    if p < P_BLINK_LAND:
-        st.eye(P_BLINK_X, 30)
-    if p < P_BLINK_CAST:
-        st.phantom(was)
-    elif p < P_BLINK_LAND:
-        fade = (p - P_BLINK_CAST) / (P_BLINK_LAND - P_BLINK_CAST)
-        st.phantom(was, alpha=max(0, int(255 * (1 - fade * 2))))            # gone from here...
-        st.phantom(P_BLINK_X, flip=True, alpha=int(60 + 90 * fade))         # ...and its outline there first
-    else:
-        st.phantom(P_BLINK_X, flip=True)
-        if p - P_BLINK_LAND < 0.3:
-            st.burst(P_BLINK_X, 34, (p - P_BLINK_LAND) / 0.3, DREAD_RGB)
-    st.bar(-150, 142, 1 - (pa.VERSUS_BLINK_COST / pa.VERSUS_DREAD_MAX if p >= P_BLINK_CAST else 0), DREAD_RGB, 90)
-    st.word("DREAD", -150, 166, DREAD_RGB, 16)
-    if caught:
-        meet = (P_BLINK_X - TOUCH_PX + 170) / 100
-        st.runner(rx, 0, 'run', max(20, int(200 * (1 - (p - meet) / 0.5))))
-        st.caught(P_BLINK_X - 20, p - meet)
-    else:
-        st.runner(rx)
-    return P_BLINK_CAST <= p < P_BLINK_CAST + 0.18
-
-
-def _p_turn(st, p):
-    st.floor()
-    rx, px, turned, caught = p_turn_path(p)
-    st.phantom(px, flip=turned)
-    if caught:
-        meet = (171 + 130 * P_TURN_AT + 160 - TOUCH_PX) / 230
-        st.runner(rx, 0, 'run', max(20, int(200 * (1 - (p - meet) / 0.5))))
-        st.caught((rx + px) / 2, p - meet)
-    else:
-        st.runner(rx)
-        if turned:
-            st.streaks(px + 60, 22, st.pa.NEON_RED)
-    return turned and not caught
+def _p_hold(st, p):
+    return _holdback(st, p, phantom=True)
 
 
 SCENES = {'jump': _jump, 'double_jump': _double_jump, 'jet': _jet, 'dash': _dash, 'perfect_dash': _perfect_dash,
           'holdback': _holdback, 'shoot': _shoot, 'trap': _trap, 'breakthrough': _breakthrough, 'reversal': _reversal,
-          'p_sprint': _p_sprint, 'p_pounce': _p_pounce, 'p_jump': _p_jump, 'p_eye': _p_eye, 'p_wall': _p_wall,
-          'p_strike': _p_strike, 'p_blink': _p_blink, 'p_turn': _p_turn}
+          'p_dash': _p_dash, 'p_shoot': _p_shoot, 'p_stealth': _p_stealth, 'p_rage': _p_rage, 'p_phase': _p_phase,
+          'p_ambush': _p_ambush, 'p_split': _p_split, 'p_jump': _p_jump, 'p_hold': _p_hold}
 # the input a scene presses, where it is not the whole of the move's (a trap's throw, a combo's parts)
-STAGE_INPUTS = {'double_jump': [('act', 'jump')], 'p_jump': [('act', 'jump')]}
+STAGE_INPUTS = {'double_jump': [('act', 'jump')], 'p_jump': [('act', 'jump')],
+                'p_phase': [('act', 'phase_shift')]}
 
 
 def draw_scene(game, pa, move, area, t):

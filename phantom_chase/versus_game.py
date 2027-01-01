@@ -18,10 +18,9 @@ import socket
 
 import pygame
 
-from phantom_chase import bots, glyphs, hud, netplay, versus
+from phantom_chase import bots, glyphs, hands, hands_view, hud, netplay, versus
 from phantom_chase.render import alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import VERSUS_SPRINT_S
 from phantom_chase.tuning import maxed_loadout as maxed_loadout_of_tuning
 
 MAX_PLAYERS = 4
@@ -31,6 +30,7 @@ LOBBY, INTRO, PLAYING, ROUND_OVER, MATCH_OVER = 'lobby', 'intro', 'playing', 'ro
 INTRO_S = 5.0               # the round's page: who is the Phantom and what each side presses
 ROUND_OVER_S = 3.5
 KEYBOARD = 'keyboard'
+HIT_SAID = 60               # frames a runner's tag says how many pips they have left, once one is gone
 
 
 def maxed_loadout(skin):
@@ -209,6 +209,8 @@ def build(pa):
             self.sound.play_music('menu')
 
         you = None                                  # online: which player this machine is
+        # The key the sim reads for each thing a player can hold, a person's Phantom's moves and all
+        SIM_KEY = {**{move: codes[0] for move, codes in hands.KEYS.items()}, **pa.DEFAULT_BINDINGS}
 
         def _save(self, *args, **kwargs):
             """Versus never writes the save."""
@@ -310,39 +312,35 @@ def build(pa):
             was, self._latched = self._latched, None
             return keys if not isinstance(was, list) else [pa.merged_keys(a, b) for a, b in zip(was, keys)]
 
-        def eye_keys(self, i, device=None):
-            """The EYE keys player *i* holds: the right stick of their pad; on the keyboard I J K L,
-            or the mouse, which the Eye follows once it has moved.  *device* None: any of them."""
-            left, right, up, down = pa.EYE_KEYS
-            held = set()
-            pads = (list(self.input.joysticks) if device is None else [] if device == KEYBOARD else [device])
-            for d in pads:
-                found = self.input.pad(d)
-                for key, control in ((left, 'rs_left'), (right, 'rs_right'), (up, 'rs_up'), (down, 'rs_down')):
-                    try:
-                        if found is not None and found.held(control):
-                            held.add(key)
-                    except (pygame.error, KeyError, IndexError):
-                        pass
-            if device in (None, KEYBOARD):
+        # ---- a Phantom's keys, the same in HUNT: seven moves, each on a button of its own -----
+        def pad_controls(self):
+            return hands_view.pad_controls(pa, self.input)
+
+        def key_controls(self):
+            return hands_view.key_controls(pa, self.input)
+
+        def phantom_keys(self, device):
+            """The sim's keys a Phantom's player holds on *device*."""
+            if device == KEYBOARD:
                 pressed = pygame.key.get_pressed()
-                typed = {k for k in pa.EYE_KEYS if pressed[k]}
-                mouse = pa.mouse_pos()
-                if typed:
-                    self._eye_mouse = None                  # the keys have it
-                    held |= typed
-                elif mouse != getattr(self, '_eye_mouse_was', mouse):
-                    self._eye_mouse = mouse                 # the mouse moved: the Eye goes to it
-                self._eye_mouse_was = mouse
-                goal = getattr(self, '_eye_mouse', None)
-                if goal is not None and not typed and not held:
-                    eye = self.body_of(i).eye
-                    reach = pa.VERSUS_EYE_SPEED / 2
-                    if goal[0] < eye[0] - reach: held.add(left)
-                    if goal[0] > eye[0] + reach: held.add(right)
-                    if goal[1] < eye[1] - reach: held.add(up)
-                    if goal[1] > eye[1] + reach: held.add(down)
-            return held
+                typed = self.input.device_keys(pressed, KEYBOARD)
+                return ({self.SIM_KEY[a] for a in pa.ACTIONS if typed[pa.DEFAULT_BINDINGS[a]]}
+                        | {self.SIM_KEY[move] for move, k in self.key_controls().items() if pressed[k]})
+            found = self.input.pad(device)
+
+            def on(control):
+                try:
+                    return found is not None and found.held(control)
+                except (pygame.error, KeyError, IndexError):
+                    return False
+            return {self.SIM_KEY[move] for move, controls in self.pad_controls().items() if any(on(c) for c in controls)}
+
+        def device_of(self, i):
+            """What player *i* plays on; online, whatever was last touched here."""
+            if getattr(self, 'net', None) is not None:
+                return next(iter(self.input.joysticks), KEYBOARD) if self.input.last_device == 'pad' else KEYBOARD
+            devices = self.lobby.devices
+            return devices[i] if i < len(devices) else KEYBOARD
 
         def slot_level(self, i):
             """The level of the bot playing slot *i*, or None for a person."""
@@ -357,10 +355,9 @@ def build(pa):
             out = []
             for i, seat in enumerate(self.sim.seats):
                 if self.slot_level(i) is None:
-                    keys = self.input.device_keys(pressed, self.lobby.devices[i])
-                    if seat.role == pa.Seat.PHANTOM:
-                        keys = pa.merged_keys(keys, pa.ActionKeys(self.eye_keys(i, self.lobby.devices[i])))
-                    out.append(keys)
+                    device = self.lobby.devices[i]
+                    out.append(pa.ActionKeys(self.phantom_keys(device)) if seat.role == pa.Seat.PHANTOM else
+                               self.input.device_keys(pressed, device))
                 elif people_only:
                     out.append(None)
                 elif seat.role == pa.Seat.RUNNER:
@@ -546,6 +543,9 @@ def build(pa):
                      for i in range(self.match.players)]
             self.sim.rules = versus.VersusRules(teammates=self.teammates or bool(self.bot_phantom))
             self.sim.reset(seed=self.match_seed + self.match.round, seats=seats)
+            self.sim.rules.open(self.sim)
+            self._views = [hands_view.View() for _ in hunters]      # each Phantom, as it is shown
+            self._seen_frame, self._pips_seen, self._hit_at = -1, {}, {}
             self._bots = {i: bots.make(seat.role, self.slot_level(i), self.match_seed + 7 * self.match.round + i)
                           for i, seat in enumerate(seats) if self.slot_level(i) is not None}
             self.vs, self.timer = INTRO, INTRO_S
@@ -628,55 +628,60 @@ def build(pa):
             bodies = sim.pilot_bodies()
             return bodies[k] if k < len(bodies) else sim.enemy
 
+        def _control(self, action):
+            """The pad's button for *action*: a player's own, 'super', 'breakthrough', or one of the Phantom's moves."""
+            runner = {'super': pa.SUPER_PAD, 'breakthrough': pa.pad.BREAKTHROUGH}
+            return runner[action] if action in runner else self.pad_controls()[action][0]
+
         def _button(self, i, action):
-            """What player *i* presses for *action* (or 'super', 'breakthrough') on their own device."""
-            devices = self.lobby.devices
-            device = devices[i] if i < len(devices) else KEYBOARD
+            """What player *i* presses for *action* (or 'super', 'breakthrough', or a Phantom's move) on their own device."""
+            device = self.device_of(i)
             found = None if device == KEYBOARD else self.input.pad(device)
             if found is None:
-                key = {'super': pa.SUPER_KEY, 'breakthrough': pa.BREAKTHROUGH_KEY}.get(action)
+                key = {'super': pa.SUPER_KEY, 'breakthrough': pa.BREAKTHROUGH_KEY, **self.key_controls()}.get(action)
                 return pa.key_label(key if key is not None else self.input.bindings[action]).upper()
-            control = {'super': pa.SUPER_PAD, 'breakthrough': pa.pad.BREAKTHROUGH}.get(action)
-            return pa.pad.label(control if control is not None else self.input.pad_bindings[action], found.family)
+            return pa.pad.label(self._control(action), found.family)
 
         def keys_of(self, i, action):
             """What player *i* presses for *action* (_button), as glyphs: key caps, or their own pad's buttons."""
-            devices = self.lobby.devices
-            device = devices[i] if i < len(devices) else KEYBOARD
+            device = self.device_of(i)
             found = None if device == KEYBOARD else self.input.pad(device)
-            if action == 'eye':
-                return [('mouse',)] if found is None else [('pad', 'rs', found.family)]
-            if found is None:
-                return [('key', self._button(i, action))]
-            control = {'super': pa.SUPER_PAD, 'breakthrough': pa.pad.BREAKTHROUGH}.get(action) or self.input.pad_bindings[action]
-            return [('pad', control, found.family)]
+            return [('key', self._button(i, action))] if found is None else [('pad', self._control(action), found.family)]
 
-        PHANTOM_MOVES = (('dash', "POUNCE", "Tap it. Hold it to sprint"), ('jump', "JUMP", "Again in the air"),
-                         ('holdback', "TURN BACK", "For a runner you passed"), ('eye', "AIM ITS EYE", "Where these three land:"),
-                         ('shoot', "WALL", "In their way"), ('breakthrough', "STRIKE", "From above"), ('super', "BLINK", "To where it looks"))
+        # What each of the Phantom's moves does, to people
+        DOES = {'dash': "Lunge, and catch them", 'shoot': "From close: they can jump it", 'stealth': "Only your outline shows",
+                'rage': "You run faster", 'phase_shift': "Under the street. Again: up", 'ambush': "Come at them from ahead",
+                'split': "A second you hunts too"}
         RUNNER_MOVES = ((('super',), "REVERSAL", "Turn the hunt round"), (('holdback', 'shoot'), "TRAP", "Hold the first, press the second"),
                         (('breakthrough',), "BREAKTHROUGH", "Smash through a bulkhead"))
 
         def intro_rows(self):
             """The round's page: [(whose, colour, [(keys, move, what it does)], a last line)], each side's keys on
             the devices its players hold."""
-            hunters, people = self.match.phantom_seats(), range(len(self.lobby.devices))
+            hunters, people = self.match.phantom_seats(), range(self.match.players - bool(self.bot_phantom))
             out = []
-            if self.slot_level(hunters[0]) is None:
-                out.append(("THE PHANTOM" if len(hunters) == 1 else "THE PHANTOMS", self.colour(hunters[0]),
-                            [(self.keys_of(hunters[0], action), move, does) for action, move, does in self.PHANTOM_MOVES], None))
-            runners = [i for i in people if i not in hunters and self.slot_level(i) is None]
-            last = ("EVERYONE RUNS: SURVIVE IT TOGETHER" if self.bot_phantom else "YOU ARE A TEAM" if self.teammates else
-                    "SHOOT OR DASH INTO EACH OTHER TO SLOW THEM")
-            rows = []
-            for actions, move, does in self.RUNNER_MOVES:
-                ways = []                               # a keyboard and a pad in hand: both are shown
-                for i in runners:
-                    way = [t for a in actions for t in self.keys_of(i, a)]
+
+            def shown(players, *actions):
+                """Their keys for *actions*: a keyboard and a pad in hand, and both are shown."""
+                ways = []
+                for i in players:
+                    way = [token for a in actions for token in self.keys_of(i, a)]
                     if way not in ways:
                         ways.append(way)
-                rows.append(([t for n, way in enumerate(ways[:2]) for t in ((["/"] if n else []) + way)], move, does))
-            out.append(("THE RUNNERS", (230, 232, 245), rows if runners else [], last))
+                return [token for n, way in enumerate(ways[:2]) for token in ((["/"] if n else []) + way)]
+            steered = [i for i in hunters if self.slot_level(i) is None]
+            if steered:
+                either = [" / ".join(dict.fromkeys(self._button(i, a) for i in steered)) for a in ('jump', 'holdback')]
+                out.append(("THE PHANTOM" if len(hunters) == 1 else "THE PHANTOMS", self.colour(hunters[0]),
+                            [(shown(steered, move), name, self.DOES[move]) for move, (name, _) in hands_view.NAMES.items()],
+                            f"{either[0]}: JUMP     {either[1]}: HOLD BACK"))
+            runners = [i for i in people if i not in hunters and self.slot_level(i) is None]
+            n = self.match.players - len(hunters)
+            pips = versus.pips(n, len(hunters))
+            last = ("LAST UNTIL THE CLOCK RUNS OUT" if n == 1 else "EVERYONE RUNS: SURVIVE IT TOGETHER" if self.bot_phantom else "YOU ARE A TEAM" if self.teammates else
+                    "SHOOT OR DASH INTO EACH OTHER TO SLOW THEM")
+            rows = [(shown(runners, *actions), move, does) for actions, move, does in self.RUNNER_MOVES]
+            out.append((f"THE RUNNER{'' if n == 1 else 'S'}: {pips} PIPS{'' if n == 1 else ' EACH'}", (230, 232, 245), rows if runners else [], last))
             return out
 
         def _phantom_names(self, seats):
@@ -689,20 +694,87 @@ def build(pa):
             sim.world.draw(screen, cam_x, t)
             for field in sim.rubble:
                 pa.shatter.draw_rubble(screen, cam_x, field)
-            for e in (sim.enemy, sim.rival):
-                if e is not None:
-                    self._draw_pounce(screen, e, cam_x)
-                    e.draw(screen, cam_x, t)
+            self._draw_phantoms(screen, cam_x, t)
+            if sim.cyber_gun:
+                sim.cyber_gun.draw(screen, cam_x, t)
             if sim.heli_bomber:
                 sim.heli_bomber.draw(screen, cam_x, t)
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.RUNNER and not seat.out:
                     seat.player.draw(screen, cam_x, t, blink=self.vs == PLAYING)
             self._draw_kits(cam_x, t)
-            self._draw_haunts(screen, cam_x, t)
+            self._draw_ready(screen, cam_x)
             self.particles.draw(screen, cam_x)
             self._draw_tags(screen, cam_x)
             self._draw_hud(screen)
+
+        # ---- the Phantoms, drawn as HUNT draws yours (hands_view) ----------------------------
+        def _phantom_seats(self):
+            """(player, body, how it is shown) for each Phantom a player steers."""
+            seats = [i for i, seat in enumerate(self.sim.seats) if seat.role == pa.Seat.PHANTOM]
+            return list(zip(seats, self.sim.pilot_bodies(), self._views))
+
+        def played_here(self, i):
+            """Whether someone at this screen plays *i*: what only its player needs is shown to them."""
+            return i == self.you if getattr(self, 'net', None) is not None else self.slot_level(i) is None
+
+        def hidden(self, i, e):
+            """In STEALTH, or vanished for an AMBUSH: nothing over its head gives it away."""
+            return (hands.unseen(e) or bool(e.gone)) and not (getattr(self, 'net', None) is not None and i == self.you)
+
+        def _watch(self):
+            """What the sim's last step changed, for what is shown: once a step."""
+            sim = self.sim
+            if sim.frame == self._seen_frame:
+                return
+            self._seen_frame = sim.frame
+            for _, e, view in self._phantom_seats():
+                view.stepped(e, sim.frame)
+            for i, seat in enumerate(sim.seats):
+                if seat.role == pa.Seat.RUNNER:
+                    if seat.player.health < self._pips_seen.get(i, 0):
+                        self._hit_at[i] = sim.frame
+                    self._pips_seen[i] = seat.player.health
+
+        def _quarry_of(self, e):
+            seat = self.sim._quarry(e) if self.sim.runners else None
+            return None if seat is None else seat.player
+
+        def _draw_phantoms(self, screen, cam_x, t):
+            sim = self.sim
+            tick = sim.frame
+            self._watch()
+            if sim.echo is not None:
+                sim.echo.draw(screen, cam_x, t)     # a SPLIT's second Phantom
+            for k, (i, e, view) in enumerate(self._phantom_seats()):
+                p, diving = self._quarry_of(e), view.diving(tick) and e.buried
+                hands_view.draw_dash(screen, e, cam_x)
+                if e.buried and not diving and self.vs == PLAYING:
+                    hands_view.draw_under(screen, e, cam_x, tick)
+                    if p is not None and self.played_here(i):
+                        hands_view.draw_aim(screen, e, p, cam_x)
+                if p is not None and sim.rules.sides:
+                    hands_view.draw_ambush(screen, e, sim.rules.sides[k].after_whom(sim, p), sim.world.platforms, cam_x)
+                if diving:
+                    hands_view.draw_plunge(pa, screen, e, view, cam_x, t, tick)
+                else:
+                    e.draw(screen, cam_x, t)
+
+        def _draw_ready(self, screen, cam_x):
+            """Over each Phantom someone here plays, its move for the moment, as over yours in HUNT."""
+            if self.vs != PLAYING or self.paused:
+                return
+            tick = self.sim.frame
+            for i, e, view in self._phantom_seats():
+                p = self._quarry_of(e)
+                if p is None or not self.played_here(i) or self.hidden(i, e) or view.diving(tick):
+                    continue
+
+                def key(move, spot, most, i=i):
+                    tokens = self.keys_of(i, move)
+                    h = next((n for n in range(min(most, spot.h), 11, -1) if glyphs.row_width(pa, tokens, n) <= spot.w), 11)
+                    glyphs.draw_row(pa, screen, tokens, spot.x, spot.centery - h // 2, h)
+                hands_view.draw_ready(screen, view.moves(e, tick), view.best(e, p, tick), view.late(e, tick), key, e, cam_x, tick)
 
         def _draw_kits(self, cam_x, t):
             """Every runner's trap (its aim, or it thrown) and Reversal (the hunt's marks), drawn
@@ -746,67 +818,6 @@ def build(pa):
                 return 'ready', 1.0
             return 'charging', seat.super_charge / pa.SUPER_CHARGE
 
-        def _draw_haunts(self, screen, cam_x, t):
-            """Each Phantom player's Eye, and what it has cast that is still in its tell: a wall's
-            outline rising, a strike's ring closing, a blink's outline where the body will be."""
-            sim = self.sim
-            for i, seat in enumerate(sim.seats):
-                if seat.role != pa.Seat.PHANTOM:
-                    continue
-                e = self.body_of(i)
-                if e is None or e.pilot is None:
-                    continue
-                colour = self.colour(i)
-                for h in e.haunts:
-                    done = 1 - h['frames'] / h['tell']
-                    x, y = h['x'] - cam_x, h['y']
-                    if h['kind'] == 'wall':
-                        w, full = pa.VERSUS_WALL_W, pa.VERSUS_WALL_H
-                        rise = int(full * done)
-                        pa.gfx.rect(screen, (60, 200, 220), (x - w // 2, y - full, w, full), 1)
-                        pa.gfx.blit(screen, alpha_rect(w, max(1, rise), (0, 255, 255, 120)), (x - w // 2, y - rise))
-                    elif h['kind'] == 'strike':
-                        r = pa.VERSUS_STRIKE_RADIUS
-                        pa.gfx.circle(screen, (255, 70, 70), (x, y), r, 2)
-                        pa.gfx.circle(screen, (255, 200, 120), (x, y), max(4, int(r * (1 - done))), 2)
-                        pa.gfx.line(screen, (255, 70, 70), (x, 0), (x, y - r), 1 + int(3 * done))
-                    elif h['kind'] == 'blink':
-                        on = int(t * 12) % 2 == 0
-                        w, hh = e.width + 8, e.height + 8
-                        pa.gfx.rect(screen, (220, 120, 255) if on else (140, 70, 200),
-                                    (x - w // 2, min(y, pa.GROUND_Y) - hh, w, hh), 2, border_radius=8)
-                        pa.gfx.line(screen, (140, 70, 200), (e.world_x - cam_x, e.y - e.height // 2),
-                                    (x, min(y, pa.GROUND_Y) - hh // 2), 1)
-                # the Eye: a reticle in the player's colour
-                ex, ey = e.eye
-                r = 13 + 2 * math.sin(t * 8)
-                pa.gfx.circle(screen, (10, 10, 20), (ex, ey), r + 2, 4)
-                pa.gfx.circle(screen, colour, (ex, ey), r, 2)
-                pa.gfx.circle(screen, colour, (ex, ey), 3)
-                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    pa.gfx.line(screen, colour, (ex + dx * (r + 3), ey + dy * (r + 3)),
-                                (ex + dx * (r + 10), ey + dy * (r + 10)), 2)
-
-        POUNCE_RGB = (255, 60, 90)
-
-        def _draw_pounce(self, screen, e, cam_x):
-            """A pounce a runner can read: the crouch flashes under it with chevrons the way it will
-            go, and the lunge leaves streaks behind."""
-            x, feet = e.world_x - cam_x, e.y
-            if e.pounce_tell:
-                grow = 1 - e.pounce_tell / pa.VERSUS_POUNCE_TELL_FRAMES
-                w = int(40 + 50 * grow)
-                pa.gfx.blit(screen, pa.alpha_ellipse(w, 14, (*self.POUNCE_RGB, 150)), (x - w // 2, feet - 7))
-                for k in range(3):
-                    cx = x + e.facing * (40 + 18 * k)
-                    tip = cx + e.facing * 8
-                    pa.gfx.line(screen, self.POUNCE_RGB, (cx, feet - 34), (tip, feet - 24), 3)
-                    pa.gfx.line(screen, self.POUNCE_RGB, (tip, feet - 24), (cx, feet - 14), 3)
-            elif e.pouncing:
-                for k in range(1, 5):
-                    bx = x - e.facing * 14 * k
-                    pa.gfx.line(screen, self.POUNCE_RGB, (bx, feet - 40 + 6 * k), (bx - e.facing * 30, feet - 40 + 6 * k), 2)
-
         def colour(self, i):
             """Player *i*'s colour: the room's bot Phantom, after everyone, has its own."""
             if getattr(self, 'net', None) is None and self.bot_phantom and i >= len(self.lobby.devices):
@@ -840,6 +851,8 @@ def build(pa):
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.PHANTOM:
                     e = self.body_of(i)
+                    if self.hidden(i, e):
+                        continue
                     ex, ey = e.drawn_at()               # its tag goes with it when it is thrown
                     x, top = ex - cam_x, ey - e.height
                     label = f"{self.player_name(i)}  PHANTOM" + ("  (YOU)" if i == self.you else "")
@@ -847,6 +860,8 @@ def build(pa):
                     p = seat.player
                     x, top = p.world_x - cam_x, p.y - p.height
                     label = self.player_name(i) + ("  (YOU)" if i == self.you else "") + ("  SLOWED" if seat.snared else "")
+                    if sim.frame - self._hit_at.get(i, -HIT_SAID) < HIT_SAID:
+                        label += f"  {p.health} LEFT"
                 else:
                     continue
                 tag = text_surface(label, 20, self.colour(i))
@@ -863,36 +878,9 @@ def build(pa):
         CARD_H = 106
         CARD_TEXT_PX = 16                           # its small print: 14 px read as noise at speed
         BOMB_RGB = (255, 220, 60)
-        DREAD_RGB = (190, 90, 255)
-        SPRINT_RGB = (255, 80, 120)
+        PHANTOM_RGB = (255, 80, 120)
         CHIP_H = 22
         POINTS_POP_S = 1.6                          # "+1" over the points as a round is scored
-
-        # A person's Phantom's casts, each what it costs in Dread
-        MOVE_WORDS = (('wall', "WALL"), ('strike', "STRIKE"), ('blink', "BLINK"))
-
-        @staticmethod
-        def move_costs():
-            return {'wall': pa.VERSUS_WALL_COST, 'strike': pa.VERSUS_STRIKE_COST, 'blink': pa.VERSUS_BLINK_COST}
-
-        @staticmethod
-        def phantom_moves(e):
-            """What a person's Phantom can do now: {move: True/False}."""
-            return {'pounce': e.pounce_ready(),
-                    'wall': e.dread >= pa.VERSUS_WALL_COST,
-                    'strike': e.dread >= pa.VERSUS_STRIKE_COST,
-                    'blink': e.dread >= pa.VERSUS_BLINK_COST and e.blink_ready()}
-
-        @staticmethod
-        def phantom_charges(e):
-            """How far each of a person's Phantom's moves is from ready, 0-1 (1: ready)."""
-            pounce = 1 - e.pounce_cooldown / (pa.VERSUS_POUNCE_COOLDOWN_S * pa.FPS)
-            blink = 1 - e.blink_cooldown / (pa.VERSUS_BLINK_COOLDOWN_S * pa.FPS)
-            costs = {'wall': pa.VERSUS_WALL_COST, 'strike': pa.VERSUS_STRIKE_COST, 'blink': pa.VERSUS_BLINK_COST}
-            return {'pounce': max(0.0, min(1.0, pounce)),
-                    'wall': min(1.0, e.dread / costs['wall']),
-                    'strike': min(1.0, e.dread / costs['strike']),
-                    'blink': max(0.0, min(1.0, e.dread / costs['blink'], blink))}
 
         @staticmethod
         def runner_charges(seat):
@@ -953,35 +941,35 @@ def build(pa):
             w = pa.get_font(px or self.CARD_TEXT_PX).size(word)[0] + 2 * self.CHIP_PAD
             return w + (dots * self.DOT_STEP + 4 if dots else 0)
 
-        def _draw_card_moves(self, screen, i, e, x, y, room):
-            """Under the Phantom's sprint: its Dread, ticked at what each cast costs, then each cast."""
-            costs = self.move_costs()
-            w = self._card_word(screen, "DREAD", x, 0, self.DREAD_RGB, mid=y + 11)
-            chips = sum(self.chip_width(word) + self.CHIP_GAP for _, word in self.MOVE_WORDS)
-            bar_w = max(30, min(64, room - w - 16 - chips))
-            bar = self._card_bar(screen, x + w + 6, y + 6, bar_w, e.dread / pa.VERSUS_DREAD_MAX, self.DREAD_RGB,
-                                 ticks=[c / pa.VERSUS_DREAD_MAX for c in costs.values()])
-            self._spots[(i, 'dread')] = pygame.Rect(x - 4, y - 2, w + bar_w + 14, 22)
-            cx = bar.right + 10
-            ready, share = self.phantom_moves(e), self.phantom_charges(e)
-            for move, word in self.MOVE_WORDS:
-                lit = ready[move] and not e.jammed and not e.stunned
-                cx = self._chip(screen, cx, y, word, share[move], self.DREAD_RGB, lit,
-                                self.CARD_TEXT_PX).right + self.CHIP_GAP
+        SLOT_W, SLOT_H, SLOT_GAP = 34, 42, 5
+
+        def _draw_card_moves(self, screen, i, e, view, x, y, room):
+            """A Phantom's moves, as HUNT's HUD has them, for everyone to read: how far back each is, and whether it is ready."""
+            moves = view.moves(e, self.sim.frame, self.sim.rules.over)
+            w = min(self.SLOT_W, (room - self.SLOT_GAP * (len(moves) - 1)) // len(moves))
+            for k, m in enumerate(moves):
+                r = pygame.Rect(x + k * (w + self.SLOT_GAP), y, w, self.SLOT_H)
+                if m.tied:                          # one meter fills them both: a bar joins them
+                    pa.gfx.rect(screen, hud.mix(m.colour, hud.WHITE, 0.3), (r.right - 1, r.centery - 2, self.SLOT_GAP + 2, 4))
+                hud.small_slot(screen, r, m)
+                self._spots[(i, m.move)] = r
 
         def _draw_card_kit(self, screen, i, seat, x, y, t, room):
             """Under a runner's pips: each of their moves, filling as it comes back."""
             charges = self.runner_charges(seat)
             p = seat.player
             state, full = self.card_super(seat)
-            rev = "HUNT" if state == 'hunting' else "REVERSAL"
             px, gap = self.CARD_TEXT_PX, self.CHIP_GAP
+            dots, rev = (p.charges, p.charges_max), "HUNT" if state == 'hunting' else "REVERSAL"
+            wide = sum(self.chip_width(w, px) for w in ("DASH", "BLAST", "TRAP", "REVERSAL")) + 3 * gap
+            if wide + dots[1] * self.DOT_STEP + 4 > room + self.CHIP_GAP:      # five cards along the top: none has room for it all
+                dots, rev, gap = None, "HUNT" if state == 'hunting' else "REV", 3
             cx = x
             ready, share = charges['dash']
             cx = self._chip(screen, cx, y, "DASH", share, (0, 230, 255), ready, px).right + gap
             ready, share = charges['blast']
             cx = self._chip(screen, cx, y, "BLAST", share, (255, 150, 40), ready, px,
-                            dots=(p.charges, p.charges_max)).right + gap
+                            dots=dots).right + gap
             ready, share = charges['trap']
             cx = self._chip(screen, cx, y, "TRAP", share, pa.traps.COLOUR, ready, px).right + gap
             pulse = 0.5 + 0.5 * math.sin(t * 6)
@@ -998,16 +986,16 @@ def build(pa):
             return 16 + i * (self.card_width() + 12), 12
 
         def card_spot(self, i, name):
-            """Where on player *i*'s card a part was last drawn ('tank', 'pounce', 'dread', 'pips')."""
+            """Where on player *i*'s card a part was last drawn ('pips', or one of hands.MOVES)."""
             return self._spots.get((i, name))
 
         def points_words(self, i):
             """How player *i* scores this round, said on their card."""
             seat = self.sim.seats[i]
             if seat.role == pa.Seat.PHANTOM:
-                return "+1 PT FOR EVERY RUNNER CAUGHT"
+                return "+1 PT FOR EVERY RUNNER OUT"
             if seat.out:
-                return "CAUGHT: NO POINT THIS ROUND"
+                return "OUT: NO POINT THIS ROUND"
             return "+1 PT IF YOU HOLD OUT"
 
         def _draw_hud(self, screen):
@@ -1029,7 +1017,7 @@ def build(pa):
                 pa.gfx.blit(screen, alpha_rect(w, h, (10, 10, 24, 190), 8), (x, y))
                 pa.gfx.rect(screen, mine, (x, y, w, h), 2, border_radius=8)
                 if seat.role == pa.Seat.PHANTOM:
-                    role, badge = "PHANTOM", self.SPRINT_RGB
+                    role, badge = "PHANTOM", self.PHANTOM_RGB
                 elif seat.out:
                     role, badge = "OUT", (140, 140, 160)
                 else:
@@ -1053,16 +1041,8 @@ def build(pa):
                 self._spots[(i, 'points')] = pygame.Rect(x + 10, y + h - hint.get_height() - 7, *hint.get_size())
                 room = w - 20
                 if seat.role == pa.Seat.PHANTOM:
-                    e = self.body_of(i)
-                    lw = self._card_word(screen, "SPRINT", x + 10, 0, self.SPRINT_RGB, mid=y + 45)
-                    share = max(0.0, min(1.0, e.sprint_fuel / (VERSUS_SPRINT_S * 60)))
-                    bar = self._card_bar(screen, x + 16 + lw, y + 40, 90, share, self.SPRINT_RGB)
-                    self._spots[(i, 'tank')] = pygame.Rect(x + 5, y + 32, bar.right - x, 22)
-                    ready = e.pounce_ready() and not e.jammed
-                    chip = self._chip(screen, bar.right + 10, y + 34, "POUNCE", self.phantom_charges(e)['pounce'],
-                                      self.SPRINT_RGB, ready, self.CARD_TEXT_PX)
-                    self._spots[(i, 'pounce')] = chip.inflate(8, 6)
-                    self._draw_card_moves(screen, i, e, x + 10, y + 62, room)
+                    view = next(v for k, _, v in self._phantom_seats() if k == i)
+                    self._draw_card_moves(screen, i, self.body_of(i), view, x + 10, y + 34, room)
                 elif not seat.out:
                     p = seat.player
                     lw = self._card_word(screen, "PIPS", x + 10, 0, mine, mid=y + 44)
@@ -1104,11 +1084,16 @@ def build(pa):
                 gfx.blit(screen, text_surface(whose, 32, colour), (x, y))
                 y += 48
                 wide = max((glyphs.row_width(pa, keys, 30) for keys, _, _ in rows), default=0)
+                marks = {name: (move, rgb) for move, (name, rgb) in hands_view.NAMES.items()} if x == menu.MENU_LEFT and len(sides) > 1 else {}
                 for keys, move, does in rows:
                     gfx.rect(screen, colour, (x, y + 4, 4, self.PAGE_ROW_H - 12))
                     glyphs.draw_row(pa, screen, keys, x + 18, y + 8, 30)
-                    gfx.blit(screen, text_surface(move, self.PAGE_TEXT_PX + 2, (255, 255, 255)), (x + 36 + wide, y))
-                    gfx.blit(screen, text_surface(does, TEXT_MIN_PX, (180, 186, 212)), (x + 36 + wide, y + 25))
+                    at = x + 36 + wide
+                    if move in marks:                   # as it is on its card, and over its head
+                        hud.blit_centred(screen, hud.badge(marks[move][0], 36, marks[move][1], False), (at + 18, y + 23))
+                        at += 50
+                    gfx.blit(screen, text_surface(move, self.PAGE_TEXT_PX + 2, (255, 255, 255)), (at, y))
+                    gfx.blit(screen, text_surface(does, TEXT_MIN_PX, (180, 186, 212)), (at, y + 25))
                     y += self.PAGE_ROW_H
                 if last:
                     gfx.blit(screen, text_surface(last, TEXT_MIN_PX, (215, 215, 230)), (x, y + 10))
@@ -1667,9 +1652,9 @@ def build_net(pa, lobby=None):
                     self.end_round()
                 return
             if self.vs == PLAYING:
-                keys = self._take_latched(self.input.game_keys(pygame.key.get_pressed()))
+                keys = self.input.game_keys(pygame.key.get_pressed())       # (which device was used is kept, too)
                 if self.sim.seats[self.net.seat].role == pa.Seat.PHANTOM:
-                    keys = pa.merged_keys(keys, pa.ActionKeys(self.eye_keys(self.net.seat)))
+                    keys = self._take_latched(pa.ActionKeys({k for d in self._devices() for k in self.phantom_keys(d)}))
                 bits = 0 if self.paused else netplay.mask(keys)
                 if self._viewing():                     # VIEW held: A B X Y are chat's
                     bits &= netplay.mask(game_keys_of(netplay.KEYS[1], netplay.KEYS[2]))

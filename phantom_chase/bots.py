@@ -16,18 +16,17 @@ from collections import deque
 
 import pygame
 
-from phantom_chase.tuning import (BLASTER_BURST_HOLD_FRAMES, BLASTER_POINT_BLANK_PX, BLASTER_ROUND_GAP_FRAMES, DASH_CHAIN_FRAMES, DOWNDRAFT_FRAMES, SUPER_CHARGE, VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, VERSUS_EYE_SPEED,
-                                  VERSUS_EDGE_PX, VERSUS_STRIKE_COST, VERSUS_STRIKE_RADIUS, VERSUS_STRIKE_TELL_FRAMES,
-                                  VERSUS_EYE_MARGIN, VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES)
-from phantom_chase.screen import WIDTH
+from phantom_chase import hands
+from phantom_chase.hands import FLUSH, gap_ahead, ground_under, wall_ahead
+from phantom_chase.tuning import (BLASTER_BURST_HOLD_FRAMES, BLASTER_POINT_BLANK_PX, BLASTER_ROUND_GAP_FRAMES, DASH_CHAIN_FRAMES,
+                                  DOWNDRAFT_FRAMES, HUNT_DASH_REACH_PX, HUNT_RISE_FRAMES, HUNT_SHOT_CUE_PX, SUPER_CHARGE, VERSUS_EDGE_PX)
 
 LEVELS = ('easy', 'normal', 'hard')
 LEVEL_NAMES = {'easy': "EASY", 'normal': "NORMAL", 'hard': "HARD"}
 
 JUMP, BACK, DASH, SHOOT, BOMB, CALL = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f,
                                        pygame.K_q, pygame.K_b)
-WALL, STRIKE, BLINK = SHOOT, CALL, BOMB             # a Phantom's casts are on those buttons
-EYE_LEFT, EYE_RIGHT, EYE_UP, EYE_DOWN = pygame.K_j, pygame.K_l, pygame.K_i, pygame.K_k
+KEY = {move: codes[0] for move, codes in hands.KEYS.items()}        # a Phantom's
 TAP, REST = 2, 2                    # frames a tapped key is held, and let go after it
 
 # ---- what a runner bot is, by level -------------------------------------------------------------
@@ -39,11 +38,10 @@ RUNNER = {
 }
 # ---- and a Phantom bot ----------------------------------------------------------------------------
 PHANTOM = {
-    #          thinks every  pounces from-to (px)  casts (a think)  aims off by (px)  sprints from (px)
-    #          and, left far behind, blinks back into it (a think)
-    'easy':   dict(think=20, pounce=(80, 120), cast=0.08, aim=140, sprint_at=600, catch_up=0.15),
-    'normal': dict(think=7, pounce=(60, 200), cast=0.2, aim=60, sprint_at=340, catch_up=0.5),
-    'hard':   dict(think=2, pounce=(50, 250), cast=0.5, aim=12, sprint_at=260, catch_up=0.9),
+    #          sees them late  between tricks  dashes at one who can dash clear (a frame)  the tricks it knows
+    'easy':   dict(reaction=26, think=420, rash=0.02, knows=('rage', 'stealth')),
+    'normal': dict(reaction=14, think=200, rash=0.005, knows=('rage', 'stealth', 'phase_shift', 'split')),
+    'hard':   dict(reaction=7, think=70, rash=0.0, knows=('rage', 'stealth', 'phase_shift', 'split', 'ambush')),
 }
 
 
@@ -87,44 +85,7 @@ class _Fingers:
         return out
 
 
-# ---- what a runner can see ------------------------------------------------------------------------
-HORIZON = 400.0
-
-
-def _ground_under(platforms, x, y, below=900):
-    return any(p.x <= x <= p.x + p.width and y - 1 <= p.y <= y + below for p in platforms)
-
-
-def gap_ahead(p, platforms):
-    """How far ahead the footing at the runner's height runs out (HORIZON: it does not)."""
-    x = p.world_x
-    tops = [r for r in platforms if r.x + r.width >= x and r.x <= x + HORIZON and p.y - 40 <= r.y <= p.y + 120]
-    d = 20.0
-    while d <= HORIZON:
-        if not any(r.x <= x + d <= r.x + r.width for r in tops):
-            return d
-        d += 20.0
-    return HORIZON
-
-
-FLUSH = 6.0                         # a face this far behind the runner's front is one they are pressed on
-
-
-def wall_ahead(p, platforms, obstacles):
-    """How far ahead the nearest thing is that the runner's body would run into: 0 for one it is
-    already pressed against, which the collision leaves a fraction of a pixel behind its front --
-    unseen, a bot stood at a bulkhead's step with both its jumps until the screen left it."""
-    front = p.world_x + p.width / 2
-    top, bottom = p.y - p.height, p.y
-    best = HORIZON
-    rects = [pygame.Rect(int(r.x), int(r.y), int(r.width), int(r.height)) for r in platforms]
-    rects += [o.get_rect() for o in obstacles if o.active and o.otype in ('barrier', 'hazard')]
-    for r in rects:
-        if front - FLUSH <= r.left <= front + HORIZON and r.bottom > top + 1 and r.top < bottom - 1:
-            best = min(best, max(0.0, r.left - front))
-    return best
-
-
+# ---- what a runner can see (and hands.py: gap_ahead, wall_ahead) ----------------------------------
 def bulkhead_ahead(p, obstacles, within):
     """A bulkhead's step (a barrier Breakthrough smashes) at most *within* ahead, in the runner's way."""
     front = p.world_x + p.width / 2
@@ -147,7 +108,7 @@ class RunnerBot:
     EDGE_LAST_PX = 50               # ...and this near, tired or not
     CAUGHT_PX = 90                  # the Phantom this close behind: the Reversal, if it is full
     SMASH_PX = 70                   # a bulkhead this near: Breakthrough
-    DODGE_BASE, DODGE_KIT = 0.25, 0.6   # a cast it reads is dodged this often, and more with its kit
+    DODGE_BASE, DODGE_KIT = 0.25, 0.6   # a mark it reads is dodged this often, and more with its kit
     TRAP_CHANCE = 0.03                  # a trap in hand is thrown this often a frame, with all its kit
     VENT_BASE = 0.3                     # a vent that would turn on the Phantom is ridden this often, all of them with all its kit
 
@@ -160,7 +121,7 @@ class RunnerBot:
         self._seen = deque(maxlen=self.t['reaction'] + 1)
         self._blind = 0                     # frames it has missed what is coming
         self._trap_frames = 0
-        self._reads = {}                    # a Phantom's cast seen: whether this bot dodges it
+        self._reads = {}                    # a Phase Shift's mark seen: whether this bot dodges it
         self._vents = {}                    # a vent come to (by its x): whether this bot rides it
         self._frame = None
 
@@ -198,7 +159,7 @@ class RunnerBot:
                 self._blind = 20
             else:
                 fingers.tap(JUMP, 10)
-        nothing_under = not _ground_under(sim.world.platforms, p.world_x, p.y)
+        nothing_under = not ground_under(sim.world.platforms, p.world_x, p.y)
         pressed_on = wall_ahead(p, sim.world.platforms, sim.world.obstacles) < 2
         if not p.on_ground and p.vy > 0 and nothing_under:
             if p.jumps_left > 0:
@@ -214,24 +175,9 @@ class RunnerBot:
                 and rng.random() < t['kit']):
             fingers.tap(CALL)
 
-        # what the Phantom's player has cast: out of a strike's ring, away from a blink's outline
-        # -- each read once: whether it is dodged is decided when it is first seen, not rolled
-        # every frame, which made a NORMAL bot dodge all but 4 of 28 strikes
         for e in (sim.phantoms() if hasattr(sim, 'phantoms') else ()):
-            for h in getattr(e, 'haunts', ()):
-                key = (h['kind'], round(h['x']), round(h['y']))
-                if key not in self._reads:
-                    self._reads[key] = rng.random() < self.DODGE_BASE + self.DODGE_KIT * t['kit']
-                if not self._reads[key]:
-                    continue
-                near = abs(h['x'] - p.world_x)
-                soon = h['frames'] < 10 + t['reaction']
-                if h['kind'] == 'strike' and near < VERSUS_STRIKE_RADIUS + 30 and soon:
-                    fingers.tap(DASH)
-                elif h['kind'] == 'blink' and 0 < h['x'] - p.world_x < 160 and soon:
-                    fingers.tap(JUMP, 10)
-            # a Phase Shift's mark ahead: read once like a cast, and held back short of.  Read from
-            # a stream of its own, so a round without one plays out as it always did
+            # a Phase Shift's mark ahead: held back short of.  Read once -- whether it is dodged is decided
+            # as it is first seen -- and from a stream of its own, so a round without one plays out as it did
             due = getattr(e, 'erupt_due', None)
             if due is not None:
                 key = ('mark', round(e.erupt_x), 0)
@@ -329,137 +275,83 @@ class RunnerBot:
 
 
 class PhantomBot:
-    """A Phantom played by the game, with a person's Phantom's moves.  Its body goes on after the
-    nearest runner, back when they are behind it, sprinting from far off, pouncing when it is
-    close, jumping twice to reach them.  Its Eye it keeps ahead of them, where they will be when
-    a cast lands, and casts what its Dread buys: a wall in their way, a strike on them, a blink
-    to just ahead of them."""
+    """A Phantom played by the game, on a person's keys (hands.py).  It goes for the nearest runner as a good player
+    of the HUNT does: DASH once their own is spent or they cannot see it, SHOOT from too near for them to see the
+    shot, the trick for the moment, and up under them out of a PHASE SHIFT.  What is in its way it jumps, and on a
+    laser gate's strip it holds back.  Its level is how late it sees them, how long it thinks between moves, and
+    which of its moves it knows."""
 
     role = 'phantom'
-    PLANS = (('wall', VERSUS_WALL_COST, VERSUS_WALL_TELL_FRAMES, 150, WALL),
-             ('strike', VERSUS_STRIKE_COST, VERSUS_STRIKE_TELL_FRAMES, 0, STRIKE),
-             ('blink', VERSUS_BLINK_COST, VERSUS_BLINK_TELL_FRAMES, 70, BLINK))
-    FAR_PX = 480                    # this far behind the runner it is after, it wants to blink back in
-    JUMP_NEAR_PX = 260              # it jumps up to a runner above it only from this near
-    STRIKE_FROM_PX = 360            # nearer than this, a strike to slow them comes before a wall
-    AIM_GIVE_UP = 90               # frames it will wait for a spot to aim at to come on screen
-    FLEE_DODGE_PX = 130            # hunted: it jumps its hunter only once they are this close...
-    FLEE_HOP_GAP = 90               # ...and not again for this many frames
+    JUMP_AT_PX, EDGE_AT_PX = 80, 60     # a wall, and a pit, this near: it jumps
+    FLEE_PX = 130                       # hunted, a runner this near behind: it dashes away
 
     def __init__(self, level='normal', seed=0):
-        self.level = level
+        self.level, self.seed = level, seed
         self.t = PHANTOM[level]
-        self.seed = seed
         self._rng = random.Random(f"phantom:{level}:{seed}")
         self._fingers = _Fingers()
-        self._think = 0
-        self._sprint = False
-        self._back = False
-        self._plan = None                   # (kind, tell, lead px, key, aim error) it is lining up
-        self._flee_hop = 0                  # hunted: frames before it will jump its hunter again
-        self._aiming = 0                    # frames spent lining up the plan
+        self._seen = deque(maxlen=self.t['reaction'] + 1)
+        self._after = None                  # the runner it is after: what it saw of another is no use
+        self._wait = 0                      # frames before its next trick
         self._frame = None
 
     def __call__(self, sim, seat, body):
         if self._frame is not None and sim.frame < self._frame:
             self.__init__(self.level, self.seed)
         self._frame = sim.frame
-        t, rng, fingers = self.t, self._rng, self._fingers
-        runners = [s.player for s in sim.runners if s.player is not None]
-        if body is None or not runners:
-            return Held(fingers.held())
-        target = min(runners, key=lambda q: abs(q.world_x - body.world_x))
-        if body.fleeing > 0:
-            # hunted, in a runner's Reversal: away from them at a sprint, and one late jump to dodge
-            # a hunter right on it -- it jumped whenever they were within 170 px and bounced the
-            # whole six seconds
-            hunter = body.hunter
-            self._flee_hop = max(0, self._flee_hop - 1)
-            if (hunter is not None and 0 < body.world_x - hunter.world_x < self.FLEE_DODGE_PX and body.on_ground
-                    and not self._flee_hop):
-                fingers.tap(JUMP)
-                self._flee_hop = self.FLEE_HOP_GAP
-            self._plan = None
-            return Held(fingers.held({DASH}))
-        dx, dy = target.world_x - body.world_x, target.y - body.y
-        if self._think > 0:
-            self._think -= 1
-        else:
-            self._think = t['think']
-            self._back = dx < -40
-            self._sprint = dx > t['sprint_at']
-            lo, hi = t['pounce']
-            if (lo < dx < hi and abs(dy) < 50 and body.pounce_ready() and not target.invincible
-                    and fingers.free(DASH)):
-                fingers.tap(DASH)
-            # up to a runner above it, only once it is near them: it jumped at every runner on a
-            # ledge anywhere ahead, 40 times a round, and bounced along the street
-            near = abs(dx) < self.JUMP_NEAR_PX
-            if dy < -70 and body.on_ground and near:
-                fingers.tap(JUMP)
-            elif not body.on_ground and body.vy > 0 and dy < -40 and body.air_jumps > 0 and near:
-                fingers.tap(JUMP)
-            if self._plan is None and not body.stunned and not body.jammed:
-                self._plan = self._choose(body, dx, rng, t)
-        # the Eye: to where the runner will be when the cast lands, and cast once it is there
-        also = set()
-        if self._plan is not None:
-            kind, tell, lead, key, error = self._plan
-            cam = sim.camera.x
-            want_x = target.world_x + target.vx * tell + lead + error - cam
-            want_y = target.y - (target.height / 2 if kind == 'strike' else 0)
-            ex, ey = body.eye
-            reach = VERSUS_EYE_SPEED
-            if want_x < ex - reach: also.add(EYE_LEFT)
-            if want_x > ex + reach: also.add(EYE_RIGHT)
-            if want_y < ey - reach: also.add(EYE_UP)
-            if want_y > ey + reach: also.add(EYE_DOWN)
-            # cast once the Eye is there.  A spot off the screen it waits on, and gives up after a
-            # while: it cast wherever the Eye happened to be, and five strikes in six hit no one
-            reachable = VERSUS_EYE_MARGIN < want_x < WIDTH - VERSUS_EYE_MARGIN
-            self._aiming += 1
-            if reachable and not also & {EYE_LEFT, EYE_RIGHT, EYE_UP, EYE_DOWN}:
-                if fingers.free(key):
-                    fingers.tap(key)
-                self._plan = None
-            elif self._aiming > self.AIM_GIVE_UP:
-                self._plan = None
-        if self._back:
+        t, tap, runners, e = self.t, self._fingers.tap, sim.runners, body
+        if e is None or not runners:
+            return Held(self._fingers.held())
+        p = min((s.player for s in runners), key=lambda q: abs(q.world_x - e.world_x))
+        if p is not self._after:
+            self._after = p
+            self._seen.clear()
+        self._seen.append((p.world_x - e.world_x, e.y - p.y, hands.dash_lit(p), p.invincible > t['reaction'], hands.under(e, p)))
+        gap, up, its_dash, blinking, beneath = self._seen[0]        # seen `reaction` frames late
+        world, also = sim.world, set()
+        coming, edge = wall_ahead(e, world.platforms, world.obstacles), gap_ahead(e, world.platforms)
+        rubble = any(f.armed and 0 < f.left - e.world_x < self.JUMP_AT_PX for f in sim.rubble)
+        if e.on_ground and (coming < self.JUMP_AT_PX or edge < self.EDGE_AT_PX or rubble):
+            tap(JUMP, 14)                           # held, for the height of it
+        elif e.vy > 0 and e.air_jumps and coming < 40:
+            tap(JUMP, 14)                           # short of the top: once more, in the air
+        if any(g.can_open and g.in_zone(e.world_x + e.width / 2) for g in world.lasers):
             also.add(BACK)
-        if self._sprint and fingers.free(DASH):
-            also.add(DASH)
-        return Held(fingers.held(also))
+        self._wait = max(0, self._wait - 1)
+        if e.buried:
+            if e.rise is None:
+                ahead = p.world_x - e.world_x + (p.running_speed() - e.vx) * HUNT_RISE_FRAMES
+                if beneath and not blinking:
+                    tap(KEY['phase_shift'])
+                elif ahead < 0:
+                    also.add(BACK)                  # past them: hung back
+            return Held(self._fingers.held(also))
+        if e.fleeing > 0:
+            if gap > -self.FLEE_PX:
+                tap(KEY['dash'])                    # their Reversal: away from it
+        elif e.ambushing:
+            if up > 20 and -170 < gap < 0 and e.on_ground:
+                tap(JUMP, 10)                       # they jump it: up with them
+        elif not e.pouncing and not e.telegraph and not blinking and gap > 0:
+            self._strike(e, p, gap, up, its_dash, tap)
+        return Held(self._fingers.held(also))
 
-    def _choose(self, body, dx, rng, t):
-        """What to line up this think, or None.  Left far behind -- held at the screen's edge,
-        where it spent a third of every round out of the chase -- it blinks back in, and saves its
-        Dread for that rather than spend it on walls it is too far back to use."""
-        can_blink = body.dread >= VERSUS_BLINK_COST and body.blink_ready()
-        if dx > self.FAR_PX:
-            if can_blink and rng.random() < t['catch_up']:
-                return self._plan_of('blink', rng, t)
-            if body.blink_ready():
-                return None                                 # saving up for it
-        if rng.random() >= t['cast']:
-            return None
-        # By how far off it is, as a player plays it: in reach of a strike, the strike, which slows
-        # them for the pounce; further, a wall in their way to make up the ground; a blink once
-        # it is far enough to be worth one.  It picked one of the three at random.
-        if dx <= 0:
-            return None
-        order = ('strike', 'wall') if dx < self.STRIKE_FROM_PX else ('wall', 'strike')
-        if can_blink and dx > 260:
-            order = ('blink',) + order
-        for kind in order:
-            cost = next(p[1] for p in self.PLANS if p[0] == kind)
-            if body.dread >= cost:
-                return self._plan_of(kind, rng, t)
-        return None
-
-    def _plan_of(self, kind, rng, t):
-        _, _, tell, lead, key = next(p for p in self.PLANS if p[0] == kind)
-        self._aiming = 0
-        return (kind, tell, lead, key, rng.uniform(-t['aim'], t['aim']))
+    def _strike(self, e, p, gap, up, its_dash, tap):
+        """Something to do to the runner it is after, *gap* ahead."""
+        t, rng = self.t, self._rng
+        level = abs(up) < 50
+        if level and 30 < gap < HUNT_DASH_REACH_PX and (not its_dash or hands.unseen(e) or rng.random() < t['rash']):
+            tap(KEY['dash'])
+        elif level and 30 < gap < HUNT_SHOT_CUE_PX:
+            tap(KEY['shoot'])
+        if self._wait:
+            return
+        order = (('rage', 'split', 'phase_shift', 'stealth') if gap > 300 else ('stealth', 'split', 'rage') if its_dash
+                 else ('ambush', 'phase_shift', 'rage'))
+        move = next((m for m in order if m in t['knows'] and hands.ready(e, m)), None)
+        if move is not None:
+            tap(KEY[move])
+            self._wait = round(t['think'] * rng.uniform(0.6, 1.4))
 
 
 def make(role, level, seed):

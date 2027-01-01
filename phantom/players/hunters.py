@@ -17,7 +17,7 @@ from collections import deque
 
 import pygame
 
-from phantom_chase import bots, hunt
+from phantom_chase import bots, hands, hunt
 from phantom_chase.tuning import HUNT_DASH_REACH_PX, HUNT_RISE_FRAMES, HUNT_SHOT_CUE_PX
 
 NAMES = ('idle', 'runner', 'mash', 'dasher', 'shooter', 'lit', 'cued', 'hunter')
@@ -49,9 +49,9 @@ class Hunter:
                           hunt.aiming(p), hunt.cue(e, p), hunt.under(e, p)))
         gap, up, its_dash, blinking, aimed, cue, beneath = self.seen[0]
         # what is in its way: seen as it comes, and jumped
-        coming = bots.wall_ahead(e, world.platforms, world.obstacles)
+        coming = hands.wall_ahead(e, world.platforms, world.obstacles)
         field = next((f for f in sim.rubble if f.armed and 0 < f.left - e.world_x < 70), None)
-        if e.on_ground and (coming < 80 or field is not None or bots.gap_ahead(e, world.platforms) < 60):
+        if e.on_ground and (coming < 80 or field is not None or hands.gap_ahead(e, world.platforms) < 60):
             tap(JUMP, 14)                               # held, for the height of it
         elif e.vy > 0 and e.air_jumps and coming < 40:
             tap(JUMP, 14)                               # short of the top: once more, in the air

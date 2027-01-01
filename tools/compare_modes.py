@@ -96,7 +96,7 @@ def play(job):
         if p is not body:
             body, was = p, {}
         now = dict(dashes=p.dash_timer > 0, stag=e.stunned > 0,
-                   act=e.current_ability is not None or e.telegraph is not None or e.shot_charge > 0 or e.pounce_tell > 0)
+                   act=e.current_ability is not None or e.telegraph is not None or e.shot_charge > 0)
         hit = bool(was) and p.health < was['health'] and str(p.last_hurt_by).startswith('phantom')
         n['hits'] += hit
         n['staggers'] += now['stag'] and not was.get('stag') and not hit

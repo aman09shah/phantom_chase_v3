@@ -5,7 +5,7 @@ import os
 import pytest
 
 from phantom.headless import game
-from phantom_chase import versus, versus_game
+from phantom_chase import hands, hands_view, versus, versus_game
 from phantom_chase.versus_game import INTRO, INTRO_S, KEYBOARD, LOBBY, MATCH_OVER, PLAYING, ROUND_OVER
 
 pg = game.pygame
@@ -126,7 +126,7 @@ def test_every_runner_plays_maxed_out_in_their_own_colour(g):
     assert [s.player.skin_color for s in runners] == ['pink', 'gold']
     for seat in runners:
         assert seat.player.can_trap and seat.player.aero_dash and seat.player.can_super
-        assert seat.player.max_health > game.Player(0, 0).max_health
+        assert seat.player.health == versus.pips(2, 1)
 
 
 def test_each_round_is_a_new_street_and_the_same_street_for_everyone_in_it(g):
@@ -622,8 +622,8 @@ def test_the_round_s_page_shows_each_side_s_buttons_on_the_devices_they_hold(g):
     assert g.lobby.devices[g.match.phantom_seats()[0]] == 7                     # the first round's Phantom is on the pad
     (_, _, phantom, _), (_, _, runners, _) = g.intro_rows()
     keys = {move: shown for shown, move, _ in phantom + runners}
-    assert keys['POUNCE'] == [('pad', g.input.pad_bindings['dash'], 'xbox')] and keys['AIM ITS EYE'] == [('pad', 'rs', 'xbox')]
-    assert keys['BLINK'] == [('pad', game.SUPER_PAD, 'xbox')]
+    controls = g.pad_controls()
+    assert {name: shown for shown, name, _ in phantom} == {name: [('pad', controls[move][0], 'xbox')] for move, (name, _) in hands_view.NAMES.items()}
     assert keys['REVERSAL'] == [('key', game.key_label(game.SUPER_KEY).upper())]            # the runner has the keyboard
     assert len(keys['TRAP']) == 2
 
@@ -660,72 +660,60 @@ def test_the_match_s_card_breaks_the_screen_afresh_each_match_and_lists_the_winn
     assert won == f"{g.player_name(1)} WINS" and [p for _, p, _ in rows] == [4, 2, 1]
 
 
-def test_the_phantom_s_card_lights_each_cast_there_is_dread_for(g):
-    _join(g, 7, KEYBOARD)
-    g.start_match()
-    e = g.sim.enemy
-    e.dread = game.VERSUS_DREAD_MAX
-    assert g.phantom_moves(e) == {'pounce': True, 'wall': True, 'strike': True, 'blink': True}
-    e.dread = game.VERSUS_WALL_COST
-    ready = g.phantom_moves(e)
-    assert ready['wall'] and not ready['strike'] and not ready['blink']
-    e.pounce_cooldown = 50
-    assert not g.phantom_moves(e)['pounce']
-    g.draw()
+# ---- the Phantom is HUNT's (Aman, 1 January) ----------------------------------------------------
 
-
-def test_a_pad_s_right_stick_and_the_keyboard_s_ijkl_move_their_own_phantom_s_eye(g, monkeypatch):
+@pytest.mark.parametrize('bound', [{}, {'dash': 'lb', 'shoot': 'y'}])
+@pytest.mark.parametrize('move', hands.MOVES)
+def test_each_of_its_moves_is_on_a_button_of_its_own_on_its_player_s_own_device(g, monkeypatch, move, bound):
+    """One press is that move and no other, whatever the player has bound; and a runner's pad is a runner's."""
+    g.input.pad_bindings.update(bound)
     _join(g, 7, KEYBOARD)
     g.start_match()                                             # round 1: P1, on the pad, is the Phantom
-    g.vs = PLAYING
-    left, right, up, down = game.EYE_KEYS
-    g.input.joysticks[7].axes[2] = 1.0                          # right stick, pushed right
-    assert g.eye_keys(0, 7) == {right}
-    assert g.eye_keys(1, KEYBOARD) == set()
-    x = g.sim.enemy.eye[0]
+    monkeypatch.setattr(game.pad.PadDevice, 'held',
+                        lambda self, control: control == g.pad_controls()[move][0])
     monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys())
-    g.update(STEP)
-    assert g.sim.enemy.eye[0] == x + game.VERSUS_EYE_SPEED
-    g.input.joysticks[7].axes[2] = 0.0
-    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys({up: True}))
-    assert g.eye_keys(1, KEYBOARD) == {up}
+    mine, theirs = g.seat_keys()
+    assert hands.Pad.read(mine).asked == {move}
+    assert not any(theirs[k] for k in game.SIM_KEYS)
+    monkeypatch.setattr(game.pad.PadDevice, 'held', lambda self, control: False)
+    g.match.round = 1
+    g.start_round()                                             # round 2: P2, on the keyboard
+    key = g.key_controls().get(move) or g.input.bindings[move]
+    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys({key: True}))
+    assert hands.Pad.read(g.seat_keys()[1]).asked == {move}
 
 
-def test_the_mouse_once_moved_draws_the_keyboard_s_eye_to_it(g, monkeypatch):
-    _join(g, KEYBOARD, 7)
-    g.start_match()
-    g.vs = PLAYING
-    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys())
-    left, right, up, down = game.EYE_KEYS
-    eye = g.sim.enemy.eye
-    where = [(int(eye[0]), int(eye[1]))]
-    monkeypatch.setattr(game, 'mouse_pos', lambda: where[0])
-    assert g.eye_keys(0, KEYBOARD) == set()                     # it has not moved: the Eye stays
-    where[0] = (int(eye[0]) + 200, int(eye[1]) - 200)
-    assert g.eye_keys(0, KEYBOARD) == {right, up}
-    for _ in range(40):
-        g.update(STEP)
-    assert abs(eye[0] - where[0][0]) <= game.VERSUS_EYE_SPEED and abs(eye[1] - where[0][1]) <= game.VERSUS_EYE_SPEED
-
-
-def test_the_eye_and_what_it_has_cast_are_drawn(g):
+def test_what_only_its_player_needs_is_shown_only_for_a_phantom_played_here(g, monkeypatch):
+    """Over a bot's Phantom there is no button to press; in STEALTH nothing over its head gives it away."""
+    marked, real = [], hands_view.draw_ready
+    monkeypatch.setattr(hands_view, 'draw_ready', lambda *a, **k: marked.append(1) or real(*a, **k))
     _join(g, 7, KEYBOARD)
     g.start_match()
     g.vs = PLAYING
-    e = g.sim.enemy
-    e.pilot = game.PhantomPad()
-    for kind, tell in (('wall', game.VERSUS_WALL_TELL_FRAMES), ('strike', game.VERSUS_STRIKE_TELL_FRAMES),
-                       ('blink', game.VERSUS_BLINK_TELL_FRAMES)):
-        e.haunts.append({'kind': kind, 'x': e.world_x + 300, 'y': game.GROUND_Y - 30.0, 'frames': tell // 2,
-                         'tell': tell})
-    drawn = []
-    real = game.gfx.circle
-    game.gfx.circle = lambda *a, **k: drawn.append(a) or real(*a, **k)
-    try:
-        g.draw()
-    finally:
-        game.gfx.circle = real
-    assert len(drawn) >= 5                                      # the Eye's rings and the strike's
+    g.draw()
+    assert marked and any("PHANTOM" in str(i) for i in ("PHANTOM",))
+    tags = len(g.tag_layout(0))
+    g.sim.enemy.current_ability = 'stealth'
+    marked.clear()
+    g.draw()
+    assert not marked and len(g.tag_layout(0)) == tags - 1
+    g.sim.enemy.current_ability = None
+    monkeypatch.setattr(g, 'slot_level', lambda i: 'easy')
+    g.draw()
+    assert not marked
+
+
+def test_a_runner_who_loses_a_pip_has_how_many_are_left_over_their_head(g, monkeypatch):
+    _join(g, 7, KEYBOARD)
+    g.start_match()
+    g.vs = PLAYING
+    g.draw()
+    said = _words(g, monkeypatch)
+    p = g.sim.seats[1].player
+    p.health -= 1
+    g.sim.frame += 1
+    g.draw()
+    assert any(f"{p.health} LEFT" in s for s in said), said
 
 
 # ---- bots in the lobby (Aman, 11 November) -----------------------------------------------------
@@ -855,7 +843,7 @@ def test_the_room_s_bot_phantom_has_its_own_colour_and_its_intro_names_no_phanto
     g.start_match()
     assert g.colour(4) == versus_game.RGB[4] and g.player_name(4) == "BOT"
     ((whose, _, rows, last),) = g.intro_rows()                 # nobody in the room plays it
-    assert whose == "THE RUNNERS" and "SURVIVE IT" in last and "POUNCE" not in [move for _, move, _ in rows]
+    assert whose.startswith("THE RUNNERS") and "SURVIVE IT" in last and "AMBUSH" not in [move for _, move, _ in rows]
     g.draw()
     g.vs = PLAYING
     g.draw()
@@ -1125,13 +1113,14 @@ def test_the_phantom_is_drawn_over_the_round_s_end_not_left_mid_blink(g, monkeyp
     assert blits
 
 
-@pytest.mark.parametrize("players", [2, 3, 4])
+@pytest.mark.parametrize("players", [2, 3, 4, 5])
 def test_every_part_of_every_card_fits_inside_it(g, players):
     """Each card names its bars, shows each move's charge and says how it scores: with four
     players the cards are narrowest, and nothing on one may spill past its edge."""
     devices = [KEYBOARD, 7, 8, 9][:players]
     g.input.joysticks[9] = FakePad()
     _join(g, *devices)
+    g.bot_phantom = 'easy' if players == 5 else None
     g.start_match()
     for _ in range(int(versus_game.INTRO_S * 60) + 5):
         g.update(STEP)
@@ -1140,7 +1129,8 @@ def test_every_part_of_every_card_fits_inside_it(g, players):
             seat.super_charge = game.SUPER_CHARGE // 2          # the Reversal's chip part-filled
     g.draw()
     names = {name for (_, name) in g._spots}
-    assert {'tank', 'pounce', 'dread', 'pips', 'points', 'chip REVERSAL', 'chip BLINK'} <= names
+    assert {*hands.MOVES, 'pips', 'points', 'chip DASH', 'chip TRAP'} <= names
+    assert ('chip REVERSAL' in names) == (players < 5)            # five cards have no room for it all
     for (i, name), rect in g._spots.items():
         x, y = g.card_origin(i)
         card = pg.Rect(x, y, g.card_width(), g.CARD_H)

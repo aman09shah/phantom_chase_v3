@@ -1,283 +1,155 @@
-"""A person's Phantom (Aman, 11 November: playing it was "absolutely boring", then "rethink the
-playable phantom controls and actions").
+"""A person's Phantom in a VERSUS room.
 
-It is two things in one hand.  Its BODY runs on by itself, turns back, jumps twice, sprints on a
-held DASH and pounces on a tap of it.  Its EYE is a reticle the player moves over the street
-ahead, and three powers are cast where it is, paid for from DREAD, which fills by itself and
-when a strike lands: a WALL raised there, a STRIKE from the sky there, and a BLINK of the body to
-there -- each after a tell the runners can read.  (Research: Crawl's ghosts act through the room,
-Runbow's ColourMaster through the level, Rayman's Murfy "manages the flow of the stage".)"""
+It is HUNT's (Aman, 1 January: "in versus why is the phantom gameplay different than the hunt?"): the same seven
+moves on the same keys, stepped by the same code (phantom_chase/hands.py), which tests/test_hunt.py tests.  Here is
+what only a room has: more than one runner to be after, and more than one Phantom, each with moves of its own."""
 
-import pygame
 import pytest
 
 from phantom.headless import game
 from phantom.nulls import NO_KEYS, Keys
 from phantom.runner import make_sim
+from phantom_chase import hands, versus
+from phantom_chase.tuning import (HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_GONE_FRAMES, HUNT_DASH_COOLDOWN, HUNT_FEAT_POWER, HUNT_POWER,
+                                  HUNT_POWER_PIP, HUNT_TRICK_TELL_FRAMES, PILOT_JAM_FRAMES)
 
 Seat = game.Seat
 MAXED = {'shoot': 3, 'dash': 3, 'double_jump': 3, 'trap': 3, 'super': 1}
-DASH, JUMP, BACK = pygame.K_LSHIFT, pygame.K_SPACE, pygame.K_LEFT
-WALL, STRIKE, BLINK = pygame.K_f, game.BREAKTHROUGH_KEY, game.SUPER_KEY
-EYE_LEFT, EYE_RIGHT, EYE_UP, EYE_DOWN = game.EYE_KEYS
+KEY = {move: codes[0] for move, codes in hands.KEYS.items()}
 
 
-@pytest.fixture
-def sim():
-    s = make_sim().reset(seed=12, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, dict(MAXED))])
-    s.god = True
-    w = s.world                                         # a bare street
+def room(runners=1, phantoms=1, far=2000):
+    """A bare street, the runners *far* ahead of the Phantoms, whose moves are all back."""
+    s = make_sim()
+    s.rules = versus.VersusRules()
+    s.reset(seed=12, seats=[Seat(Seat.PHANTOM) for _ in range(phantoms)] + [Seat(Seat.RUNNER, dict(MAXED)) for _ in range(runners)])
+    s.rules.open(s)
+    s.calendar = False
+    w = s.world
     w.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
     for name in ('gaps', 'obstacles', 'pads', 'vents', 'coins', 'powerups', 'lasers'):
         getattr(w, name)[:] = []
     w.update = lambda *a, **k: None
-    s.runners[0].player.world_x = s.enemy.world_x + 2000    # far off: nothing is caught
+    for e in s.pilot_bodies():
+        e.cool, e.power = dict.fromkeys(e.cool, 0), HUNT_POWER
+        for k, seat in enumerate(s.runners):
+            seat.player.world_x = e.world_x + far + 60 * k
     return s
 
 
-def step(sim, *held, n=1, runner=NO_KEYS):
+def press(sim, *moves, by=0):
+    keys = [NO_KEYS] * len(sim.seats)
+    keys[by] = Keys({KEY[m] for m in moves})
+    sim.step(1 / 60, keys)
+
+
+def wait(sim, n=1):
     for _ in range(n):
-        sim.step(1 / 60, [Keys(set(held)), runner])
+        sim.step(1 / 60, [NO_KEYS] * len(sim.seats))
 
 
-def tap(sim, key):
-    step(sim, key)
-    step(sim)
+def caught(sim, e, p):
+    """*e* put on top of *p*: whether it cost them a pip."""
+    had = p.health
+    p.invincible, e.attack_cooldown, e.stunned = 0, 0, 0
+    e.world_x, e.y = p.world_x, p.y
+    wait(sim)
+    return p.health == had - 1
 
 
-# ---- the body --------------------------------------------------------------------------------------
+DID = {'dash': lambda sim, e: e.pouncing > 0, 'shoot': lambda sim, e: bool(e.fireballs),
+       'stealth': lambda sim, e: e.current_ability == 'stealth', 'rage': lambda sim, e: e.rage_active,
+       'phase_shift': lambda sim, e: e.buried, 'ambush': lambda sim, e: e.ambushing > 0, 'split': lambda sim, e: sim.echo is not None}
 
-def test_a_tap_of_dash_pounces_after_a_tell(sim):
+
+@pytest.mark.parametrize('move', hands.MOVES)
+def test_every_one_of_hunt_s_moves_is_on_its_key_in_a_room(move):
+    sim = room()
     e = sim.enemy
-    step(sim, n=30)
-    run = abs(e.vx)
-    step(sim, DASH)
-    step(sim)
-    assert e.pounce_tell > 0                                    # it crouches first: the tell
-    step(sim, n=game.VERSUS_POUNCE_TELL_FRAMES + 3)
-    assert e.vx > run * 2 and e.pouncing > 0
+    wait(sim, 2)
+    assert hands.ready(e, move)
+    press(sim, move)
+    did = False
+    for _ in range(HUNT_TRICK_TELL_FRAMES + HUNT_AMBUSH_GONE_FRAMES + 4):
+        did = did or DID[move](sim, e)
+        wait(sim)
+    assert did and not hands.ready(e, move)
 
 
-def test_a_pounce_waits_on_its_cooldown(sim):
+def test_two_phantoms_have_a_set_of_moves_each():
+    sim = room(runners=2, phantoms=2)
+    e, r = sim.pilot_bodies()
+    press(sim, 'dash', 'rage', by=1)
+    wait(sim, HUNT_TRICK_TELL_FRAMES + 2)
+    assert r.rage_active and not e.rage_active
+    assert r.pounce_cooldown > HUNT_DASH_COOLDOWN / 2 and hands.ready(e, 'dash') and hands.ready(e, 'rage')
+
+
+def test_a_pip_fills_the_meter_of_the_phantom_that_took_it_and_more_out_of_an_ability():
+    sim = room(runners=2, phantoms=2)
+    e, r = sim.pilot_bodies()
+    a, b = (seat.player for seat in sim.runners)
+    b.world_x = a.world_x + 400
+    e.power = r.power = 0
+    assert caught(sim, r, b)
+    assert (e.power, r.power) == (0, HUNT_POWER_PIP)
+    assert ('hit', 3) in sim.rules.events
+    r.world_x = a.world_x - 1500                        # and off: the rest is the first one's
+    b.world_x = a.world_x + 900
+    press(sim, 'stealth')
+    wait(sim, HUNT_TRICK_TELL_FRAMES + 2)
+    assert hands.unseen(e) and caught(sim, e, a)
+    assert (e.power, r.power) == (HUNT_FEAT_POWER, HUNT_POWER_PIP)
+
+
+def test_a_split_waits_while_the_other_phantom_s_is_out():
+    """There is one second Phantom on a street: taken from its owner, both meters would have bought one."""
+    sim = room(runners=2, phantoms=2)
+    e, r = sim.pilot_bodies()
+    press(sim, 'split')
+    wait(sim)
+    assert sim.echo is not None and sim.echo.split_from is e and e.power < HUNT_POWER
+    press(sim, 'split', by=1)
+    wait(sim)
+    assert sim.echo.split_from is e and r.power == HUNT_POWER
+
+
+def test_an_ambush_comes_out_ahead_of_the_runner_it_was_called_on():
+    """A runner who comes nearer while it is gone does not draw it off them."""
+    sim = room(runners=2, far=500)
     e = sim.enemy
-    step(sim, DASH)
-    step(sim, n=game.VERSUS_POUNCE_TELL_FRAMES + game.VERSUS_POUNCE_FRAMES + 2)
-    assert not e.pounce_ready()
-    step(sim, DASH)
-    assert e.pounce_tell == 0
-    step(sim, n=int(game.VERSUS_POUNCE_COOLDOWN_S * 60))
-    assert e.pounce_ready()
-
-
-def test_dash_held_on_after_the_pounce_sprints_on_the_tank(sim):
-    e = sim.enemy
-    step(sim, DASH, n=game.VERSUS_POUNCE_TELL_FRAMES + game.VERSUS_POUNCE_FRAMES + 20)
-    assert e.sprint_fuel < game.VERSUS_SPRINT_S * 60
-
-
-def test_it_jumps_twice_and_no_more(sim):
-    e = sim.enemy
-    step(sim, n=10)
-    step(sim, JUMP)
-    step(sim, n=12)
-    assert not e.on_ground
-    step(sim, JUMP)
-    assert e.vy < 0                                             # the second jump, in the air
-    step(sim, n=20)
-    vy = e.vy
-    step(sim, JUMP)
-    assert e.vy >= vy                                           # a third does nothing
-
-
-# ---- the Eye ---------------------------------------------------------------------------------------
-
-def test_the_eye_moves_where_it_is_pushed_and_stays_on_the_screen(sim):
-    e = sim.enemy
-    x, y = e.eye
-    step(sim, EYE_RIGHT, n=5)
-    assert e.eye[0] == x + 5 * game.VERSUS_EYE_SPEED and e.eye[1] == y
-    step(sim, EYE_UP, n=5)
-    assert e.eye[1] == y - 5 * game.VERSUS_EYE_SPEED
-    step(sim, EYE_RIGHT, EYE_DOWN, n=400)
-    assert e.eye[0] <= game.WIDTH and e.eye[1] <= game.GROUND_Y
-    step(sim, EYE_LEFT, EYE_UP, n=400)
-    assert e.eye[0] >= 0 and e.eye[1] >= 0
-
-
-def test_dread_fills_by_itself_up_to_its_most(sim):
-    e = sim.enemy
-    assert e.dread == game.VERSUS_DREAD_START
-    step(sim, n=60)
-    assert e.dread == pytest.approx(game.VERSUS_DREAD_START + game.VERSUS_DREAD_PER_S)
-    step(sim, n=60 * 60)
-    assert e.dread == game.VERSUS_DREAD_MAX
-
-
-# ---- WALL ------------------------------------------------------------------------------------------
-
-def _eye_world(sim):
-    return sim.camera.x + sim.enemy.eye[0], sim.enemy.eye[1]
-
-
-def test_a_wall_is_raised_at_the_eye_after_its_tell_and_costs_dread(sim):
-    e = sim.enemy
-    wx, _ = _eye_world(sim)
-    tap(sim, WALL)
-    assert e.dread < game.VERSUS_DREAD_START and [h['kind'] for h in e.haunts] == ['wall']
-    assert not sim.world.obstacles                              # the tell: nothing solid yet
-    step(sim, n=game.VERSUS_WALL_TELL_FRAMES)
-    walls = [o for o in sim.world.obstacles if o.otype == 'barrier']
-    assert len(walls) == 1 and abs(walls[0].x - wx) < 60 and walls[0].y == game.GROUND_Y
-    assert walls[0].height == game.VERSUS_WALL_H and not e.haunts
-
-
-def test_no_wall_without_the_dread_for_it_or_over_a_pit_or_on_a_runner(sim):
-    e = sim.enemy
-    e.dread = game.VERSUS_WALL_COST - 1
-    tap(sim, WALL)
-    assert not e.haunts
-    e.dread = game.VERSUS_DREAD_MAX
-    sim.world.platforms[:] = []                                 # nothing under the Eye
-    tap(sim, WALL)
-    assert not e.haunts and e.dread == game.VERSUS_DREAD_MAX
-    sim.world.platforms[:] = [game.Platform(-10_000, game.GROUND_Y, 10_000_000, 100)]
-    wx, _ = _eye_world(sim)
-    sim.runners[0].player.world_x = wx + 20                     # a runner stood where it would rise
-    tap(sim, WALL)
-    assert not e.haunts
-
-
-# ---- STRIKE ----------------------------------------------------------------------------------------
-
-def test_a_strike_lands_at_the_eye_after_its_tell_hurting_and_slowing_who_is_under_it(sim):
-    sim.god = False
-    e, seat = sim.enemy, sim.runners[0]
-    p = seat.player
-    for _ in range(40):
-        step(sim)
-    wx, wy = _eye_world(sim)
-    tap(sim, STRIKE)
-    assert [h['kind'] for h in e.haunts] == ['strike']
-    health, dread = p.health, e.dread
-    for _ in range(game.VERSUS_STRIKE_TELL_FRAMES):
-        strike = e.haunts[0] if e.haunts else None
-        if strike:
-            p.world_x, p.y = strike['x'], strike['y'] + p.height / 2      # held under it
-        step(sim)
-    assert p.health == health - 1 and seat.snared > 0
-    assert e.dread > dread                                      # a strike that lands pays Dread back
-
-
-def test_a_strike_is_dashed_through_and_misses_who_has_left(sim):
-    sim.god = False
-    e, seat = sim.enemy, sim.runners[0]
-    p = seat.player
-    tap(sim, STRIKE)
-    health = p.health
-    step(sim, n=game.VERSUS_STRIKE_TELL_FRAMES)                 # the runner is 2000 px off
-    assert p.health == health and seat.snared == 0
-
-
-# ---- BLINK -----------------------------------------------------------------------------------------
-
-def test_a_blink_takes_the_body_to_the_eye_after_its_tell(sim):
-    e = sim.enemy
-    step(sim, EYE_RIGHT, n=20)
-    e.dread = game.VERSUS_DREAD_MAX
-    tap(sim, BLINK)
-    assert [h['kind'] for h in e.haunts] == ['blink']
-    target = e.haunts[0]['x']
-    before = e.world_x
-    step(sim, n=game.VERSUS_BLINK_TELL_FRAMES - 3)
-    assert abs(e.world_x - target) > 200                        # still where it was: the tell
-    step(sim, n=4)
-    assert abs(e.world_x - target) < 40 and e.world_x > before + 200
-    assert e.dread < game.VERSUS_DREAD_MAX
-
-
-def test_a_blink_waits_on_its_cooldown_and_one_at_a_time(sim):
-    e = sim.enemy
-    e.dread = game.VERSUS_DREAD_MAX
-    tap(sim, BLINK)
-    tap(sim, BLINK)
-    assert len(e.haunts) == 1
-    step(sim, n=game.VERSUS_BLINK_TELL_FRAMES)
-    e.dread = game.VERSUS_DREAD_MAX
-    tap(sim, BLINK)
-    assert not e.haunts and not e.blink_ready()
-    step(sim, n=int(game.VERSUS_BLINK_COOLDOWN_S * 60))
-    assert e.blink_ready()
-
-
-def test_stunned_it_casts_nothing(sim):
-    e = sim.enemy
-    e.dread = game.VERSUS_DREAD_MAX
-    e.stunned = 30
-    tap(sim, WALL)
-    tap(sim, STRIKE)
-    tap(sim, BLINK)
-    assert not e.haunts and e.dread == game.VERSUS_DREAD_MAX
-
-
-def test_its_old_tricks_are_gone_and_it_fires_no_shots(sim):
-    e = sim.enemy
-    for key in (WALL, STRIKE, BLINK):
-        tap(sim, key)
-    step(sim, n=120)
-    assert e.current_ability is None and e.telegraph is None and not e.fireballs
+    a, b = (seat.player for seat in sim.runners)
+    b.world_x = a.world_x + 400
+    press(sim, 'ambush')
+    for _ in range(HUNT_AMBUSH_GONE_FRAMES + 1):
+        b.world_x, b.y = e.world_x + 5, a.y - 300
+        wait(sim)
+        if e.ambushing:
+            break
+    assert e.ambushing and abs(e.world_x - a.world_x - HUNT_AMBUSH_AHEAD_PX) < 60
 
 
 def test_the_scripted_phantom_has_none_of_it():
-    s = make_sim().reset(seed=3)
-    e = s.enemy
+    sim = make_sim().reset(seed=3)
     for _ in range(600):
-        s.step(1 / 60, NO_KEYS)
-    assert e.pilot is None and e.pounce_tell == 0 and e.pouncing == 0 and not e.haunts
-    assert e.dread == game.VERSUS_DREAD_START                   # nothing fills what nothing spends
+        sim.step(1 / 60, NO_KEYS)
+    assert sim.enemy.pilot is None and sim.enemy.pouncing == 0
 
 
 # ---- a trap on a person's Phantom ----------------------------------------------------------------
 
-def test_a_trap_spoils_what_it_is_casting_takes_dread_and_jams_it_only_briefly(sim):
-    """Runners' traps kept a person's Phantom jammed, and so unable to cast, for most of a round:
+def test_a_trap_jams_a_person_s_phantom_only_briefly():
+    """Runners' traps kept a person's Phantom jammed, and so without its moves, for most of a round:
     a jam meant for the scripted Phantom's tricks locked a player out of playing."""
+    sim = room()
     e = sim.enemy
-    e.dread = game.VERSUS_DREAD_MAX
-    tap(sim, BLINK)
-    assert e.haunts
-    dread = e.dread
     e.jam(10 * 60)
-    assert not e.haunts                                         # the blink never lands
-    assert e.dread == pytest.approx(dread - game.VERSUS_JAM_DREAD)
-    assert e.jammed == game.VERSUS_JAM_FRAMES < 10 * 60
-    tap(sim, WALL)
-    assert not e.haunts                                         # jammed: nothing is cast
-    step(sim, n=game.VERSUS_JAM_FRAMES)
-    tap(sim, WALL)
-    assert e.haunts
+    assert e.jammed == PILOT_JAM_FRAMES < 10 * 60 and not hands.ready(e, 'rage')
+    wait(sim, PILOT_JAM_FRAMES + 1)
+    assert hands.ready(e, 'rage')
 
 
 def test_the_scripted_phantom_is_jammed_for_as_long_as_ever():
-    s = make_sim().reset(seed=3)
-    s.enemy.jam(10 * 60)
-    assert s.enemy.jammed == 10 * 60
-
-
-def test_arriving_from_a_blink_it_catches_no_one_for_a_moment(sim):
-    """A blink onto a runner was a catch half a second after its outline showed: bots playing the
-    Phantom won nearly every round with it.  It puts the body there; the catch is still to make."""
-    sim.god = False
-    e, p = sim.enemy, sim.runners[0].player
-    e.dread = game.VERSUS_DREAD_MAX
-    tap(sim, BLINK)
-    target = e.haunts[0]
-    health = p.health
-    for _ in range(game.VERSUS_BLINK_TELL_FRAMES + 2):
-        p.world_x, p.y, p.invincible = target['x'], game.GROUND_Y, 0      # stood right where it lands
-        step(sim)
-    assert abs(e.world_x - p.world_x) < 60 and p.health == health
-    assert e.attack_cooldown > 0
-    for _ in range(game.VERSUS_BLINK_ARRIVE_FRAMES + 5):
-        p.world_x, p.invincible = e.world_x, 0
-        step(sim)
-    assert p.health < health                                    # and then it can
+    sim = make_sim().reset(seed=3)
+    sim.enemy.jam(10 * 60)
+    assert sim.enemy.jammed == 10 * 60

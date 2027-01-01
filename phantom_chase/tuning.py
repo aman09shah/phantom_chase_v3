@@ -178,7 +178,7 @@ TRAP_PAYOUT_COINS = 10          # an exposed perfect dash pays this, and refills
 # Sprung, it goes off (Aman, 12 November: the trap "seems quite pointless" -- its jam stopped
 # tricks nobody saw not happen, while the Phantom ran on at the same pace).  The Phantom is
 # thrown back and stunned as well as jammed: the biggest single gap any move opens, on the
-# longest recharge.  A split's echo is burst by it; a person's Phantom is only jammed.
+# longest recharge.  A split's echo is burst by it; a person's Phantom is jammed for less (PILOT_JAM_FRAMES).
 TRAP_BLAST_PX = 400             # thrown back this far: more than the blaster's best stun is worth
 TRAP_BLAST_STUN = 60            # ...and down this long
 TRAP_GRAVITY = GRAVITY          # it falls as everything else in the world does
@@ -994,50 +994,14 @@ VERSUS_EDGE_PX = 0              # a runner wholly past the left edge by this muc
 VERSUS_PHANTOM_EDGE_PX = 70     # the Phantom is never further back than this from the left edge: all of it on screen
 VERSUS_ROUND_S = 75.0           # a round the runners last this long is theirs
 VERSUS_COOP_ROUNDS = 3          # rounds against the room's bot Phantom, everyone running in each
+VERSUS_PIPS = {1: 8, 2: 6, 3: 5, 4: 4}      # each runner's, by how many run from one Phantom: it can be after only one at a time
+VERSUS_PIPS_TEAMS = 11          # ...and in 2 v 2, where a runner can have both Phantoms after them
 VERSUS_SNARE_FRAMES = 60        # a runner hit by another's shot or dash is slowed this long...
 VERSUS_SNARE_PACE = 0.6         # ...to this share of their pace
-VERSUS_SPRINT_S = 3.0           # a person's Phantom sprints this long on a full tank...
-VERSUS_SPRINT_RECHARGE_S = 6.0  # ...which fills from empty in this long, not sprinting
-# A person's Phantom has moves of its own (Aman, 11 November: playing it was boring).
-VERSUS_POUNCE_TELL_FRAMES = 8   # a tap of DASH: it crouches this long (the tell a runner reads)...
-VERSUS_POUNCE_FRAMES = 14       # ...then lunges this long...
-VERSUS_POUNCE_MULT = 3.0        # ...at this many times its pace...
-VERSUS_POUNCE_HOP = -6.0        # ...with a little hop off the ground...
-VERSUS_POUNCE_COOLDOWN_S = 2.5  # ...and can again this long after it lands
-VERSUS_PHANTOM_AIR_JUMPS = 1    # jumps it has in the air: a double jump
-# Its EYE: a reticle the player moves over the street ahead (right stick, mouse, or I J K L),
-# where its powers are cast.  They are paid for from DREAD, which fills by itself and when a
-# strike lands.  (The rethink of 11 November: Rage, Stealth and Phase are gone from a person's
-# Phantom, and so are its shot and the Heli it called in; these take their buttons.)
-VERSUS_EYE_SPEED = 16           # px a frame the Eye moves while it is pushed
-VERSUS_EYE_MARGIN = 30          # ...and how near the screen's edges it goes
-VERSUS_EYE_TOP = 110            # ...and its top, under the cards
-VERSUS_DREAD_MAX = 100
-VERSUS_DREAD_START = 50
-VERSUS_DREAD_PER_S = 10         # filled by itself: a wall every 2.5 s, if nothing else is bought
-VERSUS_DREAD_HIT = 20           # ...and by a strike that lands on a runner
-# WALL (SHOOT): a wall raised where the Eye is, on whatever ground is under it
-VERSUS_WALL_COST = 25
-VERSUS_WALL_TELL_FRAMES = 36    # its outline rises this long first: what a runner reads
-VERSUS_WALL_W = 50
-VERSUS_WALL_H = 80              # taller than a street wall: a good jump, or a second one
-VERSUS_WALL_CLEAR_PX = 120      # never this near a runner when it is asked for
-# STRIKE (B): a bolt from the sky where the Eye is; who is under it loses a pip and is slowed
-VERSUS_STRIKE_COST = 35
-VERSUS_STRIKE_TELL_FRAMES = 42  # its ring closes this long first
-VERSUS_STRIKE_RADIUS = 85
-VERSUS_STRIKE_DAMAGE = 1
-VERSUS_STRIKE_SNARE_FRAMES = 60
-# BLINK (SUPER): the body goes to where the Eye was when it was asked for
-VERSUS_BLINK_COST = 50
-VERSUS_BLINK_TELL_FRAMES = 30   # its outline stands there this long first: where it will be
-VERSUS_BLINK_COOLDOWN_S = 4.0
-VERSUS_BLINK_ARRIVE_FRAMES = 30 # arrived, it catches no one for this long: the blink sets a catch up
-# A runner's trap on a person's Phantom: what it is casting is spoiled, it loses Dread, and it
-# cannot cast for this long (the scripted Phantom's jam, whole seconds, locked a player out)
-VERSUS_JAM_FRAMES = 90
-VERSUS_JAM_DREAD = 25
-VERSUS_REVERSAL_DREAD = 20      # a strike in a runner's Reversal takes this much Dread from a person's Phantom
+PHANTOM_AIR_JUMPS = 1           # a person's Phantom, in the air: a double jump
+# A runner's trap on a person's Phantom: what it is doing is spoiled, and it does nothing else for this long (the
+# scripted Phantom's jam, whole seconds, locked a player out)
+PILOT_JAM_FRAMES = 90
 
 # ---- the HUNT: the chase from the other side (PLAY > HUNT, phantom_chase/hunt.py) ---------------
 # You are the Phantom and a droid runs from you.  How both move, jump, catch, shoot, stun and fall is the

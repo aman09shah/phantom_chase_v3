@@ -1,7 +1,6 @@
 """The HUNT: the chase from the other side (phantom_chase/hunt.py).  You are the Phantom, one droid
 runs from you, and every rule is the chase's own."""
 
-import math
 from collections import Counter
 
 import pygame
@@ -11,7 +10,7 @@ from phantom.headless import game
 from phantom.nulls import NO_KEYS
 from phantom.players.hunters import BACK, DASH, JUMP, KEY, SHOOT, Hunter
 from phantom.runner import make_sim
-from phantom_chase import bots, districts, hud, hunt, hunt_game, ready
+from phantom_chase import bots, districts, hands, hands_view, hud, hunt, hunt_game, ready
 from phantom_chase.render import text_surface
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, DASH_DURATION, DIFFICULTIES, HELI_DOORS_OPEN_S, HELI_DROP_INTERVAL_MIN_S, HUNT_AIM_FRAMES,
                                   HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_GONE_FRAMES, HUNT_CALM_FRAMES, HUNT_COINS,
@@ -1411,7 +1410,7 @@ def test_the_move_that_stands_out_is_the_one_to_use(monkeypatch):
     e, p = _near(H)
     for spent, best in ((0, 'stealth'), (max(HUNT_ANSWER_FRAMES.values()) + 1, 'ambush')):     # its dash ready: hidden from it; spent: another
         p.dash_cooldown = spent
-        H._tick += hunt_game.BEST_HELD + 1
+        H._tick += hands_view.BEST_HELD + 1
         marks, caps = _shown(H, monkeypatch)
         assert marks == {best: True}                        # one over your head, never a stack of them
         assert [move for move, (how, _) in caps.items() if how == 'best'] == [best] and set(caps) == set(hunt.MOVES)
@@ -1423,7 +1422,7 @@ def test_the_move_that_stands_out_stays_long_enough_to_be_read_and_goes_once_it_
     e, p = _near(H)
     assert _shown(H, monkeypatch)[0] == {'stealth': True}
     p.world_x += 5000                                       # it is away, and nothing would beat it
-    H._tick += hunt_game.BEST_STAYS
+    H._tick += hands_view.BEST_STAYS
     assert _shown(H, monkeypatch)[0] == {'stealth': True}
     H._tick += 1
     assert not _shown(H, monkeypatch)[0]
@@ -1439,7 +1438,7 @@ def test_a_move_that_is_not_ready_is_never_lit(monkeypatch):
     e = H.sim.enemy
     _ready(e)
     e.cool['stealth'], e.fireball_cooldown, e.power = 60, 60, 0
-    H._tick += hunt_game.BEST_HELD + 1
+    H._tick += hands_view.BEST_HELD + 1
     marks, caps = _shown(H, monkeypatch)
     assert {move for move, (how, _) in caps.items() if how} == {'dash', 'rage', 'phase_shift'} and set(marks) <= {'dash', 'rage', 'phase_shift'}
     e.stunned = 30
@@ -1447,7 +1446,7 @@ def test_a_move_that_is_not_ready_is_never_lit(monkeypatch):
     assert not marks and not any(how for how, _ in caps.values())
 
 
-@pytest.mark.parametrize('controls', (None, {'dash': 'rt', 'shoot': 'x', **hunt_game.PAD_OWN}, dict(zip(hunt.MOVES, ('dpad_up', 'ls', 'rs', 'a', 'back', 'lt', 'y')))))
+@pytest.mark.parametrize('controls', (None, {'dash': 'rt', 'shoot': 'x', **hands_view.PAD_OWN}, dict(zip(hunt.MOVES, ('dpad_up', 'ls', 'rs', 'a', 'back', 'lt', 'y')))))
 def test_every_button_has_a_place_of_its_own_in_the_road(controls):
     H = _shell()
     places = ready.pad_places(controls) if controls else H._places()
@@ -1483,7 +1482,7 @@ def test_an_ability_coming_back_is_heard_and_one_pressed_too_soon_says_so():
     assert heard.count('beep_high') == 1
     H.seat_keys = lambda people_only=False: [bots.Held({KEY['rage'], KEY['stealth'], KEY['split']}), None if people_only else NO_KEYS]
     H._advance_round(1 / 60)
-    assert set(H._not_yet) == {'rage', 'split'}
+    assert set(H.view.not_yet) == {'rage', 'split'}
 
 
 def test_everything_that_takes_a_pip_in_the_sim_is_named():
@@ -1583,7 +1582,7 @@ def test_no_key_does_two_things_in_a_hunt_whatever_the_player_has_bound(bound, m
     assert set(keys) == {*hunt.MOVES, 'jump', 'holdback'} and len(set(keys.values())) == len(keys)
     for move, key in keys.items():                          # pressed, it is that move and no other
         monkeypatch.setattr(pygame.key, 'get_pressed', lambda key=key: game.ActionKeys({key}))
-        read = hunt.HuntPad.read(game.ActionKeys(H.held_keys()))
+        read = hands.Pad.read(game.ActionKeys(H.held_keys()))
         got = {*read.asked, *(['jump'] if read.jump else []), *(['holdback'] if read.back else [])}
         assert got == {move}
 
@@ -1689,8 +1688,8 @@ def test_going_under_the_street_leaves_all_of_the_screen_to_draw_on():
     game.gfx.set_scale(1.5)
     try:
         H, screen = _shell(), game.frame_surface()
-        H._dive = (H._tick, H.sim.enemy.y)
-        H._draw_plunge(screen, H.sim.enemy, H.camera.get_x(), 0.0)
+        H.view.dive = (H._tick, H.sim.enemy.y)
+        hands_view.draw_plunge(game, screen, H.sim.enemy, H.view, H.camera.get_x(), 0.0, H._tick)
         assert pygame.Surface.get_clip(screen).size == pygame.Surface.get_size(screen) == (1920, 1080)
     finally:
         game.gfx.set_scale(1.0)

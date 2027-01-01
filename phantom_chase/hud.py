@@ -1513,26 +1513,35 @@ def draw_hunt_moves(surf, moves, spine, held, out):
         _hunt_slot(surf, r, m, out)
 
 
-def _hunt_slot(surf, r, m, out):
+def small_slot(surf, r, m):
+    """One of those moves on a VERSUS card: no room for its name or its button, so its mark alone."""
+    _move_slot(surf, r, m, pygame.Rect(r.x + 3, r.y + 3, r.w - 6, r.h - 6), min(HUNT_ICON, r.w - 8), 20)
+
+
+def _move_slot(surf, r, m, well, icon, secs_px):
+    """A move's mark in its *well*, which fills from the bottom as the move comes back."""
     lit = m.ready or m.running
     if m.running:
         glow(surf, r, mix(m.colour, WHITE, 0.55), 170, 8, 5)
     gfx.rect(surf, (16, 16, 30), r, border_radius=5)
-    name_h = 16
-    well = pygame.Rect(r.x + 3, r.y + 3, r.w - 6, r.h - name_h - 8)
     fill = round(well.h * clamp(m.frac))
     if fill > 0:
         gfx.rect(surf, mix(m.colour, VOID, 0.25 if lit else 0.68), (well.x, well.bottom - fill, well.w, fill), border_radius=3)
         if not m.ready and fill < well.h:           # the filling edge, white-hot
             gfx.rect(surf, WHITE, (well.x, well.bottom - fill, well.w, 2))
     gfx.rect(surf, mix(m.colour, WHITE, 0.55) if m.running else m.colour if m.ready else (62, 62, 92), r, 2, border_radius=5)
-    img = mark(m.move, HUNT_ICON, WHITE)
+    img = mark(m.move, icon, WHITE)
     if not lit:
         img = img.copy()
         img.set_alpha(80 if m.secs >= 1 else 130)
     blit_centred(surf, img, well.center)
     if not lit and m.secs >= 1:                     # how long, over it
-        text_ink(surf, f"{math.ceil(m.secs)}", 26, WHITE, well.centerx, well.centery, anchor='centre', shadow=200)
+        text_ink(surf, f"{math.ceil(m.secs)}", secs_px, WHITE, well.centerx, well.centery, anchor='centre', shadow=200)
+
+
+def _hunt_slot(surf, r, m, out):
+    name_h = 16
+    _move_slot(surf, r, m, pygame.Rect(r.x + 3, r.y + 3, r.w - 6, r.h - name_h - 8), HUNT_ICON, 26)
     cap = pygame.Rect(r.x + 3, r.bottom - name_h - 3, r.w - 6, name_h)
     size = fit(m.name, HUNT_NAME_SIZES, cap.w - 4)
     if m.ready:

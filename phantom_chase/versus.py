@@ -7,19 +7,26 @@ each and the points are the Match below, which is the shell's too.
 
 One screen for everyone.  The camera follows the runner furthest on, with the pack in front of
 it; the left edge of the screen is the Phantom's.  A runner who drops off it is caught, and the
-Phantom can never be left behind it.  The win rules wait on a play-test (Aman, 22 October): these
-are a first guess and every number is a setting in tuning.py.
+Phantom can never be left behind it.  The Phantom is the HUNT's, move for move (hands.py), and a
+catch is a catch there: a pip, and the runner is out once their last is gone.  The win rules wait on a
+play-test (Aman, 22 October): these are a first guess and every number is a setting in tuning.py.
 """
 
+from phantom_chase import hands
 from phantom_chase.screen import WIDTH
-from phantom_chase.tuning import (VERSUS_COOP_ROUNDS, VERSUS_EDGE_PX,
-                                  VERSUS_LEAD_AT,
-                                  VERSUS_PHANTOM_EDGE_PX, VERSUS_ROUND_S, VERSUS_SNARE_FRAMES,
-                                  VERSUS_SNARE_PACE)
+from phantom_chase.tuning import (HUNT_FEAT_POWER, HUNT_POWER_COIN, HUNT_POWER_PIP, VERSUS_COOP_ROUNDS, VERSUS_EDGE_PX,
+                                  VERSUS_LEAD_AT, VERSUS_PHANTOM_EDGE_PX, VERSUS_PIPS, VERSUS_PIPS_TEAMS,
+                                  VERSUS_ROUND_S, VERSUS_SNARE_FRAMES, VERSUS_SNARE_PACE)
 
 FPS = 60
 COOP_ROUNDS = VERSUS_COOP_ROUNDS
-CAUGHT, EDGE, DOWN = 'caught', 'edge', 'down'      # how a runner went out: the Phantom, the edge, pips
+CAUGHT, EDGE, DOWN = 'caught', 'edge', 'down'      # how a runner went out: their last pip to the Phantom, the edge, or the street
+YOURS = ('phantom', 'phantom_shot')                # what took a pip, when it was the Phantom
+
+
+def pips(runners, phantoms):
+    """How many each runner starts a round with."""
+    return VERSUS_PIPS_TEAMS if phantoms > 1 else VERSUS_PIPS[max(1, min(max(VERSUS_PIPS), runners))]
 
 
 class VersusRules:
@@ -34,6 +41,14 @@ class VersusRules:
         self.frames = 0
         self.events = []            # this step's: ('snare', seat), ('out', seat, how)
         self.over = None            # 'phantom' (every runner out) or 'runners' (the clock ran out)
+        self.sides = []             # one for each Phantom in the room, in seat order (hands.Side)
+        self._was = []              # (the runner each is after, whether it was under the street), as the frame began
+        self._pips = {}             # each runner's, as the frame began
+
+    def open(self, sim):
+        """The round begins, its bodies built: every runner has the same pips, whatever armour their kit has."""
+        for seat in sim.runners:
+            seat.player.max_health = seat.player.health = pips(len(sim.runners), len(sim.pilot_bodies()) or 1)
 
     def look(self, sim):
         """What the camera follows, and how far from the screen's left it is held: the runner furthest on."""
@@ -47,21 +62,51 @@ class VersusRules:
             if seat.snared > 0:
                 seat.snared -= 1
             p.pace = VERSUS_SNARE_PACE if seat.snared > 0 else 1.0
+        bodies = sim.pilot_bodies()
+        if len(self.sides) != len(bodies):
+            self.sides = [hands.Side() for _ in bodies]
+        self._pips = {i: seat.player.health for i, seat in enumerate(sim.seats) if seat in sim.runners}
+        self._was = []
+        for e, side in zip(bodies, self.sides):
+            if self._pips:
+                p = sim._quarry(e).player
+                side.before(sim, e, p, self.frames, self.events)
+                self._was.append((p, e.buried))
+        if sim.echo is not None and self._pips:
+            hands.second(sim, sim._quarry(sim.echo).player)
+
+    def _phantoms(self, sim):
+        """What each Phantom's frame did for it: its meter, filled by the pips it took and its coins, and the
+        AMBUSH or SPLIT it asked for."""
+        bodies = sim.pilot_bodies()
+        for e, side, (p, buried) in zip(bodies, self.sides, self._was):
+            side.after(sim, e, p, buried)
+            side.asked(sim, e, p, self.events)
+        for i, had in self._pips.items():
+            p = sim.seats[i].player
+            if p.health < had and p.last_hurt_by in YOURS and bodies:
+                e = min(bodies, key=lambda e: abs(e.world_x - p.world_x))     # of two, the nearer took it
+                side = self.sides[bodies.index(e)]
+                side.earn(e, HUNT_FEAT_POWER if side.feat(sim, e, p, self.frames) else HUNT_POWER_PIP)
+                self.events.append(('hit', i))
+        for e, side in zip(bodies, self.sides):
+            side.earn(e, HUNT_POWER_COIN * (side.coins - side.counted))
+            side.counted = side.coins
 
     def after(self, sim, events):
         self.frames += 1
         cam = sim.camera
         cam.x = max(0.0, cam.x)                 # the street starts at 0: nothing to see before it
         runners = sim.runners
+        self._phantoms(sim)
         self._runners_meet(sim, runners)
         for e in (sim.enemy, sim.rival):
             if e is not None:
                 e.world_x = max(e.world_x, cam.x + VERSUS_PHANTOM_EDGE_PX)    # the edge is theirs
         for seat in runners:
             p = seat.player
-            how = (CAUGHT if events[seat]['caught'] else
-                   DOWN if p.health <= 0 else
-                   EDGE if p.world_x + p.width / 2 < cam.x + VERSUS_EDGE_PX else None)
+            how = (None if p.health > 0 else CAUGHT if p.last_hurt_by in YOURS else DOWN) or (
+                EDGE if p.world_x + p.width / 2 < cam.x + VERSUS_EDGE_PX else None)
             if how is not None:
                 seat.out = how
                 seat.out_at = self.frames

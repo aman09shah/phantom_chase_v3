@@ -8,6 +8,7 @@ from phantom.headless import game
 from phantom.nulls import NO_KEYS, Keys
 from phantom.players.archetypes import make_player
 from phantom.runner import make_sim
+from phantom_chase import hands, versus
 from phantom_chase.tuning import VERSUS_SPAWN_GAP
 
 Seat = game.Seat
@@ -15,7 +16,10 @@ MAXED = {'shoot': 3, 'dash': 3, 'double_jump': 3, 'trap': 3, 'super': 1}
 
 
 def _room(*roles, seed=21):
-    return make_sim().reset(seed=seed, seats=[Seat(role, dict(MAXED)) for role in roles])
+    sim = make_sim()
+    if Seat.PHANTOM in roles:
+        sim.rules = versus.VersusRules(round_s=600)         # they step a person's Phantom's moves
+    return sim.reset(seed=seed, seats=[Seat(role, dict(MAXED)) for role in roles])
 
 
 def _trail(sim, frames, keys_for):
@@ -93,49 +97,26 @@ def _hunted(seed=21):
     return _room(Seat.RUNNER, Seat.PHANTOM, seed=seed)
 
 
-def test_a_person_s_phantom_runs_on_by_itself_and_turns_back_with_holdback():
+def test_a_person_s_phantom_runs_on_by_itself_holds_back_on_holdback_and_jumps_on_jump():
+    sims = [_hunted() for _ in range(3)]
+    for frame in range(40):
+        for sim, held in zip(sims, (set(), {pygame.K_LEFT}, {pygame.K_SPACE} if 20 < frame < 30 else set())):
+            sim.seats[0].player.world_x = sim.enemy.world_x + 600        # no one in reach: nothing but its own keys moves it
+            sim.step(1 / 60, [NO_KEYS, Keys(held)])
+        up = sims[2].enemy.y < game.GROUND_Y if frame == 30 else None
+        assert up is not False
+    on, held, _ = (sim.enemy for sim in sims)
+    assert on.pilot is not None and not on.auto_traverse
+    assert on.world_x > held.world_x + 50 and held.facing == 1
+
+
+def test_it_does_nothing_that_it_is_not_asked_to():
+    """The scripted one's shot and its cycle of tricks are not a person's."""
     sim = _hunted()
     e = sim.enemy
-    assert e.pilot is not None and not e.auto_traverse
-    for _ in range(60):
+    for _ in range(20 * 60):                       # long past when the controller would have
         sim.step(1 / 60, [NO_KEYS, NO_KEYS])
-    on = e.world_x
-    for _ in range(40):
-        sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_LEFT})])
-    assert e.world_x < on and e.facing == -1
-
-
-def test_its_sprint_is_dash_and_it_jumps_on_jump():
-    walk, sprint = _hunted(), _hunted()
-    for frame in range(90):
-        walk.step(1 / 60, [NO_KEYS, NO_KEYS])
-        sprint.step(1 / 60, [NO_KEYS, Keys({pygame.K_LSHIFT})])
-    assert sprint.enemy.world_x > walk.enemy.world_x + 50
-    sim = _hunted()
-    for _ in range(5):
-        sim.step(1 / 60, [NO_KEYS, NO_KEYS])
-    sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_SPACE})])
-    sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_SPACE})])
-    assert sim.enemy.y < game.GROUND_Y
-
-
-def test_it_fires_no_shot_and_starts_no_trick_on_its_own_or_when_asked():
-    """A person's Phantom casts from its Eye (tests/test_phantom_kit.py): the scripted one's shot
-    and its cycle of tricks are not a person's."""
-    sim = _hunted()
-    e = sim.enemy
-    for frame in range(20 * 60):                   # long past when the controller would have
-        sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_f}) if frame % 50 == 0 else NO_KEYS])
-    assert not e.fireballs and not e.shot_charge
-    assert e.telegraph is None and e.current_ability is None
-
-
-def test_shoot_is_its_wall_and_super_its_blink():
-    sim = _hunted()
-    e = sim.enemy
-    e.dread = game.VERSUS_DREAD_MAX
-    sim.step(1 / 60, [NO_KEYS, Keys({game.SUPER_KEY})])
-    assert [h['kind'] for h in e.haunts] == ['blink']
+        assert not e.fireballs and not e.shot_charge and e.telegraph is None and e.current_ability is None
 
 
 def test_a_person_s_phantom_draws_nothing_from_the_run_s_stream():
@@ -146,13 +127,11 @@ def test_a_person_s_phantom_draws_nothing_from_the_run_s_stream():
 
     sim = _hunted()
     sim.enemy.rng = NoRolls()
-    cast = 0
+    did = set()
     for frame in range(30 * 60):
-        sim.step(1 / 60, [NO_KEYS, Keys({pygame.K_f}) if frame % 40 == 0 else
-                          Keys({game.SUPER_KEY}) if frame % 97 == 0 else
-                          Keys({game.BREAKTHROUGH_KEY}) if frame % 131 == 0 else NO_KEYS])
-        cast += len(sim.haunt_events)
-    assert cast > 0                                                     # and it did cast
+        sim.step(1 / 60, [NO_KEYS, Keys({hands.KEYS[hands.MOVES[frame // 40 % len(hands.MOVES)]][0]}) if frame % 40 == 0 else NO_KEYS])
+        did |= {sim.enemy.current_ability} if sim.enemy.current_ability else {'shot'} if sim.enemy.fireballs else set()
+    assert len(did) == 4                                                # and it did use them
 
 
 @pytest.mark.parametrize('roles', [(Seat.PHANTOM,), (Seat.RUNNER, Seat.PHANTOM, Seat.PHANTOM, Seat.PHANTOM)])
@@ -182,11 +161,10 @@ def test_a_second_phantom_seat_steers_a_second_phantom():
     e, r = sim.enemy, sim.rival
     assert r is not None and r.pilot is not None and r is not e and r.eid != e.eid
     for _ in range(60):
-        sim.step(1 / 60, [NO_KEYS, NO_KEYS, NO_KEYS, Keys({pygame.K_LSHIFT})])
-    assert r.target_vx > e.target_vx                # only the rival's player is sprinting
-    for _ in range(30):
         sim.step(1 / 60, [NO_KEYS, NO_KEYS, Keys({pygame.K_LEFT}), NO_KEYS])
-    assert e.facing == -1 and r.facing == 1
+    assert e.target_vx < r.target_vx                # only the first one's player holds it back
+    sim.step(1 / 60, [NO_KEYS, NO_KEYS, NO_KEYS, Keys({pygame.K_LSHIFT})])
+    assert r.pouncing and not e.pouncing
 
 
 def test_either_phantom_catches_and_each_goes_for_the_runner_nearest_it():

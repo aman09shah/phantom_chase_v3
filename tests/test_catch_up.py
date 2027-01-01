@@ -14,7 +14,7 @@ from phantom.headless import game
 from phantom.nulls import Keys
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
-from phantom_chase import tuning
+from phantom_chase import hands, tuning
 
 NONE = Keys()
 EDGE = game.SPAWN_X                     # the runner's place on the screen: further back is off it
@@ -93,15 +93,6 @@ def test_in_a_rage_it_is_no_faster_than_the_rage():
     e = _chaser(FAR)
     e.rage_active, e.speed = True, 3.0 * tuning.RAGE_SPEED_MULT
     assert _sprint(e) == pytest.approx(e.speed * e.sprint_mult)
-
-
-def test_a_person_s_phantom_runs_at_its_own_pace():
-    e = _chaser(FAR)
-    pad = game.PhantomPad()
-    pad.sprint = True
-    e.pilot = pad
-    e._fly(pad)
-    assert e.target_vx == pytest.approx(e.speed * e.sprint_mult)
 
 
 def _bare(s):
@@ -229,7 +220,8 @@ def test_the_leash_sets_it_down_on_open_street_not_in_a_pit_or_a_wall(sim):
 
 def test_a_person_s_phantom_is_not_on_the_leash(sim):
     e = sim.enemy
-    e.pilot = game.PhantomPad()
+    e.pilot = hands.Pad()
+    hands.outfit(e)
     e.world_x = sim.player.world_x - 1500
     sim.step(1 / 60, NONE)
     assert sim.player.world_x - e.world_x > 1400

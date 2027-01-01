@@ -527,27 +527,26 @@ def _room_reverse(s):
     return s.step(1 / 60, [Q, NONE])
 
 
-def test_a_person_s_phantom_is_thrown_ahead_and_still_flies_itself():
+def test_a_person_s_phantom_is_sent_running_and_still_runs_itself():
     s = _room()
     _room_reverse(s)
     e, p = s.enemy, s.seats[0].player
-    assert e.fleeing > 0 and e.world_x > p.world_x
-    x = e.world_x
-    for _ in range(30):
-        s.step(1 / 60, [NONE, Keys({pg.K_LEFT})])       # its player turns it back
-    assert e.facing == -1                               # its own keys still fly it
+    assert e.fleeing > 0
+    for _ in range(4):
+        s.step(1 / 60, [NONE, NONE])
+    s.step(1 / 60, [NONE, Keys({pg.K_LSHIFT})])
+    assert e.pouncing and e.vx > p.vx                   # its own keys still run it: a dash away from them
 
 
-def test_a_person_s_phantom_cannot_catch_while_it_is_hunted_and_a_strike_costs_it_dread():
+def test_a_person_s_phantom_cannot_catch_while_it_is_hunted():
     s = _room()
     _room_reverse(s)
     e, p = s.enemy, s.seats[0].player
-    health, dread = p.health, e.dread
+    health = p.health
     e.world_x, e.y = p.world_x, p.y
     events = s.step(1 / 60, [NONE, NONE])
     assert p.health == health
     assert events[0]['strike'] == 1
-    assert e.dread <= dread - game.VERSUS_REVERSAL_DREAD + 1
 
 
 def test_a_person_s_phantom_left_alone_is_free_again_when_the_time_is_up():
@@ -557,9 +556,11 @@ def test_a_person_s_phantom_left_alone_is_free_again_when_the_time_is_up():
     for _ in range(game.REVERSAL_FRAMES + 1):
         e.world_x = p.world_x + 600                     # kept clear of the hunter
         s.step(1 / 60, [NONE, NONE])
+        if not e.fleeing:
+            break
+    s.step(1 / 60, [NONE, NONE])
     assert e.fleeing == 0 and s.seats[0].hunt == 0
-    assert e.world_x > p.world_x                        # where its player took it: not put behind
-    assert e.attack_cooldown > 0                        # ...and a moment before it can catch
+    assert e.world_x < p.world_x and e.stunned > 0      # back behind them, as in a chase and a HUNT
 
 
 # ---- how it moves on the screen (Aman, 15 November: "phantom movement still not fixed in reversal":

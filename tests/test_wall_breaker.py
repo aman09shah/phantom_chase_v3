@@ -74,13 +74,6 @@ def test_a_bulkhead_is_still_breakthrough_s_to_smash():
     assert step.active and sim.walls_smashed == 0 and sim.bulkheads_broken == 0
 
 
-def test_a_wall_a_versus_phantom_raised_stays_standing():
-    raised = _wall(height=game.VERSUS_WALL_H)
-    raised.raised = True
-    sim, wall = _run_at(raised, game.DASH_WALL_BREAK_LEVEL)
-    assert wall.active and sim.walls_smashed == 0
-
-
 def test_a_smashed_wall_leaves_rubble_that_trips_nothing():
     """Its shards lie in the street, but only a bulkhead's trip the Phantom: the dash is not
     another stun to chain (the stun share is watched; see tests/test_hard_phantom.py)."""

@@ -299,7 +299,7 @@ def test_thrown_straight_into_the_phantom_it_goes_off_at_once(sim):
     assert sim.trap is None and e.stunned > 0
 
 
-def test_a_person_s_phantom_is_jammed_by_it_and_neither_thrown_nor_stunned():
+def test_a_person_s_phantom_is_thrown_stunned_and_jammed_by_it_as_any_is():
     set_seed(2)
     s = make_sim()
     s.reset(seed=3, seats=[game.Seat(game.Seat.RUNNER, tuning.maxed_loadout()), game.Seat(game.Seat.PHANTOM)])
@@ -307,10 +307,13 @@ def test_a_person_s_phantom_is_jammed_by_it_and_neither_thrown_nor_stunned():
     e, runner = s.enemy, s.seats[0]
     e.world_x, e.y = runner.player.world_x - 400, float(game.GROUND_Y)
     runner.trap = tp.Trap.armed_at(e.world_x + 30, float(game.GROUND_Y))
-    x = e.world_x
     for _ in range(30):
-        s.step(STEP, [Keys(), Keys()])
-    assert e.jammed > 0 and e.stunned == 0 and e.world_x > x
+        x = e.world_x
+        if s.step(STEP, [Keys(), Keys()])[0]['jammed']:
+            break
+    assert e.jammed > 0 and e.stunned > 0
+    s.step(STEP, [Keys(), Keys()])
+    assert e.world_x < x
 
 
 def test_the_runner_never_sets_off_its_own_trap(sim):

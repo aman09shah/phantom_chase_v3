@@ -8,7 +8,7 @@ import pytest
 from phantom.headless import game
 from phantom.nulls import CountingSound
 from phantom.runner import make_sim
-from phantom_chase import netplay, versus
+from phantom_chase import hands, netplay, versus
 from phantom_chase.netplay import LoopHub, Session
 
 Seat = game.Seat
@@ -30,7 +30,7 @@ def _player(seat):
     def press(frame):
         nonlocal held, left
         if left <= 0:
-            held = rng.choice((0, 0, 0, 1, 2, 4, 8, 4 | 1, 16, 32)) if seat else rng.choice((0, 4, 4, 1, 8, 2))
+            held = rng.choice((0, 0, 0, 1, 2, 4, 8, 4 | 1, 16, 32, 64, 128, 256, 512)) if seat else rng.choice((0, 4, 4, 1, 8, 2))
             left = rng.randint(3, 40)
         left -= 1
         return held
@@ -113,6 +113,15 @@ def test_four_machines_agree():
     assert _agreed(sessions, roles, pressed) >= 900
 
 
+def test_two_phantoms_moves_are_the_same_on_every_machine():
+    """Their cool-downs, their meters and what each has under way are the run's too, and go back with it."""
+    roles = (Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM, Seat.PHANTOM)
+    sessions, pressed = _play(roles, 900, lag=4, jitter=2, loss=0.1, settle=400)
+    assert _agreed(sessions, roles, pressed) >= 900
+    for a, b in zip(sessions[0].sim.pilot_bodies(), sessions[3].sim.pilot_bodies()):
+        assert a.asked and (a.cool, a.power) == (b.cool, b.power)
+
+
 def test_a_machine_that_hears_nothing_waits_rather_than_running_off():
     sessions, pressed = _play(ROOM, 400, lag=1, cut=(200, 2, 150), settle=300)
     assert all(s.stalls > 0 for s in sessions)
@@ -146,11 +155,12 @@ def test_a_desync_is_caught():
     assert any(s.desync is not None for s in sessions)
 
 
-def test_an_input_is_six_bits_of_the_versus_buttons():
+def test_an_input_has_a_bit_for_every_button_of_both_sides():
     keys = netplay.Held(netplay.mask(netplay.Held(0b101101)))
     assert keys[game.pygame.K_SPACE] and keys[game.pygame.K_LSHIFT] and keys[game.pygame.K_f]
     assert keys[game.SUPER_KEY] and not keys[game.pygame.K_LEFT] and not keys[game.BREAKTHROUGH_KEY]
     assert netplay.KEYS[4] == game.BREAKTHROUGH_KEY and netplay.KEYS[5] == game.SUPER_KEY
+    assert {codes[0] for codes in hands.KEYS.values()} <= set(netplay.KEYS) == set(game.SIM_KEYS)
 
 
 def test_udp_carries_inputs_between_two_sockets():

@@ -69,6 +69,16 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
+- [ ] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: IN PROGRESS, options first, said 2 Jan
+  - Said: there are obstacles on the ground and platforms high up, but most of the time the run looks plain. Add platforms at the middle level. Confirm it with screenshots from many points in a run.
+  - Said: also some new object, not a hazard (there are enough of those): an obstacle, or a platform or object to climb or interact with. Research, analyse, and bring the options.
+
+- [ ] **#110 Bug: the droid gets stuck and cannot move**: IN PROGRESS, said 2 Jan
+  - Said: got stuck at 390 m in NEON ROW, on the street against the end of a low ledge with a crate on it; could not move.
+
+- [ ] **#109 The droid is too small**: IN PROGRESS, said 2 Jan
+  - Said: after quite a few runs the droid is quite small, its effects are barely visible, and beside the rest of the street it should be a little bigger. Asked for my view.
+
 - [ ] **#108 The bomber's searchlight: out of step with the bombs, and it swings about**: DONE, yours to play, said 2 Jan
   - Said: the searchlight is messed up with the bomb drops, its behaviour is messy, and it goes abruptly back and forth as you move.
   - Found: you were right on all three. The light came on before the bomb and guessed where you would be from your speed at that instant, so a dash threw it ahead and back (up to
@@ -164,13 +174,20 @@ Clearing up: #38.
     hover, standing, and its arm out to shoot. The Droid is what everyone starts as, and the menu keeps it. The figures cut from your sheets stay hidden.
   - Said, 1 Jan, having played it: it does not match the theme of the game and does not seem to fit in it. So it is hidden with the others.
 
-- [ ] **#99 In VERSUS the Phantom plays differently from HUNT**: IN PROGRESS, you said yes, asked 1 Jan
+- [ ] **#99 In VERSUS the Phantom plays differently from HUNT**: DONE, yours to play, asked 1 Jan
   - Asked: why is the Phantom's gameplay in VERSUS different from the HUNT's? The rest of VERSUS is good.
   - Why: VERSUS has its own Phantom from 11 Nov (sprint tank, pounce, an Eye it aims, walls, strikes and blinks bought with Dread). HUNT was rebuilt on 28 Dec on the
     chase's own moves (dash, shoot, STEALTH, RAGE, PHASE SHIFT, AMBUSH, SPLIT), and VERSUS was never moved over.
   - My view: it should be one Phantom everywhere. What you learn in HUNT should be what you play against a friend. So: HUNT's moves, buttons and HUD in VERSUS, and the Eye,
     walls, strikes and Dread go. VERSUS keeps its own round: a clock, up to three runners, and points.
-  - Needs measuring before it ships: HUNT's Phantom is tuned against one droid, not three people; and online play has to agree on every machine.
+  - Done, 2 Jan: VERSUS has HUNT's Phantom, run by the same code: dash, shoot, STEALTH, RAGE, PHASE SHIFT, AMBUSH and SPLIT, on HUNT's buttons, with its card and its marks on
+    the street. The sprint tank, pounce, Eye, walls, strikes, blinks and Dread are gone. What a droid does to you (a trap, a shot, a perfect dash) is what it does in HUNT.
+  - New rule, mine: every runner starts a round with pips, and a catch costs one; out on the last. 8 for one runner, 6 each for two, 5 for three, 4 for four, 11 each in 2 v 2.
+    HUNT's Phantom catches far more often than the old one: with one catch and out, 2 v 2 was over for a runner in about 4 seconds.
+  - Measured with bots on both sides: the Phantom gets everyone in 8 rounds of 10 against one runner, 10 of 16 against two, 12 of 18 against three, 13 of 16 against four.
+    It is held at the edge of the screen for 4 to 19% of a round; it was 25 to 77%. Two machines playing online agree frame for frame.
+  - Pictures: `phantom_chase_iterations/47-versus-phantom`.
+  - Check: play a round each way. Is the Phantom's side as good as HUNT's now? Are the pips too many or too few with people, who are not bots?
 
 - [ ] **#98 The new characters back in the game as options, with the original droid and Phantom kept**: done, to be looked at, asked 1 Jan
   - Asked: add all the characters back, but as character and skin options, keeping the default droid and Phantom.

@@ -12,7 +12,7 @@ import pygame
 import pytest
 
 from phantom.headless import game
-from phantom_chase import glyphs, movelist
+from phantom_chase import glyphs, hands_view, movelist
 from test_versus_game import FakePad
 
 pg = game.pygame
@@ -20,7 +20,7 @@ WHO = ('runner', 'phantom')
 ALL = [(who, key) for who, keys in (
     ('runner', ['jump', 'double_jump', 'jet', 'dash', 'perfect_dash', 'holdback', 'shoot', 'trap', 'breakthrough',
                 'reversal']),
-    ('phantom', ['p_sprint', 'p_pounce', 'p_jump', 'p_eye', 'p_wall', 'p_strike', 'p_blink', 'p_turn'])) for key in keys]
+    ('phantom', ['p_dash', 'p_shoot', 'p_stealth', 'p_rage', 'p_phase', 'p_ambush', 'p_split', 'p_jump', 'p_hold'])) for key in keys]
 
 
 @pytest.fixture
@@ -74,10 +74,10 @@ def test_holding_back_says_it_switches_a_laser_gate_off(g):
 
 
 def test_the_figures_are_tuning_s(g, monkeypatch):
-    assert f"{game.VERSUS_SPRINT_S:g} s" in _move(g, 'phantom', 'p_sprint').what
-    assert str(game.VERSUS_BLINK_COST) in _move(g, 'phantom', 'p_blink').what
-    monkeypatch.setattr(game, 'VERSUS_BLINK_COST', 77)
-    assert "77" in _move(g, 'phantom', 'p_blink').what
+    for key_, frames in (('p_dash', 'HUNT_DASH_COOLDOWN'), ('p_shoot', 'HUNT_SHOT_COOLDOWN'), ('p_stealth', 'STEALTH_FRAMES'),
+                         ('p_rage', 'RAGE_FRAMES'), ('p_phase', 'HUNT_RIFT_FRAMES'), ('p_split', 'SPLIT_FRAMES')):
+        monkeypatch.setattr(game, frames, 77 * 60)
+        assert "77 s" in _move(g, 'phantom', key_).what, key_
 
 
 def test_the_dash_s_recharge_is_the_level_the_player_owns(g):
@@ -98,7 +98,7 @@ def test_a_pad_player_is_shown_their_pad_s_buttons(g):
     _on_pad(g)
     assert movelist.tokens(g, game, _move(g, 'runner', 'jump').inputs) == [('pad', 'a', 'xbox')]
     assert movelist.tokens(g, game, _move(g, 'runner', 'holdback').inputs) == ["HOLD", ('pad', 'ls_left', 'xbox')]
-    assert movelist.tokens(g, game, _move(g, 'phantom', 'p_eye').inputs) == [('pad', 'rs', 'xbox')]
+    assert movelist.tokens(g, game, _move(g, 'phantom', 'p_rage').inputs) == [('pad', hands_view.PAD_OWN['rage'], 'xbox')]
     g.input.pad_bindings['jump'] = 'y'
     assert movelist.tokens(g, game, _move(g, 'runner', 'jump').inputs) == [('pad', 'y', 'xbox')]
 
@@ -165,27 +165,6 @@ def test_holding_back_on_the_strip_has_the_gate_off_when_the_runner_reaches_it(g
     assert path[-1][2]                                               # and re-armed behind them
 
 
-def test_the_wall_is_up_before_the_runner_reaches_it_and_they_go_over(g):
-    left, width, height = movelist.P_WALL
-    for p in _samples(movelist.PERIODS['p_wall']):
-        rx, lift, px = movelist.p_wall_path(p)
-        if left - 16 <= rx <= left + width + 16:
-            assert p > movelist.P_WALL_UP and lift > height, p
-    end = movelist.PERIODS['p_wall'] - 0.01                          # back on the street, past it
-    gap_before = movelist.p_wall_path(1.5)[0] - movelist.p_wall_path(1.5)[2]
-    gap_after = movelist.p_wall_path(end)[0] - movelist.p_wall_path(end)[2]
-    assert movelist.p_wall_path(end)[1] == 0
-    assert gap_after < gap_before                                    # the Phantom gained
-
-
-def test_the_strike_lands_on_the_runner_and_the_phantom_closes_while_they_are_slowed(g):
-    rx, slowed, px = movelist.p_strike_path(movelist.P_STRIKE_LAND)
-    assert slowed and abs(rx - (-150 + 110 * movelist.P_STRIKE_LAND)) < 1
-    end = movelist.P_STRIKE_LAND + movelist.P_STRIKE_SLOW - 0.01
-    rx2, _, px2 = movelist.p_strike_path(end)
-    assert rx2 - px2 < rx - px
-
-
 def test_the_reversal_s_runner_barely_gains_running_and_strikes_it_in_a_dash(g):
     path = [(p, *movelist.reversal_path(p)) for p in _samples(movelist.PERIODS['reversal'])]
     first = next(i for i, (p, rx, dashing, struck) in enumerate(path) if struck)
@@ -195,16 +174,13 @@ def test_the_reversal_s_runner_barely_gains_running_and_strikes_it_in_a_dash(g):
     assert movelist.reversal_path(movelist.PERIODS['reversal'] - 0.01)[2]   # ...and it stays struck
 
 
-def test_turning_back_meets_the_runner(g):
-    path = [movelist.p_turn_path(p) for p in _samples(movelist.PERIODS['p_turn'])]
-    assert not path[0][2] and path[0][1] > path[0][0]                # ahead of them, facing on
-    caught = [(rx, px) for rx, px, turned, c in path if c]
-    assert caught and all(abs(px - rx) <= movelist.TOUCH_PX + 1 for rx, px in caught)
-
-
-def test_the_blink_s_runner_stops_where_the_phantom_landed(g):
-    rx, caught = movelist.p_blink_path(movelist.PERIODS['p_blink'] - 0.01)
-    assert caught and abs(movelist.P_BLINK_X - rx - movelist.TOUCH_PX) < 1
+def test_the_phantom_s_scenes_end_with_it_on_the_runner(g):
+    """Coming from behind, up under them, or from ahead: what says CAUGHT has caught them."""
+    for path, period, touch in ((lambda p: movelist.closing_path(p)[:2], 'p_rage', movelist.TOUCH_PX),
+                                (movelist.p_phase_path, 'p_phase', 2), (lambda p: movelist.p_ambush_path(p)[:2], 'p_ambush', movelist.TOUCH_PX)):
+        rx, px = path(movelist.PERIODS[period] - 0.01)
+        assert abs(rx - px) <= touch + 1, period
+    assert movelist.p_ambush_path(movelist.P_AMBUSH_THERE)[1] > movelist.p_ambush_path(movelist.P_AMBUSH_THERE)[0]      # from ahead
 
 
 @pytest.mark.parametrize('who,key_', ALL)
@@ -234,7 +210,7 @@ def test_the_input_on_the_stage_is_pressed_at_some_moment_and_not_at_every_one(g
         st.t = p
         pressed.append(bool(movelist.SCENES[key_](st, p)))
     assert any(pressed), key_
-    assert key_ == 'p_eye' or not all(pressed), key_                # (the Eye is always being moved)
+    assert not all(pressed), key_
 
 
 # ---- the screen ---------------------------------------------------------------------------------

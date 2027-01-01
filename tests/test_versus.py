@@ -7,13 +7,13 @@ from phantom.headless import game
 from phantom.nulls import NO_KEYS, Keys
 from phantom.runner import make_sim
 from phantom_chase import versus
-from phantom_chase.tuning import (VERSUS_LEAD_AT, VERSUS_PHANTOM_EDGE_PX, VERSUS_ROUND_S, VERSUS_SNARE_FRAMES,
-                                  VERSUS_SNARE_PACE, VERSUS_STRIKE_TELL_FRAMES)
+from phantom_chase.tuning import (VERSUS_LEAD_AT, VERSUS_PHANTOM_EDGE_PX, VERSUS_PIPS, VERSUS_PIPS_TEAMS, VERSUS_ROUND_S,
+                                  VERSUS_SNARE_FRAMES, VERSUS_SNARE_PACE)
 
 Seat = game.Seat
 MAXED = {'shoot': 3, 'dash': 3, 'double_jump': 3, 'trap': 3, 'super': 1}
 FIRE = Keys({pygame.K_f})
-CALL = Keys({game.BREAKTHROUGH_KEY})
+PHASE = Keys({pygame.K_r})
 
 
 def _round(*roles, seed=5, round_s=VERSUS_ROUND_S):
@@ -52,15 +52,29 @@ def test_a_runner_left_behind_the_screen_is_out_and_the_phantom_never_is():
     assert ('out', 1, versus.EDGE) in sim.rules.events
 
 
-def test_a_catch_puts_a_runner_out():
+@pytest.mark.parametrize('runners, phantoms, most', [(n, 1, VERSUS_PIPS[n]) for n in (1, 2, 3, 4)] + [(2, 2, VERSUS_PIPS_TEAMS)])
+def test_every_runner_has_the_same_pips_and_as_many_as_their_number_says(runners, phantoms, most):
+    """Whatever armour their kit has: the more there are for it to be after, the fewer each."""
+    sim = make_sim()
+    sim.rules = versus.VersusRules()
+    sim.reset(seed=5, seats=[Seat(Seat.PHANTOM) for _ in range(phantoms)]
+              + [Seat(Seat.RUNNER, {**MAXED, 'armor_level': k}) for k in range(runners)])
+    sim.rules.open(sim)
+    assert [(s.player.health, s.player.max_health) for s in sim.runners] == [(most, most)] * runners
+    assert versus.pips(runners, phantoms) == most
+
+
+def test_a_catch_costs_a_runner_a_pip_as_in_a_hunt_and_the_last_puts_them_out():
     sim = _round(Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM)
     _steps(sim, 2 * 60)
-    a, b = sim.runners
-    e = sim.enemy
-    e.world_x, e.y = a.player.world_x, a.player.y
-    a.player.invincible = 0
-    _steps(sim, 1)
-    assert a.out == versus.CAUGHT and b.out is None
+    (a, b), e = sim.runners, sim.enemy
+    for left in (1, 0):
+        a.player.health, a.player.invincible = left + 1, 0
+        e.stunned = e.attack_cooldown = 0
+        e.world_x, e.y = a.player.world_x, a.player.y
+        _steps(sim, 1)
+        assert a.player.health == left and ('hit', 0) in sim.rules.events
+        assert a.out == (None if left else versus.CAUGHT) and b.out is None
 
 
 def test_a_runner_s_shot_snares_another_runner_it_meets():
@@ -92,20 +106,6 @@ def test_dashing_through_another_runner_snares_them():
     assert b.snared == VERSUS_SNARE_FRAMES and a.snared == 0
 
 
-def test_no_heli_comes_to_a_room_and_the_phantom_s_b_is_its_strike():
-    """A room has no threat calendar, and the Heli a person's Phantom used to call in is gone:
-    B casts a strike where its Eye is."""
-    back = Keys({pygame.K_LEFT})                           # the Phantom keeps away: the round goes on
-    call = Keys({pygame.K_LEFT, game.BREAKTHROUGH_KEY})
-    sim = _round(Seat.RUNNER, Seat.PHANTOM)
-    _steps(sim, 20 * 60, [NO_KEYS, back])
-    assert not sim.rules.over and not sim.heli_bomber.active
-    sim.step(1 / 60, [NO_KEYS, call])
-    assert ('cast', 'strike') == sim.haunt_events[0][:2]
-    _steps(sim, VERSUS_STRIKE_TELL_FRAMES + 2, [NO_KEYS, back])
-    assert not sim.heli_bomber.active and not sim.enemy.haunts
-
-
 def test_the_round_is_the_phantom_s_once_every_runner_is_out():
     sim = _round(Seat.RUNNER, Seat.RUNNER, Seat.PHANTOM)
     _steps(sim, 60)
@@ -128,7 +128,7 @@ def test_a_round_is_the_same_round_every_time():
         for frame in range(30 * 60):
             sim.step(1 / 60, [Keys({pygame.K_SPACE}) if frame % 50 == 0 else NO_KEYS,
                               FIRE if frame % 33 == 0 else NO_KEYS,
-                              Keys({pygame.K_LSHIFT}) if frame % 120 < 60 else CALL if frame % 700 == 0 else NO_KEYS])
+                              Keys({pygame.K_LSHIFT}) if frame % 120 < 60 else PHASE if frame % 700 == 0 else NO_KEYS])
             seen.append((round(sim.camera.x, 4), round(sim.enemy.world_x, 4), tuple(sim.rules.events),
                          tuple((s.out, s.snared) for s in sim.seats)))
         return seen
@@ -164,27 +164,6 @@ def test_level_on_points_the_faster_catcher_is_ahead():
     second[0].out, second[0].out_at = versus.EDGE, 300
     match.score_round(None, second)
     assert match.points == [1, 1] and match.standings() == [1, 0]
-
-
-def test_a_person_s_phantom_sprints_on_a_tank_that_refills():
-    """An endless sprint at three times its pace caught everyone in seconds: a person holds DASH
-    for as long as they like.  It runs dry after VERSUS_SPRINT_S and fills again at rest."""
-    from phantom_chase.tuning import VERSUS_SPRINT_RECHARGE_S, VERSUS_SPRINT_S
-    sim = _round(Seat.RUNNER, Seat.PHANTOM)
-    e = sim.enemy
-    e.attack_cooldown = 10 ** 6                             # it catches no one: the round goes on
-    dash = Keys({pygame.K_LSHIFT})
-    from phantom_chase.tuning import VERSUS_POUNCE_FRAMES, VERSUS_POUNCE_TELL_FRAMES
-    _steps(sim, VERSUS_POUNCE_TELL_FRAMES + VERSUS_POUNCE_FRAMES, [NO_KEYS, dash])   # the press pounces first
-    assert e.sprint_fuel == VERSUS_SPRINT_S * 60
-    _steps(sim, 30, [NO_KEYS, dash])
-    assert e.target_vx > e.base_speed * 2                   # held on: sprinting
-    _steps(sim, int(VERSUS_SPRINT_S * 60) - 30, [NO_KEYS, dash])
-    assert e.sprint_fuel == 0 and e.sprint_dry
-    _steps(sim, 30, [NO_KEYS, dash])                        # still held: its own pace, filling again
-    assert e.target_vx <= e.base_speed * 1.01 and 0 < e.sprint_fuel < 30
-    _steps(sim, int(VERSUS_SPRINT_RECHARGE_S * 60) + 2, [NO_KEYS, NO_KEYS])
-    assert e.sprint_fuel == VERSUS_SPRINT_S * 60
 
 
 # ---- 2v2 -----------------------------------------------------------------------------------------

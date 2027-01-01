@@ -38,10 +38,10 @@ SYNC_AHEAD = 2.0
 SYNC_WINDOW = 8
 SYNC_SPACING = 2
 
-# A player's input, one bit each: jump, Holdback, dash, shoot, Breakthrough (the Phantom's call),
-# super (the Phantom's trick)
+# A player's input, one bit each: jump, Holdback, dash, shoot, Breakthrough,
+# super (a Phantom's STEALTH)
 KEYS = (pygame.K_SPACE, pygame.K_LEFT, pygame.K_LSHIFT, pygame.K_f, pygame.K_b, pygame.K_q,
-        pygame.K_j, pygame.K_l, pygame.K_i, pygame.K_k)     # ...and the Phantom's Eye: left, right, up, down
+        pygame.K_e, pygame.K_r, pygame.K_c, pygame.K_v)     # ...and the rest of the Phantom's moves (hands.KEYS)
 WIDE = 2                    # bytes a frame's input takes on the wire (ten bits)
 
 INPUTS, DIGEST = 1, 2
@@ -78,9 +78,8 @@ def digest(sim):
         p = seat.player
         rows.append((seat.out, seat.snared) if p is None else
                     (p.world_x, p.y, p.vx, p.vy, p.health, p.coins, seat.out, seat.snared))
-    e = sim.enemy
-    if e is not None:
-        rows.append((e.world_x, e.y, e.vx, e.vy, e.stunned, e.stun_count, e.dread, tuple(e.eye), len(e.haunts)))
+    for e in sim.phantoms():
+        rows.append((e.world_x, e.y, e.vx, e.vy, e.stunned, e.stun_count, *((e.power, *e.cool.values()) if e.pilot is not None else ())))
     return zlib.crc32(repr(rows).encode())
 
 

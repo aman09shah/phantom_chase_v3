@@ -54,6 +54,17 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
+- [ ] **#101 Main menu: visions of the droid and the Phantom in place of the slow chase**: NEEDS YOU (say go for a test film), idea of 1 Jan
+  - Asked: fleeting or pulsating images of the droid and the Phantom, one after the other, where the slow chase is now. The rest of the background stays. Think on it and say
+    what I feel about it.
+  - My view: good, and worth trying, if it is slow and still tells the chase. The chase now is small, low in the corner, and the same loop every time. Large faces would say
+    who the game is about, and fit its mood of being hunted.
+    - Slow, not flashing: each one comes out of the haze, holds and goes, about 4 s. A quick pulse behind the menu's words is tiring, and can harm people sensitive to flashes.
+    - To the right, over the city, never behind the words.
+    - In an order that tells a story: the Phantom's eyes in the dark; the droid looking back; the Phantom nearer; both, for a moment; dark.
+    - The droid and the Phantom need drawing afresh for that size: as they are, they are made for 50 px.
+  - Next: a test film to look at. The menu is not touched until you say so.
+
 - [ ] **#100 One new figure, redrawn in the game's own style**: in the game, to be played, asked 1 Jan (the next step of #92)
   - Asked: start working on the redraw.
   - Done: the hooded runner drawn from nothing the way the droid is: flat shapes, the same dark outline, a lit top and a shaded underside, one bright light for its eye.

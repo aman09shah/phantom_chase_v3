@@ -24,6 +24,8 @@ except Exception:  # noqa: BLE001 - any build without it reads pads as raw joyst
 import pygame
 
 DEADZONE = 0.5
+LET_GO = 0.4                    # a stick pushed that far counts until it is back under this
+UPRIGHT = 1.4                   # up or down on a stick: this much more that way than sideways
 
 # Every control, in the order a press is looked for while remapping
 CONTROLS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'ls', 'rs', 'back', 'start',
@@ -132,6 +134,10 @@ def controls_for(bindings, action):
 
 # Raw joystick numbering, as SDL gives an Xbox pad
 RAW_BUTTONS = {'a': 0, 'b': 1, 'x': 2, 'y': 3, 'lb': 4, 'rb': 5, 'back': 6, 'start': 7, 'ls': 8, 'rs': 9}
+_STANDARD_BUTTONS = {c: 'CONTROLLER_BUTTON_' + name for c, name in {
+    'a': 'A', 'b': 'B', 'x': 'X', 'y': 'Y', 'lb': 'LEFTSHOULDER', 'rb': 'RIGHTSHOULDER', 'back': 'BACK', 'start': 'START',
+    'ls': 'LEFTSTICK', 'rs': 'RIGHTSTICK', 'dpad_up': 'DPAD_UP', 'dpad_down': 'DPAD_DOWN',
+    'dpad_left': 'DPAD_LEFT', 'dpad_right': 'DPAD_RIGHT'}.items()}
 RAW_AXES = {'lx': 0, 'ly': 1, 'rx': 2, 'ry': 3, 'lt': 4, 'rt': 5}
 
 
@@ -148,6 +154,8 @@ class PadDevice:
                 name = device.get_name()
             except Exception:  # noqa: BLE001 - a fake or unplugged pad
                 name = None
+        self._tilted = set()                    # the stick directions it is being pushed in
+        self.taps = set()                       # buttons pressed since the game last stepped, let go since or not
         self.name = name or 'Controller'
         self.family = family_of(self.name)
 
@@ -162,15 +170,7 @@ class PadDevice:
 
     def _button(self, control):
         if self.standard:
-            const = {'a': pygame.CONTROLLER_BUTTON_A, 'b': pygame.CONTROLLER_BUTTON_B,
-                     'x': pygame.CONTROLLER_BUTTON_X, 'y': pygame.CONTROLLER_BUTTON_Y,
-                     'lb': pygame.CONTROLLER_BUTTON_LEFTSHOULDER, 'rb': pygame.CONTROLLER_BUTTON_RIGHTSHOULDER,
-                     'back': pygame.CONTROLLER_BUTTON_BACK, 'start': pygame.CONTROLLER_BUTTON_START,
-                     'ls': pygame.CONTROLLER_BUTTON_LEFTSTICK, 'rs': pygame.CONTROLLER_BUTTON_RIGHTSTICK,
-                     'dpad_up': pygame.CONTROLLER_BUTTON_DPAD_UP, 'dpad_down': pygame.CONTROLLER_BUTTON_DPAD_DOWN,
-                     'dpad_left': pygame.CONTROLLER_BUTTON_DPAD_LEFT,
-                     'dpad_right': pygame.CONTROLLER_BUTTON_DPAD_RIGHT}[control]
-            return bool(self.device.get_button(const))
+            return bool(self.device.get_button(getattr(pygame, _STANDARD_BUTTONS[control])))
         if control.startswith('dpad_'):
             hat = self.device.get_hat(0) if self.device.get_numhats() else (0, 0)
             return {'dpad_up': hat[1] > 0, 'dpad_down': hat[1] < 0,
@@ -182,15 +182,38 @@ class PadDevice:
         """(x, y) of the left ('l') or right ('r') stick, each -1..1; y is down."""
         return self._axis(which + 'x'), self._axis(which + 'y')
 
+    def _tilt(self, control):
+        """Whether a stick is pushed the way *control* says.  Up and down have to be more that way than
+        sideways: the left stick holds back to the left and jumps up, and pushed left and a little up it
+        jumped at every landing (Aman, 2 January).  Pushed, it stays so until well let go, or a thumb
+        resting at the edge is press after press."""
+        stick, way = control[0], control[3:]
+        x, y = self._axis(stick + 'x'), self._axis(stick + 'y')
+        along, across = {'up': (-y, abs(x)), 'down': (y, abs(x)), 'left': (-x, 0), 'right': (x, 0)}[way]
+        was = control in self._tilted
+        on = along > (LET_GO if was else DEADZONE) and along >= across * (1 if was else UPRIGHT)
+        (self._tilted.add if on else self._tilted.discard)(control)
+        return on
+
     def held(self, control):
+        if control in self.taps:
+            return True
         if control in ('lt', 'rt'):
             return self._axis(control) > DEADZONE
         if control.startswith(('ls_', 'rs_')):
-            stick, way = control[0], control[3:]
-            x, y = self._axis(stick + 'x'), self._axis(stick + 'y')
-            return {'up': y < -DEADZONE, 'down': y > DEADZONE,
-                    'left': x < -DEADZONE, 'right': x > DEADZONE}[way]
+            return self._tilt(control)
         return self._button(control)
+
+    def pressed_by(self, event):
+        """The button *event* says went down on this pad; None for any other event."""
+        if self.standard:
+            if event.type == pygame.CONTROLLERBUTTONDOWN:
+                return next((c for c, name in _STANDARD_BUTTONS.items() if getattr(pygame, name) == event.button), None)
+            if event.type == pygame.CONTROLLERAXISMOTION and event.value / 32767 > DEADZONE:
+                return {pygame.CONTROLLER_AXIS_TRIGGERLEFT: 'lt', pygame.CONTROLLER_AXIS_TRIGGERRIGHT: 'rt'}.get(event.axis)
+        elif event.type == pygame.JOYBUTTONDOWN:
+            return next((c for c, i in RAW_BUTTONS.items() if i == event.button), None)
+        return None
 
     def held_controls(self):
         found = set()

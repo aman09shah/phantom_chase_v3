@@ -1135,3 +1135,15 @@ def test_every_part_of_every_card_fits_inside_it(g, players):
         x, y = g.card_origin(i)
         card = pg.Rect(x, y, g.card_width(), g.CARD_H)
         assert card.contains(rect), (players, i, name, rect, card)
+
+
+def test_a_pad_that_drops_out_pauses_the_round_and_its_player_has_it_again_when_it_is_back(g, monkeypatch):
+    """It comes back as a new pad: its player's seat held the old one, and had no controls for the rest of the match."""
+    _join(g, KEYBOARD, 7)
+    g.start_match()
+    g.vs = PLAYING
+    g.handle_event(pg.event.Event(pg.JOYDEVICEREMOVED, instance_id=7))
+    assert g.paused
+    monkeypatch.setattr(game.pad, 'open_pad', lambda index: (12, FakePad()))
+    g.handle_event(pg.event.Event(pg.JOYDEVICEADDED, device_index=0))
+    assert g.lobby.devices == [KEYBOARD, 12]

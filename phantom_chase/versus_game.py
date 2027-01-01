@@ -322,7 +322,7 @@ def build(pa):
         def phantom_keys(self, device):
             """The sim's keys a Phantom's player holds on *device*."""
             if device == KEYBOARD:
-                pressed = pygame.key.get_pressed()
+                pressed = self.input.with_taps(pygame.key.get_pressed())
                 typed = self.input.device_keys(pressed, KEYBOARD)
                 return ({self.SIM_KEY[a] for a in pa.ACTIONS if typed[pa.DEFAULT_BINDINGS[a]]}
                         | {self.SIM_KEY[move] for move, k in self.key_controls().items() if pressed[k]})
@@ -374,10 +374,10 @@ def build(pa):
             if event.type == pygame.QUIT:
                 return False
             if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
-                self.input.handle_device(event)
-                if event.type == pygame.JOYDEVICEREMOVED and self.vs == LOBBY:
-                    self.lobby.leave(event.instance_id)
+                self._pad_came_or_went(event)
                 return True
+            if self.vs == PLAYING and not self.paused:
+                self.input.note_press(event)
             event = pa.logical_event(event)         # a click lands where it looks as if it does
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_F11:
@@ -389,6 +389,24 @@ def build(pa):
             if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN):
                 self._mouse(event)
             return True
+
+        def _pad_came_or_went(self, event):
+            """A player's pad gone in a round pauses it, and a pad plugged in takes the place of one that
+            went: it comes back as a new one, and its player was left with no controls.  Online the
+            match goes on, and reads whatever pad is here."""
+            known = set(self.input.joysticks)
+            self.input.handle_device(event)
+            devices, here = self.lobby.devices, self.input.joysticks
+            if event.type == pygame.JOYDEVICEREMOVED:
+                if self.vs == LOBBY:
+                    self.lobby.leave(event.instance_id)
+                elif (event.instance_id in devices and getattr(self, 'net', None) is None and not self.paused
+                        and self.vs in (INTRO, PLAYING, ROUND_OVER)):
+                    self.toggle_pause()
+                return
+            gone = [i for i, d in enumerate(devices) if d != KEYBOARD and not isinstance(d, Bot) and d not in here]
+            for i, new in zip(gone, [d for d in here if d not in known]):
+                devices[i] = new
 
         def escape(self):
             """ESC: out of the lobby to the menu; in a round, its pause menu (and out of it again);

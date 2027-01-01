@@ -1,12 +1,13 @@
 """Controllers: remappable, named for the pad in hand, and drawn with what every button does."""
 
 import json
+import math
 from pathlib import Path
 
 import pytest
 
 from phantom.headless import game
-from phantom_chase import pad
+from phantom_chase import inputlog, pad
 
 pg = game.pygame
 
@@ -544,3 +545,105 @@ def test_the_shoulders_step_through_the_shop_s_tabs_and_stop_at_its_ends(menu):
         menu.handle_event(_shoulder(which, False))
         seen.append(menu._shop_tab)
     assert len(tabs) > 1 and seen == [*tabs[1:], tabs[-1], tabs[-2]]
+
+
+# ---- a pad that leans, taps and drops out -----------------------------------------------
+
+def _run(g, fake, frames, seconds=1 / 60):
+    """*frames* frames of a run, each *seconds* long, the droid unhurt; how many jumps it made."""
+    before = g.player.jump_count
+    for _ in range(frames):
+        g.player.health = g.player.max_health
+        g.advance(seconds)
+    return g.player.jump_count - before
+
+
+@pytest.fixture
+def running(g):
+    fake = g.input.joysticks[1] = FakePad()
+    g.start_game()
+    g.state, g._runin = game.STATE_PLAYING, 0
+    return g, fake
+
+
+@pytest.mark.parametrize('lean', [0, 20, 35, 45])
+def test_holding_back_on_a_stick_that_leans_up_is_not_a_jump(running, lean):
+    """Left on the stick holds back and up on it jumps: pushed left and a little up, the droid jumped at every landing."""
+    g, fake = running
+    fake.axes[:2] = [-math.cos(math.radians(lean)), -math.sin(math.radians(lean))]
+    assert _run(g, fake, 240) == 0
+    assert held(g) == {"holdback"}
+
+
+def test_the_stick_pushed_up_still_jumps_and_a_thumb_hovering_at_the_edge_is_one_press(g):
+    fake = g.input.joysticks[1] = FakePad()
+    for x in (-0.3, 0.0, 0.3):
+        fake.axes[:2] = [x, -0.9]
+        assert held(g) == {"jump"}
+        fake.axes[:2] = [0.0, 0.0]
+        assert held(g) == set()
+    seen = []
+    for y in (-0.55, -0.47, -0.52, -0.45, -0.1):
+        fake.axes[1] = y
+        seen.append("jump" in held(g))
+    assert seen == [True, True, True, True, False]
+
+
+@pytest.mark.parametrize('standard', [False, True])
+def test_a_tap_that_begins_and_ends_inside_one_long_frame_still_jumps(running, standard):
+    """The pad was only looked at once a frame: in a stall a whole press fell between two looks."""
+    g, fake = running
+    _run(g, fake, 30)
+    if standard:
+        g.input.joysticks[1].standard = False
+        g.input.joysticks[1] = pad.PadDevice(FakePad())
+        g.input.joysticks[1].standard = True
+        g.input.joysticks[1]._axis = lambda which: 0.0
+        g.input.joysticks[1]._button = lambda control: False
+        down = pg.event.Event(pg.CONTROLLERBUTTONDOWN, instance_id=1, button=pg.CONTROLLER_BUTTON_A)
+    else:
+        down = pg.event.Event(pg.JOYBUTTONDOWN, instance_id=1, joy=1, button=0)
+    g.handle_event(down)
+    assert _run(g, fake, 1, 0.2) == 1
+    assert _run(g, fake, 90) == 0                           # once, and not again when it lands
+
+
+def test_a_tapped_key_inside_one_long_frame_still_jumps(running, monkeypatch):
+    g, fake = running
+    monkeypatch.setattr(pg.key, 'get_pressed', lambda: NoKeys())
+    _run(g, fake, 30)
+    g.handle_event(pg.event.Event(pg.KEYDOWN, key=g.input.bindings["jump"], mod=0, unicode='', scancode=0))
+    assert _run(g, fake, 1, 0.2) == 1
+    assert _run(g, fake, 90) == 0
+
+
+def test_a_pad_that_drops_out_in_a_run_pauses_it(running):
+    """The run went on with nobody's hands on it."""
+    g, fake = running
+    _run(g, fake, 5)
+    g.input.last_device = 'pad'
+    g.handle_event(pg.event.Event(pg.JOYDEVICEREMOVED, instance_id=1))
+    assert g.state == game.STATE_PAUSED
+
+
+def test_a_pad_lying_unused_that_drops_out_does_not_pause_a_keyboard_s_run(running):
+    g, fake = running
+    _run(g, fake, 5)
+    g.input.last_device = 'keyboard'
+    g.handle_event(pg.event.Event(pg.JOYDEVICEREMOVED, instance_id=1))
+    assert g.state == game.STATE_PLAYING
+
+
+def test_a_paused_run_leaves_a_record_of_what_was_held(running, monkeypatch, tmp_path):
+    g, fake = running
+    monkeypatch.setattr(inputlog, 'FILE', str(tmp_path / 'input.log'))
+    log = inputlog.InputLog()
+    for pause in range(inputlog.KEEP_RUNS + 2):
+        g.state, fake.buttons = game.STATE_PLAYING, {0}
+        g._log_input(log, 1.0 + pause, 1 / 60)
+        g._pause_run()
+        g._log_input(log, 1.1 + pause, 1 / 60)
+        g._log_input(log, 1.2 + pause, 1 / 60)              # still paused: nothing more
+    text = (tmp_path / 'input.log').read_text(encoding='utf-8')
+    assert text.count(inputlog.HEAD) == inputlog.KEEP_RUNS
+    assert 'held a ' in text and 'stick +0.0,+0.0' in text

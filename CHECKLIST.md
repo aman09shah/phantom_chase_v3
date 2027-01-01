@@ -69,6 +69,20 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
+- [ ] **#112 Bug: stuck again, the controls not registering, then random jumps**: FIXED, one part not proven, yours to play, said 2 Jan
+  - Said: it happened again: got stuck and the controls were not registering, either the game or the controller; then it started doing random jumps. Find out the problem.
+  - Found, the random jumps: the game. Left on the stick holds back and up on it jumps, so the stick pushed left and leaning up (35 degrees or more) was a jump too: the droid jumped at every
+    landing, 17 times in 10 seconds, with A never pressed.
+  - Found, controls not registering: the game looked at what was held once a frame, so in a hitch a whole press fell between two looks and was lost (a 200 ms frame lost two taps of three).
+    Tests running on the laptop beside the game did cause such frames, but few: this alone does not explain controls that stay dead.
+  - Found, the controller: read directly, it is healthy (sticks rest at zero, seen once, one way in). Windows shows no drop of its link while you played. A short loss between the pad
+    and its receiver would not show there, so that is not ruled out.
+  - Looked for and not found: the droid held by something on the street. About 100 one-minute runs in the new build, decks and haulers included, and it never stuck while presses arrived.
+  - Done: the stick jumps only when pushed more up than sideways; a press always counts, however long the frame; a pad that drops out pauses the run (a round in HUNT and VERSUS too); in VERSUS
+    a pad that comes back is its player's again, where it left them with no controls for the rest of the match.
+  - Done: pausing a run writes its last 30 seconds (what was held, how long each frame took, where the droid was) to `phantom_chase_input.log` beside the save. It stays on the computer.
+  - Check: play with the controller. If it ever sticks again, **press START to pause**, then tell me: the log will say whether the presses reached the game.
+
 - [ ] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: DONE, yours to play, said 2 Jan
   - Said: there are obstacles on the ground and platforms high up, but most of the time the run looks plain. Add platforms at the middle level. Confirm it with screenshots from many points in a run.
   - Said: also some new object, not a hazard (there are enough of those): an obstacle, or a platform or object to climb or interact with. Research, analyse, and bring the options.

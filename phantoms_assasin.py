@@ -50,7 +50,7 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle, soft_circle,
                                   launch_beam, text_surface)
-from phantom_chase import decks, districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
+from phantom_chase import decks, districts, draw as gfx, history, inputlog, loadout, missions, pad, paths, run_city, saveguard, shatter
 from phantom_chase import devmode, effects, hands, hud, hunt, looks, manner, stats_view, trails, unlocks, visions
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break, threat_art
@@ -879,6 +879,16 @@ def merged_keys(a, b):
     return ActionKeys(k for k in SIM_KEYS if a[k] or b[k])
 
 
+class _Tapped:
+    """The keyboard as held, and the keys tapped."""
+
+    def __init__(self, pressed, taps):
+        self.pressed, self.taps = pressed, taps
+
+    def __getitem__(self, key):
+        return key in self.taps or self.pressed[key]
+
+
 class InputState:
     """The keyboard, with the player's bindings, and any gamepads.
 
@@ -914,6 +924,7 @@ class InputState:
         self._axis_side = {}
         self.last_device = 'keyboard'   # what the player last used, for the prompts on screen
         self._capture_prev = None
+        self._key_taps = set()          # keys pressed since the game last stepped, let go since or not
         self._jumping = {}              # device (None: all of them as one) -> the jump controls held when last read
 
     # ---- keyboard ----------------------------------------------------------
@@ -930,6 +941,29 @@ class InputState:
                 self.bindings[other] = self.bindings[action]
         self.bindings[action] = key
         return True
+
+    # ---- presses between two steps -------------------------------------------
+    # What is held is looked at once a frame.  When the computer is busy a frame can outlast a
+    # whole press, and the press was lost: the controls seemed dead (Aman, 2 January).  So a
+    # press counts as held until a step has read it, however soon it was let go.
+    def note_press(self, event):
+        if event.type == pygame.KEYDOWN:
+            self._key_taps.add(event.key)
+            return
+        device = self.pad(getattr(event, 'instance_id', None))
+        control = device.pressed_by(event) if device is not None else None
+        if control is not None:
+            device.taps.add(control)
+
+    def drop_taps(self):
+        """A step has read them."""
+        self._key_taps.clear()
+        for device in self.pads():
+            device.taps.clear()
+
+    def with_taps(self, pressed):
+        """*pressed* (what the keyboard holds now), with the keys tapped since the last step."""
+        return _Tapped(pressed, self._key_taps) if self._key_taps else pressed
 
     def jump_held(self, device, held):
         """Whether *device* is jumping, by the jump controls it has *held*.  A key or a button pressed
@@ -956,7 +990,7 @@ class InputState:
 
     def game_keys(self, pressed):
         """The keys to hand the simulation this frame."""
-        held = []
+        held, pressed = [], self.with_taps(pressed)
         jumping = self.jump_held(None, self._jump_controls(pressed))
         for action in ACTIONS:
             on_keys = any(pressed[k] for k in self.keys_for(action))
@@ -986,7 +1020,7 @@ class InputState:
         """The keys one device holds, on its own: the keyboard (with the player's bindings), or
         the pad with that instance id.  Local versus gives every player a device of their own,
         where game_keys() reads them all as one."""
-        held = []
+        held, pressed = [], self.with_taps(pressed)
         if device == 'keyboard':
             for action in ACTIONS:
                 on_keys = [('keys', k) for k in self.keys_for(action) if pressed[k]]
@@ -12405,6 +12439,7 @@ class Game:
 
     def _pause_run(self):
         """Hold the run, with RESUME picked: wherever the last pause was left, ENTER goes on."""
+        self.input.drop_taps()
         self.state = STATE_PAUSED
         self._pause_menu_now().select_first()
 
@@ -17775,6 +17810,7 @@ class Game:
                 self.particles.update()
             else:
                 self.update(self.STEP)
+                self.input.drop_taps()
             lag -= self.STEP
             steps += 1
         self._lag = max(0.0, lag)
@@ -17803,8 +17839,13 @@ class Game:
         keep_running = event.type != pygame.QUIT
         event = logical_event(event)            # a click lands where it looks like it does
         if event.type in (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED):
+            if (event.type == pygame.JOYDEVICEREMOVED and event.instance_id in self.input.joysticks
+                    and self.input.last_device == 'pad' and self.state in (STATE_PLAYING, STATE_COUNTDOWN)):
+                self._pause_run()               # its battery or its link went: nobody is at the controls
             self.input.handle_device(event)
             return keep_running
+        if self.state == STATE_PLAYING:
+            self.input.note_press(event)
         if event.type in self.WINDOW_AWAY:
             # Alt-tab, a notification taking focus, minimising: the run waits for the
             # player rather than going on without them.  Coming back leaves it paused, so
@@ -17981,19 +18022,35 @@ class Game:
                     self._handle_shop_scroll(event)
         return keep_running
 
+    NOTED = (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED, pygame.WINDOWFOCUSLOST, pygame.WINDOWFOCUSGAINED)
+    _logging = False
+
+    def _log_input(self, log, now, took):
+        """A frame of a run into the input log; when the run stops, for a pause or for good, the log is written."""
+        player = getattr(getattr(self, 'sim', None), 'player', None)
+        playing = player is not None and self.state == STATE_PLAYING and not getattr(self, 'paused', False)
+        if playing:
+            log.frame(now, took, self.input, player, f"hitstop {self._hitstop}" if self._hitstop else '')
+        elif self._logging:
+            log.write(f"{type(self).__name__}, state {self.state}")
+        self._logging = playing
+
     def run(self):
         """The main loop, until the window closes."""
         print("Phantom Chase: Neural Hunter")
-        running = True
+        running, log = True, inputlog.InputLog()
         last = time.perf_counter()
         while running and self.handoff is None:
             for event in pygame.event.get():
+                if event.type in self.NOTED:
+                    log.note(time.perf_counter(), pygame.event.event_name(event.type))
                 if not self.handle_event(event):
                     running = False
             if self.handoff is not None:
                 break                               # handed on: nothing more is drawn here
             now = time.perf_counter()
             self.advance(now - last)
+            self._log_input(log, now, now - last)
             last = now
             self.draw()
             self._pace()

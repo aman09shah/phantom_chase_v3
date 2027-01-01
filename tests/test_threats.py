@@ -53,25 +53,34 @@ def test_a_bomb_marks_the_surface_the_player_runs_on_not_a_ledge_above():
     assert heli.bombs[0].target_y == game.GROUND_Y
 
 
-def test_the_searchlight_is_on_the_road_the_bomb_is_about_to_hit():
-    """Lit only as its bay opens, and on the spot itself, through a dash that ends as it lets go."""
+def _bombed(monkeypatch, dashing):
+    """A bomber over a runner who dashes on the ticks *dashing* says: where its searchlight stood on the road on
+    each tick it was lit, and the bomb."""
+    feet, tick = {}, 0
+    monkeypatch.setattr(game.hl, 'searchlight', lambda dest, top, foot, *_: feet.update({tick: foot}))
     player, heli = game.Player(), game.HeliBomber()
     player.world_x, player.y = 1000.0, float(game.GROUND_Y)
     heli.appear_time, street = 0.0, [game.Platform(0, game.GROUND_Y, 90000, 150)]
-    lit, last = {}, int(60 * heli.drop_interval(0))
-    for tick in range(last + 30):
-        player.vx = 14.0 if last - 70 < tick < last - 25 else 5.0
+    drop, surface = int(60 * heli.drop_interval(0)), pg.Surface((game.WIDTH, game.HEIGHT))
+    bomb = None
+    for tick in range(drop + game.HeliBomb.FALL_FRAMES + 20):
+        pace = player.running_speed()
+        player.vx = player.scroll_speed * game.DASH_SPEED_MULT if dashing(tick - drop) else pace
         player.world_x += player.vx
         heli.update(tick / 60, player, 0.0, NullParticles(), NullSound(), platforms=street)
-        lit[tick] = heli.lit
-        if heli.bombs:
-            break
-    bomb = heli.bombs[0]
-    assert lit[tick] == (bomb.target_x - player.world_x, bomb.target_x, bomb.target_y)
-    assert abs(lit[tick - 1][1] - bomb.target_x) < bomb.blast_radius / 4
-    assert sum(1 for spot in lit.values() if spot) == pytest.approx(60 * game.HELI_DOORS_OPEN_S, abs=3)
-    steps = [abs(lit[t + 1][0] - lit[t][0]) for t in lit if lit[t] and t + 1 < tick]
-    assert max(steps) < 0.25 * 9 * game.HeliBomb.FALL_FRAMES          # it swings to a dash's end, and does not jump there
+        heli.draw(surface, heli.world_x - game.HELI_SCREEN_X, tick / 60)
+        if heli.bombs and bomb is None:
+            bomb, at, let_go = heli.bombs[0], player.world_x, tick
+    return {t - let_go: foot for t, foot in feet.items()}, bomb, at, pace
+
+
+@pytest.mark.parametrize('dashing', [lambda t: False, lambda t: -30 < t < -10, lambda t: -7 < t < 7, lambda t: 10 < t < 24])
+def test_the_searchlight_stands_where_the_bomb_will_land_until_it_does(monkeypatch, dashing):
+    """It swung with every dash, and the bomb then fell somewhere else (Aman, 2 January)."""
+    feet, bomb, at, pace = _bombed(monkeypatch, dashing)
+    assert set(feet.values()) == {(bomb.target_x, bomb.target_y)}
+    assert sorted(feet) == list(range(game.HeliBomb.FALL_FRAMES - 1))          # until it goes off
+    assert bomb.target_x - at == pytest.approx(pace * game.HeliBomb.FALL_FRAMES)        # aimed at the run, not the dash
 
 
 # ---- spikes ------------------------------------------------------------------------------

@@ -13,7 +13,7 @@ from phantom.players.hunters import BACK, DASH, JUMP, KEY, SHOOT, Hunter
 from phantom.runner import make_sim
 from phantom_chase import bots, districts, hud, hunt, hunt_game, ready
 from phantom_chase.render import text_surface
-from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, DASH_DURATION, DIFFICULTIES, HUNT_AIM_FRAMES,
+from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, DASH_DURATION, DIFFICULTIES, HELI_DOORS_OPEN_S, HELI_DROP_INTERVAL_MIN_S, HUNT_AIM_FRAMES,
                                   HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_GONE_FRAMES, HUNT_CALM_FRAMES, HUNT_COINS,
                                   HUNT_ANSWER_FRAMES, HUNT_CUED, HUNT_CUE_PX, HUNT_FEAT_BACK_FRAMES, HUNT_FEAT_COINS,
                                   HUNT_FEAT_FRAMES, HUNT_FEAT_POWER, HUNT_HELI_FROM_CHUNK, HUNT_HIT_READIES_DASH,
@@ -1026,6 +1026,19 @@ def test_after_a_pip_you_take_the_droid_only_runs_for_a_while(level):
     _touch(sim)
     assert sim.rules.calm > HUNT_CALM_FRAMES[level] - 5
     assert shot_after(HUNT_CALM_FRAMES[level]) - shot_after(0) >= HUNT_CALM_FRAMES[level] - 2
+
+
+def test_the_bombers_belly_is_shut_through_the_droids_rest():
+    """A bomb due in the rest waits for its end: held a moment from falling, its belly hung open all through."""
+    sim = _hunt()
+    _settle(sim)
+    heli = sim.heli_bomber
+    heli.appear_time, heli.base_drop_interval = 0.0, HELI_DROP_INTERVAL_MIN_S
+    _step(sim)
+    heli.drop_timer, sim.rules.calm = sim.game_time - HELI_DROP_INTERVAL_MIN_S + 1.5, 300
+    while sim.rules.calm > 5:
+        _step(sim)
+        assert heli.active and not heli.bombs and heli.due >= HELI_DOORS_OPEN_S - 1 / 30
 
 
 @pytest.mark.parametrize('scene', (_spikes, _downdraft, _gun, _bomb, _rubble, _gate))

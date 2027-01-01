@@ -68,8 +68,17 @@ Clearing up: #38.
     one beat. A short tune of four notes comes back again and again, and changes: resting, then unable to rest, then low, then over and over as the claws close, and then it stops.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
-, the hum is lower, and there is a ticking clock, which doubles as the claws close.
-  - Check: does it add the thrill? Too quiet, too busy, or too plain?
+
+- [ ] **#108 The bomber's searchlight: out of step with the bombs, and it swings about**: DONE, yours to play, said 2 Jan
+  - Said: the searchlight is messed up with the bomb drops, its behaviour is messy, and it goes abruptly back and forth as you move.
+  - Found: you were right on all three. The light came on before the bomb and guessed where you would be from your speed at that instant, so a dash threw it ahead and back (up to
+    156 px in one frame), and the bomb then fell up to 155 px from it. A bomb let go in the middle of a dash was aimed off the screen. In HUNT it was worse: a bomb waiting for the
+    droid's rest to end kept the light burning, and chasing the droid, all through the rest.
+  - Done: the light comes on as the bomb is let go, stands on the exact spot that bomb will hit, and stays there until it lands. Light, ring, bomb and blast are one place. Bombs are
+    aimed at your running pace and no longer at a dash. Before the drop the sign is the bomber's belly opening red, as it was before the light.
+  - Measured over three whole chases: the light moves 0 px on the road, and as many bombs land on a runner who ignores them as before, so it is no easier and no harder.
+  - Film: `phantom_chase_iterations/46-searchlight`.
+  - Check: does it read now, and do you still notice the bomber in time without the early light?
 
 - [ ] **#107 Trails as skins, bought with coins**: DONE, yours to play, asked 1 Jan
   - Asked (your cousin's idea): dash trails, ordinary trails and wind-ups as skins to collect, bought with the coins earned in the game.
@@ -242,6 +251,7 @@ Clearing up: #38.
     ring takes over from it. The helicopter is then noticed from the road up, and you get a little more warning. The gun needs nothing.
   - A mock-up is in `phantom_chase_iterations/36-heli-bomber/idea-searchlight-mock-up.png`.
   - Said, 1 Jan: build it.
+  - Changed 2 Jan (#108): the light now comes on with the bomb and stands where it will land. What follows is how it first was.
   - Done (this commit): as its bay opens, 0.7 s before a bomb, a soft red beam lights the stretch of road it is about to hit, as wide as the blast. It follows
     you if you dash or slow down. When the bomb drops the beam goes out and the bomb's own ring carries on. In RUN, HUNT and VERSUS. When and where bombs
     fall has not changed.

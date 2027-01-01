@@ -5171,8 +5171,8 @@ class HeliBomb:
                 gfx.ellipse(surface, hl.mix((255, 240, 200), NEON_ORANGE, 2 * k), (sx - r, self.y - r / 4, 2 * r, r / 2), max(1, round(5 * (1 - 2 * k))))
 
 
-HELI_DOORS_OPEN_S, HELI_DOORS_SHUT_S = 0.7, 0.4      # how long its belly takes to open before a bomb, and to shut after
-HELI_LIGHT_OUT_S = 0.25                             # ...and its searchlight to go out, once the bomb's ring is there
+HELI_DOORS_SHUT_S = 0.4         # how long its belly takes to shut after a bomb (to open: HELI_DOORS_OPEN_S)
+HELI_LIGHT_FRAMES = 6           # its searchlight comes up over this many frames of the bomb's fall
 
 
 class HeliBomber:
@@ -5193,7 +5193,6 @@ class HeliBomber:
         self.body_bob = 0.0
         self._difficulty = 0
         self.due, self.since = float('inf'), float('inf')      # seconds to its next bomb, and since its last
-        self.lit = None                # what its searchlight is on: [how far ahead of the player, world x, y]
         self.screen_x = float(HELI_SCREEN_X)   # where it flies on the screen; world_x follows (place)
 
     def update(self, game_time, player, cam_x, particles, sound, difficulty=0, platforms=()):
@@ -5237,14 +5236,6 @@ class HeliBomber:
         elif self.since < float('inf'):
             self.since = time_since_drop
         self.due = drop_interval - time_since_drop
-        if self.due <= HELI_DOORS_OPEN_S:
-            # Lit before it is bombed.  It swings with a dash or a stop, and does not jump
-            x, y = self._target(player, platforms)
-            ahead, _, was = self.lit if self.lit else (x - player.world_x, x, y)
-            ahead += (x - player.world_x - ahead) * 0.2
-            self.lit = (ahead, player.world_x + ahead, was + (y - was) * 0.2)
-        elif self.since > HELI_LIGHT_OUT_S:
-            self.lit = None
 
         # Update bombs
         for bomb in self.bombs[:]:
@@ -5272,17 +5263,16 @@ class HeliBomber:
 
     @staticmethod
     def _target(player, platforms):
-        """The spot the player will reach in HeliBomb.FALL_FRAMES at their current speed, on
-        the highest surface there that is not above their feet."""
-        speed = max(player.vx, player.scroll_speed)   # vx is 0 for a frame against a wall
-        target_x = player.world_x + speed * HeliBomb.FALL_FRAMES
+        """The spot the player will reach in HeliBomb.FALL_FRAMES at the pace they are running, on
+        the highest surface there that is not above their feet.  Their pace, not their speed on this
+        one frame: aimed at a dash's, a bomb fell off the screen ahead of them."""
+        target_x = player.world_x + player.running_speed() * HeliBomb.FALL_FRAMES
         tops = [pl.y for pl in platforms
                 if pl.x <= target_x <= pl.x + pl.width and pl.y >= player.y - 40]
         return target_x, min(tops) if tops else GROUND_Y
 
     def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
         target_x, target_y = self._target(player, platforms)
-        self.lit = (target_x - player.world_x, target_x, target_y)
         self.bombs.append(HeliBomb(self.world_x, self.y + 15, target_x, target_y))
         sound.play('shoot')
         particles.emit(self.world_x, self.y + 15, 6, NEON_ORANGE,
@@ -5304,14 +5294,12 @@ class HeliBomber:
             return
         # A gunship, bombs under its wings.  The bay in its belly opens on a red light before a bomb, and shuts after it
         doors = max(1 - self.due / HELI_DOORS_OPEN_S, 1 - (self.since - 0.25) / HELI_DOORS_SHUT_S)
-        if self.lit:
-            # Its searchlight, on the stretch of road it is about to bomb: the bomb's own ring takes over from it
-            lamp = min(1.0, 3 * (1 - self.due / HELI_DOORS_OPEN_S)) if self.due <= HELI_DOORS_OPEN_S else 1 - self.since / HELI_LIGHT_OUT_S
-            if lamp > 0:
-                hl.searchlight(surface, (x + 12, y + 16), (self.lit[1] - cam_x, self.lit[2]), BOMB_BLAST_RADIUS, hl.DANGER, lamp)
-                if not any(bomb.falling for bomb in self.bombs):
-                    pool = hl.marker_ring(BOMB_BLAST_RADIUS, hl.VIOLET, 0)     # its ring, before it is counting
-                    gfx.blit(surface, pool, (self.lit[1] - cam_x - BOMB_BLAST_RADIUS - 2, self.lit[2] - BOMB_BLAST_RADIUS // 4 - 2))
+        for bomb in self.bombs:
+            # Its searchlight, on the road that bomb will hit, from the moment it lets go until it lands.  Lit
+            # before, it had to guess where: it swung with every dash, and the bomb fell somewhere else
+            if bomb.falling:
+                hl.searchlight(surface, (x + 12, y + 16), (bomb.target_x - cam_x, bomb.target_y), BOMB_BLAST_RADIUS, hl.DANGER,
+                               min(1.0, (bomb.frame + 1) / HELI_LIGHT_FRAMES))
         threat_art.put(surface, threat_art.part('heli', doors), x, y)
         threat_art.put(surface, threat_art.frame('rotor', int(t * 60) % threat_art.SHEETS['rotor'][2]), x, y)
         if doors > 0:
@@ -10048,7 +10036,7 @@ class TutorialSim(SimCore):
         for b in self.heli_bomber.bombs:
             if b.falling and b.frame <= 1 and b.FALL_FRAMES == HeliBomb.FALL_FRAMES:
                 b.FALL_FRAMES = self.LESSON_BOMB_FALL_FRAMES
-                b.target_x += max(p.vx, p.scroll_speed) * extra
+                b.target_x += p.running_speed() * extra
 
     def required(self, need):
         return dict(tut.COURSE[self.section].needs).get(need, 0)

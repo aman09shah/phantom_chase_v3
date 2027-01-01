@@ -29,7 +29,7 @@ import pygame
 from phantom_chase import bots, districts
 from phantom_chase.screen import WIDTH
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BOMB_BLAST_RADIUS, COYOTE_FRAMES, CYBER_GUN_THRESHOLD_MIN_S, DASH_DURATION,
-                                  DASH_SPEED_MULT, DIFFICULTY, DOUBLE_JUMP_MULT, FULL_SPEED_MULT, HELI_DROP_INTERVAL_MIN_S, HUNT_AIM_FRAMES,
+                                  DASH_SPEED_MULT, DIFFICULTY, DOUBLE_JUMP_MULT, FULL_SPEED_MULT, HELI_DOORS_OPEN_S, HELI_DROP_INTERVAL_MIN_S, HUNT_AIM_FRAMES,
                                   HUNT_ANSWER_FRAMES,
                                   HUNT_AMBUSH_AHEAD_PX, HUNT_AMBUSH_DASH_PX, HUNT_AMBUSH_FRAMES, HUNT_AMBUSH_GONE_FRAMES,
                                   HUNT_AMBUSH_JUMP_FRAMES, HUNT_AMBUSH_SEEN_FRAMES, HUNT_BOMB_SEEN_FRAMES, HUNT_CALM_FRAMES, HUNT_CAMERA_EASE_PX,
@@ -562,7 +562,8 @@ class HuntRules:
         if gun is not None and gun.active and not gun.charge_timer and not gun.volley_left:     # one begun is seen through
             gun.last_damage_time = max(gun.last_damage_time, sim.game_time - CYBER_GUN_THRESHOLD_MIN_S + 0.1)
         if heli is not None and heli.active:
-            heli.drop_timer = max(heli.drop_timer, sim.game_time - HELI_DROP_INTERVAL_MIN_S + 0.1)
+            # held with its belly shut: it opens once the rest is over, and not all through it
+            heli.drop_timer = max(heli.drop_timer, sim.game_time - HELI_DROP_INTERVAL_MIN_S + HELI_DOORS_OPEN_S)
 
     @staticmethod
     def _second(sim, p):

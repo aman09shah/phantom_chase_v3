@@ -532,6 +532,7 @@ HELI_DROP_INTERVAL_S = 20.0
 HELI_DROP_INTERVAL_MIN_S = 6.0
 HELI_DROP_FASTER_PER_LEVEL = 1.25   # up to level 8
 HELI_DROP_LATE_PER_LEVEL = 0.25     # beyond level 8
+HELI_DOORS_OPEN_S = 0.7         # its belly opens this long before a bomb: the first sign of one
 # Where it flies: a place on the screen, ahead of you, drifting slowly either side of it.  It
 # chased a point ahead of your speed, so every dash threw it forward and back again.
 HELI_SCREEN_X = 860           # clear of the distance and score at the top centre

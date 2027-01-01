@@ -333,7 +333,10 @@ def build(pa):
                     return found is not None and found.held(control)
                 except (pygame.error, KeyError, IndexError):
                     return False
-            return {self.SIM_KEY[move] for move, controls in self.pad_controls().items() if any(on(c) for c in controls)}
+            held = {move: [(device, c) for c in controls if on(c)] for move, controls in self.pad_controls().items()}
+            if not self.input.jump_held(device, held['jump']):      # its jump is pressed as a droid's is
+                del held['jump']
+            return {self.SIM_KEY[move] for move, controls in held.items() if controls}
 
         def device_of(self, i):
             """What player *i* plays on; online, whatever was last touched here."""

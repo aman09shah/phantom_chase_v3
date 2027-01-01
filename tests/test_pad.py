@@ -367,6 +367,24 @@ def _frames(g, fake, axes, n, buttons=()):
     return seen
 
 
+@pytest.mark.parametrize('read', [lambda g: g.input.game_keys(NoKeys()), lambda g: g.input.device_keys(NoKeys(), 1)])
+def test_a_press_of_jump_counts_with_the_stick_resting_upward(g, read):
+    """The stick up is a jump too, so with it held the game never saw A go down."""
+    fake = g.input.joysticks[1] = FakePad()
+    jumps = []
+    for stick, buttons in ((-0.8, set()), (-0.8, set()), (-0.8, {0}), (-0.8, {0}), (-0.8, set()), (-0.8, {0}), (-0.8, {0})):
+        fake.axes[1], fake.buttons = stick, buttons
+        jumps.append(read(g)[pg.K_SPACE])
+    assert jumps == [True, True, False, True, True, False, True]
+    fake.axes[1], fake.buttons = 0.0, set()
+    read(g)
+    jumps = []
+    for stick in (0.0, 0.0, -0.8, -0.8):        # the stick tipping up under a held A is no second press
+        fake.axes[1], fake.buttons = stick, {0}
+        jumps.append(read(g)[pg.K_SPACE])
+    assert all(jumps)
+
+
 def test_pad_b_fires_breakthrough(g):
     fake = FakePad()
     g.input.joysticks[1] = fake

@@ -165,6 +165,17 @@ def test_a_hover_held_down_to_a_landing_does_not_bounce_back_up():
     assert not all(held)
 
 
+def test_a_key_still_held_long_after_a_hover_jumps_again():
+    """A pad's stick resting upward held the hover's key for good: landed against a low ledge, the droid
+    could not jump and was stuck there (Aman, 2 January)."""
+    p = _runner(3)
+    Flight(p, let_go=10_000)
+    assert p.on_ground
+    for _ in range(game.JET_LAND_FRAMES + 2):
+        p.update(Keys({JUMP}), _floor(), 0, STEP, NullParticles(), NullSound())
+    assert not p.on_ground and p.vy < 0
+
+
 def test_level_three_hovers_longer():
     two, three = Flight(_runner(2)), Flight(_runner(3))
     assert len(three.jetting()) == tuning.jet_fuel_frames(3) > len(two.jetting()) == tuning.jet_fuel_frames(2)

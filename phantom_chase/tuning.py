@@ -151,6 +151,7 @@ JET_BRAKE = 0.3                 # at full thrust, this share of the fall above J
 JET_EASE_IN_S = 0.1             # the thrust eases in over this long (any longer and the fall builds first)...
 JET_EASE_OUT_S = 0.15           # ...and out, let go or out of fuel: no snap either way
 JET_REFILL_S = 0.3              # empty to full on the ground: quick, but a bounce does not refill it
+JET_LAND_FRAMES = round(JET_REFILL_S * 60)     # a jump key held from a hover to a landing is not a jump for this long, and then is, as any held is
 JET_LOW = 0.3                   # under this share of a tank it sputters, and its gauge goes amber
 
 

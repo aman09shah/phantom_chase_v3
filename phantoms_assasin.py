@@ -914,6 +914,7 @@ class InputState:
         self._axis_side = {}
         self.last_device = 'keyboard'   # what the player last used, for the prompts on screen
         self._capture_prev = None
+        self._jumping = {}              # device (None: all of them as one) -> the jump controls held when last read
 
     # ---- keyboard ----------------------------------------------------------
     def keys_for(self, action):
@@ -930,9 +931,33 @@ class InputState:
         self.bindings[action] = key
         return True
 
+    def jump_held(self, device, held):
+        """Whether *device* is jumping, by the jump controls it has *held*.  A key or a button pressed
+        while another of them is down is a press of its own, so it is let go for the one frame first:
+        with a stick resting upward (a jump too), A did nothing.  A stick or the D-pad tipping up
+        while the button is down is a thumb moving, and no second press."""
+        held = frozenset(held)
+        was, self._jumping[device] = self._jumping.get(device, frozenset()), held
+        pressed = [c for c in held - was if not str(c[-1]).startswith(('ls_', 'rs_', 'dpad_'))]
+        return bool(held) and not (was and pressed)
+
+    def _jump_controls(self, pressed):
+        """Every jump control held now, on the keyboard and every pad, as (where, which)."""
+        out = {('keys', k) for k in self.keys_for('jump') if pressed[k]}
+        controls = pad.controls_for(self.pad_bindings, 'jump')
+        for i, device in enumerate(self.pads()):
+            for c in controls:
+                try:
+                    if device.held(c):
+                        out.add((i, c))
+                except (pygame.error, KeyError, IndexError):
+                    pass
+        return out
+
     def game_keys(self, pressed):
         """The keys to hand the simulation this frame."""
         held = []
+        jumping = self.jump_held(None, self._jump_controls(pressed))
         for action in ACTIONS:
             on_keys = any(pressed[k] for k in self.keys_for(action))
             on_pad = self._pad_held(action)
@@ -940,7 +965,7 @@ class InputState:
                 self.last_device = 'pad'
             elif on_keys:
                 self.last_device = 'keyboard'
-            if on_keys or on_pad:
+            if (on_keys or on_pad) and (jumping or action != 'jump'):
                 held.append(DEFAULT_BINDINGS[action])
         # Breakthrough (experimental): B on the keyboard, B (Circle) on a pad.  It is not in
         # ACTIONS yet, so it cannot be rebound while it is being tried out: the pad's B is kept
@@ -964,11 +989,12 @@ class InputState:
         held = []
         if device == 'keyboard':
             for action in ACTIONS:
-                if any(pressed[k] for k in self.keys_for(action)):
+                on_keys = [('keys', k) for k in self.keys_for(action) if pressed[k]]
+                if self.jump_held('keyboard', on_keys) if action == 'jump' else on_keys:
                     held.append(DEFAULT_BINDINGS[action])
             held += [k for k in (BREAKTHROUGH_KEY, SUPER_KEY) if pressed[k]]
             return ActionKeys(held)
-        device = self.pad(device)
+        name, device = device, self.pad(device)
         if device is None:
             return ActionKeys(())
 
@@ -978,7 +1004,8 @@ class InputState:
             except (pygame.error, KeyError, IndexError):
                 return False
         for action in ACTIONS:
-            if any(on(c) for c in pad.controls_for(self.pad_bindings, action)):
+            on_pad = [(name, c) for c in pad.controls_for(self.pad_bindings, action) if on(c)]
+            if self.jump_held(name, on_pad) if action == 'jump' else on_pad:
                 held.append(DEFAULT_BINDINGS[action])
         if on(pad.BREAKTHROUGH):
             held.append(BREAKTHROUGH_KEY)
@@ -2201,7 +2228,7 @@ class Player:
         self.jet_fuel_max = 0; self.jet_fuel = 0
         self.jet = 0.0                  # 0-1, eased: the thrust is smoothstep(jet) of a full one
         self.jetting = False            # hovering this frame, burning fuel
-        self._jet_held = False          # the jump key has been the hover's since it was last let go
+        self._jet_held = 0              # the jump key is the hover's until let go, or for this many frames on the ground
         self.land_squash = 0; self.state = "run"
         self.hover_phase = 0.0          # frames into the hover cycle (see hover_px)
         self.shield_timer = 0; self.speed_boost_timer = 0; self.magnet_timer = 0
@@ -2390,13 +2417,16 @@ class Player:
         # Coyote time
         jump_pressed = keys[pygame.K_SPACE] or keys[pygame.K_w] or keys[pygame.K_UP]
         if not jump_pressed:
-            self._jet_held = False
+            self._jet_held = 0
         if self.on_ground:
             self.coyote_timer = COYOTE_FRAMES
             self.jumps_left = 2 if self.can_double_jump else 1
             # Allow new jumps from ground -- but a hover held all the way down to a landing does
-            # not bounce straight back up: that key was the hover's, so let go first
-            self._jump_consumed = self._jet_held
+            # not bounce straight back up: that key was the hover's.  For a moment, not until it is
+            # let go: a pad's stick resting upward holds it too, and the droid, landed against a low
+            # ledge, could not jump at all and was stuck there (Aman, 2 January)
+            self._jet_held = max(0, self._jet_held - 1)
+            self._jump_consumed = self._jet_held > 0
             # Jet Boots refuel on the ground, quickly rather than at once
             self.jet_fuel = min(self.jet_fuel_max, self.jet_fuel + self.jet_fuel_max / (JET_REFILL_S * 60))
         elif self.coyote_timer > 0:
@@ -2456,7 +2486,7 @@ class Player:
                         and not dashing and self.dash_timer <= 0 and not self.lift and self.vy >= 0)
         if self.jetting:
             self.jet_fuel -= 1
-            self._jet_held = True
+            self._jet_held = JET_LAND_FRAMES + 1
             if self.jet_fuel < self.jet_fuel_max * JET_LOW and VFX_RNG.random() < 0.3:
                 particles.emit_trail(self.world_x, self.y + 4, (120, 120, 140), 1, 4)   # it sputters
         if self.on_ground or dashing or self.dash_timer > 0:

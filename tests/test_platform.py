@@ -25,6 +25,7 @@ def g(shell):
     shell.settings = dict(game.DEFAULT_SETTINGS)
     shell.input.bindings = dict(game.DEFAULT_BINDINGS)
     shell.input.joysticks.clear()
+    shell.input._jumping.clear()
     shell._apply_settings()
     shell.state = game.STATE_MENU
     shell._menu_enter_time -= 99

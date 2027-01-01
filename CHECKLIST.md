@@ -62,6 +62,9 @@ Clearing up: #38.
   - My reading of "all the characters": the ones from your sheets. The nine older ones you had scrapped for good are not back.
   - The look itself is not changed: making them blend in with the game is still to do, when you are back to it (#92).
   - Check: wear a few, then go back to the Droid and the Phantom.
+  - Said, 1 Jan, evening: the same criticism of the characters as before: cheap, like AI slop, out of place, and not blending in with the rest of the game.
+    So having them as options is not enough; the look itself has to change. To do, when character work starts again: one figure first, drawn in the game's own
+    style (flat shapes, clean edges, the droid's outline and colours), shown as a picture in the real street beside the droid. Nothing is built until you like it.
 
 - [ ] **#97 The original droid and Phantom, and the main menu, back as they were**: done, said 1 Jan
   - Said: the new characters look cheap, like AI slop, and out of place, like a copy and paste from somewhere: they do not blend in with the rest of the game. And being

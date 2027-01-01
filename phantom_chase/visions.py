@@ -2,7 +2,8 @@
 (Aman's idea, 1 January, in place of a small chase along the street).
 
 They tell the chase and do not take turns: two eyes open in the dark and the Phantom comes round them; the droid,
-and it looks behind it; the Phantom, nearer; both, it over the droid's shoulder; and the city alone for a moment.
+and it looks behind it; the Phantom, nearer; the droid small and alone, and it rising over the droid, its hands closing; and the
+city alone for a moment.
 Slow, and nothing flashes: each takes a second to come and another to go.  The art is
 tools/make_menu_visions.py's; where it stands is clear of the menu's words.
 """
@@ -46,7 +47,7 @@ def _lid(t, at):
 
 
 def scene(t):
-    """What there is to see at *t* seconds: [(art, how much of it, how near, lid or None)]."""
+    """What there is to see at *t* seconds: [(art, how much of it, how near, lid or None, and how far from its place)]."""
     t %= LOOP_S
     out = []
     a = _there(t, 0.4, 5.0)
@@ -60,9 +61,16 @@ def scene(t):
     if a > 0:
         out.append(('near', 0.96 * a, 1 + 0.022 * (t - 9.2), None))
         out.append(('near_eyes', 0.96 * a, 1 + 0.022 * (t - 9.2), _lid(t, 12.0)))
-    a = _there(t, 13.7, 20.6, 1.5)
-    if a > 0:
-        out.append(('both', 0.96 * a, 1 + 0.008 * (t - 13.7), None))
+    # The last: the droid small, and alone; then eyes over it, far too large; and hands closing from both sides
+    a, eyes = _there(t, 13.9, 20.2, 0.9), _there(t, 13.9, 21.3, 0.9)        # its eyes are the last of it to go
+    if eyes > 0:
+        up, shut = _ease((t - 15.4) / 2.6), _ease((t - 16.8) / 3.4)
+        rising = 1 + 0.02 * (t - 15.4)
+        out.append(('loom', a * up, rising, None, (0, round(60 * (1 - up)))))
+        out.append(('loom_eyes', eyes * _ease((t - 15.2) / 0.9), rising, _ease((t - 15.2) / 0.6), (0, round(60 * (1 - up)))))
+        out.append(('prey', a, 1.0, None))
+        for name, side in (('claw_left', -1), ('claw_right', 1)):
+            out.append((name, a * _ease((t - 16.6) / 1.0), 1.0, None, (round(side * 330 * (1 - shut)), 0)))
     return out
 
 
@@ -75,14 +83,14 @@ class Visions:
         if self._last is None or not 0 <= t - self._last < AWAY_S:
             self._from = t
         self._last = t
-        for name, much, near, lid in scene(t - self._from):
+        for name, much, near, lid, *off in scene(t - self._from):
             if much > 0.01 and (lid is None or lid > 0.03):
-                self._put(surface, _art(name), much, near * gfx.scale / ART, lid)
+                self._put(surface, _art(name), much, near * gfx.scale / ART, lid, *off)
 
     @staticmethod
-    def _put(surface, art, much, k, lid):
+    def _put(surface, art, much, k, lid, off=(0, 0)):
         part, box, (w, h) = art
-        x, y = MID_X * gfx.scale - w * k / 2, FOOT_Y * gfx.scale - h * k
+        x, y = (MID_X + off[0]) * gfx.scale - w * k / 2, (FOOT_Y + off[1]) * gfx.scale - h * k
         size = max(1, round(box.w * k)), max(1, round(box.h * k * (1.0 if lid is None else lid)))
         part = pygame.transform.smoothscale(part, size)
         part.set_alpha(round(255 * much))

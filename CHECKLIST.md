@@ -54,6 +54,14 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
+- [ ] **#102 Menu music: tense and sparse, in place of the score**: in the game, to be heard, asked 1 Jan
+  - Asked: take the music score off the menu and put in music of the Among Us kind, which will add the thrill.
+  - Done: a new piece, written for this game and not taken from Among Us: a low hum that never settles, a few cold notes far apart, metal moving somewhere off, and a heartbeat that
+    quickens as the Phantom comes near. 46 s, twice round the visions, with no seam. It sits a little under the chase's music, so pressing PLAY lifts.
+  - The old score is kept: `phantom_chase_iterations/42-menu-music`.
+  - I cannot hear it: I checked its loudness, its seam and that it is made of what a laptop's speakers can play. Your ears decide.
+  - Check: does it add the thrill? Too quiet, too busy, or too plain?
+
 - [ ] **#101 Main menu: visions of the droid and the Phantom in place of the slow chase**: in the game, to be looked at, 1 Jan
   - Asked: fleeting or pulsating images of the droid and the Phantom, one after the other, where the slow chase is now. The rest of the background stays. Think on it and say
     what I feel about it.
@@ -70,6 +78,9 @@ Clearing up: #38.
   - Said, 1 Jan: good enough, add it.
   - Done: it is the main menu now. It begins from the eyes each time you come back to the menu, the pages opened from it have the city alone behind them, and the intro ends on the
     empty city. It draws more evenly than the chase did (its slow frames are about half as long).
+  - Said, 1 Jan: the last shot, both together, makes them look like buddies, not menacing or thrilling.
+  - Done: the last shot is made again. The droid stands small and alone on the street; two eyes open over it, far too large; the Phantom rises behind, all shadow but its edge;
+    claws close in from both sides; and the eyes are the last thing to go.
   - Check: start the game and watch it round once, from the intro.
 
 - [ ] **#100 One new figure, redrawn in the game's own style**: NOT LIKED, hidden, 1 Jan; what to do next needs you (the next step of #92)

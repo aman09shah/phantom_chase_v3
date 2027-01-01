@@ -70,7 +70,7 @@ def phantom(w,h,org,k,lit=1.,reach=0.,eye=1.,void_only=False):
             l=spline([R(*a),R(*b),R(*c)],14,False); n=len(l); top=[(X,Y-1.25*(1-i/n)) for i,(X,Y) in enumerate(l)]; bot=[(X,Y+1.25*(1-i/n)) for i,(X,Y) in enumerate(l)]; c_=P.mask(top+bot[::-1]); P.grad(c_,(140,22,36),(70,10,22),0); P.rim(c_,(1,-3),(255,110,100),1,.95)
         P.rim(q,(1,-4),(255,92,90),1.5,.95)
     return P.done()
-def droid(w,h,org,k,look=0.,back=1.,turn=0.,lit=1.):
+def droid(w,h,org,k,look=0.,back=1.,turn=0.,lit=1.,legs=False):
     """look: -1 behind it, 1 ahead.  back: how much red light falls on it from behind (its left)."""
     P=Pic(w,h,org,k); O=(8,10,18); hi,bd,lo=(104,214,214),(14,128,134),(6,46,62)
     def slab(x,y,ww,hh,r,c0=None,c1=None,rot=0,about=None,edge=1.1,dim=0):
@@ -81,6 +81,7 @@ def droid(w,h,org,k,look=0.,back=1.,turn=0.,lit=1.):
     def line(a,b,wd,col=O,al=.8):
         dx,dy=b[0]-a[0],b[1]-a[1]; n=math.hypot(dx,dy); q=[(a[0]-dy/n*wd/2,a[1]+dx/n*wd/2),(b[0]-dy/n*wd/2,b[1]+dx/n*wd/2),(b[0]+dy/n*wd/2,b[1]-dx/n*wd/2),(a[0]+dy/n*wd/2,a[1]-dx/n*wd/2)]; P.put(P.mask(q),col,al)
     def dot(x,y,r,col,al=1.): P.put(P.mask([(x+r*math.cos(a*.314),y+r*math.sin(a*.314)) for a in range(20)]),col,al)
+    if legs: slab(-9.6,-8,8,9.4,2.6,dim=.4); slab(1.6,-8,9,10.4,2.8)
     slab(-16,-28,7,9,3,dim=.35); slab(-16,-20.5,6.4,14,3,dim=.4)
     slab(-5.4,-32.6,11.4,5,1.6,(20,70,84),(8,30,44)); [line((-5,y),(5.6,y),.35) for y in(-31.4,-30.2)]
     t=slab(-12,-29,25,24,4.4)
@@ -99,6 +100,29 @@ def droid(w,h,org,k,look=0.,back=1.,turn=0.,lit=1.):
     vi=P.mask(P.rrect(-4.5+shift,-40.5,13.8,5.3,1.5,**R)); P.glow(vi,(255,40,170),2.1*k,.55); P.glow(vi,PINK,.5*k,.6); P.grad(vi,(255,120,214),(226,22,140))
     px=2.4+shift+look*4.4; pu=P.mask(P.rrect(px-1.9,-39.9,3.8,4.1,1,**R)); P.glow(pu,(255,210,240),.45*k,.9); P.put(ImageChops.multiply(pu,vi),(255,246,252))
     g=P.mask([W(-2+shift,-43),W(1.4+shift,-43),W(-3+shift,-32.7),W(-5.6+shift,-32.7)]); P.put(ImageChops.multiply(g,fc),(255,255,255),.07)     # the glass catching the light
+    return P.done()
+
+
+def claws(w, h, side):
+    """A hand coming in from *side* (-1 left, 1 right): four long hooked blades, black, lit along their edges."""
+    P = Pic(w, h, (w/2, h/2), 1)
+    X = lambda x: side*x
+    for root, mid, tip, wide in (((600, -150), (330, -210), (118, -60), 46), ((620, -20), (330, -70), (96, 46), 52),
+                                 ((620, 120), (340, 74), (112, 138), 48), ((600, 250), (380, 236), (166, 224), 40)):
+        line = spline([(X(x), y) for x, y in (root, mid, tip)], 40, False)
+        n = len(line)
+        up = [(x, y-wide*(1-i/n)**.75) for i, (x, y) in enumerate(line)]
+        down = [(x, y+wide*.55*(1-i/n)**.75) for i, (x, y) in enumerate(line)]
+        m = P.mask(up+down[::-1])
+        P.glow(m, (255, 20, 46), 16, .28)
+        P.grad(m, (26, 4, 12), (6, 2, 8), 90)
+        P.rim(m, (0, -7), (255, 56, 72), 2.4, .95)
+        P.rim(m, (0, -2.5), (255, 190, 170), 1, .85)
+        for k in (.34, .62):                                # its knuckles
+            i = int(n*k)
+            x, y = line[i]
+            q = P.mask([(x+9*math.cos(a*.314), y-wide*(1-k)**.75*.25+wide*(1-k)*.62*math.sin(a*.314)) for a in range(20)])
+            P.put(ImageChops.multiply(blur(q, 3), m), (150, 20, 36), .55)
     return P.done()
 
 
@@ -139,12 +163,18 @@ def main():
         art[name+'_eyes'] = Image.fromarray(opened.astype(np.uint8))
     for name, look, back, turn in (('droid_on', 1, .5, 3), ('droid_turning', 0, .9, -1), ('droid_back', -1, 1, -5)):
         art[name] = feather(droid(w, h, (600, 1090), 17.5, look, back, turn))
-    behind = np.array(phantom(w, h, (430, 1200), 21, 1.))
-    behind[..., 3] = (behind[..., 3]*np.clip((800-np.mgrid[0:h, 0:w][0])/300, 0, 1)).astype(np.uint8)
-    both = Image.fromarray(behind)
-    both.alpha_composite(droid(w, h, (910, 1080), 12, -1, 1, -5))
-    art['both'] = feather(both, left=.42, right=.08)
-    for name, rgb, much in (('rise', (190, 20, 44), .30), ('near', (190, 20, 44), .36), ('both', (180, 20, 60), .30),
+    # the last: the droid small and alone, and it rising behind, all shadow but its eyes and its edge
+    art['prey'] = feather(droid(w, h, (600, 886), 3.7, -1, 1, -7, legs=True), .01, .01, .01, .01)
+    shut, opened = (np.array(phantom(w, h, (400, 1500), 31, 1.15, eye=e)).astype(float) for e in (.02, 1))
+    dark = shut.copy()
+    bright = shut[..., :3].max(2, keepdims=True)/255
+    dark[..., :3] *= .10+.95*bright**2.2                       # only what the light catches
+    art['loom'] = feather(Image.fromarray(dark.astype(np.uint8)), .30, .14, .02, .46)
+    opened[..., 3] = np.clip(np.abs(opened[..., :3]-shut[..., :3]).sum(2)*2, 0, 255)
+    art['loom_eyes'] = Image.fromarray(opened.astype(np.uint8))
+    for name, side in (('claw_left', -1), ('claw_right', 1)):
+        art[name] = feather(claws(w, h, side), .34 if side < 0 else .01, .10 if side > 0 else .01, .01, .01)
+    for name, rgb, much in (('rise', (190, 20, 44), .30), ('near', (190, 20, 44), .36), ('loom', (200, 14, 40), .34),
                             *((n, (0, 120, 136), .30) for n in ('droid_on', 'droid_turning', 'droid_back'))):
         art[name] = hazed(art[name], rgb, much)
     for name, im in art.items():

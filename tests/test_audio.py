@@ -3,7 +3,7 @@
 import pytest
 
 from phantom.headless import game
-from phantom_chase import audio
+from phantom_chase import audio, visions
 
 pg = game.pygame
 
@@ -12,7 +12,7 @@ def test_every_sound_and_both_music_loops_load_from_the_baked_files():
     sounds = game.SoundManager()
     assert sounds.source == "baked"
     assert set(sounds.sounds) == set(game.SFX_NAMES)
-    assert 15.5 < sounds.menu_music.get_length() < 16.5
+    assert sounds.menu_music.get_length() == pytest.approx(2 * visions.LOOP_S, abs=0.01)      # written to them
     assert sounds.game_music.get_length() == pytest.approx(audio.CHASE_BARS * 1.6, abs=0.01)
 
 
@@ -126,13 +126,12 @@ def _loudness(sound, sr=44100):
 
 
 @pytest.mark.parametrize("name", [n for n in game.MUSIC_NAMES if n.startswith("game")])
-def test_the_chase_is_as_loud_as_the_menu(name):
-    """Pressing PLAY turned the music down: every chase track sat ~2.5 LU under the menu's,
-    both being levelled to the same peak and the chase's drums being all peak.  Nor should
-    it overshoot into the effects."""
+def test_the_chase_is_a_little_louder_than_the_menu(name):
+    """Pressing PLAY turned the music down once.  The menu's is a hush now: the chase lifts from it, and does
+    not leap at you."""
     sounds = game.SoundManager()
     assert sounds.source == "baked"
-    assert abs(_loudness(sounds.music[name]) - _loudness(sounds.music["menu"])) < 1.0
+    assert 0.5 < _loudness(sounds.music[name]) - _loudness(sounds.music["menu"]) < 5
 
 
 def test_the_limiter_holds_its_ceiling_without_a_step_and_wraps_the_loop():

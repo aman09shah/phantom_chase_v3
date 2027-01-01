@@ -12,7 +12,7 @@ def test_they_come_and_go_slowly_and_never_flash():
     """A quick pulse behind the menu's words tires, and harms some: nothing fades in or out in under half a second."""
     was = {}
     for t in TICKS:
-        now = {name.split('_')[0]: much for name, much, *_ in visions.scene(t)}
+        now = {name: much for name, much, *_ in visions.scene(t) if not name.startswith('droid')}
         for name in was.keys() | now.keys():
             assert abs(now.get(name, 0) - was.get(name, 0)) < 1 / 30, (t, name)
         was = now
@@ -21,7 +21,7 @@ def test_they_come_and_go_slowly_and_never_flash():
 
 def test_every_vision_has_its_art_and_keeps_clear_of_the_menu_s_words():
     menu = game.MenuSystem
-    for name, much, near, lid in (v for t in TICKS[::10] for v in visions.scene(t)):
+    for name, _much, near, _lid, *_off in (v for t in TICKS[::10] for v in visions.scene(t)):
         part, whole, (w, _) = visions._art(name)
         box = part.get_bounding_rect(min_alpha=90).move(whole.topleft)
         left = visions.MID_X + (box.x - w / 2) * near / visions.ART

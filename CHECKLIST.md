@@ -62,7 +62,13 @@ Clearing up: #38.
   - I cannot hear it: I checked its loudness, its seam and that it is made of what a laptop's speakers can play. Your ears decide.
   - Said: it needs sharpness; this version is blurred.
   - Done: made again. Measured, the notes swelled in where they should strike, a 4 s echo lay over all of it, and nothing was left above 6 kHz. Now every note is struck hard and
-    ends clean, the echo is short and thin, the hum is lower, and there is a ticking clock, which doubles as the claws close.
+        ends clean, the echo is short and thin, the hum is lower, and there is a ticking clock, which doubles as the claws close.
+  - Said: it feels a little like a mash of random beats. The feel is nice; improve it a bit.
+  - Done: one beat and one tune. Each part had kept a time of its own, and a third of what was struck fell off the beat. Now the clock, the heart, the steel and the notes are all on
+    one beat. A short tune of four notes comes back again and again, and changes: resting, then unable to rest, then low, then over and over as the claws close, and then it stops.
+    The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
+  - Check: does it hold together now? Is the tune too simple, or right?
+, the hum is lower, and there is a ticking clock, which doubles as the claws close.
   - Check: does it add the thrill? Too quiet, too busy, or too plain?
 
 - [ ] **#101 Main menu: visions of the droid and the Phantom in place of the slow chase**: in the game, to be looked at, 1 Jan

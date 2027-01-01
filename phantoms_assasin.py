@@ -6340,6 +6340,7 @@ def ground_pool(width, height, rgb):
 class MenuSystem:
     def __init__(self):
         self._visions = visions.Visions()
+        self.music_from = None          # when the menu's music began: the game says (SoundManager.began)
         self.buttons = {}
         self.selected = None   # keyboard focus: a button name
         self.last_used = None  # ...and what it was on when you left
@@ -6597,7 +6598,7 @@ class MenuSystem:
         self._draw_menu_street(surface, cam, t)
         if visions:
             self._menu_scene().draw_sweep(surface, t, cam + lean)
-            self._visions.draw(surface, t)
+            self._visions.draw(surface, t, self.music_from)
         self._draw_menu_reflection(surface, t)
         self._draw_menu_rain(surface, cache, t, cam)
 
@@ -14457,6 +14458,8 @@ class Game:
             self.boot_screen.draw(screen)
         elif self.state == STATE_MENU:
             menu_elapsed = time.time() - self._menu_enter_time
+            sound = self.sound
+            self.menu.music_from = getattr(sound, 'began', None) if getattr(sound, '_current_track', None) == 'menu' else None
             self.menu.draw(screen, "PHANTOM CHASE", self.high_score, self.total_coins,
                           is_main_menu=True, menu_elapsed=menu_elapsed)
             self._draw_crash_notice(menu_elapsed)

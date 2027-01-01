@@ -166,6 +166,7 @@ class SoundManager:
         self._rng = random.Random(0)    # its own: the world's stream is never drawn from for a sound
         self._duck, self._duck_hold = 1.0, 0.0      # the music's gain under a DUCKERS sound, and how long it is held
         self.menu_music = None
+        self.began = None               # when the track playing began, in seconds: None with none
         self.game_music = None
         self.music = {}         # every track by name (MUSIC_NAMES)
         self.music_channel = None
@@ -375,11 +376,12 @@ class SoundManager:
         self.music = {'menu': self.menu_music, 'game': self.game_music}
         self._generate_district_music()
 
-    MENU_MUSIC_S = 46.0             # twice round the menu's visions (visions.LOOP_S), which it is written to
+    MENU_BEAT_S = 0.575             # four to a bar, and ten bars to the menu's visions (visions.LOOP_S): each changes on a bar
+    MENU_MUSIC_S = 80 * MENU_BEAT_S # twice round them, the second time with an answer over the tune
 
     def _generate_menu_music(self):
-        """The menu's: a place with something in it.  A low hum, a clock, a few cold notes struck hard and a long way
-        apart, steel dropped somewhere off, and a heart that quickens as the Phantom comes near (Aman, 1 January, in
+        """The menu's: a place with something in it.  A low hum, a clock, a short cold tune that will not settle, steel
+        dropped somewhere off, and a heart that quickens as the Phantom comes near (Aman, 1 January, in
         place of a synthwave score).  Every sound begins at once and ends clean, with little room round it: the first
         one had soft edges and a 4 s echo, and was a blur.  All of it is laid round the loop, so it has no seam."""
         sr, n = 44100, int(44100 * self.MENU_MUSIC_S)
@@ -419,37 +421,46 @@ class SoundManager:
         def tick(loud, high):
             at = span(0.05)
             return loud * (np.sin(2 * np.pi * (3100 if high else 2300) * at) + 0.7 * hiss[:len(at)]) * np.exp(-at * 190) * np.minimum(1, at / 0.0003)
-        e, f, g, bb, b, c = 329.63, 349.23, 392.0, 233.08, 246.94, 261.63
-        for at, hz, loud in ((1.15, e, .100), (2.3, b, .070), (5.75, f, .095), (6.325, e, .060), (10.925, bb, .100), (11.5, e, .055), (12.075, f, .050),
-                             (16.1, c, .080), (17.25, b, .080), (18.4, bb, .095), (18.975, bb / 2, .100), (21.85, e / 2, .090),
-                             (24.15, e, .100), (25.3, g, .070), (28.75, f, .095), (29.325, c, .065), (33.925, bb, .100), (34.5, bb * 2, .045),
-                             (39.1, c, .080), (40.25, b, .080), (41.4, bb, .095), (41.975, bb / 2, .100), (44.85, e / 2, .090)):
-            lay(struck, at, note(hz, loud))
-        # its eyes, as they open: two keys that fight, struck high together
-        for at in (0.75, 15.25, 23.75, 38.25):
-            for hz in (e * 2, f * 2):
-                lay(struck, at, note(hz, .060, 1.1))
-        for at, hz, loud in ((4.3, 410, .035), (8.9, 530, .022), (13.2, 365, .040), (20.4, 610, .022), (27.3, 440, .035), (31.9, 560, .022), (36.2, 350, .040), (43.3, 590, .022)):
-            lay(struck, at, steel(hz, loud))
-        for start in (0.0, 23.0):
-            # a clock: a beat each 1.15 s, and twice as quick once it is upon the droid
-            for k in range(40):
-                at = k * 0.575
-                if k % 2 == 0 or 15.5 < at < 20.2:
-                    lay(dry, start + at, tick(.034 if k % 4 == 0 else .024, k % 4 == 0))
-            # the heart: far off, then the nearer the Phantom (visions.scene), the quicker and the louder
-            at = 1.5
-            while at < 20.6:
-                near = max(0.0, min(1.0, (at - 8.5) / 9.0))
-                for off, k in ((0.0, 1.0), (0.24 - 0.05 * near, 0.62)):
-                    beat = span(0.22)
-                    thump = np.tanh(2.6 * np.sin(2 * np.pi * (60 * beat + 2.6 * (1 - np.exp(-beat * 55))))) * np.exp(-beat * 21)
-                    lay(dry, start + at + off, (0.08 + 0.20 * near) * k * (thump + 0.25 * hiss[:len(beat)] * np.exp(-beat * 300)) * np.minimum(1, beat / 0.001))
-                at += 2.3 - 1.25 * near
-            # breath drawn in as it comes at you, and cut off short
-            for at, lasts, loud in ((8.3, 1.75, .050), (13.45, 1.8, .085)):
-                up = np.linspace(0, 1, int(sr * lasts))
-                lay(dry, start + at, loud * hiss[sr:sr + len(up)] * up ** 3 * np.minimum(1, (1 - up) * lasts / 0.004))
+        # One tune and one beat.  The first had each thing keep its own time, and was "a mash of random beats" (Aman)
+        beat, e, f, bb, b = self.MENU_BEAT_S, 329.63, 349.23, 233.08, 246.94
+        for turn_ in range(2):
+            def at(bar, count):
+                """When *count* (1 to 4, and 2.5 is between two of them) of a bar is, this time round."""
+                return ((turn_ * 10 + bar - 1) * 4 + count - 1) * beat      # noqa: B023 -- used only within this turn
+            # The tune: E, F leaning on it, E again, and a fall -- to B, where it rests, or to B flat, where it cannot
+            tune = ((1, 1, e, .095), (1, 2.5, f, .080), (1, 3, e, .070), (2, 1, b, .090),               # eyes in the dark
+                    (3, 1, e, .095), (3, 2.5, f, .080), (3, 3, e, .070), (4, 1, bb, .095),              # the droid looks back
+                    (5, 1, bb, .100), (5, 2.5, b, .080), (5, 3, bb, .075), (6, 1, e / 2, .105),         # the Phantom, nearer: the tune, low
+                    (7, 1, e, .090), (7, 2.5, f, .095), (7, 3, e, .080), (7, 4, f, .080),               # the last: it does not stop for breath
+                    (8, 1, e, .095), (8, 2, f, .085), (8, 3, e, .085), (8, 4, f, .085),
+                    (9, 1, e, .100), (9, 1.5, f, .070), (9, 2, e, .080), (9, 2.5, f, .075), (9, 3, e, .090), (9, 3.5, f, .080), (9, 4, e, .090), (9, 4.5, f, .085),
+                    (10, 1, e / 2, .120))                                                               # and is gone
+            for bar, count, hz, loud in tune:
+                lay(struck, at(bar, count), note(hz, loud))
+                if turn_ and bar in (1, 3, 5):                  # the answer: an octave up, a beat behind
+                    lay(struck, at(bar, count) + beat, note(hz * 2, loud * .30, 1.1))
+            # its eyes, as they open: two keys that fight, struck high together
+            for bar, count in ((1, 2), (7, 3.5)):
+                for hz in (e * 2, f * 2):
+                    lay(struck, at(bar, count), note(hz, .050, 1.1))
+            for bar in (2, 4, 6):                               # steel, always in the same place: the last beat of a pair of bars
+                lay(struck, at(bar, 4), steel(e * 1.5, .030))
+            for bar in range(1, 11):
+                # the clock: on every beat, and between them too in the last; alone in the dark at the end
+                for half in range(8):
+                    if half % 2 == 0 or 7 <= bar <= 9:
+                        lay(dry, at(bar, 1 + half / 2), tick(.030 if half == 0 else .018 if half % 2 == 0 else .012, half == 0))
+                # the heart, under the clock and never off it: once a bar, then twice, then on every beat; and it stops dead
+                for count in {1: (1,), 2: (1, 3), 3: (1, 2, 3, 4)}[1 if bar < 4 else 2 if bar < 7 else 3] if bar < 10 else ():
+                    near = max(0.0, min(1.0, (bar - 2) / 6))
+                    for off, k in ((0.0, 1.0), (beat / 2, 0.55)):
+                        one = span(0.22)
+                        thump = np.tanh(2.6 * np.sin(2 * np.pi * (60 * one + 2.6 * (1 - np.exp(-one * 55))))) * np.exp(-one * 21)
+                        lay(dry, at(bar, count) + off, (0.09 + 0.15 * near) * k * (thump + 0.25 * hiss[:len(one)] * np.exp(-one * 300)) * np.minimum(1, one / 0.001))
+            # breath drawn in over the bar before it comes at you, and cut off on the beat it does
+            for bar, loud in ((5, .050), (7, .080)):
+                up = np.linspace(0, 1, int(sr * 3 * beat))
+                lay(dry, at(bar, 1) - 3 * beat, loud * hiss[sr:sr + len(up)] * up ** 3 * np.minimum(1, (1 - up) * 3 * beat / 0.004))
         # a hard, empty room: a few answers off its walls, short, and with none of the low end in them
         answers = np.zeros(n)
         wall = span(1.3)
@@ -703,6 +714,7 @@ class SoundManager:
         told one, so M turned the music off and could never turn it back on.
         """
         self._current_track = track
+        self.began = None
         if not self.enabled: return
         snd = self.music.get(track) or (self.menu_music if track == 'menu' else self.game_music)
         if not snd:
@@ -720,6 +732,7 @@ class SoundManager:
             self.music_channel = slot
         else:                                   # no mixer of our own: as it comes
             self.music_channel = snd.play(loops=-1, fade_ms=fade_ms)
+        self.began = pygame.time.get_ticks() / 1000     # when it did: the menu's visions keep time by it
         # The tension layer starts with every chase track, in step with it
         if self.tension_channel:
             self.tension_channel.stop()

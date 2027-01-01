@@ -50,10 +50,10 @@ def scene(t):
     """What there is to see at *t* seconds: [(art, how much of it, how near, lid or None, and how far from its place)]."""
     t %= LOOP_S
     out = []
-    a = _there(t, 0.4, 5.0)
+    a = _there(t, 0.2, 5.0)
     if a > 0:
         out.append(('rise', a * (0.10 + 0.62 * _ease((t - 1.5) / 2)), 1 + 0.012 * t, None))
-        out.append(('rise_eyes', a, 1 + 0.012 * t, _ease((t - 0.7) / 0.5) * _lid(t, 3.0)))
+        out.append(('rise_eyes', a, 1 + 0.012 * t, _ease((t - 0.5) / 0.4) * _lid(t, 3.0)))
     a = _there(t, 4.7, 9.4)
     if a > 0:
         out.append(('droid_on' if t < 6.0 else 'droid_turning' if t < 6.14 else 'droid_back', 0.94 * a, 1 + 0.01 * (t - 4.7), None))
@@ -78,12 +78,15 @@ class Visions:
     def __init__(self):
         self._from = self._last = None
 
-    def draw(self, surface, t):
-        """Them at *t* seconds on the menu's clock."""
+    def draw(self, surface, t, music=None):
+        """Them at *t* seconds on the menu's clock.  *music*: when its music began, for that is written to them:
+        they are where it is.  With none, they begin from the eyes each time the menu is come back to."""
         if self._last is None or not 0 <= t - self._last < AWAY_S:
             self._from = t
         self._last = t
-        for name, much, near, lid, *off in scene(t - self._from):
+        here = _ease((t - self._from) / 0.9)            # come back to part way through, they fade up
+        for name, much, near, lid, *off in scene(t - (self._from if music is None else music)):
+            much *= here if music is not None else 1
             if much > 0.01 and (lid is None or lid > 0.03):
                 self._put(surface, _art(name), much, near * gfx.scale / ART, lid, *off)
 

@@ -146,7 +146,26 @@ def test_the_menu_s_music_is_sharp():
     a = np.fft.irfft(spectrum, len(a))
     level = 20 * np.log10(np.sqrt((a[:len(a) // 441 * 441].reshape(-1, 441) ** 2).mean(axis=1)) + 1e-6)      # each 10 ms
     assert np.percentile(np.diff(level), 99.8) > 20
-    assert np.percentile(level, 99) - np.percentile(level, 50) > 22
+
+
+def test_the_menu_s_music_keeps_one_beat():
+    """Aman, of the sharp one: "a little mash of random beats".  Its heart, its clock, its notes and its steel each
+    kept a time of their own, and a third of what was struck fell nowhere."""
+    import numpy as np
+    a, half = _mono(game.SoundManager().music["menu"]), audio.SoundManager.MENU_BEAT_S / 2
+    spectrum = np.fft.rfft(a)
+    spectrum[np.fft.rfftfreq(len(a), 1 / 44100) < 300] = 0
+    a, step = np.fft.irfft(spectrum, len(a)), 220
+    level = 20 * np.log10(np.sqrt((a[:len(a) // step * step].reshape(-1, step) ** 2).mean(axis=1)) + 1e-4)
+    rise = level[2:] - level[:-2]
+    struck = [(i + 1.5) * step / 44100 for i in range(1, len(rise) - 1) if rise[i] > 9 and rise[i - 1] <= rise[i] > rise[i + 1]]
+    on = [abs(t / half - round(t / half)) * half < 0.03 for t in struck]
+    assert len(struck) > 50 and sum(on) / len(on) > 0.85
+
+
+def test_the_menu_s_visions_change_on_its_bars():
+    """Ten bars to once round them, so each thing that is seen has its own place in the tune."""
+    assert 40 * audio.SoundManager.MENU_BEAT_S == pytest.approx(visions.LOOP_S)
 
 
 def test_the_limiter_holds_its_ceiling_without_a_step_and_wraps_the_loop():

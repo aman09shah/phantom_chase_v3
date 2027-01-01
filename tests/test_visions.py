@@ -35,3 +35,19 @@ def test_coming_back_to_the_menu_they_begin_from_the_eyes():
     assert v._from == 100.0
     v.draw(screen, 108.0)
     assert v._from == 108.0
+
+
+def test_they_are_where_their_music_is(monkeypatch, tmp_path):
+    """It is written to them: the claws close as it quickens, however long ago the menu was opened."""
+    monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
+    g, seen = game.Game(), []
+    monkeypatch.setattr(visions, "scene", lambda t: seen.append(t) or [])
+    monkeypatch.setattr(pg.time, "get_ticks", lambda: 50_000)
+    g.sound.play_music("menu")
+    g.state = game.STATE_MENU
+    monkeypatch.setattr(pg.time, "get_ticks", lambda: 67_250)
+    g.draw()
+    assert seen[-1] == 17.25
+    g.sound._current_track = "game"                         # some other music: from the eyes
+    g.draw()
+    assert seen[-1] == 0

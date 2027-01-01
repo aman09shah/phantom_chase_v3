@@ -309,7 +309,7 @@ def capture(out_dir):
     skin_times = tuple(int(g.Game.SKIN_PREVIEW_S * 1000 * i / 8) for i in range(8))
     G.open_locker()
     # ...and its looks: each one mid-stride, and the originals through the rest of what they show
-    for tab in ("runners", "phantoms"):
+    for tab in ("runners", "phantoms") if g.looks.OFFERED else ():
         G._open_shop_tab(tab)
         for i, row in enumerate(G._shop_rows()):
             G._shop_selected = i

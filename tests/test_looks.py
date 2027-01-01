@@ -15,7 +15,8 @@ ORIGINALS = {'runner': looks.DROID, 'phantom': looks.PHANTOM}
 
 
 @pytest.fixture(autouse=True)
-def as_it_was():
+def offered(monkeypatch):
+    monkeypatch.setattr(looks, 'OFFERED', True)
     yield
     looks.wear()
 
@@ -68,6 +69,21 @@ def test_a_look_is_worn_at_once_and_after_the_game_is_shut_and_can_be_taken_off(
         assert g._buy(_row(g, category, key))
     game.Game()
     assert looks.wearing == ORIGINALS
+
+
+def test_hidden_there_is_no_sign_of_them_and_a_save_that_wore_one_has_the_originals(g, monkeypatch):
+    for category, key in (('runner', 'hood:neo'), ('phantom', 'corrupted')):
+        g._buy(_row(g, category, key))
+    monkeypatch.setattr(looks, 'OFFERED', False)
+    again = game.Game()
+    again.open_locker()
+    assert looks.wearing == ORIGINALS and [t for t, _ in again._shop_tabs()] == ['blasters']
+    assert {r['category'] for r in again._shop_rows()} == {'blaster'} and not [r for r in again._all_shop_rows() if r['category'] in game.LOOKS]
+    again.draw()
+    again._save()
+    monkeypatch.setattr(looks, 'OFFERED', True)
+    game.Game()
+    assert looks.wearing == {'runner': 'hood:neo', 'phantom': 'corrupted'}          # and what it wore is kept
 
 
 def test_a_look_the_game_does_not_know_is_the_original(g):

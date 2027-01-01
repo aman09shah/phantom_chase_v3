@@ -12751,11 +12751,13 @@ class Game:
     def open_locker(self):
         """The LOCKER: who you are and what hunts you (free), and the blaster skins (bought), in the shop's list and preview."""
         self._shop_place = 'locker'
-        self._open_shop_tab(LOCKER_TABS[0][0])
+        self._open_shop_tab(self._shop_tabs()[0][0])
         self.state = STATE_SHOP
 
     def _shop_tabs(self):
-        return LOCKER_TABS if getattr(self, '_shop_place', 'shop') == 'locker' else SHOP_TABS
+        if getattr(self, '_shop_place', 'shop') != 'locker':
+            return SHOP_TABS
+        return LOCKER_TABS if looks.OFFERED else LOCKER_TABS[-1:]
     def open_guide(self, back=STATE_MENU):
         """HOW TO PLAY (it was GAME GUIDE, on the main menu): from SETTINGS, and back there."""
         self._guide_scroll = 0
@@ -12951,6 +12953,9 @@ class Game:
 
     def _wear(self):
         """Dress a run as the LOCKER has it; a look the game does not know is the original."""
+        if not looks.OFFERED:
+            looks.wear()                        # what was chosen stays in the save, for when they are back
+            return
         looks.wear(self.settings['runner_look'], self.settings['phantom_look'])
         self.settings['runner_look'], self.settings['phantom_look'] = looks.wearing['runner'], looks.wearing['phantom']
 
@@ -15543,7 +15548,7 @@ class Game:
             state = 'equipped' if worn == skin else 'equip' if skin in owned else 'buy'
             rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'blaster',
                          'price': price, 'state': state})
-        for category, (_tab, setting, worn) in LOOKS.items():
+        for category, (_tab, setting, worn) in LOOKS.items() if looks.OFFERED else ():
             for key, (name, desc) in worn.items():
                 rows.append({'key': key, 'label': name, 'desc': desc, 'category': category, 'price': None,
                              'state': 'equipped' if self.settings[setting] == key else 'equip'})

@@ -54,6 +54,17 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
+- [ ] **#100 One new figure, redrawn in the game's own style**: IN PROGRESS, asked 1 Jan (the next step of #92)
+  - Asked: start working on the redraw.
+
+- [ ] **#99 In VERSUS the Phantom plays differently from HUNT**: NEEDS YOU (say go), asked 1 Jan
+  - Asked: why is the Phantom's gameplay in VERSUS different from the HUNT's? The rest of VERSUS is good.
+  - Why: VERSUS has its own Phantom from 11 Nov (sprint tank, pounce, an Eye it aims, walls, strikes and blinks bought with Dread). HUNT was rebuilt on 28 Dec on the
+    chase's own moves (dash, shoot, STEALTH, RAGE, PHASE SHIFT, AMBUSH, SPLIT), and VERSUS was never moved over.
+  - My view: it should be one Phantom everywhere. What you learn in HUNT should be what you play against a friend. So: HUNT's moves, buttons and HUD in VERSUS, and the Eye,
+    walls, strikes and Dread go. VERSUS keeps its own round: a clock, up to three runners, and points.
+  - Needs measuring before it ships: HUNT's Phantom is tuned against one droid, not three people; and online play has to agree on every machine.
+
 - [ ] **#98 The new characters back in the game as options, with the original droid and Phantom kept**: done, to be looked at, asked 1 Jan
   - Asked: add all the characters back, but as character and skin options, keeping the default droid and Phantom.
   - Done: LOCKER > RUNNER has the Droid, then the Shadow Runner and the Hooded Runner in six colours each. LOCKER > PHANTOM has the Phantom, then the Shadow Phantom,
@@ -65,6 +76,8 @@ Clearing up: #38.
   - Said, 1 Jan, evening: the same criticism of the characters as before: cheap, like AI slop, out of place, and not blending in with the rest of the game.
     So having them as options is not enough; the look itself has to change. To do, when character work starts again: one figure first, drawn in the game's own
     style (flat shapes, clean edges, the droid's outline and colours), shown as a picture in the real street beside the droid. Nothing is built until you like it.
+  - Said, 1 Jan, later: hide the characters, and start the redraw (#100).
+  - Done: hidden. The LOCKER has the blaster skins only, and every run is the droid and the Phantom. Nothing is deleted: one line (`OFFERED` in `looks.py`) brings them back.
 
 - [ ] **#97 The original droid and Phantom, and the main menu, back as they were**: done, said 1 Jan
   - Said: the new characters look cheap, like AI slop, and out of place, like a copy and paste from somewhere: they do not blend in with the rest of the game. And being
@@ -250,7 +263,7 @@ Clearing up: #38.
     - The ability you are in stays there with a ring running down. One pressed too soon shows how many seconds it needs.
   - Said 31 Dec, having played that: still can't tell without looking away, and the marks stacking up over the Phantom do not look good. Goes on as #87.
 
-- [ ] **#82 One look for every screen**: HUNT and VERSUS built, to be looked at, said 31 Dec
+- [x] **#82 One look for every screen**: done; you played VERSUS on 1 Jan: good, but for its Phantom (#99), said 31 Dec
   - Asked: HUNT's pause menu and end screen are different from the chase's. Every screen in the game must look alike or go together, not like random
     pieces put together.
   - Done (this commit):
@@ -1026,7 +1039,7 @@ Clearing up: #38.
     - Switches and volume sliders in SETTINGS (1 Jan): SOUND and FLASH EFFECTS are switches; MUSIC and EFFECTS are sliders you can drag with the mouse, in steps of 10 where
       they moved by 25.
   - **Left:** the next shop item with a coin bar, Phantom heads on the difficulty buttons, a rank badge on PROFILE, icons on the main menu's rows.
-  - **Check:** open SETTINGS and drag MUSIC. Keep or drop each of the ones done.
+  - **Check:** the switches and sliders are kept (you, 1 Jan). Keep or drop each of the others done.
 
 - [ ] **#16 Shop prices**: QUEUED, LAST, approved 19 Nov
   - **Approved:**

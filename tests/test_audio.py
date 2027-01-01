@@ -134,6 +134,21 @@ def test_the_chase_is_a_little_louder_than_the_menu(name):
     assert 0.5 < _loudness(sounds.music[name]) - _loudness(sounds.music["menu"]) < 5
 
 
+def test_the_menu_s_music_is_sharp():
+    """Aman, of the first one: "need sharpness, current v is blurred".  Its notes swelled in, a 4 s echo lay over
+    them, and there was nothing over 6 kHz: here each strike begins at once, and stands well clear of what is round it."""
+    import numpy as np
+    a = _mono(game.SoundManager().music["menu"])
+    spectrum, f = np.fft.rfft(a), np.fft.rfftfreq(len(a), 1 / 44100)
+    power = np.abs(spectrum) ** 2
+    assert 10 * np.log10(power[f > 6000].sum() / power.sum()) > -40
+    spectrum[f < 300] = 0                                   # without the hum
+    a = np.fft.irfft(spectrum, len(a))
+    level = 20 * np.log10(np.sqrt((a[:len(a) // 441 * 441].reshape(-1, 441) ** 2).mean(axis=1)) + 1e-6)      # each 10 ms
+    assert np.percentile(np.diff(level), 99.8) > 20
+    assert np.percentile(level, 99) - np.percentile(level, 50) > 22
+
+
 def test_the_limiter_holds_its_ceiling_without_a_step_and_wraps_the_loop():
     import numpy as np
     n = 44100 * 2

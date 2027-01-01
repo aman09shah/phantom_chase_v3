@@ -378,70 +378,88 @@ class SoundManager:
     MENU_MUSIC_S = 46.0             # twice round the menu's visions (visions.LOOP_S), which it is written to
 
     def _generate_menu_music(self):
-        """The menu's: a place with something in it.  A low hum that never settles, a few cold notes a long way
-        apart, metal moving somewhere off, and a heart that quickens as the Phantom comes near (Aman, 1 January,
-        in place of a synthwave score).  Everything is laid round the loop, tails and all, so it has no seam."""
+        """The menu's: a place with something in it.  A low hum, a clock, a few cold notes struck hard and a long way
+        apart, steel dropped somewhere off, and a heart that quickens as the Phantom comes near (Aman, 1 January, in
+        place of a synthwave score).  Every sound begins at once and ends clean, with little room round it: the first
+        one had soft edges and a 4 s echo, and was a blur.  All of it is laid round the loop, so it has no seam."""
         sr, n = 44100, int(44100 * self.MENU_MUSIC_S)
         t, rng = np.arange(n) / sr, np.random.default_rng(11)
         whole = lambda f: round(f * self.MENU_MUSIC_S) / self.MENU_MUSIC_S       # noqa: E731 -- a pitch that meets itself
         turn = lambda f, at=0.0: np.sin(2 * np.pi * whole(f) * t + at)            # noqa: E731
-
-        def noise(low, high):
-            """Air between two pitches, round the loop."""
-            f = np.fft.rfftfreq(n, 1 / sr)
-            band = np.exp(-np.maximum(0, np.log2(np.maximum(f, 1) / high)) * 4) * np.exp(-np.maximum(0, np.log2(low / np.maximum(f, 1))) * 4)
-            out = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * band, n)
-            return out / np.abs(out).max()
+        freqs = np.fft.rfftfreq(n, 1 / sr)
+        below = lambda hz: 1 / (1 + (np.maximum(freqs, 1) / hz) ** 4)             # noqa: E731
+        hiss = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * (1 - below(1500)) * below(11000), n)
+        hiss /= np.abs(hiss).max()
 
         def lay(track, at, sound):
             np.add.at(track, (int(at * sr) + np.arange(len(sound))) % n, sound)
-        # the hum: an E that beats against itself, and the air of a big empty place
-        slow = 0.5 + 0.5 * turn(1 / 11.5, -1.2)
-        # (most of it from 80 Hz up: a laptop's speakers have nothing under that)
-        dry = (0.06 * turn(41.2) + 0.045 * turn(41.5, 1) + 0.085 * turn(82.4) * (0.6 + 0.4 * slow) + 0.05 * turn(82.9, 2) + 0.05 * turn(123.5, 2) * slow
-               + 0.030 * turn(174.6, 1) * slow ** 3 + 0.020 * turn(247.2) * (1 - slow))
-        dry += 0.10 * noise(90, 260) * (0.55 + 0.45 * turn(1 / 9.2)) + 0.030 * noise(900, 2600) * (0.4 + 0.6 * slow)
-        wet = np.zeros(n)
 
-        def bell(hz, loud, lasts=3.2):
-            """Glass, struck softly: a little out of tune with itself."""
-            at = np.arange(int(sr * lasts)) / sr
-            tone = sum(a * np.sin(2 * np.pi * hz * k * at + 0.9 * np.sin(2 * np.pi * 4.6 * at) * 0.25) * np.exp(-at * d)
-                       for k, a, d in ((1, 1, 1.5), (2.004, .32, 2.4), (2.76, .16, 3.6), (5.4, .05, 7)))
-            return loud * tone * np.minimum(1, at / 0.012) * np.minimum(1, (lasts - at) / 0.3)
+        def span(lasts):
+            return np.arange(int(sr * lasts)) / sr
+        # the hum: clean tones and no air in it, so what is struck stands on nothing
+        slow = 0.5 + 0.5 * turn(1 / 11.5, -1.2)
+        dry = (0.026 * turn(41.2) + 0.044 * turn(82.4) * (0.7 + 0.3 * slow) + 0.018 * turn(82.9, 2)
+               + 0.022 * turn(123.5, 2) * slow + 0.008 * turn(247.2) * (1 - slow))
+        struck = np.zeros(n)
+
+        def note(hz, loud, lasts=1.7):
+            """A cold key struck hard: every harmonic at once, the top of them gone in a moment."""
+            at = span(lasts)
+            tone = sum(k ** -0.75 * np.sin(2 * np.pi * hz * k * (1 + 0.0004 * k * k) * at) * np.exp(-at * (2.2 + 1.5 * k)) for k in range(1, 15))
+            knock = hiss[:len(at)] * np.exp(-at * 420) * 2.2
+            return loud * (tone + knock) * np.minimum(1, at / 0.0006) * np.minimum(1, (lasts - at) / 0.05)
+
+        def steel(hz, loud, lasts=1.1):
+            """Something dropped, a long way down."""
+            at = span(lasts)
+            ring = sum(a * np.sin(2 * np.pi * hz * k * at + k) * np.exp(-at * d)
+                       for k, a, d in ((1, .8, 6), (2.32, 1, 7), (3.87, .8, 9), (5.13, .7, 11), (7.41, .5, 15), (9.9, .35, 20)))
+            return loud * (ring + 1.6 * hiss[:len(at)] * np.exp(-at * 260)) * np.minimum(1, at / 0.0005)
+
+        def tick(loud, high):
+            at = span(0.05)
+            return loud * (np.sin(2 * np.pi * (3100 if high else 2300) * at) + 0.7 * hiss[:len(at)]) * np.exp(-at * 190) * np.minimum(1, at / 0.0003)
         e, f, g, bb, b, c = 329.63, 349.23, 392.0, 233.08, 246.94, 261.63
-        for at, hz, loud in ((1.0, e, .10), (2.6, b, .07), (5.9, f, .09), (7.3, e, .06), (11.1, bb, .10), (12.4, e, .05), (15.2, c, .08), (16.5, b, .08),
-                             (17.8, bb, .09), (21.6, e / 2, .09), (24.0, e, .10), (25.6, g, .07), (28.9, f, .09), (30.2, c, .07), (34.1, bb, .10), (35.1, bb * 2, .04),
-                             (38.2, c, .08), (39.3, b, .08), (40.4, bb, .10), (43.9, e / 2, .09)):
-            lay(wet, at, bell(hz, loud * 2.4))
-        # metal, moving a long way off
-        for at, hz, lasts in ((4.4, 96, 1.9), (13.1, 71, 2.6), (20.3, 130, 1.5), (27.2, 84, 2.2), (36.4, 64, 2.8), (42.2, 118, 1.6)):
-            s = np.arange(int(sr * lasts)) / sr
-            bend = np.cumsum(hz * (1 + 0.10 * np.sin(2 * np.pi * 0.7 * s) + 0.05 * s)) / sr
-            groan = sum(np.sin(2 * np.pi * bend * k + k) / k for k in (1, 2.41, 3.9, 5.3, 7.7)) * (0.6 + 0.4 * np.sin(2 * np.pi * 23 * s))
-            lay(wet, at, 0.07 * groan * np.sin(np.pi * s / lasts) ** 2)
-        # the heart: far off, then the nearer the Phantom (visions.scene), the quicker and the louder
+        for at, hz, loud in ((1.15, e, .100), (2.3, b, .070), (5.75, f, .095), (6.325, e, .060), (10.925, bb, .100), (11.5, e, .055), (12.075, f, .050),
+                             (16.1, c, .080), (17.25, b, .080), (18.4, bb, .095), (18.975, bb / 2, .100), (21.85, e / 2, .090),
+                             (24.15, e, .100), (25.3, g, .070), (28.75, f, .095), (29.325, c, .065), (33.925, bb, .100), (34.5, bb * 2, .045),
+                             (39.1, c, .080), (40.25, b, .080), (41.4, bb, .095), (41.975, bb / 2, .100), (44.85, e / 2, .090)):
+            lay(struck, at, note(hz, loud))
+        # its eyes, as they open: two keys that fight, struck high together
+        for at in (0.75, 15.25, 23.75, 38.25):
+            for hz in (e * 2, f * 2):
+                lay(struck, at, note(hz, .060, 1.1))
+        for at, hz, loud in ((4.3, 410, .035), (8.9, 530, .022), (13.2, 365, .040), (20.4, 610, .022), (27.3, 440, .035), (31.9, 560, .022), (36.2, 350, .040), (43.3, 590, .022)):
+            lay(struck, at, steel(hz, loud))
         for start in (0.0, 23.0):
+            # a clock: a beat each 1.15 s, and twice as quick once it is upon the droid
+            for k in range(40):
+                at = k * 0.575
+                if k % 2 == 0 or 15.5 < at < 20.2:
+                    lay(dry, start + at, tick(.034 if k % 4 == 0 else .024, k % 4 == 0))
+            # the heart: far off, then the nearer the Phantom (visions.scene), the quicker and the louder
             at = 1.5
-            while at < 21.0:
+            while at < 20.6:
                 near = max(0.0, min(1.0, (at - 8.5) / 9.0))
                 for off, k in ((0.0, 1.0), (0.24 - 0.05 * near, 0.62)):
-                    s = np.arange(int(sr * 0.34)) / sr
-                    lay(dry, start + at + off, (0.10 + 0.22 * near) * k * np.tanh(2.2 * np.sin(2 * np.pi * (58 * s + 2.2 * (1 - np.exp(-s * 34))))) * np.exp(-s * 14) * np.minimum(1, s / 0.004))
+                    beat = span(0.22)
+                    thump = np.tanh(2.6 * np.sin(2 * np.pi * (60 * beat + 2.6 * (1 - np.exp(-beat * 55))))) * np.exp(-beat * 21)
+                    lay(dry, start + at + off, (0.08 + 0.20 * near) * k * (thump + 0.25 * hiss[:len(beat)] * np.exp(-beat * 300)) * np.minimum(1, beat / 0.001))
                 at += 2.3 - 1.25 * near
-            # breath drawn in as it comes at you, and let go
-            for at, lasts, loud in ((8.2, 2.1, .10), (12.9, 2.6, .17)):
-                s = np.linspace(0, 1, int(sr * lasts))
-                lay(wet, start + at, loud * noise(260, 1900)[:len(s)] * s ** 3 * np.minimum(1, (1 - s) / 0.03))
-        # a very large room
-        s = np.arange(int(sr * 4.2)) / sr
-        room = np.zeros(n)
-        room[:len(s)] = rng.standard_normal(len(s)) * np.exp(-s * 1.55) * np.minimum(1, s / 0.03)
-        shape = np.fft.rfftfreq(n, 1 / sr)
-        tail = np.fft.irfft(np.fft.rfft(wet) * np.fft.rfft(room) * np.exp(-shape / 2600), n)
-        mix = dry + wet * 0.55 + tail * (0.85 * np.abs(wet).max() / np.abs(tail).max())
+            # breath drawn in as it comes at you, and cut off short
+            for at, lasts, loud in ((8.3, 1.75, .050), (13.45, 1.8, .085)):
+                up = np.linspace(0, 1, int(sr * lasts))
+                lay(dry, start + at, loud * hiss[sr:sr + len(up)] * up ** 3 * np.minimum(1, (1 - up) * lasts / 0.004))
+        # a hard, empty room: a few answers off its walls, short, and with none of the low end in them
+        answers = np.zeros(n)
+        wall = span(1.3)
+        answers[:len(wall)] = rng.standard_normal(len(wall)) * np.exp(-wall * 5.2) * 0.25
+        for at, k in ((0.031, 1.0), (0.053, -0.7), (0.083, 0.55), (0.127, -0.4)):
+            answers[int(at * sr)] += 6 * k
+        tail = np.fft.irfft(np.fft.rfft(struck) * np.fft.rfft(answers) * (1 - below(380)) * below(7000), n)
+        mix = dry + struck + tail * (0.20 * np.abs(struck).max() / np.abs(tail).max())
         mix -= mix.mean()
-        mix *= 0.29 / np.abs(mix).max()         # under the chase's: pressing PLAY lifts it
+        mix *= 0.5 / np.abs(mix).max()          # its strikes are all peak: its level between them is under the chase's
         pcm = (mix * 32767).astype(np.int16)
         self.menu_music = pygame.sndarray.make_sound(np.column_stack((pcm, pcm)))
 

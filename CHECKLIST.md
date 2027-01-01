@@ -60,6 +60,9 @@ Clearing up: #38.
     quickens as the Phantom comes near. 46 s, twice round the visions, with no seam. It sits a little under the chase's music, so pressing PLAY lifts.
   - The old score is kept: `phantom_chase_iterations/42-menu-music`.
   - I cannot hear it: I checked its loudness, its seam and that it is made of what a laptop's speakers can play. Your ears decide.
+  - Said: it needs sharpness; this version is blurred.
+  - Done: made again. Measured, the notes swelled in where they should strike, a 4 s echo lay over all of it, and nothing was left above 6 kHz. Now every note is struck hard and
+    ends clean, the echo is short and thin, the hum is lower, and there is a ticking clock, which doubles as the claws close.
   - Check: does it add the thrill? Too quiet, too busy, or too plain?
 
 - [ ] **#101 Main menu: visions of the droid and the Phantom in place of the slow chase**: in the game, to be looked at, 1 Jan

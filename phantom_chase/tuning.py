@@ -340,6 +340,8 @@ PHANTOM_GETUP_MIN = 30
 PHANTOM_RETURN_UNSEEN_FRAMES = 30
 PHANTOM_RETURN_FLASH_FRAMES = 12
 PHANTOM_STREAK_SURGE = 0.95
+PHANTOM_BURST_SURGE = 1.12       # ...and past this a figure worn in its place is thrown flat out along the street
+PHANTOM_LAND_FRAMES = 9          # ...and the crouch that one lands a jump in, in frames
 # A stun that starts within STUN_FATIGUE_WINDOW of the end of the last one (or while one holds it)
 # is RESISTED: STUN_FATIGUE_MULT as long.  With the catch-up keeping it near, a strong HARD player
 # had it stunned 37-40% of a run, stun after stun -- the stun-lock the chase rules out.  The Neural

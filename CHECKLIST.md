@@ -54,6 +54,15 @@ Clearing up: #38.
   - Said: HUNT overall and the Phantom's abilities have improved, but there are quite a few points of improvement. You will play it again and send them all.
   - To do: remind you on 2 Jan, first thing.
 
+- [ ] **#98 The new characters back in the game as options, with the original droid and Phantom kept**: done, to be looked at, asked 1 Jan
+  - Asked: add all the characters back, but as character and skin options, keeping the default droid and Phantom.
+  - Done: LOCKER > RUNNER has the Droid, then the Shadow Runner and the Hooded Runner in six colours each. LOCKER > PHANTOM has the Phantom, then the Shadow Phantom,
+    Wraith, Corrupted and Overclocked. All free. Everyone starts as the original droid, hunted by the original Phantom. What you wear is seen in the chase, HUNT,
+    VERSUS and both tutorials. The menu, the intro and the shop keep the originals whatever is worn: compared frame by frame, they are as they were.
+  - My reading of "all the characters": the ones from your sheets. The nine older ones you had scrapped for good are not back.
+  - The look itself is not changed: making them blend in with the game is still to do, when you are back to it (#92).
+  - Check: wear a few, then go back to the Droid and the Phantom.
+
 - [ ] **#97 The original droid and Phantom, and the main menu, back as they were**: done, said 1 Jan
   - Said: the new characters look cheap, like AI slop, and out of place, like a copy and paste from somewhere: they do not blend in with the rest of the game. And being
     asked to add characters did not mean taking the original droid and Phantom out, or changing the main menu. Stop the character work for now; back to it tomorrow.

@@ -50,7 +50,7 @@ from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellip
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
                                   launch_beam, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
-from phantom_chase import devmode, effects, hud, hunt, stats_view, unlocks
+from phantom_chase import devmode, effects, hud, hunt, looks, stats_view, unlocks
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break, threat_art
 from phantom_chase import trap as traps
@@ -494,6 +494,7 @@ DEFAULT_SETTINGS = {'sound': True, 'music_volume': 100, 'sfx_volume': 100,
                     'debug_readouts': False, 'render_quality': 'balanced', 'mode': 'rookie',
                     'player_name': '', 'difficulty': 'normal',
                     'play_tab': 'run',   # PLAY's RUN / HUNT
+                    'runner_look': looks.DROID, 'phantom_look': looks.PHANTOM,     # worn from the LOCKER (looks.wear)
                     'hunt_ready': 'hand'}    # how HUNT shows what is ready: one of ready.LOOKS
 NAME_MAX = 12               # a player's name: on their friend challenges and in online rooms
 NAME_CHARS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ')
@@ -520,6 +521,7 @@ RETIRED_MODE_COLOURS = {'adaptive': (180, 0, 255)}
 SETTING_LABELS = {'sound': 'SOUND',                                       # on / off
                   'flash_effects': 'FLASH EFFECTS', 'sharp_scaling': 'SCALING'}
 RETIRED_SETTINGS = ('fullscreen', 'screen_shake',   # gone (Aman, 15 November): dropped from old saves
+                    'runner', 'runner_colour', 'phantom_colour',     # ...a day's, before the originals came back
                     'character')                    # ...the characters with them (Aman, 21 November)
 # What an on/off setting says it is, where ON and OFF would not say: SHARP SCALING: ON
 # meant smooth, which is the opposite of what it read as.
@@ -611,7 +613,9 @@ SHOP_LIST_TOP, SHOP_ROW_H, SHOP_LIST_BOTTOM = 210, 56, HEIGHT - 90   # ...ending
 # The shop is three tabs, so a player looking for a move does not scroll past twelve colours.
 SHOP_TABS = (('abilities', 'ABILITIES'), ('upgrades', 'UPGRADES'))
 # The LOCKER: the shop's list, for looks -- who you are, your colour, and how your blaster's shots look
-LOCKER_TABS = (('blasters', 'BLASTERS'),)
+LOCKER_TABS = (('runners', 'RUNNER'), ('phantoms', 'PHANTOM'), ('blasters', 'BLASTER'))
+# A look worn for nothing: its row's category -> (the tab it is on, the setting that keeps it, the looks)
+LOOKS = {'runner': ('runners', 'runner_look', looks.RUNNERS), 'phantom': ('phantoms', 'phantom_look', looks.PHANTOMS)}
 SHOP_TAB_Y, SHOP_TAB_H, SHOP_TAB_GAP = 168, 30, 34
 SHOP_MOVES = ('shoot', 'dash', 'double_jump', 'trap')  # the ABILITIES tab; the rest of SHOP_ITEMS are upgrades
 # The list sits to the left so the preview can have the other half: the row text is written
@@ -2165,6 +2169,11 @@ class Player:
         self._burst_wait = 0            # frames before a held key fires the next of a burst
         self.shots_fired = 0            # every bolt this run: a shot, as the player model reads it
         self.muzzle = 0                 # frames of the muzzle flash left
+        # For a figure worn in the droid's place (looks.py): frames of the arm still held out after a shot, of a
+        # double jump's turn in the air and of being knocked back by a hit, and how far into its stride it is
+        self.aiming = self.somersault = self.recoil = 0
+        self.stride = 0.0
+        self.seat_rgb = None            # its seat's colour in VERSUS: None in a run of one
         self.dash_cooldown_max = DASH_COOLDOWN; self.aero_dash = False
         self.wall_breaker = False       # Phase Dash's top level: a dash smashes a street wall
         self.jumps_left = 1
@@ -2215,6 +2224,7 @@ class Player:
         takes or the dash goes through never gets here: it costs nothing."""
         self.health -= damage
         self.last_hurt_by = cause
+        self.recoil = looks.RECOIL_FRAMES
         self.break_combo('hit')
 
     def break_combo(self, why):
@@ -2410,6 +2420,7 @@ class Player:
                     self.jump_count += 1
                     self.jumps_left -= 1; self.jump_buffer = 0
                     self._jump_consumed = True
+                    self.somersault = looks.SOMERSAULT_FRAMES
                     sound.play('double_jump')
                     particles.emit(self.world_x, self.y, 8, NEON_GREEN,
                                   speed=(2,4), life=(10,18), size=(2,5), angles=(0,360))
@@ -2463,6 +2474,7 @@ class Player:
             self.shots_fired += 1
             self._burst_wait = BLASTER_ROUND_GAP_FRAMES
             self.muzzle = blaster_art.MUZZLE_FRAMES
+            self.aiming = looks.AIM_FRAMES
             if self.fireball_cooldown == 0:
                 self.fireball_cooldown = self.fireball_cooldown_max     # the spent charge starts back
             fireball = Fireball(self.world_x + 20 * self.aim, self.y - self.height//2, self.aim, True, speed_mult)
@@ -2553,6 +2565,7 @@ class Player:
 
         travelled = abs(self.world_x - SPAWN_X - self.distance)
         self.hover_phase += hover_px(travelled) / RUNNER_STRIDE_PX
+        self.stride += looks.stride(travelled)
         self.distance = self.world_x - SPAWN_X
 
         if self.on_ground and not was_on_ground and not self.prev_on_ground:
@@ -2560,7 +2573,13 @@ class Player:
             particles.emit(self.world_x, self.y, 4, (150,150,180),
                           speed=(1,3), life=(8,15), size=(1,3), angles=(200,340))
         self.prev_on_ground = was_on_ground
-        if self.land_squash > 0: self.land_squash -= 1
+        if self.land_squash > 0:
+            self.land_squash -= 1
+            if not self.land_squash:    # a figure: out of the crouch and into the step it ends on
+                self.stride += (looks.LAND_INTO - self.stride) % looks.RUNNER_FRAMES
+        if self.aiming > 0: self.aiming -= 1
+        if self.recoil > 0: self.recoil -= 1
+        self.somersault = max(0, self.somersault - 1) if not self.on_ground else 0
 
         if self.invincible > 0: self.invincible -= 1
         if self.shield_timer > 0: self.shield_timer -= 1
@@ -2569,6 +2588,70 @@ class Player:
         if self.dash_timer > 0: self.state = "dash"
         elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
         else: self.state = "run"
+
+    def _draw_droid(self, surface, cx, btm, dw, gt, pulse, color, body_fill, accent):
+        """The droid itself, and what its thrust does to the road."""
+        # ─── GROUND SHADOW ───
+        # Tight and dark, directly under the bot.  A wide soft smear let it drift
+        # free of the road; a small hard one nails it to a spot on the ground.
+        if self.on_ground:
+            gfx.blit(surface, alpha_ellipse(dw + 10, 7, (0, 0, 0, 55)), (cx - (dw + 10) // 2, btm - 4))
+            gfx.blit(surface, alpha_ellipse(dw - 6, 5, (0, 0, 0, 90)), (cx - (dw - 6) // 2, btm - 3))
+
+        # ─── HOVER WASH ───
+        # Thrust hitting the road: the droid's half of the gap it is holding open.
+        # Live rather than baked, so it keeps breathing while the droid is held
+        # still on the countdown.
+        if self.on_ground:
+            heat = 0.6 + 0.4 * math.sin(gt * 7)
+            # Scaled RGB, not alpha: BLEND_RGB_ADD ignores a surface's alpha, so
+            # the brightness has to live in the colour (as launch_beam does).
+            def lit(k):
+                return tuple(int(c * k) for c in accent[:3]) + (255,)
+
+            wash = gfx.surface((44, 8), pygame.SRCALPHA)
+            gfx.ellipse(wash, lit(0.055 + 0.035 * heat), (0, 0, 44, 8))
+            for side in (-11, 8):
+                gfx.ellipse(wash, lit(0.11 + 0.07 * heat), (22 + side - 5, 2, 11, 4))
+            gfx.blit(surface, wash, (cx - 22, btm - 5), special_flags=pygame.BLEND_RGB_ADD)
+
+        # ─── DASH AFTERIMAGES ───
+        if self.state == "dash":
+            for i in range(1, 5):
+                ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
+                gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
+
+        # ─── JET BOOTS: the hover's thrust, sputtering as the tank runs dry ───
+        if self.jet > 0:
+            fuel = self.jet_fuel / self.jet_fuel_max if self.jet_fuel_max else 0.0
+            low = 1.0 if fuel <= 0 else max(0.0, 1.0 - fuel / JET_LOW)
+            jet_flames(surface, cx, btm + 1, smoothstep(self.jet), low, accent, spread=max(5, dw // 4))
+        # ─── JET EXHAUST (when falling) ───
+        elif not self.on_ground and self.vy > 0:
+            for side in [-1, 1]:
+                jx = cx + side * (dw // 4)
+                jy = btm + 1
+                flicker = VFX_RNG.uniform(0.5, 1.0)
+                jet_h = int(4 + flicker * 6 + abs(self.vy) * 0.3)
+                jet_s = gfx.surface((8, jet_h + 4), pygame.SRCALPHA)
+                for jj in range(jet_h):
+                    ja = max(0, int(180 * (1 - jj / jet_h) * flicker))
+                    jr = int(3 * (1 - jj / jet_h))
+                    if jr > 0:
+                        gfx.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
+                gfx.blit(surface, jet_s, (jx - 4, jy))
+
+        # ─── THE DROID: a pre-drawn figure, its pose from what it is doing ───
+        # The frame comes from distance travelled in every pose, not just 'run',
+        # so the hover keeps breathing through a jump and a dash.
+        pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
+        frame = int(self.hover_phase) % RUNNER_FRAMES
+        gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
+        # a live glow on the visor's eye, pulsing: the core's one focal feature,
+        # kept alive between the baked frames
+        hx, hy = runner_joints(pose, frame).eye
+        gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
+                 (cx + int(hx) - 8, btm + int(hy) - 8))
 
     def draw(self, surface, cam_x, game_time, blink=True):
         """*blink* False while the world is held (a countdown): frozen on the blink's
@@ -2604,67 +2687,10 @@ class Player:
             gt = game_time
             pulse = abs(math.sin(gt * 3))
 
-            # ─── GROUND SHADOW ───
-            # Tight and dark, directly under the bot.  A wide soft smear let it drift
-            # free of the road; a small hard one nails it to a spot on the ground.
-            if self.on_ground:
-                gfx.blit(surface, alpha_ellipse(dw + 10, 7, (0, 0, 0, 55)), (cx - (dw + 10) // 2, btm - 4))
-                gfx.blit(surface, alpha_ellipse(dw - 6, 5, (0, 0, 0, 90)), (cx - (dw - 6) // 2, btm - 3))
-
-            # ─── HOVER WASH ───
-            # Thrust hitting the road: the droid's half of the gap it is holding open.
-            # Live rather than baked, so it keeps breathing while the droid is held
-            # still on the countdown.
-            if self.on_ground:
-                heat = 0.6 + 0.4 * math.sin(gt * 7)
-                # Scaled RGB, not alpha: BLEND_RGB_ADD ignores a surface's alpha, so
-                # the brightness has to live in the colour (as launch_beam does).
-                def lit(k):
-                    return tuple(int(c * k) for c in accent[:3]) + (255,)
-
-                wash = gfx.surface((44, 8), pygame.SRCALPHA)
-                gfx.ellipse(wash, lit(0.055 + 0.035 * heat), (0, 0, 44, 8))
-                for side in (-11, 8):
-                    gfx.ellipse(wash, lit(0.11 + 0.07 * heat), (22 + side - 5, 2, 11, 4))
-                gfx.blit(surface, wash, (cx - 22, btm - 5), special_flags=pygame.BLEND_RGB_ADD)
-
-            # ─── DASH AFTERIMAGES ───
-            if self.state == "dash":
-                for i in range(1, 5):
-                    ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
-                    gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
-
-            # ─── JET BOOTS: the hover's thrust, sputtering as the tank runs dry ───
-            if self.jet > 0:
-                fuel = self.jet_fuel / self.jet_fuel_max if self.jet_fuel_max else 0.0
-                low = 1.0 if fuel <= 0 else max(0.0, 1.0 - fuel / JET_LOW)
-                jet_flames(surface, cx, btm + 1, smoothstep(self.jet), low, accent, spread=max(5, dw // 4))
-            # ─── JET EXHAUST (when falling) ───
-            elif not self.on_ground and self.vy > 0:
-                for side in [-1, 1]:
-                    jx = cx + side * (dw // 4)
-                    jy = btm + 1
-                    flicker = VFX_RNG.uniform(0.5, 1.0)
-                    jet_h = int(4 + flicker * 6 + abs(self.vy) * 0.3)
-                    jet_s = gfx.surface((8, jet_h + 4), pygame.SRCALPHA)
-                    for jj in range(jet_h):
-                        ja = max(0, int(180 * (1 - jj / jet_h) * flicker))
-                        jr = int(3 * (1 - jj / jet_h))
-                        if jr > 0:
-                            gfx.circle(jet_s, (*accent[:3], ja), (4, jj + 2), jr)
-                    gfx.blit(surface, jet_s, (jx - 4, jy))
-
-            # ─── THE DROID: a pre-drawn figure, its pose from what it is doing ───
-            # The frame comes from distance travelled in every pose, not just 'run',
-            # so the hover keeps breathing through a jump and a dash.
-            pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
-            frame = int(self.hover_phase) % RUNNER_FRAMES
-            gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
-            # a live glow on the visor's eye, pulsing: the core's one focal feature,
-            # kept alive between the baked frames
-            hx, hy = runner_joints(pose, frame).eye
-            gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
-                     (cx + int(hx) - 8, btm + int(hy) - 8))
+            if looks.runner():
+                looks.draw_runner(self, surface, (cx, btm), dw, gt, boosted, jet_flames)
+            else:
+                self._draw_droid(surface, cx, btm, dw, gt, pulse, color, body_fill, accent)
 
             # ─── THE HUNT: a Reversal's aura, thinning as its time runs out ───
             if self.hunting > 0:
@@ -2976,6 +3002,9 @@ class ChaserEnemy:
         self.fatigue = 0                # frames left in which a new stun is RESISTED
         self.resisted = False           # a stun was resisted since the step last said so
         self.resisted_count = 0
+        # For a figure worn in its place (looks.py): the street it has run, in strides, and frames off the
+        # ground and of the crouch it lands in
+        self.stride, self.airborne, self.touchdown, self._ran_from = 0.0, 0, 0, None
         self.surge = 0.0                # times its own sprint it is going: streaks above PHANTOM_STREAK_SURGE
         self.unseen = 0                 # frames it has been out of sight behind the screen (SimCore)
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
@@ -4075,6 +4104,7 @@ class ChaserEnemy:
         if self.attack_cooldown > 0: self.attack_cooldown -= 1
         # how many times its own sprint it is going: above PHANTOM_STREAK_SURGE, flat out, as it comes
         # back from out of sight, it trails streaks
+        self._keep_step()
         self.surge = 0.0 if self.stunned > 0 else abs(self.vx) / max(0.1, self.speed * self.sprint_mult)
         if self.fatigue > 0: self.fatigue -= 1
         if self.getup > 0 and self.stunned <= 0:
@@ -4327,6 +4357,22 @@ class ChaserEnemy:
             gfx.line(surface, (255, 70, 100), (x0, y), (x0 + back * length, y), 3)
             gfx.line(surface, (255, 220, 225), (x0, y), (x0 + back * length // 2, y), 1)
 
+    def _keep_step(self):
+        """Its run is as far along as the street it has covered: moved by a rift it is not running."""
+        went = 0.0 if self._ran_from is None else abs(self.world_x - self._ran_from)
+        self._ran_from = self.world_x
+        if went < 60:
+            self.stride += went / looks.PHANTOM_CYCLE_PX
+        if self.on_ground:
+            if self.airborne > 8:
+                self.touchdown = PHANTOM_LAND_FRAMES
+            self.airborne = 0
+        else:
+            self.airborne += 1
+        self.touchdown = max(0, self.touchdown - 1)
+
+    shown_running = None        # strides a second, where a figure is drawn running on the spot (a lesson's Phantom)
+
     def _draw_body(self, surface, cam_x, t):
         sx = self.world_x - cam_x
         if -100 < sx < WIDTH + 100:
@@ -4334,6 +4380,14 @@ class ChaserEnemy:
             # not while a blaster stack holds it: the cage and the lock are what is to be seen
             tier = self.stack_tier
             if self.stunned > 0 and tier < 2 and self.stunned % 6 < 3 and self.glide is None: return
+
+            if looks.phantom() and (tier >= 3 or not self.phase_shift_active):
+                drawn = looks.draw_phantom(self, surface, cam_x, t)
+                if drawn:
+                    top, rising = drawn
+                    self._draw_shot_charge(surface, (int(sx), int(self.y)))
+                    self._draw_over_head(surface, sx, t, rising, self.y - top - 4)
+                return
 
             frame = int(t * PHANTOM_FPS) % PHANTOM_FRAMES
             feet = (int(sx), int(self.y))
@@ -4424,31 +4478,34 @@ class ChaserEnemy:
             self._draw_eyes(surface, feet, step, eye_col, int(3 + pulse * 1.5 + 3 * max(tell, dodge)),
                             int(60 + 60 * pulse), flip)
             self._draw_shot_charge(surface, feet)
+            self._draw_over_head(surface, sx, t, rising, self.y - self.height * crouch_scale(step)[1] - 12)
 
-            # Getting up: the last of the stars, fewer and fading as it finds its feet
-            if rising > 0.4:
-                for i in range(2):
-                    star_x = sx + math.sin(t * 6 + i * 3.1) * 16
-                    star_y = self.y - self.height * crouch_scale(step)[1] - 12 + math.cos(t * 6 + i * 3.1) * 4
-                    gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 2)
+    def _draw_over_head(self, surface, sx, t, rising, head):
+        """What hangs over it: the stars of a stun, and of getting up from one (their height *head*), and what it is up to."""
+        # Getting up: the last of the stars, fewer and fading as it finds its feet
+        if rising > 0.4:
+            for i in range(2):
+                star_x = sx + math.sin(t * 6 + i * 3.1) * 16
+                star_y = head + math.cos(t * 6 + i * 3.1) * 4
+                gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 2)
 
-            # Stunned stars: a stun's, the blaster's first among them (a stack is caged instead)
-            if self.stunned > 0 and tier < 2:
-                for i in range(3):
-                    star_x = sx + math.sin(t * 8 + i * 2.1) * 20
-                    star_y = self.y - self.height - 15 + math.cos(t * 8 + i * 2.1) * 5
-                    gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 3)
+        # Stunned stars: a stun's, the blaster's first among them (a stack is caged instead)
+        if self.stunned > 0 and self.stack_tier < 2:
+            for i in range(3):
+                star_x = sx + math.sin(t * 8 + i * 2.1) * 20
+                star_y = self.y - self.height - 15 + math.cos(t * 8 + i * 2.1) * 5
+                gfx.circle(surface, NEON_YELLOW, (int(star_x), int(star_y)), 3)
 
-            # Ability indicator above head
-            if self.current_ability and self.ability_timer > 0:
-                indicator_col = {'stealth': NEON_PURPLE, 'rage': NEON_RED,
-                                'teleport': NEON_PURPLE,
-                                'phase_shift': NEON_BLUE}.get(self.current_ability, WHITE)
-                gfx.circle(surface, indicator_col, (int(sx), int(self.y - self.height - 12)), 6)
-                gfx.circle(surface, WHITE, (int(sx), int(self.y - self.height - 12)), 6, 2)
+        # Ability indicator above head
+        if self.current_ability and self.ability_timer > 0:
+            indicator_col = {'stealth': NEON_PURPLE, 'rage': NEON_RED,
+                            'teleport': NEON_PURPLE,
+                            'phase_shift': NEON_BLUE}.get(self.current_ability, WHITE)
+            gfx.circle(surface, indicator_col, (int(sx), int(self.y - self.height - 12)), 6)
+            gfx.circle(surface, WHITE, (int(sx), int(self.y - self.height - 12)), 6, 2)
 
-            if self.can_shoot:
-                gfx.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
+        if self.can_shoot:
+            gfx.circle(surface, NEON_ORANGE, (int(sx), int(self.y-self.height-22)), 4)
 
     # ---- Phase Shift, drawn: a rift in the street, its mark, and it coming up ---------------
     RIFT_GLOW = (150, 215, 255)
@@ -4569,9 +4626,12 @@ class ChaserEnemy:
         y = int(self.erupt_y)                           # the street: its feet are on their way up
         gfx.blit(surface, alpha_rect(w, h, (*self.RIFT_EYES, 120)), (x - w // 2, y - h))
         gfx.blit(surface, alpha_rect(w // 3, h, (255, 255, 255, 130)), (x - w // 6, y - h))
-        fill, edge_col = self._palette(0.0)
-        self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, False))
-        self._draw_eyes(surface, feet, 0, WHITE, 4, 160, False)
+        if looks.phantom():
+            looks.draw_rising(surface, feet, up)
+        else:
+            fill, edge_col = self._palette(0.0)
+            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, False))
+            self._draw_eyes(surface, feet, 0, WHITE, 4, 160, False)
         self._draw_crack(surface, x, y, -w // 2 - 26, w // 2 + 26)
         for side in (-1, 1):                            # the street thrown up either side of it
             for i in range(3):
@@ -8591,6 +8651,7 @@ class SimCore:
         self.player.health = self.player.max_health
         # Apply skin color
         self.player.skin_color = self.owned_abilities.get('skin', 'cyan')
+        self.player.seat_rgb = SKIN_COLOURS.get(self.owned_abilities.get('skin'))
         self.player.blaster_skin = self.blaster_skin or DEFAULT_BLASTER_SKIN     # looks only, in every mode
 
     def _build_phantom(self):
@@ -11122,7 +11183,7 @@ class Game:
                                m.MENU_COL_W, m.MENU_ROW_H)
 
         # As Aman approved it (22 October) and asked for it (15 November): the Daily Run is in PLAY,
-        # the missions and the feats are CHALLENGES, the blaster skins the LOCKER, STATS is
+        # the missions and the feats are CHALLENGES, the looks the LOCKER, STATS is
         # PROFILE, and the guide is HOW TO PLAY in SETTINGS
         self.menu.add_button('play', 'PLAY', menu_row(0), self.open_modes)
         self.menu.add_button('friends', 'PLAY WITH FRIENDS', menu_row(1), self.open_friends)
@@ -12642,7 +12703,7 @@ class Game:
         self.state = STATE_SHOP
 
     def open_locker(self):
-        """The LOCKER: the blaster skins (bought), in the shop's list and preview."""
+        """The LOCKER: who you are and what hunts you (free), and the blaster skins (bought), in the shop's list and preview."""
         self._shop_place = 'locker'
         self._open_shop_tab(LOCKER_TABS[0][0])
         self.state = STATE_SHOP
@@ -12842,8 +12903,14 @@ class Game:
         self._apply_settings()
         self._save(bank_coins=False)
 
+    def _wear(self):
+        """Dress a run as the LOCKER has it; a look the game does not know is the original."""
+        looks.wear(self.settings['runner_look'], self.settings['phantom_look'])
+        self.settings['runner_look'], self.settings['phantom_look'] = looks.wearing['runner'], looks.wearing['phantom']
+
     def _apply_settings(self):
         """Push settings into the systems they control, and relabel the menus."""
+        self._wear()
         if getattr(self.sound, 'available', True) and self.sound.enabled != self.settings['sound']:
             self.sound.toggle()
         if hasattr(self.sound, 'set_volumes'):
@@ -15363,6 +15430,8 @@ class Game:
     def _shop_tab_of(row):
         if row['category'] == 'blaster':
             return 'blasters'
+        if row['category'] in LOOKS:
+            return LOOKS[row['category']][0]
         return 'abilities' if row['key'] in SHOP_MOVES else 'upgrades'
 
     def _open_shop_tab(self, tab):
@@ -15428,6 +15497,10 @@ class Game:
             state = 'equipped' if worn == skin else 'equip' if skin in owned else 'buy'
             rows.append({'key': skin, 'label': name, 'desc': desc, 'category': 'blaster',
                          'price': price, 'state': state})
+        for category, (_tab, setting, worn) in LOOKS.items():
+            for key, (name, desc) in worn.items():
+                rows.append({'key': key, 'label': name, 'desc': desc, 'category': category, 'price': None,
+                             'state': 'equipped' if self.settings[setting] == key else 'equip'})
         return rows
 
     def blaster_skin(self):
@@ -15462,7 +15535,7 @@ class Game:
         if category == 'consumable':
             slot, amount = next(c[4] for c in CONSUMABLES if c[0] == key)
             return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
-        if category == 'blaster':
+        if category == 'blaster' or category in LOOKS:
             return None                         # looks only: nothing it plays with changes
         if row['state'] != 'buy':
             return None
@@ -15486,6 +15559,10 @@ class Game:
                              "they do where they land. Every number stays the same.",
                     'changes': [], 'price': price,
                     'left': None if price is None else self.total_coins - price}
+        if row['category'] in LOOKS:
+            return {'title': row['label'], 'against': "WORN" if row['state'] == 'equipped' else "",
+                    'blurb': "Looks only: the same moves and the same numbers, whichever is worn.",
+                    'changes': [], 'price': None, 'left': None}
         against = ""
         if row['category'] == 'consumable':
             against = "for one run"
@@ -15498,7 +15575,15 @@ class Game:
                 'left': None if price is None else self.total_coins - price}
 
     def _buy(self, row):
-        """Buy the next level of a row, or buy or equip a blaster skin.  True if anything changed."""
+        """Buy the next level of a row, buy or equip a blaster skin, or wear a look.  True if anything changed."""
+        if row['category'] in LOOKS:
+            if row['state'] != 'equip':
+                return False
+            self.settings[LOOKS[row['category']][1]] = row['key']
+            self._wear()
+            self.sound.play('click')
+            self._save(bank_coins=False)
+            return True
         avail = self.total_coins + (self.player.coins if self.player else 0)
         worn = 'blaster_skin'
         if row['state'] == 'equip':
@@ -16158,7 +16243,7 @@ class Game:
             else:
                 status, status_col = f"{price:,}", (220, 90, 100)
             cat_col = {'ability': NEON_CYAN, 'upgrade': NEON_GREEN, 'consumable': NEON_YELLOW,
-                       'blaster': NEON_ORANGE}[row['category']]
+                       'blaster': NEON_ORANGE}.get(row['category'], NEON_PURPLE)
             gfx.rect(screen, CARD_EDGE, r, 1, border_radius=4)          # each row its own, quietly
             if focus:
                 gfx.blit(screen, edge_glow(r.width, r.height, NEON_CYAN, 60), r.topleft)
@@ -16527,6 +16612,29 @@ class Game:
             if 0 < left <= blaster_art.IMPACT_FRAMES[kind]:
                 blaster_art.impact(screen, hit_x - knock * 2, by, kind, left, skin=skin)
 
+    LOOK_SCALE = 2.0
+
+    def _draw_look_preview(self, area, row, t, shadow):
+        """The look itself, twice its size, on a road that goes by under it."""
+        k, ground, kind, key = self.LOOK_SCALE, area.bottom - 22, row['category'], row['key']
+        original = key in (looks.DROID, looks.PHANTOM)
+        mid = area.centerx + (0 if original else 24)
+        went = t * BASE_SCROLL_SPEED * FULL_SPEED_MULT * FPS
+        gfx.rect(screen, (24, 20, 44), (area.x, ground, area.w, area.bottom - ground))
+        gfx.line(screen, NEON_CYAN, (area.x, ground), (area.right, ground), 2)
+        for x in range(int(area.right - went * k % 80), area.x - 80, -80):      # lane marks, sliding back with the street
+            gfx.line(screen, (90, 110, 160), (max(area.x, x), ground + 11), (max(area.x, x + 32), ground + 11), 2)
+        move, _, through = looks.showing(kind, t)
+        up = 46 * math.sin(math.pi * through) if move == 'flip' else 0
+        shadow(mid, 90 - up)
+        if key == looks.DROID:
+            pose = {'flip': 'jump' if through < 0.5 else 'fall'}.get(move, move)
+            self._preview_runner((mid, ground - up), NEON_CYAN, pose, int(went / RUNNER_STRIDE_PX) % RUNNER_FRAMES, scale=k)
+        elif key == looks.PHANTOM:
+            phantom_big(screen, (mid, ground), k, int(t * PHANTOM_FPS) % PHANTOM_FRAMES, crouch_step(through) if move == 'tell' else 0)
+        else:
+            looks.preview(screen, kind, key, (mid, ground - up), k, t, went)
+
     PREVIEW_SHOT_S = 1.2            # a shot's flight across the blaster's preview...
     PREVIEW_ROUND_LEAD_S = 0.34     # ...and how long after one the next of its round leaves
 
@@ -16546,6 +16654,10 @@ class Game:
         def shadow(x, w=60):
             gfx.blit(screen, alpha_ellipse(w, 10, (0, 0, 0, 70)), (int(x) - w // 2, ground - 4))
 
+        if row.get('category') in LOOKS:
+            self._draw_look_preview(area, row, t, shadow)
+            gfx.set_clip(screen, None)
+            return
         if row.get('category') == 'blaster':
             self._draw_blaster_skin_preview(area, key, colour, t, shadow)
             gfx.set_clip(screen, None)

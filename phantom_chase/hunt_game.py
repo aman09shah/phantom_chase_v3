@@ -12,7 +12,7 @@ import random
 
 import pygame
 
-from phantom_chase import districts, glyphs, hud, hunt, ready, versus, versus_game
+from phantom_chase import districts, glyphs, hud, hunt, looks, ready, versus, versus_game
 from phantom_chase.hud import NEON_YELLOW
 from phantom_chase.render import edge_glow, alpha_ellipse, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
@@ -41,6 +41,7 @@ SHATTER_FRAMES = 70                     # the droid comes apart over this long
 PLUNGE_FRAMES = 10                      # going under the street in a PHASE SHIFT
 TUMBLE_FRAMES = 30                      # a droid you caught goes over, once round, in this long, the hold with it
 CUE_FRAMES = 27                         # a cue stays up at least this long
+BODY_FEET = (130, 124)                  # a droid's feet on a surface of its own (_body)
 POP_FRAMES = 70                         # what just happened stays up this long
 EDGE_PX = 90                            # how far in from each side a trick's light comes
 INK, WHITE = (8, 8, 20), (255, 255, 255)
@@ -163,7 +164,7 @@ def build_hunt(pa):
             self.start_round()
 
         def start_round(self):
-            self.sim.rules = hunt.HuntRules(self.level, self.match_seed, self.owned_abilities.get('skin') or 'cyan')
+            self.sim.rules = hunt.HuntRules(self.level, self.match_seed)
             self.sim.reset(seed=self.match_seed, seats=[pa.Seat(pa.Seat.PHANTOM), pa.Seat(pa.Seat.RUNNER, {})])
             self.sim.rules.open(self.sim)
             self._bots, self.new_best = {}, False
@@ -449,12 +450,12 @@ def build_hunt(pa):
             self._pops = [q for q in self._pops if q[1] != over] + [(self._tick, over, y, words, colour)]
 
         def _body(self, p, t=0.0, standing=False):
-            """A droid as it stands, on a surface of its own: its feet at (64, 100)."""
-            body = gfx.surface((128, 128), pygame.SRCALPHA)
+            """A droid as it stands, on a surface of its own, room for its scarf all round: its feet at BODY_FEET."""
+            body = gfx.surface((2 * BODY_FEET[0], BODY_FEET[1] + 30), pygame.SRCALPHA)
             was = p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle
-            p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle = 100, 0, standing and p.on_ground, [], 0
+            p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle = BODY_FEET[1], 0, standing and p.on_ground, [], 0
             try:
-                p.draw(body, p.world_x - 64, t, blink=False)
+                p.draw(body, p.world_x - BODY_FEET[0], t, blink=False)
             finally:
                 p.y, p.invincible, p.on_ground, p.fireballs, p.muzzle = was
             return body
@@ -526,7 +527,7 @@ def build_hunt(pa):
             mid = p.y - p.height / 2 - 26 * math.sin(math.pi * k)
             # its middle, 28 above its feet, is not the surface's own: turned about it
             a = math.radians(360 * (1 - (1 - k) ** 2))
-            off = 100 - p.height / 2 - 64
+            off = BODY_FEET[1] - p.height / 2 - (BODY_FEET[1] + 30) / 2
             gfx.blit(screen, turned, (p.world_x - cam_x + off * math.sin(a) - turned.get_width() / 2,
                                       mid - off * math.cos(a) - turned.get_height() / 2))
             p._draw_shots(screen, cam_x, p.world_x - cam_x)
@@ -540,8 +541,11 @@ def build_hunt(pa):
             for i in range(5):
                 sx, up = x - 20 + 10 * i, 50 + 22 * (i % 3)
                 gfx.line(screen, ICE if i % 2 else WHITE, (sx, max(high - e.height, y - e.height - up * k)), (sx, y - 12), 3)
-            fill, edge = e._palette(t)
-            e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False))
+            if looks.phantom():
+                looks.draw_rising(screen, (int(x), int(y)), 0.0, eye=False)
+            else:
+                fill, edge = e._palette(t)
+                e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False))
             gfx.set_clip(screen, None)
             w = int(40 + 70 * k)
             gfx.blit(screen, alpha_ellipse(w // 4 * 4, 18, (*ICE, 150)), (x - w // 8 * 4, e.y - 9))
@@ -549,7 +553,7 @@ def build_hunt(pa):
         def _pieces(self, p):
             """The droid as its last pip went, cut into plates: [(plate, x, y, vx, vy, spin)],
             each thrown on, the way it was running."""
-            half, tall, n = 28, 64, 4
+            half, tall, n = (34, 68, 4) if looks.runner() else (28, 64, 4)
             body = gfx.surface((half * 2, tall + 12), pygame.SRCALPHA)
             was = p.y, p.invincible, p.dash_timer
             p.y, p.invincible, p.dash_timer = tall, 0, 0
@@ -691,7 +695,7 @@ def build_hunt(pa):
                 if blinks and p.invincible % 4 < 2 and p.invincible > 0 and p.dash_timer <= 0:
                     body = self._body(p, t, standing=True)       # faded, never gone: it is what you are looking at
                     body.set_alpha(120)
-                    gfx.blit(screen, body, (p.world_x - cam_x - 64, p.y - 100))
+                    gfx.blit(screen, body, (p.world_x - cam_x - BODY_FEET[0], p.y - BODY_FEET[1]))
                 p.draw(screen, cam_x, t, blink=blinks)
             if self.vs == PLAYING and hunt.turning(p):
                 self._draw_gathering(screen, p, cam_x)
@@ -944,7 +948,7 @@ def build_hunt(pa):
             if self._face is None:
                 body = self._body(p, standing=True)
                 head = gfx.surface((44, 44), pygame.SRCALPHA)
-                gfx.blit(head, body, (-42, -42))
+                gfx.blit(head, body, (18 - BODY_FEET[0], 56 - BODY_FEET[1]))
                 self._face = head
             return self._face
 

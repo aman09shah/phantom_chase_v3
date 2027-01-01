@@ -1020,6 +1020,10 @@ Clearing up: #38.
     - Threat warnings as filling rings: the bomb and the Cyber Gun fill a ring, orange to red, as they come; their name and seconds (or charge) sit on a tab under it.
     - Mission-complete badge: a medal, the mission and its coins pop in, then the medal flies to a row under the status strip and stays for the run (a rank gained: yellow, with chevrons).
     - What ended the run, as a badge on the result card: one for each of the seven causes, before its line.
+    - Switches and volume sliders in SETTINGS (1 Jan): SOUND and FLASH EFFECTS are switches; MUSIC and EFFECTS are sliders you can drag with the mouse, in steps of 10 where
+      they moved by 25.
+  - **Left:** the next shop item with a coin bar, Phantom heads on the difficulty buttons, a rank badge on PROFILE, icons on the main menu's rows.
+  - **Check:** open SETTINGS and drag MUSIC. Keep or drop each of the ones done.
 
 - [ ] **#16 Shop prices**: QUEUED, LAST, approved 19 Nov
   - **Approved:**

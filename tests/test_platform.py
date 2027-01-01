@@ -65,9 +65,10 @@ def test_volume_steps_with_left_and_right_and_is_saved(g):
     g.settings_menu.select("music_volume")
     _key(g.settings_menu, pg.K_LEFT)
     _key(g.settings_menu, pg.K_LEFT)
-    assert g.settings["music_volume"] == 50
-    assert g.settings_menu.buttons["music_volume"]["text"] == "MUSIC: 50%"
-    assert g.sound.music_volume == pytest.approx(0.5)
+    two_down = 100 - 2 * game.VOLUME_STEP
+    assert g.settings["music_volume"] == two_down
+    assert g.settings_menu.buttons["music_volume"]["text"] == f"MUSIC: {two_down}%"
+    assert g.sound.music_volume == pytest.approx(two_down / 100)
     for _ in range(5):
         _key(g.settings_menu, pg.K_RIGHT)
     assert g.settings["music_volume"] == 100                    # clamped

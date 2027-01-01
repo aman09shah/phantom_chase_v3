@@ -822,3 +822,21 @@ def test_no_cannot_take_back_a_yes(g):
 def test_the_potions_drawn_are_never_fewer_than_none(g):
     g.revives = -1
     assert g.continue_potions() == 0
+
+
+def test_a_volume_s_slider_follows_the_mouse_until_it_is_let_go(g):
+    m, bar = g.settings_menu, game.MenuSystem.slider_rect(g.settings_menu.buttons['music_volume']['rect'])
+    send = lambda kind, x, y=bar.centery, **k: m.handle_event(game.pygame.event.Event(kind, pos=(x, y), **k))       # noqa: E731
+    send(game.pygame.MOUSEBUTTONDOWN, bar.x + bar.w * 0.52, button=1)
+    assert g.settings['music_volume'] == 50 and m.buttons['music_volume']['text'].endswith("50%")
+    send(game.pygame.MOUSEMOTION, bar.right + 200, bar.centery + 90)         # past its end, and off its row
+    assert g.settings['music_volume'] == 100
+    send(game.pygame.MOUSEMOTION, bar.x - 50)
+    assert g.settings['music_volume'] == 0
+    send(game.pygame.MOUSEBUTTONUP, bar.x, button=1)
+    send(game.pygame.MOUSEMOTION, bar.right)
+    assert g.settings['music_volume'] == 0
+    g.settings['music_volume'] = 75                                     # a save from when a step was 25
+    g._apply_settings()
+    send(game.pygame.MOUSEBUTTONDOWN, bar.x + bar.w * 0.8, button=1)
+    assert g.settings['music_volume'] == 80 and type(g.settings['music_volume']) is int

@@ -549,7 +549,7 @@ SETTING_HELP = {
     'reset': "Erase coins, purchases, high scores and stats. Press twice; settings stay.",
 }
 VOLUME_LABELS = {'music_volume': 'MUSIC', 'sfx_volume': 'EFFECTS'}        # percent
-VOLUME_STEP = 25
+VOLUME_STEP = 10            # a notch of its slider
 # Lifetime stats, persisted in the save file (Stats menu), updated when a run ends.
 DEFAULT_STATS = {'runs': 0, 'best_distance_m': 0, 'total_distance_m': 0, 'coins_collected': 0,
                  'time_played_s': 0, 'longest_run_s': 0, 'continues_used': 0, 'best_combo': 0,
@@ -6470,12 +6470,16 @@ class MenuSystem:
             colour = NEON_RED if warn else WHITE if hot else self.ROW_IDLE
             words = self.row_text(label, self.label_px(r), colour)
             gfx.blit(surface, words, (r.x + 34, r.y + (r.height - words.get_height()) // 2))
-            if value is not None:
+            if value in ('ON', 'OFF'):
+                self._draw_switch(surface, pygame.Rect(r.right - 14 - 44, r.centery - 11, 44, 22), value == 'ON', hot)
+            elif value is not None:
                 vs = cache['label'].render(value, True, NEON_CYAN if hot else (110, 150, 185))
                 vx = r.right - 14 - vs.get_width() - (18 if btn['adjust'] else 0)
                 vy = r.y + (r.height - vs.get_height()) // 2
                 gfx.blit(surface, vs, (vx, vy))
-                if btn['adjust'] and hot:                      # it moves with LEFT and RIGHT
+                if value.endswith('%'):
+                    self._draw_slider(surface, self.slider_rect(r), int(value[:-1]) / 100, hot)
+                elif btn['adjust'] and hot:                      # it moves with LEFT and RIGHT
                     cy = r.y + r.height // 2
                     for tip, back in ((vx - 14, vx - 7), (r.right - 14, r.right - 21)):
                         gfx.polygon(surface, NEON_CYAN, ((tip, cy), (back, cy - 5), (back, cy + 5)))
@@ -6483,6 +6487,37 @@ class MenuSystem:
                 my = (sel_y if sel_y is not None else r.y) + r.height // 2
                 mx = r.x + 14
                 gfx.polygon(surface, NEON_CYAN, ((mx, my - 6), (mx + 10, my), (mx, my + 6)))
+
+    @staticmethod
+    def _draw_switch(surface, r, on, hot):
+        """A setting that is on or off, as a switch: which side its knob is on says it, and its colour."""
+        gfx.rect(surface, (0, 120, 140) if on else (40, 44, 66), r, border_radius=r.h // 2)
+        gfx.rect(surface, NEON_CYAN if hot else (0, 170, 190) if on else (90, 98, 130), r, 2, border_radius=r.h // 2)
+        gfx.circle(surface, WHITE if on else (140, 148, 178), (r.right - r.h // 2 if on else r.x + r.h // 2, r.centery), r.h // 2 - 5)
+
+    SLIDER_W = 150
+    _dragging = None                # the slider the mouse has hold of
+
+    @classmethod
+    def slider_rect(cls, r):
+        """Where a volume's slider is on its row: left of its figure."""
+        return pygame.Rect(r.right - 84 - cls.SLIDER_W, r.y, cls.SLIDER_W, r.h)
+
+    @staticmethod
+    def _draw_slider(surface, r, share, hot):
+        bar = pygame.Rect(r.x, r.centery - 3, r.w, 6)
+        gfx.rect(surface, (40, 44, 66), bar, border_radius=3)
+        if share > 0:
+            gfx.rect(surface, NEON_CYAN if hot else (0, 150, 170), (bar.x, bar.y, round(bar.w * share), bar.h), border_radius=3)
+        gfx.circle(surface, WHITE if hot else (170, 180, 210), (bar.x + round(bar.w * share), r.centery), 8 if hot else 7)
+
+    def _drag_slider(self, name, x):
+        """Put a volume's knob under the mouse, at the nearest notch."""
+        btn = self.buttons[name]
+        bar, now = self.slider_rect(btn['rect']), int(btn['text'].rsplit(' ', 1)[1][:-1])
+        want = round(max(0.0, min(1.0, (x - bar.x) / bar.w)) * 100 / VOLUME_STEP) * VOLUME_STEP
+        if want != now:
+            btn['adjust']((want - now) / VOLUME_STEP)
 
     # The pad family whose buttons the key strips show, or None for the keyboard's keys: set by
     # the game each frame from the device last used (Game.draw), so every strip follows it.
@@ -7432,6 +7467,17 @@ class MenuSystem:
         if menu_elapsed < self.BUTTONS_AT_S:
             return None
         shown = {name: btn for name, btn in self.buttons.items() if not btn['hidden']}
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for name, btn in shown.items():             # a slider is taken hold of, and follows the mouse until it is let go
+                if btn['text'].endswith('%') and self.slider_rect(btn['rect']).inflate(20, 0).collidepoint(event.pos):
+                    self._dragging = self.selected = name
+                    self._drag_slider(name, event.pos[0])
+                    return None
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self._dragging = None
+        if event.type == pygame.MOUSEMOTION and self._dragging in shown:
+            self._drag_slider(self._dragging, event.pos[0])
+            return None
         if event.type == pygame.MOUSEMOTION:
             for name, btn in shown.items():
                 btn['hover'] = btn['rect'].collidepoint(event.pos)
@@ -12896,7 +12942,7 @@ class Game:
 
     def change_volume(self, key, step, wrap=False):
         """LEFT / RIGHT step a volume by VOLUME_STEP; ENTER steps up, wrapping past 100%."""
-        value = self.settings[key] + step * VOLUME_STEP
+        value = round(self.settings[key] + step * VOLUME_STEP)
         if wrap and value > 100:
             value = 0
         self.settings[key] = max(0, min(100, value))

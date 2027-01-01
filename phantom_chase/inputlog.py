@@ -17,13 +17,21 @@ HEAD = '=== '
 
 
 class InputLog:
-    def __init__(self):
-        self.lines, self.was = collections.deque(), None
+    def __init__(self, witness=None):
+        """*witness*: what Windows itself says of the pads (winpad.Witness), beside what the game read."""
+        self.lines, self.was, self.witness = collections.deque(), None, witness
+
+    def look_again(self):
+        """A pad was plugged in: the witness has one more to find."""
+        if self.witness is not None:
+            self.witness.look()
 
     def frame(self, now, took, inputs, player, extra=''):
         """One frame of a run: when, how long it took, and what was held and where the droid was after it."""
         held = ','.join(sorted(c for p in inputs.pads() for c in p.held_controls())) or '-'
         sticks = ' '.join('{:+.1f},{:+.1f}'.format(*p.stick('l')) for p in inputs.pads()) or 'no pad'
+        if self.witness is not None:
+            extra = f"{self.witness.says()} {extra}".rstrip()
         state = (held, sticks, inputs.last_device, player.on_ground, player.jump_count, round(player.vx), extra)
         if state != self.was or took > SLOW_S:
             self.was = state

@@ -2,12 +2,13 @@
 
 import json
 import math
+import os
 from pathlib import Path
 
 import pytest
 
 from phantom.headless import game
-from phantom_chase import inputlog, pad
+from phantom_chase import inputlog, pad, winpad
 
 pg = game.pygame
 
@@ -647,3 +648,53 @@ def test_a_paused_run_leaves_a_record_of_what_was_held(running, monkeypatch, tmp
     text = (tmp_path / 'input.log').read_text(encoding='utf-8')
     assert text.count(inputlog.HEAD) == inputlog.KEEP_RUNS
     assert 'held a ' in text and 'stick +0.0,+0.0' in text
+
+
+def test_the_record_shows_what_windows_saw_when_the_game_saw_nothing(running, monkeypatch, tmp_path):
+    """Dead controls: with both in the record, it says whether the pad's link or the game lost the presses."""
+    g, fake = running
+    monkeypatch.setattr(inputlog, 'FILE', str(tmp_path / 'input.log'))
+    now = winpad.State()
+    now.buttons, now.lx = 0x1000, -32768                    # A, and the left stick held left
+    witness = winpad.Witness(read=lambda slot: now if slot == 0 else None)
+    log = inputlog.InputLog(witness)
+    fake.buttons = set()
+    g._log_input(log, 1.0, 1 / 60)
+    witness.read = lambda slot: None                        # and then the link itself goes
+    g._log_input(log, 1.1, 1 / 60)
+    g._pause_run()
+    g._log_input(log, 1.2, 1 / 60)
+    first, second = (tmp_path / 'input.log').read_text(encoding='utf-8').splitlines()[1:]
+    assert 'held - ' in first and 'windows 0: a -1.0,+0.0' in first
+    assert 'windows 0: gone' in second
+
+
+def test_the_record_says_how_the_run_was_paused(running):
+    g, _ = running
+    g._logging, log = True, inputlog.InputLog()
+    for event in (pg.event.Event(pg.KEYDOWN, key=pg.K_ESCAPE), pg.event.Event(pg.JOYBUTTONDOWN, instance_id=1, button=7),
+                  pg.event.Event(pg.KEYDOWN, key=pg.K_q)):
+        g._note_event(log, event, 1.0)
+    assert [what for _, what in log.lines] == ['ESC on the keyboard', 'start on the pad']
+
+
+# ---- the way Windows gives the pad --------------------------------------------------------
+
+def test_pads_are_not_read_by_the_route_windows_can_stop_feeding():
+    """SDL's RawInput driver goes silent with the pad still connected (SDL issue 13047): off before pygame starts."""
+    assert os.environ['SDL_JOYSTICK_RAWINPUT'] == '0'
+
+
+def test_an_entry_with_nothing_to_steer_with_is_not_a_pad(g, monkeypatch):
+    """Off RawInput, one pad is listed again as two entries with no sticks: in VERSUS each would be a player."""
+    class Husk(FakePad):
+        def get_numaxes(self): return 0
+        def get_numhats(self): return 0
+        def get_instance_id(self): return 9
+        def quit(self): pass
+
+    monkeypatch.setattr(pad, 'sdl_controller', None)
+    monkeypatch.setattr(pg.joystick, 'Joystick', lambda index: Husk())
+    g.input.last_device = 'keyboard'
+    g.input.handle_device(pg.event.Event(pg.JOYDEVICEADDED, device_index=1))
+    assert not g.input.joysticks and g.input.last_device == 'keyboard'

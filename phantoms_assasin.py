@@ -36,6 +36,11 @@ import sys
 # the real resolution leaves one.  Set before pygame opens the display.
 os.environ.setdefault("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2")
 
+# SDL 2 reads an Xbox-style pad through Windows' raw input messages, and Windows can stop sending
+# them with the pad still connected and nothing said: the controls are dead (SDL issue 13047; SDL
+# has since turned that route off itself).  Without it SDL asks XInput each frame instead.
+os.environ.setdefault("SDL_JOYSTICK_RAWINPUT", "0")
+
 try:
     pygame.mixer.pre_init(44100, -16, 2, 512)
 except Exception:
@@ -50,7 +55,7 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle, soft_circle,
                                   launch_beam, text_surface)
-from phantom_chase import decks, districts, draw as gfx, history, inputlog, loadout, missions, pad, paths, run_city, saveguard, shatter
+from phantom_chase import decks, districts, draw as gfx, history, inputlog, loadout, missions, pad, paths, run_city, saveguard, shatter, winpad
 from phantom_chase import devmode, effects, hands, hud, hunt, looks, manner, stats_view, trails, unlocks, visions
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break, threat_art
@@ -1082,6 +1087,8 @@ class InputState:
         if event.type == pygame.JOYDEVICEADDED:
             try:
                 instance_id, device = pad.open_pad(event.device_index)
+                if device is None:
+                    return
                 self.joysticks[instance_id] = device
                 self.last_device = 'pad'        # plugged in to be played with
             except pygame.error:
@@ -18093,6 +18100,19 @@ class Game:
     NOTED = (pygame.JOYDEVICEADDED, pygame.JOYDEVICEREMOVED, pygame.WINDOWFOCUSLOST, pygame.WINDOWFOCUSGAINED)
     _logging = False
 
+    def _note_event(self, log, event, now):
+        """Into the input log: a pad or the window coming or going, and what a run was paused with."""
+        if event.type in self.NOTED:
+            if event.type == pygame.JOYDEVICEADDED:
+                log.look_again()
+            log.note(now, pygame.event.event_name(event.type))
+        elif self._logging and event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            log.note(now, 'ESC on the keyboard')
+        elif self._logging and event.type in (pygame.JOYBUTTONDOWN, pygame.CONTROLLERBUTTONDOWN):
+            device = self.input.pad(getattr(event, 'instance_id', None))
+            if device is not None and device.pressed_by(event) == 'start':
+                log.note(now, 'start on the pad')
+
     def _log_input(self, log, now, took):
         """A frame of a run into the input log; when the run stops, for a pause or for good, the log is written."""
         player = getattr(getattr(self, 'sim', None), 'player', None)
@@ -18106,12 +18126,11 @@ class Game:
     def run(self):
         """The main loop, until the window closes."""
         print("Phantom Chase: Neural Hunter")
-        running, log = True, inputlog.InputLog()
+        running, log = True, inputlog.InputLog(winpad.Witness())
         last = time.perf_counter()
         while running and self.handoff is None:
             for event in pygame.event.get():
-                if event.type in self.NOTED:
-                    log.note(time.perf_counter(), pygame.event.event_name(event.type))
+                self._note_event(log, event, time.perf_counter())
                 if not self.handle_event(event):
                     running = False
             if self.handoff is not None:

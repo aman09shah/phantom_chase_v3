@@ -227,7 +227,8 @@ class PadDevice:
 
 
 def open_pad(device_index):
-    """Open the pad at *device_index*: through SDL's standard mapping when it knows the pad."""
+    """(its id, the pad) at *device_index*, through SDL's standard mapping when it knows the pad.
+    (None, None) for an entry with no stick and no D-pad: a part of a pad that Windows lists by itself."""
     if sdl_controller is not None:
         try:
             if not sdl_controller.get_init():
@@ -238,6 +239,8 @@ def open_pad(device_index):
         except Exception:  # noqa: BLE001, S110 - fall back to reading it as a joystick
             pass
     joystick = pygame.joystick.Joystick(device_index)
+    if not joystick.get_numaxes() and not joystick.get_numhats():
+        return None, None
     return joystick.get_instance_id(), PadDevice(joystick)
 
 

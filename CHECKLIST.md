@@ -69,6 +69,18 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
+- [ ] **#115 Bug: the controller went dead again (#112 came back)**: a likely cause fixed, yours to play, said 2 Jan
+  - Said: the controller glitch just happened again.
+  - Found, from the record of that run: for the last 6 seconds before the pause no press and no stick reached the game, while every frame was on time. The droid was not caught on anything:
+    it stood at a wall, and nothing told it to jump. Windows never said the pad had gone.
+  - Found, the likely cause: the part that reads controllers (SDL) listened to Xbox-style pads by a route on which Windows can stop sending presses with the pad still connected. It is a known
+    fault, and SDL's makers have since turned that route off. It fits everything seen, but it was not caught in the act. A short loss of the pad's wireless link would look the same, and the pad worked again in that same run after the pause, which a lost link explains at least as well.
+  - Done: the game reads the pad by the other route, which asks Windows for its state every frame. The two empty entries the pad shows there are ignored, so VERSUS does not count them as players.
+  - Done: the record now also holds what Windows itself saw, and whether the pause came from the pad or the keyboard. If it happens again, it says which of the two it was.
+  - Checked with your pad on this laptop: a button held on it was seen by the game and by Windows alike.
+  - Not in the friends' installer of 2 Jan, which still has the old route (#105).
+  - Check: play with the controller. If it goes dead, pause (on the keyboard if START is dead too) and tell me.
+
 - [ ] **#113 Something to interact with once the run is fast**: DONE, yours to play, said 2 Jan
   - Said: the decks and haulers are a good addition, but they only work while the game is slower, up to about 3,000 to 3,500 m. After that they barely get time to be interactive. When it is
     fast it needs a different object, one that goes with the pace.
@@ -82,7 +94,7 @@ Clearing up: #38.
   - Pictures: `phantom_chase_iterations/51-grind-rail`. The friends' installer (#105) was built before this.
   - Check: is it fun at speed, is the orange end clear enough to jump on, and do they come too often or too rarely?
 
-- [x] **#112 Bug: stuck again, the controls not registering, then random jumps**: DONE, "the problem is gone now", said 2 Jan
+- [x] **#112 Bug: stuck again, the controls not registering, then random jumps**: the random jumps are gone; the dead controls came back once, now #115, said 2 Jan
   - Said: it happened again: got stuck and the controls were not registering, either the game or the controller; then it started doing random jumps. Find out the problem.
   - Found, the random jumps: the game. Left on the stick holds back and up on it jumps, so the stick pushed left and leaning up (35 degrees or more) was a jump too: the droid jumped at every
     landing, 17 times in 10 seconds, with A never pressed.

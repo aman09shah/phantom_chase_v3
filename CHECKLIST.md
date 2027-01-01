@@ -159,10 +159,12 @@ Clearing up: #38.
   - Looks only: how it plays, its size to hit and every timing stay the same for all of them.
   - Done: `phantom_chase/manner.py` holds the six, in the chase, HUNT, VERSUS and the LOCKER's preview. Detail added: eyelids, an iris and a glint in the eyes; vents, lamps
     and rivets on the droids; seams, ribs and hide on the Phantoms. The original droid and Phantom are pixel for pixel what they were.
-  - Check: wear each one for a run. Films are in `phantom_chase_iterations/44-a-manner-for-each`. Say which ideas land and which do not. The installer (#105) was built before this.
+  - Check: wear each one for a run. Films are in `phantom_chase_iterations/44-a-manner-for-each`. Say which ideas land and which do not.
 
 - [ ] **#105 An installer to send to a few friends**: you are checking it first, asked 1 Jan
   - Asked: a build of the game they can install and try. With #103 and #104 in it.
+  - Rebuilt 2 Jan from `f46ca3e`, after the day's fixes, as asked: with #106 to #112 in it. Same place and name; the 1 Jan one is in `dist/old`. The release run: 3,187 passed, 3 failed: #25, the Store
+    screenshot moments (#17), and a six-hunt measurement that is luck of the seeds (over 24 hunts it holds, and is as it was before #111). The packaged game ran 25 s with no crash, without a window.
   - Done: `dist/PhantomChase-1.9.0-setup.exe` (43 MB, 1 Jan), built from `3c795ed`. The November one is in `dist/old`.
     - The full release run before it: 3,111 passed, 4 failed. None stops a build for friends: the sharpness bar of the new music (a guess of mine, now set between the blurred
       one and the liked one); a check for a version note you took out of the README (removed); #25; and the Store screenshot moments (#17).

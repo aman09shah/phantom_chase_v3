@@ -407,8 +407,8 @@ class SoundManager:
         def note(hz, loud, lasts=1.7):
             """A cold key struck hard: every harmonic at once, the top of them gone in a moment."""
             at = span(lasts)
-            tone = sum(k ** -0.75 * np.sin(2 * np.pi * hz * k * (1 + 0.0004 * k * k) * at) * np.exp(-at * (2.2 + 1.5 * k)) for k in range(1, 15))
-            knock = hiss[:len(at)] * np.exp(-at * 420) * 2.2
+            tone = sum(k ** -0.75 * np.sin(2 * np.pi * hz * k * (1 + 0.0004 * k * k) * at) * np.exp(-at * (1.6 + 1.5 * k * hz / 330)) for k in range(1, 23))
+            knock = hiss[:len(at)] * np.exp(-at * 420) * 3.0
             return loud * (tone + knock) * np.minimum(1, at / 0.0006) * np.minimum(1, (lasts - at) / 0.05)
 
         def steel(hz, loud, lasts=1.1):
@@ -420,9 +420,12 @@ class SoundManager:
 
         def tick(loud, high):
             at = span(0.05)
-            return loud * (np.sin(2 * np.pi * (3100 if high else 2300) * at) + 0.7 * hiss[:len(at)]) * np.exp(-at * 190) * np.minimum(1, at / 0.0003)
+            return loud * (np.sin(2 * np.pi * (2300 if high else 1700) * at) + 0.7 * hiss[:len(at)]) * np.exp(-at * 190) * np.minimum(1, at / 0.0003)
         # One tune and one beat.  The first had each thing keep its own time, and was "a mash of random beats" (Aman)
-        beat, e, f, bb, b = self.MENU_BEAT_S, 329.63, 349.23, 233.08, 246.94
+        beat = self.MENU_BEAT_S
+        # ...an octave under where it was first put (Aman: "deepen the music").  Every note keeps the harmonics over it,
+        # so it is heard as deep on speakers that cannot play that low
+        e, f, bb, b = 164.81, 174.61, 116.54, 123.47
         for turn_ in range(2):
             def at(bar, count):
                 """When *count* (1 to 4, and 2.5 is between two of them) of a bar is, this time round."""
@@ -436,7 +439,7 @@ class SoundManager:
                     (9, 1, e, .100), (9, 1.5, f, .070), (9, 2, e, .080), (9, 2.5, f, .075), (9, 3, e, .090), (9, 3.5, f, .080), (9, 4, e, .090), (9, 4.5, f, .085),
                     (10, 1, e / 2, .120))                                                               # and is gone
             for bar, count, hz, loud in tune:
-                lay(struck, at(bar, count), note(hz, loud))
+                lay(struck, at(bar, count), note(hz, loud * 1.15, 2.2))
                 if turn_ and bar in (1, 3, 5):                  # the answer: an octave up, a beat behind
                     lay(struck, at(bar, count) + beat, note(hz * 2, loud * .30, 1.1))
             # its eyes, as they open: two keys that fight, struck high together
@@ -444,7 +447,7 @@ class SoundManager:
                 for hz in (e * 2, f * 2):
                     lay(struck, at(bar, count), note(hz, .050, 1.1))
             for bar in (2, 4, 6):                               # steel, always in the same place: the last beat of a pair of bars
-                lay(struck, at(bar, 4), steel(e * 1.5, .030))
+                lay(struck, at(bar, 4), steel(e * 2, .032))
             for bar in range(1, 11):
                 # the clock: on every beat, and between them too in the last; alone in the dark at the end
                 for half in range(8):
@@ -455,7 +458,7 @@ class SoundManager:
                     near = max(0.0, min(1.0, (bar - 2) / 6))
                     for off, k in ((0.0, 1.0), (beat / 2, 0.55)):
                         one = span(0.22)
-                        thump = np.tanh(2.6 * np.sin(2 * np.pi * (60 * one + 2.6 * (1 - np.exp(-one * 55))))) * np.exp(-one * 21)
+                        thump = np.tanh(2.6 * np.sin(2 * np.pi * (50 * one + 2.6 * (1 - np.exp(-one * 48))))) * np.exp(-one * 21)
                         lay(dry, at(bar, count) + off, (0.09 + 0.15 * near) * k * (thump + 0.25 * hiss[:len(one)] * np.exp(-one * 300)) * np.minimum(1, one / 0.001))
             # breath drawn in over the bar before it comes at you, and cut off on the beat it does
             for bar, loud in ((5, .050), (7, .080)):

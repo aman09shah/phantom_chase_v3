@@ -10,8 +10,8 @@ from phantom.runner import make_sim
 from phantom_chase import figures, looks
 
 pg = game.pygame
-RUNNERS = [tuple(key.split(':')) for key in looks.RUNNERS if key != looks.DROID]
-COLOURS = [key for key in looks.PHANTOMS if key != looks.PHANTOM]
+RUNNERS = [tuple(key.split(':')) for key in looks.RUNNERS if key != looks.DROID and not key.startswith('bot:')]
+COLOURS = [key for key in looks.PHANTOMS if key != looks.PHANTOM and not key.startswith('kin:')]
 SHADOW = ('hair', 'default')
 
 

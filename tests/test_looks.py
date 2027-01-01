@@ -8,7 +8,7 @@ import pytest
 from phantom.headless import game
 from phantom.nulls import Keys
 from phantom.runner import make_sim
-from phantom_chase import hunt_game, looks
+from phantom_chase import hunt_game, looks, sprites
 
 pg = game.pygame
 HIDDEN = looks.HIDDEN
@@ -78,8 +78,9 @@ def test_hidden_there_is_no_sign_of_them_and_a_save_that_wore_one_has_the_origin
     monkeypatch.setattr(looks, 'HIDDEN', HIDDEN)            # as the game has them
     again = game.Game()
     again.open_locker()
-    assert looks.wearing == ORIGINALS and [t for t, _ in again._shop_tabs()] == ['blasters']
-    assert not [r for r in again._all_shop_rows() if r['key'] in looks.RUNNERS and r['key'] != looks.DROID]
+    assert looks.wearing == ORIGINALS and [t for t, _ in again._shop_tabs()] == ['runners', 'phantoms', 'blasters']
+    there = {r['key'] for r in again._all_shop_rows() if r['category'] in game.LOOKS}
+    assert there == set(ORIGINALS.values()) | {f'bot:{k}' for k in sprites.DROIDS if k} | {f'kin:{k}' for k in sprites.PHANTOM_SHAPES if k}
     again.draw()
     again._save()
     monkeypatch.setattr(looks, 'HIDDEN', ())
@@ -140,3 +141,52 @@ def test_no_look_changes_what_is_played():
             sim.step(1 / 60, Keys(()))
         ends.append((sim.player.world_x, sim.enemy.world_x, sim.player.health, sim.player.width, sim.player.height))
     assert ends[0] == ends[1]
+
+
+# ---- the kin of the droid and the Phantom: the same drawing, in other proportions ----------------------------
+DROIDS = [k for k in sprites.DROIDS if k]
+SHAPES = [k for k in sprites.PHANTOM_SHAPES if k]
+
+
+def _ink(art):
+    return art.get_bounding_rect(min_alpha=100)
+
+
+@pytest.mark.parametrize("kin", DROIDS)
+def test_a_droid_s_kin_is_where_it_is_hit_and_is_all_on_its_frame(kin):
+    hull, light = looks.PAINT[kin]
+    for pose in sprites.RUNNER_POSES:
+        for f in range(0, sprites.RUNNER_FRAMES, 3):
+            art = sprites.runner_frame(hull, (18, 18, 30), light, pose, f, look=kin)
+            box = _ink(art)
+            assert 0 < box.x and box.right < sprites.RUNNER_W and 0 < box.y, (pose, f, box)
+            assert box.top >= sprites.RUNNER_AY - 60 and -8 <= box.bottom - sprites.RUNNER_AY <= 3, (pose, f, box)
+            assert 24 <= box.w <= 62, (pose, f, box)            # the 30 x 50 it is hit in, and what hangs off it
+
+
+@pytest.mark.parametrize("kin", SHAPES)
+def test_a_phantom_s_kin_catches_where_it_is_and_shows_its_states(kin):
+    e = game.ChaserEnemy(200, 250)
+    art = sprites.phantom_frame(*looks.PAINT[kin], 0, 0, look=kin)
+    box = _ink(art)
+    assert 0 < box.x and box.right < sprites.SPRITE_W and 0 <= box.y, box
+    inside = sum(art.get_at((x, y)).a > 128 for x in range(sprites.ANCHOR_X - 20, sprites.ANCHOR_X + 20) for y in range(sprites.ANCHOR_Y - 45, sprites.ANCHOR_Y))
+    assert inside / (e.width * e.height) > 0.55
+    for ex, ey in sprites.eye_positions(0, kin):                # its eyes are in the dark of its hood
+        assert sum(art.get_at((sprites.ANCHOR_X + ex, sprites.ANCHOR_Y + ey))[:3]) < 60
+    looks.wear(phantom=f'kin:{kin}')
+    seen = set()
+    for state in ({}, {'rage_active': True}, {'stunned': 20}, {'current_ability': 'stealth', 'stealth_alpha': 200}):
+        e = game.ChaserEnemy(200, 250)
+        for k, v in state.items():
+            setattr(e, k, v)
+        seen.add(e._palette(0.2))
+    assert len(seen) == 4
+
+
+def test_a_kin_is_worn_in_play_and_a_seat_s_colour_still_goes_over_it():
+    p = game.Player(200, 250)
+    looks.wear('bot:scout')
+    its_own = _drawn(lambda s: p.draw(s, 0, 1.0))
+    p.skin_color, p.seat_rgb = 'gold', game.SKIN_COLOURS['gold']
+    assert _drawn(lambda s: p.draw(s, 0, 1.0)) != its_own and looks.runner() is None

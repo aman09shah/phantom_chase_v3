@@ -1,7 +1,7 @@
 """Who you are and what hunts you: the droid and the Phantom, or a figure worn in place of one (the LOCKER).
 
-The droid and the Phantom are drawn as they always were, by the game and sprites.py, and nothing here
-touches them: a figure (figures.py) is drawn by this module, only while it is worn, and only in play.
+The droid and the Phantom are drawn as they always were, by the game and sprites.py, and so are their kin,
+which are the same drawing in other proportions.  A figure (figures.py) is drawn by this module, only while it is worn, and only in play.
 The menu, the intro and the shop keep the originals.  Looks only: the size to hit, the speeds and the
 moves are the same in every one.
 """
@@ -27,14 +27,20 @@ for _colour, _called, _desc in (('teal', "", "The droid's own colours"), ('slate
     RUNNERS[f'drawn:{_colour}'] = (f"STREET RUNNER: {_called}" if _called else "STREET RUNNER", _desc)
 PHANTOMS = {PHANTOM: ("THE PHANTOM", "The one you know"), 'default': ("SHADOW PHANTOM", "Black, and a cloak like a magenta fire"),
             'wraith': ("WRAITH", "Slate and ice"), 'corrupted': ("CORRUPTED", "Char and embers"), 'overclocked': ("OVERCLOCKED", "Torn by its own signal")}
+# ...and the kin of the originals, which the originals' own drawing makes (sprites.DROIDS, sprites.PHANTOM_SHAPES):
+# its hull and its light, or its body and its edge.  A state or a seat's colour goes over these as over the originals'.
+RUNNERS |= {'bot:scout': ("SCOUT", "Slight, quick, and all eye"), 'bot:hauler': ("HAULER", "Built to carry, not to run"),
+            'bot:twin': ("TWIN", "Two eyes, two aerials, one worry")}
+PHANTOMS |= {'kin:reaper': ("REAPER", "Tall, pale-edged, in no hurry"), 'kin:horned': ("HORNED", "Broad, and crowned"),
+             'kin:watcher': ("WATCHER", "One eye, and it is on you")}
+PAINT = {'scout': ((120, 190, 255), (255, 190, 60)), 'hauler': ((120, 214, 120), (255, 196, 60)), 'twin': ((208, 176, 255), (120, 255, 200)),
+         'reaper': ((46, 42, 62), (236, 224, 196)), 'horned': ((104, 40, 18), (255, 140, 40)), 'watcher': ((18, 66, 50), (110, 255, 150))}
 wearing = {'runner': DROID, 'phantom': PHANTOM}
 
 
 def offered(looks):
     """Of RUNNERS or PHANTOMS, what the LOCKER has: {key: (name, what it looks like)}."""
-    if looks is PHANTOMS:
-        return dict(looks) if 'shadow' not in HIDDEN else {PHANTOM: looks[PHANTOM]}
-    return {key: of for key, of in looks.items() if key.split(':')[0] not in HIDDEN}
+    return {key: of for key, of in looks.items() if (key.split(':')[0] if ':' in key or key in (DROID, PHANTOM) else 'shadow') not in HIDDEN}
 
 
 def wear(runner=DROID, phantom=PHANTOM):
@@ -45,12 +51,25 @@ def wear(runner=DROID, phantom=PHANTOM):
 
 def runner():
     """The figure the runner is worn as, as (who, colour); None for the droid."""
-    return None if wearing['runner'] == DROID else tuple(wearing['runner'].split(':'))
+    who, _, colour = wearing['runner'].partition(':')
+    return None if who in (DROID, 'bot') else (who, colour)
+
+
+def droid():
+    """Which of the droid's kin is worn (sprites.DROIDS); None for the droid itself."""
+    who, _, kin = wearing['runner'].partition(':')
+    return kin if who == 'bot' else None
+
+
+def shade():
+    """Which of the Phantom's kin is worn (sprites.PHANTOM_SHAPES); None for the Phantom itself."""
+    who, _, kin = wearing['phantom'].partition(':')
+    return kin if who == 'kin' else None
 
 
 def phantom():
     """The colour the Phantom's figure is worn in; None for the Phantom itself."""
-    return None if wearing['phantom'] == PHANTOM else wearing['phantom']
+    return None if wearing['phantom'] == PHANTOM or shade() else wearing['phantom']
 
 
 # ---- the runner's figure ---------------------------------------------------------------------------

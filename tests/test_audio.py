@@ -145,7 +145,7 @@ def test_the_menu_s_music_is_sharp():
     spectrum[f < 300] = 0                                   # without the hum
     a = np.fft.irfft(spectrum, len(a))
     level = 20 * np.log10(np.sqrt((a[:len(a) // 441 * 441].reshape(-1, 441) ** 2).mean(axis=1)) + 1e-6)      # each 10 ms
-    assert np.percentile(np.diff(level), 99.8) > 20
+    assert np.percentile(np.diff(level), 99.8) > 15          # dB in 10 ms: the blurred one was 11, the chase is 25
 
 
 def test_the_menu_s_music_keeps_one_beat():

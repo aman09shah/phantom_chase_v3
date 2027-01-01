@@ -47,7 +47,7 @@ from phantom_chase.screen import FPS, HEIGHT, WIDTH  # noqa: E402
 from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_NAMES,  # noqa: E402,F401
                                  SoundManager, load_baked_sounds)
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
-                                  dim_overlay, edge_glow, get_font, get_font_sized, glow_circle,
+                                  dim_overlay, edge_glow, get_font, get_font_sized, glow_circle, soft_circle,
                                   launch_beam, text_surface)
 from phantom_chase import districts, draw as gfx, history, loadout, missions, pad, paths, run_city, saveguard, shatter
 from phantom_chase import devmode, effects, hud, hunt, looks, stats_view, unlocks, visions
@@ -2590,7 +2590,12 @@ class Player:
         else: self.state = "run"
 
     def _draw_droid(self, surface, cx, btm, dw, gt, pulse, color, body_fill, accent):
-        """The droid itself, and what its thrust does to the road."""
+        """The droid itself, or the one of its kin that is worn, and what its thrust does to the road."""
+        look = looks.droid()
+        if look:                        # its own paint, where nothing else has painted it
+            hull, light = looks.PAINT[look]
+            if self.seat_rgb is None and color == NEON_CYAN: color = hull
+            if accent == NEON_PINK: accent = light
         # ─── GROUND SHADOW ───
         # Tight and dark, directly under the bot.  A wide soft smear let it drift
         # free of the road; a small hard one nails it to a spot on the ground.
@@ -2618,7 +2623,7 @@ class Player:
         # ─── DASH AFTERIMAGES ───
         if self.state == "dash":
             for i in range(1, 5):
-                ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20))
+                ghost = runner_frame(color, body_fill, accent, 'dash', 0, max(20, 100 - i * 20), look=look)
                 gfx.blit(surface, ghost, (cx - i * 14 - RUNNER_AX, btm - RUNNER_AY))
 
         # ─── JET BOOTS: the hover's thrust, sputtering as the tank runs dry ───
@@ -2646,10 +2651,10 @@ class Player:
         # so the hover keeps breathing through a jump and a dash.
         pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
         frame = int(self.hover_phase) % RUNNER_FRAMES
-        gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame), (cx - RUNNER_AX, btm - RUNNER_AY))
+        gfx.blit(surface, runner_frame(color, body_fill, accent, pose, frame, look=look), (cx - RUNNER_AX, btm - RUNNER_AY))
         # a live glow on the visor's eye, pulsing: the core's one focal feature,
         # kept alive between the baked frames
-        hx, hy = runner_joints(pose, frame).eye
+        hx, hy = runner_joints(pose, frame, look).eye
         gfx.blit(surface, glow_circle(16, 6, (*accent[:3], int(40 + pulse * 40) // 10 * 10)),
                  (cx + int(hx) - 8, btm + int(hy) - 8))
 
@@ -4396,7 +4401,7 @@ class ChaserEnemy:
                 # locked: frozen in its pose, flickering between white-hot and its overload magenta
                 hot = (int(t * 60) // 3) % 2 == 0
                 fill, edge_col = ((200, 250, 255), (255, 255, 255)) if hot else ((255, 60, 220), (40, 235, 255))
-                self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, 0, 0, 0, flip), flip)
+                self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, 0, 0, 0, flip, looks.shade()), flip)
                 self._draw_eyes(surface, feet, 0, (255, 255, 255), 6, 200, flip)
                 return
 
@@ -4406,7 +4411,7 @@ class ChaserEnemy:
 
             if self.is_echo:
                 # The split's echo: a ghost of it, solid enough to see coming
-                self._blit_sprite(surface, feet, phantom_frame((180, 30, 60), NEON_RED, frame, 0, 170, flip), flip)
+                self._blit_sprite(surface, feet, phantom_frame(*(self._palette(t) if looks.shade() else ((180, 30, 60), NEON_RED)), frame, 0, 170, flip, looks.shade()), flip)
                 self._draw_eyes(surface, feet, 0, NEON_PINK, 3, 120, flip)
                 return
 
@@ -4415,11 +4420,11 @@ class ChaserEnemy:
                 # flickers back to its own red, no faster than HUD_MAX_FLASH_HZ.  It shook from side
                 # to side 2 px every other frame, which read as a mess, not as fear (Aman)
                 ending = self.fleeing < 90 and (self.fleeing // 10) % 2 == 0
-                fill, edge_col = ((230, 60, 60), NEON_RED) if ending else ((60, 120, 255), (190, 230, 255))
+                fill, edge_col = (looks.PAINT.get(looks.shade()) or ((230, 60, 60), NEON_RED)) if ending else ((60, 120, 255), (190, 230, 255))
                 if self.on_ground:                  # running the street, as it chases: its shadow under it
                     gfx.blit(surface, alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
                              (feet[0] - (self.width + 16) // 2, feet[1] - 2))
-                self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, flip), flip)
+                self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, flip, looks.shade()), flip)
                 self._draw_eyes(surface, feet, 0, WHITE, 5, 160, flip)
                 return
 
@@ -4432,7 +4437,7 @@ class ChaserEnemy:
                 shimmer = abs(math.sin(t * 5))
                 ghost = 90 + 20 * round(shimmer * 3.5)        # four baked shimmer levels
                 self._blit_sprite(surface, feet,
-                                  phantom_frame((180, 0, 255), (200, 120, 255), frame, 0, ghost, flip), flip)
+                                  phantom_frame((180, 0, 255), (200, 120, 255), frame, 0, ghost, flip, looks.shade()), flip)
                 self._draw_eyes(surface, feet, 0, (220, 90, 255), 3, int(140 + 100 * shimmer), flip)
                 self._draw_shot_charge(surface, feet)
                 return
@@ -4444,7 +4449,7 @@ class ChaserEnemy:
             if dodge:                           # a dodge: an afterimage left where it stood, fading
                 ghost = 40 + 30 * round(3 * dodge)
                 at = (int(self.dodge_from[0] - cam_x), int(self.dodge_from[1]))
-                self._blit_sprite(surface, at, phantom_frame((255, 235, 245), (255, 120, 170), 0, 0, ghost, flip), flip)
+                self._blit_sprite(surface, at, phantom_frame((255, 235, 245), (255, 120, 170), 0, 0, ghost, flip, looks.shade()), flip)
 
             # Winding up: it crouches and its eyes flare, for as long as the tell lasts
             tell = 1 - self.telegraph_timer / self.tell_frames if self.telegraph_timer > 0 else 0.0
@@ -4457,7 +4462,7 @@ class ChaserEnemy:
             if self.on_ground:
                 gfx.blit(surface, alpha_ellipse(self.width + 16, 6, (0, 0, 0, 60)),
                              (feet[0] - (self.width + 16) // 2, feet[1] - 2))
-            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, step, 0, flip), flip)
+            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, step, 0, flip, looks.shade()), flip)
             if tell:
                 gather = int(70 * (1 - tell)) + 20
                 body_h = self.height * crouch_scale(step)[1]
@@ -4630,7 +4635,7 @@ class ChaserEnemy:
             looks.draw_rising(surface, feet, up)
         else:
             fill, edge_col = self._palette(0.0)
-            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, False))
+            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, False, looks.shade()))
             self._draw_eyes(surface, feet, 0, WHITE, 4, 160, False)
         self._draw_crack(surface, x, y, -w // 2 - 26, w // 2 + 26)
         for side in (-1, 1):                            # the street thrown up either side of it
@@ -4658,7 +4663,7 @@ class ChaserEnemy:
             return (50, 20, 70), (100, 50, 150)          # fading in or out: dark shadow
         if self.stunned > 0:
             return (80, 80, 80), NEON_RED                  # grey when stunned
-        return (min(255, 100 + int(self.difficulty) * 20), 40, 40), NEON_RED
+        return looks.PAINT.get(looks.shade()) or ((min(255, 100 + int(self.difficulty) * 20), 40, 40), NEON_RED)
 
     @staticmethod
     def _blit_sprite(surface, feet, sprite, flip=False):
@@ -4668,7 +4673,10 @@ class ChaserEnemy:
     @staticmethod
     def _draw_eyes(surface, feet, step, colour, radius, glow_alpha, flip=False):
         """Two eyes burning out of the hood, with a glow around each."""
-        for ex, ey in eye_positions(step):
+        look = looks.shade()
+        if look and len(eye_positions(step, look)) == 1:        # one eye, and a great one
+            radius = round(radius * 1.7)
+        for ex, ey in eye_positions(step, look):
             x, y = feet[0] + (-ex if flip else ex), feet[1] + ey
             box = radius * 4
             glow_alpha = glow_alpha // 20 * 20          # stepped, so the glows stay cached
@@ -16269,10 +16277,33 @@ class Game:
 
     LOOK_SCALE = 2.0
 
+    @staticmethod
+    @functools.lru_cache(maxsize=64)
+    def _kin_art(kin, frame, step, k):
+        """One of the Phantom's kin at *k* times its size: drawn at it, by drawing at that much more to the pixel."""
+        was = gfx.scale
+        try:
+            gfx.scale = was * k
+            art = phantom_frame.__wrapped__(*looks.PAINT[kin], frame, step, look=kin)
+        finally:
+            gfx.scale = was
+        return gfx.wrap(art.copy())
+
+    def _preview_kin(self, feet, kin, k, t, step):
+        gfx.blit(screen, self._kin_art(kin, int(t * PHANTOM_FPS) % PHANTOM_FRAMES, step, k), (feet[0] - ANCHOR_X * k, feet[1] - ANCHOR_Y * k))
+        eyes = eye_positions(step, kin)
+        for ex, ey in eyes:
+            r = (4 if len(eyes) > 1 else 7) * k
+            x, y = feet[0] + ex * k, feet[1] + ey * k
+            gfx.blit(screen, soft_circle(round(r * 2), (*NEON_PINK, 150)), (x - round(r * 2), y - round(r * 2)))
+            gfx.circle(screen, NEON_PINK, (x, y), r * 0.8)
+            gfx.circle(screen, WHITE, (x, y), r * 0.4)
+
     def _draw_look_preview(self, area, row, t, shadow):
         """The look itself, twice its size, on a road that goes by under it."""
         k, ground, kind, key = self.LOOK_SCALE, area.bottom - 22, row['category'], row['key']
-        original = key in (looks.DROID, looks.PHANTOM)
+        kin = key.split(':')[1] if key.startswith(('bot:', 'kin:')) else None
+        original = kin or key in (looks.DROID, looks.PHANTOM)
         mid = area.centerx + (0 if original else 24)
         went = t * BASE_SCROLL_SPEED * FULL_SPEED_MULT * FPS
         gfx.rect(screen, (24, 20, 44), (area.x, ground, area.w, area.bottom - ground))
@@ -16282,9 +16313,13 @@ class Game:
         move, _, through = looks.showing(kind, t)
         up = 46 * math.sin(math.pi * through) if move == 'flip' else 0
         shadow(mid, 90 - up)
-        if key == looks.DROID:
+        if kin and kind == 'phantom':
+            self._preview_kin((mid, ground), kin, k, t, crouch_step(through) if move == 'tell' else 0)
+        elif kin or key == looks.DROID:
             pose = {'flip': 'jump' if through < 0.5 else 'fall'}.get(move, move)
-            self._preview_runner((mid, ground - up), NEON_CYAN, pose, int(went / RUNNER_STRIDE_PX) % RUNNER_FRAMES, scale=k)
+            hull, light = looks.PAINT.get(kin) or (NEON_CYAN, NEON_PINK)
+            art = runner_frame(hull, (18, 18, 30), light, pose, int(went / RUNNER_STRIDE_PX) % RUNNER_FRAMES, out=(int(RUNNER_W * k), int(RUNNER_H * k)), look=kin)
+            gfx.blit(screen, art, (mid - RUNNER_AX * k, ground - up - RUNNER_AY * k))
         elif key == looks.PHANTOM:
             phantom_big(screen, (mid, ground), k, int(t * PHANTOM_FPS) % PHANTOM_FRAMES, crouch_step(through) if move == 'tell' else 0)
         else:

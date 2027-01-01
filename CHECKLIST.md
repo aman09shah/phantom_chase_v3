@@ -71,6 +71,22 @@ Clearing up: #38.
 , the hum is lower, and there is a ticking clock, which doubles as the claws close.
   - Check: does it add the thrill? Too quiet, too busy, or too plain?
 
+- [ ] **#105 An installer to send to a few friends**: IN PROGRESS, asked 1 Jan
+  - Asked: a build of the game they can install and try. With #103 and #104 in it.
+
+- [ ] **#104 New looks made from the droid and the Phantom themselves**: in the game, to be looked at, asked 1 Jan
+  - Asked: try them; you will check whether both of them work.
+  - Done: three of each, in the LOCKER (RUNNER and PHANTOM), free. They come out of the same drawing as the originals, in other proportions: the same outline, shading and glow.
+    - Droids: **Scout** (slight, one great round eye), **Hauler** (huge shoulders, a slit to see by, hazard paint), **Twin** (two eyes, two aerials).
+    - Phantoms: **Reaper** (tall, a long pointed hood, bone edge), **Horned** (broad, bull's horns, orange), **Watcher** (round as a bell, one eye, green).
+    - Rage, a stun, a flight and stealth look on them as they do on the Phantom. In VERSUS a droid wears its seat's colour. The originals are the default, and are unchanged.
+  - Check: do they fit? Which to keep, and which to drop?
+
+- [ ] **#103 The menu's music, deeper**: in the game, to be heard, asked 1 Jan
+  - Asked: try it once with a lower pitch.
+  - Done: the whole tune is an octave lower, the heart and the clock lower with it. The one you liked is kept: `phantom_chase_iterations/42-menu-music/3-one-beat-and-a-tune.ogg`.
+  - Check: this one, or back to that one?
+
 - [ ] **#101 Main menu: visions of the droid and the Phantom in place of the slow chase**: in the game, to be looked at, 1 Jan
   - Asked: fleeting or pulsating images of the droid and the Phantom, one after the other, where the slow chase is now. The rest of the background stays. Think on it and say
     what I feel about it.

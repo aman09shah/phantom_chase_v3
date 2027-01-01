@@ -62,6 +62,18 @@ def _runner_at_a_wall(ahead):
     return sim, wall
 
 
+def test_held_by_the_wall_its_runner_stands_at_it_does_not_shiver():
+    """Pressing on into the wall it crept a pixel in and was put back, every other frame."""
+    sim, _ = _runner_at_a_wall(ahead=70)
+    e, back = sim.enemy, 0
+    for frame in range(300):
+        sim.player.health, was = sim.player.max_health, e.world_x
+        quiet = e.stunned <= 0 and e.knockback <= 0
+        sim.step(1 / 60, Keys())
+        back += frame > 60 and quiet and e.stunned <= 0 and e.knockback <= 0 and -1 < e.world_x - was < -0.3
+    assert back <= 6, f"{back} small steps back in 4 s"
+
+
 def test_it_catches_a_runner_who_runs_into_a_wall_instead_of_jumping_onto_it():
     """It jumped the wall the runner was about to hit, sailed over them and landed on top: the
     runner was between it and the wall, and "a barrier ahead: jump it" took no account of that."""

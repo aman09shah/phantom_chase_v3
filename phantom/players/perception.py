@@ -44,7 +44,7 @@ def gap_distance(player, platforms, horizon=HORIZON, step=PROBE_STEP):
     x = player.world_x
     rects = [r for r in _rects_ahead(platforms, x, x + horizon)
              if player.y - FOOTING_ABOVE <= r.top <= player.y + FOOTING_BELOW]
-    ramps = [p for p in platforms if (p.ramp or p.rail) and p.over(x) and abs(p.top_at(x) - player.y) < FOOTING_ABOVE]
+    ramps = [p for p in platforms if p.rail and p.over(x) and abs(p.top_at(x) - player.y) < FOOTING_ABOVE]
     d = step
     while d <= horizon:
         probe = x + d

@@ -81,17 +81,29 @@ Clearing up: #38.
   - Not in the friends' installer of 2 Jan, which still has the old route (#105).
   - Check: play with the controller. If it goes dead, pause (on the keyboard if START is dead too) and tell me.
 
+- [ ] **#114 The deck and the hauler are pointless**: DONE, yours to play, said 2 Jan
+  - Said: having played more: you are already moving forward, so what is the point of two things that take you forward? The hauler makes a little sense, not much; the deck none. Neither is fun or
+    interactive, and you barely land on one and last under half a second. The review of the rail (#113) is to come.
+  - Done: both are out of the game. Grind rails take their place from 300 m on, not 2,500 m.
+  - Kept as it was around them: laser gates, rooftops, launch pads, walls, spikes and coins come as often as before; rails were crowding out the gates and the rooftops, and that is put right.
+  - Found on the way and fixed: a wall on a high ledge could stand up into a rail you were riding (about 1 rail in 100), and a rooftop run could be laid under one, with its coins on the line.
+  - Also fixed: when the droid stood at a wall, the Phantom pressed against the same wall shivered by a pixel (131 turns in 40 s in one test run, none now).
+  - Tests: 3,163 passed, 2 failed, both slow measurements: #25, and what holding back earns on rooftops, where the two streets it uses fall just short. Over twelve streets holding back pays as it did.
+  - Check: with #113.
+
 - [ ] **#113 Something to interact with once the run is fast**: DONE, yours to play, said 2 Jan
-  - Said: the decks and haulers are a good addition, but they only work while the game is slower, up to about 3,000 to 3,500 m. After that they barely get time to be interactive. When it is
+  - Said: the decks and haulers are a good addition, but they only work while the game is slower, up to about 3,000 to 3,500 m. After that they barely get time to be interactive: where it gets
     fast it needs a different object, one that goes with the pace.
-  - Found: a deck is the same length all run, so at full pace it is gone in about 0.6 s. The street itself is near its top speed by about 1,500 m; what goes on growing is how much there is to dodge.
-  - Done: **grind rails**, a live power line over the street. Jump onto its low end and you lock to it, 1.3 times as fast as on foot. It comes in three spans: the end of each is lit orange, and a
-    jump there carries you over the gap to the next. The last end throws you high and far along. Miss a gap and you are only back on the street. The Phantom can climb on after you.
-  - Its lengths are times, not distances, so a ride lasts 2.5 to 5 seconds however fast the street is. One comes about every 12 s; now and then it can be over 30 s.
-  - Rails start at 2,500 m, mixed in with the decks and haulers, and from 3,500 m replace them. In HUNT and VERSUS too, that far along.
-  - Measured with one scripted player over three minutes from 3,600 m: 8 hits taking rails, 11 mostly staying on foot. A small sample.
-  - To try one without running that far: F10 in a run, SPAWN: GRIND RAIL. It comes on the next street with room for it.
-  - Pictures: `phantom_chase_iterations/51-grind-rail`. The friends' installer (#105) was built before this.
+  - Done: **grind rails**, a glowing power line over the street in the district's colour, orange at the end of each span. Jump onto its low end and you lock to it, 1.3 times as fast as on foot.
+    It comes in three spans: jump at the orange end to cross the gap to the next. The last end throws you high and far along. Miss a gap and you are only back on the street. The Phantom can
+    follow you up. In HUNT and VERSUS too.
+  - Its lengths are times, not distances, so a ride lasts as long however fast the street is.
+  - Said, 2 Jan, 4 am: what are the orange rails? They never spawned, in two games after they were added.
+  - Found: nothing was broken: they started too far in. They began at 2,500 m, few at first, and were only common from 3,500 m. Of your runs with them in the game, one got to about 3,160 m and the
+    others recorded ended before 1,100 m.
+  - Done: they start at 300 m now. Over 40 streets laid by the game, the first stood at about 370 m (657 m at the latest), and there were at least 3 in the first 1,050 m, 5 on average.
+  - To try one at once: F10 in a run, SPAWN: GRIND RAIL. It comes on the next street with room for it.
+  - Pictures: `phantom_chase_iterations/51-grind-rail`. The friends' installer (#105) does not have them.
   - Check: is it fun at speed, is the orange end clear enough to jump on, and do they come too often or too rarely?
 
 - [x] **#112 Bug: stuck again, the controls not registering, then random jumps**: the random jumps are gone; the dead controls came back once, now #115, said 2 Jan

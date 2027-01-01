@@ -99,7 +99,7 @@ def test_grid_coins_float_a_fixed_height(seed):
     world = _world(seed)
     for coin in (c for c in world.coins if c.kind == "grid"):
         c = game._COIN_CLEARANCE
-        tops = [p.y for p in world.platforms if not p.thin and p.x - c <= coin.x <= p.x + p.width + c]     # a deck's street has its own
+        tops = [p.y for p in world.platforms if not p.thin and p.x - c <= coin.x <= p.x + p.width + c]     # a rail's street has its own
         tops += [o.get_rect().top for o in world.obstacles
                  if abs(o.x - coin.x) <= o.width // 2 + c]
         surface = min(tops) if tops else game.GROUND_Y - game._COIN_AIR_LIFT

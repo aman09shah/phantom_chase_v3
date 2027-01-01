@@ -425,11 +425,13 @@ def test_streaks_trail_a_phantom_sprinting_at_its_catch_up(g):
     e.y = float(game.GROUND_Y)
     e.stunned = 0
 
+    k = tuning.PHANTOM_DRAWN
+
     def behind():
         g.draw()
         x0 = int(e.world_x - g.camera.get_x())
-        return [game.screen.get_at((game.gfx.px(x), game.gfx.px(int(e.y) - y)))[:3]
-                for x in range(x0 - 90, x0 - 30, 6) for y in (20, 35, 50)]
+        return [game.screen.get_at((game.gfx.px(int(x0 - x * k)), game.gfx.px(int(e.y - y * k))))[:3]
+                for x in range(30, 90, 6) for y in (20, 35, 50)]
     e.surge = 0.5                                   # running, not sprinting
     calm = behind()
     e.surge = tuning.PHANTOM_CATCHUP_MULT

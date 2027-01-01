@@ -69,7 +69,7 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: WAITING ON YOU: pick from the options, said 2 Jan
+- [ ] **#111 The chase looks empty and flat: mid-level platforms, and one new object that is not a hazard**: IN PROGRESS, said 2 Jan
   - Said: there are obstacles on the ground and platforms high up, but most of the time the run looks plain. Add platforms at the middle level. Confirm it with screenshots from many points in a run.
   - Said: also some new object, not a hazard (there are enough of those): an obstacle, or a platform or object to climb or interact with. Research, analyse, and bring the options.
   - Found: you are right. Over three two-minute runs, 43% of the time there is no platform at all at low or middle height, for up to 13 s at a stretch, and 54% of the time at most one
@@ -78,19 +78,26 @@ Clearing up: #38.
   - Options, in my order: **A** mid-level decks with a ramp up, filling the empty band (the base for the rest); **B** traffic: cargo haulers flying along the street that you land on and
     ride; **C** a power line to grind along from a low ledge up to the skyline; **D** awnings that bounce you up a level; **E** crates you can push or stack.
   - My pick: A and B together, then C.
+  - Said: text alone cannot be judged; show it, or put it in the game. So A and B are being built into the game to play.
 
 - [ ] **#110 Bug: the droid gets stuck and cannot move**: DONE, yours to play, said 2 Jan
   - Said: got stuck at 390 m in NEON ROW, on the street against the end of a low ledge with a crate on it; could not move.
   - Found: after a Jet Boots hover, the jump you land holding is ignored until it is let go, so you do not bounce. On a controller the left stick tipped up is a jump too. Hover, land with
     the stick tipped up, and the game waited for a release that never came: A did nothing, the dash still worked, and a low ledge in front held the droid for good.
   - Done: that wait now ends by itself after 0.3 s on the ground, and pressing A or a key counts as a jump even while the stick is up, in every mode. Reproduced in the whole game, and gone.
-  - Check: were you on the controller, with the boots, when it happened? If you were on the keyboard, tell me: then there is a second cause.
+  - Said: it was the controller. That is the cause found, and there is no second one.
+  - Check: play on with the controller; it should not happen again.
 
-- [ ] **#109 The droid is too small**: WAITING ON YOU: pick a size, said 2 Jan
+- [ ] **#109 The droid is too small**: DONE, yours to play, said 2 Jan
   - Said: after quite a few runs the droid is quite small, its effects are barely visible, and beside the rest of the street it should be a little bigger. Asked for my view.
   - My view: yes. It stands 50 px on a 720 px screen. Draw it 1.35 times as large, with its trails, dash, shield, flames and flashes, and the Phantom 1.2 times so that it still looms.
     Only what is drawn grows: what can hit you, the jumps and the speeds stay, so nothing gets harder and old records stand. At 1.5 it starts to look like a toy on the ledges.
   - Pictures (a mock-up, softer than the real thing will be): `phantom_chase_iterations/48-droid-size`.
+  - Said: too many frames in one picture, blurry when zoomed. One scene a picture, or just make the change in the game. So it is being built into the game.
+  - Done: in the game, in every mode: the droid 1.35 times as large and the Phantom 1.2, drawn sharp at that size with everything on them (trails, dash, shield, flames, muzzle flash,
+    wind-up ring, stun cage, all the looks). What is written over their heads moved up with them. What can hit you, the jumps and the speeds are exactly as they were. Menus and shop are unchanged.
+  - Pictures, one scene each at full size: `phantom_chase_iterations/48-droid-size`.
+  - Check: play a few runs. Is the droid large enough, and are its effects easy to see now? Both sizes are one number each, so "a bit more" is a minute's work.
 
 - [ ] **#108 The bomber's searchlight: out of step with the bombs, and it swings about**: DONE, yours to play, said 2 Jan
   - Said: the searchlight is messed up with the bomb drops, its behaviour is messy, and it goes abruptly back and forth as you move.

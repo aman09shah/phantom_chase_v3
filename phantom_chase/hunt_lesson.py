@@ -30,7 +30,7 @@ RED, CYAN, GOLD, WHITE = hunt_game.RED, hunt_game.CYAN, hunt_game.GOLD, hunt_gam
 VIOLET, BLUE, ICE, ORANGE, PINK, REVERSAL_RGB = (hunt_game.VIOLET, hunt_game.BLUE, hunt_game.ICE, hunt_game.ORANGE, hunt_game.PINK,
                                                  hunt_game.REVERSAL_RGB)
 PLAYING, ROUND_OVER, MATCH_OVER = hunt_game.PLAYING, hunt_game.ROUND_OVER, hunt_game.MATCH_OVER
-YOU_FEET = (125, 130)                   # your feet on a surface of your own (_you)...
+YOU_FEET = (150, 156)                   # your feet on a surface of your own (_you)...
 YOU_STRIDES = 1.6                       # ...and how many strides a second you run at there
 CUT_FRAMES = 22                         # the bars shut, or open, over this many...
 TITLE_FRAMES = 84                       # ...and between the two this is read: YOU ARE THE PHANTOM
@@ -448,7 +448,7 @@ def build(pa):
             fade = 1.0 if f < cinema.DEMO_FRAMES - 12 else (cinema.DEMO_FRAMES - f) / 12
             you, feet, it, top = e.world_x - cam_x, e.y, p.world_x - cam_x, p.y - p.height / 2
             args = screen, you, feet, it, top, cinema.ease(k), k, fade
-            body = pygame.Rect(int(it - 30), int(p.y - p.height - 4), 60, p.height + 8)
+            body = pygame.Rect(int(it - 38), int(p.y - p.drawn_h - 6), 76, p.drawn_h + 10)
             if self.step == 'jump':
                 w = self._wall
                 body = pygame.Rect(int(w.x - cam_x - w.width / 2), int(w.y - w.height), w.width, w.height)

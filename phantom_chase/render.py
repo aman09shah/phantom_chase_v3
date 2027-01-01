@@ -1,6 +1,5 @@
 """Render caches: fonts, text and glow surfaces built once and shared across frames."""
 
-import functools
 from collections import OrderedDict
 
 import numpy as np
@@ -198,7 +197,7 @@ def get_font_sized(size, keep=48):
     return font
 
 
-@functools.lru_cache(maxsize=512)
+@d.cached(512)
 def glow_circle(box, radius, rgba):
     """A transparent box x box surface with a filled RGBA circle at its centre."""
     surf = d.surface((box, box), pygame.SRCALPHA)
@@ -206,7 +205,7 @@ def glow_circle(box, radius, rgba):
     return surf
 
 
-@functools.lru_cache(maxsize=256)
+@d.cached(256)
 def soft_circle(radius, rgba):
     """A light: *rgba* at its middle, gone at *radius*.  Its corner is at (-radius, -radius) from it."""
     surf = d.surface((2 * radius, 2 * radius), pygame.SRCALPHA)
@@ -220,7 +219,7 @@ def soft_circle(radius, rgba):
     return surf
 
 
-@functools.lru_cache(maxsize=256)
+@d.cached(256)
 def alpha_rect(width, height, rgba, border_radius=0):
     """A transparent surface filled with an RGBA (optionally rounded) rectangle."""
     surf = d.surface((width, height), pygame.SRCALPHA)
@@ -231,7 +230,7 @@ def alpha_rect(width, height, rgba, border_radius=0):
 BEAM_STEPS = 10                 # brightnesses a launch beam is cached at
 
 
-@functools.lru_cache(maxsize=16)
+@d.cached(16)
 def launch_beam(width, height, rgb, step):
     """A shaft of light: widest and brightest along its bottom edge, fading out upwards.
 
@@ -254,7 +253,7 @@ def launch_beam(width, height, rgb, step):
     return surf
 
 
-@functools.lru_cache(maxsize=24)
+@d.cached(24)
 def edge_glow(width, height, rgb, alpha):
     """A band fading inward from the left edge, built once per strength."""
     surf = d.surface((width, height), pygame.SRCALPHA)
@@ -265,7 +264,7 @@ def edge_glow(width, height, rgb, alpha):
     return surf
 
 
-@functools.lru_cache(maxsize=64)
+@d.cached(64)
 def alpha_ellipse(width, height, rgba):
     """A transparent surface filled with an RGBA ellipse."""
     surf = d.surface((width, height), pygame.SRCALPHA)
@@ -273,7 +272,7 @@ def alpha_ellipse(width, height, rgba):
     return surf
 
 
-@functools.lru_cache(maxsize=64)
+@d.cached(64)
 def section_bar(width, height, rgb):
     """The guide's tinted section header with its accent edge."""
     surf = d.surface((width, height), pygame.SRCALPHA)

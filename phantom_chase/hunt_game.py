@@ -16,7 +16,7 @@ from phantom_chase import districts, glyphs, hands_view, hud, hunt, looks, ready
 from phantom_chase.hud import NEON_YELLOW
 from phantom_chase.render import edge_glow, alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
-from phantom_chase.tuning import (CATCH_STUN_FRAMES, COIN_CHAIN_FRAMES, DIFFICULTIES, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, HUNT_AIM_FRAMES,
+from phantom_chase.tuning import (CATCH_STUN_FRAMES, COIN_CHAIN_FRAMES, DIFFICULTIES, DROID_DRAWN, HEARTBEAT_FAST_S, HEARTBEAT_SLOW_S, HUNT_AIM_FRAMES,
                                   HUNT_COINS, HUNT_FEAT_COINS, HUNT_RANKS, HUNT_REVERSAL_HOLD_FRAMES,
                                   HUNT_REVERSAL_SLOW_FRAMES, HUNT_REVERSAL_TELL_FRAMES, PROXIMITY_CLOSE_PX,
                                   PROXIMITY_GLOW_ALPHA, PROXIMITY_NEAR_PX, REVERSAL_FRAMES, REVERSAL_STRIKES, SUPER_CHARGE,
@@ -39,7 +39,7 @@ CLAW_FRAMES = 16                        # your hands go through where it was for
 SHATTER_FRAMES = 70                     # the droid comes apart over this long
 TUMBLE_FRAMES = 30                      # a droid you caught goes over, once round, in this long, the hold with it
 CUE_FRAMES = 27                         # a cue stays up at least this long
-BODY_FEET = (130, 124)                  # a droid's feet on a surface of its own (_body)
+BODY_FEET = (176, 168)                  # a droid's feet on a surface of its own (_body)
 POP_FRAMES = 70                         # what just happened stays up this long
 EDGE_PX = 90                            # how far in from each side a trick's light comes
 INK, WHITE, RED, CYAN, GOLD, VIOLET, BLUE, ICE, ORANGE, PINK = (
@@ -394,8 +394,8 @@ def build_hunt(pa):
 
         def _draw_edge(self, screen, p, cam_x, rgb):
             """Its dash is ready, worn where you look: a bright line round it.  None, and it cannot dash clear."""
-            half = p.width // 2 + 7
-            box = pygame.Rect(int(p.world_x - cam_x) - half, int(p.y) - p.height - 9, 2 * half, p.height + 14)
+            half = round(p.width * DROID_DRAWN) // 2 + 9
+            box = pygame.Rect(int(p.world_x - cam_x) - half, int(p.y) - p.drawn_h - 11, 2 * half, p.drawn_h + 16)
             gfx.rect(screen, INK, box.inflate(4, 4), 6, border_radius=16)
             gfx.rect(screen, rgb, box, 3, border_radius=14)
 
@@ -406,10 +406,10 @@ def build_hunt(pa):
             if self._hold or k <= 0.1:
                 body = gfx.wrap(pygame.mask.from_surface(body, 60).to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)))
             turned = gfx.wrap(pygame.transform.rotozoom(body, -360 * (1 - (1 - k) ** 2), 1.0))
-            mid = p.y - p.height / 2 - 26 * math.sin(math.pi * k)
+            mid = p.y - p.drawn_h / 2 - 26 * math.sin(math.pi * k)
             # its middle, 28 above its feet, is not the surface's own: turned about it
             a = math.radians(360 * (1 - (1 - k) ** 2))
-            off = BODY_FEET[1] - p.height / 2 - (BODY_FEET[1] + 30) / 2
+            off = BODY_FEET[1] - p.drawn_h / 2 - (BODY_FEET[1] + 30) / 2
             gfx.blit(screen, turned, (p.world_x - cam_x + off * math.sin(a) - turned.get_width() / 2,
                                       mid - off * math.cos(a) - turned.get_height() / 2))
             p._draw_shots(screen, cam_x, p.world_x - cam_x)
@@ -417,7 +417,7 @@ def build_hunt(pa):
         def _pieces(self, p):
             """The droid as its last pip went, cut into plates: [(plate, x, y, vx, vy, spin)],
             each thrown on, the way it was running."""
-            half, tall, n = (34, 68, 4) if looks.runner() else (28, 64, 4)
+            half, tall, n = (46, 92, 4) if looks.runner() else (38, 87, 4)
             body = gfx.surface((half * 2, tall + 12), pygame.SRCALPHA)
             was = p.y, p.invincible, p.dash_timer
             p.y, p.invincible, p.dash_timer = tall, 0, 0
@@ -597,7 +597,7 @@ def build_hunt(pa):
         def _draw_gathering(self, screen, p, cam_x):
             """Its Reversal, about to come: rings drawing in on it, faster as it nears."""
             k = 1 - hunt.turning(p) / HUNT_REVERSAL_TELL_FRAMES
-            at = (int(p.world_x - cam_x), int(p.y - p.height / 2))
+            at = (int(p.world_x - cam_x), int(p.y - p.drawn_h / 2))
             for lag in (0.0, 0.5):
                 u = (k * 2 + lag) % 1.0
                 gfx.circle(screen, REVERSAL_RGB, at, int(92 - 62 * u), 2 + int(4 * u))
@@ -652,7 +652,7 @@ def build_hunt(pa):
         @staticmethod
         def _over(p):
             """How far down the screen what is said of the droid goes: over its head, under the goal."""
-            return max(p.y - p.height - 34, 130)
+            return max(p.y - p.drawn_h - 34, 130)
 
         def _draw_aimed(self, screen, x, e, p, cam_x):
             """It has turned to shoot you: a line from its blaster to you, closing up as the shot comes."""
@@ -706,12 +706,12 @@ def build_hunt(pa):
                 self._plate(screen, you if who is e else p.world_x - cam_x, max(150, min(y, self._over(who) - 30) - 18 * min(1.0, k * 4)), words, 34, colour,
                             1.0 if k < 0.75 else (1 - k) / 0.25)
             if e.fleeing > 0 and self.vs == PLAYING and not any(q[1] == 'you' for q in self._pops):     # how long it hunts you
-                box = self._plate(screen, you, max(150, e.y - e.height - 74), "RUN", 34, REVERSAL_RGB, 1.0)
+                box = self._plate(screen, you, max(150, e.y - e.drawn_h - 74), "RUN", 34, REVERSAL_RGB, 1.0)
                 box = pygame.Rect(box.centerx - 50, box.bottom + 2, 100, 9)
                 gfx.rect(screen, INK, box, border_radius=4)
                 gfx.rect(screen, REVERSAL_RGB, (box.x + 2, box.y + 2, int(96 * min(1.0, e.fleeing / REVERSAL_FRAMES)), 5), border_radius=3)
             if self._why and e.stunned > 0 and self.vs == PLAYING:      # what holds you, and for how long
-                box = self._plate(screen, you, max(150, e.y - e.height - 74), f"STUNNED: {STUNNED[self._why][0]}", 32, RED, 1.0)
+                box = self._plate(screen, you, max(150, e.y - e.drawn_h - 74), f"STUNNED: {STUNNED[self._why][0]}", 32, RED, 1.0)
                 self._stag = max(self._stag, e.stunned)
                 gfx.rect(screen, INK, (box.x, box.bottom + 2, box.w, 9), border_radius=4)
                 gfx.rect(screen, RED, (box.x + 2, box.bottom + 4, int((box.w - 4) * e.stunned / self._stag), 5), border_radius=3)
@@ -746,7 +746,7 @@ def build_hunt(pa):
             if self._face is None:
                 body = self._body(p, standing=True)
                 head = gfx.surface((44, 44), pygame.SRCALPHA)
-                gfx.blit(head, body, (18 - BODY_FEET[0], 56 - BODY_FEET[1]))
+                gfx.blit(head, body, (20 - BODY_FEET[0], 70 - BODY_FEET[1]))
                 self._face = head
             return self._face
 

@@ -191,7 +191,7 @@ def _glitch(rgba, seed):
     return rgba
 
 
-@functools.lru_cache(maxsize=384)         # 60 MB at the most; one made again costs under a millisecond
+@d.cached(384)         # 60 MB at the most; one made again costs under a millisecond
 def frame(who, colour, move, i, state=None, tint=None, ghost=0, flip=False, size=1.0):
     """One frame, *size* times the size it is played at.  Shared: do not draw on it."""
     s = sheet(who)

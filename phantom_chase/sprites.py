@@ -152,7 +152,7 @@ def _shade(surf, top, bottom):
     d.blit(surf, ramp, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
 
 
-@functools.lru_cache(maxsize=512)
+@d.cached(512)
 def phantom_frame(fill, edge, frame, step, ghost=0, flip=False, look=None, hold=None):
     """One baked look of the Phantom.  Shared: never draw on the returned surface.
 
@@ -357,7 +357,7 @@ def _mix(a, b, t):
     return tuple(int(x + (y - x) * t) for x, y in zip(a, b, strict=True))
 
 
-@functools.lru_cache(maxsize=384)
+@d.cached(384)
 def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None, look=None, rig=None):
     """The bot in one pose: solid slabs in a dark outline, and one bright visor.
 

@@ -2155,6 +2155,7 @@ class Player:
     MOVE_FLAGS: ClassVar[dict] = {'double_jump': 'can_double_jump', 'dash': 'can_dash', 'shoot': 'can_shoot',
                                   'trap': 'can_trap'}
 
+    drawn_h = property(lambda p: round(p.height * DROID_DRAWN))      # as tall as it is seen: what is written over it clears this
     HUNT_RGB = (255, 220, 60)       # the Reversal's gold: its meter, the hunter's aura, its words
 
     def has_move(self, move):
@@ -2760,55 +2761,56 @@ class Player:
             gt = game_time
             pulse = abs(math.sin(gt * 3))
 
-            if self.been:
-                trails.behind(surface, self, (cx, btm), gt, looks.droid())
-            if looks.runner():
-                looks.draw_runner(self, surface, (cx, btm), dw, gt, boosted, jet_flames)
-            else:
-                self._draw_droid(surface, cx, btm, dw, gt, pulse, color, body_fill, accent)
+            with gfx.grown(surface, DROID_DRAWN, (cx, btm)):
+                if self.been:
+                    trails.behind(surface, self, (cx, btm), gt, looks.droid())
+                if looks.runner():
+                    looks.draw_runner(self, surface, (cx, btm), dw, gt, boosted, jet_flames)
+                else:
+                    self._draw_droid(surface, cx, btm, dw, gt, pulse, color, body_fill, accent)
 
-            # ─── THE HUNT: a Reversal's aura, thinning as its time runs out ───
-            if self.hunting > 0:
-                left = min(1.0, self.hunting / 90)
-                rad = int(max(dw, dh) * 0.72)
-                hs = gfx.surface((rad * 2 + 12, rad * 2 + 12), pygame.SRCALPHA)
-                hc = rad + 6
-                beat = abs(math.sin(gt * 6))
-                r, g, b = Player.HUNT_RGB
-                gfx.circle(hs, (r, g, b, int((26 + 20 * beat) * left)), (hc, hc), rad)
-                gfx.circle(hs, (r, g, b, int((120 + 90 * beat) * left)), (hc, hc), rad, 3)
-                gfx.circle(hs, (255, 255, 255, int(90 * left)), (hc, hc), rad - 5, 1)
-                gfx.blit(surface, hs, (cx - hc, btm - dh // 2 - hc))
+                # ─── THE HUNT: a Reversal's aura, thinning as its time runs out ───
+                if self.hunting > 0:
+                    left = min(1.0, self.hunting / 90)
+                    rad = int(max(dw, dh) * 0.72)
+                    hs = gfx.surface((rad * 2 + 12, rad * 2 + 12), pygame.SRCALPHA)
+                    hc = rad + 6
+                    beat = abs(math.sin(gt * 6))
+                    r, g, b = Player.HUNT_RGB
+                    gfx.circle(hs, (r, g, b, int((26 + 20 * beat) * left)), (hc, hc), rad)
+                    gfx.circle(hs, (r, g, b, int((120 + 90 * beat) * left)), (hc, hc), rad, 3)
+                    gfx.circle(hs, (255, 255, 255, int(90 * left)), (hc, hc), rad - 5, 1)
+                    gfx.blit(surface, hs, (cx - hc, btm - dh // 2 - hc))
 
-            # ─── SHIELD BUBBLE ───
-            if self.shield_timer > 0:
-                rad = int(max(dw, dh) * 0.8)
-                ss = gfx.surface((rad * 2 + 10, rad * 2 + 10), pygame.SRCALPHA)
-                sc = rad + 5
-                p = abs(math.sin(gt * 3))
-                gfx.circle(ss, (100, 200, 255, int(20 + p * 15)), (sc, sc), rad)
-                gfx.circle(ss, (180, 240, 255, int(40 + p * 25)), (sc, sc), rad, 2)
-                for a_i in range(6):
-                    a1 = math.radians(a_i * 60 + gt * 40)
-                    a2 = math.radians((a_i + 1) * 60 + gt * 40)
-                    x1 = int(sc + math.cos(a1) * rad * 0.85)
-                    y1 = int(sc + math.sin(a1) * rad * 0.85)
-                    x2 = int(sc + math.cos(a2) * rad * 0.85)
-                    y2 = int(sc + math.sin(a2) * rad * 0.85)
-                    gfx.line(ss, (150, 220, 255, int(40 + p * 30)), (x1, y1), (x2, y2), 1)
-                gfx.blit(surface, ss, (int(sx - rad - 5), int(by + dh // 2 - rad - 5)))
+                # ─── SHIELD BUBBLE ───
+                if self.shield_timer > 0:
+                    rad = int(max(dw, dh) * 0.8)
+                    ss = gfx.surface((rad * 2 + 10, rad * 2 + 10), pygame.SRCALPHA)
+                    sc = rad + 5
+                    p = abs(math.sin(gt * 3))
+                    gfx.circle(ss, (100, 200, 255, int(20 + p * 15)), (sc, sc), rad)
+                    gfx.circle(ss, (180, 240, 255, int(40 + p * 25)), (sc, sc), rad, 2)
+                    for a_i in range(6):
+                        a1 = math.radians(a_i * 60 + gt * 40)
+                        a2 = math.radians((a_i + 1) * 60 + gt * 40)
+                        x1 = int(sc + math.cos(a1) * rad * 0.85)
+                        y1 = int(sc + math.sin(a1) * rad * 0.85)
+                        x2 = int(sc + math.cos(a2) * rad * 0.85)
+                        y2 = int(sc + math.sin(a2) * rad * 0.85)
+                        gfx.line(ss, (150, 220, 255, int(40 + p * 30)), (x1, y1), (x2, y2), 1)
+                    gfx.blit(surface, ss, (int(sx - rad - 5), int(by + dh // 2 - rad - 5)))
 
-            # ─── SPEED BOOST LINES ───
-            if boosted > 0:
-                for _ in range(4):
-                    # Visual stream: drawing must never move the world's RNG.
-                    lx = cx - VFX_RNG.randint(15, 40)
-                    ly = int(by + VFX_RNG.randint(5, dh - 5))
-                    ll = VFX_RNG.randint(8, 22)
-                    la = int(VFX_RNG.randint(100, 200) * boosted)
-                    line_s = gfx.surface((ll, 2), pygame.SRCALPHA)
-                    line_s.fill((*NEON_YELLOW[:3], la))
-                    gfx.blit(surface, line_s, (lx - ll, ly))
+                # ─── SPEED BOOST LINES ───
+                if boosted > 0:
+                    for _ in range(4):
+                        # Visual stream: drawing must never move the world's RNG.
+                        lx = cx - VFX_RNG.randint(15, 40)
+                        ly = int(by + VFX_RNG.randint(5, dh - 5))
+                        ll = VFX_RNG.randint(8, 22)
+                        la = int(VFX_RNG.randint(100, 200) * boosted)
+                        line_s = gfx.surface((ll, 2), pygame.SRCALPHA)
+                        line_s.fill((*NEON_YELLOW[:3], la))
+                        gfx.blit(surface, line_s, (lx - ll, ly))
 
         self._draw_shots(surface, cam_x, sx)
 
@@ -2818,8 +2820,8 @@ class Player:
             fb.draw(surface, cam_x)
         if self.muzzle > 0 and -100 < sx < WIDTH + 100:
             u = 1 - self.muzzle / blaster_art.MUZZLE_FRAMES
-            blaster_art.muzzle(surface, sx + 20 * self.aim, self.y - self.height // 2, self.aim, u,
-                               skin=self.blaster_skin)
+            with gfx.grown(surface, DROID_DRAWN, (sx, self.y - self.height // 2)):     # the height its bolt leaves at
+                blaster_art.muzzle(surface, sx + 20 * self.aim, self.y - self.height // 2, self.aim, u, skin=self.blaster_skin)
 
 
 # ============================================================================
@@ -2951,6 +2953,7 @@ class ScriptedChaser(ChaseController):
 class ChaserEnemy:
     # Abilities cycle in a fixed, predictable order
     ABILITY_CYCLE = ['stealth', 'rage', 'phase_shift']
+    drawn_h = property(lambda e: round(e.height * PHANTOM_DRAWN))    # as tall as it is seen
 
     # The chaser's controls.  Every one of these does something distinct and
     # observable — the previous set had two actions ('chase', 'use_ability')
@@ -4325,19 +4328,21 @@ class ChaserEnemy:
             here = self.world_x, self.y
             self.world_x, self.y = self.drawn_at()
             try:
-                self._draw_body(surface, cam_x, t)
+                with gfx.grown(surface, PHANTOM_DRAWN, (int(self.world_x - cam_x), int(self.y))):
+                    self._draw_body(surface, cam_x, t)
             finally:
                 self.world_x, self.y = here
             return
         sx = self.world_x - cam_x
-        kind, left = self.blast_fx
-        if kind and left > 0 and -120 < sx < WIDTH + 120:  # the impact behind it: its body stays readable
-            blaster_art.impact(surface, sx, self.y - self.height / 2, kind, left, skin=self.blast_skin)
-        self._draw_body(surface, cam_x, t)
-        if self.jammed > 0 and -100 < sx < WIDTH + 100:     # a trap sprung on it: torn by static
-            traps.draw_static(surface, int(sx), int(self.y), self.width, self.height, int(t * 60))
-        if -120 < sx < WIDTH + 120:
-            self._draw_blaster_hold(surface, sx, t)
+        with gfx.grown(surface, PHANTOM_DRAWN, (int(sx), int(self.y))):
+            kind, left = self.blast_fx
+            if kind and left > 0 and -120 < sx < WIDTH + 120:  # the impact behind it: its body stays readable
+                blaster_art.impact(surface, sx, self.y - self.height / 2, kind, left, skin=self.blast_skin)
+            self._draw_body(surface, cam_x, t)
+            if self.jammed > 0 and -100 < sx < WIDTH + 100:     # a trap sprung on it: torn by static
+                traps.draw_static(surface, int(sx), int(self.y), self.width, self.height, int(t * 60))
+            if -120 < sx < WIDTH + 120:
+                self._draw_blaster_hold(surface, sx, t)
 
     def stun_ring_at(self):
         """Where the ring counting down a blaster stun sits over its head (screen y), and its radius."""
@@ -4412,7 +4417,8 @@ class ChaserEnemy:
                 return
 
             if self.phase_shift_active:
-                self._draw_phase(surface, feet, frame)
+                with gfx.grown(surface, 1, feet):       # its mark and its column are as wide as what they hit
+                    self._draw_phase(surface, feet, frame)
                 return
 
             if self.is_echo:
@@ -4636,12 +4642,13 @@ class ChaserEnemy:
         y = int(self.erupt_y)                           # the street: its feet are on their way up
         gfx.blit(surface, alpha_rect(w, h, (*self.RIFT_EYES, 120)), (x - w // 2, y - h))
         gfx.blit(surface, alpha_rect(w // 3, h, (255, 255, 255, 130)), (x - w // 6, y - h))
-        if looks.phantom():
-            looks.draw_rising(surface, feet, up)
-        else:
-            fill, edge_col = self._palette(0.0)
-            self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, False, looks.shade(), self._hold(0.0)))
-            self._draw_eyes(surface, feet, 0, WHITE, 4, 160, False)
+        with gfx.grown(surface, PHANTOM_DRAWN, feet):
+            if looks.phantom():
+                looks.draw_rising(surface, feet, up)
+            else:
+                fill, edge_col = self._palette(0.0)
+                self._blit_sprite(surface, feet, phantom_frame(fill, edge_col, frame, 0, 0, False, looks.shade(), self._hold(0.0)))
+                self._draw_eyes(surface, feet, 0, WHITE, 4, 160, False)
         self._draw_crack(surface, x, y, -w // 2 - 26, w // 2 + 26)
         for side in (-1, 1):                            # the street thrown up either side of it
             for i in range(3):
@@ -10048,7 +10055,7 @@ class TutorialSim(SimCore):
             return pygame.Rect(int(self.mark_x) - r, GROUND_Y - 24, 2 * r, 30)
         if cue.when in ('phantom', 'tell'):
             e = self.enemy
-            return pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+            return pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.drawn_h, e.width, e.drawn_h)
         if cue.when == 'shot':
             shot = self._shot_coming()
             if shot is not None:
@@ -11585,10 +11592,10 @@ class Game:
         else:
             kind = said[0] if said[0] in self.EVENT_WORDS else 'crossfire'
             word = self.EVENT_WORDS[kind]
-        bottom = int(e.y - e.height) - 12 - int(age * 30)
+        bottom = int(e.y - e.drawn_h) - 12 - int(age * 30)
         if said[0] in self.BLASTER_WORDS and e.stack_tier:      # over the ring that counts the stun down
             ring_y, r = e.stun_ring_at()
-            bottom = int(ring_y - r) - 8 - int(age * 30)
+            bottom = int(e.y - (e.y - ring_y + r) * PHANTOM_DRAWN) - 8 - int(age * 30)
         self._stamp(kind, word, px, age, alpha, int(e.world_x - self.camera.get_x()), bottom, colour)
 
     def _super_said(self):
@@ -11960,7 +11967,7 @@ class Game:
         px = int(self.player.world_x - self.camera.get_x())
         left = px + self.player.width // 2 - width if behind else px - width // 2
         x = max(10, min(WIDTH - width - 10, left))
-        y = int(self.player.y - self.player.height) - height - 24
+        y = int(self.player.y - self.player.drawn_h) - height - 24
         if y < ChaserEnemy.BANNER_Y + ChaserEnemy.BANNER_H:
             y = int(self.player.y) + 12
         return x, y
@@ -12186,7 +12193,7 @@ class Game:
             return None
         if self._phantom_off_screen():
             return None                         # knocked off the screen: it framed empty road
-        return pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+        return pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.drawn_h, e.width, e.drawn_h)
 
     def _let_go_said(self):
         """Is a hold's LET GO up over the runner?"""
@@ -12211,7 +12218,7 @@ class Game:
         surf = text_surface(words, size, colour, alpha)
         edge = text_surface(words, size, (10, 10, 24), alpha)
         px = int(self.player.world_x - self.camera.get_x())
-        y = max(110, int(self.player.y - self.player.height) - 120 - int(age * 30))
+        y = max(110, int(self.player.y - self.player.drawn_h) - 120 - int(age * 30))
         x = max(10, min(WIDTH - surf.get_width() - 10, px - surf.get_width() // 2))
         for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-2, -2), (2, 2), (-2, 2), (2, -2)):
             gfx.blit(screen, edge, (x + dx, y + dy))
@@ -13637,7 +13644,8 @@ class Game:
             return
         ended = i >= len(ghost)
         w, h = self.player.width, self.player.height
-        gfx.blit(screen, alpha_rect(w, h, (220, 230, 255, 40 if ended else 70), 8), (sx - w // 2, gy - h))
+        with gfx.grown(screen, DROID_DRAWN, (sx, gy)):
+            gfx.blit(screen, alpha_rect(w, h, (220, 230, 255, 40 if ended else 70), 8), (sx - w // 2, gy - h))
         gfx.rect(screen, (200, 220, 255), (sx - w // 2, gy - h, w, h), 1, border_radius=8)
         tag = text_surface("BEST ENDED HERE" if ended else "BEST", 22, (200, 220, 255))
         gfx.blit(screen, tag, (sx - tag.get_width() // 2, gy - h - 24))
@@ -13874,11 +13882,12 @@ class Game:
             return
         pose = runner_pose(gp.on_ground, gp.vy, gp.dash_timer > 0, gp.land_squash > 0)
         frame = int(gp.hover_phase) % RUNNER_FRAMES
-        gfx.blit(screen, runner_frame(pale, (18, 18, 30), pale, pose, frame, 60 if ghost.ended else 120),
-                 (sx - RUNNER_AX, int(gp.y) - RUNNER_AY))
+        with gfx.grown(screen, DROID_DRAWN, (sx, int(gp.y))):
+            gfx.blit(screen, runner_frame(pale, (18, 18, 30), pale, pose, frame, 60 if ghost.ended else 120),
+                     (sx - RUNNER_AX, int(gp.y) - RUNNER_AY))
         tag = text_surface(f"{name} ENDED HERE" if ghost.ended else name, 22, pale)
         left = min(max(6, sx - tag.get_width() // 2), WIDTH - tag.get_width() - 6)    # on screen
-        gfx.blit(screen, tag, (left, int(gp.y) - gp.height - 30))
+        gfx.blit(screen, tag, (left, int(gp.y) - gp.drawn_h - 30))
 
     def daily_today(self):
         """Today's record: best distance and score, attempts, and the streak of days played."""
@@ -14921,12 +14930,12 @@ class Game:
             if not e.active or e.fleeing <= 0:
                 continue
             ex, ey = e.drawn_at()                           # the brackets fly with it
-            x, y = ex - cam_x, ey - e.height / 2
+            x, y = ex - cam_x, ey - e.drawn_h / 2
             if x > WIDTH - 30:                              # off ahead: an arrow says where
                 ay = max(140, min(HEIGHT - 120, y))
                 gfx.polygon(screen, self.SUPER_RGB, [(WIDTH - 12, ay), (WIDTH - 34, ay - 14), (WIDTH - 34, ay + 14)])
                 continue
-            box = pygame.Rect(0, 0, e.width + 30, e.height + 26)
+            box = pygame.Rect(0, 0, round(e.width * PHANTOM_DRAWN) + 30, e.drawn_h + 26)
             box.center = (int(x), int(y))
             hl.brackets(screen, box, self.SUPER_RGB, 10, 3)
             left = REVERSAL_STRIKES - sim.strikes
@@ -17356,7 +17365,7 @@ class Game:
             alpha = int(255 * min(1.0, (self.PERFECT_S - age) / 0.4)) // 16 * 16
             if alpha > 0:
                 self._line_over_sky(f"+{paid[0]} COINS   DASH + BREAKTHROUGH READY", 24, NEON_YELLOW, alpha,
-                                    int(self.player.world_x - self.camera.get_x()), int(self.player.y - self.player.height - 70 - age * 40) + 46)
+                                    int(self.player.world_x - self.camera.get_x()), int(self.player.y - self.player.drawn_h - 70 - age * 40) + 46)
 
     def _draw_adrenaline(self):
         """ADRENALINE! over the runner: why the Phantom that just caught it is reeling."""
@@ -17371,7 +17380,7 @@ class Game:
         if alpha <= 0:
             return
         self._stamp(kind, text, 44, age, alpha, int(self.player.world_x - self.camera.get_x()),
-                    int(self.player.y - self.player.height - 26 - age * 40), colour)
+                    int(self.player.y - self.player.drawn_h - 26 - age * 40), colour)
 
     # What the calendar brings with a district, the first time through the city (tuning)
     DISTRICT_NEW: ClassVar[tuple] = ((LASER_GATE_FROM_DISTRICT, "LASER GATES"), (CYBER_GUN_FROM_DISTRICT, "THE CYBER GUN"),

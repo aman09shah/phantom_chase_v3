@@ -25,7 +25,6 @@ Nothing here draws from a random stream (a run must play the same on every machi
 frames must be the same twice): the crackle and the embers are a hash of the frame.
 """
 
-import functools
 import math
 
 import pygame
@@ -77,7 +76,7 @@ def bolt_arc(surface, a, b, seed, colour, width=2, segs=6, amp=6.0, rim=True):
         gfx.lines(surface, CORE, False, pts, 1)
 
 
-@functools.lru_cache(maxsize=64)
+@gfx.cached(64)
 def _soft(r, rgb):
     """A soft disc of light, blurred at the render scale: built once a radius (in steps of 4)."""
     box = 4 * r

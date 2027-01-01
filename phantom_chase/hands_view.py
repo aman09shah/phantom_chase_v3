@@ -12,7 +12,7 @@ from phantom_chase import draw as gfx
 from phantom_chase import hands, hud, looks, ready
 from phantom_chase.render import alpha_ellipse, alpha_rect
 from phantom_chase.screen import WIDTH
-from phantom_chase.tuning import (HUNT_AMBUSH_GONE_FRAMES, HUNT_KEPT_FRAMES, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, PHASE_ERUPT_HEIGHT,
+from phantom_chase.tuning import (HUNT_AMBUSH_GONE_FRAMES, HUNT_KEPT_FRAMES, HUNT_RIFT_FRAMES, HUNT_RISE_FRAMES, PHANTOM_DRAWN, PHASE_ERUPT_HEIGHT,
                                   PHASE_ERUPT_STREET_WIDTH)
 
 INK, WHITE = (8, 8, 20), (255, 255, 255)
@@ -137,9 +137,10 @@ def draw_ready(screen, moves, best, late, key, e, cam_x, tick):
     if e.buried or e.stunned > 0 or e.gone or e.fleeing > 0:
         return
     x, y = (e.drawn_at() if e.glide is not None else (e.world_x, e.y))
-    x, y = x - cam_x, y - e.height / 2
+    x, y = x - cam_x, y - e.drawn_h / 2
     if hands.ready(e, 'dash'):                  # as the droid has one for its own
-        box = pygame.Rect(int(x) - 31, int(y) - 36, 62, 66)
+        box = pygame.Rect(0, 0, *(round(n * PHANTOM_DRAWN) for n in (62, 66)))
+        box.center = int(x), int(y) - 4
         gfx.rect(screen, INK, box.inflate(4, 4), 6, border_radius=16)
         gfx.rect(screen, WHITE if best == 'dash' and tick // 5 % 2 else RED, box, 3, border_radius=14)
     ready.draw_mark(screen, moves, best, late, key, (x, y))
@@ -150,9 +151,10 @@ def draw_dash(screen, e, cam_x):
     """The streaks of its dash."""
     x, feet = e.world_x - cam_x, e.y
     if e.pouncing:
-        for k in range(5):
-            y = feet - 42 + 9 * k
-            gfx.line(screen, RED, (x - e.facing * (22 + 6 * (k % 2)), y), (x - e.facing * (70 + 16 * (k % 3)), y), 3)
+        with gfx.grown(screen, PHANTOM_DRAWN, (x, feet)):
+            for k in range(5):
+                y = feet - 42 + 9 * k
+                gfx.line(screen, RED, (x - e.facing * (22 + 6 * (k % 2)), y), (x - e.facing * (70 + 16 * (k % 3)), y), 3)
 
 
 def draw_plunge(pa, screen, e, view, cam_x, t, tick):
@@ -164,11 +166,12 @@ def draw_plunge(pa, screen, e, view, cam_x, t, tick):
     for i in range(5):
         sx, up = x - 20 + 10 * i, 50 + 22 * (i % 3)
         gfx.line(screen, ICE if i % 2 else WHITE, (sx, max(high - e.height, y - e.height - up * k)), (sx, y - 12), 3)
-    if looks.phantom():
-        looks.draw_rising(screen, (int(x), int(y)), 0.0, eye=False)
-    else:
-        fill, edge = e._palette(t)
-        e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False, looks.shade(), e._hold(t)))
+    with gfx.grown(screen, PHANTOM_DRAWN, (int(x), int(y))):
+        if looks.phantom():
+            looks.draw_rising(screen, (int(x), int(y)), 0.0, eye=False)
+        else:
+            fill, edge = e._palette(t)
+            e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False, looks.shade(), e._hold(t)))
     gfx.set_clip(screen, None)
     w = int(40 + 70 * k)
     gfx.blit(screen, alpha_ellipse(w // 4 * 4, 18, (*ICE, 150)), (x - w // 8 * 4, e.y - 9))
@@ -210,5 +213,5 @@ def draw_ambush(screen, e, p, platforms, cam_x):
     x, top = hands.ambush_spot(e, p, platforms)
     x -= p.vx * e.gone                      # as it stands to the runner: the street goes by under it
     for size in (30, 74):
-        gfx.circle(screen, ORANGE, (int(x - cam_x), int(top - e.height / 2)), int(22 + size * k), 4)
+        gfx.circle(screen, ORANGE, (int(x - cam_x), int(top - e.drawn_h / 2)), int(22 + size * k), 4)
     gfx.line(screen, ORANGE, (x - cam_x - 40, top), (x - cam_x + 40, top), 4)

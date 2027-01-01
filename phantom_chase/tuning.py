@@ -631,6 +631,13 @@ COIN_PICKUP_RADIUS_UPGRADED = 50    # Coin Magnet+
 MAGNET_PULL_RADIUS = 150
 MAGNET_PULL_RADIUS_UPGRADED = 200   # Coin Magnet+
 
+# ---- how large the two of them are drawn --------------------------------------------------
+# How many times its first size each body is drawn, with all its effects (draw.grown, about its feet).  Only the
+# picture: what hits them (Player.width, height), the jumps and the speeds are as they were.  The droid stood 50 px
+# tall on a 720 px screen, and its effects could hardly be seen (Aman, 2 January); the Phantom still stands over it.
+DROID_DRAWN = 1.35
+PHANTOM_DRAWN = 1.2
+
 # ---- score ------------------------------------------------------------------------------
 PX_PER_M = 50
 # Route choices.  Now and then a run of rooftops over clear street: a dense line of coins

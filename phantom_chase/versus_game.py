@@ -847,21 +847,21 @@ def build(pa):
                 if seat.role == pa.Seat.PHANTOM:
                     b = self.body_of(i)
                     bx, by = b.drawn_at()
-                    bodies[i] = pygame.Rect(int(bx - cam_x - b.width / 2), int(by - b.height), b.width, b.height)
+                    bodies[i] = pygame.Rect(int(bx - cam_x - b.width / 2), int(by - b.drawn_h), b.width, b.drawn_h)
                 elif not seat.out:
                     q = seat.player
-                    bodies[i] = pygame.Rect(int(q.world_x - cam_x - q.width / 2), int(q.y - q.height), q.width, q.height)
+                    bodies[i] = pygame.Rect(int(q.world_x - cam_x - q.width / 2), int(q.y - q.drawn_h), q.width, q.drawn_h)
             for i, seat in enumerate(sim.seats):
                 if seat.role == pa.Seat.PHANTOM:
                     e = self.body_of(i)
                     if self.hidden(i, e):
                         continue
                     ex, ey = e.drawn_at()               # its tag goes with it when it is thrown
-                    x, top = ex - cam_x, ey - e.height
+                    x, top = ex - cam_x, ey - e.drawn_h
                     label = f"{self.player_name(i)}  PHANTOM" + ("  (YOU)" if i == self.you else "")
                 elif not seat.out:
                     p = seat.player
-                    x, top = p.world_x - cam_x, p.y - p.height
+                    x, top = p.world_x - cam_x, p.y - p.drawn_h
                     label = self.player_name(i) + ("  (YOU)" if i == self.you else "") + ("  SLOWED" if seat.snared else "")
                     if sim.frame - self._hit_at.get(i, -HIT_SAID) < HIT_SAID:
                         label += f"  {p.health} LEFT"
@@ -1716,7 +1716,7 @@ def build_net(pa, lobby=None):
                 tag = text_surface(words, 24, (20, 20, 30))
                 w, h = tag.get_width() + 20, tag.get_height() + 10
                 x = min(max(4, int(body.world_x - cam_x - w / 2)), WIDTH - w - 4)
-                y = int(body.y - body.height - 90)
+                y = int(body.y - body.drawn_h - 90)
                 pa.gfx.blit(screen, alpha_rect(w, h, (*RGB[i], 235), 10), (x, y))
                 pa.gfx.blit(screen, tag, (x + 10, y + 5))
 

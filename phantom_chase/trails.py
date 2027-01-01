@@ -12,7 +12,6 @@ Another one is a row of tuning.TRAIL_SKINS, DASH_SKINS or WINDUP_SKINS and its a
 """
 
 import collections
-import functools
 import math
 
 import pygame
@@ -193,7 +192,7 @@ def _bolt(surface, path, k, t, rgb, look):
     sheet.put(surface)
 
 
-@functools.lru_cache(maxsize=128)
+@gfx.cached(128)
 def _outline(look, rgb, alpha, size):
     """The shape of the droid in a dash, as a line of light and nothing in it."""
     out = (int(RUNNER_W * size), int(RUNNER_H * size))
@@ -297,7 +296,7 @@ def behind(surface, p, at, t, look, k=1.0, worn=None):
     for category, longest in (('trail', TRAIL_PX), ('dash', DASH_TRAIL_PX)):
         key = worn[category]
         if key in ART and len(p.been) > 1:
-            path = steps(p.been, at, k, longest, dashed=category == 'dash')
+            path = steps(p.been, at, k / gfx.growth, longest, dashed=category == 'dash')
             if len(path) > 1:
                 ART[key](surface, path, k, t, p.seat_rgb or COLOURS[key], look)
 

@@ -71,7 +71,7 @@ Clearing up: #38.
 , the hum is lower, and there is a ticking clock, which doubles as the claws close.
   - Check: does it add the thrill? Too quiet, too busy, or too plain?
 
-- [ ] **#105 An installer to send to a few friends**: NEEDS YOU (send it, and hear back), asked 1 Jan
+- [ ] **#105 An installer to send to a few friends**: you are checking it first, asked 1 Jan
   - Asked: a build of the game they can install and try. With #103 and #104 in it.
   - Done: `dist/PhantomChase-1.9.0-setup.exe` (43 MB, 1 Jan), built from `3c795ed`. The November one is in `dist/old`.
     - The full release run before it: 3,111 passed, 4 failed. None stops a build for friends: the sharpness bar of the new music (a guess of mine, now set between the blurred
@@ -80,15 +80,16 @@ Clearing up: #38.
       the copy of the game installed here, if there is one.
   - To tell them: Windows warns that it does not know the app, because it is not signed. Playing together over the internet does not work yet (#61): same laptop or same network only.
 
-- [ ] **#104 New looks made from the droid and the Phantom themselves**: in the game, to be looked at, asked 1 Jan
+- [ ] **#104 New looks made from the droid and the Phantom themselves**: kept for now; you are checking how they move, asked 1 Jan
   - Asked: try them; you will check whether both of them work.
   - Done: three of each, in the LOCKER (RUNNER and PHANTOM), free. They come out of the same drawing as the originals, in other proportions: the same outline, shading and glow.
     - Droids: **Scout** (slight, one great round eye), **Hauler** (huge shoulders, a slit to see by, hazard paint), **Twin** (two eyes, two aerials).
     - Phantoms: **Reaper** (tall, a long pointed hood, bone edge), **Horned** (broad, bull's horns, orange), **Watcher** (round as a bell, one eye, green).
     - Rage, a stun, a flight and stealth look on them as they do on the Phantom. In VERSUS a droid wears its seat's colour. The originals are the default, and are unchanged.
-  - Check: do they fit? Which to keep, and which to drop?
+  - Said, 1 Jan: quite nice next to the ones before, and decent, but not yet what you would want in an update. Kept for now. You will check the animations and come back.
+  - To do before the update: take them further, from what you say about how they move.
 
-- [ ] **#103 The menu's music, deeper**: in the game, to be heard, asked 1 Jan
+- [x] **#103 The menu's music, deeper**: done, "sounds good" (you, 1 Jan): the deeper one stays
   - Asked: try it once with a lower pitch.
   - Done: the whole tune is an octave lower, the heart and the clock lower with it. The one you liked is kept: `phantom_chase_iterations/42-menu-music/3-one-beat-and-a-tune.ogg`.
   - Check: this one, or back to that one?

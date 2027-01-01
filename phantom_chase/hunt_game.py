@@ -527,7 +527,7 @@ def build_hunt(pa):
                 looks.draw_rising(screen, (int(x), int(y)), 0.0, eye=False)
             else:
                 fill, edge = e._palette(t)
-                e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False, looks.shade()))
+                e._blit_sprite(screen, (int(x), int(y)), pa.phantom_frame(fill, edge, int(t * pa.PHANTOM_FPS) % pa.PHANTOM_FRAMES, 0, 0, False, looks.shade(), e._hold(t)))
             gfx.set_clip(screen, None)
             w = int(40 + 70 * k)
             gfx.blit(screen, alpha_ellipse(w // 4 * 4, 18, (*ICE, 150)), (x - w // 8 * 4, e.y - 9))

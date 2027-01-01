@@ -48,24 +48,44 @@ def crouch_step(tell):
     return max(0, min(PHANTOM_CROUCH_STEPS - 1, round(tell * (PHANTOM_CROUCH_STEPS - 1))))
 
 
+KIN_PAD = (22, 26)                  # the kin's frames have this much more room, to each side and above: they stand up, and lean
+
+# How one of the kin holds itself (manner.py): *frame* of its cloak, how far it leans, how far off the street it is, its
+# height and its width, how low its arm hangs, how far its hem is thrown, and whether it keeps its arm still.
+Hold = collections.namedtuple('Hold', 'frame lean rise tall wide arm hem steady', defaults=(0, 0, 0, 1.0, 1.0, 0, 1.0, False))
+
+
+def held(point, step, hold):
+    """Where a point of it is, from its feet, at a crouch step and as it holds itself."""
+    sx, sy = crouch_scale(step)
+    x, y = point[0] * sx * hold.wide, point[1] * sy * hold.tall
+    return x - y * hold.lean * 0.012, y - hold.rise
+
+
 # The Phantom's kin (looks.py): the same drawing, of another shape.  *top* is its outline from the back of the hood
 # down its front to the road; its back and its ragged hem are every one's.
-PhantomShape = collections.namedtuple('PhantomShape', 'top back face face_size eyes horns')
+PhantomShape = collections.namedtuple('PhantomShape', 'top back face face_size eyes horns marks', defaults=((),))
 _PHANTOM_TOP = ((-15, -49), (-8, -46), (-2, -46), (6, -44), (12, -40), (15, -34), (14, -27), (10, -24), (14, -18), (13, -8), (16, 0))
 _PHANTOM_BACK = ((-22, -3), (-21, -12), (-19, -21), (-17, -31), (-14, -40))
 PHANTOM_SHAPES = {
     None: PhantomShape(_PHANTOM_TOP, _PHANTOM_BACK, FACE_CENTRE, FACE_SIZE, EYES, ()),
     # tall, its hood drawn out to a long point behind it, and a narrow face
     'reaper': PhantomShape(((-26, -57), (-15, -54), (-4, -54), (5, -50), (11, -43), (13, -35), (11, -27), (8, -23), (12, -17), (11, -8), (15, 0)),
-                           ((-20, -3), (-18, -13), (-15, -24), (-13, -36), (-15, -47)), (6, -36), (13, 19), ((3, -38), (9, -37)), ()),
+                           ((-20, -3), (-18, -13), (-15, -24), (-13, -36), (-15, -47)), (6, -36), (13, 19), ((3, -38), (9, -37)), (),
+                           # a seam down the hood, and the ribs of it under the cloth
+                           (((-20, -54), (-8, -50), (-1, -43)), ((-11, -26), (-4, -23), (5, -24)), ((-12, -20), (-4, -17), (6, -18)), ((-13, -14), (-5, -11), (6, -12)))),
     # broad in the shoulder and low in the head, and horned
     'horned': PhantomShape(((-12, -44), (-5, -47), (3, -46), (10, -42), (14, -36), (14, -29), (11, -26), (18, -23), (17, -10), (18, 0)),
                            ((-24, -3), (-25, -14), (-24, -25), (-18, -32), (-14, -38)), (7, -35), (17, 12), ((2, -36), (11, -35)),
                            (((-10, -42), (-17, -44), (-23, -50), (-24, -60), (-20, -54), (-14, -50), (-4, -47)),
-                            ((4, -46), (12, -50), (19, -51), (25, -60), (25, -50), (20, -44), (11, -41)))),
+                            ((4, -46), (12, -50), (19, -51), (25, -60), (25, -50), (20, -44), (11, -41))),
+                           # the bar of its brow, and the split hide of its back
+                           (((-1, -41), (6, -43), (14, -39)), ((-18, -26), (-13, -21), (-15, -15), (-9, -9)), ((-11, -27), (-7, -20), (-9, -16)), ((-3, -20), (1, -15), (-2, -9)))),
     # round as a bell, and one great eye
     'watcher': PhantomShape(((-12, -45), (-5, -49), (3, -49), (10, -46), (15, -40), (17, -32), (16, -23), (15, -14), (14, -7), (16, 0)),
-                            ((-22, -3), (-21, -12), (-20, -21), (-19, -31), (-17, -39)), (6, -33), (19, 17), ((6, -33),), ()),
+                            ((-22, -3), (-21, -12), (-20, -21), (-19, -31), (-17, -39)), (6, -33), (19, 17), ((6, -33),), (),
+                            # lines round the eye, as it has been open a long time; and bands down the bell
+                            (((-5, -40), (-8, -36)), ((-5, -27), (-8, -30)), ((-14, -22), (-4, -19), (10, -20)), ((-15, -15), (-4, -12), (11, -13)))),
 }
 
 
@@ -75,7 +95,7 @@ def eye_positions(step, look=None):
     return tuple((round(x * sx), round(y * sy)) for x, y in PHANTOM_SHAPES[look].eyes)
 
 
-def _outline(phase, shape=PHANTOM_SHAPES[None]):
+def _outline(phase, shape=PHANTOM_SHAPES[None], hem=1.0):
     """The body as one polygon: hood, face, chest, a ragged hem, a hunched back."""
     pts = list(shape.top)
     # Ragged hem from front to back, the tatters swaying with the ripple.
@@ -83,9 +103,9 @@ def _outline(phase, shape=PHANTOM_SHAPES[None]):
     for i in range(1, tatters):
         x = 16 - i * 38 / tatters
         if i % 2:
-            pts.append((x + 1.5 * math.sin(phase + i), -6 + math.sin(phase * 2 + i)))
+            pts.append((x + 1.5 * hem * math.sin(phase + i), -6 + math.sin(phase * 2 + i)))
         else:
-            pts.append((x - 1.5 * math.sin(phase + i), 2 + 1.5 * math.sin(phase + i * 0.7)))
+            pts.append((x - 1.5 * hem * math.sin(phase + i), 2 + 1.5 * math.sin(phase + i * 0.7)))
     return pts + list(shape.back)
 
 
@@ -133,22 +153,26 @@ def _shade(surf, top, bottom):
 
 
 @functools.lru_cache(maxsize=512)
-def phantom_frame(fill, edge, frame, step, ghost=0, flip=False, look=None):
+def phantom_frame(fill, edge, frame, step, ghost=0, flip=False, look=None, hold=None):
     """One baked look of the Phantom.  Shared: never draw on the returned surface.
 
     fill, edge: RGB body and outline colours.  frame: animation frame.
     step: crouch step.  ghost: 0 for solid, else the outline alpha of its
     stealthed form (a faint body with a shimmering edge).  flip: facing left,
     for when it comes at the runner from ahead.  look: one of PHANTOM_SHAPES.
+    hold: how it holds itself (manner.phantom), its own *frame* in it.
     """
     shape = PHANTOM_SHAPES[look]
-    phase = 2 * math.pi * frame / PHANTOM_FRAMES
+    phase = 2 * math.pi * (hold.frame if hold else frame) / PHANTOM_FRAMES
     sx, sy = crouch_scale(step)
 
     def at(p):
+        if hold:
+            x, y = held(p, step, hold)
+            return (ANCHOR_X + KIN_PAD[0] + x, ANCHOR_Y + KIN_PAD[1] + y)
         return (ANCHOR_X + p[0] * sx, ANCHOR_Y + p[1] * sy)
 
-    body = d.surface((SPRITE_W, SPRITE_H), pygame.SRCALPHA)
+    body = d.surface((SPRITE_W + 2 * KIN_PAD[0], SPRITE_H + KIN_PAD[1]) if hold else (SPRITE_W, SPRITE_H), pygame.SRCALPHA)
     body_a = 28 if ghost else 255
     edge_a = ghost if ghost else 255
 
@@ -157,9 +181,12 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False, look=None):
         a = int((60 if ghost else 150) * fade)
         d.circle(body, (*edge, a), at((x, y)), max(1, r * sy))
 
-    outline = [at(p) for p in _outline(phase, shape)]
+    outline = [at(p) for p in _outline(phase, shape, hold.hem if hold else 1.0)]
     horns = [[at(p) for p in horn] for horn in shape.horns]
-    arm, _hand, claws = _arm(phase)
+    arm, _hand, claws = _arm(0 if hold and hold.steady else phase)
+    if hold and hold.arm:                       # it hangs, or is thrown up: from the shoulder, so the hand goes furthest
+        hung = lambda p: (p[0], p[1] + hold.arm * max(0.0, min(1.3, (p[0] - 4) / 20)))      # noqa: E731
+        arm, claws = [hung(p) for p in arm], [tuple(hung(p) for p in claw) for claw in claws]
     arm = [at(p) for p in arm]
     if not ghost:
         # A neon halo, so the silhouette reads against the night skyline in any mode.
@@ -184,9 +211,11 @@ def phantom_frame(fill, edge, frame, step, ghost=0, flip=False, look=None):
     d.polygon(body, (*edge, edge_a), arm, 2)
     for claw in claws:
         d.lines(body, (*edge, edge_a), False, [at(p) for p in claw], 2)
-    if not ghost:
+    if not ghost and not shape.marks:
         for y in (-16, -10):                 # faint circuit ribs, like the runner's
             d.line(body, (*edge, 70), at((-13, y)), at((8, y)), 1)
+    for mark in shape.marks:
+        d.lines(body, (*edge, 40 if ghost else 120), False, [at(p) for p in mark], 1)
 
     if flip:
         body = d.wrap(pygame.transform.flip(body, True, False))
@@ -253,14 +282,19 @@ DROIDS = {
     # slight and quick: a round head that is nearly all lens, and two swept fins
     'scout': {'head': (-9, -46, 20, 18), 'head_r': 8, 'face': (-5, -43, 15, 13), 'visor': (-2.5, -41, 10, 9), 'eye': 'lens',
               'torso': (-9, -27, 20, 13), 'pad_near': (8, -27, 7, 7), 'pad_far': (-13, -26, 6, 6), 'arm_near': (9.5, -21, 5, 11), 'arm_far': (-13, -20, 5, 9),
-              'leg_near': (2, -15, 7, 12), 'leg_far': (-8, -15, 6, 11), 'aerials': (((-7, -42), (-15, -47)), ((-7, -38), (-15, -40)))},
+              'leg_near': (2, -15, 7, 12), 'leg_far': (-8, -15, 6, 11),
+              'marks': (('dot', (3, -22, 2.6, 2.6), 'lit'), ('bar', (-6, -19, 7, 1), 'dark'), ('bar', (-6, -17, 5, 1), 'dark'), ('bar', (3, -8.5, 5, 1.2), 'dark')), 'aerials': (((-7, -42), (-15, -47)), ((-7, -38), (-15, -40)))},
     # built for weight: no neck to speak of, a slit to see by, and shoulders
     'hauler': {'head': (-7, -41, 20, 11), 'face': (-3, -38.5, 15, 6), 'visor': (-1.5, -37.2, 12, 3), 'neck': (-4, -31, 12, 3),
                'torso': (-14, -31, 29, 19), 'pad_near': (11, -34, 11, 13), 'pad_far': (-21, -33, 10, 12), 'arm_near': (13, -22, 8, 13), 'arm_far': (-20, -21, 7, 11),
-               'leg_near': (2, -13, 11, 10), 'leg_far': (-12, -13, 10, 9), 'aerials': (), 'stripes': True},
+               'leg_near': (2, -13, 11, 10), 'leg_far': (-12, -13, 10, 9), 'aerials': (), 'stripes': True,
+               'marks': (('bar', (-9, -25, 1.8, 8), 'dark'), ('bar', (-5.5, -25, 1.8, 8), 'dark'), ('bar', (-2, -25, 1.8, 8), 'dark'), ('dot', (6, -26, 1.6, 1.6), 'light'),
+                         ('dot', (6, -16, 1.6, 1.6), 'light'), ('bar', (3, -20.5, 6, 1.4), 'lit'), ('bar', (3, -6.5, 9, 1.4), 'dark'), ('dot', (15, -24.5, 1.5, 1.5), 'light'))},
     # two eyes, two aerials, and a head too big for it
     'twin': {'head': (-11, -47, 25, 18), 'head_r': 6, 'face': (-8, -44, 20, 12), 'visor': (-6, -42, 16, 8), 'eye': 'twin',
-             'torso': (-10, -28, 21, 15), 'pad_near': (9, -28, 7, 8), 'pad_far': (-14, -27, 6, 7), 'aerials': (((-5, -46), (-9, -54)), ((5, -46), (8, -54)))},
+             'torso': (-10, -28, 21, 15), 'pad_near': (9, -28, 7, 8), 'pad_far': (-14, -27, 6, 7), 'aerials': (((-5, -46), (-9, -54)), ((5, -46), (8, -54))),
+             'marks': (('bar', (-6, -22, 12, 4.4), 'dark'), ('bar', (-5, -21, 2, 2.4), 'lit'), ('bar', (-2, -20.2, 2, 1.6), 'lit'), ('bar', (1, -21, 2, 2.4), 'lit'),
+                       ('dot', (-8, -26, 1.3, 1.3), 'light'), ('dot', (7, -26, 1.3, 1.3), 'light'))},
 }
 
 
@@ -297,8 +331,11 @@ def _micro(frame):
     }
 
 
+# The last of these are only for the droid's kin, which each move in a manner of their own (manner.py): what a droid
+# does not say of itself is as its near side is.  gaze: where an eye looks, (x, y) from -1 to 1.
 RunnerRig = collections.namedtuple(
-    'RunnerRig', 'wide tall lean hover visor pupil thrust legs arm head eye')
+    'RunnerRig', 'wide tall lean hover visor pupil thrust legs arm head eye leg_far arm_far pad pad_x head_x aerial aerial_far gaze gaze_far lid iris',
+    defaults=(None, None, 0.0, 0.0, 0.0, (0, 0), (0, 0), None, None, 0.0, 1.0))
 
 
 def runner_joints(pose, frame=0, look=None):
@@ -321,7 +358,7 @@ def _mix(a, b, t):
 
 
 @functools.lru_cache(maxsize=384)
-def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None, look=None):
+def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None, look=None, rig=None):
     """The bot in one pose: solid slabs in a dark outline, and one bright visor.
 
     Shared: do not draw on it.  edge: the hull colour (or white while invincible).
@@ -332,9 +369,11 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None, look=None
     four times over size whatever is asked for and scaled down to it, so a caller that
     wants it big says so here and gets it drawn big: blowing the 72x76 one up instead
     is scaling a thumbnail, and looks it.  Anything up to RUNNER_W * _SS is sharp.
+
+    *rig*: how it holds itself (manner.droid), in place of *pose* and *frame*.
     """
     big = pygame.Surface((RUNNER_W * _SS, RUNNER_H * _SS), pygame.SRCALPHA)
-    rig = runner_joints(pose, frame, look)
+    rig = rig or runner_joints(pose, frame, look)
     kin, P = DROIDS[look], functools.partial(_part, look)
     # The reference's palette: a near-black outline, a solid body, a lit top edge and a
     # shaded underside.  Note the outline is DARK -- the body carries the colour.
@@ -371,13 +410,21 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None, look=None
     def shift(rect, dy):
         return (rect[0], rect[1] + dy, rect[2], rect[3])
 
+    def headed(part):
+        x, y, w, h = P(part)
+        turn = {'face': 1.1, 'visor': 1.5}.get(part, 0.0) * rig.gaze[0] if rig.gaze and part != 'head' else 0.0       # it turns to what it looks at
+        return (x + rig.head_x + turn, y + rig.head, w, h)
+
     # --- the far side, sunk back so the near side reads in front of it ----------------
-    slab(P('pad_far'), (far_body, far_light), 3)
-    slab(shift(P('arm_far'), rig.arm * 0.7), (far_body, far_light), 3)
-    slab(shift(P('leg_far'), rig.legs * 0.8), (far_body, far_light), 3)
+    slab(shift(P('pad_far'), rig.pad), (far_body, far_light), 3)
+    slab(shift(P('arm_far'), rig.arm * 0.7 if rig.arm_far is None else rig.arm_far), (far_body, far_light), 3)
+    slab(shift(P('leg_far'), rig.legs * 0.8 if rig.leg_far is None else rig.leg_far), (far_body, far_light), 3)
 
     # --- the antenna, behind the head -------------------------------------------------
-    for (ax, ay), (bx, by) in kin.get('aerials', (_ANTENNA,)):
+    for n, ((ax, ay), (bx, by)) in enumerate(kin.get('aerials', (_ANTENNA,))):
+        if look:                                    # its aerials go with its head, and are springs
+            sway = rig.aerial_far if n else rig.aerial
+            ax, ay, bx, by = ax + rig.head_x, ay + rig.head, bx + rig.head_x + sway[0], by + rig.head + sway[1]
         a = place((ax, ay, 0.6, 0.6)).center
         b = place((bx, by, 0.6, 0.6)).center
         pygame.draw.line(big, outline, a, b, int(2.6 * _SS))
@@ -392,30 +439,50 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None, look=None
     # a plate line across the chest, the one piece of surface detail the size allows
     chest = place((-8, -24, 17, 2))
     pygame.draw.rect(big, shade, chest, border_radius=int(1.2 * _SS))
-    slab(P('pad_near'), (body, light), 3)
-    slab(shift(P('arm_near'), -rig.arm), (body, light), 3)
+    pad_near = P('pad_near')
+    pad_near = (pad_near[0] + rig.pad_x, pad_near[1] + rig.pad, *pad_near[2:])
+    slab(pad_near, (body, light), 3)
+    arm_near = P('arm_near')
+    slab((arm_near[0] + rig.pad_x, arm_near[1] + (rig.arm if look and rig.arm_far is not None else -rig.arm), *arm_near[2:]), (body, light), 3)
 
     # --- the head, its dark faceplate, and the visor that is the whole point ----------
+    for kind, rect, tone in kin.get('marks', ()):    # what is on its chest: vents, lamps, rivets
+        colour = {'dark': outline, 'light': light, 'lit': accent, 'shade': shade}[tone]
+        box = place(rect)
+        if kind == 'dot':
+            pygame.draw.circle(big, outline, box.center, max(box.width, box.height) * 0.5 + 0.7 * _SS)
+            pygame.draw.circle(big, colour, box.center, max(box.width, box.height) * 0.5)
+        else:
+            pygame.draw.rect(big, colour, box, border_radius=int(0.6 * _SS))
     if kin.get('stripes'):                          # hazard paint on the shoulder
-        pad = place(P('pad_near'))
+        pad = place(pad_near)
         for k in range(3):
             x = pad.x + pad.width * (0.16 + 0.28 * k)
             pygame.draw.line(big, (255, 190, 40), (x + pad.width * 0.14, pad.y + pad.height * 0.24), (x, pad.y + pad.height * 0.62), int(1.5 * _SS))
-    slab(shift(P('head'), rig.head), (body, light), kin.get('head_r', 4))
-    face = place(shift(P('face'), rig.head))
+    slab(headed('head'), (body, light), kin.get('head_r', 4))
+    face = place(headed('face'))
     pygame.draw.rect(big, outline, face, border_radius=int(2.4 * _SS))
-    visor = place(shift(P('visor'), rig.head))
+    visor = place(headed('visor'))
     hot = _mix(accent, (255, 255, 255), 0.55 + 0.45 * rig.visor)
     if kin.get('eye') in ('lens', 'twin'):          # round eyes: a lit ring and a pupil that looks where it is going
         r = visor.height / 2
         spots = [visor.center] if kin['eye'] == 'lens' else [(visor.x + r, visor.centery), (visor.right - r, visor.centery)]
-        for x, y in spots:
+        gazes = (rig.gaze or (0.34 * rig.pupil, 0), rig.gaze_far or rig.gaze or (0.34 * rig.pupil, 0))
+        for n, (x, y) in enumerate(spots):
             halo = pygame.Surface((int(r * 3) + 2,) * 2, pygame.SRCALPHA)
             pygame.draw.circle(halo, tuple(int(c * 0.35 * rig.visor) for c in accent) + (255,), (r * 1.5, r * 1.5), r * 1.4)
             big.blit(halo, (x - r * 1.5, y - r * 1.5), special_flags=pygame.BLEND_RGB_ADD)
             pygame.draw.circle(big, accent, (x, y), r)
-            pygame.draw.circle(big, _mix(accent, outline, 0.55), (x, y), r * 0.72)
-            pygame.draw.circle(big, hot, (x + r * 0.34 * rig.pupil, y), r * 0.44)
+            pygame.draw.circle(big, _mix(accent, outline, 0.62), (x, y), r * 0.78)
+            gx, gy = gazes[n if n < len(gazes) else 0]
+            px, py, wide_open = x + r * 0.40 * gx, y + r * 0.40 * gy, r * 0.42 * rig.iris
+            pygame.draw.circle(big, _mix(accent, outline, 0.25), (px, py), min(r * 0.74, wide_open * 1.45))     # the iris, round the light of it
+            pygame.draw.circle(big, hot, (px, py), wide_open)
+            pygame.draw.circle(big, (255, 255, 255), (x - r * 0.34, y - r * 0.42), max(1, r * 0.13))           # the glass, catching the sky
+            if rig.lid:                             # its lid, down over this much of it
+                lid = pygame.Rect(x - r * 1.15, y - r * 1.15, r * 2.3, r * 2.3 * rig.lid)
+                pygame.draw.rect(big, shade, lid, border_radius=int(0.8 * _SS))
+                pygame.draw.line(big, outline, (lid.x, lid.bottom), (lid.right, lid.bottom), int(1.1 * _SS))
     else:
         glow_box = visor.inflate(int(3.5 * _SS), int(3.5 * _SS))
         glow = pygame.Surface(glow_box.size, pygame.SRCALPHA)
@@ -429,6 +496,11 @@ def runner_frame(edge, fill, accent, pose, frame=0, ghost=0, out=None, look=None
         pupil.x = visor.x + int((visor.width - pupil.width) * (0.5 + 0.44 * rig.pupil))
         pygame.draw.rect(big, hot, pupil,
                          border_radius=int(1.2 * _SS))
+
+    if rig.lid and kin.get('eye') is None and look:     # a slit narrows from above
+        lid = visor.inflate(int(1.2 * _SS), 0)
+        lid.height = int(visor.height * rig.lid)
+        pygame.draw.rect(big, outline, lid)
 
     # --- the thrust, last, so the landing gear is not drawn over it ------------------------------
     for dx, spread in ((-6.0, 1.0), (6.5, 1.15)):

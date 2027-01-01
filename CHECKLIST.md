@@ -71,6 +71,26 @@ Clearing up: #38.
 , the hum is lower, and there is a ticking clock, which doubles as the claws close.
   - Check: does it add the thrill? Too quiet, too busy, or too plain?
 
+- [ ] **#107 Trails as skins, bought with coins**: QUEUED after #106, asked 1 Jan
+  - Asked (your cousin's idea): dash trails, ordinary trails and wind-ups as skins to collect, bought with the coins earned in the game.
+
+- [ ] **#106 A personality for each new look: its own animations, more detail, something special when it acts**: DONE, yours to look at, asked 1 Jan
+  - Asked: the Hauler heavy, with a heavy jump and a thump as it lands; the Scout jittery, its eye darting around; the Reaper gliding slowly. More detail, in the faces and on the
+    bodies above all. Something special when they act. The personalities and animations should be well thought out, not random.
+  - The rule I work to: one idea for each, and every movement comes from it. If a movement does not say the idea, it is not in.
+    - **Hauler**: it weighs too much to be doing this. Everything starts late and stops late. Slow deep bob; it gathers itself and heaves into a jump; its arms float up as it
+      drops; it lands like a dropped crate, and its shoulders arrive after it does. It dashes shoulder first.
+    - **Scout**: it sees everything, and all of it is frightening. Its eye leads and its body follows. The eye is never random: it darts to what matters, the Phantom when that is
+      close, the ground it will land on, the road ahead. The nearer the Phantom, the more it shakes.
+    - **Twin**: two eyes that do not agree until it matters. At ease each looks its own way and it rocks from side to side; in danger, in a dash or in the air both snap to one place.
+    - **Reaper**: it is in no hurry, because it does not need to be. No bob at all: it glides, upright, its hem trailing in one long slow wave. To strike, it rises.
+    - **Horned**: a bull. It gallops, head low, breath at each stride. To strike, its horns go down.
+    - **Watcher**: it does not chase you, it watches you. It drifts like something under water, and its eye follows the runner, up and down. To strike, the pupil shrinks to a point.
+  - Looks only: how it plays, its size to hit and every timing stay the same for all of them.
+  - Done: `phantom_chase/manner.py` holds the six, in the chase, HUNT, VERSUS and the LOCKER's preview. Detail added: eyelids, an iris and a glint in the eyes; vents, lamps
+    and rivets on the droids; seams, ribs and hide on the Phantoms. The original droid and Phantom are pixel for pixel what they were.
+  - Check: wear each one for a run. Films are in `phantom_chase_iterations/44-a-manner-for-each`. Say which ideas land and which do not. The installer (#105) was built before this.
+
 - [ ] **#105 An installer to send to a few friends**: you are checking it first, asked 1 Jan
   - Asked: a build of the game they can install and try. With #103 and #104 in it.
   - Done: `dist/PhantomChase-1.9.0-setup.exe` (43 MB, 1 Jan), built from `3c795ed`. The November one is in `dist/old`.

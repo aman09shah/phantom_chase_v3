@@ -615,25 +615,49 @@ def test_a_runner_s_throw_is_named_by_their_own_device(g):
     assert g.super_label() == "RB"
 
 
-def test_the_intro_names_each_side_s_buttons_on_the_phantom_s_own_device(g, monkeypatch):
+def test_the_round_s_page_shows_each_side_s_buttons_on_the_devices_they_hold(g):
     """It said DASH SPRINTS and SUPER: ITS TRICK, which named no button anyone could press."""
     _join(g, 7, KEYBOARD)
     g.start_match()
-    hunter = g.match.phantom_seats()[0]
-    assert g.lobby.devices[hunter] == 7                        # the first round's Phantom is on the pad
-    words = " | ".join(_words(g, monkeypatch))
-    assert "TAP RT POUNCE, HOLD SPRINT" in words and "RIGHT STICK AIMS" in words
-    assert "X WALL" in words and "B STRIKE" in words and "RB BLINK" in words
-    assert "REVERSAL" in words and "TRAP" in words
-    assert "ITS TRICK" not in words
+    assert g.lobby.devices[g.match.phantom_seats()[0]] == 7                     # the first round's Phantom is on the pad
+    (_, _, phantom, _), (_, _, runners, _) = g.intro_rows()
+    keys = {move: shown for shown, move, _ in phantom + runners}
+    assert keys['POUNCE'] == [('pad', g.input.pad_bindings['dash'], 'xbox')] and keys['AIM ITS EYE'] == [('pad', 'rs', 'xbox')]
+    assert keys['BLINK'] == [('pad', game.SUPER_PAD, 'xbox')]
+    assert keys['REVERSAL'] == [('key', game.key_label(game.SUPER_KEY).upper())]            # the runner has the keyboard
+    assert len(keys['TRAP']) == 2
 
 
-def test_the_intro_s_lines_fit_its_panel(g):
-    _join(g, 7, KEYBOARD)
+@pytest.mark.parametrize('bots_in, two', [(0, False), (0, True), (1, False)])
+def test_the_round_s_page_fits_the_screen(g, monkeypatch, bots_in, two):
+    """The longest names there can be, both devices' keys on a row, two Phantoms."""
+    _join(g, KEYBOARD, 7, 8)
+    g.lobby.add_bot('hard') if bots_in or two else g.lobby.join(9)
+    g.two_phantoms = two
+    monkeypatch.setattr(g, 'player_name', lambda i: 'W' * game.NAME_MAX)
     g.start_match()
-    for line in (g.phantom_controls(0), g.phantom_controls(1), g.phantom_tricks(0), g.phantom_tricks(1),
-                 g.runner_controls()):
-        assert versus_game.text_surface(line, 20, (255, 255, 255)).get_width() <= 700, line
+    right, real = [], game.gfx.blit
+    monkeypatch.setattr(game.gfx, 'blit', lambda surf, art, at, *a, **k: (
+        right.append((at[0] + art.get_width(), at[1] + art.get_height())) if surf is game.screen and art.get_width() < game.WIDTH else None) or real(surf, art, at, *a, **k))
+    g._draw_intro(game.screen)
+    assert right and max(x for x, _ in right) <= game.WIDTH and max(y for _, y in right) <= game.HEIGHT
+    number = g.menu.row_text("5", 96, (255, 255, 255)).get_width()
+    title = g.menu.row_text(f"{'W' * game.NAME_MAX} IS THE PHANTOM", 58, (255, 255, 255)).get_width()
+    assert g.menu.MENU_LEFT + title < game.WIDTH - g.menu.MENU_LEFT - number
+
+
+def test_the_match_s_card_breaks_the_screen_afresh_each_match_and_lists_the_winner_first(g):
+    _join(g, KEYBOARD, 7, 8)
+    for _ in range(2):
+        g.start_match()
+        _play_round(g)
+        assert g._go_at is None
+        g.match.points[:] = [1, 4, 2]
+        g.match.round, g.vs = g.match.players, MATCH_OVER
+        g.draw()
+        assert g._go_at is not None and g._go_break is not None
+    won, _, rows = g.standings()
+    assert won == f"{g.player_name(1)} WINS" and [p for _, p, _ in rows] == [4, 2, 1]
 
 
 def test_the_phantom_s_card_lights_each_cast_there_is_dread_for(g):
@@ -825,14 +849,14 @@ def test_the_lobby_and_a_round_with_bots_draw(g):
     g.draw()
 
 
-def test_the_room_s_bot_phantom_has_its_own_colour_and_its_intro_names_no_phantom_buttons(g, monkeypatch):
+def test_the_room_s_bot_phantom_has_its_own_colour_and_its_intro_names_no_phantom_buttons(g):
     _join(g, 7, 8, 9, KEYBOARD)
     g.bot_phantom = 'hard'
     g.start_match()
     assert g.colour(4) == versus_game.RGB[4] and g.player_name(4) == "BOT"
-    words = " | ".join(_words(g, monkeypatch))
-    assert "BOT IS THE PHANTOM" in words and "SURVIVE IT TOGETHER" in words
-    assert "POUNCE" not in words.split("BOT IS THE PHANTOM")[1].split("RUNNERS")[0]
+    ((whose, _, rows, last),) = g.intro_rows()                 # nobody in the room plays it
+    assert whose == "THE RUNNERS" and "SURVIVE IT" in last and "POUNCE" not in [move for _, move, _ in rows]
+    g.draw()
     g.vs = PLAYING
     g.draw()
 
@@ -980,7 +1004,7 @@ def test_nothing_on_the_lobby_or_over_a_round_is_too_small_to_read(g, monkeypatc
     assert min(_sizes(g, monkeypatch, g._draw_intro))[0] >= versus_game.TEXT_MIN_PX
     g.toggle_pause()                                        # the run's own pause menu, at its sizes
     assert [r for _, r, _ in g._pause_items()] == [game.MenuSystem.column_row(k) for k in range(len(g.PAUSE_ITEMS))]
-    g.match.round = g.match.players
+    g.match.round, g._go_settled = g.match.players, True    # its card, built
     assert min(_sizes(g, monkeypatch, g._draw_match_over))[0] >= versus_game.TEXT_MIN_PX
 
 

@@ -116,25 +116,7 @@ def build_hunt(pa):
     VersusGame = versus_game.build(pa)
     gfx = pa.gfx
 
-    def outlined(words, px, colour, alpha=None):
-        """Words with a dark edge, to be read over any part of the city."""
-        key = (words, px, colour)
-        surf = outlined.cache.get(key)
-        if surf is None:
-            top, under = text_surface(words, px, colour), text_surface(words, px, INK)
-            surf = gfx.surface((top.get_width() + 4, top.get_height() + 4), pygame.SRCALPHA)
-            for dx, dy in ((0, 0), (4, 0), (0, 4), (4, 4), (2, 0), (0, 2), (4, 2), (2, 4)):
-                gfx.blit(surf, under, (dx, dy))
-            gfx.blit(surf, top, (2, 2))
-            if len(outlined.cache) > 400:
-                outlined.cache.clear()
-            outlined.cache[key] = surf
-        if alpha is not None and alpha < 255:
-            surf = surf.copy()
-            surf.set_alpha(max(0, int(alpha)))
-        return surf
-    outlined.cache = {}
-    gfx.on_scale_change(outlined.cache.clear)
+    outlined = VersusGame.outlined
 
     class HuntGame(VersusGame):
         # The run's own pause menu and end card, row for row

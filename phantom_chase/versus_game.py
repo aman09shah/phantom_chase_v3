@@ -18,7 +18,7 @@ import socket
 
 import pygame
 
-from phantom_chase import bots, netplay, versus
+from phantom_chase import bots, glyphs, hud, netplay, versus
 from phantom_chase.render import alpha_rect, text_surface
 from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import VERSUS_SPRINT_S
@@ -28,7 +28,7 @@ MAX_PLAYERS = 4
 COLOURS = ('cyan', 'pink', 'gold', 'green')                 # SKIN_COLOURS names, P1-P4
 RGB = ((0, 255, 255), (255, 60, 200), (255, 200, 50), (57, 255, 20), (255, 60, 90))   # the 5th: the room's bot Phantom
 LOBBY, INTRO, PLAYING, ROUND_OVER, MATCH_OVER = 'lobby', 'intro', 'playing', 'round_over', 'match_over'
-INTRO_S = 3.0               # the round's name and who is the Phantom, over the held street
+INTRO_S = 5.0               # the round's page: who is the Phantom and what each side presses
 ROUND_OVER_S = 3.5
 KEYBOARD = 'keyboard'
 
@@ -161,11 +161,32 @@ TEXT_MIN_PX = 20            # nothing on these screens is drawn smaller: the 14-
 def build(pa):
     """The VersusGame class, on *pa*: the game module (phantoms_assasin)."""
 
+    def outlined(words, px, colour, alpha=None):
+        """Words with a dark edge, to be read over any part of the city."""
+        key = (words, px, colour)
+        surf = outlined.cache.get(key)
+        if surf is None:
+            top, under = text_surface(words, px, colour), text_surface(words, px, (8, 8, 20))
+            surf = pa.gfx.surface((top.get_width() + 4, top.get_height() + 4), pygame.SRCALPHA)
+            for dx, dy in ((0, 0), (4, 0), (0, 4), (4, 4), (2, 0), (0, 2), (4, 2), (2, 4)):
+                pa.gfx.blit(surf, under, (dx, dy))
+            pa.gfx.blit(surf, top, (2, 2))
+            if len(outlined.cache) > 400:
+                outlined.cache.clear()
+            outlined.cache[key] = surf
+        if alpha is not None and alpha < 255:
+            surf = surf.copy()
+            surf.set_alpha(max(0, int(alpha)))
+        return surf
+    outlined.cache = {}
+    pa.gfx.on_scale_change(outlined.cache.clear)
+
     class VersusGame(pa.Game):
         """Local versus.  Its own screens (lobby, round, result) over the Game's machinery."""
 
         def __init__(self):
             super().__init__()
+            self._go_at, self._go_break, self._go_settled = None, None, False
             self.boot_screen.enabled = False
             self.state = pa.STATE_PLAYING           # Game.advance steps update() in this state
             self.lobby = Lobby()
@@ -574,6 +595,7 @@ def build(pa):
             for e in self.sim.phantoms():
                 e.stunned = 0
             self.vs, self.timer = ROUND_OVER, ROUND_OVER_S
+            self._go_at, self._go_break, self._go_settled = None, None, False      # the match's card breaks the screen as it comes
 
         # ---- drawing ---------------------------------------------------------------------
         def draw(self):
@@ -617,28 +639,45 @@ def build(pa):
             control = {'super': pa.SUPER_PAD, 'breakthrough': pa.pad.BREAKTHROUGH}.get(action)
             return pa.pad.label(control if control is not None else self.input.pad_bindings[action], found.family)
 
-        def phantom_controls(self, i):
-            """The Phantom's buttons, on the device of player *i*, who steers it."""
-            b = lambda action: self._button(i, action)
-            return (f"PHANTOM:  TAP {b('dash')} POUNCE, HOLD SPRINT   {b('jump')} x2 JUMP   "
-                    f"{b('holdback')} TURN BACK")
-
-        def eye_words(self, i):
-            """What moves player *i*'s Eye."""
+        def keys_of(self, i, action):
+            """What player *i* presses for *action* (_button), as glyphs: key caps, or their own pad's buttons."""
             devices = self.lobby.devices
             device = devices[i] if i < len(devices) else KEYBOARD
-            on_pad = device != KEYBOARD and self.input.pad(device) is not None
-            return "RIGHT STICK" if on_pad else "MOUSE / I J K L"
+            found = None if device == KEYBOARD else self.input.pad(device)
+            if action == 'eye':
+                return [('mouse',)] if found is None else [('pad', 'rs', found.family)]
+            if found is None:
+                return [('key', self._button(i, action))]
+            control = {'super': pa.SUPER_PAD, 'breakthrough': pa.pad.BREAKTHROUGH}.get(action) or self.input.pad_bindings[action]
+            return [('pad', control, found.family)]
 
-        def phantom_tricks(self, i):
-            """The Phantom's Eye and what it casts, on the device of player *i*."""
-            b = lambda action: self._button(i, action)
-            return (f"ITS EYE:  {self.eye_words(i)} AIMS   {b('shoot')} WALL   {b('breakthrough')} STRIKE   "
-                    f"{b('super')} BLINK THERE")
+        PHANTOM_MOVES = (('dash', "POUNCE", "Tap it. Hold it to sprint"), ('jump', "JUMP", "Again in the air"),
+                         ('holdback', "TURN BACK", "For a runner you passed"), ('eye', "AIM ITS EYE", "Where these three land:"),
+                         ('shoot', "WALL", "In their way"), ('breakthrough', "STRIKE", "From above"), ('super', "BLINK", "To where it looks"))
+        RUNNER_MOVES = ((('super',), "REVERSAL", "Turn the hunt round"), (('holdback', 'shoot'), "TRAP", "Hold the first, press the second"),
+                        (('breakthrough',), "BREAKTHROUGH", "Smash through a bulkhead"))
 
-        def runner_controls(self):
-            """What a runner has beyond running and jumping, said once for every device."""
-            return "RUNNERS:  RB / Q REVERSAL   HOLD BACK + SHOOT: TRAP   B BREAKTHROUGH"
+        def intro_rows(self):
+            """The round's page: [(whose, colour, [(keys, move, what it does)], a last line)], each side's keys on
+            the devices its players hold."""
+            hunters, people = self.match.phantom_seats(), range(len(self.lobby.devices))
+            out = []
+            if self.slot_level(hunters[0]) is None:
+                out.append(("THE PHANTOM" if len(hunters) == 1 else "THE PHANTOMS", self.colour(hunters[0]),
+                            [(self.keys_of(hunters[0], action), move, does) for action, move, does in self.PHANTOM_MOVES], None))
+            runners = [i for i in people if i not in hunters and self.slot_level(i) is None]
+            last = ("EVERYONE RUNS: SURVIVE IT TOGETHER" if self.bot_phantom else "YOU ARE A TEAM" if self.teammates else
+                    "SHOOT OR DASH INTO EACH OTHER TO SLOW THEM")
+            rows = []
+            for actions, move, does in self.RUNNER_MOVES:
+                ways = []                               # a keyboard and a pad in hand: both are shown
+                for i in runners:
+                    way = [t for a in actions for t in self.keys_of(i, a)]
+                    if way not in ways:
+                        ways.append(way)
+                rows.append(([t for n, way in enumerate(ways[:2]) for t in ((["/"] if n else []) + way)], move, does))
+            out.append(("THE RUNNERS", (230, 232, 245), rows if runners else [], last))
+            return out
 
         def _phantom_names(self, seats):
             return " AND ".join(f"P{i + 1}" for i in seats)
@@ -973,6 +1012,8 @@ def build(pa):
 
         def _draw_hud(self, screen):
             """Each player's card along the top, and the round's clock in the middle."""
+            if self.vs in (INTRO, MATCH_OVER):          # its page, or the match's card
+                return
             sim, rules, match = self.sim, self.sim.rules, self.match
             t = pygame.time.get_ticks() / 1000
             w, h = self.card_width(), self.CARD_H
@@ -1029,82 +1070,76 @@ def build(pa):
                     px0 = x + 16 + lw
                     for k in range(p.max_health):
                         lit = k < p.health
-                        pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), (px0 + k * (size + 3), y + 38, size, size),
-                                    border_radius=3)
+                        pip = pygame.Rect(px0 + k * (size + 3), y + 38, size, size)      # a block lit from above, as the run's are
+                        pa.gfx.rect(screen, RGB[i] if lit else (50, 50, 70), pip, border_radius=2)
+                        if lit:
+                            pa.gfx.rect(screen, tuple(c * 6 // 10 for c in RGB[i]), (pip.x, pip.bottom - size // 3, size, size // 3), border_radius=2)
                     end = px0 + p.max_health * (size + 3)
                     self._card_word(screen, f"{p.health}/{p.max_health}", end + 6, 0, (220, 220, 235), mid=y + 44)
                     self._spots[(i, 'pips')] = pygame.Rect(px0 - 5, y + 32, end - px0 + 8, 22)
                     self._draw_card_kit(screen, i, seat, x + 10, y + 62, t, room)
             left = max(0, rules.round_frames - rules.frames) / 60
-            clock = text_surface(f"{int(left // 60)}:{int(left % 60):02d}", 40, (240, 240, 255))
+            clock = outlined(f"{int(left // 60)}:{int(left % 60):02d}", 46, (255, 255, 255))
             pa.gfx.blit(screen, clock, (WIDTH - clock.get_width() - 24, 14))
-            name = text_surface(f"ROUND {match.round + (self.vs != ROUND_OVER and self.vs != MATCH_OVER)}"
+            name = outlined(f"ROUND {match.round + (self.vs != ROUND_OVER and self.vs != MATCH_OVER)}"
                                 f" OF {match.rounds()}", 20, (190, 190, 220))
             pa.gfx.blit(screen, name, (WIDTH - name.get_width() - 24, 60))
 
-        PANEL_W = 960                               # the intro's, the round's and the result's plate
-        PANEL_TEXT_PX = 22                          # its small print: it was 18-20 px, hard to read over a run
-
-        PANEL_GAP = 14
-
-        def _panel_height(self, lines):
-            return 50 + sum(text_surface(w, size, c).get_height() + self.PANEL_GAP for w, size, c in lines)
-
-        def _panel(self, screen, lines, top=200):
-            """Lines on a plate, each under the last by its own height: at a fixed pitch a 60 px
-            title ran into the line under it."""
-            h = self._panel_height(lines)
-            pa.gfx.blit(screen, alpha_rect(self.PANEL_W, h, (8, 8, 20, 225), 14), (WIDTH // 2 - self.PANEL_W // 2, top))
-            y = top + 25
-            for words, size, colour in lines:
-                s = text_surface(words, size, colour)
-                pa.gfx.blit(screen, s, (WIDTH // 2 - s.get_width() // 2, y))
-                y += s.get_height() + self.PANEL_GAP
+        PAGE_TOP, PAGE_ROW_H, PAGE_TEXT_PX = 190, 54, 24
+        PAGE_RUNNERS_X = 700                        # the round's page: its second column
 
         def _draw_intro(self, screen):
+            """The round's page, in the menus' style: who is the Phantom, and what each side presses."""
+            gfx, menu = pa.gfx, self.menu
             hunters = self.match.phantom_seats()
-            named = (f"{self.player_name(hunters[0])} IS THE PHANTOM" if len(hunters) == 1 else
-                     f"{self._phantom_names(hunters)} ARE THE PHANTOMS")
-            small, grey = self.PANEL_TEXT_PX, (225, 225, 238)
-            self._panel(screen, [
-                (f"ROUND {self.match.round + 1}", 30, (200, 200, 230)),
-                (named, 52 if len(hunters) == 1 else 44, self.colour(hunters[0])),
-            ] + ([] if self.slot_level(hunters[0]) is not None else [
-                (self.phantom_controls(hunters[0]), small, grey),
-                (self.phantom_tricks(hunters[0]), small, grey),
-            ]) + [
-                (self.runner_controls(), small, grey),
-                ("EVERYONE RUNS: SURVIVE IT TOGETHER" if self.bot_phantom else
-                 "RUNNERS: A TEAM. NO SNARING EACH OTHER" if self.teammates else
-                 "RUNNERS: SHOOT OR DASH INTO EACH OTHER TO SLOW THEM", small, grey),
-                (f"{max(1, int(self.timer) + 1)}", 44, (255, 255, 255)),
-                (self.pause_words(), small, (185, 185, 210)),
-            ] + ([("QUICK-CHAT: 1-6, OR HOLD VIEW + A B X Y", small, (185, 185, 210))]
-                 if getattr(self, 'chat', None) is not None else []), top=130)
+            gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))
+            named = self._phantom_names(hunters) if len(hunters) > 1 else self.player_name(hunters[0])
+            menu.draw_heading(screen, f"{named} {'IS THE PHANTOM' if len(hunters) == 1 else 'ARE THE PHANTOMS'}",
+                              f"ROUND {self.match.round + 1} OF {self.match.rounds()}")
+            number = menu.row_text(str(max(1, int(self.timer) + 1)), 96, (255, 255, 255))
+            gfx.blit(screen, number, (WIDTH - menu.MENU_LEFT - number.get_width(), 40))
+            sides = self.intro_rows()
+            for x, (whose, colour, rows, last) in zip((menu.MENU_LEFT, self.PAGE_RUNNERS_X), sides):
+                y = self.PAGE_TOP
+                gfx.blit(screen, text_surface(whose, 32, colour), (x, y))
+                y += 48
+                wide = max((glyphs.row_width(pa, keys, 30) for keys, _, _ in rows), default=0)
+                for keys, move, does in rows:
+                    gfx.rect(screen, colour, (x, y + 4, 4, self.PAGE_ROW_H - 12))
+                    glyphs.draw_row(pa, screen, keys, x + 18, y + 8, 30)
+                    gfx.blit(screen, text_surface(move, self.PAGE_TEXT_PX + 2, (255, 255, 255)), (x + 36 + wide, y))
+                    gfx.blit(screen, text_surface(does, TEXT_MIN_PX, (180, 186, 212)), (x + 36 + wide, y + 25))
+                    y += self.PAGE_ROW_H
+                if last:
+                    gfx.blit(screen, text_surface(last, TEXT_MIN_PX, (215, 215, 230)), (x, y + 10))
+            self._draw_strip([("START" if self._nav != KEYBOARD else "ESC", self.PAUSE_WORD)]
+                             + ([("1-6", "QUICK-CHAT")] if getattr(self, 'chat', None) is not None else []))
 
-        def pause_words(self):
-            return "START OR ESC: PAUSE"
+        PAUSE_WORD = "PAUSE"
 
         def _draw_round_over(self, screen):
+            """How the round went, said large over it as it stood, and the points so far under it."""
             m = self.match
             m.round -= 1                                        # the round just scored
             hunters = m.phantom_seats()
             m.round += 1
-            won = (f"{self._phantom_names(hunters)} CAUGHT EVERYONE" if self.result == 'phantom'
-                   else "THE RUNNERS HELD OUT")
-            self._panel(screen, [(won, 46, (255, 255, 255)),
-                                 ("  ".join(f"P{i + 1}: {p}" for i, p in enumerate(self.match.points)), 28,
-                                  (220, 220, 240))])
+            caught = self.result == 'phantom'
+            word = outlined(f"{self._phantom_names(hunters)} CAUGHT EVERYONE" if caught else "THE RUNNERS HELD OUT", 78,
+                            self.colour(hunters[0]) if caught else (255, 255, 255))
+            pa.gfx.blit(screen, word, (WIDTH // 2 - word.get_width() // 2, 170))
+            tags = [outlined(f"{self.player_name(i)}  {p}", 38, self.colour(i)) for i, p in enumerate(m.points)]
+            x = WIDTH // 2 - (sum(t.get_width() for t in tags) + 44 * (len(tags) - 1)) // 2
+            for tag in tags:
+                pa.gfx.blit(screen, tag, (x, 272))
+                x += tag.get_width() + 44
 
         # ---- the result, and its buttons ---------------------------------------------------
         RESULT_ITEMS = (('again', "PLAY AGAIN"), ('lobby', "LOBBY"))
 
         def _result_items(self):
-            w, h, gap = 300, 56, 24
-            total = len(self.RESULT_ITEMS) * w + (len(self.RESULT_ITEMS) - 1) * gap
-            left = WIDTH // 2 - total // 2
-            return [(key, pygame.Rect(left + k * (w + gap), HEIGHT - 150, w, h), True)
-                    for k, (key, _) in enumerate(self.RESULT_ITEMS)]
+            w, h, gap = 300, 56, 20
+            left = WIDTH // 2 - (len(self.RESULT_ITEMS) * (w + gap) - gap) // 2
+            return [(key, pygame.Rect(left + k * (w + gap), 552, w, h), True) for k, (key, _) in enumerate(self.RESULT_ITEMS)]
 
         def _result_pick(self, what):
             if what == 'again':
@@ -1114,35 +1149,61 @@ def build(pa):
             elif what == 'menu':
                 self.handoff = 'menu'
 
-        def _match_lines(self):
-            """The standings, as the result shows them: (words, size, colour)."""
-            m = self.match
+        def standings(self):
+            """How the match ended: (who won, their colour, [(name, points, colour)] from the top)."""
+            m, white = self.match, (255, 255, 255)
             if m.phantoms == 2:                                 # 2v2: the teams' points
                 a, b = m.team_points()
-                won = "P1 AND P2 WIN" if a > b else "P3 AND P4 WIN" if b > a else "A DRAW"
-                return [(won, 56, RGB[0] if a > b else RGB[2] if b > a else (255, 255, 255)),
-                        (f"P1 + P2   {a} PTS", 30, RGB[0]), (f"P3 + P4   {b} PTS", 30, RGB[2])]
-            order = m.standings()
+                rows = [("P1 + P2", a, RGB[0]), ("P3 + P4", b, RGB[2])]
+                won = ("P1 AND P2 WIN", RGB[0]) if a > b else ("P3 AND P4 WIN", RGB[2]) if b > a else ("A DRAW", white)
+                return (*won, sorted(rows, key=lambda r: -r[1]))
             if m.fixed_phantom:                                 # together against the room's bot
                 bot = m.players - 1
                 saved, caught = sum(m.points[:bot]), m.points[bot]
                 won = "THE RUNNERS WIN" if saved > caught else "THE BOT WINS" if caught > saved else "A DRAW"
-                return ([(won, 56, (255, 255, 255)), (f"RUNNERS   {saved} PTS", 30, RGB[0]),
-                         (f"BOT PHANTOM   {caught} PTS", 30, RGB[4])]
-                        + [(f"{self.player_name(i)}   {m.points[i]} PTS", 26, self.colour(i)) for i in range(bot)])
-            return ([(f"{self.player_name(order[0])} WINS", 60, self.colour(order[0]))]
-                    + [(f"{rank + 1}.  {self.player_name(i)}   {m.points[i]} PTS", 30, self.colour(i))
-                       for rank, i in enumerate(order)])
+                return (won, white, [("RUNNERS", saved, RGB[0]), ("BOT PHANTOM", caught, RGB[4])]
+                        + [(self.player_name(i), m.points[i], self.colour(i)) for i in range(bot)])
+            order = m.standings()
+            return (f"{self.player_name(order[0])} WINS", self.colour(order[0]),
+                    [(self.player_name(i), m.points[i], self.colour(i)) for i in order])
+
+        ROWS_TOP, ROWS_H, ROWS_W = 232, 58, 620             # the standings on the match's card
 
         def _draw_match_over(self, screen):
-            pa.gfx.blit(screen, pa.dim_overlay(pa.MENU_DIM), (0, 0))      # the round is over: held back
-            lines = self._match_lines()
-            self._panel(screen, lines, top=max(40, HEIGHT - 176 - self._panel_height(lines)))
-            words = dict(self.RESULT_ITEMS)
-            for key, rect, ok in self._result_items():
-                self._draw_button(screen, rect, words[key], key == self.focus, ok)
-            n = self.nav_words()
-            self._draw_strip([(n['move'], "CHOOSE"), (n['select'], "SELECT"), (n['back'], "BACK")])
+            """The run's end card (Game._draw_gameover_card) for a match: the screen breaks, and the standings build."""
+            gfx = pa.gfx
+            if self._go_at is None and not self._go_settled:
+                self._start_gameover_break()
+            gfx.blit(screen, pa.dim_overlay(200), (0, 0))
+            won, colour, rows = self.standings()
+            title, u = self.menu.row_text(won, 74, colour), self._card_in(0)
+            if u > 0:
+                hud.blit_centred(screen, title if u >= 1 else self._faded(title, u), (WIDTH // 2, 126), 1.0 + 0.6 * (1 - hud.out_cubic(u)))
+            high, left = max(1, *(p for _, p, _ in rows)), WIDTH // 2 - self.ROWS_W // 2
+            pitch = min(self.ROWS_H, (530 - self.ROWS_TOP) // len(rows))
+            for k, (name, points, rgb) in enumerate(rows):
+                u, y = self._card_in(1 + k), self.ROWS_TOP + k * pitch
+                if u <= 0:
+                    continue
+                row = gfx.surface((self.ROWS_W, pitch), pygame.SRCALPHA)
+                gfx.rect(row, (*rgb, 34), (0, 0, self.ROWS_W, pitch - 8))
+                gfx.rect(row, (*rgb, 90), (0, 0, max(4, int(self.ROWS_W * u * points / high)), pitch - 8))      # how far it got, of the most
+                gfx.rect(row, rgb, (0, 0, 4, pitch - 8))
+                for words, x in ((name, 22), (f"{points} PT{'' if points == 1 else 'S'}", None)):
+                    s = text_surface(words, 30, (255, 255, 255))
+                    gfx.blit(row, s, (self.ROWS_W - 18 - s.get_width() if x is None else x, (pitch - 8 - s.get_height()) // 2))
+                self._card_blit(row, (left, y), u)
+            if self._card_in(1 + len(rows)) > 0:
+                words, n = dict(self.RESULT_ITEMS), self.nav_words()
+                for key, rect, _ in self._result_items():
+                    self._draw_card_action(rect, words[key], "", self.ROW_ACCENT, key == self.focus)
+                self._draw_strip([(n['move'], "CHOOSE"), (n['select'], "SELECT"), (n['back'], "BACK")])
+            age = self.gameover_age()
+            if self._go_break is not None and age is not None:
+                if self._go_break.done(age):
+                    self._go_break = None
+                else:
+                    self._go_break.draw(screen, age)
 
         # ---- the lobby ------------------------------------------------------------------------
         LOBBY_CARD_TOP, LOBBY_CARD_H = 168, 176
@@ -1306,6 +1367,7 @@ def build(pa):
             words = text_surface(label, 36, (95, 100, 125))
             pa.gfx.blit(screen, words, (rect.x + 22, rect.centery - words.get_height() // 2))
 
+    VersusGame.outlined = staticmethod(outlined)       # the HUNT's too
     return VersusGame
 
 
@@ -1405,8 +1467,7 @@ def build_net(pa, lobby=None):
         PAUSE_TITLE = "THE MATCH GOES ON"           # online it cannot wait for one player
         RESULT_ITEMS = (('menu', "LEAVE THE ROOM"),)    # a rematch is hosted afresh
 
-        def pause_words(self):
-            return "START OR ESC: LEAVE THE MATCH"
+        PAUSE_WORD = "LEAVE THE MATCH"
 
         def escape(self):
             if self.vs in (ONLINE, NET_LOBBY, MATCH_OVER):

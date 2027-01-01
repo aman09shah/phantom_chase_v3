@@ -247,7 +247,7 @@ Clearing up: #38.
     - The ability you are in stays there with a ring running down. One pressed too soon shows how many seconds it needs.
   - Said 31 Dec, having played that: still can't tell without looking away, and the marks stacking up over the Phantom do not look good. Goes on as #87.
 
-- [ ] **#82 One look for every screen**: HUNT built, to be looked at; two VERSUS screens left, said 31 Dec
+- [ ] **#82 One look for every screen**: HUNT and VERSUS built, to be looked at, said 31 Dec
   - Asked: HUNT's pause menu and end screen are different from the chase's. Every screen in the game must look alike or go together, not like random
     pieces put together.
   - Done (this commit):
@@ -256,8 +256,13 @@ Clearing up: #38.
       and the coins pour in.
     - The page before a first hunt and MOVE LIST are in the menus' style.
     - VERSUS and LEARN THE PHANTOM have the same pause menu, and VERSUS's buttons are the menus' own.
-  - Left: the box before a VERSUS round, its winner's box, its HUD, and LEARN THE PHANTOM's boxes are still the old style. Next, unless you say otherwise.
-  - Check: does any HUNT screen still look out of place?
+  - Done, 1 Jan, the rest of it, in VERSUS:
+    - Before a round: a page like HUNT's, with who is the Phantom and what each side presses, drawn as the real keys of whoever holds them (keyboard, Xbox or
+      PlayStation). It is up for 5 s, where it was 3: there is more to read than 3 s allows.
+    - After a round: said large over the street, as HUNT says a catch, with everyone's points in their colours.
+    - The winner: the screen breaks as a run's does, then the standings build as bars, the winner first.
+    - Its HUD: the pips are blocks as in a run, and the clock is outlined. It hides behind the page and the winner's card. LEARN THE PHANTOM's boxes went with #89.
+  - Check: play a VERSUS round or two. Does any screen in the game still look out of place? Is 5 s right for the page?
 
 - [ ] **#84 Images as well as drawn shapes: a wide search for what could improve the visuals**: done, going ahead as #83, said 31 Dec
   - Asked: use images where they give better options than shapes drawn in code. Search widely: resources, skills, references, platforms, tools.

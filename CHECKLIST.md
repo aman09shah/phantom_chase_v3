@@ -69,8 +69,13 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#118 Too many colours during a run?**: BEING LOOKED AT, said 2 Jan
+- [ ] **#118 Too many colours during a run?**: yes, it is an issue; the change waits for your word, said 2 Jan
   - Said: in the chase and the hunt there are a lot of colours, from the number of objects and hazards. Do not just agree: analyse it, be sure, and say whether it is an issue or not.
+  - Found: **yes, it is an issue, but the number of objects is not the main cause.** 450 frames of real runs, city left out: the objects alone show about 6 different colours at once in the chase (up to 10) and 6.6 in HUNT; with the HUD and words, about 8 of the 12 on the colour wheel. Even with only 3 or 4 kinds of object up there are 4 or 5.
+  - Found: **the cause is that a colour does not mean anything.** Cyan is a wall that blocks you and, in Neon Row, a platform you stand on. Orange is a bulkhead to smash and, in Foundry, a platform. Red is the Phantom, the spikes and some of the new crates. Dangers are red, violet, pink and blue.
+  - Found: bright object colour covers only about 2% of the screen, so it is not garish; it is many small things in different colours. The bright city is not the cause and stays.
+  - Proposed: one colour per meaning. Red: hurts or hunts you (the Cyber Gun and the Heli Bomber too). Amber: use it, break it, collect it (crates in plain steel with amber trim). One calm colour for every platform edge, and pale grey for walls. Power-ups told apart by their icon. Then a calmer HUD: HUNT's seven move buttons are seven colours.
+  - Check: say whether to build it. It would come as before and after pictures, and in the game to play.
 
 - [ ] **#117 The grind rails are not a good addition**: rails out, falling crates in, yours to play, said 2 Jan
   - Said: they are there and it is okay, but you feel no need to ride them, and riding one is not enjoyable.

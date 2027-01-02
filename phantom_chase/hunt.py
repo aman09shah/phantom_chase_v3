@@ -46,7 +46,7 @@ from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BOMB_BLAST_RADIUS, CYBER
 HIT, HEAL, SHIELD, STUN, CLEAR, CAME = 'hit', 'heal', 'shield', 'stun', 'clear', 'came'
 TURNED, STRUCK, FEAT = 'turned', 'struck', 'feat'
 YOURS = ('phantom', 'phantom_shot')         # what took a pip, when it was you: caught, and shot
-STUNS = ('load', 'perfect', 'shot', 'trap', 'gate', 'rubble', 'spikes', 'downdraft', 'gun', 'bomb', 'shield', 'reversal')     # what stuns you
+STUNS = ('load', 'cracked', 'perfect', 'shot', 'trap', 'gate', 'rubble', 'spikes', 'downdraft', 'gun', 'bomb', 'shield', 'reversal')     # what stuns you
 
 
 # ---- what the two of you can see --------------------------------------------------------------------
@@ -323,7 +323,7 @@ class HuntRules:
     @staticmethod
     def _counts(sim):
         """What the sim counts of what has stunned the Phantom, by its name in STUNS."""
-        return {'load': sim.loads_landed, 'gate': sim.laser_zaps, 'spikes': sim.spike_staggers, 'downdraft': sim.downdrafts, 'city': sim.crossfires,        # 'gun' or 'bomb'
+        return {'load': sim.loads_landed, 'cracked': sim.cracked_taken, 'gate': sim.laser_zaps, 'spikes': sim.spike_staggers, 'downdraft': sim.downdrafts, 'city': sim.crossfires,        # 'gun' or 'bomb'
                 'rubble': sum(not field.armed for field in sim.rubble if field.kind == 'bulkhead')}
 
     @staticmethod

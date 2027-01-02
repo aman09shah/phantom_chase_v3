@@ -76,16 +76,20 @@ Clearing up: #38.
   - My view: new things up to 1,500 m, by district (#127). From the second time through the city, two districts' pieces together.
   - Check: say whether to build it, with #127.
 
-- [ ] **#128 The game has taken a step down in the last day or two**: found, half fixed, half yours to decide, said 2 Jan
+- [ ] **#128 The game has taken a step down in the last day or two**: done, yours to look at, said 2 Jan
   - Said: since about the middle level and the colour change it looks flatter, a little plain and a little empty. Not asking for the colours to be reverted, an observation.
   - Found: you are right, and for two reasons.
     - **The long middle street** took the street's own pieces away: over 2,000 m, ledges went from 6.0 to 2.2 every 100 m, launch pads 0.9 to 0.4, pits 1.1 to 0.6. Fixed (#125): all back to what they were.
     - **The colours**: the platforms and the street were lit in each district's own neon, and are now one pale blue everywhere. That was a part of every screen that changed every 300 m.
   - My view: give the platforms and the street their district's neon back, and keep the rest (red hurts, amber to use, grey wall). The Foundry's would be a warm red-pink rather than the orange that meant a bulkhead.
   - Pictures: `phantom_chase_iterations/57-district-colours`, the same moment before and now.
-  - Check: say whether to do that.
+  - Said, 2 Jan: yes, give the districts their neon back.
+  - Done: platforms and street wear their district's neon again: cyan, pink, violet, mint, green. The rest of the colour change stays.
+    - The Foundry is violet, not the red-pink I first said: it stands out on the orange city, and red is kept for what hurts.
+  - Pictures: `phantom_chase_iterations/58-cracked-ledges`, one for each district from The Stacks on.
+  - Check: does each district feel like its own place again?
 
-- [ ] **#127 What makes famous games' worlds interesting, and what ours lacks**: researched, yours to decide, asked 2 Jan
+- [ ] **#127 What makes famous games' worlds interesting, and what ours lacks**: the falling ledges are built, yours to play, asked 2 Jan
   - Asked: research famous games properly: the environment, what you run around, the objects, what you can interact with. Find the common thread that makes them interesting, and what is lacking in ours. Think as a game developer.
   - Looked at: Canabalt, Alto's Odyssey, Jetpack Joyride, Subway Surfers, Sonic, Sure Footing, Race the Sun, Super Mario 3D World.
   - **The common thread: the ground does something.** What you run on and past acts on you, or you on it, with the buttons you already have. Alto added walls to ride and balloons to bounce on because its first world was "too static", with no new button. Canabalt's buildings collapse under you. Sonic has springs, bumpers and walls to burst.
@@ -98,12 +102,20 @@ Clearing up: #38.
     - The Foundry: a spring plate that throws you up and ahead of it.
     - Skyway: platforms that move, over wide pits.
     - Blackout: ledges that are lit in turn, and hold you only while lit.
-  - Check: say whether to build these, all or one first. I would start with the falling ledges.
+  - Said, 2 Jan: yes, the falling ledges first.
+  - Done, The Stacks (300 to 600 m, and each time round): most ledges are cracked, dark with an amber broken edge.
+    - Half a second after you land on one it splits and falls. Keep running and you are off it in time; stop and you come down with it, unhurt.
+    - If the Phantom is on it or under it, it goes down too, stunned: TAKEN DOWN! The Phantom alone never breaks one.
+    - In HUNT as well, and in HOW TO PLAY.
+  - Measured, 48 whole test runs: 4.4 ledges broken a run, the Phantom taken down 1.1 times. Median run 792 to 780 m; hits a minute in The Stacks 6.8 to 6.4. HUNT over 30 hunts: reading the droid pays 1.62 times as well as mashing, 1.69 before.
+  - Tests: 3,201 passed, 3 slow measurements failed, the same three as before this work: perfect dash v holding back (72 v 84 catches, unchanged); HUNT over six hunts (1.26, was 1.38, asks 1.4); the runner bots over three runs.
+  - Picture: `phantom_chase_iterations/58-cracked-ledges/1-the-phantom-goes-down-with-it.png`.
+  - Check: play The Stacks. Is it fun to bait the Phantom onto one? Too many? Enough warning? The other three districts' platforms wait for your answer.
 
 - [ ] **#126 The trap green again**: done, yours to look at, asked 2 Jan
   - Done: the lime it was, on the street, in the HUD, the shop and HOW TO PLAY.
 
-- [ ] **#125 The middle level**: built again, yours to play, said 2 Jan
+- [ ] **#125 The middle level**: "this is what I meant" (you, 2 Jan), to be improved on
   - Said, after playing the first one: you meant platforms like the ones the game already has. It was the ground again, a long plain empty platform, and made the game more boring and flatter. Before that: walls and spikes on them, and check everything: no overlapping, distances, collision, nothing in the way of other objects.
   - Done: the long street is out. From about 80 m, small platforms like the others climb from the low ledges towards the rooftops, one to four at a time, at different heights, some one over another. About one in five has a wall or spikes, with coins over it. You come up through them. In HUNT and VERSUS too.
   - They are laid last, in air that is free, so the rest of the street is exactly the one it would be without them. A test compares the two.
@@ -112,7 +124,7 @@ Clearing up: #38.
   - Tests: 3,190 passed, 4 failed. One was real and is fixed: a wall stood up there 20 m before walls start. Three are slow measurements: #25; HUNT over its six hunts (1.38, asks 1.4; 1.69 over 30); and the runner bots over three runs, which is luck of the draw (2 Jan, 24 runs).
   - Kept from the first one: the Phantom no longer hovers for good on a roof over a runner who stands still.
   - Pictures: `phantom_chase_iterations/56-small-platforms`.
-  - Check: is this the middle you meant? Too many, too few? Enough walls and spikes on them?
+  - Said, 2 Jan: yes, this is what you meant. It can be improved on, but it is a start.
 
 - [ ] **#124 Power-ups keep their own colours**: done, yours to look at, said 2 Jan
   - Said: keep the power-up colours; the rest of the colour change seems OK.

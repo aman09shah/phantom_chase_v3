@@ -21,8 +21,10 @@ class District:
     key: str
     name: str
     blurb: str                  # a few words on what changes, shown with its name
-    edge: tuple                 # its neon: its signs and its icon (platforms are hardlight.RAIL everywhere)
+    edge: tuple                 # its neon: its signs and its icon
     accent: tuple               # the title card
+    rail: tuple                 # the lit edge of its street and platforms...
+    rail_low: tuple             # ...and their studs and circuits
     gap_mult: float = 1.0       # chance of a gap in the ground
     spike_mult: float = 1.0     # spikes' share of ground obstacles
     ledges: int = 0             # extra elevated platforms a chunk may have
@@ -33,18 +35,18 @@ class District:
 
 DISTRICTS = (
     District('neon_row', "NEON ROW", "where it starts",
-             edge=(0, 255, 255), accent=(180, 0, 255)),
-    District('stacks', "THE STACKS", "rooftops and ledges",
-             edge=(255, 60, 200), accent=(255, 200, 80),
+             edge=(0, 255, 255), accent=(180, 0, 255), rail=(0, 235, 255), rail_low=(180, 0, 255)),
+    District('stacks', "THE STACKS", "ledges that give way",
+             edge=(255, 60, 200), accent=(255, 200, 80), rail=(255, 60, 200), rail_low=(150, 70, 255),
              ledges=1, music='game_stacks', setpiece='split'),
     District('foundry', "THE FOUNDRY", "spikes underfoot",
-             edge=(255, 140, 0), accent=(255, 60, 60),
+             edge=(255, 140, 0), accent=(255, 60, 60), rail=(176, 110, 255), rail_low=(255, 90, 90),
              spike_mult=1.6, music='game_foundry'),
     District('skyway', "SKYWAY", "gaps in the road",
-             edge=(120, 255, 200), accent=(0, 160, 255),
+             edge=(120, 255, 200), accent=(0, 160, 255), rail=(120, 255, 200), rail_low=(0, 160, 255),
              gap_mult=1.8, music='game_skyway', setpiece='split'),
     District('blackout', "BLACKOUT", "walls in the dark",
-             edge=(80, 255, 80), accent=(80, 255, 80),
+             edge=(80, 255, 80), accent=(80, 255, 80), rail=(80, 255, 80), rail_low=(40, 170, 90),
              walls=2, music='game_blackout'),
 )
 

@@ -155,6 +155,13 @@ def _load(sim):
     return [(set(), set())] * 24
 
 
+def _cracked(sim):
+    e, _ = _put(sim, 700)
+    ledge = game.Platform(e.world_x + 20, game.GROUND_Y - 200, 200, 25)
+    sim.world.falling = [game.crumble.Falling(ledge, sim.seats[1])]
+    return [(set(), set())] * 30
+
+
 def _gate(sim):
     e, _ = _put(sim, 700)
     sim.world.lasers = [game.LaserGate(e.world_x + 30)]
@@ -215,7 +222,7 @@ def _shield(sim):
 
 
 @pytest.mark.parametrize('why, scene', (
-    ('load', _load), ('perfect', _perfect), ('shot', _shot), ('trap', _trap), ('gate', _gate), ('rubble', _rubble),
+    ('load', _load), ('cracked', _cracked), ('perfect', _perfect), ('shot', _shot), ('trap', _trap), ('gate', _gate), ('rubble', _rubble),
     ('spikes', _spikes), ('downdraft', _downdraft), ('gun', _gun), ('bomb', _bomb),
     ('reversal', _reversal), ('shield', _shield)))
 def test_whatever_stuns_the_phantom_in_a_chase_stuns_you_and_is_named(why, scene):

@@ -34,6 +34,7 @@ STYLES = {
     'shield': ((255, 255, 255), 'shield'),        # the shield's blue is lost on a day sky
     'spikes': ((255, 90, 120), 'spike'),          # the spikes' own current
     'load': ((255, 170, 40), 'crate'),            # a load's amber
+    'cracked': ((255, 160, 40), 'crate'),         # what breaks is amber
     'vent': ((70, 140, 255), 'vent'),             # a vent's blue, deep enough to read on its white
     'counter': ((0, 255, 255), 'counter'),
     'point_blank': ((0, 255, 255), 'bullseye'),

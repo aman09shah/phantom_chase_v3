@@ -89,11 +89,14 @@ def test_each_district_leans_on_its_own_hazard(n, key, more):
     assert theirs[more] > baseline[more] * 1.15, (theirs, baseline)
 
 
-def test_what_you_stand_on_is_one_colour_in_every_district():
-    """A platform in the Foundry's orange looked like a bulkhead, and one in Neon Row's cyan like a wall."""
-    for n in range(len(D.DISTRICTS)):
+def test_what_you_stand_on_wears_its_districts_neon():
+    """And no district's is red, which hurts, or the amber of what breaks or is used."""
+    for n, d in enumerate(D.DISTRICTS):
         world = _world(range(n * C + 3, n * C + 7))
-        assert {(p.edge, p.accent) for p in world.platforms} == {(game.hl.RAIL, game.hl.RAIL_LOW)}, D.DISTRICTS[n].name
+        assert {(p.edge, p.accent) for p in world.platforms} == {(d.rail, d.rail_low)}, d.name
+        hue = game.pygame.Color(*d.rail).hsva[0]
+        assert all(abs((hue - game.pygame.Color(*c).hsva[0] + 180) % 360 - 180) > 30 for c in (game.hl.DANGER, game.hl.USE)), d.name
+    assert len({d.rail for d in D.DISTRICTS}) == len(D.DISTRICTS)
 
 
 def test_entering_a_district_names_it_and_changes_the_music(monkeypatch, tmp_path):

@@ -55,7 +55,7 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle, soft_circle,
                                   launch_beam, text_surface)
-from phantom_chase import districts, draw as gfx, history, inputlog, loadout, loads, midway, missions, pad, paths, run_city, saveguard, shatter, winpad
+from phantom_chase import crumble, districts, draw as gfx, history, inputlog, loadout, loads, midway, missions, pad, paths, run_city, saveguard, shatter, winpad
 from phantom_chase import devmode, effects, hands, hud, hunt, looks, manner, stats_view, trails, unlocks, visions
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break, threat_art
@@ -1430,7 +1430,8 @@ class Fireball:
 # ============================================================================
 
 class Platform:
-    edge, accent = hl.RAIL, hl.RAIL_LOW         # the same in every district: what you can stand on
+    edge, accent = hl.RAIL, hl.RAIL_LOW         # its district's neon, set by the generator
+    cracked, giving = False, None               # one that gives way (crumble.py), and the frames since a runner landed on it
     route = False               # part of a rooftop run: its coins replace the grid's
     sky = False                 # part of the skyline, up where only a launch reaches
     open_left = open_right = False   # a piece of road whose end drops into a pit (mark_pit_edges)
@@ -1470,11 +1471,13 @@ class Platform:
             return
         if self.is_ground:
             self._draw_road(surface, sx, cam_x, t)
+        elif self.cracked:
+            crumble.draw(surface, self, sx, t)
         else:
             self._draw_rail(surface, sx, t)
 
     def _draw_rail(self, surface, sx, t):
-        """A dark slab under a rail of light, lit from beneath.
+        """A dark slab under a rail of its district's neon, lit from beneath.
 
         It was a mid-grey slab, as light as the city behind it.  Now it is the darkest
         thing on the screen with the brightest edge, and the light it throws down makes it
@@ -5423,6 +5426,7 @@ class InfiniteWorldGenerator:
         self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.lasers = []                # laser gates: the street's, from the second district
+        self.falling = []               # cracked ledges on their way down (crumble.Falling)
         self.loads = []                 # the crates hung over the street (loads.Load)
         self.load_at = None             # the chunk the last one hangs in
         self.mid_to = 0                 # where the middle level's last climb ended
@@ -5691,6 +5695,21 @@ class InfiniteWorldGenerator:
         self._place_coins(chunk_id)
         self._place_load(chunk_id)
         self._lay_middle(chunk_id - 1)          # now that all round it is built
+        self._crack_ledges(chunk_id - 1)
+        for p in self.platforms:
+            if p.chunk_id >= chunk_id - 1:
+                here = districts.of_chunk(p.chunk_id)
+                p.edge, p.accent = here.rail, here.rail_low
+
+    def _crack_ledges(self, chunk_id):
+        """Which of a chunk's ledges give way, in the district that has them: bare ones, read off where each is."""
+        if districts.of_chunk(chunk_id).key != CRACKED_DISTRICT:
+            return
+        for p in self.platforms:
+            if (p.x // CHUNK_WIDTH == chunk_id and p.height < 100 and p.width >= CRACKED_MIN_W and not p.moving
+                    and not (getattr(p, 'lure', False) or p.sky and not p.thin)
+                    and not any(o.y == p.y and p.x - 30 < o.x < p.x + p.width + 30 for o in self.obstacles)):
+                p.cracked = random.Random(f"cracked:{int(p.x)}:{int(p.y)}").random() < CRACKED_SHARE
 
     def _lay_middle(self, chunk_id):
         """The middle level's platforms over a chunk (midway.py), once it and the one after are built.
@@ -6412,6 +6431,7 @@ class InfiniteWorldGenerator:
         for o in self.obstacles: o.draw(surface, cam_x, t)
         for g in self.lasers: g.draw(surface, cam_x, t)
         for ld in self.loads: ld.draw(surface, cam_x, t)
+        for piece in self.falling: piece.draw(surface, cam_x)
         for c in self.coins: c.draw(surface, cam_x, t)
         for p in self.powerups: p.draw(surface, cam_x, t)
 
@@ -8399,6 +8419,7 @@ class SimCore:
         self.loads_cut = self.loads_landed = 0      # crates brought down, and the times one landed on a Phantom
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
         self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
+        self.cracked_broken = self.cracked_taken = 0    # cracked ledges broken, and the Phantoms they took down
         self.spike_staggers = 0         # times a spike bed sprang on one
         self.downdrafts = 0             # times a vent ridden out slammed one back down
         self.slips = 0                  # Phase Shift eruptions got out of the way of
@@ -9136,6 +9157,63 @@ class SimCore:
                 self.particles.emit(ld.x, GROUND_Y - 30, 16, loads.AMBER, speed=(3, 9), life=(10, 22), size=(1, 4), angles=(200, 340))
         self.seat = was
 
+    def _update_cracked(self, events):
+        """The ledges that give way: a runner's landing starts one, and CRACKED_GIVE_FRAMES later it falls, and takes
+        down a Phantom that is on it, or that it meets on its way to the street.  Once each, and it is the runner's doing."""
+        world, was = self.world, self.seat
+        prey = [e for e in self.phantoms() if e.active and not e.buried and e.fleeing <= 0 and e.steady <= 0 and e.stunned <= 0]
+        for p in [p for p in world.platforms if p.cracked]:
+            if p.giving is None:
+                on = [s for s in self.runners if not s.out and s.player.on_ground and abs(s.player.y - p.y) < 3
+                      and p.x - s.player.width / 2 < s.player.world_x < p.x + p.width + s.player.width / 2]
+                if on:
+                    p.giving, p.by = 0, on[0]
+                    self.sound.play('static_click')
+                    self.particles.emit(on[0].player.world_x, p.y + p.height, 8, crumble.BREAKS, speed=(1, 4), life=(10, 20), size=(1, 3), gravity=0.2)
+                continue
+            p.giving += 1
+            if p.giving < CRACKED_GIVE_FRAMES:
+                continue
+            world.platforms.remove(p)
+            piece = crumble.Falling(p, p.by)
+            world.falling.append(piece)
+            self.cracked_broken += 1
+            self.sound.play('smash')
+            for e in prey:
+                if e.on_ground and abs(e.y - p.y) < 3 and p.x - e.width / 2 < e.world_x < p.x + p.width + e.width / 2:
+                    self._take_down(e, piece, events)
+        for piece in list(world.falling):
+            piece.step()
+            box = piece.rect()
+            for e in prey:
+                if e.eid not in piece.took and box.colliderect(pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)):
+                    self._take_down(e, piece, events)
+            road = any(q.is_ground and q.x < box.centerx < q.x + q.width for q in world.platforms)
+            if box.bottom >= GROUND_Y and road:
+                world.falling.remove(piece)
+                self.particles.emit(box.centerx, GROUND_Y - 6, 18, crumble.BREAKS, speed=(3, 9), life=(12, 24), size=(2, 5), angles=(190, 350))
+                self.particles.emit(box.centerx, GROUND_Y - 6, 12, (190, 176, 168), speed=(3, 8), life=(12, 26), size=(2, 6), gravity=0.05)
+            elif box.top > HEIGHT:
+                world.falling.remove(piece)
+        self.seat = was
+
+    def _take_down(self, e, piece, events):
+        """A cracked ledge has taken *e* down with it, or come down on it."""
+        piece.took.add(e.eid)
+        self.seat = piece.seat if piece.seat in events else self.seat
+        if e.is_echo:
+            e.life = 0
+        else:
+            e.stun(CRACKED_STUN, weaken=False)
+            e.stun_count += 1
+            e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+            e.vx, e.vy, e.on_ground = 0.0, max(e.vy, DOWNDRAFT_SLAM_VY), False
+        self.cracked_taken += 1
+        self._feed_combo(COMBO_STYLE_CRACKED, events[self.seat])
+        events[self.seat]['crossfire'] = 'cracked'
+        self.sound.play('enemy_hit')
+        self.particles.emit(e.world_x, e.y - 20, 20, crumble.BREAKS, speed=(3, 9), life=(14, 28), size=(2, 5))
+
     def _break_load(self, ld):
         self.world.loads.remove(ld)
         self.rubble.append(shatter.Rubble.from_load(ld.left, ld.right, LOAD_H, seed=self.loads_cut))
@@ -9401,6 +9479,7 @@ class SimCore:
                 seat.keys = keys
         self._update_loads(events)          # before a shot can reach the Phantom: the cord stands between them
         self._chase(events)
+        self._update_cracked(events)
         for seat in runners:
             self.seat = seat
             self._update_trap(events[seat])
@@ -11869,7 +11948,8 @@ class Game:
 
     BLASTER_WORDS: ClassVar[dict] = {'counter': "COUNTER!", 'point_blank': "POINT BLANK!"}
     EVENT_WORDS: ClassVar[dict] = {'crossfire': "CROSSFIRE!", 'shield': "SHIELD BLAST!", 'spikes': "SPIKED!",
-                                   'vent': "DOWNDRAFT!", 'slip': "SLIPPED!", 'load': f"CRUSHED!  +{LOAD_COINS} COINS"}
+                                   'vent': "DOWNDRAFT!", 'slip': "SLIPPED!", 'load': f"CRUSHED!  +{LOAD_COINS} COINS",
+                                   'cracked': "TAKEN DOWN!"}
 
     def _stamp_clear(self):
         """The runner and the Phantoms on the screen, as screen rects: what a stamped word keeps off."""
@@ -15832,6 +15912,8 @@ class Game:
                 f"MIDDLE LEVEL  (from about {round(MID_FROM_CHUNK * CHUNK_WIDTH / PX_PER_M, -1):.0f} m) — Small platforms between the street and the rooftops, in climbs of",
                 f"  {MID_PIECES[0]} to {MID_PIECES[1]} from a low ledge. You come up through one and stand on its top. Some hold a wall or",
                 "  spikes, with coins over it; spikes up there do not hurt you from below. The Phantom follows.",
+                f"CRACKED LEDGE  (amber, in {next(d.name for d in districts.DISTRICTS if d.key == CRACKED_DISTRICT)}) — It falls {CRACKED_GIVE_FRAMES / 60:g} s after you land on it. Keep running: a Phantom",
+                f"  that has followed you onto it, or is under it, is knocked down for {CRACKED_STUN / 60:g} s.",
                 "BULKHEAD  (amber, cracked, four steps up to a ledge) — Every so often one stands",
                 "  across the street. Climb it for the coins over its steps and the gold charge cell",
                 f"  on its ledge (+{BULKHEAD_SURGE} on the Reversal's meter), or press B for Breakthrough",

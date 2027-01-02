@@ -665,6 +665,12 @@ MID_DROP_REACH = 1.25           # a leap off one comes down on the street this m
 MID_APART = 120                 # px from one climb to the next, at the least
 THIN_STEP_PX = 12               # feet no more than this under a thin floor's top are on it; lower, they pass through
 MID_FALL_FRAMES = 16            # the Phantom lets itself down through one: as long as it takes its feet to be clear of it
+# ---- cracked ledges (crumble.py) -----------------------------------------------------------
+CRACKED_DISTRICT = 'stacks'
+CRACKED_SHARE = 0.8             # of its bare ledges: low, middle and in rooftop runs
+CRACKED_MIN_W = 110             # none narrower
+CRACKED_GIVE_FRAMES = 30        # from the landing to the fall: the Phantom is mostly 13 to 40 frames behind
+CRACKED_STUN = 75               # a Phantom it takes down is down this long: less than a crate's, which is aimed
 # ---- loads (loads.py) ---------------------------------------------------------------------
 # A crate hung over the street on a cord.  Shoot the cord or dash through it and the crate comes down on the Phantom,
 # if it is under it.  Decks, cargo haulers and grind rails stood here first and were taken out (Aman, 2 January): each
@@ -777,6 +783,7 @@ COMBO_STYLE_CROSSFIRE = 3       # a Cyber Gun shot or a bomb got out of the way 
 COMBO_STYLE_COUNTER = 5         # a blaster shot landed on the Phantom's wind-up: as a perfect dash
 COMBO_STYLE_POINT_BLANK = 3     # ...or with it right behind
 COMBO_STYLE_SLIP = 3            # a Phase Shift's eruption got out of the way of
+COMBO_STYLE_CRACKED = 4         # a ledge broken under the Phantom, or on it
 COMBO_STYLE_LOAD = 8            # a crate dropped on the Phantom: the biggest, as the hardest to time
 COMBO_STYLE_DOWNDRAFT = 3       # a vent ridden out that slams the Phantom following you up it
 # Each new tier also refills the trap at once (SimCore._feed_combo); TRAP_COOLDOWN stays the floor.

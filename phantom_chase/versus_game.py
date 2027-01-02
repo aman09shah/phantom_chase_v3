@@ -716,6 +716,8 @@ def build(pa):
             for field in sim.rubble:
                 pa.shatter.draw_rubble(screen, cam_x, field)
             self._draw_phantoms(screen, cam_x, t)
+            for ld in sim.world.loads:
+                ld.draw_falling(screen, cam_x)
             if sim.cyber_gun:
                 sim.cyber_gun.draw(screen, cam_x, t)
             if sim.heli_bomber:

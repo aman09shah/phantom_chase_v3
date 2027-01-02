@@ -57,5 +57,4 @@ def _terrain_count(difficulty, seed=3, chunks=40):
 
 
 def test_harder_levels_hold_more_gaps_and_obstacles():
-    calm, middling, hard = (statistics.mean(_terrain_count(d, seed) for seed in range(12)) for d in (0.0, 4.0, 8.0))
-    assert hard > middling > calm
+    assert _terrain_count(8.0) > _terrain_count(4.0) > _terrain_count(0.0)

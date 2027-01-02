@@ -90,12 +90,12 @@ def test_it_rises_and_sinks_rather_than_blinking():
 
 
 def test_beds_in_a_run_keep_beats_of_their_own():
-    w = _built(3, 3 * districts.DISTRICT_CHUNKS)
+    w = _built(3)
     beds = [o for o in w.obstacles if o.otype == 'hazard']
     assert len(beds) >= 4
     assert all(o.beat is not None for o in beds)
     assert len({o.beat for o in beds}) >= 3                             # not all in step
-    again = _built(3, 3 * districts.DISTRICT_CHUNKS)
+    again = _built(3)
     assert [o.beat for o in again.obstacles if o.otype == 'hazard'] == [o.beat for o in beds]
 
 

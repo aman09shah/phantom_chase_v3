@@ -110,6 +110,7 @@ class RunnerBot:
     SMASH_PX = 70                   # a bulkhead this near: Breakthrough
     DODGE_BASE, DODGE_KIT = 0.25, 0.6   # a mark it reads is dodged this often, and more with its kit
     TRAP_CHANCE = 0.03                  # a trap in hand is thrown this often a frame, with all its kit
+    LOAD_BASE, LOAD_DASH_PX = 0.3, 70   # a lit crate is dropped this often, as with vents; its cord dashed through from this near
     VENT_BASE = 0.3                     # a vent that would turn on the Phantom is ridden this often, all of them with all its kit
 
     def __init__(self, level='normal', seed=0):
@@ -122,6 +123,7 @@ class RunnerBot:
         self._blind = 0                     # frames it has missed what is coming
         self._trap_frames = 0
         self._reads = {}                    # a Phase Shift's mark seen: whether this bot dodges it
+        self._loads = {}                    # a crate come to: (whether this bot drops it, the frame it is ready to)
         self._vents = {}                    # a vent come to (by its x): whether this bot rides it
         self._frame = None
 
@@ -236,6 +238,22 @@ class RunnerBot:
                 0.5 * t['kit'] if (counter or stacking) and t['kit'] >= 0.5 else 0.04 + 0.12 * t['kit']):
             burst = earned and t['kit'] >= 0.5 and p.charges > 1
             fingers.tap(SHOOT, BLASTER_BURST_HOLD_FRAMES + BLASTER_ROUND_GAP_FRAMES * (p.charges - 1) if burst else TAP)
+
+        # a crate whose cord is lit: shot, or dashed through just short of it.  Read once a crate, from a stream of its
+        # own, as the vents are; how late it acts is its own reaction
+        for ld in sim.world.loads:
+            if ld.fell is not None or not ld.ripe or abs(ld.x - p.world_x) > 400:
+                continue
+            x = round(ld.x)
+            if x not in self._loads:
+                self._loads[x] = (random.Random(f"load:{self.level}:{self.seed}:{x}").random() < self.LOAD_BASE + (1 - self.LOAD_BASE) * t['kit'],
+                                  sim.frame + t['reaction'])
+            takes, since = self._loads[x]
+            if takes and sim.frame >= since:
+                if p.world_x > ld.x and shot_ready:
+                    fingers.tap(SHOOT)
+                elif 0 <= ld.x - p.world_x < self.LOAD_DASH_PX and dash_ready:
+                    fingers.tap(DASH)
 
         # the Reversal: started with the Phantom close behind; then it is run down -- a dash to
         # catch it up, a jump when it floats out of a runner's reach

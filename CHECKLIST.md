@@ -69,13 +69,28 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#117 The grind rails are not a good addition**: NEEDS YOU, which way to go, said 2 Jan
+- [ ] **#118 Too many colours during a run?**: BEING LOOKED AT, said 2 Jan
+  - Said: in the chase and the hunt there are a lot of colours, from the number of objects and hazards. Do not just agree: analyse it, be sure, and say whether it is an issue or not.
+
+- [ ] **#117 The grind rails are not a good addition**: rails out, falling crates in, yours to play, said 2 Jan
   - Said: they are there and it is okay, but you feel no need to ride them, and riding one is not enjoyable.
   - Found: the third thing in a row to fail the same way (deck, hauler, rail). Each is another way to go where you were going already; none of them does anything to the chase, so there is no reason to want it.
-  - Proposed: the next one acts on the Phantom. First choice: loads hung over the street (a crane's container, a neon sign) that you shoot or dash loose in passing, to come down on the Phantom behind you.
-  - The rails stay in until their replacement is ready, or go now if you say so.
+  - Said, 2 Jan: go ahead with loads you drop on the Phantom; you will only know by trying it.
+  - Done: the rails are gone, and the street is as it was before decks, haulers and rails.
+  - Done: **crates hung over the street on an amber cord.** Run past, then shoot the cord (your shots fly back at it), or dash through it. The crate comes down 0.3 s later. A Phantom under it is
+    flattened, with the crate on top of it, for 1.5 s; then it heaves the crate off. It pays 10 coins and the biggest jump in combo there is. The cord burns white when a cut now would land. Too early or too late, the
+    crate only breaks. It never hurts you or blocks you.
+  - The neon sign is not built: one kind first, to see whether you like it.
+  - How often: 24 whole test runs of about 450 m met 2.3 each, none met none, the first at about 150 m. None hangs before 100 m.
+  - Found on the way and fixed: with the Phantom right behind you, the shot hit it before it reached the cord.
+  - In HUNT and VERSUS too, by the same rules: there the droid can drop one on you. Hang back when the cord burns white, or dash under it.
+  - To try one at once: F10 in a run, SPAWN: LOAD.
+  - Pictures: `phantom_chase_iterations/53-falling-loads`. The friends' installer (#105) does not have them.
+  - HUNT is as hard as it was: over 16 hunts a good hunter catches it in 48 s as before, and the droid lands a crate on a slow one about once in two minutes.
+  - Tests: 3,171 passed, 1 failed, the slow measurement of #25.
+  - Check: do you want to drop them? Is the white cord enough warning to time it, and do they come too often or too rarely?
 
-- [ ] **#116 The menu's vision of the claws fades before they close on the droid**: DONE, yours to watch, said 2 Jan
+- [x] **#116 The menu's vision of the claws fades before they close on the droid**: done, "nailed it", and it lands with the music (you, 2 Jan)
   - Said: when the Phantom has its claws over the droid, the scene fades away before the droid is hidden. Keep it until the droid is completely in shadow, captured by the Phantom's hands.
   - Found: you are right, and it was more than the fade. The fade began 0.9 s before the hands had closed, and even closed they stopped over the droid's head and never touched it.
   - Done: the hands hang there, then come down and across the droid, quicker and quicker, and the Phantom's shadow shuts round it until nothing of it is left. Its eyes stay clear over the top.
@@ -87,7 +102,7 @@ Clearing up: #38.
   - Done, the music: a breath drawn in over the three beats before, and a heavy blow with a clang of steel on the snap. The tune you liked is otherwise as it was, at the same loudness; the one without
     the blow is kept (`phantom_chase_iterations/42-menu-music/4-deeper.ogg`).
   - Tried and taken out: sparks off the claws. They looked cheap.
-  - Check: about 20 seconds into the menu's loop, with the sound on. Sudden enough? Is the blow too loud, or not loud enough?
+  - Said, 2 Jan: nailed the menu animation; it also aligns perfectly with the music, the cherry on top.
 
 - [ ] **#115 Bug: the controller went dead again (#112 came back)**: a likely cause fixed, yours to play, said 2 Jan
   - Said: the controller glitch just happened again.
@@ -101,7 +116,7 @@ Clearing up: #38.
   - Not in the friends' installer of 2 Jan, which still has the old route (#105).
   - Check: play with the controller. If it goes dead, pause (on the keyboard if START is dead too) and tell me.
 
-- [ ] **#114 The deck and the hauler are pointless**: DONE, yours to play, said 2 Jan
+- [x] **#114 The deck and the hauler are pointless**: closed: the rails went out too, see #117, said 2 Jan
   - Said: having played more: you are already moving forward, so what is the point of two things that take you forward? The hauler makes a little sense, not much; the deck none. Neither is fun or
     interactive, and you barely land on one and last under half a second. The review of the rail (#113) is to come.
   - Done: both are out of the game. Grind rails take their place from 300 m on, not 2,500 m.
@@ -109,9 +124,8 @@ Clearing up: #38.
   - Found on the way and fixed: a wall on a high ledge could stand up into a rail you were riding (about 1 rail in 100), and a rooftop run could be laid under one, with its coins on the line.
   - Also fixed: when the droid stood at a wall, the Phantom pressed against the same wall shivered by a pixel (131 turns in 40 s in one test run, none now).
   - Tests: 3,163 passed, 2 failed, both slow measurements: #25, and what holding back earns on rooftops, where the two streets it uses fall just short. Over twelve streets holding back pays as it did.
-  - Check: with #113.
 
-- [ ] **#113 Something to interact with once the run is fast**: DONE, yours to play, said 2 Jan
+- [x] **#113 Something to interact with once the run is fast**: closed: the rails went out too, see #117, said 2 Jan
   - Said: the decks and haulers are a good addition, but they only work while the game is slower, up to about 3,000 to 3,500 m. After that they barely get time to be interactive: where it gets
     fast it needs a different object, one that goes with the pace.
   - Done: **grind rails**, a glowing power line over the street in the district's colour, orange at the end of each span. Jump onto its low end and you lock to it, 1.3 times as fast as on foot.
@@ -122,9 +136,7 @@ Clearing up: #38.
   - Found: nothing was broken: they started too far in. They began at 2,500 m, few at first, and were only common from 3,500 m. Of your runs with them in the game, one got to about 3,160 m and the
     others recorded ended before 1,100 m.
   - Done: they start at 300 m now. Over 40 streets laid by the game, the first stood at about 370 m (657 m at the latest), and there were at least 3 in the first 1,050 m, 5 on average.
-  - To try one at once: F10 in a run, SPAWN: GRIND RAIL. It comes on the next street with room for it.
   - Pictures: `phantom_chase_iterations/51-grind-rail`. The friends' installer (#105) does not have them.
-  - Check: is it fun at speed, is the orange end clear enough to jump on, and do they come too often or too rarely?
 
 - [x] **#112 Bug: stuck again, the controls not registering, then random jumps**: the random jumps are gone; the dead controls came back once, now #115, said 2 Jan
   - Said: it happened again: got stuck and the controls were not registering, either the game or the controller; then it started doing random jumps. Find out the problem.

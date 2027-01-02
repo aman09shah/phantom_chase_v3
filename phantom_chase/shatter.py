@@ -27,6 +27,7 @@ FORWARD = 150                   # how far past the wall the shards are thrown
 BEHIND = 12                     # ...and how far back of it a few land
 PLATE = 38                      # the size of a piece, before it is cut in two
 WALL_PLATE = 16                 # ...a street wall's: a 50 px wall in 38 px plates broke into one or two
+CRATE_PLATE = 26                # ...and a crate's
 SHRINK = 0.72                   # a piece is smaller than its plate: the rest went to dust
 FLAT = 0.42                     # a piece lying in the street, seen side on: this much of its height
 SETTLE = 8                      # frames it takes to fall flat once down
@@ -41,8 +42,10 @@ GAP = (10, 5, 3)                # down a crack
 # street wall keeps its own navy face and cyan light, so what went is plainly the wall.
 LOOKS = {
     'bulkhead': (PLATING, SEAM, HOT, (255, 175, 80), (255, 140, 40), (150, 110, 80)),
+    'load': ((168, 92, 34), (255, 170, 40), (255, 226, 160), (255, 196, 90), (255, 150, 40), (170, 150, 140)),
     'wall': ((22, 30, 56), (0, 150, 185), (200, 250, 255), (120, 240, 255), (0, 200, 255), (120, 150, 175)),
 }
+LOAD_BURST = 70                 # a crate's pieces are thrown this far past it, either way
 WALL_FORWARD = 110              # a dash throws a small wall's pieces on not quite so far
 
 
@@ -64,6 +67,11 @@ class Rubble:
     def from_block(cls, x0, x1, height, seed=0):
         """A street wall from *x0* to *x1*, *height* tall, gone under a dash."""
         return cls(x0 - BEHIND, x1 + WALL_FORWARD, seed, wall=(x0, x1), kind='wall', height=height)
+
+    @classmethod
+    def from_load(cls, x0, x1, height, seed=0):
+        """A crate that came down on the street from *x0* to *x1*: it bursts both ways."""
+        return cls(x0 - LOAD_BURST, x1 + LOAD_BURST, seed, wall=(x0, x1), kind='load', height=height)
 
     def covers(self, x):
         return self.left <= x <= self.right
@@ -162,7 +170,7 @@ def _pieces(wall, rng, height=0):
     columns = ((x0, height),) if height else tuple(
         (x0 + i * (x1 - x0) / BULKHEAD_STEPS, (i + 1) * BULKHEAD_STEP_RISE) for i in range(BULKHEAD_STEPS))
     step_w = (x1 - x0) / len(columns)
-    plate = WALL_PLATE if height else PLATE
+    plate = PLATE if not height else WALL_PLATE if x1 - x0 < 100 else CRATE_PLATE
     out = []
     for left, height in columns:
         for row in range(max(1, int(height // plate))):
@@ -212,7 +220,7 @@ def _shards(left, right, wall, seed, height=0):
 
 def shards_of(field):
     return _shards(field.left, field.right, tuple(field.wall), field.seed,
-                   field.height if field.kind == 'wall' else 0)
+                   field.height if field.kind != 'bulkhead' else 0)
 
 
 def shard_poses(field, age):

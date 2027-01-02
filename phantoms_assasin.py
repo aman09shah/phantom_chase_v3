@@ -55,7 +55,7 @@ from phantom_chase.audio import (AUDIO_DIR, INTRO_SOUND_NAMES, MUSIC_NAMES, SFX_
 from phantom_chase.render import (BEAM_STEPS, CachedFont, LabelFont, alpha_ellipse, alpha_rect,  # noqa: E402
                                   dim_overlay, edge_glow, get_font, get_font_sized, glow_circle, soft_circle,
                                   launch_beam, text_surface)
-from phantom_chase import districts, draw as gfx, history, inputlog, loadout, missions, pad, paths, rails, run_city, saveguard, shatter, winpad
+from phantom_chase import districts, draw as gfx, history, inputlog, loadout, loads, missions, pad, paths, run_city, saveguard, shatter, winpad
 from phantom_chase import devmode, effects, hands, hud, hunt, looks, manner, stats_view, trails, unlocks, visions
 from phantom_chase import blaster_art, coin_art, glyphs, icons, impact, movelist, neon_sign, powerup_art
 from phantom_chase import play_cards, screen_break, threat_art
@@ -1369,7 +1369,7 @@ class ParallaxBackground:
 # ============================================================================
 
 class Fireball:
-    BASE_SPEED = 14
+    BASE_SPEED = FIREBALL_SPEED
 
     def __init__(self, x, y, direction, is_player=True, speed_mult=1.0):
         self.x = x; self.y = y
@@ -1438,7 +1438,6 @@ class Platform:
     route = False               # part of a rooftop run: its coins replace the grid's
     sky = False                 # part of the skyline, up where only a launch reaches
     open_left = open_right = False   # a piece of road whose end drops into a pit (mark_pit_edges)
-    thin = ramp = rail = False       # a grind rail's: come up through it, run up it, ride it (rails.py)
 
     def __init__(self, x, y, width, height, chunk_id=0, moving=False, move_range=0, rng=random):
         self.x = x; self.y = y
@@ -1454,13 +1453,6 @@ class Platform:
 
     def get_rect(self):
         return pygame.Rect(self.x, int(self.y), self.width, self.height)
-
-    def top_at(self, x):
-        return self.y
-
-    def footing(self, body):
-        """What *body* meets of it: all of it."""
-        return self.get_rect()
 
     @property
     def is_ground(self):
@@ -1721,7 +1713,7 @@ class Coin:
     def __init__(self, x, y, chunk_id=0, kind='grid'):
         self.x = x; self.y = y
         self.chunk_id = chunk_id; self.collected = False
-        self.kind = kind      # 'grid' (the street's lines), 'roof' (a rooftop run), 'sky' (the skyline), 'rail' (a grind rail and its hops) or 'trail' (over a gap)
+        self.kind = kind      # 'grid' (every 400px), 'roof' (a rooftop run) or 'trail' (over a gap)
         self.missed = False   # passed without being collected: breaks the combo
         # From position rather than the world RNG, so placing coins can never
         # shift how the rest of the level is generated; neighbours bob as a
@@ -2269,9 +2261,6 @@ class Player:
         self.wall_breaker = False       # Phase Dash's top level: a dash smashes a street wall
         self.jumps_left = 1
         self.jump_count = 0             # every jump taken this run, for the player model
-        self.rail = None                # the grind rail underfoot (rails.Rail)
-        self.off_rail = False           # in the air off one: its pace is kept until something is landed on
-        self.rail_rush = 0.0            # how much of a rail's pace it has, 0 to 1
         self.launch_lock = 0            # frames a launch is protected from the jump-key cut
         self.lift = 0.0                 # an updraft's pull this frame; SimCore sets it
         self.lifting = False            # ...and whether the player is actually riding it
@@ -2389,8 +2378,6 @@ class Player:
         else:
             self.windedness = _ease_towards(self.windedness, False, DASH_WINDED_EASE_S, DASH_WINDED_EASE_S)
         self.vx = self.running_speed() * (1 - (1 - DASH_WINDED_SPEED) * smoothstep(self.windedness))
-        self.rail_rush = _ease_towards(self.rail_rush, self.rail is not None or self.off_rail, RAIL_EASE_ON_S, RAIL_EASE_OFF_S)
-        self.vx *= 1 + (RAIL_PACE - 1) * smoothstep(self.rail_rush)
         # No backward movement at all
 
         # Dash: on a fresh press.  Holding the key gives one dash, not one every recharge.
@@ -2614,8 +2601,8 @@ class Player:
 
             pr = self.get_rect()
             for plat in platforms:
-                plr = plat.footing(pr)
-                if plr and pr.colliderect(plr):
+                plr = plat.get_rect()
+                if pr.colliderect(plr):
                     # Calculate overlap on each axis
                     overlap_left = pr.right - plr.left
                     overlap_right = plr.right - pr.left
@@ -2657,12 +2644,10 @@ class Player:
             probe = self.get_rect()
             probe.height += GROUND_SNAP
             for plat in platforms:
-                plr = plat.footing(probe)
-                if plr and probe.colliderect(plr) and plr.top >= self.y - 1:
+                plr = plat.get_rect()
+                if probe.colliderect(plr) and plr.top >= self.y - 1:
                     self.y = plr.top; self.vy = 0; self.on_ground = True
                     break
-
-        self._grind(platforms, particles, sound)
 
         travelled = abs(self.world_x - SPAWN_X - self.distance)
         self.hover_phase += hover_px(travelled) / RUNNER_STRIDE_PX
@@ -2697,28 +2682,6 @@ class Player:
         elif not self.on_ground: self.state = "jump" if self.vy < 0 else "fall"
         else: self.state = "run"
         self.been.append((self.world_x, self.y, self.on_ground, self.state == "dash"))
-
-    def _grind(self, platforms, particles, sound):
-        """On a grind rail: held to the line however it bends until jumped off, and thrown up off its last end."""
-        rail = self.rail
-        if rail is not None and self.vy >= 0 and rail.over(self.world_x):
-            self.y, self.vy, self.on_ground = float(rail.top_at(self.world_x)), 0.0, True
-        elif rail is not None and rail.last and self.vy >= 0 and self.world_x > rail.x + rail.width:
-            self.launch(RAIL_FLING)
-            sound.play('launch')
-            particles.emit(self.world_x, self.y, 18, (255, 214, 90), speed=(2, 6), life=(12, 26), size=(2, 4), angles=(150, 260))
-        was, self.rail = rail, None
-        if self.on_ground:
-            self.rail = next((p for p in platforms if p.rail and p.over(self.world_x, self.width // 2)
-                              and abs(p.top_at(self.world_x) - self.y) <= THIN_STEP_PX), None)
-            self.off_rail = False
-        elif was is not None:
-            self.off_rail = True
-        if self.rail is not None:
-            self.rail.carry(self)
-            if self.rail is not was:
-                sound.play('perfect')
-            particles.emit(self.world_x - 8, self.y, 2, (255, 236, 170), speed=(2, 6), life=(6, 14), size=(1, 3), angles=(165, 215))
 
     def _draw_thump(self, surface, cx, btm):
         """The Hauler, landing: the road gives a little under it, and the dust of it goes out both ways, low and quick."""
@@ -2796,7 +2759,7 @@ class Player:
         # ─── THE DROID: a pre-drawn figure, its pose from what it is doing ───
         # The frame comes from distance travelled in every pose, not just 'run',
         # so the hover keeps breathing through a jump and a dash.
-        pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0 or self.rail is not None)
+        pose = runner_pose(self.on_ground, self.vy, self.dash_timer > 0, self.land_squash > 0)
         frame = int(self.hover_phase) % RUNNER_FRAMES
         gfx.blit(surface, runner_frame(color, body_fill, accent, pose, 0 if rig else frame, look=look, rig=rig), (cx - RUNNER_AX, btm - RUNNER_AY))
         # a live glow on the visor's eye, pulsing: the core's one focal feature,
@@ -3161,6 +3124,7 @@ class ChaserEnemy:
         # A trap sprung on it: frames left JAMMED (no tricks at all), and EXPOSED (the runner's
         # next dash into it is a perfect one) until that dash is spent or the jam runs out
         self.jammed = 0
+        self.crushed = 0                # the frames a load flattened it for: it is drawn flat for as long as they last
         self.exposed = False
 
         # --- control ------------------------------------------------------
@@ -3219,10 +3183,6 @@ class ChaserEnemy:
     def _ground_at(self, x, platforms, tol=30):
         """Is there a platform top to stand on near *x*, at roughly our height?"""
         for p in platforms:
-            if p.thin:
-                if p.over(x) and abs(p.top_at(x) - self.y) < max(tol, 60):      # it climbs: its slope ahead is no pit
-                    return True
-                continue
             pr = p.get_rect()
             if pr.left < x < pr.right and abs(pr.top - self.y) < tol:
                 return True
@@ -3435,14 +3395,6 @@ class ChaserEnemy:
         if not self._ground_at(probe, platforms, tol=20):
             self.vy = self.jump_power * 0.85
             self.on_ground = False
-        elif player is not None and self.y - player.y > PHANTOM_OVERHEAD and self._way_up(platforms):
-            self.vy = self.jump_power
-            self.on_ground = False
-
-    def _way_up(self, platforms):
-        """The foot of a rail, where a jump from here comes down on it: how it follows a runner onto one."""
-        ahead = self.world_x + self.vx * 23         # any later and it sails over the low end as the line climbs away
-        return any(p.ramp and p.x <= ahead < p.x + RAIL_LIP and 20 < self.y - p.top_at(ahead) < self.JUMP_REACH for p in platforms)
 
     def _step_off(self, player):
         """Stood on something straight over the player, come down off its nearer end.
@@ -3825,6 +3777,7 @@ class ChaserEnemy:
             self.resisted_count += 1
         self.stunned = max(self.stunned, frames)
         self.fatigue = max(self.fatigue, self.stunned + STUN_FATIGUE_WINDOW)
+        self.crushed = 0
         self._spoil_chain()
         self.dodge_bolt = None
         self.getup = 0
@@ -4070,9 +4023,7 @@ class ChaserEnemy:
 
             # --- Platform collision ---
             for p in platforms:
-                pr = p.footing(er)
-                if not pr:
-                    continue
+                pr = p.get_rect()
                 # It hits ledges like the runner does: a jump that comes up under one bumps its head.
                 if er.colliderect(pr):
                     # 4-axis overlap resolution (same as player)
@@ -4085,7 +4036,7 @@ class ChaserEnemy:
                     if min_overlap == overlap_top and self.vy >= 0:
                         self.y = pr.top; self.vy = 0; self.on_ground = True
                         step_dy = 0
-                        stood = pygame.Rect(p.x, pr.top, p.width, p.height) if p.thin else pr
+                        stood = pr
                     elif min_overlap == overlap_bottom and self.vy < 0:
                         self.y = pr.bottom + self.height; self.vy = 0
                         step_dy = 0
@@ -4165,7 +4116,7 @@ class ChaserEnemy:
         if not self.on_ground and self.vy >= 0:
             probe = pygame.Rect(int(self.world_x) - self.width // 2, int(self.y) - self.height,
                                 self.width, self.height + GROUND_SNAP)
-            solids = [r for r in (p.footing(probe) for p in platforms) if r]
+            solids = [p.get_rect() for p in platforms]
             if obstacles:
                 solids += [o.get_rect() for o in obstacles if o.active and o.otype == 'barrier']
             for r in solids:
@@ -4428,6 +4379,14 @@ class ChaserEnemy:
                 self.world_x, self.y = here
             return
         sx = self.world_x - cam_x
+        if self.crushed and self.stunned > 0:
+            feet = int(sx), int(self.y)
+
+            def body(page):
+                with gfx.grown(page, PHANTOM_DRAWN, feet):
+                    self._draw_body(page, cam_x, t)
+            loads.draw_flat(surface, feet, self._flatness(), body)
+            return
         with gfx.grown(surface, PHANTOM_DRAWN, (int(sx), int(self.y))):
             kind, left = self.blast_fx
             if kind and left > 0 and -120 < sx < WIDTH + 120:  # the impact behind it: its body stays readable
@@ -4437,6 +4396,11 @@ class ChaserEnemy:
                 traps.draw_static(surface, int(sx), int(self.y), self.width, self.height, int(t * 60))
             if -120 < sx < WIDTH + 120:
                 self._draw_blaster_hold(surface, sx, t)
+
+    def _flatness(self):
+        """How tall it is drawn under a load, as a share of itself: flat at once, and popping back up at the end."""
+        up = 1 - min(1.0, self.stunned / 14)
+        return 0.24 + 0.05 * math.sin(self.stunned * 0.5) * (1 - up) + 0.9 * up * (2 - up) * (1 - 0.16 * up)
 
     def stun_ring_at(self):
         """Where the ring counting down a blaster stun sits over its head (screen y), and its radius."""
@@ -4489,7 +4453,7 @@ class ChaserEnemy:
             # Stunned blink -- not while it is flung through the air, which is the thing to see, and
             # not while a blaster stack holds it: the cage and the lock are what is to be seen
             tier = self.stack_tier
-            if self.stunned > 0 and tier < 2 and self.stunned % 6 < 3 and self.glide is None: return
+            if self.stunned > 0 and tier < 2 and self.stunned % 6 < 3 and self.glide is None and not self.crushed: return
 
             if looks.phantom() and (tier >= 3 or not self.phase_shift_active):
                 drawn = looks.draw_phantom(self, surface, cam_x, t)
@@ -5331,8 +5295,8 @@ class HeliBomber:
         the highest surface there that is not above their feet.  Their pace, not their speed on this
         one frame: aimed at a dash's, a bomb fell off the screen ahead of them."""
         target_x = player.world_x + player.running_speed() * HeliBomb.FALL_FRAMES
-        tops = [pl.top_at(target_x) for pl in platforms
-                if pl.x <= target_x <= pl.x + pl.width and pl.top_at(target_x) >= player.y - 40]
+        tops = [pl.y for pl in platforms
+                if pl.x <= target_x <= pl.x + pl.width and pl.y >= player.y - 40]
         return target_x, min(tops) if tops else GROUND_Y
 
     def _drop_bomb(self, player, cam_x, sound, particles, platforms=()):
@@ -5430,9 +5394,8 @@ class InfiniteWorldGenerator:
         self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.lasers = []                # laser gates: the street's, from the second district
-        self.flight = 0                 # where the last rail ends: nothing of another's stands in its way
-        self.since_rail = 0             # chunks since the last one
-        self.rail_next = False          # a rail wherever the next will fit: the developer panel's
+        self.loads = []                 # the crates hung over the street (loads.Load)
+        self.load_at = None             # the chunk the last one hangs in
         self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
         self.fixed = None               # a seeded level's own stream (the Daily Run); None as usual
 
@@ -5570,7 +5533,6 @@ class InfiniteWorldGenerator:
     def _generate_chunk(self, chunk_id):
         self.generated_chunks.add(chunk_id)
         self.since_bulkhead += 1
-        self.since_rail += 1
         cs = chunk_id * CHUNK_WIDTH
         diff = self.get_difficulty(chunk_id)
         district = districts.of_chunk(chunk_id)
@@ -5619,7 +5581,7 @@ class InfiniteWorldGenerator:
         rooftops = []
         if chunk_id >= 3 and not breather and gap_span is None and not bulkhead_due and not gate_due:
             chance = ROOFTOP_CHANCE_STACKS if district.ledges else ROOFTOP_CHANCE
-            if self.rng.random() < chance and cs > self.flight:     # not under a rail: one way over the street at a time
+            if self.rng.random() < chance:
                 rooftops = self._rooftops(chunk_id)
 
         if chunk_id < 2 or breather or rooftops or bulkhead_due or gate_due:
@@ -5629,12 +5591,6 @@ class InfiniteWorldGenerator:
             # Sometimes skip elevated platforms entirely (rarely in the Stacks)
             if self.rng.random() < (0.15 if district.ledges else 0.35):
                 num_plats = 0
-            if self.since_rail > RAIL_EVERY_MAX and cs >= RAIL_FROM_M * PX_PER_M:
-                num_plats = 0
-        if num_plats == 0 and chunk_id >= 3 and not (breather or rooftops or bulkhead_due or gate_due or gap_span):
-            pick = self.rng.random()
-            if self.rail_next or cs >= RAIL_FROM_M * PX_PER_M and (pick < RAIL_CHANCE or self.since_rail > RAIL_EVERY_MAX):
-                self._rail(chunk_id, district)
         px = cs + self.rng.randint(150, 300)
         py = GROUND_Y
 
@@ -5649,9 +5605,6 @@ class InfiniteWorldGenerator:
 
             moving = diff > 3 and self.rng.random() < 0.12
             mr = self.rng.randint(20, 40) if moving else 0
-            if px + gap < self.flight:
-                moving, mr = False, 0       # it would rise into the rail...
-                new_y = max(new_y, RAIL_Y + RAIL_SAG + RAIL_OVER_LEDGE)     # ...or a wall on it would stand in the line
             # A ledge the player can walk under must not reach a gap in the
             # ground: standing under it, every jump hits its underside, so the
             # player falls in.  Make it a step instead -- jumped onto, not walked
@@ -5711,30 +5664,29 @@ class InfiniteWorldGenerator:
 
         # === COINS — last, once everything they sit above exists ===
         self._place_coins(chunk_id)
+        self._place_load(chunk_id)
 
-    def _rail(self, chunk_id, district):
-        """A grind rail in its three spans, where the air is clear the whole way: you jump on it."""
-        x = chunk_id * CHUNK_WIDTH + self.rng.randint(40, 110)
-        pace = BASE_SCROLL_SPEED * self.speed_factor * FULL_SPEED_MULT * RAIL_PACE * 60     # px a second along it
-        made, at = [], x
-        for i, seconds in enumerate(RAIL_SPANS_S):
-            made.append(rails.Rail(at, int(seconds * pace), i == 0, i == len(RAIL_SPANS_S) - 1, int(RAIL_LIT_S * pace), chunk_id))
-            at += made[-1].width + int(RAIL_GAP_S * pace)
-        end = made[-1].x + made[-1].width
-        if x - 40 < self.flight or any(p.height < 100 and p.x < end + 40 and p.x + p.width > x - 40 for p in self.platforms):
-            return
-        self.rail_next, self.since_rail, self.flight = False, 0, end + 60
-        for span in made:
-            span.edge, span.accent = district.edge, district.accent
-            for i in range(RAIL_COINS):
-                cx = span.x + span.flat + (span.width - span.flat) * (i + 1) / (RAIL_COINS + 1)
-                self._add_coin(int(cx), int(span.top_at(cx)) - _COIN_Y_ABOVE_SURFACE, chunk_id, 'rail')
-        for a, b in pairwise(made):             # the jump across, drawn in coins
-            left, gap = a.x + a.width, b.x - a.x - a.width
-            for i in range(RAIL_COINS):
-                u = (i + 1) / (RAIL_COINS + 1)
-                self._add_coin(int(left + gap * u), int(RAIL_Y - _COIN_Y_ABOVE_SURFACE - 200 * u * (1 - u)), chunk_id, 'rail')
-        self.platforms.extend(made)
+    def _place_load(self, chunk_id, now=False):
+        """A crate hung over this chunk's street, where the street is whole and bare and the air over it empty.  Its
+        place is read off what is built, with nothing drawn from the level's stream.  *now*: however near the last."""
+        cs = chunk_id * CHUNK_WIDTH
+        if not now and (cs < LOAD_FROM_M * PX_PER_M or self.load_at is not None and chunk_id - self.load_at < LOAD_EVERY):
+            return False
+        half = LOAD_W // 2 + LOAD_CLEAR
+        road = [(p.x, p.x + p.width) for p in self.platforms if p.is_ground]
+        taken = ([(p.x, p.x + p.width) for p in self.platforms if not p.is_ground]
+                 + [(o.get_rect().left, o.get_rect().right) for o in self.obstacles if o.active]
+                 + [(p.x - PAD_COLUMN, p.x + PAD_COLUMN) for p in self.pads] + self.columns + self.gaps
+                 + [(v.x - v.width // 2, v.x + v.width // 2) for v in self.vents] + [g.span for g in self.lasers]
+                 + [(pu.x - 20, pu.x + 20) for pu in self.powerups] + [(ld.left, ld.right) for ld in self.loads])
+        spots = [x for x in range(cs + half, cs + CHUNK_WIDTH - half + 1, 20)
+                 if any(a <= x - half and x + half <= b for a, b in road)
+                 and not any(a < x + half and b > x - half for a, b in taken)]
+        if not spots:
+            return False
+        self.loads.append(loads.Load(spots[len(spots) // 2], chunk_id))
+        self.load_at = chunk_id
+        return True
 
     def _launch_route(self, chunk_id, district):
         """A pad on the street and a run of skyline platforms for it to reach.
@@ -5789,8 +5741,6 @@ class InfiniteWorldGenerator:
             ledge_x = (x - width // 2 - 20 - w) if side < 0 else (x + width // 2 + 20)
             if ledge_x - _COIN_CLEARANCE < chunk_id * CHUNK_WIDTH:
                 continue                    # it would reach back over street already laid with coins
-            if ledge_x < self.flight:
-                continue                    # a rail comes through here, and its coins
             # Clear of the run overhead by a full jump.  Without this a step could
             # come to rest 40px under a skyline platform, where standing on it means
             # hitting your head on every jump.
@@ -5860,7 +5810,7 @@ class InfiniteWorldGenerator:
         # A run may overhang well past its own chunk, so the next chunk's run can
         # start inside it.  Two crossing runs put one run's coins inside the other's
         # platforms, and left a step that appears out of nowhere at head height.
-        taken = [(p.x, p.x + p.width) for p in self.platforms if p.sky]     # and none over a rail's hops
+        taken = [(p.x, p.x + p.width) for p in self.platforms if p.sky]
 
         def clear(left, right):
             c = _COIN_CLEARANCE + 24        # the coin line needs room either side too
@@ -5989,7 +5939,7 @@ class InfiniteWorldGenerator:
         cs = chunk_id * CHUNK_WIDTH
         roofs = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.route),
                        key=lambda p: p.x)
-        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky and not p.rail),
+        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky),
                      key=lambda p: p.x)
         for roof, kind in [(r, 'roof') for r in roofs] + [(r, 'sky') for r in sky]:
             self._line_on(roof, kind, chunk_id)
@@ -6007,16 +5957,14 @@ class InfiniteWorldGenerator:
         n = room // COIN_LINE_SPACING + 1
         x0 = int(plat.x + plat.width / 2 - (n - 1) * COIN_LINE_SPACING / 2)
         for i in range(n):
-            x = x0 + i * COIN_LINE_SPACING
-            self._add_coin(x, int(plat.top_at(x)) - _COIN_Y_ABOVE_SURFACE, chunk_id, kind)
+            self._add_coin(x0 + i * COIN_LINE_SPACING, int(plat.y) - _COIN_Y_ABOVE_SURFACE, chunk_id, kind)
 
     def _coin_free(self, x, y):
-        """Nothing here a coin would sit on top of: another coin, a power-up, or a grind rail's line."""
+        """Nothing here a coin would sit on top of: another coin, or a power-up."""
         return (all((c.x - x) ** 2 + (c.y - y) ** 2 >= COIN_MIN_GAP ** 2
                     for c in self.coins if abs(c.x - x) < COIN_MIN_GAP)
                 and all((pu.x - x) ** 2 + (pu.y - y) ** 2 >= POWERUP_COIN_GAP ** 2
-                        for pu in self.powerups if abs(pu.x - x) < POWERUP_COIN_GAP)
-                and not any(p.rail and p.over(x, 14) and -14 < y - p.top_at(x) < p.height + 14 for p in self.platforms))
+                        for pu in self.powerups if abs(pu.x - x) < POWERUP_COIN_GAP))
 
     def _add_coin(self, x, y, chunk_id, kind='grid'):
         """Every coin comes in through here, and none lands on another or on a power-up."""
@@ -6098,6 +6046,7 @@ class InfiniteWorldGenerator:
         self.lures = [r for r in self.lures if r[1] > cull_x]
         self.keep_clear = [r for r in self.keep_clear if r[1] > cull_x]
         self.lasers = [g for g in self.lasers if g.x + 80 > cull_x]
+        self.loads = [ld for ld in self.loads if ld.right > cull_x]
         self.generated_chunks = {c for c in self.generated_chunks if c * CHUNK_WIDTH + CHUNK_WIDTH > cull_x}
 
     def update_platforms(self, t):
@@ -6250,8 +6199,8 @@ class InfiniteWorldGenerator:
             """
             half = Obstacle.TYPES['barrier']['width'] // 2
             left, right = x - half - _JUMP_CLEARANCE, x + half + _JUMP_CLEARANCE
-            return any(ep.x < right and ep.x + (ep.low if ep.thin else ep.width) > left
-                       for ep in elevated_plats_for_check if not ep.sky or ep.thin and ep.low)
+            return any(ep.x < right and ep.x + ep.width > left
+                       for ep in elevated_plats_for_check if not ep.sky)
 
         def _crowds_a_pad(x):
             """True if a wall at x would block the run onto a pad, or the launch itself."""
@@ -6333,6 +6282,7 @@ class InfiniteWorldGenerator:
         for p in self.pads: p.draw(surface, cam_x, t)
         for o in self.obstacles: o.draw(surface, cam_x, t)
         for g in self.lasers: g.draw(surface, cam_x, t)
+        for ld in self.loads: ld.draw(surface, cam_x, t)
         for c in self.coins: c.draw(surface, cam_x, t)
         for p in self.powerups: p.draw(surface, cam_x, t)
 
@@ -8315,6 +8265,7 @@ class SimCore:
         self.rival = None               # 2v2's second Phantom, the second Phantom seat's to steer
         self.setpiece = None            # [kind, frames of warning left] while one is coming
         self.setpieces_done = set()     # districts whose set piece has been played
+        self.loads_cut = self.loads_landed = 0      # crates brought down, and the times one landed on a Phantom
         self.laser_zaps = 0             # times a laser gate zapped a Phantom
         self.crossfires = 0             # times a Cyber Gun shot or a bomb landed on one
         self.spike_staggers = 0         # times a spike bed sprang on one
@@ -8605,7 +8556,7 @@ class SimCore:
 
     def _trap_solids(self):
         """What a trap can land on or hit: every platform, the street's pieces, and walls."""
-        out = [(pl.get_rect(), pl) for pl in self.world.platforms if not pl.rail]
+        out = [(pl.get_rect(), pl) for pl in self.world.platforms]
         out += [(o.get_rect(), o) for o in self.world.obstacles if o.active and o.otype == 'barrier']
         return out
 
@@ -9006,6 +8957,74 @@ class SimCore:
                 self.particles.emit(gate.x, e.y - e.height // 2, 18, (255, 120, 150),
                                     speed=(2, 7), life=(12, 26), size=(2, 5))
 
+    def _update_loads(self, events):
+        """The crates over the street: a runner's shot or dash through the cord brings one down.  It lands on whichever
+        Phantom is under it, once each, as it passes: flattened, and the runner who cut it is paid.  One hunted in a
+        Reversal is its runner's to strike, and a person's goes through on its dash, as with the gates.  On the street it
+        breaks up, and is in nobody's way."""
+        was, runners = self.seat, [s for s in self.runners if not s.out]
+        for ld in list(self.world.loads):
+            prey = [e for e in self.phantoms() if e.active and not e.buried and e.fleeing <= 0 and e.steady <= 0]
+            if ld.fell is None:
+                for seat in runners:
+                    if ld.cut_by(seat.player, seat.ran_from):
+                        ld.by, ld.fell, ld.ripe = seat, 0, False
+                        self.loads_cut += 1
+                        self.sound.play('static_click')
+                        self.particles.emit(ld.x, seat.player.y - 30, 12, loads.AMBER, speed=(2, 7), life=(8, 18), size=(1, 3))
+                        break
+                else:
+                    ld.ripe = any(ld.shot_lands(s.player, e) and s.player.shot_ready
+                                  or ld.dash_lands(s.player, e) and s.player.can_dash and s.player.dash_cooldown <= 0
+                                  for s in runners for e in prey if not e.is_echo)
+                continue
+            ld.fell += 1
+            if ld.on is not None:
+                if ld.on.stunned <= LOAD_HEAVE or ld.on.crushed == 0:   # it heaves it off, or something freed it
+                    self._break_load(ld)
+                continue
+            box = ld.reach()
+            for e in prey:
+                body = pygame.Rect(int(e.world_x) - e.width // 2, int(e.y) - e.height, e.width, e.height)
+                if e.eid not in ld.crushed and not (e.pouncing and e.pilot is not None) and body.colliderect(box):
+                    ld.crushed.add(e.eid)
+                    if not e.is_echo:
+                        ld.on, e.world_x = e, min(ld.right - e.width, max(ld.left + e.width, e.world_x))    # beaten down under it
+                    self.seat = ld.by if ld.by in events else was
+                    self._crush(e, events[self.seat])
+            if ld.landed:
+                if ld.on is None:
+                    self._break_load(ld)
+                self.sound.play('explosion')
+                for angles in ((180, 215), (325, 360)):         # the dust it throws out either side, along the street
+                    self.particles.emit(ld.x, GROUND_Y - 6, 16, (190, 176, 168), speed=(4, 11), life=(12, 26), size=(2, 6),
+                                        angles=angles, gravity=0.05)
+                self.particles.emit(ld.x, GROUND_Y - 30, 16, loads.AMBER, speed=(3, 9), life=(10, 22), size=(1, 4), angles=(200, 340))
+        self.seat = was
+
+    def _break_load(self, ld):
+        self.world.loads.remove(ld)
+        self.rubble.append(shatter.Rubble.from_load(ld.left, ld.right, LOAD_H, seed=self.loads_cut))
+        self.sound.play('smash')
+
+    def _crush(self, e, events):
+        """A crate has come down on *e*: flattened under it for LOAD_STUN, and the runner has its style and its coins."""
+        if e.is_echo:
+            e.life = 0
+        else:
+            given = e.stun(LOAD_STUN, weaken=False)
+            e.stun_count += 1
+            e.crushed = given
+            e.telegraph, e.telegraph_timer, e.speed = None, 0, e.base_speed
+            e.vx, e.vy = 0.0, max(e.vy, DOWNDRAFT_SLAM_VY)
+        self.loads_landed += 1
+        self.player.coins += LOAD_COINS
+        self._feed_combo(COMBO_STYLE_LOAD, events)
+        events['crossfire'] = 'load'
+        self.sound.play('enemy_hit')
+        self.sound.play('coin')
+        self.particles.emit(e.world_x, GROUND_Y - 20, 22, NEON_YELLOW, speed=(4, 11), life=(14, 30), size=(2, 5), angles=(200, 340))
+
     def _crossfire(self, events):
         """The city's guns hit whoever is in the way: a Cyber Gun shot that reaches a Phantom, or a
         bomb that goes off on one, stuns it, and the runner it was meant for has the style.  One
@@ -9189,7 +9208,7 @@ class SimCore:
         return {'died': False, 'district': None, 'district_reward': None, 'perfect': False, 'setpiece': None,
                 'adrenaline': False, 'trap': None, 'jammed': None, 'trap_payout': 0,
                 'super': None,     # 'reversal', 'banished' or 'escaped'
-                'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom ('spikes', 'vent')
+                'crossfire': None, # 'gun' or 'bomb': one of the city's landed on a Phantom ('spikes', 'vent', 'load')
                 'phase': None,     # a Phase Shift's 'mark', 'erupt', and then 'caught' or 'dodged'
                 'shield': None,    # the shield took a hit: 'broke', or 'blast' on the Phantom's catch
                 'blaster': None,   # a runner's shot landed on the Phantom: 'counter', 'point_blank' or 'flinch'
@@ -9246,6 +9265,7 @@ class SimCore:
                 if k < len(bodies):
                     bodies[k].pilot = hands.Pad.read(keys, seat.keys)
                 seat.keys = keys
+        self._update_loads(events)          # before a shot can reach the Phantom: the cord stands between them
         self._chase(events)
         for seat in runners:
             self.seat = seat
@@ -9392,8 +9412,6 @@ class SimCore:
                 continue
             # Check solid platforms
             for plat in self.world.platforms:
-                if plat.thin:
-                    continue            # shots pass through a rail, as you do
                 plat_r = pygame.Rect(plat.x, plat.y, plat.width, plat.height)
                 if fb_r.colliderect(plat_r):
                     fb.active = False
@@ -9444,7 +9462,7 @@ class SimCore:
                     coin.collected = True; self.player.coins += 1
                     self.player.coins_collected += 1
                     # In the air over a gap, or in the flight off a pad, a coin is style
-                    air = not self.player.on_ground and (coin.kind in ('trail', 'rail') or self.player.pad_flight)
+                    air = not self.player.on_ground and (coin.kind == 'trail' or self.player.pad_flight)
                     worth = MAGNET_COMBO_MULT if self.player.magnet_timer > 0 else 1   # the magnet: each counts more
                     self._feed_combo((COMBO_STYLE_AIR if air else 1) * worth, events)
                     self.player.coin_points += COIN_POINTS * combo_multiplier(self.player.combo)
@@ -9715,7 +9733,7 @@ class SimCore:
     def _ground_under(self, x, y):
         """The top of the ground under the point (*x*, *y*): the highest platform top at or below
         it, or None over a pit."""
-        tops = [p.top_at(x) for p in self.world.platforms if p.x <= x <= p.x + p.width and p.top_at(x) >= y - 12]
+        tops = [p.y for p in self.world.platforms if p.x <= x <= p.x + p.width and p.y >= y - 12]
         return min(tops) if tops else None
 
     def phantoms(self):
@@ -11673,6 +11691,8 @@ class Game:
             # each stack says it again, bigger, and holds the world longer: the lock longest, with a flash
             self._crossfire_at = (what, self.game_time)
             self._crossfire_stack = stack
+            if what == 'load':
+                self._hitstop = max(self._hitstop, HITSTOP_LOAD)
             tier = min(max(stack, 1), len(BLASTER_STACK_HITSTOP))
             self._hitstop = max(self._hitstop, BLASTER_STACK_HITSTOP[tier - 1] if stack else HITSTOP_STUN)
             if stack >= BLASTER_LOCK_STACK:
@@ -11686,7 +11706,7 @@ class Game:
 
     BLASTER_WORDS: ClassVar[dict] = {'counter': "COUNTER!", 'point_blank': "POINT BLANK!"}
     EVENT_WORDS: ClassVar[dict] = {'crossfire': "CROSSFIRE!", 'shield': "SHIELD BLAST!", 'spikes': "SPIKED!",
-                                   'vent': "DOWNDRAFT!", 'slip': "SLIPPED!"}
+                                   'vent': "DOWNDRAFT!", 'slip': "SLIPPED!", 'load': f"CRUSHED!  +{LOAD_COINS} COINS"}
 
     def _stamp_clear(self):
         """The runner and the Phantoms on the screen, as screen rects: what a stamped word keeps off."""
@@ -11733,6 +11753,8 @@ class Game:
         if said[0] in self.BLASTER_WORDS and e.stack_tier:      # over the ring that counts the stun down
             ring_y, r = e.stun_ring_at()
             bottom = int(e.y - (e.y - ring_y + r) * PHANTOM_DRAWN) - 8 - int(age * 30)
+        if kind == 'load':                      # over the crate that is on it
+            bottom = GROUND_Y - LOAD_H - 34 - int(age * 30)
         self._stamp(kind, word, px, age, alpha, int(e.world_x - self.camera.get_x()), bottom, colour)
 
     def _super_said(self):
@@ -11860,14 +11882,15 @@ class Game:
     # thing retires its tip for good.  The jump comes first, from the first frame: the
     # moves for a Phantom close behind wait for it, and the trap, two buttons and an aim,
     # for the dash as well.
-    TIP_AFTER: ClassVar[dict] = {'double_jump': {'jump'}, 'dash': {'jump'}, 'shoot': {'jump'}, 'holdback': {'jump'},
+    TIP_AFTER: ClassVar[dict] = {'load': {'jump'}, 'double_jump': {'jump'}, 'dash': {'jump'}, 'shoot': {'jump'}, 'holdback': {'jump'},
                                  'perfect': {'dash'}, 'trap': {'jump', 'dash'}}
-    TIP_ORDER = ('vent', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'hunt', 'reversal', 'trap',
+    TIP_ORDER = ('vent', 'load', 'jump', 'dash', 'shoot', 'double_jump', 'hover', 'perfect', 'hunt', 'reversal', 'trap',
                  'holdback')
     TIP_TEXT: ClassVar[dict] = {   # tip: (the action whose key is shown, what to do with it)
         'jump': ('jump', "JUMP"),
         'vent': ('jump', "HOLD TO RIDE IT UP"),
         'double_jump': ('jump', "AGAIN IN MID-AIR"),
+        'load': ('shoot', "SHOOT THE CORD: DROP IT ON THE PHANTOM"),
         'dash': ('dash', "DASH THROUGH"),
         'shoot': ('shoot', "STUN IT"),
         'holdback': ('holdback', "HOLD TO EASE OFF: DON'T OVERSHOOT"),
@@ -11912,6 +11935,8 @@ class Game:
             self._retire_tip('shoot')
         if p.lifting:
             self._retire_tip('vent')
+        if self.sim.loads_cut:
+            self._retire_tip('load')
         if p.jetting:
             self._retire_tip('hover')
         if len(self.tips_done) >= len(self.TIP_ORDER):
@@ -11969,6 +11994,9 @@ class Game:
             return False
         if tip == 'vent':
             return bool(p.lift) and not p.lifting
+        if tip == 'load':               # the cord just behind, or about to be, with the Phantom coming after
+            return (p.shot_ready and 0 < behind < 700
+                    and any(ld.fell is None and -260 < p.world_x - ld.x < 200 for ld in self.world.loads))
         if tip == 'jump':
             return p.on_ground
         if tip == 'holdback':
@@ -12048,11 +12076,11 @@ class Game:
         body_top, body_bottom = p.y - p.height, p.y
         nearest = horizon
         rects = [o.get_rect() for o in self.world.obstacles if o.active]
-        rects += [pl.get_rect() for pl in self.world.platforms if not pl.thin]
+        rects += [pl.get_rect() for pl in self.world.platforms]
         for r in rects:
             if front <= r.left < front + nearest and r.bottom > body_top + 1 and r.top < body_bottom - 1:
                 nearest = r.left - front
-        footing = [pl for pl in self.world.platforms if abs(pl.top_at(p.world_x) - p.y) <= 12]
+        footing = [pl for pl in self.world.platforms if abs(pl.y - p.y) <= 12]
         for d in range(20, int(nearest), 20):
             x = p.world_x + d
             if not any(pl.x <= x <= pl.x + pl.width for pl in footing):
@@ -12597,12 +12625,12 @@ class Game:
         sim = self.sim
         if what == 'LASER GATE':
             sim.world.lasers.append(LaserGate(sim.player.world_x + devmode.GATE_AHEAD, sim.frame))
+        elif what == 'LOAD':
+            sim.world.loads.append(loads.Load(sim.player.world_x + devmode.GATE_AHEAD))
         elif what == 'CYBER GUN':
             sim.cyber_gun.active, sim.cyber_gun.appear_time = False, sim.game_time
         elif what == 'HELI BOMBER':
             sim.heli_bomber.active, sim.heli_bomber.appear_time = False, sim.game_time
-        elif what == 'GRIND RAIL':
-            sim.world.rail_next = True              # on the next street built with room for one
         else:
             ability = what.lower().replace(' burst', '').replace(' ', '_')
             sim.enemy.telegraph, sim.enemy.telegraph_timer = None, 0
@@ -14816,6 +14844,7 @@ class Game:
         self._draw_challenge_ghost(cam_x)
         if self.enemy and not self._phantom_hidden(): self.enemy.draw(screen, cam_x, t)
         if self.sim.echo is not None: self.sim.echo.draw(screen, cam_x, t)
+        for ld in self.world.loads: ld.draw_falling(screen, cam_x)
         if self.cyber_gun: self.cyber_gun.draw(screen, cam_x, t)
         if self.heli_bomber: self.heli_bomber.draw(screen, cam_x, t)
         # The blink and the flashes are the run's, and fade as it steps: drawn over a held
@@ -15582,6 +15611,9 @@ class Game:
                 "  Hold back on the strip lit before it and it powers down until you are past. Reach",
                 "  it armed and it costs a pip, or dash through. It re-arms behind you: a Phantom",
                 f"  that runs into it is zapped for {LASER_GATE_STAGGER / 60:g} s.",
+                f"LOAD  (a crate on an amber cord, from {LOAD_FROM_M} m) — Shoot the cord once you are past it, or dash through",
+                f"  it, and the crate comes down {LOAD_FALL_FRAMES / 60:g} s later. A Phantom under it is flattened for {LOAD_STUN / 60:g} s",
+                f"  and pays {LOAD_COINS} coins. The cord burns white when a cut would land.",
                 "BULKHEAD  (amber, cracked, four steps up to a ledge) — Every so often one stands",
                 "  across the street. Climb it for the coins over its steps and the gold charge cell",
                 f"  on its ledge (+{BULKHEAD_SURGE} on the Reversal's meter), or press B for Breakthrough",

@@ -62,6 +62,7 @@ TOOK = {'phantom': ("CAUGHT IT", "CAUGHT"), 'phantom_shot': ("SHOT IT", "SHOT"),
 STUNNED = {'perfect': ("ITS PERFECT DASH", "PERFECT DASH", "ITS DASH WAS READY. SHOOT FROM CLOSE BEHIND, OR USE STEALTH"),
            'shot': ("IT SHOT YOU", "ITS SHOT", "JUMP AS IT TAKES AIM"),
            'trap': ("ITS TRAP", "ITS TRAP", "JUMP OVER THE TRAP IT DROPS"),
+           'load': ("THE CRATE IT DROPPED", "CRATE", "HANG BACK FROM A CRATE WHEN ITS CORD BURNS WHITE, OR DASH UNDER IT"),
            'gate': ("LASER GATE", "LASER GATE", "HOLD BACK ON A LASER GATE'S STRIP, OR DASH THROUGH IT"),
            'rubble': ("BULKHEAD RUBBLE", "RUBBLE", "DOUBLE JUMP THE RUBBLE WHERE IT BREAKS A BULKHEAD"),
            'spikes': ("SPIKES", "SPIKES", "JUMP THE SPIKES"),
@@ -552,6 +553,8 @@ def build_hunt(pa):
                     e.draw(screen, cam_x, t)
             finally:
                 e.stealth_alpha, e.stunned = alpha, stunned
+            for ld in sim.world.loads:
+                ld.draw_falling(screen, cam_x)
             tumbling = self._tick - self._hurt < TUMBLE_FRAMES
             if self.sim.rules.over:
                 pass                                # it has come apart (_draw_wrecks)

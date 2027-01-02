@@ -114,6 +114,7 @@ AMBUSH_AHEAD_PX = 760           # the ambush: it reappears this far ahead, comin
 SPLIT_FRAMES = 480              # the split: a second Phantom chases for 8 s
 PERFECT_READY_FRAMES = 30       # only a dash held in reserve this long: firing it the moment it recharges is spam
 FIREBALL_COOLDOWN_MAX = 150     # Neural Blaster from level 2: each charge comes back in 2.5 s
+FIREBALL_SPEED = 14             # px a frame along the street, whichever way it flies
 FIREBALL_STUN = 90              # frames an earned shot stuns the Phantom, from level 2
 # A shot stuns only when it is earned (tests/test_blaster.py): POINT BLANK, the Phantom this close
 # behind the runner as it lands, or a COUNTER, landed on its wind-up from any range.  Otherwise it
@@ -573,7 +574,7 @@ LASER_GATE_FROM_DISTRICT = 1    # from the second district, The Stacks (a run's 
 # A chunk's chance of one, where its run-up fits (a gate is only planned where it does); its
 # spot is picked from every LASER_GATE_SPOT_STEP px that fits.  Set to keep the gates as frequent
 # (~9% of eligible chunks, tests/test_laser_gate.py) as they were before the trigger zone.
-LASER_GATE_CHANCE = 0.34
+LASER_GATE_CHANCE = 0.2
 LASER_GATE_SPOT_STEP = 10
 LASER_GATE_DAMAGE = 1
 LASER_GATE_STAGGER = 75         # a Phantom that runs into a live beam is zapped this long
@@ -642,29 +643,23 @@ PHANTOM_DRAWN = 1.2
 PX_PER_M = 50
 # Route choices.  Now and then a run of rooftops over clear street: a dense line of coins
 # up top, with gaps to fall through (and lose the combo); nothing on the street below.
-ROOFTOP_CHANCE = 0.27          # a chunk's chance of a rooftop run...
-ROOFTOP_CHANCE_STACKS = 0.6     # ...in a district of rooftops
-# ---- the middle of the street (rails.py) --------------------------------------------------
-# Counted over three two-minute runs, 43% of the time there was no platform on the screen below the skyline, for up to
-# 13 s at a stretch (Aman, 2 January: "empty, flat").  Decks and cargo haulers stood there for a day and were taken out:
-# they only carried you the way you were already going, at the pace you already had.  A grind rail gives what the street
-# does not: it is faster than on foot, its gaps are jumped, and it throws you off its end.  Its lengths are times at full
-# pace, so it lasts as long however fast the street is.
-RAIL_FROM_M = 300               # none before: the first street is for the jump, the dash and the Phantom
-RAIL_CHANCE = 0.85
-RAIL_EVERY_MAX = 8              # chunks without one, and the next keeps its ledges off for it (11 s at full pace)
-RAIL_Y, RAIL_SAG = 396, 22      # its clamps, clear over every ledge, and how far the line hangs between them
-RAIL_FOOT, RAIL_LIP = 84, 56    # it starts this far over the street, one jump, and is level this far...
-RAIL_CLIMB_W = 280              # ...then climbs to its first clamp by here
-THIN_STEP_PX = 12               # feet no more than this under it are on it; any lower and they pass through
-RAIL_OVER_LEDGE = 90            # a ledge under it is this far below: a wall on the ledge, and air over that
-RAIL_PACE = 1.3                 # of the rider's own pace...
-RAIL_EASE_ON_S, RAIL_EASE_OFF_S = 0.25, 0.6     # ...eased in, and out again once they are back on their feet
-RAIL_SPANS_S = (1.25, 0.9, 1.0) # how long each span of it is ridden
-RAIL_GAP_S = 0.3                # ...and each gap between two: a jump, with this much again to spare
-RAIL_LIT_S = 0.3                # the end of a span is lit this long before it: jump now
-RAIL_FLING = -18.5              # off its last end you are thrown up, and come down far along
-RAIL_COINS = 2                  # on each span, and over each gap
+ROOFTOP_CHANCE = 0.2           # a chunk's chance of a rooftop run...
+ROOFTOP_CHANCE_STACKS = 0.45    # ...in a district of rooftops
+# ---- loads (loads.py) ---------------------------------------------------------------------
+# A crate hung over the street on a cord.  Shoot the cord or dash through it and the crate comes down on the Phantom,
+# if it is under it.  Decks, cargo haulers and grind rails stood here first and were taken out (Aman, 2 January): each
+# was one more way to go where you were already going, and did nothing to the chase.  This one is aimed at the Phantom,
+# with moves you already have.  It hangs clear over every jump's head, and blocks nobody.
+LOAD_FROM_M = 100               # the first may hang here: half of all runs are over by 400 m
+LOAD_EVERY = 6                  # chunks from one to the next, at the least (a chunk is 16 m)
+LOAD_W, LOAD_H = 200, 92
+LOAD_SPLASH = 40                # as it breaks on the street it still takes a Phantom this near either side
+LOAD_BOTTOM_Y = 262             # its underside, hanging
+LOAD_FALL_FRAMES = 18           # cut to the street.  The Phantom runs about 160 px in it, and is mostly 100 to 300 px behind
+LOAD_CLEAR = 60                 # no wall, pit or ledge this near either side of where it lands
+LOAD_STUN = 90                  # under one, it is flattened this long: as long as an earned shot's stun...
+LOAD_HEAVE = 14                 # ...and throws the crate off it, in pieces, over the last of that
+LOAD_COINS = 10                 # ...and pays this
 # ---- the way up -------------------------------------------------------------------------
 # A jump clears about 140 px, so every platform the generator makes has to sit within
 # ~98 px of the last one: the whole level lived in a 196 px band of a 720 px screen and
@@ -762,6 +757,7 @@ COMBO_STYLE_CROSSFIRE = 3       # a Cyber Gun shot or a bomb got out of the way 
 COMBO_STYLE_COUNTER = 5         # a blaster shot landed on the Phantom's wind-up: as a perfect dash
 COMBO_STYLE_POINT_BLANK = 3     # ...or with it right behind
 COMBO_STYLE_SLIP = 3            # a Phase Shift's eruption got out of the way of
+COMBO_STYLE_LOAD = 8            # a crate dropped on the Phantom: the biggest, as the hardest to time
 COMBO_STYLE_DOWNDRAFT = 3       # a vent ridden out that slams the Phantom following you up it
 # Each new tier also refills the trap at once (SimCore._feed_combo); TRAP_COOLDOWN stays the floor.
 
@@ -789,6 +785,7 @@ TENSION_FALL = 0.012              # ...and ebbs away slower, so it lingers after
 HITSTOP_HURT = 6                 # you are hit
 HITSTOP_STUN = 4                 # you stun the Phantom
 HITSTOP_PERFECT = 8              # a perfect dash
+HITSTOP_LOAD = 12                # a crate comes down on the Phantom
 HITSTOP_SMASH = 5                # you smash a bulkhead
 BLASTER_STACK_HITSTOP = (HITSTOP_STUN, 8, 13)   # a blaster stun, then each stack on it: the lock holds longest
 DEATH_MOMENT_FRAMES = 36         # the death moment, before the result card (0.6 s)

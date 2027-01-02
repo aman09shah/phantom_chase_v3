@@ -256,7 +256,7 @@ class ArchetypePlayer:
 def _ground_below(sim, player):
     """Is there anything under the runner's feet to come down on?"""
     x = player.world_x
-    return any(p.x <= x <= p.x + p.width and p.top_at(x) >= player.y - 1 for p in sim.world.platforms)
+    return any(p.x <= x <= p.x + p.width and p.y >= player.y - 1 for p in sim.world.platforms)
 
 
 def make_player(family, seed):

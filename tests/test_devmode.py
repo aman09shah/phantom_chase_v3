@@ -199,13 +199,3 @@ def test_the_tag_is_drawn_in_the_run_while_god_mode_is_on(run):
     assert _tag_corner(run) == 0
     run.dev['god'] = True
     assert _tag_corner(run) > 30
-
-
-def test_spawning_a_grind_rail_lays_one_at_the_start_of_a_run(run):
-    """Nobody should have to run to where they begin to try one."""
-    run.dev['spawn'] = devmode.SPAWNS.index('GRIND RAIL')
-    run._dev_spawn()
-    world = run.sim.world
-    for chunk in range(max(world.generated_chunks) + 1, max(world.generated_chunks) + 40):
-        world.generate_chunk(chunk)
-    assert any(p.rail and p.x < game.RAIL_FROM_M * game.PX_PER_M for p in world.platforms)

@@ -33,6 +33,7 @@ STYLES = {
     'crossfire': ((255, 100, 0), 'crosshair'),
     'shield': ((255, 255, 255), 'shield'),        # the shield's blue is lost on a day sky
     'spikes': ((255, 90, 120), 'spike'),          # the spikes' own current
+    'load': ((255, 170, 40), 'crate'),            # a load's amber
     'vent': ((70, 140, 255), 'vent'),             # a vent's blue, deep enough to read on its white
     'counter': ((0, 255, 255), 'counter'),
     'point_blank': ((0, 255, 255), 'bullseye'),
@@ -63,6 +64,14 @@ def _vent(surf, c, x, y, s, colour):
         gfx.rect(surf, colour, (ax - s * 0.1, y - s * 0.5, s * 0.2, s * 0.5))
         gfx.polygon(surf, colour, [(ax - s * 0.3, y), (ax + s * 0.3, y), (ax, y + s * 0.42)])
     gfx.rect(surf, SHINE, (x - s * 0.6, y + s * 0.5, s * 1.2, max(2, s * 0.1)))
+
+
+def _crate(surf, c, x, y, s, colour):
+    gfx.rect(surf, colour, (x - s * .5, y - s * .55, s, s * .6))                # a crate, and what is under it
+    gfx.rect(surf, EDGE, (x - s * .5, y - s * .55, s, s * .6), 2)
+    for dx in (-.2, .2):
+        gfx.line(surf, EDGE, (x + dx * s, y - s * .5), (x + dx * s, y), 2)
+    gfx.line(surf, SHINE, (x - s * .62, y + s * .3), (x + s * .62, y + s * .3), max(2, int(s * .16)))
 
 
 def _crosshair(surf, c, x, y, s, colour):
@@ -127,7 +136,7 @@ def _slip(surf, c, x, y, s, colour):
     gfx.polygon(surf, SHINE, [tip, (x + s * 0.3, y + s * 0.2), (x + s * 0.4, y + s * 0.6)])
 
 
-PAINTERS = {'slip': _slip, 'spike': _spike, 'vent': _vent, 'crosshair': _crosshair, 'bullseye': _bullseye,
+PAINTERS = {'crate': _crate, 'slip': _slip, 'spike': _spike, 'vent': _vent, 'crosshair': _crosshair, 'bullseye': _bullseye,
             'counter': _counter, 'bolt': _bolt, 'shield': _shield, 'shield_cracked': _shield_cracked,
             'chevrons': _chevrons}
 

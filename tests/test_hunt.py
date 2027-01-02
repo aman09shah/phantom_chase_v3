@@ -147,6 +147,14 @@ def _trap(sim):
     return [(set(), set())] * 20
 
 
+def _load(sim):
+    e, _ = _put(sim, 700)
+    ld = game.loads.Load(e.world_x + 120)
+    ld.fell, ld.by = 0, sim.seats[1]
+    sim.world.loads = [ld]
+    return [(set(), set())] * 24
+
+
 def _gate(sim):
     e, _ = _put(sim, 700)
     sim.world.lasers = [game.LaserGate(e.world_x + 30)]
@@ -207,7 +215,7 @@ def _shield(sim):
 
 
 @pytest.mark.parametrize('why, scene', (
-    ('perfect', _perfect), ('shot', _shot), ('trap', _trap), ('gate', _gate), ('rubble', _rubble),
+    ('load', _load), ('perfect', _perfect), ('shot', _shot), ('trap', _trap), ('gate', _gate), ('rubble', _rubble),
     ('spikes', _spikes), ('downdraft', _downdraft), ('gun', _gun), ('bomb', _bomb),
     ('reversal', _reversal), ('shield', _shield)))
 def test_whatever_stuns_the_phantom_in_a_chase_stuns_you_and_is_named(why, scene):
@@ -897,7 +905,7 @@ def test_a_shot_from_too_far_to_stun_is_a_flinch_and_is_not_called_a_stun():
 def test_every_hunt_meets_the_whole_of_what_the_city_brings():
     """It came in where a chase's does, from 300 m on, and a good hunt is over by then: no gate, gun or bomb."""
     met = Counter()
-    for seed in range(11, 16):              # over 24 hunts: a gate in 23, spikes in 13
+    for seed in range(1, 6):
         sim = make_sim()
         sim.rules = hunt.HuntRules('normal', seed)
         sim.reset(seed=seed, seats=[Seat(Seat.PHANTOM), Seat(Seat.RUNNER, {})])
@@ -914,7 +922,7 @@ def test_every_hunt_meets_the_whole_of_what_the_city_brings():
         met['gate'] += bool(gates)
         met['spikes'] += spikes
         met['long'] += sim.rules.frames > 35 * FPS
-    assert met['long'] >= 2 and met['gate'] >= 3 and met['spikes'] >= 2, met
+    assert met['long'] >= 2 and met['gate'] >= 3 and met['spikes'] >= 3, met
 
 
 def _shot_at_the_droid(sim, gap):

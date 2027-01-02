@@ -44,11 +44,10 @@ def gap_distance(player, platforms, horizon=HORIZON, step=PROBE_STEP):
     x = player.world_x
     rects = [r for r in _rects_ahead(platforms, x, x + horizon)
              if player.y - FOOTING_ABOVE <= r.top <= player.y + FOOTING_BELOW]
-    ramps = [p for p in platforms if p.rail and p.over(x) and abs(p.top_at(x) - player.y) < FOOTING_ABOVE]
     d = step
     while d <= horizon:
         probe = x + d
-        if not any(r.left <= probe <= r.right for r in rects) and not any(p.over(probe) for p in ramps):
+        if not any(r.left <= probe <= r.right for r in rects):
             return d
         d += step
     return horizon
@@ -63,7 +62,7 @@ def wall_distance(player, platforms, obstacles, horizon=HORIZON):
     front = player.world_x + player.width / 2
     body_top, body_bottom = player.y - player.height, player.y
     best = horizon
-    blockers = _rects_ahead([p for p in platforms if not p.thin], front, front + horizon)
+    blockers = _rects_ahead(platforms, front, front + horizon)
     blockers += _rects_ahead([o for o in obstacles if o.active and o.otype in ("barrier", "hazard")],
                              front, front + horizon)
     for r in blockers:

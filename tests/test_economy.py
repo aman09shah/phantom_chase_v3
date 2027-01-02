@@ -48,11 +48,12 @@ def test_each_further_level_costs_about_twice_the_last():
     assert 1.8 <= tuning.SHOP_PRICE_GROWTH <= 2.2
 
 
-def test_the_whole_upgrade_set_takes_twenty_five_to_thirty_five_runs():
+def test_the_whole_upgrade_set_takes_about_twenty_five_to_thirty_five_runs():
     """The gentler price Aman chose for a new player's sake: some 30 of Aman's runs, where the
-    review's x2.5 would have made it about 37 and the shop of 23 October aimed at 40-60."""
+    review's x2.5 would have made it about 37 and the shop of 23 October aimed at 40-60.
+    The Revival Potion's levels (8,400 coins) left the set on 2 January and are bought one at a time."""
     total = sum(sum(prices) for prices in _lines().values())
-    assert 25 <= total / RUN <= 35
+    assert 24 <= total / RUN <= 35
 
 
 def test_a_new_player_can_still_buy_a_first_level_within_a_few_runs():
@@ -75,8 +76,7 @@ def test_a_versus_player_keeps_their_own_colour():
 def test_a_save_keeps_every_level_and_every_coin_it_had(tmp_path, monkeypatch):
     """Levels bought at the old prices stay bought: nothing refunded, nothing taken.  The dash
     and blaster gained a starter level 1 since, so theirs read one up (tests/test_new_player.py)."""
-    owned = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "revival_potion": 3,
-             "magnet_upgrade": 1}
+    owned = {"shoot": 3, "dash": 3, "double_jump": 1, "armor_level": 4, "magnet_upgrade": 1}
     now = {**owned, "shoot": 4, "dash": 4, "trap": 1}
     save = tmp_path / "rich.json"
     save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True, "total_coins": 1234,

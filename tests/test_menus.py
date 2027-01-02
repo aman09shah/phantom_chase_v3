@@ -147,7 +147,7 @@ def test_the_save_is_written_atomically(g):
 # ---- continue ----------------------------------------------------------------
 
 def test_revival_potions_start_a_run_with_revive_tokens(g):
-    g.owned_abilities["revival_potion"] = 2
+    g.owned_abilities["consumables"] = {"revival_potion": 2}
     g.start_game()
     assert g.revives == 2
 

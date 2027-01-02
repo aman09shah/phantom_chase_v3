@@ -14,7 +14,7 @@ loadout cannot use are left out: a player with no Phase Dash is not told its coo
 import collections
 
 from phantom_chase.tuning import (ARMOR_PIPS_PER_LEVEL, BLASTER_CHARGES_BY_LEVEL, COIN_PICKUP_RADIUS,
-                                  COIN_PICKUP_RADIUS_UPGRADED, DASH_AERO_LEVEL, DASH_WALL_BREAK_LEVEL,
+                                  COIN_PICKUP_RADIUS_UPGRADED, CONSUMABLE_MAX_STOCK, DASH_AERO_LEVEL, DASH_WALL_BREAK_LEVEL,
                                   DASH_COOLDOWN_BY_LEVEL, FIREBALL_COOLDOWN_BY_LEVEL,
                                   FIREBALL_STUN_BY_LEVEL, MAGNET_PULL_RADIUS,
                                   MAGNET_PULL_RADIUS_UPGRADED, PLAYER_PIPS, TRAP_COOLDOWN_BY_LEVEL,
@@ -38,7 +38,7 @@ FULL = {
     'TRAP JAM': max(TRAP_JAM_BY_LEVEL),
     'AERO DASH': 1, 'WALL BREAKER': 1, 'DOUBLE JUMP': 1,
     'JET FUEL': jet_fuel_frames(99),
-    'REVIVE TOKENS': 4,
+    'REVIVES': CONSUMABLE_MAX_STOCK,
     'COIN PICKUP': COIN_PICKUP_RADIUS_UPGRADED,
     'COIN MAGNET': MAGNET_PULL_RADIUS_UPGRADED,
 }
@@ -95,7 +95,7 @@ def stats(abilities):
         out.append(Stat('TRAP RECHARGE', recharge, _seconds(recharge), False))
         out.append(Stat('TRAP JAM', jam, _seconds(jam), True))
     revives = int(abilities.get('revival_potion', 0) or 0)
-    out.append(Stat('REVIVE TOKENS', revives, str(revives), True))
+    out.append(Stat('REVIVES', revives, str(revives), True))
     out.append(Stat('COIN PICKUP', COIN_PICKUP_RADIUS_UPGRADED if magnet else COIN_PICKUP_RADIUS,
                     f"{COIN_PICKUP_RADIUS_UPGRADED if magnet else COIN_PICKUP_RADIUS} px", True))
     out.append(Stat('COIN MAGNET', MAGNET_PULL_RADIUS_UPGRADED if magnet else MAGNET_PULL_RADIUS,

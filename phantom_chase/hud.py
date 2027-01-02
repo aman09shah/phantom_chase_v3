@@ -36,7 +36,7 @@ from phantom_chase import coin_art
 from phantom_chase import draw as gfx
 from phantom_chase.render import text_surface
 from phantom_chase.screen import FPS, WIDTH
-from phantom_chase.hardlight import HEAL, USE
+from phantom_chase.hardlight import HEAL, POWERUPS, USE
 from phantom_chase.trap import COLOUR as trap_colour
 from phantom_chase.tuning import (
     HELI_DRIFT_PX,
@@ -67,8 +67,8 @@ TRAP_COLOUR = trap_colour
 JET_COLOUR, JET_LOW_COLOUR, JET_EMPTY = (70, 215, 255), (255, 170, 40), (255, 70, 80)
 # The blaster's ammo: each skin's colours and its round, drawn on its cells (AMMO_SKINS, below)
 AMMO_COLOUR, AMMO_CORE, AMMO_DIM = (255, 50, 215), (60, 240, 255), (170, 40, 150)     # the Neural Bolt's
-# A power-up is amber on the street and in its chip, told by its picture; the city's guns are red
-EFFECT_COLOUR = {**dict.fromkeys(('shield', 'speed', 'magnet', 'jam'), USE), 'bomb': NEON_RED, 'gun': NEON_RED}
+# A power-up's chip is the colour its capsule was on the street; the city's guns are red
+EFFECT_COLOUR = {**POWERUPS, 'jam': USE, 'bomb': NEON_RED, 'gun': NEON_RED}
 
 # Nothing on the right reaches left of this above HELI_BOTTOM, or it covers the heli bomber
 HELI_CLEAR_X = HELI_SCREEN_X + HELI_DRIFT_PX + HUD_HELI_MARGIN_PX
@@ -844,7 +844,7 @@ def badge(kind, size, colour, lit):
 ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun,
          'trap': _trap, 'jam': _jam, 'jet': _jet, 'heal': _heal, 'surge': _surge}
 ICON_COLOUR = {**EFFECT_COLOUR,
-               'trap': TRAP_COLOUR, 'jet': JET_COLOUR, 'heal': HEAL, 'surge': USE}
+               'trap': TRAP_COLOUR, 'jet': JET_COLOUR, 'heal': HEAL}
 
 
 @cached(32)

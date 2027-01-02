@@ -23,7 +23,9 @@ DANGER = (255, 40, 60)          # it hurts you, or hunts you
 WATCHING = (200, 48, 62)        # ...and has not locked onto you yet: the Cyber Gun's sight
 LOCKED = DANGER
 PIT = DANGER                    # the lip of a pit
-USE = (255, 170, 40)            # use it, break it or collect it
+USE = (255, 170, 40)            # use it or break it
+# A power-up keeps a colour of its own (Aman, 2 January): at speed it is told by it before its picture is
+POWERUPS = {'shield': (60, 150, 255), 'speed': (255, 255, 0), 'magnet': (255, 0, 128), 'surge': (255, 220, 60)}
 WALL = (206, 214, 232)          # it blocks you
 RAIL, RAIL_LOW = (96, 200, 216), (64, 104, 156)     # you stand on it: its lit edge, and its studs and circuits
 HEAL = (0, 255, 100)            # your health, on the street and in the HUD

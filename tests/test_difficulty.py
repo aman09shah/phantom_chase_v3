@@ -32,7 +32,8 @@ def test_the_three_levels_and_normal_is_the_game_as_it_was():
     """Every share NORMAL has is the whole of it (and what HARD alone does, none of it): the game as it was."""
     assert DIFFICULTIES == ('easy', 'normal', 'hard')
     assert all(set(DIFFICULTY[lv]) == set(DIFFICULTY['normal']) for lv in DIFFICULTIES)
-    assert all(v == NEUTRAL.get(k, 1.0) for k, v in DIFFICULTY['normal'].items())
+    assert all(v == NEUTRAL.get(k, 1.0) for k, v in DIFFICULTY['normal'].items()
+               if k != 'heal')                 # a count of chunks, not a share
 
 
 def test_the_level_sets_the_phantom_s_pace_tricks_and_shots():
@@ -310,7 +311,7 @@ def test_a_new_high_score_says_which_level_it_was_on(g, monkeypatch):
     real = game.text_surface
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
     g.draw()
-    assert "NEW BEST ON HARD" in said
+    assert "NEW ROOKIE BEST ON HARD" in said
 
 
 def _banner(g, monkeypatch):
@@ -319,7 +320,7 @@ def _banner(g, monkeypatch):
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: said.append(text) or real(text, *a, **k))
     g.draw()
     monkeypatch.setattr(game, "text_surface", real)
-    return [t for t in said if t.startswith("NEW BEST ON")]
+    return [t for t in said if t.startswith("NEW ROOKIE BEST ON")]
 
 
 def test_each_level_keeps_its_own_best_and_the_card_shows_the_level_s(g, monkeypatch):
@@ -330,14 +331,14 @@ def test_each_level_keeps_its_own_best_and_the_card_shows_the_level_s(g, monkeyp
     _die_on(g, 'hard')
     hard = g.score
     assert g.high_scores == {'easy': 0, 'normal': 0, 'hard': hard} and g.high_score == hard
-    assert _banner(g, monkeypatch) == ["NEW BEST ON HARD"]
+    assert _banner(g, monkeypatch) == ["NEW ROOKIE BEST ON HARD"]
     _die_on(g, 'normal')                                # the same run, worth less on NORMAL...
     assert g.score < hard
-    assert _banner(g, monkeypatch) == ["NEW BEST ON NORMAL"]     # ...but NORMAL's best
+    assert _banner(g, monkeypatch) == ["NEW ROOKIE BEST ON NORMAL"]     # ...but NORMAL's best
     assert g.high_scores['normal'] == g.score and g.high_scores['hard'] == hard == g.high_score
     _die_on(g, 'hard')                                  # no better on HARD: no banner, HARD's best
     assert _banner(g, monkeypatch) == []
-    assert f"BEST ON HARD  {hard:,}" in _said(g, monkeypatch)
+    assert f"ROOKIE BEST ON HARD  {hard:,}" in _said(g, monkeypatch)
     saved = json.loads(open(game.SAVE_FILE, encoding='utf-8').read())
     assert saved['high_score_by_level'] == g.high_scores and saved['high_score'] == hard
 
@@ -374,3 +375,29 @@ def test_how_to_play_says_what_each_level_s_score_is_worth(g):
     line = next(t for t in scoring if "EASY" in t and "HARD" in t)
     for level in DIFFICULTIES:
         assert f"{level.upper()} x{DIFFICULTY[level]['score']:g}" in line
+
+
+# ---- the street, by level (2 January 2027) --------------------------------------------------------
+
+def test_the_street_is_gentler_on_easy_and_harder_on_hard():
+    """Gates, the Cyber Gun and bombs were the same on all three, and ended two in five of Aman's runs."""
+    got = {}
+    for lv in DIFFICULTIES:
+        sim = _sim(lv)
+        player = sim.player
+        sim.cyber_gun.update(0.0, player, 0, sim.particles, sim.sound, 0)
+        got[lv] = (1 / sim.world.laser_gate_chance, sim.cyber_gun.no_damage_threshold, sim.heli_bomber.drop_interval(0),
+                   -sim.world.heal_every)
+    for easy, normal, hard, what in zip(*(got[lv] for lv in DIFFICULTIES), ("gates", "gun", "bombs", "heals")):
+        assert easy > normal > hard, (what, got) if what != "heals" else True
+    assert got['normal'][:3] == (1 / game.LASER_GATE_CHANCE, game.CYBER_GUN_THRESHOLD_S, game.HELI_DROP_INTERVAL_S)
+
+
+def test_a_runs_coins_are_banked_at_the_levels_share(g):
+    for lv in DIFFICULTIES:
+        g.settings['difficulty'] = lv
+        g.start_game(ranked=False)
+        bank, g.player.coins = g.total_coins, 50
+        g._save()
+        assert g.total_coins - bank == round(50 * DIFFICULTY[lv]['score']), lv
+        assert g.player.coins == 0

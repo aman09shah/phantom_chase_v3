@@ -626,7 +626,7 @@ HEAL_PIPS = 1                   # a heal pickup gives one pip back
 # under half health, and then came one chunk in 25: Aman never saw one in a run, not even after
 # a revive, which puts the runner back to full.  Counted, not drawn: no random draw, so the
 # street a seed makes is the same however hurt the runner is.
-HEAL_EVERY_CHUNKS = 14
+HEAL_EVERY_CHUNKS = 14          # in a HUNT and a room; a run's is its difficulty's (DIFFICULTY's 'heal')
 COIN_PICKUP_RADIUS = 40
 COIN_PICKUP_RADIUS_UPGRADED = 50    # Coin Magnet+
 MAGNET_PULL_RADIUS = 150
@@ -764,7 +764,10 @@ COMBO_STYLE_DOWNDRAFT = 3       # a vent ridden out that slams the Phantom follo
 # ---- continues --------------------------------------------------------------------------
 # A continue costs a revive token, never coins: continues used to take 100, then 200,
 # then 400 from savings, at the moment the player had just failed.  Tokens come only
-# from the shop: each Revival Potion level starts a run with one.
+# from the shop: each Revival Potion in stock is one, and using it uses it up.
+# It was an upgrade until 2 January 2027, a token a level in every run for good: Aman drank one, had three
+# again the next run, and took it for a bug.  A save that bought levels keeps
+# as many potions and is paid back the rest (REVIVAL_LEVEL_PRICES, Game._migrate_potions).
 # The Daily Run: one level a day, the same for every attempt, on ranked rules --
 # everyone runs with the same moves, nothing that changes the score, and one life.
 # The levels that play as the moves did before the starter levels: dash and blaster level 2.
@@ -850,6 +853,9 @@ def level_prices(n):
     return tuple(SHOP_FIRST_PRICE * SHOP_PRICE_GROWTH ** i for i in range(n))
 
 
+REVIVAL_LEVEL_PRICES = level_prices(3)          # what the old upgrade cost a level: paid back to the saves that hold it
+
+
 # The Score Multiplier is out of the shop (Aman, 19 November).  It doubled the score and did
 # nothing else, so it was a must-buy for anyone chasing a best, and every best set before it was
 # bought counted half.  A save that owns it is refunded what it paid, once (Game._retire_score_mult):
@@ -891,8 +897,6 @@ SHOP_ITEMS = (
             f'{seconds_text(at_level(TRAP_JAM_BY_LEVEL, 3))}')))),
     ('armor_level', 'Reinforced Armor', 'upgrade',
      tuple((price, f'+{ARMOR_PIPS_PER_LEVEL} integrity pip') for price in level_prices(4))),
-    ('revival_potion', 'Revival Potion', 'upgrade',
-     tuple((price, '+1 revive token at the start of every run') for price in level_prices(3))),
     ('magnet_upgrade', 'Coin Magnet+', 'upgrade', (
         (level_prices(1)[0], 'Wider coin collection range'),)),
 )
@@ -960,9 +964,10 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
     # Each is on sale only once the line it adds to is at its top level (Aman, 19 November): before
     # then, that line's next level was the better buy -- a revive for one run cost 83% of a revive
     # every run for good (the price review).  Priced x2 with the shop: worth it on a run that
-    # matters, not on every one.
+    # matters, not on every one.  The Revival Potion adds to no line: it is always on sale, and a run
+    # does not take it; being brought back by it does (Game._continue_revive).
     ('spare_pip', 'Spare Pip', 'One more integrity pip, for one run', 700, ('armor_level', 1)),
-    ('spare_revive', 'Spare Revive', 'One more revive token, for one run', 1000, ('revival_potion', 1)),
+    ('revival_potion', 'Revival Potion', 'Brings you back once, and is kept until it does', 1000, None),
 )
 
 # ---- difficulty (single player) ------------------------------------------------------------------
@@ -994,11 +999,19 @@ CONSUMABLES = (  # (save key, name, what it does, price, (loadout key, what it a
 # 'catchup' is the share of PHANTOM_CATCHUP_MULT's extra it makes out of sight.  HARD's was 1.5 and
 # then 1.2 (Aman: "it shouldnt be just the very unrealistic catchup speed to make the hard mode
 # hard"): it is NORMAL's now, and only EASY's is less.
+# 'threats' and 'heal' (2 January 2027) are the street's: everything above is the Phantom's, and the gates, the
+# Cyber Gun and the bombs, which ended two in five of Aman's last runs, were as hard on EASY as on HARD.
+# 'threats' is how often they come (a laser gate's chance, and the time between shots and between bombs);
+# 'heal', how many chunks a hurt runner waits for a heal: at 14 a starting kit met one in five runs.
+# Coins are banked at the score's share: a run on EASY lasts longer, and would pay the most for the least.
 DIFFICULTIES = ('easy', 'normal', 'hard')
 DIFFICULTY = {
-    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'dodge': 0.0, 'score': 0.8},
-    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'dodge': 0.0, 'score': 1.0},
-    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'chain': 0.5, 'stun': 0.85, 'dodge': 0.35, 'score': 1.2},
+    'easy':   {'pace': 0.92, 'tricks': 1.4, 'shots': 0.5, 'catchup': 0.5, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'dodge': 0.0, 'score': 0.8,
+               'threats': 0.65, 'heal': 7},
+    'normal': {'pace': 1.0, 'tricks': 1.0, 'shots': 1.0, 'catchup': 1.0, 'tell': 1.0, 'chain': 0.0, 'stun': 1.0, 'dodge': 0.0, 'score': 1.0,
+               'threats': 1.0, 'heal': 10},
+    'hard':   {'pace': 1.06, 'tricks': 0.7, 'shots': 1.5, 'catchup': 1.0, 'tell': 0.6, 'chain': 0.5, 'stun': 0.85, 'dodge': 0.35, 'score': 1.2,
+               'threats': 1.25, 'heal': 14},
 }
 
 # ---- multiplayer -------------------------------------------------------------------------------

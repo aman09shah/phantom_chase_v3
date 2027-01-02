@@ -1,4 +1,4 @@
-"""Power-ups on the street: an amber hex capsule (the heal's green), its own picture on a dark
+"""Power-ups on the street: a hex capsule in the power-up's colour, its own picture on a dark
 face -- the HUD's shield, bolt and magnet, the heal's plus, the surge's battery -- in a soft glow.
 
 Aman chose it on 14 November, over a glass orb, the bare picture turning and a drone pod.  Shield,

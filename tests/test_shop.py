@@ -1,5 +1,7 @@
 """The shop and what it sells: levels, rising prices, and what each level does."""
 
+import json
+
 import pytest
 
 from phantom.headless import game
@@ -46,7 +48,7 @@ def _top(key):
 
 def _max_shelf_lines(g):
     """Every line a consumable adds to, at its top level: what puts the shelf on sale."""
-    g.owned_abilities.update({slot: _top(slot) for *_, (slot, _amount) in game.CONSUMABLES})
+    g.owned_abilities.update({adds[0]: _top(adds[0]) for *_, adds in game.CONSUMABLES if adds})
 
 
 def _each_row(g):
@@ -68,7 +70,7 @@ def test_the_shop_and_the_locker_hold_everything_once(g):
     assert [t for t, _ in game.SHOP_TABS] == ["abilities", "upgrades"]
     assert tabs["abilities"] == ["shoot", "dash", "double_jump", "trap"]
     assert tabs["blasters"] == [k for k, *_ in game.BLASTER_SKINS]
-    assert set(tabs["upgrades"]) == ({"armor_level", "revival_potion", "magnet_upgrade"}
+    assert set(tabs["upgrades"]) == ({"armor_level", "magnet_upgrade"}
                                      | {c[0] for c in game.CONSUMABLES})
     everything = [k for keys in tabs.values() for k in keys]
     assert sorted(everything) == sorted(r["key"] for r in g._all_shop_rows())
@@ -301,7 +303,10 @@ def test_a_consumable_can_be_bought_again_and_again(g):
 def test_a_spare_is_on_sale_only_once_its_line_is_maxed(g):
     """A revive for one run cost most of a revive every run for good, so until the line is full
     there is no row for it at all; at the top level it is shown, and it can be bought."""
-    for key, _name, _desc, price, (slot, _amount) in game.CONSUMABLES:
+    for key, _name, _desc, price, adds in game.CONSUMABLES:
+        if adds is None:
+            continue
+        slot = adds[0]
         g.owned_abilities.clear()
         g.owned_abilities[slot] = _top(slot) - 1
         g.total_coins = price
@@ -317,48 +322,86 @@ def test_a_spare_is_on_sale_only_once_its_line_is_maxed(g):
 
 
 def test_a_run_spends_one_of_each_and_gives_the_pip_back_after(g):
-    g.owned_abilities["consumables"] = {"spare_pip": 2, "spare_revive": 1}
+    g.owned_abilities["consumables"] = {"spare_pip": 2}
     plain = g.player.max_health if g.player else 0
     g.start_game()
-    assert g.stock("spare_pip") == 1 and g.stock("spare_revive") == 0
-    assert g.loadout["armor_level"] == 1 and g.loadout["revival_potion"] == 1
+    assert g.stock("spare_pip") == 1 and g.loadout["armor_level"] == 1
     assert "armor_level" not in g.owned_abilities      # one run's pip is never kept
     assert g.player.max_health > plain
     g.start_game()                                     # the next run spends the last pip
     assert g.stock("spare_pip") == 0
-    assert g.loadout["armor_level"] == 1 and "revival_potion" not in g.loadout
+    assert g.loadout["armor_level"] == 1
     g.start_game()                                     # ...and then the shelf is empty
     assert g.loadout == g.owned_abilities
 
 
 def test_a_run_opens_by_saying_what_the_shelf_gave_it(g):
     """It said "SPARE PIP SPENT" in the warning colour: a loss, for something bought to help."""
-    g.owned_abilities["consumables"] = {"spare_pip": 1, "spare_revive": 1}
+    g.owned_abilities["consumables"] = {"spare_pip": 1}
     g.start_game()
     news = {text: colour for text, colour, _ in g._mission_news}
     assert news.get("SPARE PIP: +1 PIP THIS RUN") == game.NEON_GREEN
-    assert news.get("SPARE REVIVE: +1 REVIVE THIS RUN") == game.NEON_GREEN
     assert not any("SPENT" in text for text in news)
 
 
 def test_everything_on_the_shelf_can_say_what_it_gives():
-    for _key, name, _desc, _price, (slot, amount) in game.CONSUMABLES:
-        assert game.Game.shelf_note(name, slot, amount).startswith(name.upper())
+    for _key, name, _desc, _price, adds in game.CONSUMABLES:
+        assert adds is None or game.Game.shelf_note(name, *adds).startswith(name.upper())
 
 
-def test_a_spare_revive_is_a_token_for_that_run(g):
-    g.owned_abilities["consumables"] = {"spare_revive": 1}
+def _fall(g):
+    """The run ends, and CONTINUE? is answered YES."""
+    g.sim.player.health = 1
+    g.sim.player.invincible = 0
+    g.sim.player.take_hit(1, 'spikes')
+    for _ in range(600):
+        g.update(1 / 60)
+        if g.state == game.STATE_CONTINUE:
+            g._continue_yes()
+            break
+    while g.state == game.STATE_CONTINUE:
+        g.update(1 / 60)
+
+
+def test_a_potion_is_used_up_by_the_revive_and_not_by_the_run(g):
+    """It gave a revive a level in every run for good: one was drunk, and the next run had three again."""
+    g.owned_abilities["consumables"] = {"revival_potion": 3}
     g.start_game()
-    assert g.revives == 1
+    assert g.revives == 3 and g.stock("revival_potion") == 3     # starting a run costs none
+    _fall(g)
+    assert g.continues_used == 1 and g.revives == g.stock("revival_potion") == 2
     g.start_game()
-    assert g.revives == 0
+    assert g.revives == 2
+    assert json.load(open(game.SAVE_FILE))["abilities"]["consumables"] == {"revival_potion": 2}     # drunk in the save, too
+
+
+def test_a_potion_is_on_sale_from_the_start_and_up_to_what_the_shelf_holds(g):
+    g.owned_abilities.clear()
+    price = next(c[3] for c in game.CONSUMABLES if c[0] == "revival_potion")
+    g.total_coins = 9 * price
+    for n in range(1, game.CONSUMABLE_MAX_STOCK + 1):
+        assert g._buy(_row(g, "revival_potion")) and g.stock("revival_potion") == n
+    assert _row(g, "revival_potion")["state"] == "max" and not g._buy(_row(g, "revival_potion"))
+    assert g.total_coins == (9 - game.CONSUMABLE_MAX_STOCK) * price
+
+
+def test_a_save_with_the_old_upgrade_keeps_its_revives_and_is_paid_back_the_rest(monkeypatch, tmp_path):
+    save = tmp_path / "old.json"
+    save.write_text(json.dumps({"score_version": game.SCORE_VERSION, "moves_earned": True, "total_coins": 100,
+                                "abilities": {"revival_potion": 2, "consumables": {"spare_revive": 1, "spare_pip": 1}}}))
+    monkeypatch.setattr(game, "SAVE_FILE", str(save))
+    price = next(c[3] for c in game.CONSUMABLES if c[0] == "revival_potion")
+    for _ in range(2):                                 # once, however often it is loaded
+        g = game.Game()
+        assert g.stock("revival_potion") == 3 and g.stock("spare_pip") == 1 and "revival_potion" not in g.owned_abilities
+        assert g.total_coins == 100 + sum(game.REVIVAL_LEVEL_PRICES[:2]) - 2 * price
 
 
 def test_nothing_from_the_shelf_reaches_the_daily_run(g):
-    g.owned_abilities["consumables"] = {"spare_pip": 1, "spare_revive": 1}
+    g.owned_abilities["consumables"] = {"spare_pip": 1, "revival_potion": 1}
     g.start_game(ranked=True)
     assert g.loadout == dict(game.DAILY_LOADOUT)
-    assert g.stock("spare_pip") == 1 and g.stock("spare_revive") == 1
+    assert g.stock("spare_pip") == 1 and g.stock("revival_potion") == 1
     assert g.revives == 0                              # a ranked run has one life
     g.start_game(ranked=False)
 
@@ -443,7 +486,6 @@ def test_a_continue_never_touches_banked_coins(g):
 @pytest.mark.parametrize("worn", ["overclock", "pink"])
 def test_a_save_that_bought_a_trait_skin_keeps_it_as_a_perk(tmp_path, monkeypatch, worn):
     """...and the colour it also bought is gone, with the colours (no refund)."""
-    import json
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     with open(game.SAVE_FILE, "w") as f:
         json.dump({"total_coins": 10, "abilities": {"skin": worn, "owned_skins": ["pink", "overclock", "ironclad"]}}, f)
@@ -500,7 +542,6 @@ def test_a_saved_equipped_perk_plays_as_no_perk(shell, perk):
 
 
 def test_an_old_save_with_perks_loads_and_saves_with_nothing_lost(tmp_path, monkeypatch):
-    import json
     monkeypatch.setattr(game, "SAVE_FILE", str(tmp_path / "save.json"))
     abilities = {"armor_level": 2, "dash": 3, "double_jump": 1,
                  "perk": "featherweight", "owned_perks": ["overclock", "featherweight"],

@@ -104,9 +104,24 @@ def test_each_difficulty_keeps_its_own_best_distance(g):
     for level, metres in (("easy", 900), ("hard", 200), ("easy", 500)):
         _run(g, "rookie", level, metres)
     _run(g, "hunter", "hard", 120)
+    g.start_game(ranked=True)                   # the Daily's chaser is its own, whichever mode was last picked
+    g.player.distance = 9000 * game.PX_PER_M
+    g._record_run()
     assert g.stats["best_by_level"] == {"rookie": {"easy": 900, "hard": 200}, "hunter": {"hard": 120}}
     assert [g.best_metres("rookie", lv) for lv in game.DIFFICULTIES] == [900, 0, 200]
     assert g.best_metres("hunter", "easy") == 0
+
+
+def test_rookie_and_hunter_keep_their_own_best_scores(g):
+    """One best a difficulty stood for both, and a Hunter run was held to the Rookie's."""
+    for mode, score, new in (("rookie", 5000, True), ("hunter", 900, True), ("hunter", 800, False), ("rookie", 4000, False)):
+        g.set_mode(mode)
+        g.start_game()
+        g.sim.score = score
+        g._game_over()
+        assert g._new_high_score is new, (mode, score)
+    assert g.stats["best_score"] == {"rookie": {"normal": 5000}, "hunter": {"normal": 900}}
+    assert g.high_scores["normal"] == 5000
 
 
 def test_a_save_from_before_gives_its_best_distances_to_the_levels_they_were_run_on(monkeypatch, tmp_path):

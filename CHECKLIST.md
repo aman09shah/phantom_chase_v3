@@ -69,11 +69,35 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#119 Revival potions come back after one is used**: found; your call, said 2 Jan
+- [ ] **#125 The middle level is still empty**: analysed; yours to say, said 2 Jan
+  - Said: the chase is on the plain ground, or on the upper level at times. Maybe just add platforms on the middle level, and have them hold walls and spikes? Analyse it and say what you think.
+  - Measured, 48 whole test runs (87 minutes): the middle gets 1.3 platforms a minute, against 26 low ledges and 15 on the skyline. It is on screen 7% of the time, and a runner spends 0.5% of a run there and 83% on the street. For 34% of a run nothing stands at low or middle height.
+  - Found, why: ledges are built as steps up from the street, two at most, and each stretch starts from the street again, so almost none gets as high as the middle. No wall is ever put under a ledge either, so a ledge also empties the street below it. Only 9% of ledges hold a wall, and none holds spikes.
+  - My view: yes, and the walls and spikes are the part that matters. Decks filled the same space on 1 Jan and were pointless, because nothing happened on them.
+  - Proposed: a second street at middle height, in stretches of a few screens: wide platforms with gaps, a step up at the start, and you can jump up through them from below. Walls and spikes on both floors, but never the same place on both, so there is always a better floor to be on and it keeps changing. Coins on the harder one.
+  - Check: say whether to build it.
+
+- [ ] **#124 Power-ups keep their own colours**: done, yours to look at, said 2 Jan
+  - Said: keep the power-up colours; the rest of the colour change seems OK.
+  - Done: shield blue, overdrive yellow, magnet pink and heal green again, on the street and in the HUD. Everything else from #118 stays.
+  - Check: nothing, unless I misread you and you meant keep them amber.
+
+- [ ] **#123 Look for more places like #119 to #122**: two found and fixed; two left for you, said 2 Jan
+  - Said: look for similar areas of improvement, if there are any.
+  - Done: ROOKIE and HUNTER shared one best score on each difficulty. Each has its own now, and the result card names it. Old bests were sorted from the run history.
+  - Done: a Daily Run counted towards the best of whichever mode was picked last. It no longer does.
+  - Left: missions ask for a distance taken from your best on any difficulty, so a best on EASY makes them harder on HARD.
+  - Left: PROFILE's chart draws runs on all three difficulties as one line.
+  - Check: say if you want either of those two changed.
+
+- [ ] **#119 Revival potions come back after one is used**: done, yours to play, said 2 Jan
   - Said: after using one it was back to three without buying any. There is definitely a problem with the potion.
   - Found: it does what it was written to do, which is not what a potion looks like. Revival Potion is a permanent upgrade: level 3 gives three revives at the start of **every** run. Used inside a run they do go down. This is the old question #29.
   - Proposed: make it a stock you use up. You keep up to three, a used one is gone until you buy another, and your three stay yours. Spare Revive, which already works that way, folds into it.
-  - Check: say whether to change it.
+  - Said, 2 Jan: go ahead.
+  - Done: a potion is used up when it brings you back, and kept if you do not need it. You hold up to three, at 1,000 coins each. Spare Revive is gone: it was the same thing.
+  - Done: a save that bought the old upgrade keeps a potion for each level and gets the rest of the price back. Yours: three potions and 5,400 coins.
+  - Check: use one, and see two at the start of the next run.
 
 - [ ] **#120 Train the Phantom better?**: my opinion given; your call, said 2 Jan
   - Said: for a big improvement, train the Phantom better. What do you think?
@@ -89,13 +113,17 @@ Clearing up: #38.
   - Tests: 1,648 passed.
   - Check: change difficulty on PLAY and see that the bests are the ones you remember.
 
-- [ ] **#122 Power-ups and heals by difficulty**: measured; your call, said 2 Jan
+- [ ] **#122 Power-ups and heals by difficulty**: done, yours to play, said 2 Jan
   - Said: how often they come needs checking, and maybe balancing for easy, normal and hard. Say what you think, and whether there are other places like this.
   - Found: nothing on the street knows the difficulty. It changes only the Phantom (and the score's share). Power-ups, heals, coins, spikes, gates, the Cyber Gun and the Heli Bomber are the same on all three.
   - Measured, 20 whole test runs on each: power-ups are fine, about 2.5 to 3.8 a minute everywhere. Heals are scarce: with a starting kit 0.35 taken a run on EASY, 0.15 on NORMAL, 0.20 on HARD, for 5 to 6.6 pips lost a minute. Most runs end before the first one.
   - Found: in your last 30 runs laser gates, the Cyber Gun and bombs ended about 40%, and those are as hard on EASY as on HARD.
   - Proposed: heals sooner on EASY, a little sooner on NORMAL, as now on HARD. Power-ups left alone. The gates, gun and bombs gentler on EASY and sharper on HARD. Coins worth the same share as the score.
-  - Check: say whether to build it.
+  - Said, 2 Jan: go ahead.
+  - Done: a hurt runner waits 7 stretches of street for a heal on EASY, 10 on NORMAL and 14, as before, on HARD. Gates, Cyber Gun shots and bombs come 0.65 times as often on EASY and 1.25 on HARD. Coins are banked at the score's share, x0.8, x1 and x1.2, and the result card shows the sum. Power-ups are as they were.
+  - Measured the same way, before and after, with your kit: heals taken a run 1.70 to 4.50 on EASY, 0.95 to 2.55 on NORMAL, 0.75 to 0.75 on HARD. Median distance 984 to 1,143 m, 820 to 780 m and 636 to 632 m.
+  - HUNT, VERSUS and the Daily Run keep their own rules.
+  - Check: does EASY feel easier on the street now, and HARD fair?
 
 - [ ] **#118 Too many colours during a run?**: yes, it is an issue; one colour per meaning is built, yours to play, said 2 Jan
   - Said: in the chase and the hunt there are a lot of colours, from the number of objects and hazards. Do not just agree: analyse it, be sure, and say whether it is an issue or not.

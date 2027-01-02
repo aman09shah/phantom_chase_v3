@@ -284,14 +284,17 @@ def _near(a, b, most=22):
 
 
 def test_a_colour_says_what_a_thing_is_to_you():
-    """Red hurts or hunts you, amber is there to be used: the gun was violet, a magnet the pink of a pit, a pad a platform's mint."""
+    """Red hurts or hunts you, amber is there to be used: the gun was violet, a pad a platform's mint."""
     from phantom_chase import hud, powerup_art, shatter, trap
     hl = game.hl
     for name, rgb in {'gun': hl.WATCHING, 'locked': hl.LOCKED, 'pit': hl.PIT, **{k: hud.EFFECT_COLOUR[k] for k in ('gun', 'bomb')}}.items():
         assert _near(rgb, hl.DANGER), name
-    use = {'bulkhead': shatter.BREAKS, 'trap': trap.COLOUR, **{k: powerup_art.COLOUR[k] for k in ('shield', 'speed', 'magnet', 'surge')}}
+    use = {'bulkhead': shatter.BREAKS, 'trap': trap.COLOUR}
     for name, rgb in use.items():
         assert _near(rgb, hl.USE), name
+    for name in ('shield', 'speed', 'magnet'):      # a power-up has its own, the same in the HUD, and never a danger's
+        assert powerup_art.COLOUR[name] == hud.EFFECT_COLOUR[name] == game.PowerUp.TYPES[name]['color'], name
+        assert not _near(powerup_art.COLOUR[name], hl.DANGER), name
     told = (hl.DANGER, hl.USE, hl.RAIL, hl.HEAL)
     assert not any(_near(a, b) for i, a in enumerate(told) for b in told[:i])
     assert max(hl.WALL) - min(hl.WALL) < 40, "a wall is no colour: it only stands there"

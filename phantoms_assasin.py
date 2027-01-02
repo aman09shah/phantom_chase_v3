@@ -683,14 +683,12 @@ SHOP_BLURBS = {
                  "line up the perfect dash it is open to.",
     ('armor_level', 1): "Plating that takes one more hit before a run ends. Every hit costs a "
                         "pip, whatever landed it, so each one is a mistake you can afford.",
-    ('revival_potion', 1): "A revive token at the start of every run. When a run ends, spend it "
-                           "to carry on from where you fell. Your coins are never touched.",
+    ('revival_potion', 1): "When a run ends, drink one to carry on from where you fell. It is used up "
+                           "then, and not before.",
     ('magnet_upgrade', 1): "Coins come to you from further off, and the magnet power-up pulls "
                            "them in from wider still.",
     ('spare_pip', 1): "One more pip, for the next run only. It waits on the shelf until a run "
                       "uses it, and can be bought again.",
-    ('spare_revive', 1): "One more revive token, for the next run only. It waits on the shelf "
-                         "until a run uses it, and can be bought again.",
     ('pink', 1): "Hot pink plating with a white-hot visor. Every skin plays exactly the same: "
                  "this one is just louder about it.",
     ('green', 1): "A toxic green glow, as if the droid had been left too long in the Foundry. "
@@ -716,7 +714,6 @@ SHOP_SUMMARIES = {  # one line per item for the Game Guide; prices are added fro
     'double_jump': 'jump again in mid-air, then Jet Boots to hover, then more fuel',
     'trap': 'throw a trap that jams the Phantom, then faster recharge, then a longer jam',
     'armor_level': f'+{ARMOR_PIPS_PER_LEVEL} integrity pip per level',
-    'revival_potion': '+1 revive token each run per level',
     'magnet_upgrade': 'wider coin collection range',
 }
 
@@ -1733,11 +1730,11 @@ class Coin:
 
 class PowerUp:
     TYPES = {
-        'shield': {'color': hl.USE, 'duration': SHIELD_FRAMES},
-        'speed': {'color': hl.USE, 'duration': SPEED_BOOST_FRAMES},
-        'magnet': {'color': hl.USE, 'duration': MAGNET_FRAMES},
+        'shield': {'color': hl.POWERUPS['shield'], 'duration': SHIELD_FRAMES},
+        'speed': {'color': hl.POWERUPS['speed'], 'duration': SPEED_BOOST_FRAMES},
+        'magnet': {'color': hl.POWERUPS['magnet'], 'duration': MAGNET_FRAMES},
         'heal': {'color': hl.HEAL, 'duration': 0, 'heal_amount': HEAL_PIPS},
-        'surge': {'color': hl.USE, 'duration': 0},     # a bulkhead ledge's charge cell
+        'surge': {'color': hl.POWERUPS['surge'], 'duration': 0},     # a bulkhead ledge's charge cell
     }
 
     def __init__(self, x, y, ptype, chunk_id=0, rng=random):
@@ -4932,6 +4929,7 @@ class CyberGun:
         self.projectiles = []  # its shots, in the world (see shot())
         self.appear_time = float('inf')     # the run's clock when it comes: set by whoever brings it (SimCore._bring_threats)
         self.base_threshold = CYBER_GUN_THRESHOLD_S
+        self.often = 1.0                # how often it fires, a share of NORMAL's (DIFFICULTY's 'threats')
         self.no_damage_threshold = CYBER_GUN_THRESHOLD_S
         self.last_damage_time = 0.0
         self.last_player_health = 100
@@ -4945,7 +4943,7 @@ class CyberGun:
         self._difficulty = difficulty  # Store for _fire speed scaling
         # Scale threshold: 20s at diff 0 -> 10s at diff 8
         self.no_damage_threshold = max(CYBER_GUN_THRESHOLD_MIN_S,
-                                       self.base_threshold - difficulty * CYBER_GUN_THRESHOLD_PER_LEVEL)
+                                       self.base_threshold - difficulty * CYBER_GUN_THRESHOLD_PER_LEVEL) / self.often
 
         if not self.active:
             if game_time >= self.appear_time:
@@ -5216,6 +5214,7 @@ class HeliBomber:
         self.bombs = []
         self.drop_timer = 0.0
         self.base_drop_interval = HELI_DROP_INTERVAL_S
+        self.often = 1.0        # as the Cyber Gun's
         self.appear_anim = 0.0
         self.body_bob = 0.0
         self._difficulty = 0
@@ -5280,7 +5279,7 @@ class HeliBomber:
         """Seconds between bombs.  Keeps shortening after difficulty 8, when
         everything else has levelled off, until it reaches 6s."""
         return max(HELI_DROP_INTERVAL_MIN_S, self.base_drop_interval - HELI_DROP_FASTER_PER_LEVEL * min(difficulty, 8.0)
-                   - HELI_DROP_LATE_PER_LEVEL * max(0.0, difficulty - 8.0))
+                   - HELI_DROP_LATE_PER_LEVEL * max(0.0, difficulty - 8.0)) / self.often
 
     def next_drop_in(self, game_time, difficulty):
         """Seconds until it lets go of its next bomb; inf while it is not up."""
@@ -5385,6 +5384,7 @@ class InfiniteWorldGenerator:
         self.allowed_obstacle_types = []  # What a chunk may hold; the calendar's by chunk when it is on
         self.calendar = False           # Set by SimCore: walls and spikes start by distance (WALLS_FROM_CHUNK)
         self.player_health_ratio = 1.0  # Set by Game; used for heal powerup spawning
+        self.heal_every = HEAL_EVERY_CHUNKS
         self.heal_wait = 0              # chunks made since the runner was hurt without a heal in them
         self.speed_factor = 1.0         # Set by SimCore: speed_factor() the next chunks will be played at
         self.gaps = []                  # (left, right) of each gap in the ground, for spacing obstacles
@@ -5648,10 +5648,10 @@ class InfiniteWorldGenerator:
         if chunk_id >= 2 and self.rng.random() < 0.09 + diff * 0.01:
             self._place_powerup(chunk_id, self.rng.choice(['shield', 'speed', 'magnet']))
 
-        # === HEAL POWER-UP — once the runner is a pip down, every HEAL_EVERY_CHUNKS ===
+        # === HEAL POWER-UP — once the runner is a pip down, every heal_every chunks ===
         if chunk_id >= 2 and self.fixed is None and self.player_health_ratio < 1:
             self.heal_wait += 1
-            if self.heal_wait >= HEAL_EVERY_CHUNKS and self._place_powerup(chunk_id, 'heal'):
+            if self.heal_wait >= self.heal_every and self._place_powerup(chunk_id, 'heal'):
                 self.heal_wait = 0
         else:
             self.heal_wait = 0
@@ -8251,6 +8251,8 @@ class SimCore:
         self.enemy = None
         self.cyber_gun = CyberGun()
         self.heli_bomber = HeliBomber()
+        if self.rules is None:
+            self.cyber_gun.often = self.heli_bomber.often = DIFFICULTY[self.play_level]['threats']
         self.game_time = 0; self.difficulty = 0
         self.district = 0               # which district of the run the player is in
         self.echo = None                # the split's second Phantom, while it lasts
@@ -8332,6 +8334,9 @@ class SimCore:
             return PlainStreet(self.rng)
         world = InfiniteWorldGenerator(self.rng)
         world.calendar = self.calendar
+        if self.rules is None:              # a run's: how hard its street is goes with its difficulty
+            d = DIFFICULTY[self.play_level]
+            world.heal_every, world.laser_gate_chance = d['heal'], world.laser_gate_chance * d['threats']
         for what, value in getattr(self.rules, 'street', {}).items():       # a HUNT's: what a chase's holds, sooner
             setattr(world, what, value)
         return world
@@ -10834,6 +10839,7 @@ class Game:
         # Every move from the first run: written back once the rest of the save is read (below)
         moved_up = self._migrate_to_starter_levels()
         moved_up = self._retire_score_mult() or moved_up
+        moved_up = self._migrate_potions() or moved_up
         moved_up = self._retire_colour_skins() or moved_up
         # What this run plays with: what you own, plus any consumable it spent.  A
         # consumable must never reach owned_abilities, or one run's pip would be kept.
@@ -10857,6 +10863,8 @@ class Game:
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
         if not isinstance(self.stats.get('best_by_level'), dict):
             self.stats['best_by_level'] = self._distances_by_level()
+        if not isinstance(self.stats.get('best_score'), dict):
+            self.stats['best_score'] = self._scores_by_mode()
         self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
         self.missions = missions.clean(self.save_data.get('missions'),
                                        {m: 1 for m in Player.MOVE_FLAGS if self.owned_abilities.get(m)})
@@ -11049,8 +11057,8 @@ class Game:
     def reset_game(self):
         self.sim.reset_world_state()
         self.continues_used = 0
-        # Revive tokens: one from each Revival Potion level, and no other way
-        self.revives = self.loadout.get('revival_potion', 0) if self.revive_allowed() else 0
+        # A revive for each Revival Potion in stock, and no other way: using one uses it up (_continue_revive)
+        self.revives = min(self.stock('revival_potion'), CONSUMABLE_MAX_STOCK) if self.revive_allowed() else 0
         # This run, as the missions read it
         self.run_stats = {'distance': 0, 'coins': 0, 'combo': 0, 'stuns': 0, 'perfect': 0, 'district': 1,
                           'ambush_clean': 0, 'hunter_distance': 0, 'daily': 0,
@@ -11435,8 +11443,7 @@ class Game:
                             size=(2, 5), gravity=0.1)
 
     # What a shelf item gives, per unit of the loadout key it adds to
-    SHELF_UNITS: ClassVar[dict] = {'armor_level': ('PIP', ARMOR_PIPS_PER_LEVEL),
-                                   'revival_potion': ('REVIVE', 1)}
+    SHELF_UNITS: ClassVar[dict] = {'armor_level': ('PIP', ARMOR_PIPS_PER_LEVEL)}
 
     @classmethod
     def shelf_note(cls, name, slot, amount):
@@ -11453,6 +11460,28 @@ class Game:
         """How many of a consumable are on the shelf, waiting for a run."""
         return int(dict(self.owned_abilities.get('consumables') or {}).get(key, 0))
 
+    def run_coins(self):
+        """What this run's coins come to in the bank: the difficulty's share, as its score's."""
+        level = getattr(getattr(self, 'sim', None), 'play_level', 'normal')
+        return round(self.player.coins * DIFFICULTY[level]['score']) if self.player else 0
+
+    def _put_stock(self, key, n):
+        held = {**dict(self.owned_abilities.get('consumables') or {}), key: n}
+        self.owned_abilities['consumables'] = {k: v for k, v in held.items() if v > 0}
+
+    def _migrate_potions(self):
+        """The Revival Potion was an upgrade, a revive a level in every run: as many potions, and the rest of
+        what the levels cost in coins.  A Spare Revive is one too.  True if the save had either."""
+        level = int(self.owned_abilities.pop('revival_potion', 0) or 0)
+        spare = self.stock('spare_revive')
+        if not level and not spare:
+            return False
+        price = next(row[3] for row in CONSUMABLES if row[0] == 'revival_potion')
+        self.total_coins += sum(REVIVAL_LEVEL_PRICES[:level]) - level * price
+        self._put_stock('spare_revive', 0)
+        self._put_stock('revival_potion', self.stock('revival_potion') + level + spare)
+        return True
+
     def _spend_consumables(self):
         """(the loadout this run plays with, (name, loadout key, amount) for each one it spent).
 
@@ -11462,9 +11491,10 @@ class Game:
         """
         loadout, spent = dict(self.owned_abilities), []
         held = dict(loadout.get('consumables') or {})
-        for key, name, _, _, (slot, amount) in CONSUMABLES:
-            if held.get(key, 0) < 1:
+        for key, name, _, _, adds in CONSUMABLES:
+            if held.get(key, 0) < 1 or adds is None:        # a potion is spent when it is used
                 continue
+            slot, amount = adds
             held[key] -= 1
             loadout[slot] = loadout.get(slot, 0) + amount
             spent.append((name, slot, amount))
@@ -12854,7 +12884,8 @@ class Game:
             ("slow to catch back up", d['catchup'] < n['catchup'])) if on]
         if not kind and not said:
             return "The Phantom as it was built: the standard chase."
-        return f"A {', '.join(kind)} Phantom: " + ", ".join(said) + "." if kind else ", ".join(said).capitalize() + "."
+        street = "" if d['threats'] == n['threats'] else f" {'Fewer' if d['threats'] < n['threats'] else 'More'} gates, guns and bombs."
+        return (f"A {', '.join(kind)} Phantom: " + ", ".join(said) + "." if kind else ", ".join(said).capitalize() + ".") + street
 
     @staticmethod
     def difficulty_tag(level):
@@ -13468,6 +13499,24 @@ class Game:
         """The furthest run in *mode* on *level*; 0 if there is none."""
         return self.stats.get('best_by_level', {}).get(mode, {}).get(level, 0)
 
+    def _scores_by_mode(self):
+        """{mode: {difficulty: best score}}, for a save from before ROOKIE's and HUNTER's were kept apart: read
+        off the run history, never past the difficulty's best, which is ROOKIE's if no run there has it."""
+        out = {mode: {} for mode in MODES}
+        rows = history.read(RUNS_FILE) if any(self.high_scores.values()) else ()
+        for level, best in self.high_scores.items():
+            for r in rows:
+                mode, score = r.get('mode'), r.get('score') or 0
+                if mode in out and not r.get('ranked') and r.get('level', 'normal') == level and out[mode].get(level, 0) < score <= best:
+                    out[mode][level] = score
+            if best > max((by.get(level, 0) for by in out.values()), default=0):
+                out['rookie'][level] = best
+        return {mode: by for mode, by in out.items() if by}
+
+    def best_score(self, mode, level):
+        """The best score in *mode* on *level*; 0 if there is none."""
+        return self.stats.get('best_score', {}).get(mode, {}).get(level, 0)
+
     def _disarm_reset(self):
         self._reset_armed = False
         self.settings_menu.buttons['reset']['text'] = "RESET PROGRESS"
@@ -13479,7 +13528,7 @@ class Game:
         self.high_scores = dict.fromkeys(DIFFICULTIES, 0)
         self.owned_abilities.clear()          # the sim holds this same dict
         self.owned_abilities.update(STARTER_LOADOUT)   # a new player's start: every move, as a new save has
-        self.stats = {**DEFAULT_STATS, 'best_by_level': {}}
+        self.stats = {**DEFAULT_STATS, 'best_by_level': {}, 'best_score': {}}
         self.missions = missions.fresh()      # the rank is worth score: it goes too
         self.daily, self.daily_history = {}, {}
         self.save_modified = False            # a fresh start in every way
@@ -14166,10 +14215,13 @@ class Game:
         metres = int(p.distance / 50)
         s['runs'] += 1
         s['best_distance_m'] = max(s['best_distance_m'], metres)
-        by_mode = s.setdefault('best_by_mode', {})
-        by_mode[self.settings['mode']] = max(by_mode.get(self.settings['mode'], 0), metres)
-        by_level = s.setdefault('best_by_level', {}).setdefault(self.settings['mode'], {})
-        by_level[self.sim.play_level] = max(by_level.get(self.sim.play_level, 0), metres)
+        if not self._rules_run():               # a Daily or a challenge is no mode's: its Phantom and its moves are its own
+            mode, level = self.settings['mode'], self.sim.play_level
+            by_mode = s.setdefault('best_by_mode', {})
+            by_mode[mode] = max(by_mode.get(mode, 0), metres)
+            for kept, got in (('best_by_level', metres), ('best_score', self.score)):
+                by_level = s.setdefault(kept, {}).setdefault(mode, {})
+                by_level[level] = max(by_level.get(level, 0), got)
         s['total_distance_m'] += metres
         s['coins_collected'] += p.coins_collected
         s['time_played_s'] += int(self.game_time)
@@ -14226,11 +14278,12 @@ class Game:
         """End the run: keep the score breakdown, then high score, stats and save."""
         self.state = STATE_GAME_OVER
         self._gameover_focus = 'again'          # the button LEFT / RIGHT (or a stick) is on; ENTER takes it
+        self._run_paid = (self.player.coins, self.run_coins())      # picked up, and banked at the level's share
         bank_was = self.total_coins             # the card pours what this run brings into the bank
         self._breakdown = score_breakdown(self.player, self.owned_abilities, self.sim.play_level)
         # Compared *before* saving: _save() raises the high score to this score,
         # which is why "NEW HIGH SCORE" could never appear.  Against this level's own best.
-        self._new_high_score = self.score > self.high_scores.get(self.sim.play_level, 0)
+        self._new_high_score = self.score > self.best_score(self.settings['mode'], self.sim.play_level)
         self._record_run()
         if getattr(self, 'ranked', False):
             self._record_daily()
@@ -14353,6 +14406,10 @@ class Game:
         gfx.blit(screen, total, (plate.right - 16 - total.get_width(), plate.centery - total.get_height() // 2))
         if pour is None or source is None:
             return
+        picked, paid = getattr(self, '_run_paid', (0, 0))
+        if state['done'] and picked != paid:                # EASY and HARD bank a share: the sum, where the coins landed
+            share = text_surface(f"{picked:,} {self.difficulty_tag(self.sim.play_level)} = {paid:,}", 24, (200, 200, 215))
+            gfx.blit(screen, share, (plate.right - share.get_width() - 16, plate.bottom + 6))
         gained = pour[1] - pour[0]
         if gained > 0 and not state['done']:                # what is still to come, on its way
             tag = text_surface(f"+{gained - (state['bank'] - pour[0]):,}", 26, NEON_YELLOW)
@@ -14430,7 +14487,7 @@ class Game:
                 if level in self.high_scores:
                     self.high_scores[level] = max(self.score, self.high_scores[level])
                 if self.player:
-                    self.total_coins += self.player.coins
+                    self.total_coins += self.run_coins()
                     self.player.coins = 0  # Avoid double-counting
             data = {
                 'score_version': SCORE_VERSION,
@@ -15268,10 +15325,10 @@ class Game:
         rows = []
         # The shelf goes first: for a player who has bought everything else, it is
         # the only part of this screen with anything left to do.  A consumable is only on it
-        # once the line it adds to is at its top level (CONSUMABLES): until then, no row at all.
+        # once the line it adds to, if any, is at its top level (CONSUMABLES): until then, no row at all.
         tops = {key: len(levels) for key, _n, _c, levels in SHOP_ITEMS}
-        for key, name, desc, price, (slot, _amount) in CONSUMABLES:
-            if self._owned_level(slot) < tops[slot]:
+        for key, name, desc, price, adds in CONSUMABLES:
+            if adds is not None and self._owned_level(adds[0]) < tops[adds[0]]:
                 continue
             held = self.stock(key)
             full = held >= CONSUMABLE_MAX_STOCK
@@ -15326,7 +15383,8 @@ class Game:
     def _carried(self):
         """What this player carries into a run, as the shop measures it: the save, with every
         move at least at its starter level (_owned_level)."""
-        return {**self.owned_abilities, **{m: self._owned_level(m) for m in STARTER_LOADOUT}}
+        return {**self.owned_abilities, **{m: self._owned_level(m) for m in STARTER_LOADOUT},
+                'revival_potion': self.stock('revival_potion')}
 
     @staticmethod
     def _levels_of(key):
@@ -15338,7 +15396,9 @@ class Game:
         owned = self._carried()
         key, category = row['key'], row['category']
         if category == 'consumable':
-            slot, amount = next(c[4] for c in CONSUMABLES if c[0] == key)
+            if row['state'] != 'buy':
+                return None
+            slot, amount = next(c[4] for c in CONSUMABLES if c[0] == key) or (key, 1)
             return {**owned, slot: int(owned.get(slot, 0) or 0) + amount}
         if category in SKINS or category in LOOKS:
             return None                         # looks only: nothing it plays with changes
@@ -15369,7 +15429,7 @@ class Game:
                     'changes': [], 'price': None, 'left': None}
         against = ""
         if row['category'] == 'consumable':
-            against = "for one run"
+            against = "kept until used" if row['key'] == 'revival_potion' else "for one run"
         price = row['price'] if row['state'] == 'buy' else None
         levels = next((lv for k, _, _, lv in SHOP_ITEMS if k == row['key']), None)
         level = 1 if not levels else min(self._owned_level(row['key']) + 1, len(levels))
@@ -15388,7 +15448,7 @@ class Game:
             self.sound.play('click')
             self._save(bank_coins=False)
             return True
-        avail = self.total_coins + (self.player.coins if self.player else 0)
+        avail = self.total_coins + self.run_coins()
         if row['state'] == 'equip':
             self.owned_abilities[SKINS[row['category']][2]] = row['key']
             self._wear()
@@ -15498,7 +15558,7 @@ class Game:
                 "A fall down a pit costs a pip too, and puts you back on the street past it.",
                 "The game gets harder the further you run — speed increases,",
                 "  the enemy gets smarter, and new threats appear.",
-                "When a run ends, a revive token brings it back where you fell (see below).",
+                "When a run ends, a Revival Potion brings it back where you fell (see below).",
             ]),
             ("THE HIGH ROAD  (LAUNCH PADS AND VENTS)", (0, 255, 170), [
                 "Nothing up here can hurt you. Both are ways off the street, and both are optional:",
@@ -15595,18 +15655,18 @@ class Game:
                 "  bulkheads smashed, perfect dashes landed, the distance and the runs put in.",
                 "  CHALLENGES shows how far off each one is, and the card after a run shows the nearest.",
                 "",
-                "REVIVES: a continue costs a revive token, never coins. Tokens come from the shop:",
-                "  each Revival Potion level starts every run with one more.",
+                "REVIVES: a continue uses up a Revival Potion, never coins. They come from the shop,",
+                f"  and you can keep up to {CONSUMABLE_MAX_STOCK}.",
                 "  In ordinary runs a post marks your best distance in the mode and on the difficulty you play.",
             ]),
             ("POWER-UPS", NEON_PINK, [
-                "Amber hex capsules over the street and the ledges. The picture says which:",
+                "Hex capsules that float over the street and the ledges:",
                 "",
-                f"SHIELD             — Takes the next hit and breaks; kept up to {SHIELD_FRAMES / 60:.0f} seconds.",
+                f"SHIELD    (blue)   — Takes the next hit and breaks; kept up to {SHIELD_FRAMES / 60:.0f} seconds.",
                 f"                     Caught on it, the Phantom is blasted back and down {SHIELD_BLAST_STUN / 60:g} s.",
-                f"OVERDRIVE          — {SPEED_BOOST_MULT:g}x speed for {SPEED_BOOST_FRAMES / 60:.0f} seconds, and your dashes never tire:",
+                f"OVERDRIVE (yellow) — {SPEED_BOOST_MULT:g}x speed for {SPEED_BOOST_FRAMES / 60:.0f} seconds, and your dashes never tire:",
                 "                     chain them.",
-                f"MAGNET             — Pulls coins toward you for {MAGNET_FRAMES / 60:.0f} seconds, and each one",
+                f"MAGNET    (pink)   — Pulls coins toward you for {MAGNET_FRAMES / 60:.0f} seconds, and each one",
                 f"                     counts {MAGNET_COMBO_MULT}x on the combo and the Reversal's meter.",
                 "",
                 "HEAL   (green +)  — Restores one integrity pip",
@@ -15647,7 +15707,7 @@ class Game:
                 f"  a Cyber Gun shot or a bomb that lands on the Phantom {COMBO_STYLE_CROSSFIRE}, a Phase Shift"
                 f" you slip {COMBO_STYLE_SLIP}.",
                 "Spending coins in the shop never lowers your score.",
-                "DIFFICULTY (PLAY screen) — a run's score is its level's share: "
+                "DIFFICULTY (PLAY screen) — a run's score and coins are its level's share: "
                 + ", ".join(self.difficulty_tag(lv) for lv in DIFFICULTIES)
                 + ". The Daily Run is always NORMAL.",
             ]),
@@ -15658,11 +15718,11 @@ class Game:
             ] + [
             ] + [
                 f"{name}  ({price})  —  {desc.lower()}; buy it again for the next one."
-                f"  On sale once {next(n for k, n, _c, _l in SHOP_ITEMS if k == slot)} is at its top level."
-                for _, name, desc, price, (slot, _) in CONSUMABLES
+                + (f"  On sale once {next(n for k, n, _c, _l in SHOP_ITEMS if k == adds[0])} is at its top level." if adds else "")
+                for _, name, desc, price, adds in CONSUMABLES
             ] + [
-                f"  Consumables are spent by the run that follows, up to {CONSUMABLE_MAX_STOCK} of each"
-                " on the shelf, and none of them reach the Daily Run.",
+                f"  Up to {CONSUMABLE_MAX_STOCK} of each in stock, and none of them reach the Daily Run.",
+                "  A Spare Pip is spent by the run that follows; a Revival Potion only when it brings you back.",
             ]),
             ("TIPS & TRICKS", (255, 200, 50), [
                 "1. Hold back (LEFT) only when you need to: the Phantom gains on you while you do.",
@@ -15884,7 +15944,7 @@ class Game:
     SHOP_COIN_ICON = 26
 
     def _shop_avail(self):
-        return self.total_coins + (self.player.coins if self.player else 0)
+        return self.total_coins + self.run_coins()
 
     def _shop_spend_age(self, t):
         spent = getattr(self, '_shop_spent', None)
@@ -16027,7 +16087,7 @@ class Game:
         locker = getattr(self, '_shop_place', 'shop') == 'locker'
         self.menu.draw_heading(screen, "LOCKER" if locker else "SHOP", self.shop_caption(), scrim=False)
         self._draw_shop_tabs()
-        avail = self.total_coins + (self.player.coins if self.player else 0)
+        avail = self.total_coins + self.run_coins()
         mono = self.menu._menu_cache()['label']
 
         # Rows: mouse hover or UP / DOWN selects, click or ENTER buys the next level
@@ -16726,15 +16786,15 @@ class Game:
         elif key in ('armor_level', 'spare_pip'):
             have = int(loadout.stats(self.owned_abilities)[0].value)
             self._preview_pips(area, have, 1, t)
-        elif key in ('revival_potion', 'spare_revive'):
+        elif key == 'revival_potion':
             # The tokens are drawn beside the bot rather than alone in the middle: on
             # their own they read as two dots on a dark panel, with nothing to say they
             # are what gets you back up.
-            have = int(self.owned_abilities.get('revival_potion', 0) or 0)
+            have = self.stock(key)
             shadow(mid - 110)
             self._preview_runner((mid - 110, ground), colour, 'run', frame, scale=2.0)
             row_y = ground - 62
-            for i in range(have + 1):
+            for i in range(min(have + 1, CONSUMABLE_MAX_STOCK)):
                 x, fresh = mid + 24 + i * 54, i == have
                 if not fresh:
                     gfx.circle(screen, NEON_GREEN, (x, row_y), 17)
@@ -16920,6 +16980,8 @@ class Game:
         if self.revives > 0:
             self.revives -= 1
             self.continues_used += 1
+            self._put_stock('revival_potion', self.stock('revival_potion') - 1)
+            self._save(bank_coins=False)        # drunk, whatever becomes of the run
             # Revive player
             self.player.health = self.player.max_health
             self.player.invincible = REVIVE_INVINCIBLE_FRAMES
@@ -17747,9 +17809,9 @@ class Game:
                                else "NEW BEST TODAY" if getattr(self, '_daily_new_best', False)
                                else f"TODAY'S BEST  {d['best_m']:,} m", 24, NEON_ORANGE)
         elif getattr(self, '_new_high_score', False):
-            tag = text_surface(f"NEW BEST ON {level.upper()}", 24, self.DIFFICULTY_RGB.get(level, NEON_YELLOW))
+            tag = text_surface(f"NEW {self.settings['mode'].upper()} BEST ON {level.upper()}", 24, self.DIFFICULTY_RGB.get(level, NEON_YELLOW))
         else:
-            tag = text_surface(f"BEST ON {level.upper()}  {self.high_scores.get(level, 0):,}", 24, (150, 150, 172))
+            tag = text_surface(f"{self.settings['mode'].upper()} BEST ON {level.upper()}  {self.best_score(self.settings['mode'], level):,}", 24, (150, 150, 172))
         self._card_blit(score, (cx - score.get_width() // 2, self.GO_SCORE_Y), u)
         self._card_blit(tag, (cx - tag.get_width() // 2, self.GO_SCORE_Y - 26), u)
         # The sum: so the score is never a number with no explanation

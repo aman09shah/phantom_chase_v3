@@ -124,11 +124,6 @@ def spare_pip(s, S):
     _badge(s, S)
 
 
-def spare_revive(s, S):
-    potion(s, S)
-    _badge(s, S)
-
-
 # ---- the districts' emblems, in each district's own colours (phantom_chase/districts.py) ------------
 
 def _district(key):
@@ -242,7 +237,7 @@ def _hud(kind):
 
 PAINTERS = {'coin': _hud('coin'), 'blaster': blaster, 'dash': dash, 'jet': _hud('jet'), 'trap': _hud('trap'),
             'armor': armor, 'potion': potion, 'magnet': _hud('magnet'), 'spare_pip': spare_pip,
-            'spare_revive': spare_revive, 'district_neon_row': neon_row, 'district_stacks': stacks,
+            'district_neon_row': neon_row, 'district_stacks': stacks,
             'district_foundry': foundry, 'district_skyway': skyway, 'district_blackout': blackout}
 
 

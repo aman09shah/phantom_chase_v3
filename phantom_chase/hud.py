@@ -36,6 +36,7 @@ from phantom_chase import coin_art
 from phantom_chase import draw as gfx
 from phantom_chase.render import text_surface
 from phantom_chase.screen import FPS, WIDTH
+from phantom_chase.hardlight import HEAL, USE
 from phantom_chase.trap import COLOUR as trap_colour
 from phantom_chase.tuning import (
     HELI_DRIFT_PX,
@@ -61,13 +62,13 @@ DASH_COLOUR, DASH_LIT = NEON_CYAN, (170, 255, 255)
 BT_COLOUR, BT_LIT = (255, 150, 40), (255, 215, 130)     # the bulkhead amber Breakthrough smashes
 FATIGUE = NEON_ORANGE
 REVERSAL_COLOUR = (255, 220, 60)
-TRAP_COLOUR = trap_colour      # the trap's lime
-# Jet Boots' fuel: the droid's own thrust pink, amber once it runs low, red when the tank is dry
-JET_COLOUR, JET_LOW_COLOUR, JET_EMPTY = (255, 90, 200), (255, 170, 40), (255, 70, 80)
+TRAP_COLOUR = trap_colour
+# Jet Boots' fuel: the droid's own cyan, as its dash is, amber once it runs low, red when the tank is dry
+JET_COLOUR, JET_LOW_COLOUR, JET_EMPTY = (70, 215, 255), (255, 170, 40), (255, 70, 80)
 # The blaster's ammo: each skin's colours and its round, drawn on its cells (AMMO_SKINS, below)
 AMMO_COLOUR, AMMO_CORE, AMMO_DIM = (255, 50, 215), (60, 240, 255), (170, 40, 150)     # the Neural Bolt's
-EFFECT_COLOUR = {'shield': (60, 150, 255), 'speed': NEON_YELLOW, 'magnet': NEON_PINK,
-                 'bomb': NEON_ORANGE, 'gun': NEON_RED, 'jam': TRAP_COLOUR}
+# A power-up is amber on the street and in its chip, told by its picture; the city's guns are red
+EFFECT_COLOUR = {**dict.fromkeys(('shield', 'speed', 'magnet', 'jam'), USE), 'bomb': NEON_RED, 'gun': NEON_RED}
 
 # Nothing on the right reaches left of this above HELI_BOTTOM, or it covers the heli bomber
 HELI_CLEAR_X = HELI_SCREEN_X + HELI_DRIFT_PX + HUD_HELI_MARGIN_PX
@@ -842,9 +843,8 @@ def badge(kind, size, colour, lit):
 
 ICONS = {'coin': _coin, 'shield': _shield, 'speed': _speed, 'magnet': _magnet, 'bomb': _bomb, 'gun': _gun,
          'trap': _trap, 'jam': _jam, 'jet': _jet, 'heal': _heal, 'surge': _surge}
-ICON_COLOUR = {'shield': NEON_BLUE, 'speed': NEON_YELLOW, 'magnet': NEON_PINK, 'bomb': NEON_ORANGE, 'gun': NEON_RED,
-               'trap': TRAP_COLOUR, 'jam': TRAP_COLOUR, 'jet': JET_COLOUR, 'heal': NEON_GREEN,
-               'surge': (255, 220, 60)}
+ICON_COLOUR = {**EFFECT_COLOUR,
+               'trap': TRAP_COLOUR, 'jet': JET_COLOUR, 'heal': HEAL, 'surge': USE}
 
 
 @cached(32)

@@ -2,8 +2,8 @@
 
 The platforms and the road were mid-grey, about as light as the city behind them, so what you
 could stand on read no more strongly than the scenery.  The answer was not to dim the city (it
-is bright on purpose) but to change what sits on it: a platform is a dark slab under a rail in
-its district's colour, lit from beneath, and the road is a dark circuit floor under a bright edge.
+is bright on purpose) but to change what sits on it: a platform is a dark slab under a rail of
+light, lit from beneath, and the road is a dark circuit floor under a bright edge.
 
 The cached surfaces they are drawn from live here; the drawing stays with each class.
 Everything built is cached: never draw on, or set_alpha on, a surface returned from here.
@@ -16,13 +16,17 @@ import pygame
 
 from phantom_chase import draw as d
 
-VIOLET = (190, 60, 255)         # the sentinel and its drone
-LOCKED = (255, 40, 120)         # ...and what they turn as they lock on
-PIT = (255, 0, 128)             # the lip of a pit
-# What each obstacle does, in one colour each and the same in every district: a wall in its
-# district's colour would be orange in the Foundry, and read as a bulkhead.
-WALL = (0, 230, 255)            # it blocks you
-DANGER = (255, 40, 60)          # it hurts you
+# One colour for what a thing is to you, the same in every district.  A run used to hold six hues at
+# once and the same hue meant different things: orange was a bulkhead and the Foundry's platforms,
+# cyan a wall and Neon Row's, a danger red, violet or pink.
+DANGER = (255, 40, 60)          # it hurts you, or hunts you
+WATCHING = (200, 48, 62)        # ...and has not locked onto you yet: the Cyber Gun's sight
+LOCKED = DANGER
+PIT = DANGER                    # the lip of a pit
+USE = (255, 170, 40)            # use it, break it or collect it
+WALL = (206, 214, 232)          # it blocks you
+RAIL, RAIL_LOW = (96, 200, 216), (64, 104, 156)     # you stand on it: its lit edge, and its studs and circuits
+HEAL = (0, 255, 100)            # your health, on the street and in the HUD
 
 
 def mul(rgb, k):

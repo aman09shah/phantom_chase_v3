@@ -1,7 +1,7 @@
 """The redesigned world: neon-rail platforms, the Hard Light road, sentinel gun and drone.
 
-What can be pinned without looking at it: that a platform is a dark slab under a rail in its
-district's colour, throwing that colour down, so it reads against a city left as bright as it
+What can be pinned without looking at it: that a platform is a dark slab under a lit rail,
+throwing that colour down, so it reads against a city left as bright as it
 was; that the road is dark under a bright edge; that a pit's edge is marked and a join between
 two pieces of road is not; and that the gun's reticle sits on the player and closes as it
 charges.  What it looks like is checked by rendering it (the phantom-visual-check skill).
@@ -38,7 +38,7 @@ def test_a_platform_is_a_dark_slab_on_a_city_as_light_as_it_was():
     assert max(body) < 45, f"its body is {body}: as light as the city behind it"
 
 
-def test_a_platforms_rail_is_lit_in_its_districts_colour():
+def test_a_platforms_rail_is_lit_in_its_colour():
     for edge in ((255, 100, 0), (0, 255, 255), (180, 0, 255)):
         rail = _platform(edge).get_at((300 + 37, 302))[:3]
         assert max(rail) > 200 and _dominant(rail) == _dominant(edge), (edge, rail)
@@ -271,3 +271,38 @@ def test_the_bombers_belly_opens_before_a_bomb_and_shuts_after_it():
         threat_art.part = part
     assert doors[dropped] == 1 and doors[dropped - 20] > 0.3
     assert doors[dropped - 90] == 0 and doors[dropped + 60] == 0
+
+
+# ---- one colour for what a thing is to you ------------------------------------------------
+
+def _hue(rgb):
+    return pg.Color(*rgb).hsva[0]
+
+
+def _near(a, b, most=22):
+    return abs((_hue(a) - _hue(b) + 180) % 360 - 180) < most
+
+
+def test_a_colour_says_what_a_thing_is_to_you():
+    """Red hurts or hunts you, amber is there to be used: the gun was violet, a magnet the pink of a pit, a pad a platform's mint."""
+    from phantom_chase import hud, powerup_art, shatter, trap
+    hl = game.hl
+    for name, rgb in {'gun': hl.WATCHING, 'locked': hl.LOCKED, 'pit': hl.PIT, **{k: hud.EFFECT_COLOUR[k] for k in ('gun', 'bomb')}}.items():
+        assert _near(rgb, hl.DANGER), name
+    use = {'bulkhead': shatter.BREAKS, 'trap': trap.COLOUR, **{k: powerup_art.COLOUR[k] for k in ('shield', 'speed', 'magnet', 'surge')}}
+    for name, rgb in use.items():
+        assert _near(rgb, hl.USE), name
+    told = (hl.DANGER, hl.USE, hl.RAIL, hl.HEAL)
+    assert not any(_near(a, b) for i, a in enumerate(told) for b in told[:i])
+    assert max(hl.WALL) - min(hl.WALL) < 40, "a wall is no colour: it only stands there"
+
+
+def test_the_citys_guns_are_drawn_with_no_violet():
+    from phantom_chase import threat_art
+    for name in ('gun', 'heli'):
+        art = threat_art.frame(name, 0)
+        w, h = pg.Surface.get_size(art)
+        px = [pg.Surface.get_at(art, (x, y)) for x in range(0, w, 2) for y in range(0, h, 2)]
+        violet = [c for c in px if c.a > 200 and 250 < c.hsva[0] < 340 and c.hsva[1] > 35 and c.hsva[2] > 25]
+        solid = sum(c.a > 200 for c in px)          # an edge's blend may pass through it
+        assert len(violet) < 0.02 * solid, (name, len(violet), solid)

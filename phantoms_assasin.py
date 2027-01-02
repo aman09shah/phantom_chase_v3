@@ -1433,8 +1433,7 @@ class Fireball:
 # ============================================================================
 
 class Platform:
-    edge = NEON_CYAN            # its district's neon, set by the generator
-    accent = NEON_PURPLE
+    edge, accent = hl.RAIL, hl.RAIL_LOW         # the same in every district: what you can stand on
     route = False               # part of a rooftop run: its coins replace the grid's
     sky = False                 # part of the skyline, up where only a launch reaches
     open_left = open_right = False   # a piece of road whose end drops into a pit (mark_pit_edges)
@@ -1469,7 +1468,7 @@ class Platform:
             self._draw_rail(surface, sx, t)
 
     def _draw_rail(self, surface, sx, t):
-        """A dark slab under a rail of its district's neon, lit from beneath.
+        """A dark slab under a rail of light, lit from beneath.
 
         It was a mid-grey slab, as light as the city behind it.  Now it is the darkest
         thing on the screen with the brightest edge, and the light it throws down makes it
@@ -1587,27 +1586,27 @@ class LaunchPad:
         squash = self.fired / 12.0                      # 1 just fired, 0 at rest
         top = self.y - self.HEIGHT + squash * (self.HEIGHT - 4)
         pulse = 0.55 + 0.45 * abs(math.sin(t * 3 + self.phase))
-        base = (int(30 + 40 * pulse), int(90 + 110 * pulse), int(70 + 90 * pulse))
+        base = hl.mul(hl.USE, 0.4 + 0.5 * pulse)
         # The column of light over it: what tells you it throws you upwards.  One
         # cached shaft at a quantised brightness, added rather than blended, in
         # place of stacked glow discs -- those read as three circles with the
         # lowest one sitting through the road.
         step = max(1, min(BEAM_STEPS, round((0.35 + 0.5 * squash + 0.15 * pulse) * BEAM_STEPS)))
-        beam = launch_beam(PAD_W, 260, (0, 255, 170), step)
+        beam = launch_beam(PAD_W, 260, hl.USE, step)
         gfx.blit(surface, beam, (int(sx - PAD_W // 2), int(top - 260)), None, pygame.BLEND_RGB_ADD)
         gfx.rect(surface, (14, 20, 26), (sx - PAD_W // 2, top, PAD_W, self.HEIGHT - squash * (self.HEIGHT - 4)))
         gfx.rect(surface, base, (sx - PAD_W // 2, top, PAD_W, 5))
-        gfx.line(surface, (140, 255, 220), (sx - PAD_W // 2, top), (sx + PAD_W // 2, top), 2)
+        gfx.line(surface, hl.mix(hl.USE, WHITE, 0.55), (sx - PAD_W // 2, top), (sx + PAD_W // 2, top), 2)
         # Chevrons pointing up: the arrow reads before the colour does
         for i in range(2):
             cy = top - 6 - i * 9 + squash * 8
             lift = 4 + 3 * math.sin(t * 4 + self.phase + i)
-            col = (0, int(200 + 55 * pulse), int(150 + 60 * pulse))
+            col = hl.mul(hl.USE, 0.8 + 0.2 * pulse)
             gfx.line(surface, col, (sx - 14, cy + lift), (sx, cy + lift - 8), 3)
             gfx.line(surface, col, (sx + 14, cy + lift), (sx, cy + lift - 8), 3)
         # Feet either side, so it looks bolted down rather than floating
         for side in (-1, 1):
-            gfx.rect(surface, (40, 60, 70), (sx + side * (PAD_W // 2 - 6) - 3, top + 4, 6, self.y - top - 4))
+            gfx.rect(surface, (66, 56, 48), (sx + side * (PAD_W // 2 - 6) - 3, top + 4, 6, self.y - top - 4))
 
 
 # ============================================================================
@@ -1664,7 +1663,7 @@ class Updraft:
             self._draw_downdraft(surface, sx, height, t)
             return
         pulse = 0.6 + 0.4 * abs(math.sin(t * 2 + self.phase))
-        column = launch_beam(self.width, height, (0, 130, 235),
+        column = launch_beam(self.width, height, hl.mul(hl.USE, 0.8),
                              max(2, min(BEAM_STEPS, round(0.4 * pulse * BEAM_STEPS))))
         gfx.blit(surface, column, (int(sx - self.width // 2), int(self.top)),
                  None, pygame.BLEND_RGB_ADD)
@@ -1674,13 +1673,13 @@ class Updraft:
             if cy < self.top:
                 continue
             fade = (cy - self.top) / max(1, height)     # brightest low down
-            col = (0, int(120 + 100 * fade), int(180 + 60 * fade))
+            col = hl.mul(hl.USE, 0.55 + 0.45 * fade)
             wide = int(self.width * 0.22)
             gfx.line(surface, col, (sx - wide, cy), (sx, cy - 9), 2)
             gfx.line(surface, col, (sx + wide, cy), (sx, cy - 9), 2)
         # Its edges, so it is plainly a place and not a haze
         for side in (-1, 1):
-            gfx.line(surface, (0, int(90 * pulse), int(140 * pulse)),
+            gfx.line(surface, hl.mul(hl.USE, 0.6 * pulse),
                      (sx + side * self.width // 2, GROUND_Y),
                      (sx + side * self.width // 2, self.top), 1)
 
@@ -1734,11 +1733,11 @@ class Coin:
 
 class PowerUp:
     TYPES = {
-        'shield': {'color': NEON_BLUE, 'duration': SHIELD_FRAMES},
-        'speed': {'color': NEON_YELLOW, 'duration': SPEED_BOOST_FRAMES},
-        'magnet': {'color': NEON_PINK, 'duration': MAGNET_FRAMES},
-        'heal': {'color': NEON_GREEN, 'duration': 0, 'heal_amount': HEAL_PIPS},
-        'surge': {'color': (255, 220, 60), 'duration': 0},     # a bulkhead ledge's charge cell
+        'shield': {'color': hl.USE, 'duration': SHIELD_FRAMES},
+        'speed': {'color': hl.USE, 'duration': SPEED_BOOST_FRAMES},
+        'magnet': {'color': hl.USE, 'duration': MAGNET_FRAMES},
+        'heal': {'color': hl.HEAL, 'duration': 0, 'heal_amount': HEAL_PIPS},
+        'surge': {'color': hl.USE, 'duration': 0},     # a bulkhead ledge's charge cell
     }
 
     def __init__(self, x, y, ptype, chunk_id=0, rng=random):
@@ -1911,7 +1910,7 @@ class Obstacle:
                 gfx.lines(surface, WHITE, False, arc, 1)
         gfx.rect(surface, (24, 18, 30), (r.x - 3, base, r.w + 6, self.SPIKE_BASE_H))
         for k in range(0, r.w + 6, 8):                                          # hazard stripes
-            gfx.line(surface, (255, 200, 40), (r.x - 3 + k, r.bottom - 1), (r.x + 2 + k, base + 1), 2)
+            gfx.line(surface, (236, 226, 232), (r.x - 3 + k, r.bottom - 1), (r.x + 2 + k, base + 1), 2)
         gfx.line(surface, hl.DANGER, (r.x - 3, base), (r.right + 3, base), 2)
 
     BULKHEAD_FACE = shatter.FACE
@@ -1983,7 +1982,7 @@ class LaserGate:
     NODES = 7                       # emitter nodes up each pylon
     CAP = 14                        # the pylons stand this far above the top of the beam
     CHEVRON_EVERY = 44              # the strip's chevrons, pointing back: ease off
-    OPEN_RGB = (70, 255, 190)       # the strip once Holdback has opened the gate
+    OPEN_RGB = hl.RAIL              # the strip once Holdback has opened the gate
     rearm_px = LASER_GATE_REARM_PX  # re-armed once the runner's back is this far past the beam
     zone_far = None                 # its strip reaches this far in front of the beam (None: LASER_ZONE_FAR)
     STRIP_H = 18                    # how high the strip's light rises off the street
@@ -5075,7 +5074,7 @@ class CyberGun:
         charge = self.charge()
         gx = WIDTH + 50 - int((WIDTH + 50 - self.GUN_SCREEN_X) * self.appear_anim) - 6
         gy = int(self.y + math.sin(t * 2.2) * 3)
-        locked = hl.mix(hl.VIOLET, hl.LOCKED, charge)
+        locked = hl.mix(hl.WATCHING, hl.LOCKED, charge)
         reticle = self.lock_on()
         if reticle is not None:
             px, py, r = reticle
@@ -5103,7 +5102,7 @@ class CyberGun:
             for g in range(1, 8):
                 r = 15 - g
                 if px + g * 13 < gx - 24:
-                    hl.add(surface, hl.soft_dot(r, hl.mul(hl.LOCKED if g < 4 else hl.VIOLET, 0.75 - g * 0.09)), (px + g * 13 - r, py - r))
+                    hl.add(surface, hl.soft_dot(r, hl.mul(hl.LOCKED if g < 4 else hl.WATCHING, 0.75 - g * 0.09)), (px + g * 13 - r, py - r))
             hl.add(surface, hl.soft_dot(24, hl.mul(hl.LOCKED, 0.9)), (px - 24, py - 24))
             gfx.circle(surface, (255, 200, 240), (px, py), 10, 3)
             gfx.circle(surface, WHITE, (px, py), 5)
@@ -5177,7 +5176,7 @@ class HeliBomb:
             r = self.blast_radius
             if -2 * r < tx < WIDTH + 2 * r:
                 step = min(8, int(f * 8))
-                ring = hl.marker_ring(r, hl.mix(hl.VIOLET, hl.LOCKED, step / 8), step)
+                ring = hl.marker_ring(r, hl.mix(hl.WATCHING, hl.LOCKED, step / 8), step)
                 gfx.blit(surface, ring, (tx - r - 2, ty - r // 4 - 2))
             sx = self.world_x - cam_x
             if -50 < sx < WIDTH + 50:
@@ -5645,11 +5644,6 @@ class InfiniteWorldGenerator:
         if self.allowed_obstacle_types and chunk_id >= 2 and not breather:
             self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, district)
 
-        if district.edge != Platform.edge:
-            for p in self.platforms:
-                if p.chunk_id == chunk_id:
-                    p.edge, p.accent = district.edge, district.accent
-
         # === POWER-UPS — skip for spawn chunks ===
         if chunk_id >= 2 and self.rng.random() < 0.09 + diff * 0.01:
             self._place_powerup(chunk_id, self.rng.choice(['shield', 'speed', 'magnet']))
@@ -5707,7 +5701,6 @@ class InfiniteWorldGenerator:
         self.columns.append((pad_x - PAD_COLUMN, pad_x + PAD_COLUMN))
         for roof in roofs:
             roof.sky = True
-            roof.edge, roof.accent = district.accent, district.edge
         self.platforms.extend(roofs)
         self.routes.append((roofs[0].x - _COIN_CLEARANCE,
                             roofs[-1].x + roofs[-1].width + _COIN_CLEARANCE))
@@ -5755,7 +5748,6 @@ class InfiniteWorldGenerator:
             steps.append(step)
         for roof in roofs:
             roof.sky = True
-            roof.edge, roof.accent = district.accent, district.edge
         self.platforms.extend(roofs)
         self.platforms.extend(steps)
         here = steps + roofs
@@ -9498,7 +9490,7 @@ class SimCore:
                 self.player.launch()
                 self.pads_taken += 1
                 self.sound.play('launch')
-                self.particles.emit(padd.x, padd.y, 14, (0, 255, 170),
+                self.particles.emit(padd.x, padd.y, 14, hl.USE,
                                     speed=(3, 8), life=(12, 26), size=(2, 6), angles=(240, 300))
                 break
 
@@ -15544,7 +15536,7 @@ class Game:
             ]),
             ("THREATS", NEON_ORANGE, [
                 f"CYBER GUN  (from {districts.DISTRICTS[CYBER_GUN_FROM_DISTRICT].name})",
-                "  A violet eye on the right edge of the screen.  When it charges it locks the",
+                "  A red eye on the right edge of the screen.  When it charges it locks the",
                 "  height you are at and draws its sight line there: be off the line when the reticle",
                 f"  closes, {CYBER_GUN_CHARGE_FRAMES / 60:g} s later. Jump, drop, or dash through the shot. Late in a run it fires two,",
                 "  the second locked afresh.  A hit you take holds its fire for a while.",
@@ -15584,13 +15576,13 @@ class Game:
                 "  In ordinary runs a post marks your best distance in the mode you are playing.",
             ]),
             ("POWER-UPS", NEON_PINK, [
-                "Hex capsules that float over the street and the ledges:",
+                "Amber hex capsules over the street and the ledges. The picture says which:",
                 "",
-                f"SHIELD    (blue)   — Takes the next hit and breaks; kept up to {SHIELD_FRAMES / 60:.0f} seconds.",
+                f"SHIELD             — Takes the next hit and breaks; kept up to {SHIELD_FRAMES / 60:.0f} seconds.",
                 f"                     Caught on it, the Phantom is blasted back and down {SHIELD_BLAST_STUN / 60:g} s.",
-                f"OVERDRIVE (yellow) — {SPEED_BOOST_MULT:g}x speed for {SPEED_BOOST_FRAMES / 60:.0f} seconds, and your dashes never tire:",
+                f"OVERDRIVE          — {SPEED_BOOST_MULT:g}x speed for {SPEED_BOOST_FRAMES / 60:.0f} seconds, and your dashes never tire:",
                 "                     chain them.",
-                f"MAGNET    (pink)   — Pulls coins toward you for {MAGNET_FRAMES / 60:.0f} seconds, and each one",
+                f"MAGNET             — Pulls coins toward you for {MAGNET_FRAMES / 60:.0f} seconds, and each one",
                 f"                     counts {MAGNET_COMBO_MULT}x on the combo and the Reversal's meter.",
                 "",
                 "HEAL   (green +)  — Restores one integrity pip",
@@ -15598,7 +15590,7 @@ class Game:
                 "  Rarer than other power-ups — grab them when you can!",
             ]),
             ("OBSTACLES", NEON_CYAN, [
-                "WALL  (a solid cyan block in white corner brackets) — Blocks your path.",
+                "WALL  (a solid pale block in white corner brackets) — Blocks your path.",
                 "  Jump over it or land on top. The enemy also gets blocked!",
                 "  Walls never spawn directly below elevated platforms.",
                 f"SPIKES  (red and live, from {SPIKES_FROM_CHUNK * CHUNK_WIDTH // PX_PER_M} m) — A pip and a bounce. They block nothing.",

@@ -17,12 +17,12 @@ from phantom_chase.screen import HEIGHT, WIDTH
 from phantom_chase.tuning import FIREBALL_SPEED, LOAD_BOTTOM_Y, LOAD_FALL_FRAMES, LOAD_H, LOAD_SPLASH, LOAD_W
 
 GROUND_Y = HEIGHT - 100
-AMBER, HOT, DARK = (255, 170, 40), (255, 245, 200), (12, 10, 24)
+AMBER, HOT, DARK = hl.USE, (255, 245, 200), (12, 10, 24)
 SURE = 20                       # a cord is lit only for a landing this far inside what it reaches
 UNDER = 18                      # a Phantom under it is this thick
 MUZZLE = 30                     # a shot is first seen this far from the runner
 FRESH = 88                      # a shot with this many frames left was fired a moment ago
-PAINTS = ((214, 62, 86), (26, 132, 186), (226, 128, 30))        # a crate's own colour, by where it hangs
+PAINT = (92, 98, 122)           # a crate is plain steel: its amber trim is what says it is there to be used
 
 
 class Load:
@@ -108,7 +108,7 @@ class Load:
         gfx.rect(surface, AMBER, (sx - 20, top - 52, 40, 22), 2, 5)
         if self.fell is not None:
             return
-        gfx.blit(surface, crate(self.paint), (sx - LOAD_W / 2, top))
+        gfx.blit(surface, crate(), (sx - LOAD_W / 2, top))
         self._draw_cord(surface, sx, t)
 
     def _draw_cord(self, surface, sx, t):
@@ -125,10 +125,6 @@ class Load:
         gfx.polygon(surface, DARK, ((sx - 17, GROUND_Y), (sx - 9, GROUND_Y - 16), (sx + 9, GROUND_Y - 16), (sx + 17, GROUND_Y)))
         gfx.lines(surface, AMBER, False, ((sx - 17, GROUND_Y), (sx - 9, GROUND_Y - 16), (sx + 9, GROUND_Y - 16), (sx + 17, GROUND_Y)), 2)
 
-    @property
-    def paint(self):
-        return PAINTS[int(self.x) % len(PAINTS)]
-
     def draw_falling(self, surface, cam_x):
         """It coming down, in front of the Phantom it comes down on, its cut cord whipping up after it."""
         sx = self.x - cam_x
@@ -141,7 +137,7 @@ class Load:
             lean = math.asin(UNDER / LOAD_W) * side     # its far end on the street, this one on the Phantom
             up = UNDER * (1 - abs(side)) + 12 * abs(math.sin(on / 3)) * math.exp(-on / 4)
             half = LOAD_H / 2 * math.cos(lean) + LOAD_W / 2 * abs(math.sin(lean))
-            turned = pygame.transform.rotozoom(crate(self.paint), -math.degrees(lean), 1)
+            turned = pygame.transform.rotozoom(crate(), -math.degrees(lean), 1)
             at = gfx.pt((sx, GROUND_Y - up - half))
             pygame.Surface.blit(surface, turned, turned.get_rect(center=at) if type(turned) is pygame.Surface
                                 else pygame.Rect(at[0] - pygame.Surface.get_width(turned) // 2, at[1] - pygame.Surface.get_height(turned) // 2, 1, 1))
@@ -152,7 +148,7 @@ class Load:
                 gfx.line(surface, (255, 236, 200), (sx + dx, box.top - min(tall, 120)), (sx + dx, box.top - 4), 2)
         whip = [(sx + math.sin(i * 1.3 + self.fell) * (4 + 3 * i), LOAD_BOTTOM_Y - LOAD_H - 34 + i * 13 - self.fell * 5) for i in range(7)]
         gfx.lines(surface, AMBER, False, whip, 3)
-        gfx.blit(surface, crate(self.paint), (sx - LOAD_W / 2, box.top))
+        gfx.blit(surface, crate(), (sx - LOAD_W / 2, box.top))
 
 
 def draw_mark(surface, sx, lit):
@@ -171,18 +167,18 @@ def _mark(lit):
     return surf
 
 
-@gfx.cached(maxsize=8)
-def crate(paint):
-    """A shipping crate: ribbed in its own colour, heavy corners, a striped sill under it."""
+@gfx.cached(maxsize=1)
+def crate():
+    """A shipping crate: ribbed steel, heavy corners, a striped sill under it."""
     w, h = LOAD_W, LOAD_H
     surf = gfx.surface((w, h), pygame.SRCALPHA)
-    low = hl.mix(paint, DARK, .55)
+    low = hl.mix(PAINT, DARK, .55)
     gfx.rect(surf, DARK, (0, 0, w, h), 0, 4)
-    gfx.rect(surf, paint, (3, 3, w - 6, h - 6), 0, 3)
+    gfx.rect(surf, PAINT, (3, 3, w - 6, h - 6), 0, 3)
     for x in range(16, w - 18, 14):
         gfx.rect(surf, low, (x, 13, 6, h - 36))
-        gfx.line(surf, hl.mix(paint, (255, 255, 255), .45), (x + 7, 13), (x + 7, h - 24), 1)
-    gfx.rect(surf, hl.mix(paint, (255, 255, 255), .5), (3, 3, w - 6, 5))
+        gfx.line(surf, hl.mix(PAINT, (255, 255, 255), .45), (x + 7, 13), (x + 7, h - 24), 1)
+    gfx.rect(surf, hl.mix(PAINT, (255, 255, 255), .5), (3, 3, w - 6, 5))
     gfx.rect(surf, DARK, (3, h - 19, w - 6, 16))
     for x in range(4, w - 20, 24):
         gfx.polygon(surf, AMBER, ((x + 10, h - 17), (x + 20, h - 17), (x + 12, h - 5), (x + 2, h - 5)))

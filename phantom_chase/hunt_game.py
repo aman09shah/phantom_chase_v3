@@ -78,7 +78,8 @@ CAME = {'gun': ("THE CYBER GUN", "IT SHOOTS AT THE DROID. JUMP WHAT MISSES"),
         'bomb': ("THE HELI BOMBER", "IT BOMBS THE DROID. KEEP OUT OF THE RINGS")}
 
 # what the cue over the droid says to do (hunt.cue), after the button it is on
-CUES = {'jump': ("JUMP ITS SHOT", RED), 'dash': ("DASH: CATCH IT", GOLD), 'shoot': ("SHOOT IT", GOLD), **TRICKS, **POWERS}
+CUES = {'jump': ("JUMP ITS SHOT", RED), 'dash': ("DASH: CATCH IT", GOLD), 'shoot': ("SHOOT IT", GOLD),
+        **{move: (name, GOLD) for move, (name, _) in {**TRICKS, **POWERS}.items()}}
 
 # (a move of hunt.MOVES, its name, its colour, what it does)
 DOES = {'dash': "Lunge, and catch it", 'shoot': "From close: it can jump it", 'stealth': "It cannot see you", 'rage': "You run faster",

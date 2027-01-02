@@ -88,9 +88,11 @@ def test_each_district_leans_on_its_own_hazard(n, key, more):
     assert theirs[more] > baseline[more] * 1.15, (theirs, baseline)
 
 
-def test_platforms_wear_their_districts_neon():
-    world = _world(range(2 * C + 3, 2 * C + 5))
-    assert {p.edge for p in world.platforms} == {D.DISTRICTS[2].edge}
+def test_what_you_stand_on_is_one_colour_in_every_district():
+    """A platform in the Foundry's orange looked like a bulkhead, and one in Neon Row's cyan like a wall."""
+    for n in range(len(D.DISTRICTS)):
+        world = _world(range(n * C + 3, n * C + 7))
+        assert {(p.edge, p.accent) for p in world.platforms} == {(game.hl.RAIL, game.hl.RAIL_LOW)}, D.DISTRICTS[n].name
 
 
 def test_entering_a_district_names_it_and_changes_the_music(monkeypatch, tmp_path):

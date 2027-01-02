@@ -22,7 +22,8 @@ ORANGE, PINK = (255, 150, 60), (255, 120, 205)
 PLUNGE_FRAMES = 10                      # going under the street in a PHASE SHIFT
 TRICKS = {'stealth': ("STEALTH", VIOLET), 'rage': ("RAGE", BLUE), 'phase_shift': ("PHASE SHIFT", ICE)}      # each the colour your body turns
 POWERS = {'ambush': ("AMBUSH", ORANGE), 'split': ("SPLIT", PINK)}
-NAMES = {'dash': ("DASH", hud.DASH_COLOUR), 'shoot': ("SHOOT", GOLD), **TRICKS, **POWERS}
+BUTTON = (104, 124, 172)                # every move's, one colour: its picture and its name say which, and the one to press lights gold
+NAMES = {move: (name, BUTTON) for move, (name, _) in {'dash': ("DASH", 0), 'shoot': ("SHOOT", 0), **TRICKS, **POWERS}.items()}
 SLOT_NAMES = {'phase_shift': "PHASE"}    # on its slot in the HUD, which is narrow
 BEST_HELD, BEST_STAYS = 70, 150          # frames the move that stands out stays so while it is ready: before a better one takes its
                                         # place, and with nothing better.  Half a second was gone before it was read

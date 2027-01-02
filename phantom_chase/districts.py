@@ -1,7 +1,7 @@
 """Districts: the city changes every ~300 m, so minute three is not minute one.
 
 A run starts in Neon Row, then passes through the others in a fixed cycle.
-Each district has its own city (:mod:`phantom_chase.run_city`) and platform neon, its own mix of
+Each district has its own city (:mod:`phantom_chase.run_city`), its own mix of
 hazards, and a layer of its own over the chase music.  The first chunks of
 each new district are a breather: no walls, spikes or gaps while the colours
 blend across and its name comes up.
@@ -21,8 +21,8 @@ class District:
     key: str
     name: str
     blurb: str                  # a few words on what changes, shown with its name
-    edge: tuple                 # platform neon
-    accent: tuple               # platform studs, the title card
+    edge: tuple                 # its neon: its signs and its icon (platforms are hardlight.RAIL everywhere)
+    accent: tuple               # the title card
     gap_mult: float = 1.0       # chance of a gap in the ground
     spike_mult: float = 1.0     # spikes' share of ground obstacles
     ledges: int = 0             # extra elevated platforms a chunk may have

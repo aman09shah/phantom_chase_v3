@@ -601,14 +601,14 @@ def test_the_aero_dash_scene_holds_its_height_over_the_pit():
 
 
 def test_the_trap_scene_throws_a_trap_and_jams_the_phantom(g):
-    """Lime is the trap's and nothing else's (trap.COLOUR): the scene shows it, thrown and sprung,
+    """The scene shows the trap in its colour (trap.COLOUR), thrown and sprung,
     and the Phantom it jams, across its own TRAP_SCENE_S."""
     from phantom_chase import trap as tp
     pygame = game.pygame
     row = _row(g, "trap")
     g._open_shop_tab(g._shop_tab_of(row))
     g._shop_selected = [r["key"] for r in g._shop_rows()].index("trap")
-    lime, red = [], []
+    trap, red = [], []
     for i in range(8):
         ms = int(game.Game.TRAP_SCENE_S * 1000 * i / 8)
         was, pygame.time.get_ticks = pygame.time.get_ticks, lambda: ms
@@ -618,9 +618,9 @@ def test_the_trap_scene_throws_a_trap_and_jams_the_phantom(g):
             pygame.time.get_ticks = was
         st = g._shop_stage
         px = [game.screen.get_at((x, y)) for x in range(st.x, st.right, 2) for y in range(st.y, st.bottom, 2)]
-        lime.append(sum(1 for c in px if abs(c[0] - tp.COLOUR[0]) < 40 and c[1] > 200 and c[2] < 120))
+        trap.append(sum(1 for c in px if all(abs(a - b) < 30 for a, b in zip(c, tp.COLOUR))))
         red.append(sum(1 for c in px if c[0] > 200 and c[1] < 90 and c[2] < 90))
-    assert max(lime) > 20 and max(red) > 20, (lime, red)
+    assert max(trap) > min(trap) + 20 and max(red) > 20, (trap, red)
 
 
 def test_the_magnet_scene_draws_its_reach_to_scale():

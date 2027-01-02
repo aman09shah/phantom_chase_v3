@@ -69,13 +69,32 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#118 Too many colours during a run?**: yes, it is an issue; the change waits for your word, said 2 Jan
+- [ ] **#119 Revival potions come back after one is used**: BEING LOOKED AT, said 2 Jan
+  - Said: after using one it was back to three without buying any. There is definitely a problem with the potion.
+
+- [ ] **#120 Train the Phantom better?**: BEING LOOKED AT, said 2 Jan
+  - Said: for a big improvement, train the Phantom better. What do you think?
+
+- [ ] **#121 One best distance for every difficulty**: BEING LOOKED AT, said 2 Jan
+  - Said: the high score is pooled, so you cannot tell which difficulty it was set on. Keep them apart.
+
+- [ ] **#122 Power-ups and heals by difficulty**: BEING LOOKED AT, said 2 Jan
+  - Said: how often they come needs checking, and maybe balancing for easy, normal and hard. Say what you think, and whether there are other places like this.
+
+- [ ] **#118 Too many colours during a run?**: yes, it is an issue; one colour per meaning is built, yours to play, said 2 Jan
   - Said: in the chase and the hunt there are a lot of colours, from the number of objects and hazards. Do not just agree: analyse it, be sure, and say whether it is an issue or not.
   - Found: **yes, it is an issue, but the number of objects is not the main cause.** 450 frames of real runs, city left out: the objects alone show about 6 different colours at once in the chase (up to 10) and 6.6 in HUNT; with the HUD and words, about 8 of the 12 on the colour wheel. Even with only 3 or 4 kinds of object up there are 4 or 5.
   - Found: **the cause is that a colour does not mean anything.** Cyan is a wall that blocks you and, in Neon Row, a platform you stand on. Orange is a bulkhead to smash and, in Foundry, a platform. Red is the Phantom, the spikes and some of the new crates. Dangers are red, violet, pink and blue.
   - Found: bright object colour covers only about 2% of the screen, so it is not garish; it is many small things in different colours. The bright city is not the cause and stays.
   - Proposed: one colour per meaning. Red: hurts or hunts you (the Cyber Gun and the Heli Bomber too). Amber: use it, break it, collect it (crates in plain steel with amber trim). One calm colour for every platform edge, and pale grey for walls. Power-ups told apart by their icon. Then a calmer HUD: HUNT's seven move buttons are seven colours.
-  - Check: say whether to build it. It would come as before and after pictures, and in the game to play.
+  - Said, 2 Jan: yes, build it and see if it works.
+  - Done: **red** hurts or hunts you (the Cyber Gun, the Heli Bomber and a pit's edge were violet and pink). **Amber** is there to be used (pads, vents, power-ups, your trap, crate trim). **Pale blue** is what you stand on, in every district, and an opened gate. **Pale grey** is a wall. **Green** is health: the heal is the one power-up that is not amber.
+  - Done: crates are plain steel. HUNT's seven buttons are one colour, and the one to press lights gold. The city is untouched.
+  - Measured on the same runs, before and after: colours among the objects 6.1 to 4.0 in the chase, 6.6 to 3.9 in HUNT; with the HUD, 8.3 to 5.8 and 8.5 to 5.6.
+  - Left alone: the Phantom still turns blue in RAGE, because that is its warning; and the rest of the chase's HUD.
+  - Pictures: `phantom_chase_iterations/54-one-colour-per-meaning`, each before and after.
+  - Tests: 3,173 passed, 1 failed, the slow measurement of #25.
+  - Check: does it read calmer? Do you miss each district having its own platform colour?
 
 - [ ] **#117 The grind rails are not a good addition**: rails out, falling crates in, yours to play, said 2 Jan
   - Said: they are there and it is okay, but you feel no need to ride them, and riding one is not enjoyable.
@@ -236,6 +255,7 @@ Clearing up: #38.
   - Check: wear each one for a run. Films are in `phantom_chase_iterations/44-a-manner-for-each`. Say which ideas land and which do not.
 
 - [ ] **#105 An installer to send to a few friends**: you are checking it first, asked 1 Jan
+  - Said, 2 Jan: build the installer once the colours (#118) are settled.
   - Asked: a build of the game they can install and try. With #103 and #104 in it.
   - Rebuilt 2 Jan from `f46ca3e`, after the day's fixes, as asked: with #106 to #112 in it. Same place and name; the 1 Jan one is in `dist/old`. The release run: 3,187 passed, 3 failed: #25, the Store
     screenshot moments (#17), and a six-hunt measurement that is luck of the seeds (over 24 hunts it holds, and is as it was before #111). The packaged game ran 25 s with no crash, without a window.

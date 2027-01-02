@@ -134,7 +134,7 @@ def draw_hand(surf, moves, best, late, key, places):
         box = pygame.Rect(0, 0, round(wide * grow), round(CAP_H * grow))
         box.center = at
         r = box.h // 2
-        gfx.rect(surf, m.colour if lit else INK, box.inflate(10, 10) if lit else box.inflate(4, 4), border_radius=r + 5)
+        gfx.rect(surf, hud.BT_LIT if lit else INK, box.inflate(10, 10) if lit else box.inflate(4, 4), border_radius=r + 5)
         gfx.rect(surf, INK, box.inflate(4, 4), border_radius=r + 2)
         gfx.rect(surf, hud.mix(m.colour, INK, 0.12 if m.ready else 0.86), box, border_radius=r)
         if not m.ready and m.frac > 0:                  # filling from the left, or running down

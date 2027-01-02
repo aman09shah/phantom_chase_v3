@@ -1,4 +1,4 @@
-"""Power-ups on the street: a neon hex capsule in the power-up's colour, its own picture on a dark
+"""Power-ups on the street: an amber hex capsule (the heal's green), its own picture on a dark
 face -- the HUD's shield, bolt and magnet, the heal's plus, the surge's battery -- in a soft glow.
 
 Aman chose it on 14 November, over a glass orb, the bare picture turning and a drone pod.  Shield,
@@ -17,8 +17,7 @@ from phantom_chase import hud
 VOID = (8, 8, 18)
 WHITE = (255, 255, 255)
 # The HUD's chip colours, so the capsule and the chip it becomes are one colour
-COLOUR = {'shield': hud.EFFECT_COLOUR['shield'], 'speed': hud.NEON_YELLOW, 'magnet': hud.NEON_PINK,
-          'heal': hud.NEON_GREEN, 'surge': hud.ICON_COLOUR['surge']}
+COLOUR = {kind: hud.ICON_COLOUR[kind] for kind in ('shield', 'speed', 'magnet', 'heal', 'surge')}
 R = 21                  # the capsule's corner radius, in game units
 HEAL_R = 25             # the heal, bigger: it is what you need when you are low on pips
 ICON_SHARE = 1.05       # the picture's size, as a share of R

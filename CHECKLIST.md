@@ -153,7 +153,7 @@ Clearing up: #38.
   - Found on the way and fixed: with the Phantom right behind you, the shot hit it before it reached the cord.
   - In HUNT and VERSUS too, by the same rules: there the droid can drop one on you. Hang back when the cord burns white, or dash under it.
   - To try one at once: F10 in a run, SPAWN: LOAD.
-  - Pictures: `phantom_chase_iterations/53-falling-loads`. The friends' installer (#105) does not have them.
+  - Pictures: `phantom_chase_iterations/53-falling-loads`. The friends' installer (#105) has had them since its second build of 2 Jan.
   - HUNT is as hard as it was: over 16 hunts a good hunter catches it in 48 s as before, and the droid lands a crate on a slow one about once in two minutes.
   - Tests: 3,171 passed, 1 failed, the slow measurement of #25.
   - Check: do you want to drop them? Is the white cord enough warning to time it, and do they come too often or too rarely?
@@ -300,6 +300,9 @@ Clearing up: #38.
 
 - [ ] **#105 An installer to send to a few friends**: you are checking it first, asked 1 Jan
   - Said, 2 Jan: build the installer once the colours (#118) are settled.
+  - Rebuilt 2 Jan from `788f27a`, with the colours settled: #113 to #124 in it, falling crates and the used-up potion included. Same place and name; the earlier one of 2 Jan is in `dist/old`.
+    The release run: 3,209 passed, 3 failed: #25, the Store screenshot moments (#17), and a three-run measurement of the runner bots. That one is the luck of three runs: over 24 runs each
+    the hard bot lasts 185 s and the normal one 133 s. The packaged game ran 25 s with no crash, without a window. The setup program itself was not run.
   - Asked: a build of the game they can install and try. With #103 and #104 in it.
   - Rebuilt 2 Jan from `f46ca3e`, after the day's fixes, as asked: with #106 to #112 in it. Same place and name; the 1 Jan one is in `dist/old`. The release run: 3,187 passed, 3 failed: #25, the Store
     screenshot moments (#17), and a six-hunt measurement that is luck of the seeds (over 24 hunts it holds, and is as it was before #111). The packaged game ran 25 s with no crash, without a window.

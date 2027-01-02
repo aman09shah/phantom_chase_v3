@@ -37,7 +37,7 @@ from phantom_chase.tuning import (
 )
 
 FLYING, ARMED, LOST = 'flying', 'armed', 'lost'
-COLOUR = hl.USE                 # yours to use, as a pad or a power-up is
+COLOUR = (180, 255, 60)         # lime, a colour nothing else in the run is
 STICK_DEADZONE = 0.25           # a stick pushed less than this is not aiming
 LOST_Y = HEIGHT + PIT_FALL_PX   # below this it has gone down a pit, as a runner has
 MAX_STEP = 4.0                  # it moves no more than this between collision checks

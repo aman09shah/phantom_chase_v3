@@ -69,26 +69,50 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#125 The middle level is still empty**: built, yours to play, said 2 Jan
-  - Said: the chase is on the plain ground, or on the upper level at times. Maybe just add platforms on the middle level, and have them hold walls and spikes? Analyse it and say what you think.
-  - Measured, 48 whole test runs (87 minutes): the middle gets 1.3 platforms a minute, against 26 low ledges and 15 on the skyline. It is on screen 7% of the time, and a runner spends 0.5% of a run there and 83% on the street. For 34% of a run nothing stands at low or middle height.
-  - Found, why: ledges are built as steps up from the street, two at most, and each stretch starts from the street again, so almost none gets as high as the middle. No wall is ever put under a ledge either, so a ledge also empties the street below it. Only 9% of ledges hold a wall, and none holds spikes.
-  - My view: yes, and the walls and spikes are the part that matters. Decks filled the same space on 1 Jan and were pointless, because nothing happened on them.
-  - Proposed: a second street at middle height, in stretches of a few screens: wide platforms with gaps, a step up at the start, and you can jump up through them from below. Walls and spikes on both floors, but never the same place on both, so there is always a better floor to be on and it keeps changing. Coins on the harder one.
-  - Said, 2 Jan: add them, then check everything: no overlapping, proper distances, collision, nothing in the way of other objects.
-  - Done: from about 140 m a second street runs over the first, in stretches of two or three decks. Two jumps take you up: onto a low step, then from there. You come up through its floor and go down by its gaps. Walls and spikes stand on both floors, never in the same place on both. The Phantom climbs up after you and drops through the floor after you. In HUNT and VERSUS too.
-  - Checked over 40 built streets of 70 chunks each, and kept as tests:
-    - **Overlapping:** no deck or step touches another platform, wall, spike bed, pad, vent, laser gate, hanging crate or pit. No coin or power-up sits in a floor or a hazard. Found and fixed: the top coin over a street wall hung inside the deck.
-    - **Distances:** every one grows with the speed. After any gap you have landed, with time to see it, before the next hazard, on either floor. Checked in play at four speeds, running off and leaping off.
-    - **Collision:** no head bumps from below, and nobody is held up under it. Spikes up there do not hurt you from underneath. Walls up there stop you and can be jumped. Shots pass through it; bombs and your trap land on it.
-    - **Other objects:** it has its piece of street to itself. It was crowding out laser gates, pads and pits, so those come more often on the rest of the street.
-  - Measured, 48 whole test runs before and after: the middle on screen 8% to 38% of the time; plain street with nothing over it 11.7% to 6.5% of the way; hits a minute 6.8 to 6.8; median run 833 to 842 m; coins a minute 197 to 190. Gates 1.6 to 1.9 a minute, spikes 3.6 to 6.7, launch pads 5.2 to 3.7, air vents 0.8 to 0.25. Nobody got stuck.
-  - HUNT, 30 test hunts: a hunter who reads the droid needs 381 m instead of 346, one who presses everything 545 instead of 582. Reading still pays, 1.43 times as well against 1.68 before.
-  - Tests: 3,196 passed, 3 failed. One was HOW TO PLAY's list grown too long, fixed. Two are slow measurements: #25, and the HUNT one above over six hunts, which asks for 1.4 and got 1.2 (1.43 over 30).
-  - Found on the way and fixed: the Phantom could hover for good on a roof over a runner who stood still. It now comes down.
-  - Fixed: HOW TO PLAY still called launch pads green and vents blue.
-  - Pictures: `phantom_chase_iterations/55-middle-level`.
-  - Check: do you find yourself choosing a floor? Is there too much of it, or too little? You meet fewer launch pads than before: do you miss them?
+- [ ] **#129 How the game gets harder as it goes on**: researched, yours to decide, asked 2 Jan
+  - Asked: research how games progress with time or distance without being the same thing faster. New things at intervals, the same things changed after a distance, or only speed? And find out which ours does.
+  - Found, in others: speed alone is the plainest way. Better ones let speed level off and use three more: a new thing at intervals; a known thing changed or put together with another; and a rest before the next push. Mario shows a thing safely, builds on it, twists it, drops it. Sure Footing spends a growing budget on harder patterns and swaps the kind of pattern. Race the Sun gives each region its own challenges.
+  - Found, in ours (12 test runs of 3,200 m that cannot die): to about 900 m it does this well, one new thing a district: walls, spikes, laser gates and the gun, the Phantom's shots, the bomber. Hazards go from 6.7 to 11.5 every 100 m and the pace from 7.5 to 10.6 m/s. **After 900 m nothing new comes, hazards stay level (10 to 12) and the pace adds under 1 m/s.** 1,000 m and 3,000 m are the same game.
+  - My view: new things up to 1,500 m, by district (#127). From the second time through the city, two districts' pieces together.
+  - Check: say whether to build it, with #127.
+
+- [ ] **#128 The game has taken a step down in the last day or two**: found, half fixed, half yours to decide, said 2 Jan
+  - Said: since about the middle level and the colour change it looks flatter, a little plain and a little empty. Not asking for the colours to be reverted, an observation.
+  - Found: you are right, and for two reasons.
+    - **The long middle street** took the street's own pieces away: over 2,000 m, ledges went from 6.0 to 2.2 every 100 m, launch pads 0.9 to 0.4, pits 1.1 to 0.6. Fixed (#125): all back to what they were.
+    - **The colours**: the platforms and the street were lit in each district's own neon, and are now one pale blue everywhere. That was a part of every screen that changed every 300 m.
+  - My view: give the platforms and the street their district's neon back, and keep the rest (red hurts, amber to use, grey wall). The Foundry's would be a warm red-pink rather than the orange that meant a bulkhead.
+  - Pictures: `phantom_chase_iterations/57-district-colours`, the same moment before and now.
+  - Check: say whether to do that.
+
+- [ ] **#127 What makes famous games' worlds interesting, and what ours lacks**: researched, yours to decide, asked 2 Jan
+  - Asked: research famous games properly: the environment, what you run around, the objects, what you can interact with. Find the common thread that makes them interesting, and what is lacking in ours. Think as a game developer.
+  - Looked at: Canabalt, Alto's Odyssey, Jetpack Joyride, Subway Surfers, Sonic, Sure Footing, Race the Sun, Super Mario 3D World.
+  - **The common thread: the ground does something.** What you run on and past acts on you, or you on it, with the buttons you already have. Alto added walls to ride and balloons to bounce on because its first world was "too static", with no new button. Canabalt's buildings collapse under you. Sonic has springs, bumpers and walls to burst.
+  - What ours lacks:
+    - **Platforms that do anything.** Six ledges every 100 m and all are the same slab. Only the pad, vent, bulkhead and hanging crate act, about 5 every 100 m, and most of those are bulkheads.
+    - **Districts that play differently.** Ours change the city, the odds of the same pieces, and one threat. Alto's were "designed to feel distinct to play, instead of being a purely visual change".
+    - **Shape.** Pieces are scattered by chance. Sure Footing builds runs of known shapes (stairs, drops, two-way splits, springs) with a rest after each.
+  - My view, the one thing to build: each district gets a platform of its own that does something to the chase, not only to you. Decks, haulers and rails failed because they only took you the way you were going.
+    - The Stacks: ledges that fall a moment after you land, and take the Phantom down if it follows.
+    - The Foundry: a spring plate that throws you up and ahead of it.
+    - Skyway: platforms that move, over wide pits.
+    - Blackout: ledges that are lit in turn, and hold you only while lit.
+  - Check: say whether to build these, all or one first. I would start with the falling ledges.
+
+- [ ] **#126 The trap green again**: done, yours to look at, asked 2 Jan
+  - Done: the lime it was, on the street, in the HUD, the shop and HOW TO PLAY.
+
+- [ ] **#125 The middle level**: built again, yours to play, said 2 Jan
+  - Said, after playing the first one: you meant platforms like the ones the game already has. It was the ground again, a long plain empty platform, and made the game more boring and flatter. Before that: walls and spikes on them, and check everything: no overlapping, distances, collision, nothing in the way of other objects.
+  - Done: the long street is out. From about 80 m, small platforms like the others climb from the low ledges towards the rooftops, one to four at a time, at different heights, some one over another. About one in five has a wall or spikes, with coins over it. You come up through them. In HUNT and VERSUS too.
+  - They are laid last, in air that is free, so the rest of the street is exactly the one it would be without them. A test compares the two.
+  - Checked on 40 streets of 70 chunks each, and kept as tests: none overlaps or touches a platform, wall, spikes, coin, power-up, pad, vent, gate, crate or bulkhead; each is one jump from the last at every speed; there is room to land before a wall or spikes and to leave after; no pit or spikes where you come down off one.
+  - Measured, 48 whole test runs, against before any middle level: the middle on screen 8% to 40% of the time; hits a minute 6.8 to 6.9; median run 833 to 831 m; coins 197 to 194; pads 5.2, as they were. HUNT: reading the droid pays 1.69 times as well as mashing, 1.68 before.
+  - Tests: 3,190 passed, 4 failed. One was real and is fixed: a wall stood up there 20 m before walls start. Three are slow measurements: #25; HUNT over its six hunts (1.38, asks 1.4; 1.69 over 30); and the runner bots over three runs, which is luck of the draw (2 Jan, 24 runs).
+  - Kept from the first one: the Phantom no longer hovers for good on a roof over a runner who stands still.
+  - Pictures: `phantom_chase_iterations/56-small-platforms`.
+  - Check: is this the middle you meant? Too many, too few? Enough walls and spikes on them?
 
 - [ ] **#124 Power-ups keep their own colours**: done, yours to look at, said 2 Jan
   - Said: keep the power-up colours; the rest of the colour change seems OK.

@@ -1490,11 +1490,6 @@ class Platform:
             gfx.rect(surface, (34, 28, 60), (ex - 7, y + h - 1, 14, 5), border_radius=2)
             hl.add(surface, hl.soft_dot(9, hl.mul(acc, 0.9 * pulse)), (ex - 9, y + h - 6))
             gfx.circle(surface, hl.mix(acc, WHITE, 0.4), (ex, y + h + 2), 2)
-        if self.thin and w > 200:                       # a street's worth of it: trussed, so it reads as one long floor
-            n = round((w - 60) / 46)
-            at = [sx + 30 + (w - 60) * i / (2 * n) for i in range(2 * n + 1)]
-            gfx.lines(surface, (46, 40, 74), False, [(x, y + h + 14 * (i % 2)) for i, x in enumerate(at)], 3)
-            gfx.line(surface, (46, 40, 74), (at[1], y + h + 14), (at[-2], y + h + 14), 3)
         hl.add(surface, hl.fade_up(w, 10, hl.mul(edge, 0.55)), (sx, y - 10))
         gfx.rect(surface, edge, (sx, y, w, 4))
         gfx.line(surface, hl.mix(edge, WHITE, 0.7), (sx + 2, y + 1), (sx + w - 3, y + 1), 1)
@@ -5414,7 +5409,7 @@ class InfiniteWorldGenerator:
         self.vents = []                 # updraft vents: the other way up, at your own pace
         self.columns = []               # (left, right) over each: kept clear of ledges
         self.generated_chunks = set()
-        self.laser_gate_chance, self.mid_chance = LASER_GATE_CHANCE, MID_CHANCE
+        self.laser_gate_chance, self.mid_level = LASER_GATE_CHANCE, True
         self.spikes_from, self.gates_from = SPIKES_FROM_CHUNK, LASER_GATE_FROM_DISTRICT * districts.DISTRICT_CHUNKS    # chunks: a HUNT's come sooner
         self.allowed_obstacle_types = []  # What a chunk may hold; the calendar's by chunk when it is on
         self.calendar = False           # Set by SimCore: walls and spikes start by distance (WALLS_FROM_CHUNK)
@@ -5426,12 +5421,11 @@ class InfiniteWorldGenerator:
         self.routes = []                # (left, right) of each rooftop run: its coins replace the grid's
         self.trails = []                # (left, right) of each coin trail over a gap: likewise
         self.lures = []                 # (left, right) of each bulkhead: its ledge's reward will replace the grid's
-        self.middles = []               # (left, right) of each stretch of the middle level: its coins are its own
         self.keep_clear = []            # (left, right) of street that stays whole and empty: a bulkhead and its drop
         self.lasers = []                # laser gates: the street's, from the second district
         self.loads = []                 # the crates hung over the street (loads.Load)
         self.load_at = None             # the chunk the last one hangs in
-        self.mid_to = -1                # the last chunk of the middle level's last stretch
+        self.mid_to = 0                 # where the middle level's last climb ended
         self.since_bulkhead = 0         # chunks since the last one: past BULKHEAD_EVERY_MAX, room is made for one
         self.fixed = None               # a seeded level's own stream (the Daily Run); None as usual
 
@@ -5575,7 +5569,7 @@ class InfiniteWorldGenerator:
         breather = districts.in_breather(chunk_id)      # a new district opens on clear street
 
         # === GROUND — always present for first 3 chunks, then occasional gaps ===
-        gap_chance = min(GAP_CHANCE_MAX, diff * 0.07) * district.gap_mult
+        gap_chance = min(GAP_CHANCE_MAX, diff * 0.04) * district.gap_mult
         overdue = (self.since_bulkhead >= BULKHEAD_EVERY_MAX and 'barrier' in self.allowed_obstacle_types
                    and (BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS))
         # A laser gate wants a chunk of plain street to itself, as an overdue bulkhead does: whole
@@ -5583,10 +5577,9 @@ class InfiniteWorldGenerator:
         # district on, so the first district is built exactly as it was; and only where its run-up
         # fits on what the chunks before have laid down, so a chunk does not give up its rooftops
         # and its pads for a gate that then finds no room.
-        middle = chunk_id <= self.mid_to or (not breather and not overdue and self._lay_middle(chunk_id))
-        gate_due = (chunk_id >= self.gates_from and not breather and not overdue and not middle
+        gate_due = (chunk_id >= self.gates_from and not breather and not overdue
                     and self.rng.random() < self.laser_gate_chance and bool(self._laser_gate_spots(chunk_id, True)))
-        has_full_ground = chunk_id < 3 or breather or overdue or gate_due or middle or self.rng.random() > gap_chance
+        has_full_ground = chunk_id < 3 or breather or overdue or gate_due or self.rng.random() > gap_chance
         gap_span = None
         if not has_full_ground:
             gap_x = cs + self.rng.randint(250, CHUNK_WIDTH - 350)
@@ -5614,14 +5607,14 @@ class InfiniteWorldGenerator:
         # === ROUTE CHOICE — now and then, rooftops over clear street ===
         # A bulkhead overdue: keep this chunk's air clear for one (it needs nothing
         # overhead), or a run through busy streets could go half a kilometre without.
-        bulkhead_due = overdue and gap_span is None and not breather and not middle and chunk_id >= 3
+        bulkhead_due = overdue and gap_span is None and not breather and chunk_id >= 3
         rooftops = []
-        if chunk_id >= 3 and not breather and gap_span is None and not bulkhead_due and not gate_due and not middle:
+        if chunk_id >= 3 and not breather and gap_span is None and not bulkhead_due and not gate_due:
             chance = ROOFTOP_CHANCE_STACKS if district.ledges else ROOFTOP_CHANCE
             if self.rng.random() < chance:
                 rooftops = self._rooftops(chunk_id)
 
-        if chunk_id < 2 or breather or rooftops or bulkhead_due or gate_due or middle:
+        if chunk_id < 2 or breather or rooftops or bulkhead_due or gate_due:
             num_plats = 0
         else:
             num_plats = self.rng.randint(0, max(1, min(int(diff), 2)) + district.ledges)
@@ -5663,7 +5656,7 @@ class InfiniteWorldGenerator:
         # === THE WAY UP — a launch pad, and the skyline run it reaches ===
         # Before the obstacles, so a wall is never placed where it would block
         # the run onto a pad or stand in the column a launch rises through.
-        if chunk_id >= PAD_FROM_CHUNK and not breather and not bulkhead_due and not gate_due and not middle:
+        if chunk_id >= PAD_FROM_CHUNK and not breather and not bulkhead_due and not gate_due:
             chance = PAD_CHANCE_STACKS if district.ledges else PAD_CHANCE
             placed_pad = self.rng.random() < chance and self._launch_route(chunk_id, district)
             if (not placed_pad and chunk_id >= UPDRAFT_FROM_CHUNK
@@ -5674,12 +5667,12 @@ class InfiniteWorldGenerator:
         #     avoid placing walls directly below them ===
         if ((BULKHEAD_DISTRICTS is None or district.key in BULKHEAD_DISTRICTS)
                 and 'barrier' in self.allowed_obstacle_types
-                and chunk_id >= 2 and not breather and not gate_due and not middle
+                and chunk_id >= 2 and not breather and not gate_due
                 and (bulkhead_due or self.rng.random() < BULKHEAD_CHANCE)):
             self._place_bulkhead(chunk_id)
         if gate_due:                    # before the walls and spikes, so they keep off its run-up
             self._place_laser_gate(chunk_id)
-        if self.allowed_obstacle_types and chunk_id >= 2 and not breather and not middle:
+        if self.allowed_obstacle_types and chunk_id >= 2 and not breather:
             self.generate_obstacles(chunk_id, self.allowed_obstacle_types, diff, district)
 
         # === POWER-UPS — skip for spawn chunks ===
@@ -5697,46 +5690,112 @@ class InfiniteWorldGenerator:
         # === COINS — last, once everything they sit above exists ===
         self._place_coins(chunk_id)
         self._place_load(chunk_id)
+        self._lay_middle(chunk_id - 1)          # now that all round it is built
 
     def _lay_middle(self, chunk_id):
-        """A stretch of the middle level from this chunk on (midway.py), or False.
+        """The middle level's platforms over a chunk (midway.py), once it and the one after are built.
 
-        It has its chunks to itself: whole road, its own walls, spikes and coins, and no ledge, roof, pad, vent, gate or
-        bulkhead.  It starts clear of whatever the chunk before reaches in with, and a leap off its end lands inside it.
+        Laid in the air that is left, from a stream of their own, read off the chunk itself: what is built, and what
+        is still to be, is the same with them or without.  They start from the chunk's ledges, or from a step of their own.
         """
-        if (chunk_id < MID_FROM_CHUNK or chunk_id <= self.mid_to + MID_APART or 'barrier' not in self.allowed_obstacle_types
-                or self.rng.random() >= self.mid_chance):
+        cs, diff = chunk_id * CHUNK_WIDTH, self.get_difficulty(chunk_id)
+        if chunk_id < MID_FROM_CHUNK or not self.mid_level or districts.in_breather(chunk_id):
+            return
+        mine = [int(p.x + p.width) for p in self.platforms if p.chunk_id == chunk_id]
+        outer, self.rng = self.rng, random.Random(f"{chunk_id} {mine}")
+        end, district = cs + CHUNK_WIDTH + MID_OVERHANG, districts.of_chunk(chunk_id)
+        since = {'barrier': WALLS_FROM_CHUNK, 'hazard': self.spikes_from}       # the list is the next chunk's by now
+        types = [t for t in self.allowed_obstacle_types if not self.calendar or chunk_id >= since[t]]
+        base, more, most = MID_HAZARD_CHANCE
+
+        def hazard():
+            if not types or self.rng.random() >= min(most, base + more * diff):
+                return None
+            return self._ground_obstacle_type(types, diff, district.spike_mult)
+
+        def free(left, width, height, kind=None):
+            return left + width <= end and self._air_free(left, width, height, kind)
+
+        reach = self.landing_reach()
+        ledges = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.height < 100 and not p.moving
+                         and not (p.sky or p.route or getattr(p, 'lure', False))), key=lambda p: p.x)
+        starts = [(int(p.x), int(p.x + p.width), GROUND_Y - int(p.y), None) for p in ledges if GROUND_Y - p.y <= MID_HIGH]
+        for x in range(cs, cs + CHUNK_WIDTH, 50):
+            left, width, height = midway.first_step(self.rng, x)
+            if free(left, width, height):
+                starts.append((left, left + width, height, (left, width, height, None)))
+        try:
+            for begin, right, height, step in sorted(starts, key=lambda s: (s[3] is not None, s[1])):
+                if (begin if step else right) < self.mid_to + MID_APART:
+                    continue
+                climb = midway.climb(self.rng, reach, (begin, right, height), free, hazard)
+                if len(climb) < 1 + (step is not None):         # one off a ledge is a step more; off its own, no climb
+                    continue
+                lines = [self._build_middle(*piece) for piece in [step] * (step is not None) + climb]
+                for spots in filter(None, lines):       # once all of it is there to be kept clear of
+                    self._middle_coins(spots, spots[0][0] // CHUNK_WIDTH)
+                self.mid_to = climb[-1][0] + climb[-1][1]
+        finally:
+            self.rng = outer
+
+    def _build_middle(self, left, width, height, kind):
+        """One platform and what stands on it; where its coins go."""
+        top, here = GROUND_Y - height, left // CHUNK_WIDTH
+        floor = Platform(left, top, width, 25, here, rng=self.rng)
+        floor.thin = floor.sky = True                   # sky: a tier of its own to the street's walls and coins
+        self.platforms.append(floor)
+        if kind is None:
+            if height >= MID_LOW:
+                inset = range(COIN_EDGE_INSET, width - COIN_EDGE_INSET + 1, COIN_LINE_SPACING)
+                aside = (width - 2 * COIN_EDGE_INSET) % COIN_LINE_SPACING // 2
+                return [(left + aside + k, top - _COIN_Y_ABOVE_SURFACE) for k in inset]
+            return None
+        at = left + int(self.landing_reach() * MID_HAZARD_LAND) + midway.WIDE[kind] // 2
+        obs = Obstacle(at, top, kind, here, rng=self.rng)
+        if kind == 'hazard':
+            obs.beat = spike_beat(at)
+        self.obstacles.append(obs)
+        return [(at + k * COIN_LINE_SPACING, top - _COIN_Y_ABOVE_SURFACE - 60 * (k == 0) - 20) for k in (-1, 0, 1)]
+
+    def _middle_coins(self, spots, chunk_id):
+        """A line of coins over a middle platform, or none where something is in the way of one of them."""
+        solid = [p.get_rect() for p in self.platforms] + [o.get_rect() for o in self.obstacles if o.active]
+        if all(self._coin_free(x, y) and not any(r.inflate(36, 36).collidepoint(x, y) for r in solid) for x, y in spots):
+            for x, y in spots:
+                self._add_coin(x, y, chunk_id, 'mid')
+
+    def _air_free(self, left, width, height, kind=None):
+        """Nothing in the way of a middle platform here, nor of a runner on it, under it or coming down off it."""
+        top, right, reach = GROUND_Y - height, left + width, self.landing_reach()
+        box = pygame.Rect(left, top, width, 30)
+        for p in self.platforms:
+            if p.is_ground or p.x >= right + 20 or p.x + p.width <= left - 20:
+                continue
+            under = top - p.y - p.height                # room under what is over it: a jump to the next, and not a full one
+            if p.thin or p.moving or abs(p.y - top) < 75 or p.y < top and (kind or under < MID_HEADROOM):
+                return False
+        for o in self.obstacles:
+            r = o.get_rect()
+            if not o.active or r.left >= right + 40 and o.otype != 'hazard' or r.right <= left - 40:
+                continue
+            if r.left < right + 40 and (o.breakable or box.inflate(30, 70).colliderect(r)):
+                return False
+            if o.otype == 'hazard' and o.y == GROUND_Y and right - 40 < r.right and r.left < right + reach:
+                return False                                    # spikes where a runner comes down off its end
+            if kind and o.y == GROUND_Y and abs(o.x - left - int(reach * MID_HAZARD_LAND)) < 110:
+                return False                                    # never one over another
+        spans = [(a - 20, b + 20) for a, b in self.columns + self.keep_clear + self.lures]
+        spans += [(p.x - PAD_COLUMN, p.x + PAD_COLUMN) for p in self.pads] + [g.span for g in self.lasers]
+        spans += [(v.x - v.width // 2 - 20, v.x + v.width // 2 + 20) for v in self.vents] + [(ld.left - 30, ld.right + 30) for ld in self.loads]
+        if any(a < right and b > left for a, b in spans):
             return False
-        cs, reach = chunk_id * CHUNK_WIDTH, self.landing_reach()
-        ends = [p.x + p.width for p in self.platforms if not p.is_ground] + [o.get_rect().right for o in self.obstacles]
-        ends += [right for spans in (self.gaps, self.columns, self.keep_clear, self.routes, self.trails) for _, right in spans]
-        ends += [g.span[1] for g in self.lasers] + [ld.right for ld in self.loads]
-        x = max([cs + 40] + [int(end) + 60 for end in ends])
-        if x > cs + CHUNK_WIDTH:
-            return False
-        diff, district = self.get_difficulty(chunk_id), districts.of_chunk(chunk_id)
-        plan = midway.Stretch(x, reach, self.rng.randint(*MID_PIECES), self.rng,
-                              lambda: self._ground_obstacle_type(self.allowed_obstacle_types, diff, district.spike_mult),
-                              MID_TWINS[0] + MID_TWINS[1] * diff + MID_TWINS_WALLS * district.walls)
-        last = int(plan.right // CHUNK_WIDTH)
-        if any(districts.in_breather(c) for c in range(chunk_id, last + 1)):
-            return False                                # a new district opens on clear street
-        for (left, width), y in [(s, MID_STEP_Y) for s in plan.steps] + [(d, MID_Y) for d in plan.decks]:
-            floor = Platform(left, y, width, MID_THICK, left // CHUNK_WIDTH, rng=self.rng)
-            floor.thin = floor.sky = True               # sky: a tier of its own to the street's walls and coins
-            self.platforms.append(floor)
-        for (left, right, floor), kind, centres in plan.groups:
-            top, mid, here = MID_Y if floor == 'deck' else GROUND_Y, (left + right) // 2, left // CHUNK_WIDTH
-            for at in centres:
-                obs = Obstacle(at, top, kind, here, rng=self.rng)
-                if kind == 'hazard':
-                    obs.beat = spike_beat(left)         # two beds side by side keep one beat
-                self.obstacles.append(obs)
-            for k in (-2, -1, 0, 1, 2):                 # the coins are a jump over it, clear of the deck
-                self._add_coin(mid + k * COIN_LINE_SPACING, top - _COIN_Y_ABOVE_SURFACE - 30 * (2 - abs(k)), here, 'mid')
-        self.middles.append((plan.left - _COIN_CLEARANCE, plan.right))
-        self.mid_to = last
-        return True
+        if any(a < right + MID_DROP_REACH * reach and b > right - 20 for a, b in self.gaps):
+            return False                                        # a pit there is a fall nobody could judge
+        at = left + int(reach * MID_HAZARD_LAND) + 25
+        if kind and any(abs(c.x - at) < 110 and top - 130 < c.y < top + 40 for c in self.coins):
+            return False                                        # its own coins go there
+        return not (any(box.inflate(30, 50).collidepoint(c.x, c.y) for c in self.coins)
+                    or any(box.inflate(70, 80).collidepoint(pu.x, pu.y) for pu in self.powerups))
 
     def _place_load(self, chunk_id, now=False):
         """A crate hung over this chunk's street, where the street is whole and bare and the air over it empty.  Its
@@ -5955,8 +6014,6 @@ class InfiniteWorldGenerator:
                 continue
             if any(abs(g.x - x) <= clear for g in self.lasers):
                 continue                    # nor in a laser gate's beam
-            if any(p.thin and p.y > MID_Y and p.x - clear < x < p.x + p.width + clear for p in self.platforms):
-                continue                    # nor under the middle level's step
             # the arc over a gap reaches _ARC_OVERHANG past it, and a run's span is its own
             if any(a - clear - _ARC_OVERHANG < x < b + clear + _ARC_OVERHANG for a, b in self.gaps):
                 continue
@@ -6011,7 +6068,7 @@ class InfiniteWorldGenerator:
         cs = chunk_id * CHUNK_WIDTH
         roofs = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.route),
                        key=lambda p: p.x)
-        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky and not p.thin),
+        sky = sorted((p for p in self.platforms if p.chunk_id == chunk_id and p.sky),
                      key=lambda p: p.x)
         for roof, kind in [(r, 'roof') for r in roofs] + [(r, 'sky') for r in sky]:
             self._line_on(roof, kind, chunk_id)
@@ -6071,7 +6128,7 @@ class InfiniteWorldGenerator:
                 continue                        # the next chunk is not built: nothing to measure on
             if chunk_id == 0 and xs[0] < SPAWN_X + 50:
                 continue
-            if any(left <= x <= right for x in xs for left, right in self.routes + self.trails + self.lures + self.middles):
+            if any(left <= x <= right for x in xs for left, right in self.routes + self.trails + self.lures):
                 continue
             ys = [self._coin_height(x) for x in xs]
             if not all(self._coin_free(x, y) for x, y in zip(xs, ys)):
@@ -6116,7 +6173,6 @@ class InfiniteWorldGenerator:
         self.routes = [r for r in self.routes if r[1] > cull_x]
         self.trails = [r for r in self.trails if r[1] > cull_x]
         self.lures = [r for r in self.lures if r[1] > cull_x]
-        self.middles = [r for r in self.middles if r[1] > cull_x]
         self.keep_clear = [r for r in self.keep_clear if r[1] > cull_x]
         self.lasers = [g for g in self.lasers if g.x + 80 > cull_x]
         self.loads = [ld for ld in self.loads if ld.right > cull_x]
@@ -15773,10 +15829,9 @@ class Game:
                 f"LOAD  (a crate on an amber cord, from {LOAD_FROM_M} m) — Shoot the cord once you are past it, or dash through",
                 f"  it, and the crate comes down {LOAD_FALL_FRAMES / 60:g} s later. A Phantom under it is flattened for {LOAD_STUN / 60:g} s",
                 f"  and pays {LOAD_COINS} coins. The cord burns white when a cut would land.",
-                f"MIDDLE LEVEL  (from about {round(MID_FROM_CHUNK * CHUNK_WIDTH / PX_PER_M, -1):.0f} m) — A second street over the first, in stretches. Jump to the low",
-                "  step and jump again, or jump twice from the street; the gaps are the way down. Walls and",
-                "  spikes stand on both floors, never in the same place on both: look ahead and take the clear",
-                "  one. The coins are over what you have to jump. The Phantom follows you up, and back down.",
+                f"MIDDLE LEVEL  (from about {round(MID_FROM_CHUNK * CHUNK_WIDTH / PX_PER_M, -1):.0f} m) — Small platforms between the street and the rooftops, in climbs of",
+                f"  {MID_PIECES[0]} to {MID_PIECES[1]} from a low ledge. You come up through one and stand on its top. Some hold a wall or",
+                "  spikes, with coins over it; spikes up there do not hurt you from below. The Phantom follows.",
                 "BULKHEAD  (amber, cracked, four steps up to a ledge) — Every so often one stands",
                 "  across the street. Climb it for the coins over its steps and the gold charge cell",
                 f"  on its ledge (+{BULKHEAD_SURGE} on the Reversal's meter), or press B for Breakthrough",

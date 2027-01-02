@@ -41,12 +41,11 @@ def test_colours_blend_across_the_breather_without_a_jump():
     assert shares == sorted(shares) and max(b - a for a, b in zip(shares, shares[1:])) < 0.1
 
 
-def _world(chunks, allowed=("barrier", "hazard"), seed=3, ordinary=False):
+def _world(chunks, allowed=("barrier", "hazard"), seed=3):
     random.seed(seed)
     world = game.InfiniteWorldGenerator()
+    world.mid_level = False         # the street itself: the middle level's platforms are only added to it (test_midway.py)
     world.allowed_obstacle_types = list(allowed)
-    if ordinary:
-        world.mid_chance = world.laser_gate_chance = 0.0
     for c in chunks:
         world.generate_chunk(c)
     return world
@@ -62,17 +61,16 @@ def test_the_breather_is_clear_street():
 
 
 def _stats(n, samples=300):
-    """Gaps, spikes, walls and ledges per chunk over many chunks of district n (breather excluded): its ordinary
-    street, with no stretch of the middle level in it and no laser gate, which clears a chunk for itself."""
+    """Gaps, spikes, walls and ledges per chunk over many chunks of district n (breather excluded)."""
     chunks = [n * C + D.BREATHER_CHUNKS + k % (C - D.BREATHER_CHUNKS) + (k // (C - D.BREATHER_CHUNKS)) * 4 * C
               for k in range(samples)]
     totals = {"gaps": 0, "spikes": 0, "obstacles": 0, "ledges": 0}
     for i, c in enumerate(chunks):
-        world = _world([c], seed=i, ordinary=True)
+        world = _world([c], seed=i)
         totals["gaps"] += len(world.gaps)
         totals["spikes"] += sum(o.otype == "hazard" for o in world.obstacles)
         totals["obstacles"] += sum(o.y == game.GROUND_Y for o in world.obstacles)
-        totals["ledges"] += sum(p.height < 100 and not p.thin for p in world.platforms)
+        totals["ledges"] += sum(p.height < 100 for p in world.platforms)
     return {k: v / samples for k, v in totals.items()}
 
 

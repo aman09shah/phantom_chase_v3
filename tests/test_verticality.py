@@ -23,6 +23,7 @@ pg = game.pygame
 def _world(seed, chunks=60):
     set_seed(seed)
     world = game.InfiniteWorldGenerator()
+    world.mid_level = False         # the street itself: the middle level's platforms are only added to it (test_midway.py)
     world.allowed_obstacle_types = ["barrier", "hazard"]
     for chunk in range(chunks):
         world.generate_chunk(chunk)
@@ -63,13 +64,13 @@ def test_the_skyline_is_a_tier_of_its_own_above_every_other_platform():
     floor = game._PLATFORM_CEILING - 30
     for seed in SEEDS:
         world = _world(seed)
-        sky = [p for p in world.platforms if p.sky and not p.thin]
+        sky = [p for p in world.platforms if p.sky]
         # A bulkhead's top ledge is reached by climbing its steps, not from the street:
         # it is up in the band on purpose, and still has to be out of a jump's reach.
         ledges = [p for p in world.platforms if getattr(p, 'lure', False)]
         for p in ledges:
             assert p.y + p.height < head_at_apex, f"seed {seed}: bulkhead ledge {(p.x, p.y)} is within a jump"
-        rest = [p for p in world.platforms if not p.sky and not p.thin and not getattr(p, 'lure', False)]
+        rest = [p for p in world.platforms if not p.sky and not getattr(p, 'lure', False)]
         assert sky, f"seed {seed} generated no skyline at all"
         assert min(p.y for p in sky) >= game.SKYLINE_TOP
         assert max(p.y for p in sky) <= floor
@@ -83,7 +84,7 @@ def test_the_skyline_is_a_tier_of_its_own_above_every_other_platform():
 def test_every_pad_has_somewhere_to_land(seed):
     """A pad that throws you into empty air is a pad that looks broken."""
     world = _world(seed)
-    sky = sorted((p for p in world.platforms if p.sky and not p.thin), key=lambda p: p.x)
+    sky = sorted((p for p in world.platforms if p.sky), key=lambda p: p.x)
     for pad in world.pads:
         ahead = [p for p in sky if p.x + p.width > pad.x]
         assert ahead, f"pad at {pad.x} has no skyline ahead of it"
@@ -128,7 +129,7 @@ def test_skyline_runs_never_cross_each_other(seed):
     so it is platforms at the *same* height that may not overlap.
     """
     world = _world(seed)
-    sky = sorted((p for p in world.platforms if p.sky and not p.thin), key=lambda p: p.x)
+    sky = sorted((p for p in world.platforms if p.sky), key=lambda p: p.x)
     for a, b in pairwise(sky):
         if abs(a.y - b.y) >= game._SAFE_JUMP_HEIGHT:
             continue                                    # different tiers, stacked on purpose
@@ -141,7 +142,7 @@ def test_skyline_runs_never_cross_each_other(seed):
 def test_the_high_road_pays_better_and_carries_no_walls(seed):
     """Sonic's bargain: harder to reach and harder to hold, and worth more."""
     world = _world(seed)
-    sky = [p for p in world.platforms if p.sky and not p.thin]
+    sky = [p for p in world.platforms if p.sky]
     on_sky = [c for c in world.coins if c.kind == "sky"]
     assert on_sky, f"seed {seed} put no coins on the skyline"
     span = sum(p.width for p in sky)

@@ -289,9 +289,8 @@ def test_a_colour_says_what_a_thing_is_to_you():
     hl = game.hl
     for name, rgb in {'gun': hl.WATCHING, 'locked': hl.LOCKED, 'pit': hl.PIT, **{k: hud.EFFECT_COLOUR[k] for k in ('gun', 'bomb')}}.items():
         assert _near(rgb, hl.DANGER), name
-    use = {'bulkhead': shatter.BREAKS, 'trap': trap.COLOUR}
-    for name, rgb in use.items():
-        assert _near(rgb, hl.USE), name
+    assert _near(shatter.BREAKS, hl.USE)
+    assert not any(_near(trap.COLOUR, c) for c in (hl.DANGER, hl.USE, hl.RAIL)), "the trap has its own green"
     for name in ('shield', 'speed', 'magnet'):      # a power-up has its own, the same in the HUD, and never a danger's
         assert powerup_art.COLOUR[name] == hud.EFFECT_COLOUR[name] == game.PowerUp.TYPES[name]['color'], name
         assert not _near(powerup_art.COLOUR[name], hl.DANGER), name

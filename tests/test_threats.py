@@ -111,6 +111,7 @@ def test_spikes_hurt_and_bounce_the_player_once():
 def _world(seed, speed, chunks=80):
     set_seed(seed)
     world = game.InfiniteWorldGenerator()
+    world.mid_level = False         # the street itself: the middle level's platforms are only added to it (test_midway.py)
     world.allowed_obstacle_types = ["barrier", "hazard"]
     world.speed_factor = speed
     for chunk in range(chunks):
@@ -126,10 +127,10 @@ def test_no_jump_comes_down_on_spikes_or_in_a_pit(seed, speed):
     ground = [o for o in world.obstacles if o.y == game.GROUND_Y]
     spikes = [o for o in ground if o.otype == "hazard"]
     assert spikes, "no spikes generated: the test would pass vacuously"
-    assert all(o.otype == "barrier" for o in world.obstacles if o.y not in (game.GROUND_Y, game.MID_Y))
+    assert all(o.otype == "barrier" for o in world.obstacles if o.y != game.GROUND_Y)
     for spike in spikes:
         for other in ground:
-            assert not spike.width < spike.x - other.x < reach, (other.otype, other.x, spike.x)
+            assert not 0 < spike.x - other.x < reach, (other.otype, other.x, spike.x)
     floor = sorted((p.get_rect() for p in world.platforms if p.height >= 100), key=lambda r: r.left)
     gaps = [(a.right, b.left) for a, b in zip(floor, floor[1:]) if b.left > a.right]
     for o in ground:

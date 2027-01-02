@@ -23,6 +23,7 @@ SEEDS = range(12)
 def _world(seed, chunks=60):
     set_seed(seed)
     world = game.InfiniteWorldGenerator()
+    world.mid_level = False         # the street itself: the middle level's platforms are only added to it (test_midway.py)
     world.allowed_obstacle_types = ["barrier"]
     for chunk in range(chunks):
         world.generate_chunk(chunk)
@@ -178,7 +179,7 @@ def test_no_ground_wall_crowds_a_ledge(seed):
     # skyline tier is 300px overhead, so a wall below one crowds nothing.
     head_at_apex = game.GROUND_Y - game._MAX_JUMP_HEIGHT - game._PLAYER_H
     ledges = [p.get_rect() for p in world.platforms
-              if p.height < 100 and not p.thin and p.y - p.move_range + p.height >= head_at_apex]
+              if p.height < 100 and p.y - p.move_range + p.height >= head_at_apex]
     for wall in world.obstacles:
         if wall.y != game.GROUND_Y:
             continue

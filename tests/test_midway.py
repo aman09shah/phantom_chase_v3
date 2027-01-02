@@ -1,7 +1,7 @@
-"""The middle level (phantom_chase/midway.py): a second street half way up, with walls and spikes of its own.
+"""The middle level (phantom_chase/midway.py): small platforms between the low ledges and the skyline.
 
-What is held here: nothing in a stretch overlaps or crowds anything else, its distances are ones a jump can use at every
-speed, a hazard is never on both floors at once, and a body meets it as it looks.
+What is held here: they take nothing from the street they are over, overlap and crowd nothing, are ones a jump can use at
+every speed, and a body meets them as they look.
 """
 import functools
 import random
@@ -13,135 +13,112 @@ from phantom.nulls import Keys
 from phantom.runner import make_sim
 from phantom.seeding import set_seed
 from phantom_chase import districts, midway
-from phantom_chase.tuning import MID_APART, MID_FROM_CHUNK, MID_SIGHT, MID_STEP_Y, MID_THICK, MID_Y
+from phantom_chase.tuning import MID_DROP_REACH, MID_FROM_CHUNK, MID_HEADROOM, MID_HIGH, MID_LOW, SPIKES_FROM_CHUNK
 
 pg = game.pygame
 NONE, HOLD = Keys(), Keys({pg.K_SPACE})
 STREET = game.GROUND_Y
 CW = game.CHUNK_WIDTH
+MID_Y, MID_STEP_Y, THICK = STREET - 170, STREET - 88, 25         # a platform and a step, for the bodies below
 
 
 # ---- the streets the generator makes ---------------------------------------------------------------
 
+def _build(seed, chunks, middle=True):
+    w = game.InfiniteWorldGenerator(random.Random(seed))
+    w.calendar, w.player_health_ratio, w.mid_level = True, 0.5, middle          # hurt, so that heals are laid as well
+    for c in range(chunks):
+        w.speed_factor = game.speed_factor(c * CW / game.DIFFICULTY_STEP_PX + 1)
+        w.generate_chunk(c)
+    return w
+
+
 @functools.lru_cache(maxsize=None)
 def _streets(seeds=40, chunks=70):
-    """Streets built as a run builds them, faster as they go: [(world, its landing reach where each stretch starts)]."""
-    out = []
-    for seed in range(seeds):
-        w = game.InfiniteWorldGenerator(random.Random(seed))
-        w.calendar, w.player_health_ratio = True, 0.5       # hurt, so that heals are laid as well
-        reach, before = {}, -1
-        for c in range(chunks):
-            w.speed_factor = game.speed_factor(c * CW / game.DIFFICULTY_STEP_PX + 1)
-            w.generate_chunk(c)
-            if w.mid_to != before:
-                before, reach[c] = w.mid_to, w.landing_reach()
-        out.append((w, reach, before))
-    return out
+    """Streets built as a run builds them, faster as they go."""
+    return [_build(seed, chunks) for seed in range(seeds)]
 
 
-def _stretches():
-    """(world, landing reach, steps, decks, hazards) of each stretch, left to right in each."""
-    for w, reach, last in _streets():
-        thin = [p for p in w.platforms if p.thin]
-        starts = sorted(reach)
-        for i, c in enumerate(starts):
-            left, right = c * CW, starts[i + 1] * CW if i + 1 < len(starts) else 10 ** 9
-            mine = sorted((p for p in thin if left <= p.x < right), key=lambda p: p.x)
-            steps, decks = [p for p in mine if p.y == MID_STEP_Y], [p for p in mine if p.y == MID_Y]
-            end = decks[-1].x + decks[-1].width
-            hazards = sorted((o for o in w.obstacles if steps[0].x <= o.x <= end), key=lambda o: o.x)
-            yield w, reach[c], steps, decks, hazards
+def _floors():
+    """(world, its landing reach there, the platform, what stands on it) of every middle platform."""
+    for w in _streets():
+        for p in w.platforms:
+            if p.thin:
+                reach = int(game._LANDING_REACH * game.speed_factor((p.x // CW) * CW / game.DIFFICULTY_STEP_PX + 1))
+                yield w, reach, p, [o for o in w.obstacles if o.y == p.y and p.x < o.x < p.x + p.width]
 
 
-def test_a_third_of_the_street_has_a_middle_level():
-    chunks = sum(last is not None and 70 for _, _, last in _streets())
-    decked = sum(p.width for w, _, _ in _streets() for p in w.platforms if p.thin and p.y == MID_Y)
-    assert 0.2 < decked / (chunks * CW) < 0.45
-    assert all(len(steps) == len(decks) >= 2 for _, _, steps, decks, _ in _stretches())
+def test_the_rest_of_the_street_is_the_same_with_them_or_without():
+    """They are added to a street, and never in place of any of it."""
+    for seed in range(8):
+        a, b = _build(seed, 70, False), _build(seed, 70)
+        up = {(o.x, o.y) for p in b.platforms if p.thin for o in b.obstacles if o.y == p.y and p.x < o.x < p.x + p.width}
+        assert ([(p.x, p.y, p.width) for p in a.platforms] == [(p.x, p.y, p.width) for p in b.platforms if not p.thin])
+        assert [(o.x, o.y, o.otype) for o in a.obstacles] == [(o.x, o.y, o.otype) for o in b.obstacles if (o.x, o.y) not in up]
+        assert [(c.x, c.y) for c in a.coins] == [(c.x, c.y) for c in b.coins if c.kind != 'mid']
+        for name in ('pads', 'vents', 'lasers', 'loads', 'powerups'):
+            assert [q.x for q in getattr(a, name)] == [q.x for q in getattr(b, name)], name
+        assert a.gaps == b.gaps
 
 
-def test_nothing_overlaps_anything_in_it():
-    """Its floors, and its walls and spikes, clear of each other and of everything else the street is made of."""
-    for w, _, steps, decks, hazards in _stretches():
-        for floor in steps + decks:
-            box = floor.get_rect()
-            truss = pg.Rect(box.x, box.y, box.w, box.h + 20)
-            for p in w.platforms:
-                if p is not floor:
-                    gap = (0, 0) if p.thin else (40, 80)        # a step may run on under the deck it leads to
-                    assert not truss.colliderect(p.get_rect().inflate(gap)), (floor.x, floor.y, p.x, p.y)
-            for o in w.obstacles:
-                r = o.get_rect()
-                assert not truss.colliderect(r.move(0, -1)) or r.bottom == box.top, (floor.x, o.x, o.y)
-            column = pg.Rect(box.x, 0, box.w, STREET)
-            for left, right in w.columns:                       # a pad's throw and a vent
-                assert not (left < box.right and right > box.left), (floor.x, left)
-            for g in w.lasers:
-                assert not (g.span[0] < box.right and g.span[1] > box.left), (floor.x, g.x)
-            for ld in w.loads:
-                assert not (ld.left < column.right and ld.right > column.left), (floor.x, ld.left)
-            for left, right in w.gaps:
-                assert not (left < box.right and right > box.left), (floor.x, left)
+def test_there_are_plenty_small_ones_at_all_heights_with_walls_and_spikes_on_some():
+    floors = list(_floors())
+    metres = 40 * (70 - MID_FROM_CHUNK) * CW / game.PX_PER_M
+    assert len(floors) / metres * 100 > 2
+    high = [STREET - p.y for _, _, p, _ in floors if STREET - p.y >= MID_LOW]
+    assert min(high) < MID_LOW + 20 and max(high) > MID_HIGH - 20 and max(high) <= MID_HIGH
+    assert all(p.width <= 1.1 * reach + 60 for _, reach, p, _ in floors)            # crossed in a jump or so: never a street
+    on = [o.otype for *_, obs in floors for o in obs]
+    assert 0.12 < len(on) / len(high) < 0.4 and {'barrier', 'hazard'} == set(on)
+    for w, _, p, obs in floors:
+        assert p.x // CW >= MID_FROM_CHUNK and (p.x // CW >= SPIKES_FROM_CHUNK or all(o.otype == 'barrier' for o in obs))
 
 
-def test_every_coin_and_power_up_in_it_hangs_clear():
-    """In no floor or hazard, and a power-up where taking it costs nothing."""
-    seen = 0
-    for w, _, steps, decks, hazards in _stretches():
-        left, right = steps[0].x - 60, decks[-1].x + decks[-1].width + 60
-        solid = [pg.Rect(f.x, f.y, f.width, f.height + 18) for f in steps + decks] + [o.get_rect() for o in hazards]
+def test_they_overlap_and_crowd_nothing():
+    for w, _, floor, mine in _floors():
+        box = floor.get_rect()
+        for p in w.platforms:
+            r = p.get_rect()
+            if p is floor or p.is_ground or r.right <= box.left or r.left >= box.right:
+                continue
+            assert abs(r.y - box.y) >= 75, (box, r)             # one over another has a body's room between
+            if r.y < box.y and not p.thin:
+                assert box.y - r.bottom >= MID_HEADROOM and not mine, (box, r)
+        for o in w.obstacles:
+            r = o.get_rect()
+            assert o in mine or not box.inflate(20, 20).colliderect(r), (box, r)
+            assert not (o.breakable and r.left < box.right and r.right > box.left), (box, r)
+        spans = w.columns + w.keep_clear + [g.span for g in w.lasers] + [(ld.left, ld.right) for ld in w.loads]
+        assert not any(a < box.right and b > box.left for a, b in spans), box
+        solid = [box] + [o.get_rect() for o in mine]
         for c in w.coins:
-            if left < c.x < right:
-                assert not any(r.inflate(24, 24).collidepoint(c.x, c.y) for r in solid), (c.x, c.y)
+            assert not any(r.inflate(20, 20).collidepoint(c.x, c.y) for r in solid), (box, c.x, c.y)
         for pu in w.powerups:
-            if left < pu.x < right:
-                seen += 1
-                assert not any(r.inflate(60, 40).collidepoint(pu.x, pu.y) for r in solid), (pu.x, pu.y)
-    assert seen > 20                                            # heals and power-ups are still met in one
+            assert not any(r.inflate(50, 50).collidepoint(pu.x, pu.y) for r in solid), (box, pu.x, pu.y)
 
 
-def test_a_hazard_is_never_on_both_floors_at_once():
-    """Half a jump or more between one floor's and the other's: there is always a clear floor, and time to change."""
-    kinds = set()
-    for _, reach, _, _, hazards in _stretches():
-        kinds |= {(o.otype, o.y) for o in hazards}
-        for a in hazards:
-            for b in hazards:
-                if a.y != b.y:
-                    assert max(a.x, b.x) - min(a.x, b.x) - (a.width + b.width) / 2 >= reach / 2, (a.x, b.x)
-    assert kinds == {(k, y) for k in ('barrier', 'hazard') for y in (STREET, MID_Y)}
+def test_each_is_a_jump_from_something_and_coming_down_off_it_is_safe():
+    for w, reach, floor, mine in _floors():
+        h, left, right = STREET - floor.y, floor.x, floor.x + floor.width
+        below = [p for p in w.platforms if p is not floor and not p.sky or p.thin and p.x < left]
+        assert h <= game._SAFE_JUMP_HEIGHT or any(
+            p.y - floor.y <= game._SAFE_JUMP_HEIGHT and 0 <= left - p.x and left - p.x - p.width <= reach / 2 for p in below
+            if not p.is_ground), (left, h)
+        assert not any(a < right + MID_DROP_REACH * reach and b > right - 20 for a, b in w.gaps), (left, h)
+        for o in w.obstacles:
+            if o.otype == 'hazard' and o.y == STREET:
+                assert not right - 20 < o.x < right + reach * 0.9, (right, o.x)
+        for o in mine:                                          # room to land before it, and to leave after
+            r = o.get_rect()
+            assert r.left - left >= 0.45 * reach and right - r.right >= 0.3 * reach, (left, r, right)
+            assert not any(q.y == STREET and abs(q.x - o.x) < 75 for q in w.obstacles), (left, o.x)
 
 
-def test_its_distances_are_ones_a_jump_can_use():
-    jump = game._SAFE_JUMP_HEIGHT
-    assert STREET - MID_STEP_Y <= jump and MID_STEP_Y - MID_Y <= jump
-    assert STREET - (MID_Y + MID_THICK + 20) >= game._PLAYER_H + 50 + 20      # room to go over a wall under it
-    for _, reach, steps, decks, hazards in _stretches():
-        for a, b in zip(decks, decks[1:]):
-            gap = b.x - a.x - a.width
-            assert 80 <= gap <= reach / 1.2 * 0.7, (gap, reach)
-            first = min(o.get_rect().left for o in hazards if o.y == MID_Y and o.x > b.x)
-            assert first - b.x >= reach + MID_SIGHT             # a jump over the gap is down, and it has been seen
-            street = min(o.get_rect().left for o in hazards if o.y == STREET and o.x > a.x + a.width)
-            assert street - a.x - a.width >= 1.25 * reach + MID_SIGHT       # and so is one that misses, down on the street
-        for o in hazards:                                       # the floor runs on past every hazard on it
-            if o.y == MID_Y:
-                deck = next(d for d in decks if d.x < o.x < d.x + d.width)
-                assert deck.x + deck.width - o.get_rect().right >= reach
+def test_none_hangs_over_the_clear_street_a_district_opens_on():
+    assert not any(districts.in_breather(int(p.x // CW)) for _, _, p, _ in _floors() if p.x % CW > 400)
 
 
-def test_it_has_its_street_to_itself_and_gives_it_back():
-    for w, reach, last in _streets():
-        for c in reach:
-            assert c >= MID_FROM_CHUNK and not districts.in_breather(c)
-        starts = sorted(reach)
-        ends = [max(p.x + p.width for p in w.platforms if p.thin and p.x < (b or 10 ** 9) * CW) for b in starts[1:] + [None]]
-        for end, nxt in zip(ends, starts[1:]):
-            assert nxt * CW - end > MID_APART * CW
-
-
-def test_the_widths_it_is_laid_out_with_are_the_hazards_own():
+def test_the_widths_they_are_laid_out_with_are_the_hazards_own():
     assert midway.WIDE == {k: v['width'] for k, v in game.Obstacle.TYPES.items()}
 
 
@@ -166,7 +143,7 @@ def _street(difficulty=0, **kit):
 
 
 def _floor(s, ahead, width, y=MID_Y):
-    f = game.Platform(s.player.world_x + ahead, y, width, MID_THICK)
+    f = game.Platform(s.player.world_x + ahead, y, width, THICK)
     f.thin = f.sky = True
     s.world.platforms.append(f)
     return f
@@ -256,24 +233,6 @@ def test_a_wall_up_there_stops_a_runner_and_is_jumped_like_any_other():
             s.step(1 / 60, HOLD if jump and -30 < ahead < 90 else NONE)
         assert (p.world_x > wall.x) is jump, p.world_x - wall.x
         assert p.y == MID_Y
-
-
-@pytest.mark.parametrize('difficulty', [0, 3, 8, 20])
-def test_however_a_runner_leaves_a_deck_they_are_down_before_the_next_thing_on_either_floor(difficulty):
-    """At full speed, from the last of one deck: over the gap, or down through it, leapt or run off."""
-    for leap in (False, True):
-        s = _street(difficulty)
-        s.world.speed_factor = game.speed_factor(s.difficulty)
-        reach, p = s.world.landing_reach(), s.player
-        deck = _on_deck(s, 1500)
-        edge = deck.x + deck.width
-        while p.world_x < edge - 12:
-            s.step(1 / 60, NONE)
-        while True:
-            s.step(1 / 60, HOLD if leap and p.world_x < edge + reach / 2 else NONE)
-            if p.on_ground and p.y > MID_Y:
-                break
-        assert p.world_x - edge <= 1.25 * reach, (difficulty, leap)
 
 
 def test_the_phantom_follows_a_runner_up_and_comes_down_after_them():

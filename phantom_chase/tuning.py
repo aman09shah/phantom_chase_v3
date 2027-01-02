@@ -574,7 +574,7 @@ LASER_GATE_FROM_DISTRICT = 1    # from the second district, The Stacks (a run's 
 # A chunk's chance of one, where its run-up fits (a gate is only planned where it does); its
 # spot is picked from every LASER_GATE_SPOT_STEP px that fits.  Set to keep the gates as frequent
 # (~9% of eligible chunks, tests/test_laser_gate.py) as they were before the trigger zone.
-LASER_GATE_CHANCE = 0.55
+LASER_GATE_CHANCE = 0.2
 LASER_GATE_SPOT_STEP = 10
 LASER_GATE_DAMAGE = 1
 LASER_GATE_STAGGER = 75         # a Phantom that runs into a live beam is zapped this long
@@ -646,20 +646,23 @@ PX_PER_M = 50
 ROOFTOP_CHANCE = 0.2           # a chunk's chance of a rooftop run...
 ROOFTOP_CHANCE_STACKS = 0.45    # ...in a district of rooftops
 # ---- the middle level (midway.py) ------------------------------------------------------------
-# A second street half way up, in stretches: between the ledges and the skyline there were 1.3 platforms a minute.
-MID_Y = 450                     # its top: 170 px over the street.  A wall under it is jumped without touching it
-MID_STEP_Y = 532                # a step on the way up: a jump from the street, and a jump from there
-MID_STEP_W = 130
-MID_THICK = 16
-MID_GAP = (80, 110)             # between its decks, at the opening pace: jumped, or taken down to the street
-MID_SIGHT = 60                  # past the furthest a jump can land, this much more before a hazard
-MID_DROP_REACH = 1.25           # a jump off a deck comes down on the street this many street jumps on
-MID_TWINS = (0.1, 0.06)         # its walls and spikes stand in twos this often, and this much more a level of difficulty...
-MID_TWINS_WALLS = 0.15          # ...and for each extra wall its district has
-MID_PIECES = (2, 3)             # decks in a stretch
-MID_FROM_CHUNK = 9              # about 140 m: half of all runs are over by 400 m
-MID_CHANCE = 0.55               # a chunk's chance of one starting in it, where there is room...
-MID_APART = 3                   # ...and this many chunks since the last one ended
+# Small platforms between the low ledges and the skyline, where there were 1.3 a minute.  Heights are over the street.
+MID_LOW, MID_HIGH = 125, 235    # as low and as high as one is
+MID_STEP = (30, 92)             # from one to the next, up or down: a jump's safe height is 98
+MID_GAP = (-110, 85)            # ...and across, at the opening pace: less than none is over the end of the last, which is...
+MID_OVER = 78                   # ...at least this much lower or higher, room for whoever is on it
+MID_WIDTH = (130, 240)          # the ledges' own widths
+MID_STEP_W = (110, 150)         # the low step a climb starts from where there is no ledge
+MID_PIECES = (2, 4)             # in a climb
+MID_HAZARD_LAND = 0.5          # of a jump, to land in before a wall or spikes up there...
+MID_HAZARD_LEAVE = 0.35          # ...and past them, to jump on from
+MID_HAZARD_CHANCE = (0.75, 0.05, 1.0)   # one is tried for on a platform this often (one in three has the room), this much more a difficulty level, at the most
+MID_HEADROOM = 130              # under the skyline: a body and a jump to the next
+MID_TRIES = 40                  # places tried for each, and half of them again without its hazard
+MID_FROM_CHUNK = 5              # about 80 m: half of all runs are over by 400 m
+MID_OVERHANG = 400              # a chunk's last may reach this far into the next: short of what the one after looks back at
+MID_DROP_REACH = 1.25           # a leap off one comes down on the street this many street jumps on
+MID_APART = 120                 # px from one climb to the next, at the least
 THIN_STEP_PX = 12               # feet no more than this under a thin floor's top are on it; lower, they pass through
 MID_FALL_FRAMES = 16            # the Phantom lets itself down through one: as long as it takes its feet to be clear of it
 # ---- loads (loads.py) ---------------------------------------------------------------------
@@ -688,8 +691,8 @@ LOAD_COINS = 10                 # ...and pays this
 LAUNCH_POWER = -26.5
 LAUNCH_LOCK_FRAMES = 20         # the jump key does not cut a launch short this long
 PAD_FROM_CHUNK = 4              # no pads in the opening runway
-PAD_CHANCE = 0.6               # a chunk's chance of a launch pad on its street...
-PAD_CHANCE_STACKS = 0.85         # ...more where the district is built upwards
+PAD_CHANCE = 0.42               # a chunk's chance of a launch pad on its street...
+PAD_CHANCE_STACKS = 0.7         # ...more where the district is built upwards
 PAD_W, PAD_H = 64, 14
 # The skyline: platforms only a launch can reach.  The top is kept clear of the HUD,
 # and the floor is far enough above a normal platform that a jump alone never gets there.
@@ -723,7 +726,7 @@ UPDRAFT_DRAG = 0.55             # falling through one without holding is slowed 
 # column, up among the HUD, and then back down into the lift again, bobbing.
 UPDRAFT_TAPER = 110             # it eases off over this much of the top of the column
 UPDRAFT_FROM_CHUNK = 6
-UPDRAFT_CHANCE = 0.5            # ...in a chunk that has no pad of its own
+UPDRAFT_CHANCE = 0.3            # ...in a chunk that has no pad of its own
 # A vent ridden turns into a downdraft behind its rider (tests/test_vents.py).  Scored 5/10, "bots
 # spend 0.07 s a run in them": met about twice a run with the Phantom 130-600 px behind, it was
 # scenery.  Ridden out, it turns for a moment and slams the Phantom following you up it back down
@@ -1137,7 +1140,7 @@ HUNT_CALM_FRAMES = {'easy': 240, 'normal': 180, 'hard': 120}    # a pip you take
 # four came within 60 m of each other until 31 Dec.  By the chunk the droid is in (CHUNK_WIDTH, 16 m):
 HUNT_GUN_FROM_CHUNK = 3         # the Cyber Gun...
 HUNT_GATES_FROM_CHUNK = 6       # ...laser gates...
-HUNT_GATE_CHANCE = 0.6          # ...in this share of the chunks with room for one (LASER_GATE_CHANCE): one or two a hunt...
+HUNT_GATE_CHANCE = 0.3          # ...in this share of the chunks with room for one (LASER_GATE_CHANCE): one or two a hunt...
 HUNT_HELI_FROM_CHUNK = 9        # ...the Heli Bomber...
 HUNT_SPIKES_FROM_CHUNK = 10     # ...and spikes, with the walls
 HUNT_GUNS_FIRST_S = 1.0         # each fires this long after the rest that its coming brings, and then as often as late in a chase

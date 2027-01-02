@@ -69,13 +69,26 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#125 The middle level is still empty**: analysed; yours to say, said 2 Jan
+- [ ] **#125 The middle level is still empty**: built, yours to play, said 2 Jan
   - Said: the chase is on the plain ground, or on the upper level at times. Maybe just add platforms on the middle level, and have them hold walls and spikes? Analyse it and say what you think.
   - Measured, 48 whole test runs (87 minutes): the middle gets 1.3 platforms a minute, against 26 low ledges and 15 on the skyline. It is on screen 7% of the time, and a runner spends 0.5% of a run there and 83% on the street. For 34% of a run nothing stands at low or middle height.
   - Found, why: ledges are built as steps up from the street, two at most, and each stretch starts from the street again, so almost none gets as high as the middle. No wall is ever put under a ledge either, so a ledge also empties the street below it. Only 9% of ledges hold a wall, and none holds spikes.
   - My view: yes, and the walls and spikes are the part that matters. Decks filled the same space on 1 Jan and were pointless, because nothing happened on them.
   - Proposed: a second street at middle height, in stretches of a few screens: wide platforms with gaps, a step up at the start, and you can jump up through them from below. Walls and spikes on both floors, but never the same place on both, so there is always a better floor to be on and it keeps changing. Coins on the harder one.
-  - Check: say whether to build it.
+  - Said, 2 Jan: add them, then check everything: no overlapping, proper distances, collision, nothing in the way of other objects.
+  - Done: from about 140 m a second street runs over the first, in stretches of two or three decks. Two jumps take you up: onto a low step, then from there. You come up through its floor and go down by its gaps. Walls and spikes stand on both floors, never in the same place on both. The Phantom climbs up after you and drops through the floor after you. In HUNT and VERSUS too.
+  - Checked over 40 built streets of 70 chunks each, and kept as tests:
+    - **Overlapping:** no deck or step touches another platform, wall, spike bed, pad, vent, laser gate, hanging crate or pit. No coin or power-up sits in a floor or a hazard. Found and fixed: the top coin over a street wall hung inside the deck.
+    - **Distances:** every one grows with the speed. After any gap you have landed, with time to see it, before the next hazard, on either floor. Checked in play at four speeds, running off and leaping off.
+    - **Collision:** no head bumps from below, and nobody is held up under it. Spikes up there do not hurt you from underneath. Walls up there stop you and can be jumped. Shots pass through it; bombs and your trap land on it.
+    - **Other objects:** it has its piece of street to itself. It was crowding out laser gates, pads and pits, so those come more often on the rest of the street.
+  - Measured, 48 whole test runs before and after: the middle on screen 8% to 38% of the time; plain street with nothing over it 11.7% to 6.5% of the way; hits a minute 6.8 to 6.8; median run 833 to 842 m; coins a minute 197 to 190. Gates 1.6 to 1.9 a minute, spikes 3.6 to 6.7, launch pads 5.2 to 3.7, air vents 0.8 to 0.25. Nobody got stuck.
+  - HUNT, 30 test hunts: a hunter who reads the droid needs 381 m instead of 346, one who presses everything 545 instead of 582. Reading still pays, 1.43 times as well against 1.68 before.
+  - Tests: 3,196 passed, 3 failed. One was HOW TO PLAY's list grown too long, fixed. Two are slow measurements: #25, and the HUNT one above over six hunts, which asks for 1.4 and got 1.2 (1.43 over 30).
+  - Found on the way and fixed: the Phantom could hover for good on a roof over a runner who stood still. It now comes down.
+  - Fixed: HOW TO PLAY still called launch pads green and vents blue.
+  - Pictures: `phantom_chase_iterations/55-middle-level`.
+  - Check: do you find yourself choosing a floor? Is there too much of it, or too little? You meet fewer launch pads than before: do you miss them?
 
 - [ ] **#124 Power-ups keep their own colours**: done, yours to look at, said 2 Jan
   - Said: keep the power-up colours; the rest of the colour change seems OK.
@@ -300,6 +313,7 @@ Clearing up: #38.
 
 - [ ] **#105 An installer to send to a few friends**: you are checking it first, asked 1 Jan
   - Said, 2 Jan: build the installer once the colours (#118) are settled.
+  - Said, 2 Jan: the second build of the day was not asked for. An installer is built only when you ask, after all the day's changes are done.
   - Rebuilt 2 Jan from `788f27a`, with the colours settled: #113 to #124 in it, falling crates and the used-up potion included. Same place and name; the earlier one of 2 Jan is in `dist/old`.
     The release run: 3,209 passed, 3 failed: #25, the Store screenshot moments (#17), and a three-run measurement of the runner bots. That one is the luck of three runs: over 24 runs each
     the hard bot lasts 185 s and the normal one 133 s. The packaged game ran 25 s with no crash, without a window. The setup program itself was not run.

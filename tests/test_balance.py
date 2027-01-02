@@ -30,7 +30,7 @@ def test_the_chaser_keeps_pace_with_the_player_at_every_difficulty(difficulty):
 
 # ---- pits ----------------------------------------------------------------------
 
-def _world(seed, speed, chunks=60):
+def _world(seed, speed, chunks=100):
     set_seed(seed)
     world = game.InfiniteWorldGenerator()
     world.allowed_obstacle_types = ["barrier"]

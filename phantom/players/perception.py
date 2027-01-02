@@ -62,7 +62,7 @@ def wall_distance(player, platforms, obstacles, horizon=HORIZON):
     front = player.world_x + player.width / 2
     body_top, body_bottom = player.y - player.height, player.y
     best = horizon
-    blockers = _rects_ahead(platforms, front, front + horizon)
+    blockers = _rects_ahead([p for p in platforms if not p.thin], front, front + horizon)
     blockers += _rects_ahead([o for o in obstacles if o.active and o.otype in ("barrier", "hazard")],
                              front, front + horizon)
     for r in blockers:

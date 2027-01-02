@@ -61,7 +61,7 @@ def wall_ahead(p, platforms, obstacles):
     front = p.world_x + p.width / 2
     top, bottom = p.y - p.height, p.y
     best = HORIZON
-    rects = [pygame.Rect(int(r.x), int(r.y), int(r.width), int(r.height)) for r in platforms]
+    rects = [pygame.Rect(int(r.x), int(r.y), int(r.width), int(r.height)) for r in platforms if not r.thin]
     rects += [o.get_rect() for o in obstacles if o.active and o.otype in ('barrier', 'hazard')]
     for r in rects:
         if front - FLUSH <= r.left <= front + HORIZON and r.bottom > top + 1 and r.top < bottom - 1:
@@ -448,7 +448,7 @@ def second(sim, p):
 
 
 def solids(sim):
-    return [f.get_rect() for f in sim.world.platforms] + [
+    return [f.get_rect() for f in sim.world.platforms if not f.thin] + [
         o.get_rect() for o in sim.world.obstacles if o.active and o.otype == 'barrier']
 
 

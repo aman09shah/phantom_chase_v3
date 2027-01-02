@@ -100,6 +100,19 @@ def test_it_comes_down_off_a_wall_onto_a_runner_pinned_beneath_it():
     pytest.fail(f"still perched at ({e.world_x:.0f}, {e.y:.0f}) over the runner at {p.world_x:.0f}")
 
 
+def test_it_comes_down_off_a_roof_onto_a_runner_standing_still_just_short_of_under_it():
+    """It started for the roof's end, was no longer straight over them, turned back, and so on for good."""
+    sim, _ = _runner_at_a_wall(ahead=0)
+    p, e = sim.player, sim.enemy
+    sim.world.platforms.append(game.Platform(p.world_x - 160, 310, 250, 22))
+    e.world_x, e.y, e.vx = p.world_x + 40, 310.0, 0.0
+    for _ in range(300):
+        _tick(sim)
+        if e.y > 400:
+            return
+    pytest.fail(f"still up there, {e.world_x - p.world_x:.0f} px from over them")
+
+
 def test_breaking_into_a_sprint_takes_a_moment():
     """advance -> sprint is 2.8 -> 8.4 px a frame; it used to happen between two frames."""
     sim = _sim()

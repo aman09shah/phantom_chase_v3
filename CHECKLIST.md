@@ -69,13 +69,25 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
+- [ ] **#117 The grind rails are not a good addition**: NEEDS YOU, which way to go, said 2 Jan
+  - Said: they are there and it is okay, but you feel no need to ride them, and riding one is not enjoyable.
+  - Found: the third thing in a row to fail the same way (deck, hauler, rail). Each is another way to go where you were going already; none of them does anything to the chase, so there is no reason to want it.
+  - Proposed: the next one acts on the Phantom. First choice: loads hung over the street (a crane's container, a neon sign) that you shoot or dash loose in passing, to come down on the Phantom behind you.
+  - The rails stay in until their replacement is ready, or go now if you say so.
+
 - [ ] **#116 The menu's vision of the claws fades before they close on the droid**: DONE, yours to watch, said 2 Jan
   - Said: when the Phantom has its claws over the droid, the scene fades away before the droid is hidden. Keep it until the droid is completely in shadow, captured by the Phantom's hands.
   - Found: you are right, and it was more than the fade. The fade began 0.9 s before the hands had closed, and even closed they stopped over the droid's head and never touched it.
   - Done: the hands hang there, then come down and across the droid, quicker and quicker, and the Phantom's shadow shuts round it until nothing of it is left. Its eyes stay clear over the top.
   - It shuts on the beat the music's heartbeat stops on, which used to play to an empty city. It holds for about half a second, then goes, the eyes last.
   - Pictures: `phantom_chase_iterations/52-menu-capture`.
-  - Check: about 20 seconds into the menu's loop. Is the hold after the capture long enough?
+  - Said, 2 Jan, having watched it: not nearly as thrilling as you pictured. A bounce, or a sudden capture, from the claws being away to the droid being inside.
+  - Done: a pounce. The hands hang there, draw back and spread while the Phantom leans away and its eyes narrow, hold a moment, then snap shut in 0.12 s with a blur behind them. They go
+    too far, bounce and settle; the Phantom lunges down with them, its eyes wide as it strikes. A second later, one more squeeze. The droid ducks, and is gone.
+  - Done, the music: a breath drawn in over the three beats before, and a heavy blow with a clang of steel on the snap. The tune you liked is otherwise as it was, at the same loudness; the one without
+    the blow is kept (`phantom_chase_iterations/42-menu-music/4-deeper.ogg`).
+  - Tried and taken out: sparks off the claws. They looked cheap.
+  - Check: about 20 seconds into the menu's loop, with the sound on. Sudden enough? Is the blow too loud, or not loud enough?
 
 - [ ] **#115 Bug: the controller went dead again (#112 came back)**: a likely cause fixed, yours to play, said 2 Jan
   - Said: the controller glitch just happened again.

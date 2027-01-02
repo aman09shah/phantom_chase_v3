@@ -163,6 +163,15 @@ def test_the_menu_s_music_keeps_one_beat():
     assert len(struck) > 50 and sum(on) / len(on) > 0.85
 
 
+def test_the_hands_shut_on_the_blow_in_the_menu_s_music():
+    """The loudest moment of each round is the capture, at the moment it is seen."""
+    import numpy as np
+    a, sr = _mono(game.SoundManager().music["menu"]), 44100
+    for start in (0, visions.LOOP_S):
+        part = np.abs(a[int(start * sr):int((start + visions.LOOP_S) * sr)])
+        assert part.argmax() / sr == pytest.approx(visions.SHUT_S, abs=0.05)
+
+
 def test_the_menu_s_visions_change_on_its_bars():
     """Ten bars to once round them, so each thing that is seen has its own place in the tune."""
     assert 40 * audio.SoundManager.MENU_BEAT_S == pytest.approx(visions.LOOP_S)

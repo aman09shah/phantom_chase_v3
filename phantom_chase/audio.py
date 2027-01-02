@@ -402,7 +402,7 @@ class SoundManager:
         slow = 0.5 + 0.5 * turn(1 / 11.5, -1.2)
         dry = (0.026 * turn(41.2) + 0.044 * turn(82.4) * (0.7 + 0.3 * slow) + 0.018 * turn(82.9, 2)
                + 0.022 * turn(123.5, 2) * slow + 0.008 * turn(247.2) * (1 - slow))
-        struck = np.zeros(n)
+        struck, slam = np.zeros(n), np.zeros(n)
 
         def note(hz, loud, lasts=1.7):
             """A cold key struck hard: every harmonic at once, the top of them gone in a moment."""
@@ -461,9 +461,15 @@ class SoundManager:
                         thump = np.tanh(2.6 * np.sin(2 * np.pi * (50 * one + 2.6 * (1 - np.exp(-one * 48))))) * np.exp(-one * 21)
                         lay(dry, at(bar, count) + off, (0.09 + 0.15 * near) * k * (thump + 0.25 * hiss[:len(one)] * np.exp(-one * 300)) * np.minimum(1, one / 0.001))
             # breath drawn in over the bar before it comes at you, and cut off on the beat it does
-            for bar, loud in ((5, .050), (7, .080)):
+            for bar, loud in ((5, .050), (7, .080), (10, .130)):
                 up = np.linspace(0, 1, int(sr * 3 * beat))
                 lay(dry, at(bar, 1) - 3 * beat, loud * hiss[sr:sr + len(up)] * up ** 3 * np.minimum(1, (1 - up) * 3 * beat / 0.004))
+            # its hands shut on the droid (visions.SHUT_S), and that is the last of the heart: one blow, and the clamp of them
+            one = span(1.1)
+            blow = np.tanh(3.0 * np.sin(2 * np.pi * (38 * one + 3.4 * (1 - np.exp(-one * 30))))) * np.exp(-one * 4.6)
+            crack = hiss[:len(one)] * np.exp(-one * 55)
+            lay(slam, at(10, 1), (0.38 * blow + 0.40 * crack) * np.minimum(1, one / 0.0008))
+            lay(struck, at(10, 1), steel(e, .085, 0.9))
         # a hard, empty room: a few answers off its walls, short, and with none of the low end in them
         answers = np.zeros(n)
         wall = span(1.3)
@@ -473,7 +479,9 @@ class SoundManager:
         tail = np.fft.irfft(np.fft.rfft(struck) * np.fft.rfft(answers) * (1 - below(380)) * below(7000), n)
         mix = dry + struck + tail * (0.20 * np.abs(struck).max() / np.abs(tail).max())
         mix -= mix.mean()
-        mix *= 0.5 / np.abs(mix).max()          # its strikes are all peak: its level between them is under the chase's
+        # Its strikes are all peak: its level between them is under the chase's.  The blow stands over the tune and does
+        # not turn it down; only the moment round it is held to what every track is (tests/test_audio.py)
+        mix = _limit((mix + slam) * 0.5 / np.abs(mix).max(), 0.54)
         pcm = (mix * 32767).astype(np.int16)
         self.menu_music = pygame.sndarray.make_sound(np.column_stack((pcm, pcm)))
 

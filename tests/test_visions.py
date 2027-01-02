@@ -9,10 +9,11 @@ TICKS = [i / 60 for i in range(int(visions.LOOP_S * 60))]
 
 
 def test_they_come_and_go_slowly_and_never_flash():
-    """A quick pulse behind the menu's words tires, and harms some: nothing fades in or out in under half a second."""
+    """A quick pulse behind the menu's words tires, and harms some: nothing fades in or out in under half a second.
+    But for the capture, once a loop: the dark shuts on the droid with the hands."""
     was = {}
     for t in TICKS:
-        now = {name: much for name, much, *_ in visions.scene(t) if not name.startswith('droid')}
+        now = {name: much for name, much, *_ in visions.scene(t) if not name.startswith('droid') and name not in ('grasp', 'prey')}
         for name in was.keys() | now.keys():
             assert abs(now.get(name, 0) - was.get(name, 0)) < 1 / 30, (t, name)
         was = now
@@ -33,7 +34,9 @@ def test_the_hands_shut_on_the_droid_before_any_of_it_fades_and_it_is_not_seen_a
         v.draw(screen, t, 0)
         return pg.surfarray.array3d(screen).astype(int)
     lost = lambda t: abs(seen(t) - seen(t, 'prey')).max()            # noqa: E731
-    assert lost(visions.SHUT_S - 1.5) > 100                         # there to be caught
+    assert lost(visions.SHUT_S - 0.2) > 100                         # there to be caught, and a moment later not: it is sudden
+    left = lambda t: next(v[4][0] for v in reversed(whole(t)) if v[0] == 'claw_left')       # noqa: E731
+    assert left(visions.SHUT_S - 0.2) < left(visions.SHUT_S - 1.0) - 80 < left(visions.SHUT_S) - 200      # drawn back first
     for i in range(20):
         assert lost(visions.SHUT_S + i / 10) <= 12, i
 

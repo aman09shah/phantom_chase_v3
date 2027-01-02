@@ -69,17 +69,33 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
-- [ ] **#119 Revival potions come back after one is used**: BEING LOOKED AT, said 2 Jan
+- [ ] **#119 Revival potions come back after one is used**: found; your call, said 2 Jan
   - Said: after using one it was back to three without buying any. There is definitely a problem with the potion.
+  - Found: it does what it was written to do, which is not what a potion looks like. Revival Potion is a permanent upgrade: level 3 gives three revives at the start of **every** run. Used inside a run they do go down. This is the old question #29.
+  - Proposed: make it a stock you use up. You keep up to three, a used one is gone until you buy another, and your three stay yours. Spare Revive, which already works that way, folds into it.
+  - Check: say whether to change it.
 
-- [ ] **#120 Train the Phantom better?**: BEING LOOKED AT, said 2 Jan
+- [ ] **#120 Train the Phantom better?**: my opinion given; your call, said 2 Jan
   - Said: for a big improvement, train the Phantom better. What do you think?
+  - Found: strength is not what it lacks. The test players last 36 s (median) against the trained Hunter and 65 s against the scripted Rookie, and it catches them 8.5 times a minute to 4.8.
+  - Found: it is trained on the game of 14 Oct. It cannot see traps, spikes, laser gates or crates, so it runs into them. The Rookie, which most runs are against, is rules and is not trained at all.
+  - Proposed: teach it to see those things and retrain, aiming at a Phantom that looks clever, not one that catches sooner (#22). After the friends' build, not before it.
+  - Check: say whether to do it, and when.
 
-- [ ] **#121 One best distance for every difficulty**: BEING LOOKED AT, said 2 Jan
+- [ ] **#121 One best distance for every difficulty**: done, yours to look at, said 2 Jan
   - Said: the high score is pooled, so you cannot tell which difficulty it was set on. Keep them apart.
+  - Found: scores were already kept for each difficulty. Distances were not: the PLAY cards, PROFILE and the BEST post in a run all used one number.
+  - Done: each mode keeps a best distance for each difficulty. The PLAY cards change as you change difficulty, PROFILE shows the one you play on, and the post in a run stands at that difficulty's best. Your old runs are sorted by what the run history says.
+  - Tests: 1,648 passed.
+  - Check: change difficulty on PLAY and see that the bests are the ones you remember.
 
-- [ ] **#122 Power-ups and heals by difficulty**: BEING LOOKED AT, said 2 Jan
+- [ ] **#122 Power-ups and heals by difficulty**: measured; your call, said 2 Jan
   - Said: how often they come needs checking, and maybe balancing for easy, normal and hard. Say what you think, and whether there are other places like this.
+  - Found: nothing on the street knows the difficulty. It changes only the Phantom (and the score's share). Power-ups, heals, coins, spikes, gates, the Cyber Gun and the Heli Bomber are the same on all three.
+  - Measured, 20 whole test runs on each: power-ups are fine, about 2.5 to 3.8 a minute everywhere. Heals are scarce: with a starting kit 0.35 taken a run on EASY, 0.15 on NORMAL, 0.20 on HARD, for 5 to 6.6 pips lost a minute. Most runs end before the first one.
+  - Found: in your last 30 runs laser gates, the Cyber Gun and bombs ended about 40%, and those are as hard on EASY as on HARD.
+  - Proposed: heals sooner on EASY, a little sooner on NORMAL, as now on HARD. Power-ups left alone. The gates, gun and bombs gentler on EASY and sharper on HARD. Coins worth the same share as the score.
+  - Check: say whether to build it.
 
 - [ ] **#118 Too many colours during a run?**: yes, it is an issue; one colour per meaning is built, yours to play, said 2 Jan
   - Said: in the chase and the hunt there are a lot of colours, from the number of objects and hazards. Do not just agree: analyse it, be sure, and say whether it is an issue or not.
@@ -1337,7 +1353,7 @@ the right section.
 - [ ] **#25** The holdback slow test: the Rookie comes for a perfect dash without being waited for. It has been red since 18 Nov.
 - [ ] **#26** Phase Shift while the runner is on rooftops: a design call, for example no Phase Shift then.
 - [ ] **#27** Menu colour options: you wanted to change them, and I asked what bothered you.
-- [ ] **#29** Revival Potion: should it be used up, instead of giving N tokens every run?
+- [ ] **#29** Revival Potion: now #119.
 - [ ] **#30** A diminishing-stun rule, so the Phantom can't be stun-locked from every source.
 - [ ] **#31** Catch-up music: a build-up as a stunned Phantom closes in from off screen. This is for a sound rework.
 - [ ] **#32** PvP: the bot Phantom's levels play too alike.

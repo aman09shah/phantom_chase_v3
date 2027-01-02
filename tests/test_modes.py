@@ -58,10 +58,10 @@ def test_there_are_two_modes():
     assert game.MODES == ("rookie", "hunter")
 
 
-def _loaded(monkeypatch, tmp_path, settings):
+def _loaded(monkeypatch, tmp_path, settings, **rest):
     """A Game started on a save written by an earlier version, with *settings* in it."""
     save = tmp_path / "old_save.json"
-    save.write_text(json.dumps({"settings": settings}), encoding="utf-8")
+    save.write_text(json.dumps({"settings": settings, **rest}), encoding="utf-8")
     monkeypatch.setattr(game, "SAVE_FILE", str(save))
     return game.Game()
 
@@ -89,6 +89,34 @@ def test_each_mode_keeps_its_own_best(g):
         g.player.distance = metres * game.PX_PER_M
         g._record_run()
     assert g.stats["best_by_mode"] == {"rookie": 300, "hunter": 180}
+
+
+def _run(g, mode, level, metres):
+    g.set_mode(mode)
+    g.set_difficulty(level)
+    g.start_game()
+    g.player.distance = metres * game.PX_PER_M
+    g._record_run()
+
+
+def test_each_difficulty_keeps_its_own_best_distance(g):
+    """They were one number, so a best could not be told from another's: HARD's post stood where EASY's run ended."""
+    for level, metres in (("easy", 900), ("hard", 200), ("easy", 500)):
+        _run(g, "rookie", level, metres)
+    _run(g, "hunter", "hard", 120)
+    assert g.stats["best_by_level"] == {"rookie": {"easy": 900, "hard": 200}, "hunter": {"hard": 120}}
+    assert [g.best_metres("rookie", lv) for lv in game.DIFFICULTIES] == [900, 0, 200]
+    assert g.best_metres("hunter", "easy") == 0
+
+
+def test_a_save_from_before_gives_its_best_distances_to_the_levels_they_were_run_on(monkeypatch, tmp_path):
+    runs = [dict(mode="rookie", level="easy", distance_m=700), dict(mode="rookie", level="hard", distance_m=300),
+            dict(mode="rookie", distance_m=450),                                    # before there were levels: NORMAL
+            dict(mode="hunter", level="hard", distance_m=5000),                     # before the progress was reset
+            dict(mode="daily", ranked=True, level="normal", distance_m=650)]
+    monkeypatch.setattr(game.history, "read", lambda *a, **k: runs)
+    shell = _loaded(monkeypatch, tmp_path, {"mode": "rookie"}, stats={"runs": 9, "best_by_mode": {"rookie": 700, "hunter": 800}})
+    assert shell.stats["best_by_level"] == {"rookie": {"easy": 700, "hard": 300, "normal": 450}, "hunter": {"normal": 800}}
 
 
 def test_the_hud_names_the_mode(g):

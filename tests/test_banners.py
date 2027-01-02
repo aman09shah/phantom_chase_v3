@@ -135,7 +135,7 @@ def test_the_hud_is_still_drawn_while_the_run_is_live(shell, monkeypatch):
 
 def test_the_best_post_keeps_its_post_and_loses_its_label_under_the_card(shell, monkeypatch):
     """The in-world marker is scenery; its label landed across the card's own Best score row."""
-    shell.stats['best_by_mode'] = {shell.settings['mode']: 5}
+    shell.stats['best_by_level'] = {shell.settings['mode']: {'normal': 5}}
     labels, real = [], game.text_surface
 
     def watched(text, *a, **k):

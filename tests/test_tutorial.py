@@ -1460,7 +1460,7 @@ def test_a_section_entered_from_the_pause_menu_has_its_street_at_once():
 def test_a_daily_run_before_the_tutorial_leaves_no_ghost_or_best_in_it(shell, monkeypatch):
     g = shell
     g.ranked = True
-    g.stats['best_by_mode'] = {g.settings['mode']: 8}
+    g.stats['best_by_level'] = {g.settings['mode']: {'normal': 8}}
     g.start_tutorial()
     assert not g.ranked
     posts, real = [], game.text_surface

@@ -10855,6 +10855,8 @@ class Game:
         if self.settings['render_quality'] not in QUALITY_SHARE:
             self.settings['render_quality'] = 'balanced'
         self.stats = {**DEFAULT_STATS, **self.save_data.get('stats', {})}
+        if not isinstance(self.stats.get('best_by_level'), dict):
+            self.stats['best_by_level'] = self._distances_by_level()
         self.input = InputState(self.save_data.get('bindings'), self.save_data.get('pad_bindings'))
         self.missions = missions.clean(self.save_data.get('missions'),
                                        {m: 1 for m in Player.MOVE_FLAGS if self.owned_abilities.get(m)})
@@ -13190,7 +13192,7 @@ class Game:
             self._draw_difficulty_row()
             self._draw_back_strip(self.modes_keys())
             return
-        best = self.stats.get('best_by_mode', {})
+        level = self.settings.get('difficulty', 'normal')
         for mode, card in self._mode_cards().items():
             name, colour, tagline, lines = MODE_INFO[mode]
             chosen = mode == self._mode_choice
@@ -13203,10 +13205,11 @@ class Game:
             gfx.rect(screen, bar, (card.x, card.y + 8, 3, card.h - 16))
             title = self.card_title(name, colour, card)
             gfx.blit(screen, title, (card.centerx - title.get_width() // 2, card.y + 18))
-            if mode in best:
-                foot = text_surface(f"Best: {best[mode]:,} m", 30, NEON_YELLOW)
+            best = self.best_metres(mode, level)
+            if best:
+                foot = text_surface(f"Best on {level.upper()}: {best:,} m", 30, NEON_YELLOW)
             else:
-                foot = text_surface("Not run yet", 28, (150, 150, 165))
+                foot = text_surface(f"Not run on {level.upper()} yet", 28, (150, 150, 165))
             self._draw_card_body(mode, card, colour, chosen, tagline, lines, foot)
         self._draw_tutorial_tile()
         self._draw_daily_tile()
@@ -13446,6 +13449,25 @@ class Game:
         self.high_score = max(self.high_score, *bests.values())
         return bests
 
+    def _distances_by_level(self):
+        """{mode: {difficulty: best metres}}, for a save from before they were kept apart: read off the run
+        history, never past the mode's own best (a reset leaves the history).  A best the history does not
+        have is NORMAL's: every run was, before there were levels."""
+        out, rows = {}, history.read(RUNS_FILE) if self.stats.get('best_by_mode') else ()
+        for mode, best in (self.stats.get('best_by_mode') or {}).items():
+            mine = out[mode] = {}
+            for r in rows:
+                level, metres = r.get('level', 'normal'), r.get('distance_m', 0)
+                if r.get('mode') == mode and not r.get('ranked') and level in DIFFICULTIES and mine.get(level, 0) < metres <= best:
+                    mine[level] = metres
+            if best > max(mine.values(), default=0):
+                mine['normal'] = best
+        return out
+
+    def best_metres(self, mode, level):
+        """The furthest run in *mode* on *level*; 0 if there is none."""
+        return self.stats.get('best_by_level', {}).get(mode, {}).get(level, 0)
+
     def _disarm_reset(self):
         self._reset_armed = False
         self.settings_menu.buttons['reset']['text'] = "RESET PROGRESS"
@@ -13457,7 +13479,7 @@ class Game:
         self.high_scores = dict.fromkeys(DIFFICULTIES, 0)
         self.owned_abilities.clear()          # the sim holds this same dict
         self.owned_abilities.update(STARTER_LOADOUT)   # a new player's start: every move, as a new save has
-        self.stats = dict(DEFAULT_STATS)
+        self.stats = {**DEFAULT_STATS, 'best_by_level': {}}
         self.missions = missions.fresh()      # the rank is worth score: it goes too
         self.daily, self.daily_history = {}, {}
         self.save_modified = False            # a fresh start in every way
@@ -13811,7 +13833,7 @@ class Game:
         gfx.blit(screen, tag, (sx - tag.get_width() // 2, gy - h - 24))
 
     def _draw_best_post(self, cam_x, label=True):
-        """A post at the player's best distance in this mode, or today's best on the Daily Run.
+        """A post at the player's best distance in this mode on this difficulty, or today's best on the Daily Run.
 
         The post is scenery and stays under the result card; its *label* is not,
         and used to land across the card's own "Best score" row.  The tutorial's
@@ -13822,7 +13844,7 @@ class Game:
         if getattr(self, 'ranked', False):
             best, colour = self.daily_today()['best_m'], NEON_YELLOW
         else:
-            best = self.stats.get('best_by_mode', {}).get(self.settings['mode'], 0)
+            best = self.best_metres(self.settings['mode'], self.sim.play_level)
             colour = MODE_INFO[self.settings['mode']][1]
         if best <= 0:
             return
@@ -14146,6 +14168,8 @@ class Game:
         s['best_distance_m'] = max(s['best_distance_m'], metres)
         by_mode = s.setdefault('best_by_mode', {})
         by_mode[self.settings['mode']] = max(by_mode.get(self.settings['mode'], 0), metres)
+        by_level = s.setdefault('best_by_level', {}).setdefault(self.settings['mode'], {})
+        by_level[self.sim.play_level] = max(by_level.get(self.sim.play_level, 0), metres)
         s['total_distance_m'] += metres
         s['coins_collected'] += p.coins_collected
         s['time_played_s'] += int(self.game_time)
@@ -15573,7 +15597,7 @@ class Game:
                 "",
                 "REVIVES: a continue costs a revive token, never coins. Tokens come from the shop:",
                 "  each Revival Potion level starts every run with one more.",
-                "  In ordinary runs a post marks your best distance in the mode you are playing.",
+                "  In ordinary runs a post marks your best distance in the mode and on the difficulty you play.",
             ]),
             ("POWER-UPS", NEON_PINK, [
                 "Amber hex capsules over the street and the ledges. The picture says which:",
@@ -17447,11 +17471,14 @@ class Game:
         top = max(DIFFICULTIES, key=lambda lv: self.high_scores.get(lv, 0))
         under = (f"{top.upper()} {self.high_scores[top]:,}" if self.high_scores.get(top, 0) > best
                  else f"OLD SCORING {self.legacy_high_score:,}" if self.legacy_high_score else "")
+        far = {lv: max((self.best_metres(mode, lv) for mode in MODES), default=0) for lv in DIFFICULTIES}
+        furthest = max(DIFFICULTIES, key=far.get)
         tiles = [   # the best on the level you play; the tile's line, your best on another if higher
             stats_view.Tile(f"BEST ON {level.upper()}", best, lambda v: f"{v:,}", under,
                             self.DIFFICULTY_RGB.get(level, NEON_YELLOW)),
-            stats_view.Tile("BEST DISTANCE", s['best_distance_m'], lambda v: f"{v:,} m",
-                            f"AVG {average:,} m" if s['runs'] else "", NEON_CYAN),
+            stats_view.Tile(f"FARTHEST ON {level.upper()}", far[level], lambda v: f"{v:,} m",
+                            f"{furthest.upper()} {far[furthest]:,} m" if far[furthest] > far[level]
+                            else f"AVG {average:,} m" if s['runs'] else "", NEON_CYAN),
             stats_view.Tile("RUNS", s['runs'], lambda v: f"{v:,}",
                             f"{s['continues_used']:,} CONTINUES", NEON_PINK),
             stats_view.Tile("TIME PLAYED", s['time_played_s'], self._clock,

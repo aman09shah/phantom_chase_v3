@@ -107,7 +107,7 @@ def test_the_ghost_and_the_gap_draw(g):
 
 
 def test_ordinary_runs_get_a_post_at_their_best(g, monkeypatch):
-    g.stats["best_by_mode"] = {"rookie": 40}
+    g.stats["best_by_level"] = {"rookie": {"normal": 40}}
     g.start_game(ranked=False)
     drawn = []
     monkeypatch.setattr(game, "text_surface", lambda text, *a, **k: drawn.append(text) or

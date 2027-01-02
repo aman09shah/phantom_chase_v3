@@ -2,8 +2,8 @@
 (Aman's idea, 1 January, in place of a small chase along the street).
 
 They tell the chase and do not take turns: two eyes open in the dark and the Phantom comes round them; the droid,
-and it looks behind it; the Phantom, nearer; the droid small and alone, and it rising over the droid, its hands closing; and the
-city alone for a moment.
+and it looks behind it; the Phantom, nearer; the droid small and alone, and it rising over the droid, its hands
+closing on it until there is nothing of it to see; and the city alone for a moment.
 Slow, and nothing flashes: each takes a second to come and another to go.  The art is
 tools/make_menu_visions.py's; where it stands is clear of the menu's words.
 """
@@ -19,6 +19,7 @@ from phantom_chase.paths import resource
 LOOP_S = 23.0
 ART = 1.5                           # the art's pixels to one of the game's
 MID_X, FOOT_Y = 873, 641            # where a vision stands on the screen: its middle, and its foot
+SHUT_S = 20.7                       # its hands are shut on the droid: the beat the music's heart stops on (audio.py, the tenth bar)
 AWAY_S = 0.5                        # not drawn for this long, they begin again from the eyes
 
 
@@ -47,7 +48,8 @@ def _lid(t, at):
 
 
 def scene(t):
-    """What there is to see at *t* seconds: [(art, how much of it, how near, lid or None, and how far from its place)]."""
+    """What there is to see at *t* seconds: [(art, how much of it, how near, lid or None, and how far from its place)].
+    Lid: how much of its height it has, for eyes that open and a hand that shuts."""
     t %= LOOP_S
     out = []
     a = _there(t, 0.2, 5.0)
@@ -61,16 +63,21 @@ def scene(t):
     if a > 0:
         out.append(('near', 0.96 * a, 1 + 0.022 * (t - 9.2), None))
         out.append(('near_eyes', 0.96 * a, 1 + 0.022 * (t - 9.2), _lid(t, 12.0)))
-    # The last: the droid small, and alone; then eyes over it, far too large; and hands closing from both sides
-    a, eyes = _there(t, 13.9, 20.2, 0.9), _there(t, 13.9, 21.3, 0.9)        # its eyes are the last of it to go
+    # The last: the droid small, and alone; then eyes over it, far too large; hands from both sides, that hang there;
+    # and they come down and across it, quicker and quicker, and it is gone.  They went before they had shut (Aman, 2 January)
+    a, eyes = _there(t, 13.9, 22.1, 0.9), _there(t, 13.9, 22.45, 0.8)       # its eyes are the last of it to go
     if eyes > 0:
-        up, shut = _ease((t - 15.4) / 2.6), _ease((t - 16.8) / 3.4)
+        up, shut = _ease((t - 15.4) / 2.6), _ease((t - 16.8) / 2.6)
+        grip = max(0.0, min(1.0, (t - 18.9) / (SHUT_S - 18.9))) ** 2.6
         rising = 1 + 0.02 * (t - 15.4)
         out.append(('loom', a * up, rising, None, (0, round(60 * (1 - up)))))
         out.append(('loom_eyes', eyes * _ease((t - 15.2) / 0.9), rising, _ease((t - 15.2) / 0.6), (0, round(60 * (1 - up)))))
-        out.append(('prey', a, 1.0, None))
+        if t < SHUT_S + 0.8:                            # out of sight by then: let go in the dark, or it came back as that went
+            out.append(('prey', a * (1 - _ease((t - SHUT_S) / 0.8)), 1.0, None))
+        out.append(('grasp', a * _ease((t - SHUT_S + 0.85) / 0.85), 1.0, None))
         for name, side in (('claw_left', -1), ('claw_right', 1)):
-            out.append((name, a * _ease((t - 16.6) / 1.0), 1.0, None, (round(side * 330 * (1 - shut)), 0)))
+            out.append((name, a * _ease((t - 16.6) / 1.0), 1.0, 1 - 0.27 * grip,      # its fingers bunch as they shut, clear of its eyes
+                        (round(side * (330 * (1 - shut) - 165 * grip)), round((152 - 13 * side) * grip))))
     return out
 
 

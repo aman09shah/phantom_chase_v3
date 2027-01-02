@@ -69,6 +69,14 @@ Clearing up: #38.
     The visions follow the music's own clock, so the two always move together. Coming back to the menu, you come back to wherever it is.
   - Check: does it hold together now? Is the tune too simple, or right?
 
+- [ ] **#116 The menu's vision of the claws fades before they close on the droid**: DONE, yours to watch, said 2 Jan
+  - Said: when the Phantom has its claws over the droid, the scene fades away before the droid is hidden. Keep it until the droid is completely in shadow, captured by the Phantom's hands.
+  - Found: you are right, and it was more than the fade. The fade began 0.9 s before the hands had closed, and even closed they stopped over the droid's head and never touched it.
+  - Done: the hands hang there, then come down and across the droid, quicker and quicker, and the Phantom's shadow shuts round it until nothing of it is left. Its eyes stay clear over the top.
+  - It shuts on the beat the music's heartbeat stops on, which used to play to an empty city. It holds for about half a second, then goes, the eyes last.
+  - Pictures: `phantom_chase_iterations/52-menu-capture`.
+  - Check: about 20 seconds into the menu's loop. Is the hold after the capture long enough?
+
 - [ ] **#115 Bug: the controller went dead again (#112 came back)**: a likely cause fixed, yours to play, said 2 Jan
   - Said: the controller glitch just happened again.
   - Found, from the record of that run: for the last 6 seconds before the pause no press and no stick reached the game, while every frame was on time. The droid was not caught on anything:

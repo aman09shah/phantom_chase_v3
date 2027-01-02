@@ -107,9 +107,9 @@ def claws(w, h, side):
     """A hand coming in from *side* (-1 left, 1 right): four long hooked blades, black, lit along their edges."""
     P = Pic(w, h, (w/2, h/2), 1)
     X = lambda x: side*x
-    for root, mid, tip, wide in (((600, -150), (330, -210), (118, -60), 46), ((620, -20), (330, -70), (96, 46), 52),
-                                 ((620, 120), (340, 74), (112, 138), 48), ((600, 250), (380, 236), (166, 224), 40)):
-        line = spline([(X(x), y) for x, y in (root, mid, tip)], 40, False)
+    for root, mid, tip, wide in (((900, -90), (330, -210), (118, -60), 62), ((920, 40), (330, -70), (96, 46), 70),
+                                 ((920, 180), (340, 74), (112, 138), 66), ((900, 290), (380, 236), (166, 224), 56)):
+        line = spline([(X(x), y) for x, y in (root, mid, tip)], 40, False)     # long: they reach on across the middle
         n = len(line)
         up = [(x, y-wide*(1-i/n)**.75) for i, (x, y) in enumerate(line)]
         down = [(x, y+wide*.55*(1-i/n)**.75) for i, (x, y) in enumerate(line)]
@@ -173,7 +173,13 @@ def main():
     opened[..., 3] = np.clip(np.abs(opened[..., :3]-shut[..., :3]).sum(2)*2, 0, 255)
     art['loom_eyes'] = Image.fromarray(opened.astype(np.uint8))
     for name, side in (('claw_left', -1), ('claw_right', 1)):
-        art[name] = feather(claws(w, h, side), .34 if side < 0 else .01, .10 if side > 0 else .01, .01, .01)
+        art[name] = feather(claws(1800, h, side), .36 if side < 0 else .01, .10 if side > 0 else .01, .01, .01)
+    # what the droid goes into: the dark of its cloak, down from under the hood and shut round it
+    y, x = np.mgrid[0:h, 0:w]
+    r = np.hypot((x - 612) / np.where(y < 760, 330, 300), (y - 760) / np.where(y < 760, 420, 262))
+    dark = np.zeros((h, w, 4), np.uint8)
+    dark[..., :3], dark[..., 3] = (5, 2, 9), (255 * np.clip((1 - r) / .42, 0, 1) ** 1.3).astype(np.uint8)
+    art['grasp'] = Image.fromarray(dark)
     for name, rgb, much in (('rise', (190, 20, 44), .30), ('near', (190, 20, 44), .36), ('loom', (200, 14, 40), .34),
                             *((n, (0, 120, 136), .30) for n in ('droid_on', 'droid_turning', 'droid_back'))):
         art[name] = hazed(art[name], rgb, much)

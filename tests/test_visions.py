@@ -19,6 +19,25 @@ def test_they_come_and_go_slowly_and_never_flash():
     assert not visions.scene(0) and not visions.scene(visions.LOOP_S - 0.5)         # the city alone, as it goes round
 
 
+def test_the_hands_shut_on_the_droid_before_any_of_it_fades_and_it_is_not_seen_again(monkeypatch):
+    """The last faded with the hands still over its head, and nothing had been caught (Aman, 2 January)."""
+    whole = visions.scene
+    while_up = [name for name, much, *_ in whole(visions.SHUT_S) if much > 0.99]
+    assert {'loom', 'loom_eyes', 'grasp', 'claw_left', 'claw_right'} <= set(while_up)
+
+    def seen(t, without=None):
+        monkeypatch.setattr(visions, 'scene', lambda at: [v for v in whole(at) if v[0] != without])
+        screen, v = surface((game.WIDTH, game.HEIGHT)), visions.Visions()
+        screen.fill((90, 40, 140))
+        v._from, v._last = t - 5, t - 0.01
+        v.draw(screen, t, 0)
+        return pg.surfarray.array3d(screen).astype(int)
+    lost = lambda t: abs(seen(t) - seen(t, 'prey')).max()            # noqa: E731
+    assert lost(visions.SHUT_S - 1.5) > 100                         # there to be caught
+    for i in range(20):
+        assert lost(visions.SHUT_S + i / 10) <= 12, i
+
+
 def test_every_vision_has_its_art_and_keeps_clear_of_the_menu_s_words():
     menu = game.MenuSystem
     for name, _much, near, _lid, *_off in (v for t in TICKS[::10] for v in visions.scene(t)):
